@@ -6191,8 +6191,12 @@ async def _run_backup_async(*, force: bool = False) -> None:
                 from app.services.backup_offsite_service import snapshot_directory
 
                 media_archive = dest_dir / f"questboard_media_{timestamp}.tar.gz"
+                # Not the uploads waiting to be imported (#1054): files in
+                # transit, not media.
                 media_size = snapshot_directory(
-                    Path(settings.media_root), media_archive
+                    Path(settings.media_root),
+                    media_archive,
+                    leave_out=("private/.imports",),
                 )
                 if media_size:
                     artefacts.append(media_archive)
@@ -7959,7 +7963,14 @@ async def _unstick_lost_tasks_async(
 
     logger = logging.getLogger(__name__)
     cutoff = datetime.now(timezone.utc) - timedelta(hours=threshold_hours)
-    counts = {"audio": 0, "lore": 0, "draft": 0, "workbench": 0, "map": 0}
+    counts = {
+        "audio": 0,
+        "lore": 0,
+        "draft": 0,
+        "workbench": 0,
+        "map": 0,
+        "import": 0,
+    }
 
     # The message every unstuck row carries. It says what happened and what to
     # do, because this text is what a GM actually sees on the session.
@@ -7967,6 +7978,19 @@ async def _unstick_lost_tasks_async(
         "Processing did not finish — the worker was lost (restarted, killed, or "
         "timed out). Nothing was deleted. Retry to run it again."
     )
+
+    # ── Campaign imports the worker never finished (#1054) ────────────────────
+    # An import is a job the worker reads. One whose upload stopped arriving,
+    # that waited too long for a worker, or whose worker was lost while
+    # reading it, is ended here in words, and its upload removed; so is any
+    # upload left with no job. It has bounds of its own, shorter than the
+    # cutoff where they can be, because a place in the import limits is held
+    # until the job ends. In a session of its own: it commits before it
+    # removes a file (``app.services.import_jobs.sweep``).
+    from app.services import import_jobs
+
+    async with task_session() as import_db:
+        counts["import"] = (await import_jobs.sweep(import_db))["failed"]
 
     async with task_session() as db:
         # ── Audio ─────────────────────────────────────────────────────────────
@@ -8128,7 +8152,7 @@ async def _unstick_lost_tasks_async(
                     f"state for more than {threshold_hours}h: "
                     f"{counts['audio']} audio, {counts['lore']} lore, "
                     f"{counts['draft']} draft, {counts['workbench']} workbench, "
-                    f"{counts['map']} map"
+                    f"{counts['map']} map, {counts['import']} import"
                 ),
                 context={"threshold_hours": threshold_hours, **counts},
             )

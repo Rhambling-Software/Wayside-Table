@@ -90,6 +90,7 @@ from app.services import (
     wiki_links,
 )
 from app.tasks.reminder_tasks import _purge_trashed_lore_entries_async
+from tests.import_answer import import_answer
 
 # ── The binned page, and everything that says something about it ─────────────
 
@@ -190,11 +191,13 @@ async def _export(api, world) -> tuple[bytes, zipfile.ZipFile, dict]:
 
 
 async def _import(api, content: bytes) -> uuid.UUID:
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={"file": ("export.zip", content, "application/zip")},
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", content, "application/zip")},
+        )
     )
     assert response.status_code == 201, response.text
     return uuid.UUID(response.json()["id"])
@@ -1491,11 +1494,13 @@ async def test_a_failed_import_leaves_no_page_live_or_binned(api, world, db):
     from app.main import app
 
     app.dependency_overrides[get_db] = _get_db
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={"file": ("export.zip", content, "application/zip")},
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", content, "application/zip")},
+        )
     )
     assert response.status_code == 422, response.text
     assert set((await db.scalars(select(Campaign.id))).all()) == before
@@ -1745,17 +1750,19 @@ async def test_an_older_file_has_no_bin_and_imports_as_it_always_did(api, world,
 async def test_a_newer_file_is_refused_and_says_what_to_do(api, world, db):
     newest = max(int(v) for v in import_service.SUPPORTED_SCHEMA_VERSIONS)
     assert str(newest) == campaigns_router.EXPORT_SCHEMA_VERSION
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={
-            "file": (
-                "export.zip",
-                _zip(_bin_file(schema_version=str(newest + 1))),
-                "application/zip",
-            )
-        },
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={
+                "file": (
+                    "export.zip",
+                    _zip(_bin_file(schema_version=str(newest + 1))),
+                    "application/zip",
+                )
+            },
+        )
     )
     assert response.status_code == 422
     detail = response.json()["detail"]
@@ -1774,17 +1781,19 @@ async def test_a_newer_file_is_refused_and_says_what_to_do(api, world, db):
                 db,
             )
         assert f"Supported versions: 2 to {newest}" in str(refused.value), odd
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={
-            "file": (
-                "export.zip",
-                _zip(_bin_file(schema_version="²")),
-                "application/zip",
-            )
-        },
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={
+                "file": (
+                    "export.zip",
+                    _zip(_bin_file(schema_version="²")),
+                    "application/zip",
+                )
+            },
+        )
     )
     assert response.status_code == 422, response.text
     assert f"Supported versions: 2 to {newest}" in response.json()["detail"]
@@ -1808,17 +1817,19 @@ async def test_a_page_list_that_is_not_one_is_the_imports_ordinary_refusal(
     """``data.json`` is text anyone can edit: a row that is not an object, or
     a ``lore_entries`` that is not a list, is refused as a row with no key
     is. Never a 500."""
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={
-            "file": (
-                "export.zip",
-                _zip(_bin_file(lore_entries=lore_entries)),
-                "application/zip",
-            )
-        },
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={
+                "file": (
+                    "export.zip",
+                    _zip(_bin_file(lore_entries=lore_entries)),
+                    "application/zip",
+                )
+            },
+        )
     )
     assert response.status_code == 422, response.text
     assert "Missing required field 'key'" in response.json()["detail"]

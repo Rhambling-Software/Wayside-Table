@@ -50,6 +50,7 @@ from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
 from app.services.audio_service import render_transcript_from_rows
 from app.tasks.reminder_tasks import _enforce_retention_async
+from tests.import_answer import import_answer
 
 #: The instance's bin grace when nothing is configured, and its floor.
 GRACE_DAYS = 7
@@ -628,9 +629,11 @@ async def test_a_file_that_says_a_transcript_was_binned_imports_none(
             body = json.dumps(data) if name == "data.json" else archive.read(name)
             out.writestr(name, body)
 
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", made.getvalue(), "application/zip")},
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", made.getvalue(), "application/zip")},
+        )
     )
 
     assert resp.status_code == 201, resp.text

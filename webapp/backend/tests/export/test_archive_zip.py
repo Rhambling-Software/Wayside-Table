@@ -11,6 +11,13 @@ to find out.
 Then the upload: the limit is judged on ``Content-Length`` and on the bytes
 as they arrive, the temp file is gone after every way a request can end, and
 the routes say all of it as ``{"detail": …}``.
+
+Since #1054 the import's file is read by the worker. Here its task runs in
+the request (``conftest.import_read_at_once``) and ``import_answer`` reads
+the job's end as the import's answer, so each refusal below is still the
+sentence and the status it was; and the upload the worker read from is gone
+after every one (``spools.gone()`` looks in the pending directory too). The
+job, its routes and the limits are in ``test_import_jobs.py``.
 """
 
 import asyncio
@@ -28,8 +35,9 @@ from starlette.requests import Request
 from starlette.requests import ClientDisconnect
 
 from app.config import settings
-from app.services import archive_zip, import_service, settings_service
+from app.services import archive_zip, import_jobs, import_service, settings_service
 from app.services.archive_zip import Archive, Refused
+from tests.import_answer import import_answer
 
 MB = 1024 * 1024
 BOUNDARY = "qb-test-boundary"
@@ -122,13 +130,14 @@ def test_an_entry_over_its_cap_by_an_honest_header_is_refused_unread(monkeypatch
     )
 
 
-def test_data_json_has_a_fixed_cap_of_8_mb():
-    """8 MB, not more, because of what parsing costs in a 512 MB backend: see
-    the constants in ``archive_zip``. The worst file found inside this cap and
-    the value count measured about 117 MB while it was parsed."""
-    assert archive_zip.DATA_JSON_MAX_BYTES == 8 * MB
-    # 9 MB of spaces around a valid document: a few kilobytes on the wire.
-    content = _zip({"data.json": b" " * (9 * MB) + b"{}"})
+def test_data_json_has_a_fixed_cap_of_24_mb():
+    """24 MB, not more, because of what parsing costs in a worker of 1 GB
+    (#1054): see the constants in ``archive_zip``. The worst file found
+    inside this cap and the value count measured about 309 MB while it was
+    parsed. It was 8 MB while the backend, with half the memory, parsed it."""
+    assert archive_zip.DATA_JSON_MAX_BYTES == 24 * MB
+    # 25 MB of spaces around a valid document: a few kilobytes on the wire.
+    content = _zip({"data.json": b" " * (25 * MB) + b"{}"})
     assert len(content) < 64 * 1024
     with pytest.raises(Refused, match="larger than an import takes"):
         Archive.from_bytes(content).read_json(
@@ -340,13 +349,13 @@ def test_json_nested_past_the_parsers_depth_is_refused():
 def test_json_with_more_values_than_an_import_reads_is_refused_unparsed(monkeypatch):
     """Size alone does not bound what parsing costs: every ``[]`` is three
     bytes in the file and a list in memory. Counted before it is parsed."""
-    assert archive_zip.DATA_JSON_MAX_VALUES == 400_000
-    content = _zip({"data.json": b"[" + b"[]," * 210_000 + b"0]"})
+    assert archive_zip.DATA_JSON_MAX_VALUES == 1_200_000
+    content = _zip({"data.json": b"[" + b"[]," * 610_000 + b"0]"})
     monkeypatch.setattr(json, "loads", lambda *a, **k: pytest.fail("it was parsed"))
     with pytest.raises(Refused) as refused:
         Archive.from_bytes(content).read_json("data.json", 8 * MB)
     assert str(refused.value) == (
-        "data.json holds more than an import reads (400,000 values). "
+        "data.json holds more than an import reads (1,200,000 values). "
         "Nothing was imported."
     )
 
@@ -382,20 +391,22 @@ def test_values_are_counted_outside_strings_only():
 
 
 def test_a_file_that_is_mostly_prose_is_as_many_values_as_it_has_fields():
-    """Seven megabytes of transcript with a comma and a colon on every line
-    is a handful of values, and is read."""
+    """Twenty-odd megabytes of transcript with a comma and a colon on every
+    line is a handful of values, and is read."""
     line = (
         "Priya: we pay, then, the harbour toll, and ask, again, about it \U0001f600\n"
     )
-    data = {"schema_version": "17", "sessions": [{"transcript": line * 16_000}] * 7}
+    data = {"schema_version": "17", "sessions": [{"transcript": line * 16_000}] * 21}
     raw = json.dumps(data, ensure_ascii=False, indent=2).encode()
-    assert 7 * MB < len(raw) < 8 * MB
+    assert 21 * MB < len(raw) < 24 * MB
     # Enough of them that the quick total cannot settle it: the strings have
     # to be looked past.
     assert raw.count(b",") + raw.count(b":") > archive_zip.DATA_JSON_MAX_VALUES
-    assert archive_zip.count_json_values(raw) < 50
-    parsed = Archive.from_bytes(_zip({"data.json": raw})).read_json("data.json", 8 * MB)
-    assert len(parsed["sessions"]) == 7
+    assert archive_zip.count_json_values(raw) < 100
+    parsed = Archive.from_bytes(_zip({"data.json": raw})).read_json(
+        "data.json", archive_zip.DATA_JSON_MAX_BYTES
+    )
+    assert len(parsed["sessions"]) == 21
 
 
 @pytest.mark.parametrize(
@@ -489,12 +500,15 @@ def _request(body: _Body, *, length: int | None, content_type: str | None = None
 
 
 @pytest.fixture
-def spools(monkeypatch, tmp_path):
-    """Every spool file made during the test, in a directory of their own.
-    ``gone()`` is the claim: each is closed, and the directory is empty."""
+def spools(monkeypatch, tmp_path, media_root):
+    """Every spool file made during the test, in a directory of their own,
+    and every import's upload, in the pending directory (#1054). ``gone()``
+    is the claim: each is closed, and both directories are empty."""
     made = []
     real = archive_zip.new_spool
-    monkeypatch.setattr(settings, "transfer_spool_dir", str(tmp_path))
+    spool_dir = tmp_path / "spool"
+    spool_dir.mkdir()
+    monkeypatch.setattr(settings, "transfer_spool_dir", str(spool_dir))
 
     def recording():
         spool = real()
@@ -502,6 +516,14 @@ def spools(monkeypatch, tmp_path):
         return spool
 
     monkeypatch.setattr(archive_zip, "new_spool", recording)
+    real_upload = import_jobs.open_receiving
+
+    def recording_upload(job_id):
+        upload = real_upload(job_id)
+        made.append(upload)
+        return upload
+
+    monkeypatch.setattr(import_jobs, "open_receiving", recording_upload)
 
     class Spools:
         files = made
@@ -510,7 +532,9 @@ def spools(monkeypatch, tmp_path):
         def gone() -> bool:
             assert made, "nothing was spooled"
             assert all(spool.closed for spool in made)
-            assert os.listdir(tmp_path) == []
+            assert os.listdir(spool_dir) == []
+            pending = import_jobs.pending_dir()
+            assert not pending.exists() or os.listdir(pending) == []
             return True
 
     return Spools
@@ -640,7 +664,6 @@ async def test_a_client_that_goes_away_leaves_nothing(spools):
             (b"content-type", f"multipart/form-data; boundary={BOUNDARY}".encode())
         ],
     }
-    from starlette.requests import ClientDisconnect
 
     with pytest.raises(ClientDisconnect):
         await archive_zip.spool_upload(Request(scope, receive), MB)
@@ -716,11 +739,13 @@ def limit(monkeypatch):
 
 
 async def _post(api, content: bytes, filename: str = "export.zip"):
-    return await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={"file": (filename, content, "application/zip")},
+    return import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": (filename, content, "application/zip")},
+        )
     )
 
 
@@ -757,12 +782,14 @@ async def test_the_route_refuses_a_chunked_upload_with_no_length(api, limit, spo
         for n in range(0, len(raw), 10_000):
             yield raw[n : n + 10_000]
 
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        content=pieces(),
-        headers={"content-type": f"multipart/form-data; boundary={BOUNDARY}"},
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            content=pieces(),
+            headers={"content-type": f"multipart/form-data; boundary={BOUNDARY}"},
+        )
     )
     assert "content-length" not in response.request.headers
     assert response.status_code == 413
@@ -771,15 +798,15 @@ async def test_the_route_refuses_a_chunked_upload_with_no_length(api, limit, spo
 
 
 async def test_the_route_refuses_a_data_json_that_unpacks_past_its_cap(api, spools):
-    """#1054: a few kilobytes of zip, 9 MB of ``data.json``. It was read
+    """#1054: a few kilobytes of zip, 25 MB of ``data.json``. It was read
     whole, with no cap, and parsed."""
-    content = _zip({"data.json": b" " * (9 * MB) + json.dumps(_minimal()).encode()})
+    content = _zip({"data.json": b" " * (25 * MB) + json.dumps(_minimal()).encode()})
     assert len(content) < 64 * 1024
     response = await _post(api, content)
     assert response.status_code == 422, response.text
     assert response.json() == {
         "detail": (
-            "'data.json' in this archive is larger than an import takes (8 MB). "
+            "'data.json' in this archive is larger than an import takes (24 MB). "
             "Nothing was imported."
         )
     }
@@ -859,8 +886,10 @@ async def test_an_error_in_the_middle_of_an_import_leaves_no_file(
         raise RuntimeError("the database went away")
 
     monkeypatch.setattr(import_service, "import_campaign", breaks)
-    with pytest.raises(RuntimeError, match="the database went away"):
-        await _post(api, _export())
+    response = await _post(api, _export())
+    # The job's end, in words of ours: the exception is the log's.
+    assert response.status_code == 500
+    assert response.json() == {"detail": import_jobs.OURS[1]}
     assert spools.gone()
 
 
@@ -1100,86 +1129,9 @@ def test_a_giant_integer_in_json_is_refused_not_a_server_error():
 
 
 # -- Finding 3: imports in flight are bounded ---------------------------------
-
-
-@pytest.fixture
-def reset_slots():
-    archive_zip._imports_in_flight = 0
-    archive_zip._users_importing = set()
-    yield
-    archive_zip._imports_in_flight = 0
-    archive_zip._users_importing = set()
-
-
-async def test_the_in_flight_cap_and_the_per_user_limit(reset_slots):
-    assert archive_zip.MAX_CONCURRENT_IMPORTS == 2
-    async with archive_zip.import_slot("u1"):
-        async with archive_zip.import_slot("u2"):
-            # A third, a new user: the server is at its cap.
-            with pytest.raises(HTTPException) as busy:
-                async with archive_zip.import_slot("u3"):
-                    pass
-            assert busy.value.status_code == 503
-            assert busy.value.headers["Retry-After"]
-            assert "Another import is in progress" in busy.value.detail
-        # u2's slot is freed; u1 trying a second is the per-user refusal, even
-        # though there is now room.
-        with pytest.raises(HTTPException) as again:
-            async with archive_zip.import_slot("u1"):
-                pass
-        assert again.value.status_code == 429
-        assert "already have an import" in again.value.detail
-    # All released.
-    assert archive_zip._imports_in_flight == 0
-    assert archive_zip._users_importing == set()
-
-
-async def test_a_slot_is_released_after_an_error_inside(reset_slots):
-    with pytest.raises(ClientDisconnect):
-        async with archive_zip.import_slot("u1"):
-            raise ClientDisconnect()
-    assert archive_zip._imports_in_flight == 0
-    assert archive_zip._users_importing == set()
-
-
-async def test_the_route_refuses_a_third_import_before_its_body(
-    api, world, limit, spools, reset_slots
-):
-    limit(MB)
-    async with archive_zip.import_slot("other-1"), archive_zip.import_slot("other-2"):
-        response = await _post(api, _export())
-    assert response.status_code == 503
-    assert response.headers["retry-after"]
-    assert "Another import is in progress" in response.json()["detail"]
-    # Refused before a byte was read: no spool was ever made.
-    assert spools.files == []
-
-
-async def test_the_route_refuses_a_second_import_from_the_same_user(
-    api, world, limit, spools, reset_slots
-):
-    limit(MB)
-    async with archive_zip.import_slot(world.users["dana"].id):
-        response = await _post(api, _export())
-    assert response.status_code == 429
-    assert "already have an import" in response.json()["detail"]
-    assert spools.files == []
-
-
-async def test_the_route_frees_the_slot_after_a_success(api, world, limit, reset_slots):
-    limit(MB)
-    response = await _post(api, _export())
-    assert response.status_code == 201, response.text
-    assert archive_zip._imports_in_flight == 0
-    assert archive_zip._users_importing == set()
-
-
-async def test_the_route_frees_the_slot_after_a_refusal(api, world, limit, reset_slots):
-    limit(MB)
-    response = await _post(api, b"not a zip")
-    assert response.status_code == 422
-    assert archive_zip._imports_in_flight == 0
-    assert archive_zip._users_importing == set()
+#
+# The limits are counted from the ``import_jobs`` table since #1054, and
+# their tests are in ``test_import_jobs.py``.
 
 
 class _StallBody:

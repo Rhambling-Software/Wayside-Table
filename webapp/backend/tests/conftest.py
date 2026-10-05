@@ -445,6 +445,42 @@ def same_task_session(db: AsyncSession):
         yield
 
 
+@pytest.fixture(autouse=True)
+def import_read_at_once(request, monkeypatch):
+    """Read a campaign import in the request that queued it (#1054).
+
+    ``POST /api/campaigns/import`` answers with a job and the worker reads
+    the file. There is no worker in a test, so the route's "queue it" runs
+    the task's own body there and then, in the test's session (for the
+    reason ``same_task_session`` gives), and the 202 a test gets back is of
+    a job that has already ended. ``tests.import_answer`` reads that as the
+    import's answer. Without the lock, which is the Celery task's and has
+    tests of its own.
+
+    A test that wants a job left waiting puts its own function at
+    ``import_jobs.queue``.
+    """
+    import logging
+
+    from app.services import import_jobs
+    from app.tasks import import_jobs as import_tasks
+
+    async def read_now(job_id) -> None:
+        # Asked for when an import is queued, by which time the test's
+        # client has made it: nothing is set up here.
+        session = request.getfixturevalue("db")
+        with patch("app.database.task_session", lambda: _same_task_session_cm(session)):
+            try:
+                await import_tasks._read_import_async(str(job_id))
+            except Exception:  # noqa: BLE001
+                # As with a real worker: what a task raises never reaches
+                # the request that queued it. The job is left as it stood,
+                # and ``import_answer`` says so if a test expected an end.
+                logging.getLogger(__name__).exception("the import's task raised")
+
+    monkeypatch.setattr(import_jobs, "queue", read_now)
+
+
 # ── User fixtures ──────────────────────────────────────────────────────────────
 
 

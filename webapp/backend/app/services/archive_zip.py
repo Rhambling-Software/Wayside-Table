@@ -1,12 +1,15 @@
 """A campaign's export zip, on disk and read within bounds (#991 part 2, #1054).
 
-Three things live here, and the import and export routes are their only
-callers:
+Three things live here, and the import (its route, and the worker's task that
+does the reading, ``app.tasks.import_jobs``) and the export route are their
+only callers:
 
-* :func:`spool_upload` receives a multipart upload as it arrives into an
-  anonymous temp file, counting, and refuses one over the limit with a 413
-  before it is all here. Starlette's ``UploadFile`` spools the whole body
-  first, with no cap, which is what the import used to do.
+* :func:`spool_upload` receives a multipart upload as it arrives into a file
+  on disk, counting, and refuses one over the limit with a 413 before it is
+  all here. Starlette's ``UploadFile`` spools the whole body first, with no
+  cap, which is what the import used to do. An import's file has to outlive
+  its request, so the import route hands in a named file of its own
+  (``app.services.import_jobs``); without one it is an anonymous temp file.
 * :class:`Archive` reads entries out of that file through bounded readers.
   A zip's sizes are whatever its writer said they were, so every read checks
   the declared size and then counts the real bytes as they are decompressed,
@@ -14,11 +17,11 @@ callers:
 * :func:`write_zip` and :class:`SpoolResponse` build an export in a temp file
   and stream it back, so the zip and its pictures are never held in memory.
 
-**The temp files are anonymous** (``tempfile.TemporaryFile``): on Linux they
-are created with ``O_TMPFILE`` and never have a name, and elsewhere they are
+**An export's temp file is anonymous** (``tempfile.TemporaryFile``): on Linux
+it is created with ``O_TMPFILE`` and never has a name, and elsewhere it is
 unlinked at creation. Closing the descriptor is the whole of the clean-up, so
 no failure path can leave a file behind, and a killed process leaves none
-either. What they do need is room: see ``settings.transfer_spool_dir``.
+either. What it does need is room: see ``settings.transfer_spool_dir``.
 
 A refusal is :class:`Refused`, which is ``archive_json.Refused`` and so the
 import's ordinary one: a 422 with ``{"detail": …}`` at the route.
@@ -33,14 +36,16 @@ import functools
 import io
 import json
 import lzma
+import os
 import re
 import struct
 import tempfile
+import threading
 import zipfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import IO, Any, Callable, TypeVar
+from typing import IO, Any, Awaitable, Callable, TypeVar
 
 from fastapi import HTTPException, Request
 from python_multipart.multipart import (
@@ -64,23 +69,34 @@ _SEND_CHUNK = 256 * 1024
 #: the one part of an archive that is read into memory, and parsing costs far
 #: more than the file's size: Python holds a string with one emoji in it at
 #: four bytes a character, and holds it twice (the decoded text, then the
-#: parsed value), and every object is a dict of a few hundred bytes. The
-#: backend has 512 MB and runs at 340 to 380 MB once warm, so the two caps are
-#: set for the worst file inside both to cost under 120 MB while it is parsed.
-#: The dearest found measured 117 MB: dicts nested in dicts, each under a key
-#: of its own, up to the value count, then one long string with an emoji in
-#: it. A real export's is a few megabytes. Parsing in the worker, which has
-#: the room, is what would let the caps rise (#1054).
-DATA_JSON_MAX_BYTES = 8 * 1024 * 1024
+#: parsed value), and every object is a dict of a few hundred bytes.
+#:
+#: It is parsed in the worker (#1054, D281), which has 1 GB, stands at about
+#: 280 MB once warm, and never has a map's picture in its other slot while an
+#: import is read (``tasks/import_jobs``). The two caps are set for the worst
+#: file inside both to cost about 300 MB while it is parsed. Measured in a
+#: 1 GB container, in a process that starts at 100 MB, the dearest found
+#: (dicts nested in dicts, each under a key of its own, up to the value
+#: count, then one long string with an emoji in it) took 309 MB, and 24 MB of
+#: ordinary session text with emoji 212 MB, imported to its commit. That
+#: leaves the reading process under the 500 MB at which an import is stopped
+#: for what it builds (``IMPORT_MEMORY_BYTES``), and the worker under 600 MB.
+#: Until #1054 this was parsed in the backend, which has 512 MB and 120 MB to
+#: spare, and the caps were 8 MB and 400,000. A real export's is a few
+#: megabytes.
+DATA_JSON_MAX_BYTES = 24 * 1024 * 1024
 
 #: Counted before parsing by :func:`count_json_values`: every comma, colon and
 #: opening bracket outside a string, which is every value and every key. A
-#: size cap alone does not bound what parsing costs: 8 MB of ``[],[],…`` is
-#: five million lists from a file that deflates to a few kilobytes. Text
+#: size cap alone does not bound what parsing costs: 24 MB of ``[],[],…`` is
+#: sixteen million lists from a file that deflates to a few kilobytes. Text
 #: inside strings is not counted, so a long transcript full of commas is as
 #: many values as it has fields. A genuine file reaches the size cap before
 #: this one unless it is nothing but short fields.
-DATA_JSON_MAX_VALUES = 400_000
+#:
+#: It bounds the parse, not the import: what the rows an import makes cost is
+#: bounded where they are made (``tasks/import_jobs``).
+DATA_JSON_MAX_VALUES = 1_200_000
 
 #: A JSON string (or the start of one that never ends), or one of the four
 #: characters that are counted. The string half is possessive and always
@@ -129,13 +145,11 @@ MAX_DIRECTORY_BYTES = MAX_ENTRIES * 256
 #: that lets ``Content-Length`` be judged before the file has been seen.
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
 
-#: How many imports may be spooling or being read at once, **in one worker
-#: process**. The backend runs two uvicorn workers (``Dockerfile``,
-#: ``docker-compose.yml``), so the whole server allows up to ``workers × this``
-#: — four by default — and a third per worker is refused before its body is
-#: read. There is no cross-process coordination on purpose: a per-process
-#: count needs no shared state, and the bound it gives is enough to keep spool
-#: disk and parse memory in hand. See ``docs/OPERATIONS.md``.
+#: How many imports may be under way at once on a server: arriving, waiting
+#: for the worker, or being read. Counted from the ``import_jobs`` table
+#: (``app.services.import_jobs.open_job``), so it holds across the backend's
+#: processes; before #1054 it was a count in each process, and a server with
+#: two of them allowed four. One more is refused before its body is read.
 MAX_CONCURRENT_IMPORTS = 2
 
 #: If no body bytes arrive for this long while an upload is spooling, it is
@@ -143,14 +157,8 @@ MAX_CONCURRENT_IMPORTS = 2
 #: trickling a byte at a time to hold a spool open does not.
 UPLOAD_STALL_SECONDS = 120
 
-#: Guards the two counters below. One event loop per worker, so this is a
-#: plain lock and the counters are that worker's own.
-_slots_lock = asyncio.Lock()
-_imports_in_flight = 0
-_users_importing: set = set()
 
-
-def _too_many_in_flight() -> HTTPException:
+def too_many_in_flight() -> HTTPException:
     return HTTPException(
         status_code=503,
         detail=(
@@ -161,7 +169,7 @@ def _too_many_in_flight() -> HTTPException:
     )
 
 
-def _already_importing() -> HTTPException:
+def already_importing() -> HTTPException:
     return HTTPException(
         status_code=429,
         detail=(
@@ -169,43 +177,6 @@ def _already_importing() -> HTTPException:
             "Wait for it to finish before starting another."
         ),
     )
-
-
-class import_slot:
-    """A place in the in-flight limit, held for one import.
-
-    Entered before a byte of the body is read, so a server already at its
-    limit (503) or a user already importing (429) is refused at once. Left on
-    every path — a refusal, a success, or the client going away — so a slot is
-    never stranded.
-    """
-
-    def __init__(self, user_id) -> None:
-        self._user_id = user_id
-        self._held = False
-
-    async def __aenter__(self) -> "import_slot":
-        global _imports_in_flight
-        async with _slots_lock:
-            # The user's own second import is the more specific refusal, so it
-            # is checked first: it is 429, not "the server is busy".
-            if self._user_id in _users_importing:
-                raise _already_importing()
-            if _imports_in_flight >= MAX_CONCURRENT_IMPORTS:
-                raise _too_many_in_flight()
-            _imports_in_flight += 1
-            _users_importing.add(self._user_id)
-            self._held = True
-        return self
-
-    async def __aexit__(self, *exc) -> None:
-        global _imports_in_flight
-        if not self._held:
-            return
-        async with _slots_lock:
-            _imports_in_flight -= 1
-            _users_importing.discard(self._user_id)
-            self._held = False
 
 
 _END = b"PK\x05\x06"
@@ -254,7 +225,22 @@ T = TypeVar("T")
 #: 136 MB on a six-core host and more on a larger one, in a backend that has
 #: 512 MB. One thread is one arena. An import's reads are short and imports
 #: are rate-limited, so they can wait their turn.
-_READER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="qb-archive")
+#:
+#: Made on first use and made again in a forked child, as the broker's thread
+#: is (``app.enqueue``): the worker reads imports now (#1054), its tasks run
+#: in forked processes, and an executor's threads do not survive ``fork``.
+_reader: ThreadPoolExecutor | None = None
+_reader_pid: int | None = None
+_reader_lock = threading.Lock()
+
+
+def _the_reader() -> ThreadPoolExecutor:
+    global _reader, _reader_pid
+    with _reader_lock:
+        if _reader is None or _reader_pid != os.getpid():
+            _reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="qb-archive")
+            _reader_pid = os.getpid()
+        return _reader
 
 
 async def off_loop(fn: Callable[..., T], /, *args: Any) -> T:
@@ -262,7 +248,7 @@ async def off_loop(fn: Callable[..., T], /, *args: Any) -> T:
     archive thread, awaited."""
     loop = asyncio.get_running_loop()
     call = functools.partial(contextvars.copy_context().run, fn, *args)
-    return await loop.run_in_executor(_READER, call)
+    return await loop.run_in_executor(_the_reader(), call)
 
 
 def after_reads(fn: Callable[..., T], /, *args: Any) -> asyncio.Future[T]:
@@ -275,7 +261,7 @@ def after_reads(fn: Callable[..., T], /, *args: Any) -> asyncio.Future[T]:
     archive thread, and may still write a file. What is queued here runs
     after it, so nothing is written behind the clear-up's back.
     """
-    return asyncio.wrap_future(_READER.submit(fn, *args))
+    return asyncio.wrap_future(_the_reader().submit(fn, *args))
 
 
 def new_spool() -> IO[bytes]:
@@ -288,7 +274,9 @@ def new_spool() -> IO[bytes]:
 
 @dataclass
 class Upload:
-    """A received file. The caller closes ``file``; that removes it."""
+    """A received file. The caller closes ``file``; for an anonymous temp
+    file that removes it, and a file the caller handed in is the caller's to
+    remove."""
 
     file: IO[bytes]
     filename: str
@@ -313,7 +301,7 @@ def _unreadable_upload() -> HTTPException:
     )
 
 
-def _stalled_upload() -> HTTPException:
+def stalled_upload() -> HTTPException:
     return HTTPException(
         status_code=408,
         detail=(
@@ -329,9 +317,18 @@ async def spool_upload(
     *,
     field: str = "file",
     suffix: str = ".zip",
+    spool: Callable[[], IO[bytes]] | None = None,
+    arriving: Callable[[], Awaitable[None]] | None = None,
 ) -> Upload:
     """Receive the multipart file *field* of *request* into an anonymous temp
     file, refusing one over *limit_bytes* with a 413.
+
+    *spool*, when given, opens the file to receive into instead (an import's
+    has a name, so the worker can read it: ``app.services.import_jobs``). It
+    is called once the request has passed the checks that need no body, and
+    its file is closed on a failure like any other; removing it is the
+    caller's. *arriving* is awaited after each piece is written, for a caller
+    that wants to say the upload is alive.
 
     The limit is the file's own size. It is judged twice: on
     ``Content-Length`` when the request has one (so an honest oversize upload
@@ -343,8 +340,8 @@ async def spool_upload(
     headers arrive, before its contents. Other parts of the form are ignored,
     and their bytes count only against the body's allowance.
 
-    Raises ``HTTPException`` (413, 422, 507). On any failure the temp file is
-    closed, and so gone, before the exception leaves.
+    Raises ``HTTPException`` (408, 413, 422, 507). On any failure the temp
+    file is closed, and so gone, before the exception leaves.
     """
     declared = request.headers.get("content-length")
     if declared is not None:
@@ -421,7 +418,7 @@ async def spool_upload(
         },
     )
 
-    spool = new_spool()
+    spool = new_spool() if spool is None else spool()
     try:
         received = 0
         # Iterated by hand so each receive can be bounded: a client that sends
@@ -436,7 +433,7 @@ async def spool_upload(
                 break
             except asyncio.TimeoutError:
                 spool.close()
-                raise _stalled_upload() from None
+                raise stalled_upload() from None
             received += len(chunk)
             if received > limit_bytes + MULTIPART_OVERHEAD_BYTES:
                 raise too_large(limit_bytes)
@@ -447,6 +444,8 @@ async def spool_upload(
                 piece = b"".join(pending)
                 pending.clear()
                 await asyncio.to_thread(spool.write, piece)
+                if arriving is not None:
+                    await arriving()
         parser.finalize()
         if not state["found"]:
             raise HTTPException(

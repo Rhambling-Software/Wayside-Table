@@ -44,6 +44,7 @@ from tests.export.test_export_prep_shelf import (
     _zip,
 )
 from tests.test_reference_search import make_entry, make_pack
+from tests.import_answer import import_answer
 
 PACK_KEY = "amberwake-bestiary"
 SHA_ONE = "a1" * 32
@@ -140,11 +141,13 @@ def _page_rows(data: dict) -> list[dict]:
 
 
 async def _import(api, content: bytes) -> tuple[uuid.UUID, dict]:
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={"file": ("export.zip", content, "application/zip")},
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", content, "application/zip")},
+        )
     )
     assert response.status_code == 201, response.text
     body = response.json()
@@ -676,11 +679,13 @@ async def test_a_file_from_a_newer_quest_board_is_still_refused(api, world, db):
     await _seed(api, world, db)
     _, data = await _export(api, world)
     data["schema_version"] = "21"
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={"file": ("export.zip", _zip(data), "application/zip")},
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", _zip(data), "application/zip")},
+        )
     )
     assert response.status_code == 422, response.text
     assert "up to version 20" in response.json()["detail"]

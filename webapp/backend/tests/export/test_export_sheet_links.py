@@ -45,6 +45,7 @@ from tests.export.test_export_quests_sheets import (
 )
 from tests.sheets.test_sheet_content_packs import _import as _load_pack
 from tests.test_reference_search import make_entry, make_pack
+from tests.import_answer import import_answer
 
 PACK_KEY = "qb-pf2e-characters"
 A_UUID = re.compile(
@@ -131,11 +132,13 @@ async def _seed(api, world, db) -> dict:
 
 
 async def _import(api, content: bytes) -> tuple[uuid.UUID, dict]:
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={"file": ("export.zip", content, "application/zip")},
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", content, "application/zip")},
+        )
     )
     assert response.status_code == 201, response.text
     body = response.json()

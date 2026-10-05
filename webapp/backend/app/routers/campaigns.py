@@ -5,7 +5,6 @@ parameterised paths (/{campaign_id}) so FastAPI matches them first.
 """
 
 import asyncio
-import errno
 import logging
 import re
 import uuid
@@ -138,6 +137,9 @@ from app.services.audience_service import (
 )
 from app.services.bot_post_facts import display_name
 from app.services.url_policy_service import is_discord_webhook_url
+from app.schemas.campaign_import import (
+    ImportJobResponse,
+)
 from app.schemas.loot import (
     CustodyIn,
     CustodyOut,
@@ -1363,69 +1365,10 @@ async def create_campaign(
 # ── Import (literal path — must precede /{campaign_id}) ───────────────────────
 
 
-class ImportLeftOut(BaseModel):
-    """A sheet the import could not bring (#991): the page it is on, and the
-    rules it was made under, which this server does not have."""
-
-    page: str
-    rules: str
-
-
-class ImportFileLeftOut(BaseModel):
-    """A file the import did not bring (#991 part 2): a page's picture, an
-    attachment on a page, or a map's picture. Its page or its map came."""
-
-    kind: Literal["picture", "attachment", "map"]
-    # The page's title, or the map's name.
-    name: str
-    # ``export``: the export left it out, to stay within the limit of the
-    # server that made it. ``limit``: with it this import would have unpacked
-    # to more than this server's limit. ``pixels``: the picture has more
-    # pixels than this server checks.
-    # ``too_large``: it is larger than this server, or the one that made the
-    # export, takes for one file of its kind. ``count``: the file holds more
-    # files of its kind than an import brings.
-    reason: Literal["export", "limit", "pixels", "too_large", "count"]
-    size_bytes: int | None = None
-
-
-class ImportRuleLinks(BaseModel):
-    """How many of the file's rules (shelf cards, pins and prep items of a
-    rule, and pages made from one) found their rules pack on this server."""
-
-    # Linked to the pack's record again.
-    relinked: int = 0
-    # Of those, the ones whose pack here is not known to be the version the
-    # file was made with: the record is found by name, and may read otherwise.
-    other_version: int = 0
-    # Brought in with their own copy and no link.
-    left_alone: int = 0
-    # Of those: this server has no such pack in use.
-    no_pack: int = 0
-    # Of those: the pack is here and has no record of that name.
-    no_entry: int = 0
-
-
-class ImportResponse(BaseModel):
-    id: uuid.UUID
-    name: str
-    unlinked_member_count: int
-    # The sheets whose definition is not on this server (#991). Their pages
-    # came in, with the block they printed; loading the rules and importing
-    # again brings the sheets. See ``sheet_archive``.
-    sheets_left_out: list[ImportLeftOut] = Field(default_factory=list)
-    # What became of the links to rules packs (#1070, export schema 19). All
-    # zero for a file that carries none. See ``rules_archive``.
-    rule_links: ImportRuleLinks = Field(default_factory=ImportRuleLinks)
-    # The files that did not come (#991 part 2, export schema 18), each with
-    # the page or the map it belongs to. See ``files_archive``.
-    files_left_out: list[ImportFileLeftOut] = Field(default_factory=list)
-
-
 @router.post(
     "/import",
-    response_model=ImportResponse,
-    status_code=status.HTTP_201_CREATED,
+    response_model=ImportJobResponse,
+    status_code=status.HTTP_202_ACCEPTED,
     # The body is read as it arrives (see below), so FastAPI is not told of a
     # ``File`` parameter and would document no body at all.
     openapi_extra={
@@ -1448,185 +1391,189 @@ async def import_campaign_endpoint(
     request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
-) -> ImportResponse:
+) -> ImportJobResponse:
     """Import a campaign from a Quest Board export zip (any authenticated user or admin).
 
     Always creates a brand-new campaign; never overwrites existing data.
     The importing user becomes the owner and the GM (#644).  Existing campaign members are
     imported as unlinked stubs pending GM assignment.
 
+    **The file is received here and read by the worker** (#1054, D281). The
+    answer is a 202 with the import's job, which ``GET /import/jobs/{id}``
+    follows to ``done`` (with what this route answered before: the new
+    campaign and what did not come with it) or ``failed`` (with the sentence
+    and the status the import would have been refused with).
+
     The file (multipart field ``file``) is received onto disk as it arrives
-    and read from there within bounds (#991 part 2, #1054,
-    ``archive_zip``). One larger than the import limit (Admin → Import a
+    (#991 part 2, ``archive_zip``), into a place the worker shares
+    (``import_jobs``). One larger than the import limit (Admin → Import a
     campaign) is a 413, refused on its ``Content-Length`` or, without one, the
-    moment it goes over. An archive that is not what it says it is, or
-    unpacks to more than the limit, is a 422.
+    moment it goes over. A file that is not a zip an export could have made
+    is a 422 here and now: that takes no reading. Everything that does (what
+    ``data.json`` says, each file in it) is the worker's, and its refusals
+    are the job's.
 
-    A page's attachments and the map come with their files (export schema
-    18). A file that would take the import past the limit is left out and
-    listed in the answer (``files_left_out``); one that is not what it says
-    it is refuses the import. An import that fails, for any reason and at
-    any point, leaves none of its files behind. A map's picture is checked by
-    the worker once the import has committed, and its tiles cut then
-    (``app.tasks.map_tiles.restore_imported_maps``, one task for all of them).
+    A person with an import already under way is a 429, and a server with
+    two under way a 503, before a byte of the body is read; "under way" is
+    arriving, waiting for the worker or being read.
     """
-    from app.services import archive_zip, files_service
-    from app.services.import_service import ImportError as ImportErr, import_campaign
+    from app.services import archive_zip, import_jobs
+    from app.services.import_service import ImportError as ImportErr
 
-    # A place in the in-flight limit, taken before a byte of the body is read
-    # (reviewer finding 3): a server already at its cap is a 503 with
-    # Retry-After, a user already importing a 429, and the slot is released on
-    # every path by the context manager. The 5/minute limiter above still
-    # applies; this bounds what one burst can hold open, which that does not.
-    async with archive_zip.import_slot(current_user.id):
+    # A place in the limits, taken before a byte of the body is read
+    # (reviewer finding 3) and held by the job's row until the job ends. The
+    # 5/minute limiter above still applies; this bounds what one burst can
+    # hold open and queue, which that does not.
+    job_id = (await import_jobs.open_job(db, current_user.id)).id
+    try:
         limit = await settings_service.get_campaign_import_limit_bytes(db)
         # Reading the limit opened a transaction. An upload can take many
         # minutes, and a connection held idle in a transaction for all of them
         # is one the pool does not have: end it here. Nothing has been written.
         await db.commit()
 
-        upload = await archive_zip.spool_upload(request, limit)
-        report: dict = {}
-        committed = False
-        commit_tried = False
+        upload = await archive_zip.spool_upload(
+            request,
+            limit,
+            spool=lambda: import_jobs.open_receiving(job_id),
+            arriving=import_jobs.Heartbeat(db, job_id),
+        )
         try:
-            try:
-                archive = await archive_zip.off_loop(
-                    archive_zip.Archive, upload.file, limit
-                )
-                campaign = await import_campaign(archive, current_user, db, report)
-            except ImportErr as exc:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
-                )
-            except OSError as exc:
-                if exc.errno in (errno.ENOSPC, errno.EDQUOT):
-                    # The media volume filled up as a file was stored.
-                    raise HTTPException(
-                        status_code=507,
-                        detail=(
-                            "This server ran out of room while storing the "
-                            "campaign's files. Nothing was imported."
-                        ),
-                    ) from None
-                raise
-
-            commit_tried = True
-            await db.commit()
-            committed = True
-            await db.refresh(campaign)
-        finally:
-            # Closing it is removing it: the file never had a name.
-            upload.file.close()
-            # The files the import wrote are the new campaign's, and if the
-            # import did not commit there is no such campaign (#991 part 2):
-            # a refusal, an error, a failed commit or the client going away,
-            # on the first page or the last map. Queued on the archive
-            # thread, behind any read still running there, before anything
-            # is awaited: so it happens even if this request is cancelled
-            # again while it waits, and nothing is written after it.
-            #
-            # One case is not known to have failed: the commit was sent and
-            # the wait for it raised or was cancelled. It may have landed,
-            # and then these are a live campaign's files. So after a commit
-            # was tried they go only if a fresh look finds no such campaign;
-            # if the look cannot be had, they stay. (Files left with no
-            # campaign are a waste of disk. Files removed from under a
-            # campaign are its handouts and maps.)
-            new_id = report.get("campaign_id")
-            if (
-                not committed
-                and new_id is not None
-                and (not commit_tried or await _import_never_landed(new_id))
-            ):
-                await asyncio.shield(
-                    archive_zip.after_reads(
-                        files_service.discard_campaign_media, report["campaign_id"]
-                    )
-                )
-
-        await _check_imported_maps(
-            db, report.get("campaign_id"), report.get("maps_to_check") or []
-        )
-
-    from sqlalchemy import select as sel, func as sqlfunc
-    from app.models.unlinked_member import UnlinkedMember as UnlinkedMemberModel
-
-    stub_count = (
-        await db.scalar(
-            sel(sqlfunc.count())
-            .select_from(UnlinkedMemberModel)
-            .where(UnlinkedMemberModel.campaign_id == campaign.id)
-        )
-    ) or 0
-
-    return ImportResponse(
-        id=campaign.id,
-        name=campaign.name,
-        unlinked_member_count=stub_count,
-        sheets_left_out=report.get("sheets_left_out") or [],
-        rule_links=report.get("rule_links") or {},
-        files_left_out=report.get("files_left_out") or [],
-    )
-
-
-async def _import_never_landed(campaign_id: uuid.UUID) -> bool:
-    """Whether the campaign an import was committing is known not to exist:
-    asked in a session of its own, after a commit that did not return. True
-    only for a look that worked and found no row."""
-    from sqlalchemy import select as sel
-
-    from app.database import task_session
-    from app.models.campaign import Campaign
-
-    try:
-        # A connection of its own, outside the pool the lost commit came from
-        # (and the only session helper allowed outside database.py, #814).
-        async with task_session() as fresh:
-            found = await fresh.scalar(
-                sel(Campaign.id).where(Campaign.id == campaign_id)
+            # What can be told without reading anything: it is a zip, with
+            # an end record, no more entries than an export has, none
+            # encrypted or oddly compressed or named twice, and a data.json.
+            await archive_zip.off_loop(_check_import_container, upload.file, limit)
+        except ImportErr as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
             )
-    except Exception:  # noqa: BLE001 — not known, so not assumed
-        logger.warning(
-            "Could not tell whether imported campaign %s was committed; "
-            "its files are kept",
-            campaign_id,
+        finally:
+            upload.file.close()
+        import_jobs.keep_upload(job_id)
+        if not await import_jobs.set_waiting(db, job_id, limit):
+            # The job was taken for dead while its file arrived.
+            raise archive_zip.stalled_upload()
+        await db.commit()
+    except Exception:
+        # Refused, or failed: the answer is this request's, so there is no
+        # job to follow and no file to keep.
+        import_jobs.remove_upload(job_id)
+        try:
+            await import_jobs.drop_job(db, job_id)
+            await db.commit()
+        except Exception:  # noqa: BLE001 — the sweep removes a row left behind
+            logger.warning("import %s: could not forget its job", job_id)
+        raise
+    except BaseException:
+        # The client went away, or the request was cancelled. The row is
+        # forgotten in a session of its own, which this request's teardown
+        # cannot close under it; if that fails, a job that has stopped
+        # arriving holds no place after five minutes and the sweep removes it.
+        import_jobs.remove_upload(job_id)
+        forgetting = asyncio.ensure_future(_forget_import_job(job_id))
+        _forgetting.add(forgetting)
+        forgetting.add_done_callback(_forgetting.discard)
+        raise
+
+    # Committed, then queued (#850). If it cannot be queued the person is
+    # told now, and nothing is left waiting for a worker that was never asked.
+    try:
+        await import_jobs.queue(job_id)
+    except Exception:  # noqa: BLE001 — the broker is away
+        logger.warning("import %s: could not be queued", job_id)
+        await import_jobs.fail(
+            db, job_id, import_jobs.NOT_QUEUED, only_from=("waiting",)
         )
-        return False
-    return found is None
+        await db.commit()
+        import_jobs.remove_upload(job_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=import_jobs.NOT_QUEUED[1],
+        )
+    job = await import_jobs.get_job(db, job_id)
+    return ImportJobResponse(**import_jobs.view(job))
 
 
-async def _check_imported_maps(
-    db: AsyncSession, campaign_id: uuid.UUID | None, map_ids: list[uuid.UUID]
-) -> None:
-    """Ask the worker to check the imported maps' pictures and cut their
-    tiles, now that the import has committed (#991 part 2). **One task for
-    the import**, which takes its maps in turn (#1077): a task per map held
-    both of the worker's slots until the last map was done. If it could not
-    be queued, each map says so on its page and its unchecked file is
-    removed: an import that worked is not failed for it."""
-    if not map_ids or campaign_id is None:
-        return
-    from app.models.map import Map
-    from app.tasks.map_tiles import IMPORTED_CHECK_DIED, restore_imported_maps
+#: The clean-ups of cancelled imports that are still running, held so they
+#: are not collected half-way.
+_forgetting: set = set()
+
+
+def _check_import_container(fileobj, limit: int) -> None:
+    """Open the upload as an archive and let it go: every check
+    ``archive_zip.Archive`` makes on opening, and that there is a
+    ``data.json`` in it. Nothing is decompressed. Blocking."""
+    from app.services import archive_zip
+    from app.services.import_service import NO_DATA_JSON, ImportError as ImportErr
+
+    archive = archive_zip.Archive(fileobj, limit)
+    try:
+        if not archive.has("data.json"):
+            raise ImportErr(NO_DATA_JSON)
+    finally:
+        archive.close()
+
+
+async def _forget_import_job(job_id: uuid.UUID) -> None:
+    """Remove the row of an import whose request was cancelled while its
+    file arrived."""
+    from app.database import task_session
+    from app.services import import_jobs
 
     try:
-        await enqueue(restore_imported_maps, str(campaign_id))
-        return
-    except Exception:  # noqa: BLE001 — the broker is down; told on the maps
-        logger.warning(
-            "Could not queue the check of campaign %s's %d imported map(s)",
-            campaign_id,
-            len(map_ids),
+        # The only session helper allowed outside database.py (#814).
+        async with task_session() as fresh:
+            await import_jobs.drop_job(fresh, job_id)
+            await fresh.commit()
+    except Exception:  # noqa: BLE001 — the sweep removes a row left behind
+        logger.warning("import %s: could not forget its job", job_id)
+
+
+@router.get("/import/jobs/latest", response_model=ImportJobResponse | None)
+async def get_my_latest_import(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ImportJobResponse | None:
+    """The caller's own newest import (#1054): one waiting or being read, or
+    one that ended in the last day. ``null`` when there is none.
+
+    For the page that started an import and was left: it asks on the way
+    back in. Only ever the caller's own, an administrator's included.
+    """
+    from app.services import import_jobs
+
+    job = await import_jobs.latest_job(db, current_user.id)
+    return None if job is None else ImportJobResponse(**import_jobs.view(job))
+
+
+@router.get("/import/jobs/{job_id}", response_model=ImportJobResponse)
+async def get_import_job(
+    job_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ImportJobResponse:
+    """Where an import has got to (#1054).
+
+    ``waiting`` for the worker, ``working`` while it is read, ``done`` with
+    ``result`` (the new campaign and what did not come with it), or
+    ``failed`` with ``detail`` and ``status_code``: the sentence and the
+    status the import would have been refused with.
+
+    For the person who started it, and an instance administrator. To anyone
+    else it is a 404, the same as a job that does not exist: a refusal's
+    sentence can name what is in the file.
+    """
+    from app.services import import_jobs
+
+    job = await import_jobs.readable_job(
+        db, job_id, current_user.id, bool(current_user.is_admin)
+    )
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Import not found"
         )
-    for map_id in map_ids:
-        m = await db.get(Map, map_id)
-        if m is None:
-            continue
-        m.tiles_status = "failed"
-        m.tiles_failure_reason = IMPORTED_CHECK_DIED
-        files_service.imported_map_path(m.campaign_id, m.id).unlink(missing_ok=True)
-    await db.commit()
+    return ImportJobResponse(**import_jobs.view(job))
 
 
 # ── Join (literal path — must precede /{campaign_id}) ─────────────────────────

@@ -26,6 +26,7 @@ from app.models.safety import SafetyEntry, SafetySubmission
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
 from app.services import account_deletion_service, safety_service
+from tests.import_answer import import_answer
 
 
 def _safety(campaign: Campaign) -> str:
@@ -685,15 +686,17 @@ async def test_an_import_restores_the_lists(
     await _entry(db, campaign, "veil", "Torture", 0)
     await _entry(db, campaign, "veil", "Spiders, in detail", 1)
 
-    resp = await gm_client.post(
-        "/api/campaigns/import",
-        files={
-            "file": (
-                "export.zip",
-                await _export(gm_client, campaign),
-                "application/zip",
-            )
-        },
+    resp = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={
+                "file": (
+                    "export.zip",
+                    await _export(gm_client, campaign),
+                    "application/zip",
+                )
+            },
+        )
     )
     assert resp.status_code == 201
     new_id = uuid.UUID(resp.json()["id"])

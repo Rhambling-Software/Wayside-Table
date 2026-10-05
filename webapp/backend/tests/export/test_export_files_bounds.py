@@ -35,7 +35,6 @@ from sqlalchemy import select
 
 from app.models.lore_entry import LoreAttachment, LoreEntry
 from app.models.map import Atlas, Map, MapLink
-from app.routers import campaigns as campaigns_router
 from app.services import (
     atlas_archive,
     files_archive,
@@ -530,38 +529,64 @@ async def test_a_commit_that_did_not_return_is_looked_up_before_files_are_remove
     api, world, db, media_root, queued, discarded, monkeypatch, landed, kept
 ):
     """The commit was sent and the wait for it raised. If it landed, the
-    files are a live campaign's handouts and maps."""
+    files are a live campaign's handouts and maps.
+
+    Since #1054 the worker's task makes that commit, and what says whether
+    it landed is the job's own row: "done" is written in the import's
+    transaction, so a job that reads "working" has no campaign."""
+    from sqlalchemy import delete, update
+
+    from app.models.campaign import Campaign
+    from app.models.import_job import ImportJob
+    from app.tasks import import_jobs as import_tasks
+
     real = db.commit
-    calls = []
+    real_end = import_tasks._end_unfinished
+    seen = []
 
     async def lost_reply():
         await real()
-        calls.append(1)
-        # The route's first commit only ends the read of the limit. The
-        # second is the import's.
-        if len(calls) == 2:
+        # The commit that follows the job's "done" is the import's.
+        job = (await db.execute(select(ImportJob))).scalars().first()
+        if job is not None and job.status == "done" and not seen:
+            seen.append(job.id)
+            if landed is False:
+                # It never reached the database: the job is as it was, and
+                # there is no campaign.
+                made = job.campaign_id
+                await db.execute(
+                    update(ImportJob)
+                    .where(ImportJob.id == job.id)
+                    .values(status="working", result=None, campaign_id=None)
+                )
+                await db.execute(delete(Campaign).where(Campaign.id == made))
             raise ConnectionError("the connection dropped as the commit returned")
 
-    async def look(campaign_id):
-        return not landed
+    async def end(job_id, words):
+        if landed is None:
+            # The look itself cannot be had: nothing is assumed, nothing removed.
+            raise ConnectionError("the database is not answering")
+        return await real_end(job_id, words)
 
     monkeypatch.setattr(db, "commit", lost_reply)
-    if landed is None:
-        # The look itself cannot be had: nothing is assumed, nothing removed.
-        import app.database as database
-
-        def no_session():
-            raise ConnectionError("the database is not answering")
-
-        monkeypatch.setattr(database, "task_session", no_session)
-    else:
-        monkeypatch.setattr(
-            campaigns_router, "_import_never_landed", look, raising=False
-        )
+    monkeypatch.setattr(import_tasks, "_end_unfinished", end)
     file = _file()
     file["lore_entries"][0]["attachments"] = [{"asset_path": "media/files/a.txt"}]
-    with pytest.raises(ConnectionError, match="as the commit returned"):
-        await _post(api, _archive(file, **{"media/files/a.txt": b"kept?\n"}))
+    content = _archive(file, **{"media/files/a.txt": b"kept?\n"})
+    if landed is None:
+        # Nobody could look: the task raised, the job is as the database
+        # has it (the hourly sweep comes to one left "working"), and
+        # nothing of it was touched.
+        response = await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", content, "application/zip")},
+        )
+        assert response.status_code == 202
+    else:
+        response = await _post(api, content)
+        assert response.status_code == (201 if landed else 500)
     assert bool(discarded) is not kept
     stored = [p for p in _files_under(media_root) if p.suffix == ".txt"]
     assert len(stored) == (1 if kept else 0)

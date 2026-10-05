@@ -34,6 +34,7 @@ from app.models.shelf_card import ShelfCard
 from app.models.shelf_pin import ShelfPin
 from app.models.shelf_reveal import ShelfReveal, ShelfRevealMessage
 from tests.test_reference_search import make_entry, make_pack
+from tests.import_answer import import_answer
 
 GM_SECRET = "Mercy Adlam is the harbourmaster's sister."
 DISCORD_MESSAGE = "771100220033"
@@ -359,11 +360,13 @@ async def _export(api, world) -> tuple[bytes, dict]:
 
 
 async def _import(api, content: bytes) -> uuid.UUID:
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={"file": ("export.zip", content, "application/zip")},
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", content, "application/zip")},
+        )
     )
     assert response.status_code == 201, response.text
     return uuid.UUID(response.json()["id"])

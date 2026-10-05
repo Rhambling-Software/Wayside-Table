@@ -12,6 +12,7 @@ from app.models.audit_log import AuditLog
 from app.models.lore_entry import LoreEntry
 from app.models.lore_entry_version import LoreEntryVersion
 from app.services import wiki_edit, wiki_settings_service
+from tests.import_answer import import_answer
 
 
 def _lore(world, *parts) -> str:
@@ -543,11 +544,13 @@ async def test_the_wiki_settings_travel_in_an_export(api, world, db):
     )
     assert rel["audience"] == {"kind": "gm"} and rel["start_session_key"] is not None
 
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={"file": ("export.zip", exported.content, "application/zip")},
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", exported.content, "application/zip")},
+        )
     )
     assert response.status_code == 201, response.text
     new_id = uuid.UUID(response.json()["id"])

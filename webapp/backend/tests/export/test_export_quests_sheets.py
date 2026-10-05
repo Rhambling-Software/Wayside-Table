@@ -54,6 +54,7 @@ from tests.export.test_export_bin import _export, _import, _ok, _rows, _zip
 from tests.sheets.test_sheet_content_packs import FIXTURES, _add, _character_sheet
 from tests.sheets.test_sheet_content_packs import _import as _import_pack
 from tests.sheets.test_sheets_server import TEST_CREATURE, _test_system
+from tests.import_answer import import_answer
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -938,11 +939,13 @@ async def test_a_sheet_under_a_packs_definition_comes_in_under_that_definition_o
     for change in ({"digest": "0" * 64}, {"system": "a-system-nobody-has"}):
         other = copy.deepcopy(data)
         _file_page(other, "The harbour pilot")["sheet"]["definition"].update(change)
-        response = await api(
-            "dana",
-            "POST",
-            "/api/campaigns/import",
-            files={"file": ("export.zip", _zip(other), "application/zip")},
+        response = import_answer(
+            await api(
+                "dana",
+                "POST",
+                "/api/campaigns/import",
+                files={"file": ("export.zip", _zip(other), "application/zip")},
+            )
         )
         assert response.status_code == 201, response.text
         assert response.json()["sheets_left_out"] == [
@@ -1355,11 +1358,13 @@ async def test_the_refusal_is_a_422_at_the_route(api, world, db):
     for where, bad in ((0, {"quest": {"status": "won"}}), (1, {"sheet": "x"})):
         file = _file()
         file["lore_entries"][where].update(bad)
-        response = await api(
-            "dana",
-            "POST",
-            "/api/campaigns/import",
-            files={"file": ("export.zip", _zip(file), "application/zip")},
+        response = import_answer(
+            await api(
+                "dana",
+                "POST",
+                "/api/campaigns/import",
+                files={"file": ("export.zip", _zip(file), "application/zip")},
+            )
         )
         assert response.status_code == 422, response.text
         assert set(response.json()) == {"detail"}
@@ -1393,11 +1398,13 @@ ODD_VALUES = [
 async def test_odd_values_in_a_sheet_are_never_a_500(api, world, db, odd):
     file = _file()
     file["lore_entries"][1]["sheet"].update(odd)
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={"file": ("export.zip", _zip(file), "application/zip")},
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", _zip(file), "application/zip")},
+        )
     )
     assert response.status_code in (201, 422), response.text
     if response.status_code == 422:
@@ -1928,11 +1935,13 @@ async def test_odd_stats_that_come_in_are_read_without_a_500(api, world, db, sta
 
     file = _file("16")
     file["lore_entries"][1]["stats"] = stats
-    response = await api(
-        "dana",
-        "POST",
-        "/api/campaigns/import",
-        files={"file": ("export.zip", _zip(file), "application/zip")},
+    response = import_answer(
+        await api(
+            "dana",
+            "POST",
+            "/api/campaigns/import",
+            files={"file": ("export.zip", _zip(file), "application/zip")},
+        )
     )
     assert response.status_code in (201, 422), response.text
     if response.status_code == 422:
