@@ -492,6 +492,82 @@ def discard_campaign_media(campaign_id: uuid.UUID) -> None:
         shutil.rmtree(directory, ignore_errors=True)
 
 
+def campaign_media_roots() -> list[Path]:
+    """Every directory under ``media_root`` that holds one sub-directory per
+    campaign, named by the campaign's id: the private store, and the public
+    one from before #894 (page pictures then)."""
+    root = Path(settings.media_root)
+    return [root / _PRIVATE_ROOT / "campaigns", root / "campaigns"]
+
+
+def tree_stats(directory: Path) -> tuple[float, int, int]:
+    """``(newest mtime, bytes, files)`` of *directory* and all under it.
+
+    The newest is over files and directories alike, the directory itself
+    included, so a file added or removed anywhere counts. Symlinks are
+    measured as themselves and never entered (``os.walk`` does not follow
+    them), so nothing outside the tree is read."""
+    import os
+
+    newest = directory.lstat().st_mtime
+    size = 0
+    files = 0
+    for current, dirnames, filenames in os.walk(directory, followlinks=False):
+        for name in dirnames + filenames:
+            path = os.path.join(current, name)
+            try:
+                info = os.lstat(path)
+            except OSError:
+                continue  # gone since the listing: an import or upload moving
+            newest = max(newest, info.st_mtime)
+            if name in filenames:
+                size += info.st_size
+                files += 1
+            elif os.path.islink(path):
+                # A link to a directory is listed with the directories but is
+                # not entered: a file, as far as this count goes.
+                files += 1
+    return newest, size, files
+
+
+def remove_campaign_dir(path: Path) -> None:
+    """Remove one campaign's directory, refusing anything that is not a real
+    directory inside ``media_root``. A symlink is never followed (and one at
+    *path* itself is refused); links inside the tree are removed as links.
+
+    Raises ``ValueError`` for a refused path and ``OSError`` for a failed
+    removal; the caller decides what a failure means."""
+    import shutil
+
+    root = Path(settings.media_root).resolve()
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError(f"{path} is not a real directory")
+    resolved = path.resolve()
+    if root not in resolved.parents:
+        raise ValueError(f"{path} is outside the media root")
+    shutil.rmtree(resolved)
+
+
+def remove_purged_campaign_media(campaign_id: uuid.UUID) -> None:
+    """Remove the files of a campaign whose row has been deleted for good.
+    Called only once that delete has committed. Never raises: a directory
+    that stays is for the orphan sweep to take later."""
+    import logging
+
+    for root in campaign_media_roots():
+        directory = root / str(campaign_id)
+        if not directory.exists() and not directory.is_symlink():
+            continue
+        try:
+            remove_campaign_dir(directory)
+        except (OSError, ValueError):
+            logging.getLogger(__name__).warning(
+                "Could not remove the files of purged campaign %s at %s",
+                campaign_id,
+                directory,
+            )
+
+
 def map_tile_dir(campaign_id: uuid.UUID, map_id: uuid.UUID) -> Path:
     """Where :mod:`app.tasks.map_tiles` writes this map's tile pyramid — the
     real filesystem path, for the Celery task, which runs off any request."""

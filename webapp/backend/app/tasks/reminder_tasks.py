@@ -4245,7 +4245,14 @@ async def _purge_trashed_campaigns_async() -> dict[str, int]:
                 "campaign_names": names[:50],
             },
         )
+        purged_ids = [c.id for c in due]
         await db.commit()
+        # Files go only after the delete has committed: a purge that failed
+        # must not have lost them. Nothing else removes them (#1075).
+        from app.services import files_service
+
+        for purged_id in purged_ids:
+            files_service.remove_purged_campaign_media(purged_id)
         logger.info(
             "purge_trashed_campaigns: purged=%d considered=%d retention_days=%d",
             counts["purged"],
@@ -8133,3 +8140,157 @@ async def _unstick_lost_tasks_async(
             logger.info("unstick_lost_tasks: nothing stranded")
 
     return counts
+
+
+# ── Orphan campaign media sweep (#1075) ──────────────────────────────────────
+
+#: A directory is left alone unless nothing in it has changed for this long.
+#: An import makes its campaign's directory before the row is committed, and a
+#: killed one leaves it behind, so "no row" alone cannot tell the two apart.
+#: Everything that can still be writing is far shorter: an upload stalls out at
+#: 120 s (UPLOAD_STALL_SECONDS) and only a couple run at once, an import's maps
+#: are walked within about 3 hours (the walk gives up after that), and the
+#: hourly watchdog drops walk state at 8 hours (STUCK_TASK_THRESHOLD_HOURS).
+#: A day is past all of them, so by then an import has landed (and the row
+#: exists) or died.
+ORPHAN_MEDIA_MIN_AGE_HOURS = 24
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.sweep_orphan_campaign_media",
+)
+def sweep_orphan_campaign_media() -> None:
+    """Remove campaign media directories that no campaign row owns (#1075).
+
+    Runs daily via Celery Beat. Idempotent; safe beside imports and uploads
+    (see ORPHAN_MEDIA_MIN_AGE_HOURS).
+    """
+    import asyncio
+
+    asyncio.run(_sweep_orphan_campaign_media_async())
+
+
+async def _sweep_orphan_campaign_media_async(
+    min_age_hours: float = ORPHAN_MEDIA_MIN_AGE_HOURS,
+) -> dict[str, int]:
+    """Separated for testing. Returns ``removed``, ``bytes``, ``files``,
+    ``failed``."""
+    import logging
+    import time
+    import uuid as _uuid
+
+    from sqlalchemy import select
+
+    from app.database import task_session
+    from app.models.campaign import Campaign
+    from app.services import files_service
+    from app.tasks import map_tiles
+
+    logger = logging.getLogger(__name__)
+    totals = {"removed": 0, "bytes": 0, "files": 0, "failed": 0}
+    cutoff = time.time() - min_age_hours * 3600
+
+    # Candidates first, from the disk alone.
+    candidates: dict[_uuid.UUID, list] = {}
+    for root in files_service.campaign_media_roots():
+        try:
+            entries = list(root.iterdir())
+        except OSError:
+            continue  # no such root yet
+        for entry in entries:
+            try:
+                campaign_id = _uuid.UUID(entry.name)
+            except ValueError:
+                continue
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            candidates.setdefault(campaign_id, []).append(entry)
+
+    if candidates:
+        # Trashed campaigns have a row too and are deliberately included: the
+        # question is "is there a row", not "is it live".
+        async with task_session() as db:
+            existing = set(
+                (
+                    await db.execute(
+                        select(Campaign.id).where(Campaign.id.in_(list(candidates)))
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            # "No row" is only evidence when the table can be believed. An
+            # empty one is what a database that is being restored, was just
+            # replaced, or is the wrong one looks like, and from there every
+            # campaign's files would read as nobody's. Nothing is removed
+            # then: an orphan kept another day costs disk, and files removed
+            # ahead of a restore cannot be had back.
+            any_campaign = (
+                await db.execute(select(Campaign.id).limit(1))
+            ).first() is not None
+
+        if not any_campaign:
+            logger.warning(
+                "sweep_orphan_campaign_media: there are %d campaign media "
+                "directories and no campaign rows at all; nothing was removed. "
+                "If this server really has no campaigns, remove them by hand.",
+                sum(len(d) for d in candidates.values()),
+            )
+            return totals
+
+        for campaign_id, directories in candidates.items():
+            if campaign_id in existing:
+                continue
+            kept = False
+            for directory in directories:
+                try:
+                    newest, size, files = files_service.tree_stats(directory)
+                    if newest > cutoff:
+                        kept = True
+                        continue
+                    files_service.remove_campaign_dir(directory)
+                except (OSError, ValueError) as exc:
+                    kept = True
+                    totals["failed"] += 1
+                    logger.warning(
+                        "sweep_orphan_campaign_media: could not remove %s: %s",
+                        directory,
+                        exc,
+                    )
+                    continue
+                totals["removed"] += 1
+                totals["bytes"] += size
+                totals["files"] += files
+                logger.info(
+                    "sweep_orphan_campaign_media: removed %s bytes=%d files=%d",
+                    directory,
+                    size,
+                    files,
+                )
+            if kept:
+                continue  # something of this id is still in use: leave its state
+            # The map walk's own state for this id, under the same age rule.
+            state = map_tiles.import_walk_state_path(campaign_id)
+            for path in (state, state.with_suffix(".lock")):
+                try:
+                    if (
+                        path.is_file()
+                        and not path.is_symlink()
+                        and path.stat().st_mtime <= cutoff
+                    ):
+                        path.unlink()
+                except OSError as exc:
+                    logger.warning(
+                        "sweep_orphan_campaign_media: could not remove %s: %s",
+                        path,
+                        exc,
+                    )
+
+    logger.info(
+        "sweep_orphan_campaign_media: removed=%d bytes=%d files=%d failed=%d",
+        totals["removed"],
+        totals["bytes"],
+        totals["files"],
+        totals["failed"],
+    )
+    return totals
