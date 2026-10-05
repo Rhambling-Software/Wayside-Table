@@ -2062,7 +2062,15 @@ for an import to finish.
 - **Time, and what ends an import that cannot finish.** The upload is the only
   part a proxy waits for now (the frontend's nginx waits 30 minutes on the
   import route); the reading is not a request. An upload that sends nothing
-  for 2 minutes is ended (`408`). After that:
+  for 2 minutes is ended (`408`), and so is one that, two minutes in, has
+  averaged under **64 KiB a second** (about half a megabit) since it began.
+  The second bound is there because the first is not enough: a client that
+  sends one byte every hundred seconds is never silent for two minutes, and
+  two accounts doing that held both of the server's places for as long as
+  they liked. With it a place is held for at most the import limit at that
+  rate, 4.6 hours for 1 GB, and only by really sending the gigabyte. An
+  honest slow line passes: 1 GB at 5 Mbit/s is 27 minutes, and at 1 Mbit/s
+  2.3 hours. After that:
   - a job the worker has not got to is queued again every hour once it has
     waited a quarter of an hour (its message may have been lost), and ended
     as failed after 8 hours;
@@ -2071,7 +2079,16 @@ for an import to finish.
     lock held gives its slot in the worker back and asks again, for up to
     about an hour, and then fails saying the server was busy. A map's check
     waits for an import the same way;
-  - reading is stopped after 45 minutes;
+  - reading is stopped after 45 minutes, and the job says it took too
+    long whatever the import was in the middle of. If the import does not
+    hear that (Celery's "soft" limit), the worker kills the process two
+    minutes later (the "hard" limit). The task is then handed back to the
+    queue rather than dropped, and its next delivery ends the job within
+    seconds, with the same words, and removes what it stored. Seen on a
+    real worker: `Hard time limit (20s) exceeded for
+    app.tasks.import_jobs.read_import[…]`, the process `exited with 'signal
+    9 (SIGKILL)'`, the task `received` once more two seconds later, and the
+    job failed, with no campaign, no files and no upload left;
   - **an import whose worker dies is not tried again.** A file that needed
     more memory than the worker has would otherwise be handed to the next
     process to kill that one too. The job says the server stopped while
@@ -2085,7 +2102,7 @@ for an import to finish.
   upload. Because the campaign and the job's "done" are written in one
   database transaction, an import that did not finish has made no campaign.
 
-**Files in an archive, and the media volume (export schema 18).****Files in an archive, and the media volume (export schema 18).** An export
+**Files in an archive, and the media volume (export schema 18).** An export
 carries each page's picture and attachments and each map's original image
 (#991 part 2). Three things follow for whoever runs the server.
 
@@ -2109,8 +2126,13 @@ carries each page's picture and attachments and each map's original image
   removed when the job ends. That includes a worker killed mid-import: the id
   the campaign was to have is written on the job before any file is stored,
   so the next delivery of the task, or the hourly task, removes the directory
-  when it ends the job. The daily sweep of directories with no campaign
-  (#1075, below) is still the backstop.
+  when it ends the job. The files go only once whatever was still reading
+  the archive has finished (a read that outlives the import cannot write a
+  file after them), and only if no campaign has that id. The daily sweep of
+  directories with no campaign (#1075, below) is still the backstop.
+- **An account with an import under way cannot be deleted** until the import
+  ends (`409`, "This account has a campaign import in progress…"): the
+  import is making a campaign that account will own.
 
 **Rules and content packs in an import (export schema 19, #1070).** A campaign
 does not carry the content packs it used: Quest Board ships no game content,
@@ -2560,6 +2582,9 @@ Four things keep that inside the worker's gigabyte:
   is watched, and when it has **grown by 400 MB** the import is stopped and
   undone, and the job ends with "This file holds more than this server can
   read in one import." No campaign of the size a table plays comes near it.
+  The stop is sent again every second for as long as the process is still
+  over the mark and the import has not ended, so one that does not take is
+  not the end of the bound.
 - **A fresh process afterwards.** Python gives little of a large task's
   memory back: after two imports stopped for their size an idle worker stood
   at 365 MB where it had started at 208 MB. A worker process whose peak has
@@ -2567,7 +2592,11 @@ Four things keep that inside the worker's gigabyte:
   (`worker_max_memory_per_child` in `tasks/celery_app.py`). This applies to
   every task, and a map's check is the other one it catches. You will see
   `ForkPoolWorker-N` count upwards in the worker's log: that is this, and it
-  costs a fork.
+  costs a fork. Nothing is lost or run twice by it: on a worker of one
+  process, three quick tasks queued behind a 48-megapixel map's check, and
+  three behind a 24 MB import, were each received once and run once, by
+  `ForkPoolWorker-2`, as soon as the task before them ended (the first of
+  them waited 0.4 to 2.8 seconds for the new process).
 
 Through nginx on a seeded stack, with the worker idle at 166 to 208 MB: the
 dearest files to parse took the worker to 499 MB at most, 24 MB of session

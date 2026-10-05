@@ -276,6 +276,8 @@ campaign's *only GM*; that no longer blocks, and the campaign is simply left
 with no GM. Also refused while the user is the only administrator (#835), or
 is the server's owner (D68) — the owner has to hand the server on first (see
 "The server's own owner" below), whether or not another administrator exists.
+And refused while a campaign import the user started is waiting or being read
+(#1054): it is making a campaign they will own, and it ends within the hour.
 
 **Response `204 No Content`**
 
@@ -287,7 +289,9 @@ is the server's owner (D68) — the owner has to hand the server on first (see
     "campaigns": [{ "id": "uuid", "name": "string" }]
   }
   ```
-- `409` — The user is the only administrator, or is the server's owner. Body:
+- `409` — The user is the only administrator, is the server's owner, or has
+  an import in progress (`"This account has a campaign import in progress.
+  Wait for it to finish before deleting the account."`). Body:
   `{ "detail": "string" }`
 
 ---
@@ -5289,6 +5293,7 @@ An import is **under way** from the moment its upload begins until its job ends:
 
 - `503` `{"detail": "This server could not start reading the file. Nothing was imported. Try again in a few minutes."}`: the file was received and the worker could not be asked to read it (its queue is unreachable). The file is removed.
 - `408` `{"detail": "The upload stopped partway and was not received in time. Nothing was imported. Try again."}`: no bytes of the body arrived for 120 seconds while it was being received.
+- `408` `{"detail": "The upload was arriving too slowly to finish and was stopped. Nothing was imported. Try again on a faster connection."}`: more than 120 seconds in, the upload had averaged under 64 KiB a second (about 0.5 Mbit/s) since it began. A floor on progress, not only on silence, so that a client sending a byte now and then cannot hold one of the server's two places.
 
 **What is refused, each in words and with nothing imported** (#1054). The file is held on disk and read one named entry at a time; an entry's declared size is checked before it is read, and the bytes it really unpacks to are counted as they are read, so a file that lies about a size is refused without being unpacked. The first eight rows are refused by the request itself, as a `422` `{"detail": "…"}`. The rest need the file read, so they are the job's end: `status` `failed`, `status_code` `422`, and the sentence in `detail`.
 
@@ -5337,7 +5342,7 @@ A job that fails, beyond the `422`s and the `507` above:
 | `status_code` | `detail` | When |
 |---|---|---|
 | `500` | `The server stopped while it was reading this file. Nothing was imported. Try again; if it stops again, the file holds more than this server can read.` | The worker process died while reading (out of memory, a restart). **The file is not read a second time**; what it had stored is removed |
-| `500` | `Reading this file took longer than this server allows an import. Nothing was imported.` | 45 minutes of reading |
+| `500` | `Reading this file took longer than this server allows an import. Nothing was imported.` | 45 minutes of reading, whatever the import was in the middle of |
 | `500` | `Something went wrong on this server while it was reading the file. Nothing was imported. Try again.` | An error of the server's own |
 | `500` | `The uploaded file was no longer on this server when it came to be read. Nothing was imported. Try again.` | The upload was removed from under the job |
 | `503` | `This server was busy for too long to read the file. Nothing was imported. Try again.` | About an hour of asking for the worker's turn |

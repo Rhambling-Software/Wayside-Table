@@ -41,6 +41,12 @@
   past 300 MB is now replaced when its task ends, for every task
   (`worker_max_memory_per_child`): Python gives little of a large task's
   memory back, and the next one is counted on top of it.
+  **An upload now has to keep up**: one that, two minutes in, has averaged
+  under 64 KiB a second is ended with a `408`, because a client sending a
+  byte now and then was never silent for the two minutes the stall bound
+  needs and could hold one of the two places indefinitely (1 GB at 5 Mbit/s
+  takes 27 minutes and passes). **An account cannot be deleted while an
+  import it started is waiting or being read** (`409`).
   **The worker has to be running for an import to
   finish, and an upload waits on the media volume**, which needs room for two
   files of the import limit beside its media; `TRANSFER_SPOOL_DIR` now
