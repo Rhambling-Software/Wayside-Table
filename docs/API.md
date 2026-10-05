@@ -5250,7 +5250,7 @@ The worker must be running for a map to get its picture (`docs/OPERATIONS.md`, "
 Downloads a zip archive of all campaign data. Requires GM role. No request body.
 
 The archive contains:
-- `data.json` — everything, for `POST /api/campaigns/import` (schema version 19: a rule names its content pack and its record in it, as `rule_ref` on a shelf card, a pin and a prep item and `based_on_rule` on a page, described below (#1070); since 18, each page's `attachments` and the map in `atlas`, with their files, described below (#991 part 2); since 17, each page's `quest` and `sheet`, and `sheet_definitions`, described below (#991); since 16, `wiki_bin`, the wiki pages in the bin, described below (#1009); since 15, `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references — not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121) — never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–17, including 2–10's `private`/`public` notes and `session_notes`)
+- `data.json` — everything, for `POST /api/campaigns/import` (schema version 20: a sheet holds no id of a content pack or a record, and names each record it came from as `rule_ref`, described below (#1095); since 19, a rule names its content pack and its record in it, as `rule_ref` on a shelf card, a pin and a prep item and `based_on_rule` on a page, described below (#1070); since 18, each page's `attachments` and the map in `atlas`, with their files, described below (#991 part 2); since 17, each page's `quest` and `sheet`, and `sheet_definitions`, described below (#991); since 16, `wiki_bin`, the wiki pages in the bin, described below (#1009); since 15, `story_arcs`, `prep` and `shelf`, described below (#830); since 14, a wiki page's `body` holds its GM and private notes as blocks and each page carries its `audience`; since 13, `discussions`, the threads and posts with their audiences, answers, verdicts and canon references — not deleted threads, follows or reads; an import narrows every audience but `table` and `party` to the GMs and names writers who have no account (`imported_starter`, `imported_author`); since 12, `table_rules`, the campaign's standing lines and veils as `[{kind, text, sort}]` (#121) — never anything waiting in the anonymous safety queue; since 11, a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–17, including 2–10's `private`/`public` notes and `session_notes`)
 - `sessions/YYYY-MM-DD_<title>.md` — one file per non-cancelled session (title, date, summary, transcript if present, the table note under `## Notes`)
 - `wiki/<type>_<title>.md` — one file per approved lore entry that is not in the bin. A quest's file has a `## Quest` section (status, main or side, who gave it, the reward, the sessions it started and ended in, and its objectives), and a page with a sheet a `## Stat block` section (the block as the page prints it). Both are the GM's own view: an objective or a line the table does not read is there, followed by `  - Visibility: <kind>`, as a fact is
 - `media/lore/<key>.<ext>` — a live page's picture; `media/bin/lore/<key>.<ext>` — the picture of a page in the bin
@@ -5404,7 +5404,7 @@ Before schema 17 a quest came back as a plain page (no status, giver, reward or 
 - **Audiences are never widened.** A field's audience is `{kind, member_keys?, characters?}`. `table` and `party` (the main party) come back as they were, so what "Show the table" showed stays shown. `mine`, `chosen` and a party other than the main one come back as `gm` (D263). A narrowed audience is written as `gm`, never dropped: dropping it would hand the field back to its default, which for a character is the party's. The page's printed block (`stats`) carries each line's audience the same way and is narrowed the same way, in a file of any schema version; it is then written again from the sheet.
 - **A sheet's version history does not travel.** The sheet arrives with one version, "Imported with the campaign" (kind `import`), and "Put back" has nothing older to offer. No history in a campaign's export travels (not a page's, a summary's or a note's); `history.versions_left_behind` says how many versions stayed on the old server.
 - **A character still being started does not travel** (`status: creating`): it is its player's unfinished work and is tied to their account. Its player starts it again in the new campaign.
-- **Rows from content** keep their `ref` and `snapshot`. On a server without the pack the row reads from its snapshot and its name, marked as removed, as it does when a pack is taken away; on the server the file came from it finds its record again if the new campaign may use that pack.
+- **Rows from content** keep their `ref` and `snapshot`, and since schema 20 name their record instead of holding its id: see "A sheet's rows and their content packs", below. A row whose record this server does not have reads from its snapshot and its name, marked as removed, as it does when a pack is taken away.
 - **The definition is matched, never substituted.** A built-in definition is found by system, kind, version and key. Any other is found by system, kind, version and **digest**: only the same document (a generated one is made first if this server has that system's schema). **The import installs no definition**: only an administrator's content pack may bring one to a server. A sheet whose definition is not found is left out; its page arrives with the block it printed, as it did before schema 17, and the import's response names it:
 
 ```json
@@ -5545,7 +5545,45 @@ What an import does with one, looking only among this server's instance packs th
 "rule_links": {"relinked": 6, "other_version": 2, "left_alone": 3, "no_pack": 2, "no_entry": 1}
 ```
 
-`relinked` and `left_alone` count rows (a card, a pin, an item, a page), not records: one rule pinned across four sessions is five rows. Loading the pack on this server and importing the file again links what `no_pack` left alone. **A sheet's own rows** (a character's feats and spells, in `sheet.entries[].ref`) are not part of this: they are matched as they were before 19.
+`relinked` and `left_alone` count rows (a card, a pin, an item, a page and, since schema 20, a row of a sheet that came from a pack), not records: one rule pinned across four sessions is five rows. Loading the pack on this server and importing the file again links what `no_pack` left alone.
+
+#### A sheet's rows and their content packs (schema 20, #1095)
+
+A character sheet or a stat block keeps the id of a content pack and of a record in it in four places, all of them JSON:
+
+| Where | What it is |
+|-------|------------|
+| `sheet.entries[].ref` | A row that came from a pack (a feat, a dagger). The one a sheet is worked out from: a row reads its live record by this id, and its `snapshot` when there is none |
+| `sheet.resources.conditions.<slug>.ref` | A condition picked from a pack |
+| `sheet.data` | A choice made from content among the values: `{"name", "entry_id", "pack_id", "slug"}` |
+| `sheet.source_ref.creation.picked`, `sheet.source_ref.levels.<n>.choices` | What creation and each level-up kept |
+
+Until schema 20 the export wrote those ids and the import stored them as the file gave them. On another server they named nothing, so every row read as removed; and on any server they were ids a file had chosen. (A reader only ever followed one to a pack in use that is the instance's or the campaign's own, so no other campaign's content could be reached that way.)
+
+**Since schema 20 there is no `entry_id` and no `pack_id` in a sheet.** In each of the four places the file has `rule_ref` where they were, in the words of "Rules and their content packs", above:
+
+```json
+{"id": "…", "field": "inventory", "kind": "item", "name": "Dagger",
+ "ref": {"slug": "dagger", "name": "Dagger", "kind": "item",
+         "pack_name": "Pathfinder 2e character essentials", "licence_id": "orc",
+         "rule_ref": {"pack": {"key": "qb-pf2e-characters", "scope": "instance",
+                               "system_key": "pf2e", "version": "1", "sha256": "9f2c…"},
+                      "kind": "item", "slug": "dagger"}},
+ "snapshot": {"fields": {"…": "…"}, "level": 0, "traits": [], "summary": "…", "at": "…"}}
+```
+
+A place has no `rule_ref` when the exporting server no longer has the record, or when the pack is another campaign's (an id an older import stored: the export says nothing of it).
+
+**What an import does**, by the same look as the shelf's rules, in the same pass and under the same bound of 5,000 different records for the whole file (the shelf's and the pages' are looked for first):
+
+- **The record is here** (an instance pack in use, of that key and game system, with a record of that kind and slug): the place gets **this server's** `entry_id` and `pack_id`. A row then reads its live record, and with the same pack every number the sheet works out is the one it was.
+- **It is not** (no such pack; a pack that is disabled, of another game system, under a notice that is received or being reviewed, or a campaign's own; a pack without that record; a `rule_ref` that is not one): the place gets no id. A row keeps the rest of its `ref` and its `snapshot`, and reads from them, marked as removed. The sheet still works out, from the row's own copy.
+- **`rule_ref` is never stored**, and **no id a file gives is ever stored**: an `entry_id` or `pack_id` that is an id, anywhere in a sheet's `data`, `entries`, `resources` or `source_ref`, is dropped, in a file of any version.
+- **Only rows are counted** in `rule_links`. A condition and a kept choice name a record a row usually does too, and are linked without being counted.
+- **The sheet's one version** (kind `import`) is written from the sheet as stored, so it holds this server's ids or none.
+- Text the database cannot hold (a NUL, half a surrogate pair) anywhere in a sheet still refuses the import, as it always has, a `rule_ref` included.
+
+**A file older than schema 20** carries the old server's ids. They are dropped, a `rule_ref` in one is not read, and every row comes in standing alone, with its name, kind, slug and snapshot. That is how such a row has always read on another server. **On the server the file came from it used to find its record again by the id, and no longer does**: export the campaign again from a Quest Board with schema 20 to keep the links.
 
 #### What is in any other bin does not travel (#990)
 

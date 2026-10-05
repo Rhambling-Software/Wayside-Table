@@ -31,7 +31,8 @@
  * than one import brings. The page or the map itself always came.
  *
  * And what became of the rules (`rule_links`, #1070, IS-491). A rule on the
- * shelf, a pinned rule, a rule in a prep sheet and a page made from a rule
+ * shelf, a pinned rule, a rule in a prep sheet, a page made from a rule and,
+ * since #1095, a row of a character sheet or stat block that came from a pack
  * each point at an entry of a content pack, and an import finds that entry
  * again on this server by the pack's name and the entry's. It says how many
  * it found and how many it did not, and why: this server has no such pack in
