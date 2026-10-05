@@ -11,6 +11,8 @@ Security model:
 - Max upload size enforced before reading body.
 - Pixels counted from the header, and a picture over the bound refused, before
   anything is decoded (#1074).
+- A JPEG over the bound is not refused but decoded smaller, by libjpeg as it
+  reads, up to a ceiling for its kind, and stored at that size (#1096).
 """
 
 import asyncio
@@ -305,6 +307,89 @@ _JPEG_PROGRESSIVE_WEIGHT = 2
 #: 8K map took 1.3 s, and the time is linear in the scans). Counted from the
 #: raw bytes, before anything is decoded.
 _JPEG_MAX_SCANS = 32
+
+# ── A JPEG over the bound is made smaller on the way in (#1096) ─────────────
+#
+# libjpeg can decode a JPEG at a half, a quarter or an eighth of its size
+# *while it reads it* (``Image.draft``): the picture is never held at full
+# size, so a 48 MP photograph costs what the 12 MP picture it comes out as
+# costs. A page's picture or an image attachment that is a JPEG over the bound
+# is therefore decoded at the largest of those three scales whose result is
+# within the bound, and that is what is stored (the owner's decision of
+# 5 October 2026: "Shrink a too-large picture on the way in to the largest
+# size taken, and store that"). Three things about it, each measured
+# (``docs/OPERATIONS.md``, "A JPEG over the bound is made smaller"):
+#
+# * **There is no resize step, and so never an upscale.** The scales are
+#   powers of two, so what is stored has between a quarter of the bound and
+#   the bound. Coming nearer the bound would mean decoding at the next scale
+#   up, which is over the bound by up to four times, and resizing that down;
+#   and the picture that is over the bound is the thing that does not fit,
+#   however it is then resized (a 24 MP intermediate took +94 MB before any
+#   resize, +98 resized in strips, +208 with ``resize`` or ``thumbnail``).
+# * **What a scaled decode costs depends on the kind of JPEG**, so each has
+#   its own ceiling in *header* pixels, past which it is refused before
+#   anything is decoded, as before. A baseline JPEG is decoded a few rows at
+#   a time and costs only the picture it comes out as. A progressive or
+#   multi-scan one is held whole as coefficients first, two bytes a sample
+#   of the *full* picture whatever the scale: ``draft`` does not avoid that
+#   (a 12.5 MP one took +120 MB whole and +83 at half size; a 48 MP one
+#   +326 at half size), so its ceiling is low. A CMYK one is held twice, as
+#   it came and as RGB, so it is decoded to half the bound.
+# * **Only a frame libjpeg scales is shrunk** (:data:`_JPEG_SCALED_FRAMES`).
+#   Pillow sizes its row buffer from the scaled size it *expects*, and does
+#   not check what libjpeg then hands it (``JpegDecode.c``); libjpeg-turbo 3
+#   decodes a lossless JPEG (``SOF3``) and does not scale one, which would
+#   write full rows into a buffer sized for scaled ones. So the frame type is
+#   read from the bytes here (:func:`_jpeg_walk`), a file whose header that
+#   walk did not read in full to its first scan is not shrunk, and the size
+#   Pillow reports after ``draft`` is checked before anything is loaded
+#   (:func:`_decode_smaller`). Anything else over the bound is refused, as
+#   every picture over the bound was before.
+#
+# Only in the backend (not ``generous``): a map is decoded in the worker and
+# has its own, larger bound, and is not shrunk. And only a JPEG: Pillow has
+# no scaled decode for a PNG or a WebP, and reading a PNG's rows by hand to
+# reduce them in strips took 130 s for 24 MP, so those over the bound are
+# refused as before, and told that a JPEG may be larger.
+
+#: The scales libjpeg decodes at and ``Image.draft`` asks for, largest first.
+_JPEG_SCALES = (2, 4, 8)
+
+#: The JPEG frames a scaled decode is asked of: Huffman-coded baseline,
+#: extended sequential and progressive DCT. Not lossless (``SOF3``, which
+#: libjpeg does not scale), nor the differential, hierarchical or
+#: arithmetic-coded ones no camera or editor writes.
+_JPEG_SCALED_FRAMES = frozenset({0xC0, 0xC1, 0xC2})
+
+#: The most pixels, by its header, a baseline JPEG may have and still be
+#: taken (and made smaller): 12000×9000, a 108 MP camera's photograph. It is
+#: not a memory ceiling: a baseline JPEG costs what the picture it comes out
+#: as costs, whatever its own size (24 MP +25 to +35 MB, 48 MP +49 to +62,
+#: 100 MP +26 to +36, 178 MP +46 to +55, against +66 for the worst picture
+#: taken whole), and the slowest took under two seconds. It is where a
+#: photograph stops: Pillow itself opens nothing past 179 million, and no file
+#: inside the 8 MB upload cap is a photograph of this size.
+JPEG_SHRINK_MAX_PIXELS = 12000 * 9000
+
+#: What a progressive or multi-scan JPEG may cost beside a warm backend, in
+#: bytes for each pixel of the bound: five. It is what the largest one held
+#: whole costs (half the bound, :data:`_JPEG_PROGRESSIVE_WEIGHT`: six bytes a
+#: pixel of coefficients and four of picture, over half the bound's pixels;
+#: +60 MB measured). libjpeg holds the coefficients of the *full* picture
+#: whatever scale it is asked for, so a progressive JPEG over its bound is
+#: taken only while those, and the picture at half size beside them, stay
+#: inside this (:func:`_progressive_ceiling`): 6 + 1 bytes a pixel, so 5/7 of
+#: the bound, 8.95 million (+60 to +63 MB measured there). A quarter or an
+#: eighth would let in a few more pixels and store a sixteenth or a
+#: sixty-fourth of them; under this ceiling a half always fits.
+_PROGRESSIVE_BUDGET_BYTES = 5
+
+#: The coefficients libjpeg holds for a progressive JPEG, in bytes a pixel:
+#: two a sample, so six for three components that are not subsampled and
+#: eight for a CMYK one's four. Indexed by "is it CMYK". The worst case is
+#: assumed; a 4:2:0 photograph's are three (+48 MB at 12.5 MP, half size).
+_PROGRESSIVE_COEFFICIENT_BYTES = (6, 8)
 
 #: What an animated GIF costs, which is not its pixels times a number. Two
 #: things take the memory, and they were measured apart:
@@ -1089,12 +1174,11 @@ _JPEG_FRAMES = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 _JPEG_PROGRESSIVE_FRAMES = frozenset({0xC2, 0xC6, 0xCA, 0xCE})
 
 
-def _jpeg_profile(raw: bytes) -> tuple[bool, int]:
-    """``(progressive, scans)`` of the JPEG in *raw*, by walking its markers
-    in the bytes, and how many ``SOS`` scans it has. Nothing is decoded.
-    Entropy data is jumped over with :meth:`bytes.find` so a large file is
-    not walked byte by byte, and the walk stops once the scans pass
-    :data:`_JPEG_MAX_SCANS`.
+def _jpeg_walk(raw: bytes) -> tuple[bool, int, int]:
+    """``(progressive, scans, frame)`` of the JPEG in *raw*, by walking its
+    markers in the bytes. Nothing is decoded. Entropy data is jumped over
+    with :meth:`bytes.find` so a large file is not walked byte by byte, and
+    the walk stops once the scans pass :data:`_JPEG_MAX_SCANS`.
 
     *progressive* here means "libjpeg will hold the whole picture's
     coefficients while it reads", which is what costs the memory, and that is
@@ -1103,10 +1187,24 @@ def _jpeg_profile(raw: bytes) -> tuple[bool, int]:
     arithmetic-coded ``SOF10`` and ``SOF14``), and for a sequential file
     whose scans do not each carry every component (``jdinput.c``:
     ``comps_in_scan < num_components`` sets ``has_multiple_scans``). So all
-    of those count, as does any file with more than one scan."""
+    of those count, as does any file with more than one scan.
+
+    *frame* is the marker byte of the file's frame (``0xC0`` for a baseline
+    ``SOF0``), for the one question asked of it: may this file be decoded
+    smaller (:data:`_JPEG_SCALED_FRAMES`, #1096)? It is 0, which is "no",
+    unless the walk read exactly one frame and then a scan after it: for a
+    file with no frame before its first scan, with two, or whose header the
+    walk stopped in. libjpeg refuses the first two itself.
+
+    An escaped ``0xFF`` (``FF 00``) between segments is stepped over, as
+    Pillow and libjpeg both step over it (and :func:`_strip_jpeg` removes
+    it). Stopping the walk there, as this did until #1096, read a progressive
+    file that had one before its frame as an ordinary one of no scans."""
     progressive = False
     scans = 0
     components = 0
+    frames: list[int] = []
+    frame = 0
     at, end = 2, len(raw)
     while at < end - 1:
         if raw[at] != 0xFF:
@@ -1120,6 +1218,8 @@ def _jpeg_profile(raw: bytes) -> tuple[bool, int]:
             at += 1
             continue
         at += 2
+        if marker == 0x00:  # an escaped 0xFF outside a scan: all step over it
+            continue
         if marker == 0xD9:  # end of image
             break
         if marker in _JPEG_STANDALONE_MARKERS:  # SOI, EOI, RST: no length
@@ -1132,10 +1232,15 @@ def _jpeg_profile(raw: bytes) -> tuple[bool, int]:
         length = (raw[at] << 8) | raw[at + 1]
         if marker in _JPEG_PROGRESSIVE_FRAMES:
             progressive = True
-        if marker in _JPEG_FRAMES and at + 7 < end:
-            components = raw[at + 7]
+        if marker in _JPEG_FRAMES:
+            if scans == 0:
+                frames.append(marker)
+            if at + 7 < end:
+                components = raw[at + 7]
         if marker == 0xDA:  # a scan
             scans += 1
+            if scans == 1 and len(frames) == 1:
+                frame = frames[0]
             if scans > 1 or (at + 2 < end and raw[at + 2] < components):
                 progressive = True
             if scans > _JPEG_MAX_SCANS:
@@ -1154,51 +1259,80 @@ def _jpeg_profile(raw: bytes) -> tuple[bool, int]:
                 break
             continue
         at += length
+    return progressive, scans, frame
+
+
+def _jpeg_profile(raw: bytes) -> tuple[bool, int]:
+    """``(progressive, scans)`` of the JPEG in *raw*: :func:`_jpeg_walk`,
+    without the frame."""
+    progressive, scans, _frame = _jpeg_walk(raw)
     return progressive, scans
 
 
-def check_pixels(
-    source, max_pixels: int, *, generous: bool = False
-) -> tuple[int, int, int]:
-    """Refuse the picture in *source* (:class:`ImageTooLarge`) if it has more
-    than *max_pixels* over all its frames, or a side over
-    :data:`MAX_SIDE_PIXELS`; ``(width, height, frames)`` if it has not. Read
-    from the header: nothing is decoded, so this costs the same for a picture
-    of any size, and it is asked before anything that does decode.
+def _scaled(width: int, height: int, scale: int) -> tuple[int, int]:
+    """The size libjpeg decodes a *width* × *height* JPEG to at one part in
+    *scale*: each side divided and rounded up (``jdmaster.c``; Pillow's
+    ``draft`` computes the same)."""
+    return -(-width // scale), -(-height // scale)
 
-    *generous* is set by a caller whose decode runs in the worker (1 GB), not
-    the backend (512 MB): a map. A progressive JPEG is weighted only in the
-    backend (:data:`_JPEG_PROGRESSIVE_WEIGHT`), where it would not otherwise
-    fit.
 
-    Frames are counted because each is decoded at the full size, with two
-    exceptions. A JPEG that says it holds more than one picture is a
-    photograph with a second, smaller one packed behind it (a phone's HDR
-    gain map, or its depth map), and only the first is ever read. And an
-    animated GIF is held to what it was measured to cost, which goes mostly
-    by the size of one frame (:func:`_check_animated_gif`).
-    """
+def _progressive_ceiling(max_pixels: int, cmyk: bool) -> int:
+    """The most header pixels a progressive (or multi-scan) JPEG may have and
+    be decoded at half size: see :data:`_PROGRESSIVE_BUDGET_BYTES`."""
+    coefficients = _PROGRESSIVE_COEFFICIENT_BYTES[cmyk]
+    # Beside the coefficients, the picture at half size: four bytes a pixel
+    # of a quarter of the pixels, so one byte for each pixel of the header.
+    # (A CMYK one's second copy is made after the coefficients are let go.)
+    return _PROGRESSIVE_BUDGET_BYTES * max_pixels // (coefficients + 1)
+
+
+def _plan(source, max_pixels: int, generous: bool) -> tuple[int, int, int, int]:
+    """:func:`check_pixels`, and what it found: ``(width, height, frames,
+    scale)``. *scale* is 1 for a picture that is decoded as it is, and 2, 4
+    or 8 for a JPEG over the bound that is decoded at that fraction of its
+    size (#1096), in which case the width and height are the smaller ones:
+    what will be stored."""
     width, height, frames, fmt, mode = read_header(source)
     weight = 1
+    copies = 1
     kind = "picture"
     still = "a JPEG or a PNG"
+    # For a kind of JPEG that is made smaller: the most header pixels of it
+    # that are, and what the refusal past that calls it.
+    ceiling, shrunk_kind, baseline_may_be_larger = 0, "", False
     if fmt in {"JPEG", "MPO"}:
         frames = 1
-        progressive, scans = _jpeg_profile(_raw_bytes(source))
+        # Walked in the bytes Pillow and libjpeg are handed, which are the
+        # stripped ones (#1087): the walk and the decoder then read the same
+        # markers up to the first scan, and nothing the strip removes can
+        # stand between them. One copy at most, let go before the decode.
+        stripped, _orientation_unused = _sanitise(_raw_bytes(source))
+        progressive, scans, frame = _jpeg_walk(stripped)
+        del stripped
         if scans > _JPEG_MAX_SCANS:
             raise ImageTooLarge(
                 f"This JPEG has more than {_JPEG_MAX_SCANS} scans, which no "
                 "ordinary one does and which would be slow to read. It was "
                 "not read."
             )
-        if mode == "CMYK":
+        cmyk = mode == "CMYK"
+        if cmyk:
             weight, kind, still = _CMYK_WEIGHT, "CMYK picture", "an RGB JPEG or a PNG"
+            copies = _CMYK_WEIGHT
         if progressive and not generous and _JPEG_PROGRESSIVE_WEIGHT > weight:
             weight, kind, still = (
                 _JPEG_PROGRESSIVE_WEIGHT,
                 "progressive JPEG",
                 "a baseline JPEG",
             )
+        if not generous and frame in _JPEG_SCALED_FRAMES:
+            if progressive:
+                shrunk_kind = "progressive JPEG"
+                ceiling = _progressive_ceiling(max_pixels, cmyk)
+                baseline_may_be_larger = JPEG_SHRINK_MAX_PIXELS > ceiling
+            else:
+                shrunk_kind = "CMYK JPEG" if cmyk else "JPEG"
+                ceiling = JPEG_SHRINK_MAX_PIXELS
     elif fmt == "WEBP":
         weight, kind, still = _WEBP_WEIGHT, "WebP picture", "an RGB JPEG or a PNG"
     elif mode == "CMYK":
@@ -1214,16 +1348,73 @@ def check_pixels(
     total = width * height * frames
     if fmt == "GIF" and frames > 1:
         _check_animated_gif(width, height, frames, size, max_pixels)
-        return width, height, frames
+        return width, height, frames, 1
     largest = max_pixels // weight
-    if total > largest:
-        words = (
-            f"This picture is {size}, {_millions(total)} in all. "
-            f"The largest {kind} taken here is {_millions(largest)}."
-        )
-        if weight > 1:
-            words += f" As {still} it may be {_millions(max_pixels)}."
+    if total <= largest:
+        return width, height, frames, 1
+    # Over the bound. A JPEG libjpeg can decode smaller is, up to the ceiling
+    # its kind has; everything else is refused, with nothing decoded.
+    if total <= ceiling:
+        for scale in _JPEG_SCALES:
+            small = _scaled(width, height, scale)
+            if small[0] * small[1] * copies <= max_pixels:
+                return *small, frames, scale
+    words = f"This picture is {size}, {_millions(total)} in all. "
+    if total > ceiling > largest:
+        # A kind that is made smaller, and this one is past where that stops.
+        words += f"The largest {shrunk_kind} taken here is {_millions(ceiling)}."
+        if baseline_may_be_larger:
+            words += (
+                f" As a baseline JPEG it may be {_millions(JPEG_SHRINK_MAX_PIXELS)}."
+            )
         raise ImageTooLarge(words)
+    words += f"The largest {kind} taken here is {_millions(largest)}."
+    if weight > 1:
+        words += f" As {still} it may be {_millions(max_pixels)}."
+    if (
+        not generous
+        and fmt not in {"JPEG", "MPO"}
+        and frames == 1
+        and total <= JPEG_SHRINK_MAX_PIXELS
+    ):
+        # Only a JPEG can be decoded smaller than it is (#1096), and a still
+        # picture is all a JPEG can be.
+        words += (
+            " A JPEG of the same picture may be larger, up to "
+            f"{_millions(JPEG_SHRINK_MAX_PIXELS)}: it is made smaller as it "
+            "is stored."
+        )
+    raise ImageTooLarge(words)
+
+
+def check_pixels(
+    source, max_pixels: int, *, generous: bool = False
+) -> tuple[int, int, int]:
+    """Refuse the picture in *source* (:class:`ImageTooLarge`) if it has more
+    than *max_pixels* over all its frames, or a side over
+    :data:`MAX_SIDE_PIXELS`; ``(width, height, frames)`` if it has not. Read
+    from the header: nothing is decoded, so this costs the same for a picture
+    of any size, and it is asked before anything that does decode.
+
+    One kind of picture over the bound is not refused: a JPEG in the backend
+    (not *generous*) that libjpeg can decode smaller, up to the ceiling its
+    kind has (#1096, :data:`JPEG_SHRINK_MAX_PIXELS`). The width and height
+    answered for it are the ones it will be stored at, which are within the
+    bound.
+
+    *generous* is set by a caller whose decode runs in the worker (1 GB), not
+    the backend (512 MB): a map. A progressive JPEG is weighted only in the
+    backend (:data:`_JPEG_PROGRESSIVE_WEIGHT`), where it would not otherwise
+    fit.
+
+    Frames are counted because each is decoded at the full size, with two
+    exceptions. A JPEG that says it holds more than one picture is a
+    photograph with a second, smaller one packed behind it (a phone's HDR
+    gain map, or its depth map), and only the first is ever read. And an
+    animated GIF is held to what it was measured to cost, which goes mostly
+    by the size of one frame (:func:`_check_animated_gif`).
+    """
+    width, height, frames, _scale = _plan(source, max_pixels, generous)
     return width, height, frames
 
 
@@ -1370,6 +1561,14 @@ def validate_and_reencode(
     so that it is stored the way every viewer showed it (#1079,
     :func:`_upright`). It costs no more memory than one that is not.
 
+    A JPEG over the bound is not refused but made smaller: libjpeg decodes
+    it at a half, a quarter or an eighth of its size as it reads it, whichever
+    is the largest that is within the bound, and that is stored (#1096,
+    :func:`_decode_smaller`). Only up to a ceiling its kind of JPEG has
+    (:func:`_plan`), past which it is refused like any other picture over the
+    bound, with nothing decoded; and never a map (*generous*). A picture
+    within the bound is decoded exactly as it was before.
+
     A WebP comes out as a JPEG, or as a PNG if it has transparency or was
     stored without loss. Encoding a WebP took up to 35 bytes a pixel, nine
     times what the picture itself takes, and how much depends on what is in
@@ -1380,13 +1579,16 @@ def validate_and_reencode(
         raise ImageError(f"Image exceeds maximum size of {limit // (1024 * 1024)} MB")
 
     mime = allowed_image_type(data)
-    check_pixels(io.BytesIO(data), max_pixels, generous=generous)
+    *_size, scale = _plan(io.BytesIO(data), max_pixels, generous)
 
     with _one_picture_at_a_time(), warnings.catch_warnings():
         # Under both of Pillow's own limits by now (check_pixels), so its
         # warning has nothing to say; see read_header.
         warnings.simplefilter("ignore", Image.DecompressionBombWarning)
-        return _reencode(data, mime, limit)
+        if scale == 1:
+            return _reencode(data, mime, limit)
+        # A JPEG over the bound and under its ceiling: decoded smaller (#1096).
+        return _reencode(data, mime, limit, scale)
 
 
 def _webp_is_lossless(data: bytes) -> bool:
@@ -1408,10 +1610,37 @@ def _webp_is_lossless(data: bytes) -> bool:
     return False
 
 
-def _reencode(data: bytes, mime: str, limit: int) -> tuple[str, bytes]:
+def _decode_smaller(img, scale: int) -> None:
+    """Set the JPEG *img*, opened and not yet loaded, to be decoded at one
+    part in *scale* of its size (#1096), or refuse it (:class:`ImageError`).
+    Never returns with *img* still set to load at full size.
+
+    ``Image.draft`` is asked, and then what it did is checked, because it
+    answers ``None`` both when it has done it and when it has not (a file
+    that is not a one-tile JPEG, or one whose decoder was configured
+    already), and because Pillow does not check libjpeg's rows against the
+    size it expects (see the note at :data:`_JPEG_SCALED_FRAMES`). It reads
+    nothing from the file: it changes the size and the decoder's settings of
+    the image already opened from the stripped bytes (#1087), so nothing
+    :func:`_sanitise` removed is read by it.
+    """
+    width, height = img.size
+    want = _scaled(width, height, scale)
+    if img.format != "JPEG" or scale not in _JPEG_SCALES:
+        raise ImageError("This picture could not be made smaller.")
+    # Asked for by the sides rounded *down*: ``draft`` picks the largest
+    # scale that leaves the picture no smaller than the size it is given.
+    img.draft(None, (max(1, width // scale), max(1, height // scale)))
+    if img.size != want or getattr(img, "decoderconfig", None) != (scale, 0):
+        raise ImageError("This picture could not be made smaller.")
+
+
+def _reencode(data: bytes, mime: str, limit: int, scale: int = 1) -> tuple[str, bytes]:
     """The decode and the re-encode: :func:`validate_and_reencode`'s second
     half, and never to be called before its first. *limit* is the cap the
-    upload had, which a GIF's output is held to a multiple of."""
+    upload had, which a GIF's output is held to a multiple of. *scale* is
+    what :func:`_plan` found: 1, or the fraction of its size a JPEG over the
+    bound is decoded at (#1096)."""
     try:
         # Metadata stripped once (#1087), and the orientation it carried read
         # from what was stripped (#1079). Opened twice on the one clean copy —
@@ -1442,6 +1671,12 @@ def _reencode(data: bytes, mime: str, limit: int) -> tuple[str, bytes]:
     # One decoded copy, and no more (#1074): a second copy of the picture is
     # the difference between fitting beside a warm backend and not.
     try:
+        if scale != 1:
+            # Before anything is loaded, and refused if it does not take: the
+            # full-size picture is over the bound and is never decoded.
+            if mime != "image/jpeg":
+                raise ImageError("This picture could not be made smaller.")
+            _decode_smaller(img, scale)
         # Loaded here and not left to ``save``: Pillow counts a picture it
         # has not loaded yet as read-only, and ``save`` loads a read-only
         # picture and then copies it, so that both are held at once.

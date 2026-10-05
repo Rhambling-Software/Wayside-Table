@@ -2204,7 +2204,9 @@ import goes through, which will not run without being told the bound.
 The bound for a page's picture or an attachment is **4080×3072, about 12.5
 million pixels**, over all its frames, and a side of at most 16,384. It takes
 a phone's 12 MP photograph at each of its usual sizes (4000×3000, 4032×3024,
-4080×3072). A 24 MP or 48 MP photograph is refused, and the sentence says so.
+4080×3072). A picture over it is refused, and the sentence says so, unless it
+is a JPEG, which since #1096 is made smaller on the way in ("A JPEG over the
+bound is made smaller", below): a 24 MP or 48 MP photograph is taken that way.
 It was chosen by measurement, in `docker run -m 512m` with the validator
 alone, over the 57 MB a bare interpreter holds:
 
@@ -2430,6 +2432,166 @@ found is a JPEG whose scan is megabytes of stuffed `FF 00` (2.6 s for an 8 MB
 picture, ~18 s for a 75 MB map in the 1 GB worker, no extra memory), which is
 the pre-existing scan walk (#1078), bounded by the file size, and the worker
 takes one map at a time.
+
+**A JPEG over the bound is made smaller, not refused (#1096).** A phone's 24
+or 48 MP photograph was refused by the bound above. The owner's decision of
+5 October 2026 was to shrink a too-large picture on the way in and store
+that. libjpeg can decode a JPEG at a half, a quarter or an eighth of its size
+*while it reads it* (Pillow's `Image.draft`), so the picture is never held at
+full size. A page's picture or an image attachment that is a JPEG over the
+bound is decoded at the largest of those scales whose result is within the
+bound, and that is stored: 5712×4284 as 2856×2142, 8064×6048 as 4032×3024. It
+is turned upright after it is made smaller, so the turn costs what a picture
+within the bound costs; its metadata is removed before it is opened, as for
+every picture; and a picture within the bound is decoded exactly as before
+and stored byte for byte the same. An import does the same, since it asks the
+upload's own header check: such a picture is restored made smaller and is not
+left out. A map is never made smaller.
+
+Measured as the tables above were (`docker run -m 512m`, the real validator
+on the one decode thread the routes use, peak resident memory over what the
+process held just before the call, with the file already read; a host at a
+load of 10 to 14, so the times are generous). Every file is at or near the
+8 MB upload cap unless its size is given; "noise" is the worst entropy that
+fits the cap. "Before" is what the same file cost decoded whole, with the
+header check stepped over, where that was measured: every one of these was
+refused before #1096.
+
+| JPEG | Stored as | Before, decoded whole | Now | Time |
+|------|-----------|----------------------:|----:|-----:|
+| **For comparison: the worst pictures taken whole** | | | | |
+| 4080×3072 baseline, noise, 4:4:4, `Orientation` 6 | 3072×4080 | | +66 MB | 1.3 s |
+| 2890×2168 progressive 4:4:4, at its bound | 2890×2168 | | +60 to +61 MB | 0.5 to 0.9 s |
+| **Baseline, 24 MP (5712×4284)** | | | | |
+| a photograph, 4:2:0, 5.6 MB | 2856×2142 | +97 MB | +25 MB | 0.4 s |
+| the same, `Orientation` 6 | 2142×2856 | | +32 MB | 1.4 s |
+| noise, 4:4:4 | 2856×2142 | +108 MB | +27 MB | 0.6 s |
+| the same, `Orientation` 6 | 2142×2856 | | +35 MB | 0.7 s |
+| **Baseline, 48 MP (8064×6048)** | | | | |
+| a photograph, 4:2:0 | 4032×3024 | | +49 MB | 0.5 s |
+| the same, `Orientation` 6 | 3024×4032 | | +58 MB | 1.2 s |
+| noise, 4:4:4 | 4032×3024 | | +54 MB | 1.0 s |
+| the same, `Orientation` 6 (**the worst file taken**) | 3024×4032 | | **+62 MB** | 1.2 s |
+| **Baseline, larger** | | | | |
+| 8176×6132 (50.1 MP, just past four times the bound), plain and turned | 2044×1533 | | +13, +23 MB | 0.4 to 0.9 s |
+| 11548×8660 (100 MP), plain and turned | 2887×2165 | | +26, +36 MB | 0.5, 0.9 s |
+| 12000×9000 (108 MP, **the ceiling**), plain and turned | 3000×2250 | | +28, +37 MB | 0.6, 0.8 s |
+| 16384×10900 (178.6 MP, Pillow's own limit), ceiling lifted | 4096×2725 | | +46, +55 MB | 0.7, 1.3 s |
+| **CMYK, baseline** | | | | |
+| 4080×3072, plain and turned | 2040×1536 | +96 MB | +24, +31 MB | 0.4, 0.5 s |
+| 5712×4284, plain and turned | 2856×2142 | | +46, +54 MB | 0.7, 1.0 s |
+| 8064×6048, plain and turned | 2016×1512 | | +23, +31 MB | 0.6 s |
+| 11548×8660, plain and turned | 2887×2165 | | +48, +55 MB | 1.1 s |
+| **Progressive and multi-scan** | | | | |
+| 3456×2590 progressive 4:4:4 (8.95 MP, **its ceiling**): a photograph, noise, turned | 1728×1295 | | +59, +60, +62 MB | 0.6 to 1.3 s |
+| the same picture as a sequential JPEG with a scan for each component | 1728×1295 | | +60 MB | 0.3 s |
+| the same, progressive 4:2:0 | 1728×1295 | | +34 MB | 0.3 s |
+| 4080×3072 progressive 4:4:4, ceiling lifted | 2040×1536 | +119 MB | +83 MB | 0.9 s |
+| 4080×3072 sequential, a scan for each component, ceiling lifted | 2040×1536 | +120 MB | +84 MB | 0.4 s |
+| 4080×3072 progressive 4:2:0, ceiling lifted | 2040×1536 | | +48 MB | 0.6 s |
+| 5712×4284 progressive 4:4:4 and 4:2:0, ceiling lifted | 2856×2142 | | +163, +93 MB | 1.3, 0.8 s |
+| 8064×6048 progressive 4:4:4 and 4:2:0, ceiling lifted | 4032×3024 | | +326, +186 MB | 2.4, 1.4 s |
+| 4080×3072 progressive CMYK, ceiling lifted | 2040×1536 | | +107 to +108 MB | 1.2 s |
+
+What the table says, and what was set from it (all in
+`app/services/image_service.py`):
+
+- **A baseline JPEG costs what the picture it comes out as costs, whatever
+  its own size.** libjpeg decodes it a few rows at a time. Nothing taken
+  costs more than the worst picture already taken whole (+62 against
+  +66 MB), and the slowest took 1.4 seconds under the one-picture lock. So
+  the ceiling for a baseline JPEG is not a memory ceiling: it is **108
+  million pixels (12000×9000)**, a 108 MP camera's photograph, set where
+  photographs stop. It measured the same at Pillow's own limit of 179
+  million and could be raised to that; no file inside the 8 MB cap is a
+  photograph of that size.
+- **`draft` does not avoid a progressive JPEG's coefficient buffer.** libjpeg
+  holds every coefficient of the *full* picture, two bytes a sample (six
+  bytes a pixel at 4:4:4, three at 4:2:0, eight for CMYK), before it scales
+  anything, and so does a sequential JPEG whose scans do not each carry
+  every component. At half size a 12.5 MP progressive 4:4:4 still took
+  +83 MB, and a 48 MP one +326 MB. So a progressive JPEG over its bound
+  (6.27 million, held whole) is decoded at half size only while its
+  coefficients and the half-size picture stay inside what the largest one
+  held whole costs: six bytes and one a pixel against six and four over half
+  the bound, which is **5/7 of the bound, 8.95 million pixels** (+59 to
+  +62 MB there). For a progressive CMYK JPEG it is eight and one: **5/9 of
+  the bound, 6.96 million**. The worst case (4:4:4) is assumed for every
+  progressive JPEG; the sampling is not read. Past its ceiling it is refused
+  before anything is decoded, and told that a baseline JPEG may be 108
+  million.
+- **A CMYK JPEG is held twice**, as it came and as RGB, so it is decoded to
+  at most half the bound (6.27 million), and has the baseline ceiling.
+- **There is no resize step.** The three scales are powers of two, so what
+  is stored has between a quarter of the bound and the bound, and is never
+  larger than it came. Coming nearer the bound would mean decoding at the
+  next scale up, over the bound, and resizing down; and it is the picture
+  over the bound that does not fit, however it is then resized. Measured on
+  a 24 MP intermediate (5712×4284 whole, or a 100 MP picture at half size):
+  the decode alone **+94 to +96 MB**; then `resize` (LANCZOS, BICUBIC or
+  BOX) or `thumbnail` to the bound **+208 to +211 MB**, since both hold the
+  two pictures at once; `reduce(2)` **+117 to +119 MB**; and a resize in
+  strips into a temporary file, the way the turn is made, **+97 to +99 MB**.
+  The cost of this is a step at the bound: a 13 MP photograph of 4160×3120
+  is stored as 2080×1560 (3.2 MP), where one of 4080×3072 is stored whole.
+- **Only a frame libjpeg scales is asked to be scaled** (Huffman-coded
+  baseline, extended sequential and progressive: `SOF0`, `SOF1`, `SOF2`).
+  Pillow sizes its row buffer from the scaled size it expects and does not
+  check the rows libjpeg hands it (`JpegDecode.c`), and libjpeg-turbo 3
+  decodes a lossless JPEG (`SOF3`) without scaling it. So the frame type is
+  read from the bytes; a file whose header the walk did not read in full,
+  to exactly one frame and then a scan, is not made smaller; and after
+  `draft` the size and the scale Pillow reports are checked before anything
+  is loaded, and the picture is refused, not decoded whole, if they are not
+  what was asked. An arithmetic-coded or lossless JPEG over the bound is
+  refused as before. **Not tested with a real lossless JPEG**: nothing here
+  writes one (the `cjpeg` at hand is libjpeg-turbo 2.1), so that it is
+  refused is held by a test on a header, and what Pillow would do with one
+  that was scaled is read from its source, not observed.
+- **PNG and WebP over the bound are still refused.** Pillow has no scaled
+  decode for either. The one way left open for a PNG is to inflate it and
+  undo its row filters by hand, reducing as the rows come: for a 24 MP PNG
+  the inflate took 0.8 s and the filters, in Python, 30 ms a row, 130 s for
+  the picture. That is not bounded in time under a lock every other upload
+  waits behind, so it was not built. The refusal now says that a JPEG of the
+  same picture may be larger.
+
+Through nginx on a seeded stack at the default limits (the backend at 512 MB,
+warm at 367 to 400 MB of `anon`), each file sent as a page's picture and as
+an attachment: a 24 MP JPEG tagged `Orientation` 6 was stored as 2142×2856,
+the 48 MP noise JPEG as 3024×4032, a 108 MP one as 2250×3000, a progressive
+one at its ceiling as 1295×1728 and a 100 MP CMYK one as 2165×2887 in RGB,
+each in one to three seconds, upright, with no EXIF and nothing in the file
+but the JFIF header. The 24 MP pair took the backend's `anon` from 367 MB to
+a peak of 424 MB; the worst file from 389 to 450 MB, and from 429 to
+**494 MB** when it was sent three more times straight after a run of refused
+uploads had left the backend at 429. The worst picture that was taken whole
+before #1096 (4080×3072 of noise, turned) did the same to it: 396 to 460 MB.
+So the route costs about 65 MB for either, as it did, and the warning above
+stands unchanged: a backend resting past 430 MB has no room for the worst
+picture. The cgroup's own peak read 512 MB, of which the difference is page
+cache (the upload on disk, the turn's temporary file); `oom_kill` stayed at 0
+and nothing restarted. Past the ceilings each was refused in a quarter of a
+second with the backend where it was.
+
+**A progressive JPEG could pass as a baseline one, and no longer can
+(#1096).** Found while this was measured. The walk that counts a JPEG's scans
+and tells a progressive one (#1078) stopped at an escaped `FF 00` between
+segments, which Pillow and libjpeg both step over (and the metadata strip of
+#1087 removes). Two such bytes after the first two of a 4080×3072 progressive
+JPEG had it read as a baseline JPEG of no scans, so it was counted once and
+not twice, and the scan cap did not see it either: decoding it took **+124 MB**
+in the 512 MB container, twice what the bound allows, from anyone who could
+upload a picture. The walk now steps over `FF 00` as the decoders do, and
+reads the stripped bytes the decoder is handed, not the upload's.
+
+One figure above is over the envelope and is **not changed by #1096**: a
+progressive CMYK JPEG held whole at its bound (2890×2168, 6.27 million) took
+**+71 to +72 MB**, against +66 MB for the worst baseline picture. Its
+coefficients are eight bytes a pixel, not six, and it counts twice like any
+progressive JPEG. Counting it three times would bring it to +50 MB, and would
+store at half size the ones between 4.18 and 6.27 million that are stored
+whole today.
 
 A request that is over the size cap is now refused by the size it arrived at,
 before it is read into memory: the proxy lets 110 MB through to every route

@@ -5182,7 +5182,7 @@ Three routes take a picture as `multipart/form-data` with one part, `file`:
 
 | Route | Who | Size cap | Most pixels |
 |-------|-----|----------|-------------|
-| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/image` — a page's picture. **`200`** `{ "image_url": "string" }` | anyone who may edit the page directly | `MEDIA_MAX_UPLOAD_BYTES` (8 MB) | 4080×3072, about 12.5 million |
+| `POST /api/campaigns/{campaign_id}/lore/{entry_id}/image` — a page's picture. **`200`** `{ "image_url": "string" }` | anyone who may edit the page directly | `MEDIA_MAX_UPLOAD_BYTES` (8 MB) | 4080×3072, about 12.5 million; a JPEG over that is stored smaller (below) |
 | `POST /api/campaigns/{campaign_id}/lore/{entry_id}/attachments` — a file on a page (an image, a PDF or plain text). **`201`** the attachment | the same | the same | the same, for an image |
 | `POST /api/campaigns/{campaign_id}/maps/{map_id}/image` — a map's picture. **`200`** the map | GM | `MAP_MAX_UPLOAD_BYTES` (75 MB) | 8192×6144, about 50 million, and one frame |
 
@@ -5194,15 +5194,34 @@ A JPEG, PNG, WebP or GIF is taken, by its first bytes and never by its name or `
 
 | Kind | Counts | Largest page picture or attachment | Largest map |
 |------|--------|------------------------------------|-------------|
-| JPEG (RGB or grey, baseline), PNG, a GIF of one frame | once | 12.53 million pixels | 50.33 million |
-| A CMYK JPEG | twice | 6.27 million | 25.17 million |
-| A progressive JPEG | twice for a page picture or attachment; **once** for a map | 6.27 million | 50.33 million |
+| JPEG (RGB or grey, baseline), PNG, a GIF of one frame | once | 12.53 million pixels; a JPEG over that is made smaller, up to 108 million (below) | 50.33 million |
+| A CMYK JPEG | twice | 6.27 million as it is; over that, made smaller (below) | 25.17 million |
+| A progressive JPEG | twice for a page picture or attachment; **once** for a map | 6.27 million as it is; over that, made smaller up to 8.95 million (below) | 50.33 million |
 | An animated GIF | 6 × one frame + all its frames ÷ 4, and at most 1,000 frames | see below | not taken: a map is one picture |
 | WebP | four times | 3.13 million (2040×1536) | 12.58 million |
 
 A JPEG that says it holds more than one picture (a phone's HDR photograph, with its gain map behind it) counts once: only the first is read.
 
-**A progressive JPEG** holds the whole image as coefficients and decodes it in several passes, about 2.4 times a baseline JPEG of the same size, so a page picture or an attachment may be 6.27 million pixels as a progressive JPEG against 12.53 million as a baseline. A map is decoded in the worker (1 GB), which has room, so a map progressive JPEG counts once. A JPEG with more than 32 scans (`SOS` markers) is refused whatever its pixels: a normal progressive has about ten, and a crafted file with hundreds would be slow to decode.
+**A progressive JPEG** holds the whole image as coefficients and decodes it in several passes, about 2.4 times a baseline JPEG of the same size, so a page picture or an attachment may be 6.27 million pixels as a progressive JPEG against 12.53 million as a baseline. Over 6.27 million it is made smaller, up to 8.95 million (below). A map is decoded in the worker (1 GB), which has room, so a map progressive JPEG counts once. A JPEG with more than 32 scans (`SOS` markers) is refused whatever its pixels: a normal progressive has about ten, and a crafted file with hundreds would be slow to decode.
+
+**A JPEG over the bound is made smaller, not refused (#1096).** A page's picture or an image attachment that is a JPEG with more pixels than the table above allows is decoded at a half, a quarter or an eighth of its size, whichever is the largest that is within the bound, and that is what is stored: a 24 MP photograph of 5712×4284 is stored as 2856×2142, a 48 MP one of 8064×6048 as 4032×3024. The JPEG decoder does this while it reads the file, so the picture is never held at full size and costs the server what the smaller picture costs. It applies on upload, from a web address and on import alike. What follows from how it is done:
+
+- **The stored picture has between a quarter of the bound and the bound**, and its shape is the original's to within a pixel (each side is divided and rounded up). It is never made larger. The scales are powers of two, so a JPEG just over the bound comes out at a quarter of its pixels: 4096×3072 is stored as 2048×1536. A picture within the bound is stored exactly as before.
+- **The orientation is applied after it is made smaller**, and the metadata is removed before it is opened, as for every picture.
+- **Each kind of JPEG has a ceiling**, counted from the header like the bound, past which it is refused with nothing decoded:
+
+| Kind of JPEG | Stored as it is, up to | Made smaller, up to | Decoded to |
+|--------------|-----------------------:|--------------------:|------------|
+| Baseline, RGB or grey | 12.53 million pixels | 108 million (12000×9000) | at most 12.53 million |
+| Baseline, CMYK | 6.27 million | 108 million | at most 6.27 million (it is held twice) |
+| Progressive, or with more than one scan | 6.27 million | 8.95 million | a half each way |
+| Progressive and CMYK | 6.27 million | 6.96 million | a half each way |
+
+A progressive JPEG's ceiling is low because the decoder holds the whole picture as coefficients before it scales anything, whatever scale it is asked for. The same photograph saved as a baseline ("standard") JPEG may be 108 million pixels.
+
+- **Only a JPEG.** The image library cannot decode a PNG or a WebP smaller than it is, so one over the bound is refused as before, and the sentence says a JPEG of the same picture may be larger. An arithmetic-coded or lossless JPEG (no camera writes one) is not made smaller either. **A map is never made smaller**: it has its own bound and is decoded whole in the worker.
+- **Nothing in the response says the picture was made smaller.** The page-picture route answers `{ "image_url": "…" }` and the attachment route the attachment (`bytes` is the size of the stored file); neither carries a width or a height, and nothing stores one for a page's picture or an attachment. The picture served at `image_url`, or at the attachment's file route, is the smaller one.
+- **The size cap comes first.** A JPEG over `MEDIA_MAX_UPLOAD_BYTES` (8 MB) is refused for its size whatever its pixels, and a phone's 48 MP photograph is often larger than that.
 
 **A GIF's frames may not reach past the logical screen.** A GIF carries a screen size and a size and position per frame; a frame that reaches past the screen makes the image library grow its buffer and allocate at the larger size on decode. Every frame's extent is checked from the raw bytes before anything is decoded, and a GIF with a frame larger than the screen is refused.
 
@@ -5214,7 +5233,7 @@ A JPEG that says it holds more than one picture (a phone's HDR photograph, with 
 
 | When | `detail` |
 |------|----------|
-| Too many pixels | `This picture is 12000 × 12000 pixels, 144 million pixels in all. The largest picture taken here is 12.53 million pixels.` For a kind that counts for more: `… The largest WebP picture taken here is 3.13 million pixels. As an RGB JPEG or a PNG it may be 12.53 million pixels.` A progressive JPEG: `… The largest progressive JPEG taken here is 6.27 million pixels. As a baseline JPEG it may be 12.53 million pixels.` With frames (an animated PNG): `This picture is 500 × 400 pixels in 80 frames, 16 million pixels in all. …` |
+| Too many pixels | `This picture is 12000 × 12000 pixels, 144 million pixels in all. The largest picture taken here is 12.53 million pixels.` For a kind that counts for more: `… The largest WebP picture taken here is 3.13 million pixels. As an RGB JPEG or a PNG it may be 12.53 million pixels.` A PNG, a WebP or a GIF of one frame that a JPEG could be larger than is told so (#1096): `This picture is 5712 × 4284 pixels, 24.47 million pixels in all. The largest picture taken here is 12.53 million pixels. A JPEG of the same picture may be larger, up to 108 million pixels: it is made smaller as it is stored.` A JPEG past the ceiling of its kind: `This picture is 12000 × 9001 pixels, 108.01 million pixels in all. The largest JPEG taken here is 108 million pixels.` (`The largest CMYK JPEG …` for a CMYK one), and a progressive one: `This picture is 3600 × 2700 pixels, 9.72 million pixels in all. The largest progressive JPEG taken here is 8.95 million pixels. As a baseline JPEG it may be 108 million pixels.` A map's progressive or CMYK JPEG, and a JPEG of a kind that is not made smaller, keep the earlier wording (`… The largest CMYK picture taken here is 25.17 million pixels. As an RGB JPEG or a PNG it may be 50.33 million pixels.`). With frames (an animated PNG): `This picture is 500 × 400 pixels in 80 frames, 16 million pixels in all. …` |
 | A GIF with a frame larger than the screen | `This GIF has a frame larger than the picture itself, which no ordinary GIF does. It was not read.` |
 | A JPEG with too many scans | `This JPEG has more than 32 scans, which no ordinary one does and which would be slow to read. It was not read.` |
 | An animated GIF with too many frames for its size | `This picture is 800 × 600 pixels in 100 frames, 48 million pixels in all. At 800 × 600 an animated GIF may have 80 frames here.` |
@@ -5477,7 +5496,7 @@ What an import does with it:
 |----------|------|------------------|
 | `export` | The archive, with the file, would be larger than the exporting server's import limit. Files are asked in turn (pictures, then attachments, then maps), so a large file with no room does not keep out a smaller one after it. In `data.json` the file's object keeps its place with its path `null` and `"left_out": true` (`"image_left_out": true` for a page's or a map's picture) | The archive's `README.md`, under `## Files left out`, each with its page or its map and its size (a page in the bin is not named); and `files_left_out` when the archive is imported |
 | `limit` | The archive is within the importing server's limit as a file, but with this file the import would unpack to more than it. The file is not read, so what is left of the limit stays for the files after it | `files_left_out` |
-| `pixels` | A picture has more pixels than this server checks, counted over all its frames and read from its header, never by decoding it (memory to decode a picture goes by its pixels, not its file size). The bounds are the ones an upload has ("Picture uploads: what is taken", above; #1074). For a map's picture, which the worker checks: more than an 8K map export (8192×6144, about 50 million), or more than one frame. For a page's picture or an image attachment, which the backend checks: more than 4080×3072 (about 12.5 million), in a file of any schema version. A WebP counts four times and a CMYK JPEG twice, and an animated GIF has the rule it has on upload | `files_left_out` |
+| `pixels` | A picture has more pixels than this server checks, counted over all its frames and read from its header, never by decoding it (memory to decode a picture goes by its pixels, not its file size). The bounds are the ones an upload has ("Picture uploads: what is taken", above; #1074). For a map's picture, which the worker checks: more than an 8K map export (8192×6144, about 50 million), or more than one frame. For a page's picture or an image attachment, which the backend checks: more than 4080×3072 (about 12.5 million), in a file of any schema version. A WebP counts four times and a CMYK JPEG twice, and an animated GIF has the rule it has on upload. **A JPEG over the bound that an upload would make smaller is not left out** (#1096): it is restored made smaller, exactly as an upload of it is stored, and is not listed. Only a JPEG past the ceiling of its kind is left out for its pixels | `files_left_out` |
 | `too_large` | The file is larger than the server takes for one file of its kind (`MEDIA_MAX_UPLOAD_BYTES` for a page's picture or an attachment, `MAP_MAX_UPLOAD_BYTES` for a map's picture). A stored file can be over the cap its own upload passed, because what is stored is the upload re-encoded; and two servers' caps can differ. The export leaves such a file out by its own server's caps (`"left_out_reason": "too_large"`, or `"image_left_out_reason"`), and the import by the importing server's. Only for a size the entry declares honestly: one that holds more than it says is refused | The README, in a paragraph of its own; `files_left_out` |
 | `count` | The file holds more than an import brings: a picture for at most **200 maps**, and at most **5,000 attachments**. The maps and pages past that still come, without those files | `files_left_out` |
 

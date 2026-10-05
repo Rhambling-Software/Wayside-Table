@@ -136,7 +136,8 @@ def save_attachment(
         # Re-encode through the same pipeline a page picture uses: strips
         # EXIF, refuses a polyglot, never trusts the extension.
         # Its pixels are counted from its header first, and one over the
-        # bound is refused with nothing decoded (#1074).
+        # bound is refused with nothing decoded (#1074), or, if it is a JPEG
+        # under its ceiling, decoded smaller and stored at that size (#1096).
         try:
             ext, data = image_service.validate_and_reencode(
                 data, max_pixels=image_service.PICTURE_MAX_PIXELS
@@ -318,13 +319,17 @@ def header_pixels(source) -> tuple[int, int, int]:
 
 
 def check_imported_image(data: bytes) -> None:
-    """Refuse *data* (:class:`MapTooLarge`) if it is an image with more than
-    ``image_service.PICTURE_MAX_PIXELS`` over all its frames: the bound an
-    upload has (#1074). Asked of a page's picture and of an attachment in an
-    import before anything else is, so that one over the bound is left out
-    and listed, where an upload would be refused. Anything that is not an
-    image this app takes, or whose header does not read, passes: the
-    upload's check is what refuses those, in its own words.
+    """Refuse *data* (:class:`MapTooLarge`) if it is an image an upload would
+    refuse for its pixels: more than ``image_service.PICTURE_MAX_PIXELS`` over
+    all its frames (#1074), unless it is a JPEG the upload makes smaller on
+    the way in (#1096). Asked of a page's picture and of an attachment in an
+    import before anything else is, so that one an upload would refuse is
+    left out and listed. It is the upload's own header check
+    (``image_service.check_pixels``), so the two cannot disagree: a JPEG
+    over the bound and under its ceiling passes here and is stored smaller by
+    the restore that follows, exactly as an upload of it is. Anything that
+    is not an image this app takes, or whose header does not read, passes:
+    the upload's check is what refuses those, in its own words.
     """
     import io
 
