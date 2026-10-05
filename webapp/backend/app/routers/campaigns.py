@@ -7866,7 +7866,13 @@ async def regenerate_session_title_suggestions(
 # Quest Board would bring every one of them in standing alone and say
 # nothing, so the version says the file carries them and an older one refuses
 # it. See ``rules_archive``.
-EXPORT_SCHEMA_VERSION = "19"
+#
+# 20 (#1095): a sheet holds no id of a pack or a record. A row from content,
+# a condition, a choice made from content and what creation and a level-up
+# kept each carry ``rule_ref`` where the two ids were, in the same words as
+# 19's. Not additive: an older Quest Board would store a row with no ids and
+# no link and say nothing, where this one links it. See ``sheet_archive``.
+EXPORT_SCHEMA_VERSION = "20"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:

@@ -57,6 +57,14 @@ stored. It is only compared with what this server holds.
 
 A row that stands alone is whole: it is what every imported rule was before
 schema 19, and what a card is on its own server after its pack is removed.
+
+**A sheet's rows, too (#1095; export schema 20).** A row of a character sheet
+or a stat block that came from a pack (a feat, a dagger), a condition, and a
+choice made from content each held the pack's id and the record's, in JSON.
+They are named in the file the same way, under ``rule_ref`` beside where the
+ids were, and found again by the same look: one pass and one bound for the
+whole file. ``sheet_archive`` has what a sheet holds and what an import does
+with it.
 """
 
 from __future__ import annotations
@@ -186,10 +194,36 @@ def _sha256(pack: ContentPack) -> str | None:
 # ── Export ───────────────────────────────────────────────────────────────────
 
 
+def _pack_out(pack: ContentPack, system_key: str) -> dict:
+    return {
+        "key": pack.key,
+        "scope": pack.scope,
+        "system_key": system_key,
+        "version": pack.version,
+        "sha256": _sha256(pack),
+    }
+
+
+def _of(pack: ContentPack, campaign_id: uuid.UUID | None) -> bool:
+    """May *campaign_id*'s export name this pack? Any pack when no campaign
+    is given (a foreign key only ever points where the app let it). A sheet's
+    ids are JSON, and an older import stored them as the file gave them, so
+    for those only an instance pack and the campaign's own are named."""
+    return (
+        campaign_id is None
+        or pack.scope == "instance"
+        or pack.campaign_id == campaign_id
+    )
+
+
 async def refs_out(
-    db: AsyncSession, entry_ids: Iterable[uuid.UUID | None]
+    db: AsyncSession,
+    entry_ids: Iterable[uuid.UUID | None],
+    *,
+    campaign_id: uuid.UUID | None = None,
 ) -> dict[uuid.UUID, dict]:
-    """Each record's reference as the file writes it, by the record's id."""
+    """Each record's reference as the file writes it, by the record's id.
+    With *campaign_id*, only records that campaign may use: see :func:`_of`."""
     wanted = list({i for i in entry_ids if i is not None})
     out: dict[uuid.UUID, dict] = {}
     for start in range(0, len(wanted), _CHUNK):
@@ -201,17 +235,36 @@ async def refs_out(
             .where(ReferenceEntry.id.in_(wanted[start : start + _CHUNK]))
         )
         for entry_id, kind, slug, pack, system_key in rows:
+            if not _of(pack, campaign_id):
+                continue
             out[entry_id] = {
-                "pack": {
-                    "key": pack.key,
-                    "scope": pack.scope,
-                    "system_key": system_key,
-                    "version": pack.version,
-                    "sha256": _sha256(pack),
-                },
+                "pack": _pack_out(pack, system_key),
                 "kind": kind,
                 "slug": slug,
             }
+    return out
+
+
+async def packs_out(
+    db: AsyncSession,
+    pack_ids: Iterable[uuid.UUID | None],
+    *,
+    campaign_id: uuid.UUID,
+) -> dict[uuid.UUID, dict]:
+    """Each pack's part of a reference, by the pack's id: for a sheet's row
+    whose record's id is stale (its pack was loaded again) and whose pack,
+    kind and slug still say which record it is."""
+    wanted = list({i for i in pack_ids if i is not None})
+    out: dict[uuid.UUID, dict] = {}
+    for start in range(0, len(wanted), _CHUNK):
+        rows = await db.execute(
+            select(ContentPack, GameSystem.key)
+            .join(GameSystem, GameSystem.id == ContentPack.system_id)
+            .where(ContentPack.id.in_(wanted[start : start + _CHUNK]))
+        )
+        for pack, system_key in rows:
+            if _of(pack, campaign_id):
+                out[pack.id] = _pack_out(pack, system_key)
     return out
 
 
@@ -236,6 +289,15 @@ class Links:
     left_alone: int = 0
     no_pack: int = 0
     no_entry: int = 0
+
+    def find(self, raw: Any) -> Found | None:
+        """The record *raw* names, and nothing counted: for a second place
+        that names a record a counted row already does (a sheet's condition,
+        a choice kept beside the row it made)."""
+        if not self.reads:
+            return None
+        ref = read(raw)
+        return self._found.get(ref) if ref is not None else None
 
     def link(self, raw: Any, *, unless=None) -> Found | None:
         """The record *raw* names, for a row that is being written, and the
@@ -282,9 +344,27 @@ def _section(data: dict, name: str) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def refs_in_file(data: dict) -> list[Any]:
+def refs_in(value: Any) -> list[Any]:
+    """Every ``rule_ref`` anywhere inside *value* (a sheet, as the file has
+    it). Walks without recursing: the file's depth is not ours to trust."""
+    found: list[Any] = []
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            if item.get(CARD_REF) is not None:
+                found.append(item[CARD_REF])
+            stack.extend(v for k, v in item.items() if k != CARD_REF)
+        elif isinstance(item, list):
+            stack.extend(item)
+    return found
+
+
+def refs_in_file(data: dict, *, sheets: bool = False) -> list[Any]:
     """Every reference the file carries, as it carries it, wherever an import
-    would read one."""
+    would read one. With *sheets*, the ones in each page's sheet as well
+    (schema 20): after the others, so a file with more records than an
+    import looks for keeps its shelf's first."""
     shelf = _section(data, "shelf")
     raws = [
         row.get(CARD_REF)
@@ -300,6 +380,13 @@ def refs_in_file(data: dict) -> list[Any]:
         for pages in (data.get("lore_entries"), _section(data, "wiki_bin").get("pages"))
         for page in _rows(pages)
     ]
+    if sheets:
+        for pages in (
+            data.get("lore_entries"),
+            _section(data, "wiki_bin").get("pages"),
+        ):
+            for page in _rows(pages):
+                raws += refs_in(page.get("sheet"))
     return [raw for raw in raws if raw is not None]
 
 

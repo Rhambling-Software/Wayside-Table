@@ -419,7 +419,7 @@ async def test_the_export_carries_prep_arcs_and_the_shelf_marked_as_the_gms(
     await _seed(api, world, db)
     content, data = await _export(api, world)
 
-    assert data["schema_version"] == "19"
+    assert data["schema_version"] == "20"
     for section in ("story_arcs", "prep", "shelf"):
         assert data[section]["audience"] == {"kind": "gm"}, section
 
