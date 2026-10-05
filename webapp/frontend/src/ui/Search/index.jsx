@@ -263,10 +263,15 @@ export function Search({
   // (#1033). In the bar it always is; the wiki's own box sits at the foot of
   // its page, and its results opened below the bottom of the window with
   // nothing to say they had.
+  // Only for the reader who is in this box. A search drawn already open (a
+  // still on /design) never asked to be looked at, and the stills there are
+  // drawn afresh on every press, so each press on that page scrolled it to the
+  // last of them.
   const panelRef = useRef(null);
   const shownRows = results.length;
   useEffect(() => {
-    if (open) panelRef.current?.scrollIntoView?.({ block: "nearest" });
+    if (!open || !anchorRef.current?.contains(document.activeElement)) return;
+    panelRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [open, loading, error, shownRows]);
 
   const closeAndReturn = () => {
