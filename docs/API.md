@@ -5216,7 +5216,7 @@ A JPEG that says it holds more than one picture (a phone's HDR photograph, with 
 | Baseline, RGB or grey | 12.53 million pixels | 108 million (12000×9000) | at most 12.53 million |
 | Baseline, CMYK | 6.27 million | 108 million | at most 6.27 million (it is held twice) |
 | Progressive, or with more than one scan | 6.27 million | 8.95 million | a half each way |
-| Progressive and CMYK | 6.27 million | 6.96 million | a half each way |
+| Progressive and CMYK | 4.18 million (it counts three times) | 6.96 million | a half each way |
 
 A progressive JPEG's ceiling is low because the decoder holds the whole picture as coefficients before it scales anything, whatever scale it is asked for. The same photograph saved as a baseline ("standard") JPEG may be 108 million pixels.
 
@@ -5236,6 +5236,8 @@ A progressive JPEG's ceiling is low because the decoder holds the whole picture 
 |------|----------|
 | Too many pixels | `This picture is 12000 × 12000 pixels, 144 million pixels in all. The largest picture taken here is 12.53 million pixels.` For a kind that counts for more: `… The largest WebP picture taken here is 3.13 million pixels. As an RGB JPEG or a PNG it may be 12.53 million pixels.` A PNG, a WebP or a GIF of one frame that a JPEG could be larger than is told so (#1096): `This picture is 5712 × 4284 pixels, 24.47 million pixels in all. The largest picture taken here is 12.53 million pixels. A JPEG of the same picture may be larger, up to 108 million pixels: it is made smaller as it is stored.` A JPEG past the ceiling of its kind: `This picture is 12000 × 9001 pixels, 108.01 million pixels in all. The largest JPEG taken here is 108 million pixels.` (`The largest CMYK JPEG …` for a CMYK one), and a progressive one: `This picture is 3600 × 2700 pixels, 9.72 million pixels in all. The largest progressive JPEG taken here is 8.95 million pixels. As a baseline JPEG it may be 108 million pixels.` A map's progressive or CMYK JPEG, and a JPEG of a kind that is not made smaller, keep the earlier wording (`… The largest CMYK picture taken here is 25.17 million pixels. As an RGB JPEG or a PNG it may be 50.33 million pixels.`). With frames (an animated PNG): `This picture is 500 × 400 pixels in 80 frames, 16 million pixels in all. …` |
 | A GIF with a frame larger than the screen | `This GIF has a frame larger than the picture itself, which no ordinary GIF does. It was not read.` |
+| A JPEG with no picture in it, or whose header is not one a decoder reads: no scan, an end-of-image or a second start-of-image before the scan, a segment whose length is under two or runs past the end of the file (#1096) | `Could not decode image: this JPEG has no picture in it`, `Could not decode image: bad JPEG segment length` or `Could not decode image: bad JPEG marker 0x…` |
+| A JPEG over the bound whose smaller decode did not take (not expected: it would mean the image library changed) | `This picture is larger than this server keeps, and it could not be made smaller on the way in. A smaller copy of it will be taken.` |
 | A JPEG with too many scans | `This JPEG has more than 32 scans, which no ordinary one does and which would be slow to read. It was not read.` |
 | An animated GIF with too many frames for its size | `This picture is 800 × 600 pixels in 100 frames, 48 million pixels in all. At 800 × 600 an animated GIF may have 80 frames here.` |
 | An animated GIF whose frames are too large | `This picture is 1920 × 1080 pixels in 30 frames. The largest frame an animated GIF may have here is 1.93 million pixels.` |

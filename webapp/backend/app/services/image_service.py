@@ -385,6 +385,15 @@ JPEG_SHRINK_MAX_PIXELS = 12000 * 9000
 #: sixty-fourth of them; under this ceiling a half always fits.
 _PROGRESSIVE_BUDGET_BYTES = 5
 
+#: What a pixel of a progressive CMYK JPEG held whole costs, in pixels of a
+#: baseline RGB one: three. Its coefficients are eight bytes a pixel and the
+#: picture as it came four, twelve against four. Until #1096 it counted
+#: twice, like any progressive JPEG, and one at that bound (2890×2168) took
+#: +71 to +72 MB, more than any other picture taken; at a third of the bound
+#: (2360×1770) the worst took +48 MB, and +56 with EXIF to strip. Only in
+#: the backend, like the progressive weight.
+_CMYK_PROGRESSIVE_WEIGHT = 3
+
 #: The coefficients libjpeg holds for a progressive JPEG, in bytes a pixel:
 #: two a sample, so six for three components that are not subsampled and
 #: eight for a CMYK one's four. Indexed by "is it CMYK". The worst case is
@@ -607,11 +616,15 @@ _TOO_MANY_PIECES = (
 #   handled on its own: its scan and everything after is copied whole.
 # * A marker Pillow gives a ``None`` handler and no length — ``SOI``, ``EOI``
 #   and the restarts ``RST0``–``RST7`` — is two bytes.
-# * Every other byte (``JPG``/``JPG0``–``JPG13`` and anything not in the
-#   table) Pillow meets with "no marker found" and refuses before the scan.
-#   This refuses it too: were it kept as part of an opaque payload, Pillow
+# * ``JPG`` and ``JPG0``–``JPG13`` Pillow also gives no handler and no
+#   length, and steps over as two bytes; a byte not in its table at all
+#   (``0x01`` to ``0xBF``) it meets with "no marker found" and refuses. Both
+#   are refused here: were one kept as part of an opaque payload, Pillow
 #   would resume scanning inside it and an ``APP`` segment hidden there would
 #   be parsed after all.
+#
+# The stepping itself is :func:`_jpeg_header`, which the strip and the walk
+# share and which ends at a scan or raises (#1096).
 #
 # A Pillow upgrade that changes the table is caught by
 # ``test_the_marker_table_matches_pillow`` in ``tests/wiki/test_exif_open_bomb``.
@@ -689,57 +702,115 @@ def _joined(raw: bytes, parts: list, removed: bool) -> bytes:
     return b"".join(parts)
 
 
+_NO_SCAN = "Could not decode image: this JPEG has no picture in it"
+
+
+def _jpeg_header(raw: bytes, *, strays: bool = False) -> Iterator[tuple[int, int, int]]:
+    """Step through the JPEG in *raw* from its third byte to its first scan,
+    **exactly as Pillow's** ``JpegImageFile._open`` **steps**, and give each
+    thing met as ``(marker, start, end)``:
+
+    * a segment with a length (``SOF``, ``DHT``, ``DQT``, ``APPn``, ``COM``
+      and the rest of :data:`_JPEG_LENGTH_MARKERS`): the marker, its two
+      length bytes and its payload;
+    * a restart marker, two bytes;
+    * an escaped ``0xFF`` (``FF 00``), as marker ``0x00``, two bytes;
+    * last, the start of the first scan, as ``(0xDA, start, start)``.
+
+    Bytes that are not ``0xFF`` and runs of ``0xFF`` are stepped over and not
+    given, as Pillow steps over them.
+
+    **It ends at a scan or it raises** (:class:`ImageError`); it never just
+    stops. That is the whole of #1096's finding 1: the strip used to stop
+    where it met something it did not expect and hand back what it had, which
+    was the file as it came, and Pillow, which does not stop at the same
+    places, went on to the metadata behind them. So everything Pillow would
+    refuse is refused here, and so is everything Pillow would step past that
+    no decodable JPEG has before its scan: a segment whose length is under
+    two (Pillow reads the two bytes and nothing more), an end-of-image or a
+    second start-of-image (Pillow gives both no handler and carries on), a
+    marker Pillow has no length for (``JPG``, ``JPG0`` to ``JPG13``: the
+    same), a marker with no length bytes after it, and the end of the file.
+    With *strays* the end-of-image and the second start-of-image are stepped
+    over as Pillow does and given as two-byte markers, for the walk that
+    profiles a file (:func:`_jpeg_walk`), which must see what the decoder
+    would see, not refuse it.
+
+    Shared by :func:`_strip_jpeg` and :func:`_jpeg_walk`, so the two cannot
+    disagree about where a segment begins and ends. The steps are counted
+    against :data:`_MAX_PIECES`.
+    """
+    at, end, pieces = 2, len(raw), 0
+    while True:
+        pieces += 1
+        if pieces > _MAX_PIECES:
+            raise ImageTooLarge(_TOO_MANY_PIECES)
+        if at >= end:
+            raise ImageError(_NO_SCAN)
+        if raw[at] != 0xFF:
+            # Pillow reads on a byte at a time to the next 0xFF.
+            at = raw.find(0xFF, at)
+            if at < 0:
+                raise ImageError(_NO_SCAN)
+            continue
+        if at + 1 >= end:  # 0xFF and then the end: Pillow refuses
+            raise ImageError(_NO_SCAN)
+        marker = raw[at + 1]
+        if marker == 0xFF:  # a fill byte: the second 0xFF starts the marker
+            at += 1
+            continue
+        if marker == 0x00:  # an escaped 0xFF outside a scan: Pillow skips it
+            yield 0x00, at, at + 2
+            at += 2
+            continue
+        if marker == 0xDA:  # start of scan: Pillow reads no further
+            yield 0xDA, at, at
+            return
+        if marker in _JPEG_STANDALONE_MARKERS:  # SOI, EOI, RST: no length
+            if marker in (0xD8, 0xD9) and not strays:
+                raise ImageError(_NO_SCAN)
+            yield marker, at, at + 2
+            at += 2
+            continue
+        if marker not in _JPEG_LENGTH_MARKERS:
+            # 0x01 to 0xBF Pillow refuses ("no marker found"); JPG and
+            # JPG0-13 it steps over as two bytes. Neither is in a JPEG that
+            # decodes, and libjpeg refuses them all.
+            raise ImageError(f"Could not decode image: bad JPEG marker 0x{marker:02X}")
+        if at + 3 >= end:  # no length bytes: Pillow refuses
+            raise ImageError(_NO_SCAN)
+        length = (raw[at + 2] << 8) | raw[at + 3]
+        if length < 2 or at + 2 + length > end:
+            # Under two, Pillow reads the length and nothing else and goes on
+            # from there; past the end, it refuses. Neither is followed.
+            raise ImageError("Could not decode image: bad JPEG segment length")
+        yield marker, at, at + 2 + length
+        at += 2 + length
+
+
 def _strip_jpeg(raw: bytes) -> tuple[bytes, int]:
     """A JPEG with every ``APPn`` (but ``APP0`` JFIF and a 12-byte Adobe
     ``APP14``) and ``COM`` segment removed, and the orientation of its first EXIF ``APP1``
     (``(bytes, orientation)``). The tables, the frame and the scan are kept;
     the scan and everything after it is copied in one piece, so only the
-    segments before the scan are walked. Markers are classified exactly as
-    Pillow's table (:data:`_JPEG_LENGTH_MARKERS`); an unexpected one is
-    refused, as Pillow refuses it."""
+    segments before the scan are walked, by :func:`_jpeg_header`, which steps
+    as Pillow steps and refuses (:class:`ImageError`) a file that does not
+    reach a scan. **There is no other way out of this function**: what is
+    handed back is always the whole header, classified segment by segment,
+    and the scan (#1096)."""
     mv = memoryview(raw)
     parts: list = [mv[:2]]  # SOI
-    at, end, pieces, orientation, exif_seen, removed = 2, len(raw), 0, 1, False, False
-    while at + 1 < end:
-        pieces += 1
-        if pieces > _MAX_PIECES:
-            raise ImageTooLarge(_TOO_MANY_PIECES)
-        if raw[at] != 0xFF:
-            nxt = raw.find(0xFF, at)
-            if nxt < 0:
-                break
-            at = nxt
-            continue
-        marker = raw[at + 1]
-        if marker == 0xFF:  # a fill byte
-            at += 1
-            continue
-        if marker == 0x00:  # an escaped 0xFF outside a scan: Pillow skips it
+    orientation, exif_seen, removed = 1, False, False
+    for marker, at, seg_end in _jpeg_header(raw):
+        if marker == 0x00:  # an escaped 0xFF: not copied
             removed = True
-            at += 2
-            continue
-        if marker == 0xD9:  # end of image
-            parts.append(mv[at : at + 2])
-            break
-        if marker in _JPEG_STANDALONE_MARKERS:  # SOI, EOI, RST: no length
-            parts.append(mv[at : at + 2])
-            at += 2
             continue
         if marker == 0xDA:  # start of scan: the rest of the file is entropy
             parts.append(mv[at:])
-            at = end
-            break
-        if marker not in _JPEG_LENGTH_MARKERS:
-            # A JPG/JPG0-13 or unknown marker: Pillow would meet "no marker
-            # found" and refuse, after resuming its scan inside what a cruder
-            # walk kept as a payload. Refuse it here, as libjpeg does.
-            raise ImageError(f"Could not decode image: bad JPEG marker 0x{marker:02X}")
-        if at + 3 >= end:
-            break
-        length = (raw[at + 2] << 8) | raw[at + 3]
-        seg_end = at + 2 + length
-        if length < 2 or seg_end > end:
-            break  # malformed; stop and let Pillow refuse what we have
+            return _joined(raw, parts, removed), orientation
+        if marker in _JPEG_STANDALONE_MARKERS:  # a restart marker: two bytes
+            parts.append(mv[at:seg_end])
+            continue
         drop = marker in _JPEG_DROP_MARKERS
         if marker == 0xEE:  # APP14: kept only if it is the 12-byte Adobe one
             payload = raw[at + 4 : seg_end]
@@ -753,8 +824,8 @@ def _strip_jpeg(raw: bytes) -> tuple[bytes, int]:
             removed = True
         else:
             parts.append(mv[at:seg_end])
-        at = seg_end
-    return _joined(raw, parts, removed), orientation
+    # Not reached: the walk ends at a scan or raises.
+    raise ImageError(_NO_SCAN)
 
 
 def _strip_png(raw: bytes) -> tuple[bytes, int]:
@@ -773,8 +844,13 @@ def _strip_png(raw: bytes) -> tuple[bytes, int]:
             # cut-short upload reads its header (from the intact IHDR) and
             # fails later in the decode, as it did before this strip — not
             # earlier, at the open, which would move where it is refused.
-            parts.append(mv[at:])
+            # Only a chunk that would have been kept whole, though (#1096):
+            # a cut-short text, profile or EXIF chunk is dropped like a
+            # whole one, so that nothing rests on what Pillow does with one.
+            if kind in _PNG_KEEP:
+                parts.append(mv[at:])
             removed = True
+            at = end
             break
         if kind not in _PNG_IMAGE_DATA:  # image data is not counted (#1088)
             pieces += 1
@@ -788,8 +864,18 @@ def _strip_png(raw: bytes) -> tuple[bytes, int]:
         else:
             removed = True
         if kind == b"IEND":
+            at = end  # nothing after it is read, by Pillow or here
             break
         at = chunk_end
+    if at < end:
+        # Under twelve bytes left that are not a chunk: the end of a file cut
+        # short. Kept if it is the start of a chunk that is kept, or too
+        # short to say; dropped if it names any other chunk, which in eleven
+        # bytes could still be three bytes of text.
+        if end - at < 8 or raw[at + 4 : at + 8] in _PNG_KEEP:
+            parts.append(mv[at:])
+        else:
+            removed = True
     return _joined(raw, parts, removed), orientation
 
 
@@ -817,7 +903,7 @@ def _strip_webp(raw: bytes) -> tuple[bytes, int]:
         if kind in _WEBP_DROP:
             removed = True
         else:
-            if kind == b"VP8X":
+            if kind == b"VP8X" and vp8x is None:
                 vp8x = sum(len(p) for p in parts)
             parts.append(mv[at:chunk_end])
         at = chunk_end
@@ -895,7 +981,12 @@ def _strip_gif(raw: bytes) -> tuple[bytes, int]:
             at = sub_blocks_end(at)
             parts.append(mv[start:at])
             continue
-        break  # a malformed stream; stop and let Pillow refuse it
+        # Any other byte is no block. Pillow does not refuse it: it steps
+        # over the byte and reads on, to whatever extension comes next, so
+        # stopping here and handing back the file as it came would hand
+        # Pillow the comments behind it (#1096; the frame walk in
+        # :func:`read_header` refused such a file first, and still does).
+        raise ImageError("Could not decode image: bad GIF block")
     return _joined(raw, parts, removed), 1
 
 
@@ -1196,16 +1287,37 @@ def _jpeg_walk(raw: bytes) -> tuple[bool, int, int]:
     file with no frame before its first scan, with two, or whose header the
     walk stopped in. libjpeg refuses the first two itself.
 
-    An escaped ``0xFF`` (``FF 00``) between segments is stepped over, as
-    Pillow and libjpeg both step over it (and :func:`_strip_jpeg` removes
-    it). Stopping the walk there, as this did until #1096, read a progressive
-    file that had one before its frame as an ordinary one of no scans."""
+    The header, to the first scan, is stepped through by
+    :func:`_jpeg_header`, the stepper the strip uses, which steps as Pillow
+    does: over an escaped ``0xFF`` (``FF 00``), and over an end-of-image or a
+    second start-of-image before the scan. Until #1096 this walk stopped at
+    each of those, and read a progressive file that had one before its frame
+    as an ordinary one of no scans: its weight and the scan cap were then
+    never asked. :class:`ImageError` for a file with no scan, which nothing
+    opens."""
     progressive = False
     scans = 0
     components = 0
     frames: list[int] = []
     frame = 0
-    at, end = 2, len(raw)
+    end = len(raw)
+    # To the first scan, by the stepper the strip uses, stepping over a stray
+    # end-of-image or start-of-image as Pillow does (#1096): the two cannot
+    # then disagree about where a segment ends, and a file the decoder would
+    # read on in is read on in here.
+    at = end
+    for marker, start, _stop in _jpeg_header(raw, strays=True):
+        if marker == 0xDA:
+            at = start
+            break
+        if marker in _JPEG_PROGRESSIVE_FRAMES:
+            progressive = True
+        if marker in _JPEG_FRAMES:
+            frames.append(marker)
+            if start + 9 < end:
+                components = raw[start + 9]
+    # From the first scan on, as libjpeg reads: over each scan's entropy data
+    # to the next marker, counting the scans.
     while at < end - 1:
         if raw[at] != 0xFF:
             nxt = raw.find(0xFF, at)
@@ -1225,18 +1337,14 @@ def _jpeg_walk(raw: bytes) -> tuple[bool, int, int]:
         if marker in _JPEG_STANDALONE_MARKERS:  # SOI, EOI, RST: no length
             continue
         if marker != 0xDA and marker not in _JPEG_LENGTH_MARKERS:
-            break  # a marker with no length Pillow would refuse: stop (same
-            # table as _strip_jpeg, so the two walks cannot drift, #1088)
+            break  # a marker with no length: libjpeg stops here too
         if at + 1 >= end:
             break
         length = (raw[at] << 8) | raw[at + 1]
         if marker in _JPEG_PROGRESSIVE_FRAMES:
             progressive = True
-        if marker in _JPEG_FRAMES:
-            if scans == 0:
-                frames.append(marker)
-            if at + 7 < end:
-                components = raw[at + 7]
+        if marker in _JPEG_FRAMES and at + 7 < end:
+            components = raw[at + 7]
         if marker == 0xDA:  # a scan
             scans += 1
             if scans == 1 and len(frames) == 1:
@@ -1300,6 +1408,7 @@ def _plan(source, max_pixels: int, generous: bool) -> tuple[int, int, int, int]:
     # For a kind of JPEG that is made smaller: the most header pixels of it
     # that are, and what the refusal past that calls it.
     ceiling, shrunk_kind, baseline_may_be_larger = 0, "", False
+    whole = None  # the most pixels held whole, where the weight does not say
     if fmt in {"JPEG", "MPO"}:
         frames = 1
         # Walked in the bytes Pillow and libjpeg are handed, which are the
@@ -1325,6 +1434,11 @@ def _plan(source, max_pixels: int, generous: bool) -> tuple[int, int, int, int]:
                 "progressive JPEG",
                 "a baseline JPEG",
             )
+        if progressive and cmyk and not generous:
+            # Its coefficients are eight bytes a pixel, not six, so half the
+            # bound is too many of it held whole: see the weight.
+            whole = max_pixels // _CMYK_PROGRESSIVE_WEIGHT
+            kind, still = "progressive JPEG", "a baseline JPEG"
         if not generous and frame in _JPEG_SCALED_FRAMES:
             if progressive:
                 shrunk_kind = "progressive JPEG"
@@ -1349,7 +1463,7 @@ def _plan(source, max_pixels: int, generous: bool) -> tuple[int, int, int, int]:
     if fmt == "GIF" and frames > 1:
         _check_animated_gif(width, height, frames, size, max_pixels)
         return width, height, frames, 1
-    largest = max_pixels // weight
+    largest = max_pixels // weight if whole is None else whole
     if total <= largest:
         return width, height, frames, 1
     # Over the bound. A JPEG libjpeg can decode smaller is, up to the ceiling
@@ -1610,6 +1724,14 @@ def _webp_is_lossless(data: bytes) -> bool:
     return False
 
 
+#: What is said of a JPEG over the bound whose smaller decode did not take.
+#: It is refused: decoding it as it is is what the bound is there to stop.
+_NOT_SMALLER = (
+    "This picture is larger than this server keeps, and it could not be made "
+    "smaller on the way in. A smaller copy of it will be taken."
+)
+
+
 def _decode_smaller(img, scale: int) -> None:
     """Set the JPEG *img*, opened and not yet loaded, to be decoded at one
     part in *scale* of its size (#1096), or refuse it (:class:`ImageError`).
@@ -1627,12 +1749,12 @@ def _decode_smaller(img, scale: int) -> None:
     width, height = img.size
     want = _scaled(width, height, scale)
     if img.format != "JPEG" or scale not in _JPEG_SCALES:
-        raise ImageError("This picture could not be made smaller.")
+        raise ImageError(_NOT_SMALLER)
     # Asked for by the sides rounded *down*: ``draft`` picks the largest
     # scale that leaves the picture no smaller than the size it is given.
     img.draft(None, (max(1, width // scale), max(1, height // scale)))
     if img.size != want or getattr(img, "decoderconfig", None) != (scale, 0):
-        raise ImageError("This picture could not be made smaller.")
+        raise ImageError(_NOT_SMALLER)
 
 
 def _reencode(data: bytes, mime: str, limit: int, scale: int = 1) -> tuple[str, bytes]:
@@ -1675,7 +1797,7 @@ def _reencode(data: bytes, mime: str, limit: int, scale: int = 1) -> tuple[str, 
             # Before anything is loaded, and refused if it does not take: the
             # full-size picture is over the bound and is never decoded.
             if mime != "image/jpeg":
-                raise ImageError("This picture could not be made smaller.")
+                raise ImageError(_NOT_SMALLER)
             _decode_smaller(img, scale)
         # Loaded here and not left to ``save``: Pillow counts a picture it
         # has not loaded yet as read-only, and ``save`` loads a read-only
@@ -1729,7 +1851,9 @@ def _reencode(data: bytes, mime: str, limit: int, scale: int = 1) -> tuple[str, 
         # Let go before the pieces are joined: see ``_Pieces``.
         img.close()
         del img
-    except ImageTooLarge:
+    except ImageError:
+        # Said already, in words of its own: too large as it is written, or
+        # a picture that could not be made smaller (#1096).
         raise
     except Exception as exc:  # noqa: BLE001 — any undecodable image, told plainly
         raise ImageError(

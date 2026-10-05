@@ -2414,9 +2414,10 @@ transform byte tells libjpeg YCCK from CMYK and RGB from YCbCr — drop it and a
 Photoshop CMYK photo is stored with the wrong colours. The JPEG markers are
 classified exactly as Pillow's `MARKER` table classifies them, so the walk,
 `_jpeg_profile` and the open that follows cannot disagree about where a
-segment ends; a marker Pillow would refuse (a `JPG`/`JPG0–13` or anything not
-in its table) is refused here too, because Pillow resumes scanning inside it
-and an APP segment hidden behind one would otherwise be parsed after all.
+segment ends; a marker Pillow has no length for (a `JPG`/`JPG0–13`, which it
+steps over, or anything not in its table, which it refuses) is refused here,
+because Pillow resumes scanning inside it and an APP segment hidden behind
+one would otherwise be parsed after all.
 
 The EXIF orientation (#1079) is read from the **first** EXIF block as it is
 dropped — the one every viewer honours — with the same bounded reader, so
@@ -2502,6 +2503,10 @@ refused before #1096.
 | 5712×4284 progressive 4:4:4 and 4:2:0, ceiling lifted | 2856×2142 | | +163, +93 MB | 1.3, 0.8 s |
 | 8064×6048 progressive 4:4:4 and 4:2:0, ceiling lifted | 4032×3024 | | +326, +186 MB | 2.4, 1.4 s |
 | 4080×3072 progressive CMYK, ceiling lifted | 2040×1536 | | +107 to +108 MB | 1.2 s |
+| 2360×1770 progressive CMYK (4.18 MP, **its bound**, held whole): a photograph, noise, turned | 2360×1770 | | +48, +48, +56 MB | 0.4 to 0.8 s |
+| 2890×2168 progressive CMYK (6.27 MP, its bound before #1096, then held whole at +71 to +72 MB) | 1445×1084 | | +53 to +54 MB, +62 turned | 0.4 to 0.9 s |
+| 3212×2167 progressive CMYK (6.96 MP, **its ceiling**): a photograph, noise, turned | 1606×1084 | | +60, +59, +68 MB | 0.4 to 0.7 s |
+| 2890×2168 and 3456×2590 progressive 4:4:4 of noise with EXIF, 8.2 MB (whole at its bound; half size at its ceiling) | 2168×2890, 1295×1728 | | +67, +67 MB | 0.7, 0.6 s |
 
 What the table says, and what was set from it (all in
 `app/services/image_service.py`):
@@ -2526,7 +2531,8 @@ What the table says, and what was set from it (all in
   held whole costs: six bytes and one a pixel against six and four over half
   the bound, which is **5/7 of the bound, 8.95 million pixels** (+59 to
   +62 MB there). For a progressive CMYK JPEG it is eight and one: **5/9 of
-  the bound, 6.96 million**. The worst case (4:4:4) is assumed for every
+  the bound, 6.96 million**, and held whole it counts three times (below).
+  The worst case (4:4:4) is assumed for every
   progressive JPEG; the sampling is not read. Past its ceiling it is refused
   before anything is decoded, and told that a baseline JPEG may be 108
   million.
@@ -2584,24 +2590,83 @@ cache (the upload on disk, the turn's temporary file); `oom_kill` stayed at 0
 and nothing restarted. Past the ceilings each was refused in a quarter of a
 second with the backend where it was.
 
-**A progressive JPEG could pass as a baseline one, and no longer can
-(#1096).** Found while this was measured. The walk that counts a JPEG's scans
-and tells a progressive one (#1078) stopped at an escaped `FF 00` between
-segments, which Pillow and libjpeg both step over (and the metadata strip of
-#1087 removes). Two such bytes after the first two of a 4080×3072 progressive
-JPEG had it read as a baseline JPEG of no scans, so it was counted once and
-not twice, and the scan cap did not see it either: decoding it took **+124 MB**
-in the 512 MB container, twice what the bound allows, from anyone who could
-upload a picture. The walk now steps over `FF 00` as the decoders do, and
-reads the stripped bytes the decoder is handed, not the upload's.
+**Three ways round the checks above, found while #1096 was built and
+reviewed, and closed by it.** All three were in the code as it stood on
+`main`, open to anyone who could upload a picture, and all three came from the
+same thing: a walk over a JPEG's markers that *stopped* where it met
+something it did not expect, where Pillow and libjpeg read on.
 
-One figure above is over the envelope and is **not changed by #1096**: a
-progressive CMYK JPEG held whole at its bound (2890×2168, 6.27 million) took
-**+71 to +72 MB**, against +66 MB for the worst baseline picture. Its
-coefficients are eight bytes a pixel, not six, and it counts twice like any
-progressive JPEG. Counting it three times would bring it to +50 MB, and would
-store at half size the ones between 4.18 and 6.27 million that are stored
-whole today.
+- **The metadata strip of #1087 could be switched off with four bytes.**
+  `_strip_jpeg` stopped at an end-of-image marker before the scan, at a
+  segment whose length said 0 or 1, and at a marker with no room for its
+  length, and handed back what it had: if it had removed nothing yet, that
+  was the file exactly as it came. Pillow does not stop at any of them. It
+  gives end-of-image and start-of-image no handler and reads on, and for a
+  length under two it reads the two length bytes and reads on. So with
+  `FF D8 FF D9` in front of it (or `FF DD 00 00`, or `FF DB 00 01`, after the
+  first two bytes) a JPEG's EXIF and MPF segments reached Pillow whole. The
+  66 kB MPF bomb of #1087 with that prefix did not finish a header read in a
+  4 GB container (1,650 MB of Python allocations when it was first found);
+  the EXIF bomb, 6 MB with 20 entries, took the header read from 0.1 MB to
+  144 MB. Both are now refused at 0.0 MB. **The strip now ends at a scan or
+  it refuses the file**: there is no other way out of it. It steps through
+  the header exactly as Pillow's `JpegImageFile._open` steps (the same bytes
+  skipped, the same two-byte markers, the same segment lengths), refuses
+  everything Pillow would refuse, and also refuses what Pillow would step
+  past that no decodable JPEG has before its scan: an end-of-image, a second
+  start-of-image, a `JPG` marker, a length under two. libjpeg refuses each
+  of those itself, so no picture that decodes is turned away.
+- **A progressive JPEG could pass as a baseline one**, two ways. The walk
+  that counts a JPEG's scans and tells a progressive one (#1078) stopped at
+  an escaped `FF 00` between segments, and at an end-of-image before the
+  scan; Pillow and libjpeg step over the first, and Pillow over the second.
+  Either in front of a 4080×3072 progressive JPEG had it read as a baseline
+  JPEG of no scans: counted once and not twice, and never held to the 32
+  scans. It was decoded whole at **+122 to +124 MB** in the 512 MB container,
+  twice what the bound allows. The walk now takes its steps from the same
+  function as the strip, so the two cannot disagree about where a segment
+  ends; it steps over both as the decoders do; and it reads the stripped
+  bytes the decoder is handed, not the upload's. With the strip fixed, the
+  file with an end-of-image in front is refused before the walk is asked.
+- **The GIF strip had the same shape**, and was shielded: it stopped at a
+  byte that is no block and handed the file back as it came, where Pillow
+  steps over such a byte and reads the comment behind it. The frame walk of
+  #1078 runs first on every path and refused that file, so nothing reached
+  Pillow. The strip refuses it itself now.
+
+Through nginx on the seeded stack, each as a page's picture and as an
+attachment: the MPF bomb and the EXIF bomb with `FF D8 FF D9` in front, the
+MPF bomb behind a `DRI` of length 0, and the 4080×3072 progressive JPEG with
+the prefix were each refused with a `422` in 0.07 to 0.21 seconds, the
+backend's `anon` at 389 to 406 MB throughout (396 to 403 MB for the
+progressive one), `oom_kill` 0 and nothing restarted.
+
+The PNG strip hands on the tail of a file whose last chunk runs past the end
+(so that a cut-short upload fails in the decode with the sentence it always
+had). It now does that only for a chunk it would have kept whole: a
+cut-short text, profile or EXIF chunk is dropped like a whole one. Before,
+this rested on Pillow reading a chunk's whole declared length before parsing
+any of it, which it does, and which nothing here held it to. The WebP strip
+walks every chunk to the end of the file and has no early way out; the one
+correction there is that the `VP8X` chunk whose flags it clears is the
+first, which is the one the decoder reads.
+
+**A progressive CMYK JPEG counts three times** (#1096). Its coefficients are
+eight bytes a pixel, not six, and until #1096 it counted twice like any
+progressive JPEG: held whole at that bound (2890×2168) it took **+71 to
++72 MB**, more than any other picture taken. At a third of the bound
+(4.18 million, 2360×1770) the worst took **+48 MB**, and +56 with EXIF to
+strip. Over that it is decoded at half size, up to 6.96 million (+59 to
++60 MB there, +68 with an 8 MB file that has EXIF to strip). Some progressive
+CMYK JPEGs between 4.18 and 6.27 million that were stored whole are now
+stored at half size; they are print files, and rare.
+
+The top of the envelope, measured again for this: the dearest file in every
+kind is the one at the upload cap that also carries EXIF, because the strip
+then holds a second copy of the file while it is decoded. A baseline JPEG of
+noise at the bound, turned: +66 MB. A progressive one of noise at its bound,
+turned (taken whole since #1078): +67 MB, and the same at its new ceiling,
+decoded at half size.
 
 A request that is over the size cap is now refused by the size it arrived at,
 before it is read into memory: the proxy lets 110 MB through to every route

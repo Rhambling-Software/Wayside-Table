@@ -35,6 +35,10 @@ from PIL import Image, JpegImagePlugin
 from app.services import files_service, image_service
 
 PICTURE = image_service.PICTURE_MAX_PIXELS
+NOT_SMALLER = (
+    "This picture is larger than this server keeps, and it could not be made "
+    "smaller on the way in. A smaller copy of it will be taken."
+)
 MAP = image_service.MAP_MAX_PIXELS
 CEILING = image_service.JPEG_SHRINK_MAX_PIXELS
 
@@ -254,8 +258,10 @@ def test_a_scaled_decode_that_does_not_take_is_refused_not_decoded_whole(
     monkeypatch.setattr(
         JpegImagePlugin.JpegImageFile, "draft", lambda self, mode, size: None
     )
-    with pytest.raises(image_service.ImageError):
+    with pytest.raises(image_service.ImageError) as refused:
         image_service.validate_and_reencode(_jpeg((80, 60)), max_pixels=40 * 30)
+    assert str(refused.value) == NOT_SMALLER
+    assert not isinstance(refused.value, image_service.ImageTooLarge)
     assert loads == []
 
 
@@ -267,16 +273,40 @@ def test_a_scaled_decode_at_another_scale_is_refused(monkeypatch, loads):
         # Asked for a quarter, given a half.
         lambda self, mode, size: real(self, mode, (size[0] * 2, size[1] * 2)),
     )
-    with pytest.raises(image_service.ImageError):
+    with pytest.raises(image_service.ImageError) as refused:
         image_service.validate_and_reencode(_jpeg((160, 120)), max_pixels=40 * 30)
+    assert str(refused.value) == NOT_SMALLER
+    assert loads == []
+
+
+@pytest.mark.parametrize("left", [(1, 0), (), (4, 0), (2, 1)])
+def test_a_scaled_decode_whose_decoder_was_not_set_is_refused(left, monkeypatch, loads):
+    """The size Pillow reports is the size it *expects*. What libjpeg is
+    told is the decoder's own setting, and Pillow does not hold the two
+    together: an image whose size says "half" and whose decoder says "whole"
+    would be handed whole rows for a half-size buffer. So the setting is
+    checked as well as the size, and this is the test that fails if it is
+    not: ``draft`` does everything it should, and then the setting is
+    spoiled."""
+    real = JpegImagePlugin.JpegImageFile.draft
+
+    def draft(self, mode, size):
+        real(self, mode, size)
+        self.decoderconfig = left
+
+    monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "draft", draft)
+    with pytest.raises(image_service.ImageError) as refused:
+        image_service.validate_and_reencode(_jpeg((80, 60)), max_pixels=40 * 30)
+    assert str(refused.value) == NOT_SMALLER
     assert loads == []
 
 
 def test_only_a_jpeg_is_ever_asked_to_decode_smaller():
     out = io.BytesIO()
     Image.new("RGB", (80, 60)).save(out, format="PNG")
-    with pytest.raises(image_service.ImageError):
+    with pytest.raises(image_service.ImageError) as refused:
         image_service._reencode(out.getvalue(), "image/png", 1 << 20, 2)
+    assert str(refused.value) == NOT_SMALLER
     with Image.open(out) as png, pytest.raises(image_service.ImageError):
         image_service._decode_smaller(png, 2)
     with Image.open(io.BytesIO(_jpeg((80, 60)))) as jpeg:
@@ -499,15 +529,30 @@ def test_a_cmyk_jpeg_is_decoded_to_half_the_bound_and_has_the_ceiling(never_deco
     )
 
 
-def test_a_progressive_cmyk_jpeg_has_the_lowest_ceiling(never_decoded):
-    """Its coefficients are eight bytes a pixel, not six. Held whole it may
-    have half the bound, as before; over that it is decoded at half size, up
+def test_a_progressive_cmyk_jpeg_has_the_lowest_bound_and_ceiling(never_decoded):
+    """Its coefficients are eight bytes a pixel, not six. Held whole at half
+    the bound, as it was until #1096, it took +71 MB, more than any other
+    picture taken. So it counts three times and is held whole only up to a
+    third of the bound (+48 MB), and over that it is decoded at half size, up
     to five ninths of the bound."""
     ceiling = PICTURE * 5 // 9
     assert 3212 * 2167 <= ceiling < 3212 * 2168
+    assert image_service._CMYK_PROGRESSIVE_WEIGHT == 3
     small = _jpeg((40, 30), mode="CMYK", progressive=True)
-    whole = _declares(small, 2890, 2168)  # half the bound
-    assert image_service._plan(io.BytesIO(whole), PICTURE, False) == (2890, 2168, 1, 1)
+    whole = _declares(small, 2360, 1770)  # 4,177,200: just inside a third
+    assert image_service._plan(io.BytesIO(whole), PICTURE, False) == (2360, 1770, 1, 1)
+    over = _declares(small, 2361, 1770)
+    assert image_service._plan(io.BytesIO(over), PICTURE, False) == (1181, 885, 1, 2)
+    # Half the bound was held whole. Now it is decoded at half size.
+    was_whole = _declares(small, 2890, 2168)
+    assert image_service._plan(io.BytesIO(was_whole), PICTURE, False) == (
+        1445,
+        1084,
+        1,
+        2,
+    )
+    # A map is decoded in the worker and counts as it did.
+    assert image_service._plan(io.BytesIO(was_whole), 2 * 2890 * 2168, True)[3] == 1
     halved = _declares(small, 3212, 2167)
     assert image_service._plan(io.BytesIO(halved), PICTURE, False) == (
         1606,
@@ -561,13 +606,15 @@ def test_a_file_whose_frame_the_walk_did_not_settle_is_not_scaled():
     # Two frames before the scan (a baseline one, then a lossless one).
     two = one[:2] + sof + sof.replace(b"\xff\xc0", b"\xff\xc3") + one[21:]
     assert image_service._jpeg_walk(two)[2] == 0
-    # No scan at all: the header stopped short.
-    assert image_service._jpeg_walk(one[:21] + b"\xff\xd9")[2] == 0
+    # No scan at all: nothing opens it, and the walk says so.
+    with pytest.raises(image_service.ImageError):
+        image_service._jpeg_walk(one[:21] + b"\xff\xd9")
     # A frame only after the first scan.
     late = one[:2] + one[21:-2] + sof + b"\xff\xd9"
     assert image_service._jpeg_walk(late)[2] == 0
-    # A marker with no length the walk stops at, before the frame.
-    assert image_service._jpeg_walk(one[:2] + b"\xff\xc8" + one[2:])[2] == 0
+    # A marker with no length before the frame: refused, not stopped at.
+    with pytest.raises(image_service.ImageError):
+        image_service._jpeg_walk(one[:2] + b"\xff\xc8" + one[2:])
 
 
 def test_an_escaped_ff_before_the_frame_does_not_hide_a_progressive_file():
@@ -586,6 +633,50 @@ def test_an_escaped_ff_before_the_frame_does_not_hide_a_progressive_file():
     with pytest.raises(image_service.ImageTooLarge) as refused:
         image_service.check_pixels(io.BytesIO(big), PICTURE)
     assert "progressive JPEG" in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "stray",
+    [b"\xff\xd9", b"\xff\xd8", b"\xff\xd9\xff\xd8", b"\xff\xd0", b"\xff\xff"],
+    ids=["EOI", "SOI", "EOI SOI", "RST0", "fill"],
+)
+def test_a_stray_marker_before_the_frame_does_not_hide_a_progressive_file(
+    stray, never_decoded
+):
+    """An end-of-image or a second start-of-image before the frame: Pillow
+    gives both no handler and reads on, and the walk stopped there. ``SOI
+    EOI`` in front of a 4080×3072 progressive JPEG had it read as a baseline
+    one of no scans, taken at a baseline's weight and decoded whole at
+    +122 MB, with the scan cap never asked. The walk reads on now, as the
+    decoder does; and the strip refuses the two that no decodable JPEG has
+    there, so such a file is refused outright."""
+    photo = _jpeg((400, 300), progressive=True)
+    padded = photo[:2] + stray + photo[2:]
+    progressive, scans, frame = image_service._jpeg_walk(padded)
+    assert progressive is True and scans > 1 and frame == 0xC2
+    big = _declares(photo, 4080, 3072)
+    big = big[:2] + stray + big[2:]
+    refusal = (
+        image_service.ImageError
+        if b"\xd8" in stray or b"\xd9" in stray
+        else (image_service.ImageTooLarge)
+    )
+    with pytest.raises(refusal) as refused:
+        image_service.validate_and_reencode(big, max_pixels=PICTURE)
+    if refusal is image_service.ImageTooLarge:
+        assert "progressive JPEG" in str(refused.value)
+    # And the scan cap is asked of it.
+    many = photo[:2] + stray + photo[2:-2] + b"\xff\xda\x00\x02" * 40 + b"\xff\xd9"
+    assert image_service._jpeg_walk(many)[1] > image_service._JPEG_MAX_SCANS
+
+
+def test_the_reviewers_prefix_is_refused_whole(never_decoded):
+    """``FF D8 FF D9`` and then a whole JPEG, which is how it was found."""
+    photo = _declares(_jpeg((400, 300), progressive=True), 4080, 3072)
+    with pytest.raises(image_service.ImageError):
+        image_service.validate_and_reencode(
+            b"\xff\xd8\xff\xd9" + photo, max_pixels=PICTURE
+        )
 
 
 # ── What is not made smaller ─────────────────────────────────────────────────
