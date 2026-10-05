@@ -2451,6 +2451,34 @@ which has the room (#1054); raising the backend's `mem_limit` does not raise
 the bounds.
 See `docs/API.md`, "Importing", for every refusal and its wording.
 
+### Files of campaigns that no longer exist (#1075)
+
+A campaign's files live in a folder named by its id, under
+`private/campaigns/` in the media volume (and `campaigns/`, the public one
+from before #894). An import creates that folder before the campaign is
+committed, so a backend killed mid-import leaves one with no campaign behind.
+A daily task, `sweep_orphan_campaign_media`, removes such folders, together
+with the map walk's state files (`private/.map-imports/<id>.json` and `.lock`)
+for the same id. It removes a folder only when all of these hold:
+
+- its name is a UUID and it is a real directory (a symlink is never followed);
+- **no campaign has that id**. A campaign in the trash still does, so its files
+  are **kept** until it is deleted for good (then they are removed at once);
+- nothing anywhere inside has changed for **24 hours**, which is past every
+  import, upload and map job still at work.
+
+It logs one line per folder removed (bytes and files) and a total. It never
+removes lock files or anything that is not a campaign folder. To run it by
+hand:
+
+```bash
+docker compose exec worker celery -A app.tasks.celery_app call \
+  app.tasks.reminder_tasks.sweep_orphan_campaign_media
+```
+
+The result is in the worker's log (`docker compose logs worker | grep
+sweep_orphan_campaign_media`).
+
 ---
 
 ## Redis Persistence (AOF)

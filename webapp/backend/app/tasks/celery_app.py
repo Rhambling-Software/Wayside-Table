@@ -222,6 +222,13 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.purge_trashed_campaigns",
             "schedule": 86400.0,  # every 24 hours
         },
+        "sweep-orphan-campaign-media": {
+            # Removes media directories no campaign row owns: what a backend
+            # killed mid-import leaves behind (#1075). Daily; it only touches
+            # directories untouched for 24 hours, so it never races an import.
+            "task": "app.tasks.reminder_tasks.sweep_orphan_campaign_media",
+            "schedule": 86400.0,  # every 24 hours
+        },
         "run-scheduled-backup": {
             "task": "app.tasks.reminder_tasks.run_scheduled_backup",
             "schedule": 86400.0,  # every 24 hours (no-ops if disabled in settings)
