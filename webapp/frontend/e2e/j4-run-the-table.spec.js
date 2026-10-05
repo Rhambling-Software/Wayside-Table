@@ -354,6 +354,7 @@ test.describe("J4 a live session", () => {
 
     const reveal = page.getByRole("dialog", { name: `Show ${title} to the table` });
     await expect(reveal).toBeVisible();
+    await rowsKeepTheirHeight(reveal);
     // Both targets, because the campaign has a Discord channel (D36, D125).
     await expect(reveal.getByRole("checkbox", { name: /^Players’ screens/ })).toBeChecked();
     await expect(reveal.getByRole("checkbox", { name: /^Discord/ })).toBeChecked();
@@ -601,6 +602,36 @@ async function activate(project, target) {
   if (project === "keyboard") await target.press("Enter");
   else if (project === "phone") await target.tap();
   else await target.click();
+}
+
+/**
+ * A dialog's rows are as tall as what is in them, however tall the dialog is
+ * (#1110).
+ *
+ * On an iPhone the dialog came up filling the screen, with a gap under every
+ * row and Cancel and Show it twice their height: WebKit up to Safari 18 sizes
+ * a dialog's rows against the tallest it may be before it takes the height
+ * from its content, and the rows shared the spare height out. Chromium, which
+ * is what every project here runs, never does that, so this gives the dialog
+ * the spare height itself and looks at what the rows do with it. It cannot see
+ * a WebKit fault of any other kind.
+ */
+async function rowsKeepTheirHeight(dialog) {
+  const heights = () =>
+    dialog.evaluate((d) =>
+      [...d.children, ...d.querySelectorAll(".modal__acts .btn")].map((el) =>
+        Math.round(el.getBoundingClientRect().height),
+      ),
+    );
+  const before = await heights();
+  await dialog.evaluate((d) => {
+    d.style.height = `${d.getBoundingClientRect().height + 160}px`;
+  });
+  const taller = await heights();
+  await dialog.evaluate((d) => {
+    d.style.height = "";
+  });
+  expect(taller, "a taller dialog leaves its rows and buttons the height they were").toEqual(before);
 }
 
 /** Mark every J4 evening in the campaign that is still to be played, or being played, as played. */

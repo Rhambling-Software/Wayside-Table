@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Modal } from "./index.jsx";
@@ -111,5 +113,20 @@ describe("Modal", () => {
     rerender(<Page open opener={false} />);
     rerender(<Page open={false} opener={false} />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  });
+});
+
+// jsdom lays nothing out, so this reads the rule. The layout is checked in a
+// browser by the table journey (e2e/j4-run-the-table.spec.js), which makes the
+// dialog taller than its content and looks at the rows.
+describe("Modal — the rows keep their own height (#1110)", () => {
+  const css = readFileSync(resolve(__dirname, "Modal.css"), "utf8").replace(/\r/g, "");
+  const rule = (selector) => {
+    const open = css.indexOf(`\n${selector} {`);
+    return open < 0 ? "" : css.slice(open, css.indexOf("\n}", open));
+  };
+  it("packs the rows at the top rather than sharing spare height between them", () => {
+    expect(rule(".modal[open]")).toMatch(/display:\s*grid/);
+    expect(rule(".modal[open]")).toMatch(/align-content:\s*start/);
   });
 });

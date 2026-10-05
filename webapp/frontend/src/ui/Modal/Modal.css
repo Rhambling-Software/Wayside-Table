@@ -10,9 +10,19 @@
   padding: var(--sp-5);
   margin: auto;
 }
+/* The rows keep their own height (`align-content: start`), whatever height the
+   dialog has (#1110). A dialog's height is its content's, so there is normally
+   no spare height to share out, and this changes nothing. WebKit up to Safari
+   18 (so every browser on an iPhone of that age) sizes the rows first, against
+   the tallest the dialog may be (the browser's own `max-height`, the screen
+   less a margin), and only then takes `height: fit-content` from the result.
+   With the default, `normal`, the rows shared that height out between them:
+   the dialog filled the screen, with a gap under every row and buttons twice
+   their height. */
 .modal[open] {
   display: grid;
   gap: var(--sp-3);
+  align-content: start;
 }
 .modal::backdrop {
   background: rgba(10, 13, 20, 0.55);
