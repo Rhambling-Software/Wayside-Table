@@ -863,3 +863,331 @@ def test_the_non_gateway_opens_are_on_trusted_bytes():
     assert "with Image.open(io.BytesIO(clean)) as img:" in fs
     mt = Path(map_tiles.__file__).read_text()
     assert "source = files_service.absolute_path(m.campaign_id, m.image_path)" in mt
+
+
+# ── The strip never hands back a file it stopped in (#1096, finding 1) ───────
+#
+# ``_strip_jpeg`` stopped where it met something it did not expect before the
+# scan (an end-of-image, a segment whose length is under two, a marker with
+# no length bytes) and handed back what it had: when it had removed nothing
+# yet, that was the file as it came. Pillow does not stop at those places. It
+# gives end-of-image and start-of-image no handler and reads on, and for a
+# length under two it reads the two length bytes and reads on, so the EXIF
+# and MPF segments behind them reached it whole: ``FF D8 FF D9`` in front of
+# the MPF bomb above took the header read from 0 MB to 1,650 MB.
+#
+# What holds now: the strip ends at a scan or it raises. Everything below is
+# a file built to make it stop early, and for every one the answer must be
+# "refused", or "opened, with no metadata".
+
+
+def _stopped(data: bytes) -> dict[str, bytes]:
+    """*data*, a JPEG, with each thing the strip once stopped at put where
+    its metadata would be behind it."""
+    soi, rest = data[:2], data[2:]
+    made = {
+        # Found by the reviewer: a whole (empty) JPEG, then the real one.
+        "SOI EOI in front": b"\xff\xd8\xff\xd9" + data,
+        "EOI after SOI": soi + b"\xff\xd9" + rest,
+        "SOI after SOI": soi + b"\xff\xd8" + rest,
+        "EOI SOI after SOI": soi + b"\xff\xd9\xff\xd8" + rest,
+        "JPG after SOI": soi + b"\xff\xc8" + rest,
+        "JPG7 after SOI": soi + b"\xff\xf7" + rest,
+    }
+    for name, marker in (
+        ("DRI", 0xDD),
+        ("DQT", 0xDB),
+        ("DHT", 0xC4),
+        ("APP0", 0xE0),
+        ("APP1", 0xE1),
+        ("APP14", 0xEE),
+        ("COM", 0xFE),
+        ("DNL", 0xDC),
+    ):
+        for length in (0, 1):
+            made[f"{name} of length {length}"] = (
+                soi + bytes([0xFF, marker, 0, length]) + rest
+            )
+    return made
+
+
+_JPEG_BOMBS = {
+    "exif": lambda: jpeg_exif_bomb(20),
+    "mpf": jpeg_mpf_bomb,
+}
+_STOPS = sorted(_stopped(b"\xff\xd8\xff\xd9"))
+
+
+@pytest.mark.parametrize("bomb", list(_JPEG_BOMBS))
+@pytest.mark.parametrize("stop", _STOPS)
+def test_a_bomb_behind_what_the_strip_stopped_at_allocates_almost_nothing(
+    bomb, stop, monkeypatch
+):
+    """The two JPEG bombs, each behind each thing the strip stopped at. The
+    header read allocates the file and little more, Pillow is handed no
+    metadata if it is handed anything, and its EXIF parser is never asked."""
+    data = _stopped(_JPEG_BOMBS[bomb]())[stop]
+    monkeypatch.setattr(
+        Image.Image,
+        "getexif",
+        lambda self: pytest.fail("Pillow's EXIF parser was asked"),
+    )
+    seen: list[bytes] = []
+    real_open = image_service.Image.open
+
+    def record(fp, *a, **k):
+        seen.append(fp.getvalue())
+        return real_open(fp, *a, **k)
+
+    monkeypatch.setattr(image_service.Image, "open", record)
+    tracemalloc.start()
+    try:
+        try:
+            image_service.read_header(io.BytesIO(data))
+        except image_service.ImageError:
+            pass
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 2 * len(data) + 4 * MB, f"{bomb}, {stop}: {peak / 1e6:.0f} MB"
+    for given in seen:
+        for marker in (b"Exif\x00\x00", b"MPF\x00"):
+            assert marker not in given, (bomb, stop)
+
+
+def _exif_app1_6() -> bytes:
+    ex = Image.Exif()
+    ex[0x0112] = 6
+    exb = b"Exif\x00\x00" + ex.tobytes()
+    return b"\xff\xe1" + (len(exb) + 2).to_bytes(2, "big") + exb
+
+
+def _no_metadata_reaches_pillow(data: bytes) -> str:
+    """ "refused", or "clean" if the stripped bytes open with none of the
+    metadata keys; fails the test for anything else."""
+    try:
+        clean, _orientation = image_service._sanitise(data)
+    except image_service.ImageError:
+        return "refused"
+    try:
+        img = Image.open(io.BytesIO(clean))
+    except Exception:  # noqa: BLE001 — Pillow refused the stripped bytes
+        return "refused"
+    with img:
+        for key in _METADATA_INFO:
+            assert key not in img.info, (key, data[:40].hex())
+        assert not getattr(img, "applist", None) or all(
+            name in ("APP0", "APP14") for name, _payload in img.applist
+        ), [name for name, _payload in img.applist]
+    return "clean"
+
+
+def _before_an_exif_segment() -> dict[str, bytes]:
+    """Every short sequence an EXIF segment is tried behind: ``SOI EOI``, a
+    doubled ``SOI``, and a segment of length 0 and of length 1 for every
+    marker that carries a length."""
+    before = {
+        "SOI EOI": b"\xff\xd8\xff\xd9",  # after the file's own SOI: EOI SOI...
+        "EOI": b"\xff\xd9",
+        "SOI": b"\xff\xd8",
+        "EOI SOI": b"\xff\xd9\xff\xd8",
+    }
+    for marker in sorted(image_service._JPEG_LENGTH_MARKERS | {0xDA}):
+        for length in (0, 1):
+            before[f"0x{marker:02X} of length {length}"] = bytes(
+                [0xFF, marker, 0, length]
+            )
+    return before
+
+
+@pytest.mark.parametrize("name", list(_before_an_exif_segment()))
+@pytest.mark.parametrize("whole_file_in_front", [False, True])
+def test_nothing_before_an_exif_segment_lets_it_reach_pillow(
+    name, whole_file_in_front, monkeypatch
+):
+    """The property of ``test_no_marker_lets_an_exif_segment_reach_pillow``,
+    for the sequences that test did not try: the EXIF is put *after* each
+    thing Pillow steps past and the strip once stopped at."""
+    monkeypatch.setattr(
+        Image.Image,
+        "getexif",
+        lambda self: pytest.fail("Pillow's EXIF parser was asked"),
+    )
+    base = _base_jpeg_full()
+    before = _before_an_exif_segment()[name]
+    if whole_file_in_front:
+        data = base[:2] + before + base[:2] + _exif_app1_6() + base[2:]
+    else:
+        data = base[:2] + before + _exif_app1_6() + base[2:]
+    _no_metadata_reaches_pillow(data)
+    # And through the header read, which is where an upload meets it.
+    try:
+        image_service.read_header(io.BytesIO(data))
+    except image_service.ImageError:
+        pass
+
+
+def test_a_jpeg_with_no_scan_is_refused_by_the_strip():
+    """The only way out of the strip is a scan."""
+    base = _base_jpeg_full()
+    sos = base.index(b"\xff\xda")
+    for name, data in {
+        "cut before the scan": base[:sos],
+        "the marker and no length": base[:sos] + b"\xff\xdb",
+        "a length past the end": base[:sos] + b"\xff\xdb\x40\x00",
+        "0xFF and the end": base[:sos] + b"\xff",
+        "nothing after the SOI": base[:2],
+        "junk and no marker": base[:2] + b"abc",
+        "an EOI and no more": base[:2] + b"\xff\xd9",
+    }.items():
+        with pytest.raises(image_service.ImageError):
+            image_service._sanitise(data)
+        with pytest.raises(image_service.ImageError):
+            image_service.read_header(io.BytesIO(data))
+        assert name
+    # A file cut short *in* its scan still reads its header, and fails in the
+    # decode with the sentence it always had.
+    assert image_service.read_header(io.BytesIO(base[: sos + 40]))[:2] == (64, 48)
+    with pytest.raises(image_service.ImageError) as refused:
+        image_service.validate_and_reencode(base[: sos + 40], max_pixels=PICTURE)
+    assert "damaged or incomplete" in str(refused.value)
+
+
+def test_the_strip_and_pillow_agree_on_ten_thousand_spoiled_headers():
+    """A differential test with a fixed seed. A small JPEG has short
+    sequences from the alphabet of things that are not ordinary segments put
+    into its header at random places, with an EXIF segment after them. For
+    every one: the strip refuses it, or the bytes it hands on open in Pillow
+    with none of the metadata keys. Not one may open with its EXIF."""
+    import random
+
+    rng = random.Random(1096)
+    seeds = [_base_jpeg_full()]
+    out = io.BytesIO()
+    Image.new("RGB", (33, 17), (9, 150, 30)).save(out, "JPEG", progressive=True)
+    seeds.append(out.getvalue())
+    out = io.BytesIO()
+    Image.new("L", (16, 16), 90).save(out, "JPEG", comment=b"note")
+    seeds.append(out.getvalue())
+    app1 = _exif_app1_6()
+    alphabet = [b"\xff\xd8", b"\xff\xd9", b"\xff\x00", b"\xff\xff", b"\xff", b"\x00"]
+    alphabet += [
+        b"\xff\xd0",
+        b"\xff\xc8",
+        b"\xff\xf3",
+        b"\xff\x01",
+        b"\xff\xd9\xff\xd8",
+    ]
+    for marker in (0xDD, 0xDB, 0xC4, 0xE0, 0xE1, 0xE2, 0xED, 0xEE, 0xFE, 0xDC):
+        for length in (0, 1, 2, 3):
+            alphabet.append(bytes([0xFF, marker, 0, length]))
+        # And a correct one, with a payload.
+        alphabet.append(bytes([0xFF, marker, 0, 6]) + b"MPF\x00")
+    tally = {"refused": 0, "clean": 0}
+    for _ in range(10_000):
+        data = bytearray(rng.choice(seeds))
+        header = bytes(data).index(b"\xff\xda")
+        # The segment boundaries of the honest header, to put things between
+        # segments as well as inside them.
+        for _n in range(rng.randint(1, 4)):
+            at = rng.randint(2, header)
+            data[at:at] = rng.choice(alphabet)
+            header = bytes(data).index(b"\xff\xda")
+        at = rng.randint(2, bytes(data).index(b"\xff\xda"))
+        data[at:at] = app1
+        if rng.random() < 0.3:
+            data[0:0] = b"\xff\xd8\xff\xd9"
+        tally[_no_metadata_reaches_pillow(bytes(data))] += 1
+    # Both happen, or the test is not looking at what it thinks it is.
+    assert tally["refused"] > 1000 and tally["clean"] > 100, tally
+
+
+# ── The other three strips, exit by exit (#1096) ─────────────────────────────
+
+
+@pytest.mark.parametrize("kind", [b"tEXt", b"zTXt", b"iTXt", b"iCCP", b"eXIf", b"prVt"])
+@pytest.mark.parametrize("where", ["before the image", "after the image"])
+@pytest.mark.parametrize("left", [0, 3, 40])
+def test_a_png_cut_short_in_a_metadata_chunk_hands_pillow_none_of_it(kind, where, left):
+    """A PNG whose last chunk runs past the end of the file is cut short, and
+    the strip hands the tail on so that it fails in the decode as it always
+    did. Only a tail that is a chunk it keeps, though: a cut-short text,
+    profile or EXIF chunk is dropped like a whole one."""
+    raw = _png_full()
+    idat = raw.index(b"IDAT") - 4
+    iend = raw.index(b"IEND") - 4
+    at = idat if where == "before the image" else iend
+    payload = b"Comment\x00" + b"x" * 200
+    # It says it is 5,000 bytes long, and the file ends *left* bytes into it.
+    cut = (5000).to_bytes(4, "big") + kind + payload[:left]
+    data = raw[:at] + cut
+    clean, _orientation = image_service._sanitise(data)
+    assert kind not in clean
+    assert clean == raw[:at]
+    try:
+        img = Image.open(io.BytesIO(clean))
+    except Exception:  # noqa: BLE001 — with no image data left, Pillow refuses it
+        assert where == "before the image"
+        return
+    with img:
+        for key in ("Comment", "icc_profile", "exif", "xmp"):
+            assert key not in img.info
+
+
+def test_a_png_cut_short_in_its_image_data_is_still_handed_on_whole():
+    raw = _png_full()
+    idat = raw.index(b"IDAT")
+    data = raw[: idat + 20]
+    clean, _orientation = image_service._sanitise(data)
+    assert clean == data
+    assert (
+        image_service.read_header(io.BytesIO(data))[:2]
+        == Image.open(io.BytesIO(raw)).size
+    )
+
+
+def test_eleven_bytes_of_text_at_the_end_of_a_png_are_dropped():
+    """Under twelve bytes cannot be a whole chunk, and could still be an
+    eight-byte header and three bytes of text."""
+    raw = _png_full()
+    iend = raw.index(b"IEND") - 4
+    data = raw[:iend] + (3).to_bytes(4, "big") + b"tEXt" + b"a\x00b"
+    clean, _orientation = image_service._sanitise(data)
+    assert clean == raw[:iend]
+    # The start of a chunk that is kept, or too little to say, is handed on.
+    for tail in (b"\x00\x00", (0).to_bytes(4, "big") + b"IEND"):
+        data = raw[:iend] + tail
+        assert image_service._sanitise(data)[0] is data
+
+
+@pytest.mark.parametrize("junk", [b"\x00", b"\x01", b"\x3a", b"\xff"])
+def test_a_gif_with_a_byte_that_is_no_block_is_refused_by_the_strip(junk):
+    """Pillow steps over a byte that is no block and reads on, to the comment
+    behind it. The strip stopped there and handed back the file as it came.
+    The frame walk in the header read refused such a file first, so nothing
+    reached Pillow; now the strip refuses it itself."""
+    raw = _gif_full()
+    at = 13 + 3 * (2 << (raw[10] & 7)) if raw[10] & 0x80 else 13
+    comment = b"\x21\xfe\x05hello\x00"
+    data = raw[:at] + junk + comment + raw[at:]
+    with Image.open(io.BytesIO(data)) as img:
+        assert b"hello" in img.info.get("comment", b"")  # Pillow does read on
+    with pytest.raises(image_service.ImageError):
+        image_service._sanitise(data)
+    with pytest.raises(image_service.ImageError):
+        image_service.read_header(io.BytesIO(data))
+
+
+def test_the_first_vp8x_chunk_of_a_webp_is_the_one_whose_flags_are_cleared():
+    """The decoder reads the first. A second one later in the file used to be
+    the one cleared; nothing followed from it, since the chunks the flags
+    name are dropped wherever they are."""
+    raw = webp_metadata_bomb()
+    assert raw[12:16] == b"VP8X" and raw[20] & 0x2C
+    second = _webp_chunk(b"VP8X", bytes([0x2C]) + raw[21:30])
+    data = bytearray(raw + second)
+    data[4:8] = (len(data) - 8).to_bytes(4, "little")
+    clean, _orientation = image_service._sanitise(bytes(data))
+    assert clean[12:16] == b"VP8X" and clean[20] & 0x2C == 0
+    for marker in (b"EXIF", b"XMP ", b"ICCP"):
+        assert marker not in clean

@@ -135,9 +135,13 @@ def test_a_4032_by_3024_photograph_is_taken_whole():
 def test_one_pixel_over_is_refused_in_words(never_decoded):
     with pytest.raises(image_service.ImageTooLarge) as refused:
         image_service.validate_and_reencode(_declares(4080, 3073), max_pixels=PICTURE)
+    # A PNG: nothing but a JPEG can be decoded smaller than it is (#1096),
+    # and the sentence now says so.
     assert str(refused.value) == (
         "This picture is 4080 × 3073 pixels, 12.54 million pixels in all. "
-        "The largest picture taken here is 12.53 million pixels."
+        "The largest picture taken here is 12.53 million pixels. "
+        "A JPEG of the same picture may be larger, up to 108 million pixels: "
+        "it is made smaller as it is stored."
     )
 
 
@@ -336,16 +340,23 @@ def test_a_webp_counts_four_times_and_says_what_would_be_taken():
     assert str(refused.value) == (
         "This picture is 40 × 30 pixels, 1,200 pixels in all. "
         "The largest WebP picture taken here is 1,199 pixels. "
-        "As an RGB JPEG or a PNG it may be 4,796 pixels."
+        "As an RGB JPEG or a PNG it may be 4,796 pixels. "
+        "A JPEG of the same picture may be larger, up to 108 million pixels: "
+        "it is made smaller as it is stored."
     )
 
 
 def test_a_cmyk_jpeg_counts_twice():
     """It is held as it came and as RGB."""
     cmyk = _picture("JPEG", mode="CMYK")
-    assert image_service.check_pixels(io.BytesIO(cmyk), 40 * 30 * 2)
+    assert image_service.check_pixels(io.BytesIO(cmyk), 40 * 30 * 2) == (40, 30, 1)
+    # Over its bound it was refused ("The largest CMYK picture taken here is
+    # 1,199 pixels."). Since #1096 a JPEG over its bound is decoded smaller:
+    # this one at half size, which is what the check now answers.
+    assert image_service.check_pixels(io.BytesIO(cmyk), 40 * 30 * 2 - 2) == (20, 15, 1)
+    # What cannot be decoded smaller is refused in the words it was: a map.
     with pytest.raises(image_service.ImageTooLarge) as refused:
-        image_service.check_pixels(io.BytesIO(cmyk), 40 * 30 * 2 - 2)
+        image_service.check_pixels(io.BytesIO(cmyk), 40 * 30 * 2 - 2, generous=True)
     assert "The largest CMYK picture taken here is 1,199 pixels." in str(refused.value)
 
 
@@ -786,12 +797,21 @@ def test_a_progressive_jpeg_counts_twice_in_the_backend():
     assert image_service._JPEG_PROGRESSIVE_WEIGHT == 2
     big = (3200, 2400)  # 7.68 million: inside the bound as a baseline
     assert image_service.check_pixels(io.BytesIO(_jpeg(big)), PICTURE) == (*big, 1)
+    # It was refused ("The largest progressive JPEG taken here is 6.27
+    # million pixels. As a baseline JPEG it may be 12.53 million pixels.").
+    # Since #1096 one over its bound is decoded at half size, up to a ceiling
+    # of its own (5/7 of the bound), and past that it is refused.
+    assert image_service.check_pixels(
+        io.BytesIO(_jpeg(big, progressive=True)), PICTURE
+    ) == (1600, 1200, 1)
+    huge = (3600, 2700)  # 9.72 million: past the ceiling, inside the bound
+    assert image_service.check_pixels(io.BytesIO(_jpeg(huge)), PICTURE) == (*huge, 1)
     with pytest.raises(image_service.ImageTooLarge) as refused:
-        image_service.check_pixels(io.BytesIO(_jpeg(big, progressive=True)), PICTURE)
+        image_service.check_pixels(io.BytesIO(_jpeg(huge, progressive=True)), PICTURE)
     assert str(refused.value) == (
-        "This picture is 3200 x 2400 pixels, 7.68 million pixels in all. "
-        "The largest progressive JPEG taken here is 6.27 million pixels. "
-        "As a baseline JPEG it may be 12.53 million pixels."
+        "This picture is 3600 x 2700 pixels, 9.72 million pixels in all. "
+        "The largest progressive JPEG taken here is 8.95 million pixels. "
+        "As a baseline JPEG it may be 108 million pixels."
     ).replace(" x ", " × ")
 
 

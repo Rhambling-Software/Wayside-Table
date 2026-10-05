@@ -659,7 +659,10 @@ def test_a_refusal_tells_the_size_the_picture_would_have():
         image_service.check_pixels(io.BytesIO(_declares(4080, 3073, _exif(6))), PICTURE)
     assert str(refused.value) == (
         "This picture is 3073 × 4080 pixels, 12.54 million pixels in all. "
-        "The largest picture taken here is 12.53 million pixels."
+        "The largest picture taken here is 12.53 million pixels. "
+        # A PNG: since #1096 the sentence says a JPEG may be larger.
+        "A JPEG of the same picture may be larger, up to 108 million pixels: "
+        "it is made smaller as it is stored."
     )
     # The longest side is the longest side, whichever way up.
     with pytest.raises(image_service.ImageTooLarge) as refused:
