@@ -28,6 +28,8 @@ const api = vi.hoisted(() => ({
   undeleteCampaign: vi.fn(),
   createCampaign: vi.fn(),
   importCampaign: vi.fn(),
+  fetchImportJob: vi.fn(),
+  fetchLatestImportJob: vi.fn(),
   fetchMeta: vi.fn(),
   searchCampaign: vi.fn(),
   fetchNotifications: vi.fn(),
@@ -65,6 +67,8 @@ vi.mock("../api/campaigns.js", () => ({
   undeleteCampaign: api.undeleteCampaign,
   createCampaign: api.createCampaign,
   importCampaign: api.importCampaign,
+  fetchImportJob: api.fetchImportJob,
+  fetchLatestImportJob: api.fetchLatestImportJob,
 }));
 vi.mock("../api/gameSystems.js", () => ({ fetchGameSystems: api.fetchGameSystems }));
 vi.mock("../api/meta.js", () => ({ fetchMeta: api.fetchMeta }));
@@ -116,6 +120,8 @@ beforeEach(() => {
   api.fetchNotifications.mockResolvedValue({ items: [], unread: 0 });
   api.searchCampaign.mockResolvedValue({ items: [], total: 0 });
   api.fetchGameSystems.mockResolvedValue(SYSTEMS);
+  api.fetchLatestImportJob.mockResolvedValue(null);
+  localStorage.clear();
 });
 
 afterEach(() => {
@@ -379,6 +385,18 @@ describe("New campaign · from a template", () => {
 
 /* ── Importing (SH-059, SH-060) ───────────────────────────────────────────── */
 
+/** The import's job as the server answers it (#1054). */
+const importJob = (status, more = {}) => ({
+  id: "job-1",
+  status,
+  created_at: "2026-10-05T10:00:00Z",
+  result: null,
+  status_code: null,
+  detail: null,
+  ...more,
+});
+const importDone = (result) => importJob("done", { result });
+
 describe("New campaign · importing a file", () => {
   async function chooseImport() {
     renderNew();
@@ -394,11 +412,9 @@ describe("New campaign · importing a file", () => {
   });
 
   it("counts the members waiting to be claimed, properly (SH-060)", async () => {
-    api.importCampaign.mockResolvedValue({
-      id: "c7",
-      name: "The Amberwake Accord",
-      unlinked_member_count: 4,
-    });
+    api.importCampaign.mockResolvedValue(
+      importDone({ id: "c7", name: "The Amberwake Accord", unlinked_member_count: 4 }),
+    );
     await chooseImport();
 
     const file = new File(["zip"], "amberwake-accord-2026-09-18.zip", { type: "application/zip" });
@@ -417,7 +433,9 @@ describe("New campaign · importing a file", () => {
   });
 
   it("says one member in the singular", async () => {
-    api.importCampaign.mockResolvedValue({ id: "c7", name: "A game", unlinked_member_count: 1 });
+    api.importCampaign.mockResolvedValue(
+      importDone({ id: "c7", name: "A game", unlinked_member_count: 1 }),
+    );
     await chooseImport();
 
     await userEvent.upload(
@@ -462,6 +480,93 @@ describe("New campaign · importing a file", () => {
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
 
     expect(await screen.findByText("The file was not imported")).toBeInTheDocument();
+  });
+});
+
+/* ── The file is read after the upload (#1054, IS-492) ────────────────────── */
+
+describe("New campaign · an import the server is still reading", () => {
+  const zip = new File(["zip"], "a.zip", { type: "application/zip" });
+
+  async function sendAFile() {
+    renderNew();
+    await userEvent.click(await screen.findByRole("radio", { name: /Import a file/ }));
+    await userEvent.upload(screen.getByLabelText("The export file"), zip);
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+  }
+
+  it("says the file is waiting to be read, with nothing left to submit", async () => {
+    api.importCampaign.mockResolvedValue(importJob("waiting"));
+    api.fetchImportJob.mockResolvedValue(importJob("waiting"));
+    await sendAFile();
+
+    const line = await screen.findByRole("status");
+    expect(line).toHaveTextContent(
+      "The file is in, and waiting to be read. You can leave this page: the import carries on.",
+    );
+    expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+    expect(screen.queryByLabelText("The export file")).toBeNull();
+    expect(screen.queryByText(/%/)).toBeNull();
+  });
+
+  it("says the file is being read", async () => {
+    api.importCampaign.mockResolvedValue(importJob("working"));
+    api.fetchImportJob.mockResolvedValue(importJob("working"));
+    await sendAFile();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Reading the file. You can leave this page: the import carries on.",
+    );
+  });
+
+  it("ends on the imported banner, as it always did", async () => {
+    api.importCampaign.mockResolvedValue(importJob("waiting"));
+    api.fetchImportJob.mockResolvedValue(
+      importDone({ id: "c7", name: "The Amberwake Accord", unlinked_member_count: 4 }),
+    );
+    await sendAFile();
+    expect(
+      await screen.findByText("Imported “The Amberwake Accord”", {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "/campaigns/c7");
+    expect(screen.queryByText(/waiting to be read|Reading the file/)).toBeNull();
+  });
+
+  it("ends on the refusal banner, in the server's words, with the file to choose again", async () => {
+    const detail = "data.json is not a Quest Board export: it must hold one object.";
+    api.importCampaign.mockResolvedValue(importJob("waiting"));
+    api.fetchImportJob.mockResolvedValue(importJob("failed", { status_code: 422, detail }));
+    await sendAFile();
+    expect(await screen.findByText(detail, {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByText("The file was not imported")).toBeInTheDocument();
+    expect(screen.getByLabelText("The export file")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import" })).toBeInTheDocument();
+  });
+
+  it("opens on the import when one was left under way, and says where it is", async () => {
+    api.fetchLatestImportJob.mockResolvedValue(importJob("working"));
+    api.fetchImportJob.mockResolvedValue(importJob("working"));
+    renderNew();
+    expect(await screen.findByRole("status")).toHaveTextContent("Reading the file.");
+    expect(screen.getByRole("radio", { name: /Import a file/ })).toBeChecked();
+    expect(api.importCampaign).not.toHaveBeenCalled();
+    // Another way to start is still theirs to choose meanwhile.
+    await userEvent.click(screen.getByRole("radio", { name: /Start from nothing/ }));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("button", { name: "Create the campaign" })).toBeInTheDocument();
+  });
+
+  it("shows the answer of an import that ended while they were away", async () => {
+    api.fetchLatestImportJob.mockResolvedValue(
+      importDone({
+        id: "c7",
+        name: "The Amberwake Accord",
+        unlinked_member_count: 4,
+        files_left_out: [{ kind: "map", name: "The coast", reason: "pixels", size_bytes: 1024 }],
+      }),
+    );
+    renderNew();
+    expect(await screen.findByText("Imported “The Amberwake Accord”")).toBeInTheDocument();
+    expect(screen.getByText("1 file did not come over")).toBeInTheDocument();
   });
 });
 

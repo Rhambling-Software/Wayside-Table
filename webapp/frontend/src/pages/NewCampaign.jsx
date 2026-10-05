@@ -33,11 +33,17 @@ import {
   Textarea,
   useAsync,
 } from "../ui/index.js";
-import { createCampaign, fetchCampaigns, importCampaign } from "../api/campaigns.js";
+import { createCampaign, fetchCampaigns } from "../api/campaigns.js";
 import { fetchGameSystems } from "../api/gameSystems.js";
 import { HOME, NEW_CAMPAIGN } from "../vocabulary.js";
 import { browserZone, formatSessionTime, zonedNaiveToUtcIso } from "../utils/datetime.js";
-import { ImportedBanner, ImportFailedBanner, ImportFields } from "../components/ImportCampaignForm.jsx";
+import {
+  ImportedBanner,
+  ImportFailedBanner,
+  ImportFields,
+  ImportUnderWay,
+} from "../components/ImportCampaignForm.jsx";
+import { useCampaignImport } from "../components/useCampaignImport.js";
 import "./NewCampaign.css";
 
 /** The four ways in, each with the one line that says what it means. */
@@ -194,7 +200,9 @@ function OneShotWhen({ value, onChange, zone }) {
 
 export default function NewCampaign() {
   const navigate = useNavigate();
-  const [start, setStart] = useState("blank");
+  // What the person chose; until they choose, a blank campaign, or the
+  // import they left this page with still under way (#1054).
+  const [chosenStart, setStart] = useState(null);
   const [name, setName] = useState("");
   const [systemId, setSystemId] = useState(FREE_TEXT);
   const [freeText, setFreeText] = useState("");
@@ -222,8 +230,11 @@ export default function NewCampaign() {
     navigate("/dashboard");
   });
 
-  const runImport = useAsync(async (chosen) => importCampaign(chosen));
-  const imported = runImport.status === "done" ? runImport.result : null;
+  const runImport = useCampaignImport();
+  const imported = runImport.imported;
+  const start = chosenStart ?? (runImport.found ? "import" : "blank");
+  // The file is on the server and being read: there is nothing to submit.
+  const reading = start === "import" && runImport.underWay;
 
   const routed = useCallback(
     (href) => ({
@@ -277,7 +288,7 @@ export default function NewCampaign() {
 
   const submitLabel =
     start === "import" ? "Import" : start === "oneshot" ? "Create the one-shot" : "Create the campaign";
-  const busy = create.busy || runImport.busy;
+  const busy = create.busy || runImport.sending;
   const busyLabel = start === "import" ? "Importing…" : "Creating…";
   /* What the submit is waiting for, in the order the form asks for it — so the
      reason names the field above, not one further down. */
@@ -377,7 +388,8 @@ export default function NewCampaign() {
           </>
         )}
 
-        {start === "import" && !imported && <ImportFields onFile={setFile} />}
+        {start === "import" && !imported && !reading && <ImportFields onFile={setFile} />}
+        {reading && <ImportUnderWay phase={runImport.phase} />}
 
         {imported && (
           <ImportedBanner
@@ -397,7 +409,7 @@ export default function NewCampaign() {
           </Banner>
         )}
 
-        {!imported && (
+        {!imported && !reading && (
           <FormActions>
             <Button type="submit" size="lg" variant="primary" busy={busy} why={why}>
               {busy ? busyLabel : submitLabel}

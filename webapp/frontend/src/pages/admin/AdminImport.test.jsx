@@ -12,10 +12,16 @@ import AdminImport from "./AdminImport.jsx";
 
 const api = vi.hoisted(() => ({
   importCampaign: vi.fn(),
+  fetchImportJob: vi.fn(),
+  fetchLatestImportJob: vi.fn(),
   fetchImportLimit: vi.fn(),
   saveImportLimit: vi.fn(),
 }));
-vi.mock("../../api/campaigns.js", () => ({ importCampaign: api.importCampaign }));
+vi.mock("../../api/campaigns.js", () => ({
+  importCampaign: api.importCampaign,
+  fetchImportJob: api.fetchImportJob,
+  fetchLatestImportJob: api.fetchLatestImportJob,
+}));
 vi.mock("../../api/admin.js", () => ({
   fetchImportLimit: api.fetchImportLimit,
   saveImportLimit: api.saveImportLimit,
@@ -29,6 +35,19 @@ const LIMIT = { mb: 1024, min_mb: 100, max_mb: 4096, default_mb: 1024 };
 beforeEach(() => {
   vi.clearAllMocks();
   api.fetchImportLimit.mockResolvedValue(LIMIT);
+  api.fetchLatestImportJob.mockResolvedValue(null);
+  localStorage.clear();
+});
+
+/** The import's job as the server answers it (#1054). */
+const importJob = (status, more = {}) => ({
+  id: "job-1",
+  status,
+  created_at: "2026-10-05T10:00:00Z",
+  result: null,
+  status_code: null,
+  detail: null,
+  ...more,
 });
 
 function renderPage() {
@@ -48,11 +67,11 @@ describe("AdminImport", () => {
   });
 
   it("imports the chosen file and offers its Members, not the campaign itself", async () => {
-    api.importCampaign.mockResolvedValue({
-      id: "camp-1",
-      name: "The Salt Crown",
-      unlinked_member_count: 3,
-    });
+    api.importCampaign.mockResolvedValue(
+      importJob("done", {
+        result: { id: "camp-1", name: "The Salt Crown", unlinked_member_count: 3 },
+      }),
+    );
     const user = userEvent.setup();
     renderPage();
 
@@ -95,6 +114,53 @@ describe("AdminImport", () => {
     expect(screen.getByText("The file was not imported")).toBeVisible();
     expect(screen.queryByText(/Something went wrong on our side/)).toBeNull();
     expect(screen.getByLabelText("The export file")).toBeVisible();
+  });
+});
+
+describe("AdminImport — the file is read after the upload (#1054, IS-492)", () => {
+  it("says the file is being read, then offers the new campaign's Members", async () => {
+    api.importCampaign.mockResolvedValue(importJob("waiting"));
+    api.fetchImportJob
+      .mockResolvedValueOnce(importJob("working"))
+      .mockResolvedValue(
+        importJob("done", {
+          result: { id: "camp-1", name: "The Salt Crown", unlinked_member_count: 3 },
+        }),
+      );
+    const user = userEvent.setup();
+    renderPage();
+    await user.upload(screen.getByLabelText("The export file"), file);
+    await user.click(screen.getByRole("button", { name: "Import it" }));
+
+    expect(await screen.findByText(/The file is in, and waiting to be read\./)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Import it" })).toBeNull();
+    expect(await screen.findByText(/Reading the file\./, {}, { timeout: 4000 })).toBeVisible();
+    expect(
+      await screen.findByText("Imported “The Salt Crown”", {}, { timeout: 4000 }),
+    ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open its Members" })).toBeVisible();
+  });
+
+  it("says what the worker said when it refused the file", async () => {
+    const detail = "The server stopped while it was reading this file. Nothing was imported.";
+    api.importCampaign.mockResolvedValue(importJob("waiting"));
+    api.fetchImportJob.mockResolvedValue(importJob("failed", { status_code: 500, detail }));
+    const user = userEvent.setup();
+    renderPage();
+    await user.upload(screen.getByLabelText("The export file"), file);
+    await user.click(screen.getByRole("button", { name: "Import it" }));
+
+    expect(await screen.findByText(detail, {}, { timeout: 4000 })).toBeVisible();
+    expect(screen.getByText("The file was not imported")).toBeVisible();
+    expect(screen.getByLabelText("The export file")).toBeVisible();
+  });
+
+  it("finds an import that was left under way", async () => {
+    api.fetchLatestImportJob.mockResolvedValue(importJob("waiting"));
+    api.fetchImportJob.mockResolvedValue(importJob("waiting"));
+    renderPage();
+    expect(await screen.findByText(/The file is in, and waiting to be read\./)).toBeVisible();
+    expect(screen.queryByLabelText("The export file")).toBeNull();
   });
 });
 

@@ -9,6 +9,10 @@
  * of opening the campaign this opens its Members, where the unlinked
  * players the import left behind can start being matched (AD-130).
  *
+ * The file is read by the server's worker after the upload (#1054): the form
+ * says so while it is (`ImportUnderWay`, IS-492) and finds the import again
+ * if the page was left meanwhile (`useCampaignImport`).
+ *
  * Under it, the largest file an import takes (IS-486, #991 part 2, D273): a
  * number of megabytes the server enforces as the upload arrives, here and on
  * Home's import alike. A number outside the range, or not whole, leaves Save
@@ -19,8 +23,13 @@
 import { useState } from "react";
 import { Banner, Busy, Button, Field, Form, FormActions, Section, useAsync } from "../../ui/index.js";
 import { fetchImportLimit, saveImportLimit } from "../../api/admin.js";
-import { importCampaign } from "../../api/campaigns.js";
-import { ImportedBanner, ImportFailedBanner, ImportFields } from "../../components/ImportCampaignForm.jsx";
+import {
+  ImportedBanner,
+  ImportFailedBanner,
+  ImportFields,
+  ImportUnderWay,
+} from "../../components/ImportCampaignForm.jsx";
+import { useCampaignImport } from "../../components/useCampaignImport.js";
 import { AdminDoc } from "./AdminDoc.jsx";
 
 /** Megabytes as a person says them: "1,024 MB (1 GB)", "1,536 MB (1.5 GB)". */
@@ -79,8 +88,8 @@ function LimitForm({ initial }) {
 
 export default function AdminImport() {
   const [file, setFile] = useState(null);
-  const runImport = useAsync((f) => importCampaign(f));
-  const imported = runImport.status === "done" ? runImport.result : null;
+  const runImport = useCampaignImport();
+  const imported = runImport.imported;
   const limit = useAsync(fetchImportLimit, { immediate: true });
 
   return (
@@ -99,6 +108,8 @@ export default function AdminImport() {
                 </Button>
               }
             />
+          ) : runImport.underWay ? (
+            <ImportUnderWay phase={runImport.phase} />
           ) : (
             <>
               <ImportFields onFile={setFile} />
@@ -107,10 +118,10 @@ export default function AdminImport() {
                 <Button
                   type="submit"
                   variant="primary"
-                  busy={runImport.busy}
+                  busy={runImport.sending}
                   why={!file ? "Choose a .zip file first." : undefined}
                 >
-                  {runImport.busy ? "Importing…" : "Import it"}
+                  {runImport.sending ? "Importing…" : "Import it"}
                 </Button>
               </FormActions>
             </>

@@ -30,8 +30,11 @@ const LIST_WRITE =
 export const changesCampaignList = (path) => LIST_WRITE.test(path);
 
 /**
- * Import a campaign from a Quest Board export zip.
- * Returns { id, name, unlinked_member_count }.
+ * Send a Quest Board export zip to be imported (#1054). The server takes the
+ * file and answers at once with the import's job, `{ id, status, ... }`; its
+ * worker reads the file in the background, and `fetchImportJob` follows it.
+ * A file the server will not take at all (too large, not a zip, the server
+ * busy) is refused here, as it always was.
  */
 export async function importCampaign(file) {
   const form = new FormData();
@@ -40,6 +43,23 @@ export async function importCampaign(file) {
     errorMessage: "Import failed",
   });
 }
+
+/**
+ * Where an import has got to: `status` is `waiting`, `working`, `done` (with
+ * `result`: `{ id, name, unlinked_member_count, ... }`, the new campaign and
+ * what did not come with it) or `failed` (with `detail`, the server's
+ * sentence, and `status_code`). Never from the cache: it is asked to see
+ * whether it has changed.
+ */
+export const fetchImportJob = (jobId, options = {}) =>
+  request(`${BASE}/import/jobs/${jobId}`, { cache: false, ...options });
+
+/**
+ * The signed-in person's own latest import: one under way, or one that ended
+ * in the last day. `null` when there is none.
+ */
+export const fetchLatestImportJob = (options = {}) =>
+  request(`${BASE}/import/jobs/latest`, { cache: false, ...options });
 
 export const fetchCampaign = (id, options = {}) => request(`${BASE}/${id}`, options);
 

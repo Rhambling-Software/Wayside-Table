@@ -10,6 +10,7 @@ import {
   fileLeftOutLine,
   ImportedBanner,
   ImportFailedBanner,
+  ImportUnderWay,
   ruleLinksNote,
 } from "./ImportCampaignForm.jsx";
 
@@ -375,5 +376,47 @@ describe("what became of the rules (#1070, IS-491)", () => {
     expect(screen.getByText("1 sheet did not come over")).toBeInTheDocument();
     expect(screen.getByText("1 file did not come over")).toBeInTheDocument();
     expect(screen.getByText("1 rule is not linked to a content pack")).toBeInTheDocument();
+  });
+});
+
+describe("ImportUnderWay (IS-492, #1054)", () => {
+  it("says the file is waiting its turn, as a status and with no number", () => {
+    render(<ImportUnderWay phase="waiting" />);
+    const line = screen.getByRole("status");
+    expect(line).toHaveTextContent(
+      "The file is in, and waiting to be read. You can leave this page: the import carries on.",
+    );
+    expect(line).not.toHaveTextContent(/%|\d/);
+  });
+
+  it("says the file is being read", () => {
+    render(<ImportUnderWay phase="reading" />);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Reading the file. You can leave this page: the import carries on.",
+    );
+  });
+});
+
+describe("ImportFailedBanner — what the worker said (#1054)", () => {
+  const fromJob = (status, detail) =>
+    Object.assign(new Error(detail), { status, body: { detail }, fromJob: true });
+
+  it("shows a job's sentence whatever its status", () => {
+    const died =
+      "The server stopped while it was reading this file. Nothing was imported. Try again; if it stops again, the file holds more than this server can read.";
+    const { rerender } = render(<ImportFailedBanner error={fromJob(500, died)} />);
+    expect(screen.getByText(died)).toBeInTheDocument();
+    const full =
+      "This server ran out of room while storing the campaign's files. Nothing was imported.";
+    rerender(<ImportFailedBanner error={fromJob(507, full)} />);
+    expect(screen.getByText(full)).toBeInTheDocument();
+    expect(screen.queryByText(/Something went wrong on our side/)).toBeNull();
+  });
+
+  it("still does not show a 500 that is not a job's", () => {
+    const error = Object.assign(new Error("x"), { status: 500, body: { detail: "Internal Server Error" } });
+    render(<ImportFailedBanner error={error} />);
+    expect(screen.getByText(/Something went wrong on our side/)).toBeInTheDocument();
+    expect(screen.queryByText("Internal Server Error")).toBeNull();
   });
 });

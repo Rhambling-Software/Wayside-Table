@@ -217,3 +217,20 @@ describe("campaigns API client — exportCampaign", () => {
     expect(clicked).toEqual([]);
   });
 });
+
+// ── An import's job (#1054) ─────────────────────────────────────────────────
+
+describe("campaigns API client — an import's job (#1054)", () => {
+  it("asks after a job by its id, never from the cache", async () => {
+    const { fetchImportJob, fetchLatestImportJob } = await import("./campaigns.js");
+    fetchImportJob("job-1");
+    expect(request).toHaveBeenCalledWith("/api/campaigns/import/jobs/job-1", { cache: false });
+    fetchLatestImportJob();
+    expect(request).toHaveBeenCalledWith("/api/campaigns/import/jobs/latest", { cache: false });
+  });
+
+  it("does not take asking after a job for a change to the campaign list", () => {
+    expect(changesCampaignList("/api/campaigns/import/jobs/job-1")).toBe(false);
+    expect(changesCampaignList("/api/campaigns/import/jobs/latest")).toBe(false);
+  });
+});
