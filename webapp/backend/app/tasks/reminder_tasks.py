@@ -8223,13 +8223,16 @@ async def _sweep_orphan_campaign_media_async(
         for campaign_id, directories in candidates.items():
             if campaign_id in existing:
                 continue
+            kept = False
             for directory in directories:
                 try:
                     newest, size, files = files_service.tree_stats(directory)
                     if newest > cutoff:
+                        kept = True
                         continue
                     files_service.remove_campaign_dir(directory)
                 except (OSError, ValueError) as exc:
+                    kept = True
                     totals["failed"] += 1
                     logger.warning(
                         "sweep_orphan_campaign_media: could not remove %s: %s",
@@ -8246,6 +8249,8 @@ async def _sweep_orphan_campaign_media_async(
                     size,
                     files,
                 )
+            if kept:
+                continue  # something of this id is still in use: leave its state
             # The map walk's own state for this id, under the same age rule.
             state = map_tiles.import_walk_state_path(campaign_id)
             for path in (state, state.with_suffix(".lock")):
