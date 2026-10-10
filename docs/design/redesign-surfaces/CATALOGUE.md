@@ -364,6 +364,7 @@ All twelve are recorded here with the rest.
 | D287 | **The accessibility statement's line about the map (A14, Q159).** The statement listed that the map's arrow keys pan and + and − zoom only while the map has focus. | **The line is taken out:** it no longer describes a gap worth listing. "Map markers" and the other gaps stay. Issue #367. **Owner, 2026-10-05.** | PUB-10 |
 | D288 | **How small a picture over the pixel limit is stored (W20, Q161).** D284 shrinks a picture that is over the largest size taken. It is shrunk as it is decoded, which can only halve it, quarter it or take an eighth, so one just over the limit is stored well under it. Storing it nearer the limit would mean raising the backend's memory to 1 GB. | **It is stored at the largest of a half, a quarter or an eighth of its size that fits.** The owner accepts that a photo just over the limit is stored at about a quarter of its pixels (4160×3120 is stored at 2080×1560), rather than raising the backend's memory to 1 GB. Issue #1096. **Owner, 2026-10-05.** | WIKI-11 |
 | D289 | **How much one import takes (X7, Q162).** An import can build far more than it parses: a file of nothing but tiny rows, inside both limits on `data.json`, made hundreds of megabytes of them, and was stopped only once the memory was spent, with words that named nothing. | **(a): an import counts what a file holds before it builds anything, and refuses a file that is over a bound for any kind, naming the kind, the count and the bound.** The bounds: 5,000 sessions, 50,000 wiki pages, 500 members, 500,000 transcript lines, and the same order for the smaller things. Issue #1105. **Owner, 2026-10-05.** | CAMP-17, HOME-2 |
+| D290 | **Whether the Members page shows the addresses (S16, Q163).** D275 and D285 settled who is sent a member's email address; no page showed it. | **The Members page shows each member's address to the campaign's GMs and its owner, as a link that starts an email.** A player sees none there, their own included. Issue #1116. **Owner, 2026-10-05.** | CAMP-8 |
 
 ## Surface index
 
@@ -1688,6 +1689,7 @@ _Today:_ CampaignDetail member list, characters, InvitePanel's member side, Camp
 - **Decided (D56, 2026-09-18):** who **Add someone** and **Attach to an account** can find is the **instance’s** choice — anyone on the server, or only people the GM has played with — and the line under the box says which. `IS-382`.
 - **Decided (D57, 2026-09-18):** the owner can **step down as GM** and keep the campaign, but only while another member is GM; with no other GM the control is absent. `IS-383`.
 - **Decided (D78, 2026-09-21):** Start a character runs from here in the system's own steps (`IS-416`); Sheet ↗ opens WIKI-19.
+- **Decided (D290, 2026-10-05):** each member's email address shows on their row, as a link that starts an email, to the campaign's GMs and its owner only; a player sees none, their own included. `#1116`.
 
 **Built today** (31)
 
