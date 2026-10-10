@@ -425,8 +425,11 @@ async def test_at_risk_task_notifies_once_per_confirmed_time(
 ):
     """One warning per (session, confirmed_time); a repeat run does not re-notify.
 
-    NOTE: the second run intentionally exercises the IntegrityError-claim path,
-    which rolls the test transaction back — so no DB assertions follow it.
+    The second run takes the already-warned path, which undoes the marker's
+    insert alone (a savepoint, #1115), so the first run's marker is still
+    there afterwards. On this test's own never-committed transaction that path
+    could not show the fault it had; ``test_poll_marker_claims`` runs it on
+    committed rows.
     """
     from app.tasks.reminder_tasks import _poll_session_at_risk_async
 
@@ -463,6 +466,13 @@ async def test_at_risk_task_notifies_once_per_confirmed_time(
     # Second run: marker already present → no second notification.
     mock2 = await _run()
     assert mock2.call_count == 0
+    assert (
+        await db.scalar(
+            select(SessionAtRiskNotified.id).where(
+                SessionAtRiskNotified.session_id == session.id
+            )
+        )
+    ) is not None
 
 
 async def test_at_risk_task_rearms_on_reschedule(

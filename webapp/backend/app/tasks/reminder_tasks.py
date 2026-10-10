@@ -2065,13 +2065,19 @@ async def _poll_session_reminders_async() -> None:
                 Session.confirmed_time > window_start,
             )
         )
-        sessions = result.scalars().all()
+        # Ids, not the rows: a delivery that fails rolls the transaction back,
+        # which expires every row this session has loaded, and reading an
+        # expired row's column outside ``await`` raises MissingGreenlet and
+        # ends the whole poll (#1115). Each session is read by id as its turn
+        # comes: no query while the row is fresh, one after a rollback.
+        session_ids = [row.id for row in result.scalars().all()]
 
-        if not sessions:
-            return
-
-        for session in sessions:
-            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
+        for session_id in session_ids:
+            session = await db.get(Session, session_id)
+            if session is None:
+                continue
+            campaign_id = session.campaign_id
+            campaign = await campaign_service.get_live_campaign(db, campaign_id)
             if not campaign:
                 continue
             # Before the SessionReminderSent claim below, not after: an archived
@@ -2105,20 +2111,24 @@ async def _poll_session_reminders_async() -> None:
                 if not (window_start <= eta <= window_end):
                     continue
 
-                # Claim this reminder atomically — skip if already sent.
+                # Claim this reminder atomically — skip if already sent. In a
+                # savepoint, so a reminder already sent (every poll after the
+                # first, inside the window) undoes this insert and nothing
+                # else: ``db.rollback()`` here expired every loaded row and
+                # the log line below then ended the poll (#1115).
                 try:
-                    db.add(
-                        SessionReminderSent(
-                            session_id=session.id,
-                            offset_minutes=offset_minutes,
+                    async with db.begin_nested():
+                        db.add(
+                            SessionReminderSent(
+                                session_id=session_id,
+                                offset_minutes=offset_minutes,
+                            )
                         )
-                    )
-                    await db.flush()
+                        await db.flush()
                 except IntegrityError:
-                    await db.rollback()
                     logger.info(
                         "poll_session_reminders: already sent session=%s offset=%d min",
-                        session.id,
+                        session_id,
                         offset_minutes,
                     )
                     continue
@@ -2222,17 +2232,27 @@ async def _poll_session_reminders_async() -> None:
                     await db.commit()
                     logger.info(
                         "poll_session_reminders: delivered session=%s offset=%d min",
-                        session.id,
+                        session_id,
                         offset_minutes,
                     )
                 except Exception as exc:
+                    # The whole transaction, which is this reminder's claim and
+                    # its notifications and nothing else (every reminder before
+                    # it was committed or left nothing behind): the claim goes,
+                    # so the next poll inside the window tries it again.
                     await db.rollback()
                     logger.error(
                         "poll_session_reminders: failed to deliver session=%s offset=%d min: %s",
-                        session.id,
+                        session_id,
                         offset_minutes,
                         exc,
                     )
+                    # The rollback expired ``session`` and ``campaign``, and
+                    # this session's other offsets still read them (#1115).
+                    session = await db.get(Session, session_id)
+                    campaign = await campaign_service.get_live_campaign(db, campaign_id)
+                    if session is None or campaign is None:
+                        break
 
 
 @celery_app.task(
@@ -2276,8 +2296,11 @@ async def _poll_session_at_risk_async() -> None:
     now = datetime.now(timezone.utc)
 
     async with task_session() as db:
-        sessions = (
-            (
+        # Ids, and each session read by id as its turn comes, for the reason
+        # given in ``_poll_session_reminders_async`` (#1115).
+        session_ids = [
+            row.id
+            for row in (
                 await db.execute(
                     select(Session).where(
                         Session.status == SessionStatus.confirmed,
@@ -2287,11 +2310,12 @@ async def _poll_session_at_risk_async() -> None:
             )
             .scalars()
             .all()
-        )
-        if not sessions:
-            return
+        ]
 
-        for session in sessions:
+        for session_id in session_ids:
+            session = await db.get(Session, session_id)
+            if session is None:
+                continue
             campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
             # Only campaigns with a quorum configured can be at risk. With or
             # without Discord (D151): the GMs' bell is where it lands first.
@@ -2314,19 +2338,23 @@ async def _poll_session_at_risk_async() -> None:
 
             # Claim the (session_id, confirmed_time) marker atomically — an
             # existing row means this exact time was already warned about.
+            # In a savepoint: "already warned" is what every poll after the
+            # first finds, and it must undo this insert and nothing else.
+            # ``db.rollback()`` here expired every loaded row, and the log
+            # line below then ended the poll for every session after (#1115).
             try:
-                db.add(
-                    SessionAtRiskNotified(
-                        session_id=session.id,
-                        confirmed_time=confirmed_time,
+                async with db.begin_nested():
+                    db.add(
+                        SessionAtRiskNotified(
+                            session_id=session_id,
+                            confirmed_time=confirmed_time,
+                        )
                     )
-                )
-                await db.flush()
+                    await db.flush()
             except IntegrityError:
-                await db.rollback()
                 logger.info(
                     "poll_session_at_risk: already warned session=%s time=%s",
-                    session.id,
+                    session_id,
                     confirmed_time.isoformat(),
                 )
                 continue
@@ -2370,18 +2398,20 @@ async def _poll_session_at_risk_async() -> None:
                 logger.info(
                     "poll_session_at_risk: warned session=%s likely=%d quorum=%s "
                     "channel=%s",
-                    session.id,
+                    session_id,
                     likely_attendance,
                     quorum,
                     to_channel,
                 )
             except Exception as exc:
                 # Roll back the marker so the warning re-arms on the next run.
+                # This expires ``session`` and ``campaign``: nothing below
+                # reads them, and the next session is read afresh (#1115).
                 await db.rollback()
                 bot_event_delivery_failed_total.inc()
                 logger.error(
                     "poll_session_at_risk: failed to publish session=%s: %s",
-                    session.id,
+                    session_id,
                     exc,
                 )
 
