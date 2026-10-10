@@ -1060,6 +1060,13 @@ export default function Members() {
                 {gm ? <Chip icon="gm">GM</Chip> : <Chip>Player</Chip>}
                 {owns && <Chip icon="owner">Owner</Chip>}
               </div>
+              {/* #1116 (D290): the GMs and the owner read an address; the server
+                  already sends none to anyone else, and a player's own is on their Profile. */}
+              {canManage && member.email && (
+                <div className="muted qb-mem__mail">
+                  <a href={`mailto:${member.email}`}>{member.email}</a>
+                </div>
+              )}
             </div>
           </div>
           {acts.length > 0 && <div className="mem__acts">{acts}</div>}

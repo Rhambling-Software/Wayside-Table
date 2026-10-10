@@ -310,6 +310,53 @@ describe("Members · who is at this table (IS-200, CA-025)", () => {
   });
 });
 
+describe("Members · their addresses (D290, #1116)", () => {
+  const withMail = () => [
+    member(DANA, { role: "gm", email: "dana@example.org" }),
+    member(PRIYA, { email: "priya@example.org" }),
+    member(MARCUS, { email: null }),
+  ];
+
+  it("shows a GM every address as a link that starts an email", async () => {
+    api.fetchMembers.mockResolvedValue(withMail());
+    renderPage();
+    const priya = await rowFor("Priya Raghunathan");
+    const link = within(priya).getByRole("link", { name: "priya@example.org" });
+    expect(link).toHaveAttribute("href", "mailto:priya@example.org");
+    expect(screen.getByRole("link", { name: "dana@example.org" })).toBeInTheDocument();
+  });
+
+  it("shows the owner who only plays the addresses too", async () => {
+    api.fetchMembers.mockResolvedValue([
+      member(DANA, { role: "player", email: "dana@example.org" }),
+      member(PRIYA, { role: "gm", email: "priya@example.org" }),
+    ]);
+    renderPage();
+    expect(await screen.findByRole("link", { name: "priya@example.org" })).toHaveAttribute(
+      "href",
+      "mailto:priya@example.org",
+    );
+  });
+
+  it("shows a plain player none, their own included", async () => {
+    auth.user.value = PRIYA;
+    api.fetchCampaign.mockResolvedValue({ ...CAMPAIGN_ROW, is_owner: false });
+    api.fetchMembers.mockResolvedValue(withMail());
+    renderPage();
+    await rowFor("Priya Raghunathan");
+    expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
+    expect(screen.queryByText("priya@example.org")).toBeNull();
+  });
+
+  it("adds nothing under a member who has no address", async () => {
+    api.fetchMembers.mockResolvedValue(withMail());
+    renderPage();
+    const marcus = await rowFor("Marcus Vane");
+    expect(marcus.querySelector(".qb-mem__mail")).toBeNull();
+    expect(within(marcus).queryByText("—")).toBeNull();
+  });
+});
+
 /* ── Characters ───────────────────────────────────────────────────────────── */
 
 describe("Members · characters (CA-037, CA-038, CA-039)", () => {

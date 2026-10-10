@@ -620,6 +620,7 @@
 - **Decided (D56, 2026-09-18):** who **Add someone** and **Attach to an account** can find is the **instance’s** choice — anyone on the server, or only people the GM has played with — and the line under the box says which. `IS-382`.
 - **Decided (D57, 2026-09-18):** the owner can **step down as GM** and keep the campaign, but only while another member is GM; with no other GM the control is absent. `IS-383`.
 - **Decided (D78, 2026-09-21):** Start a character runs from here in the system's own steps (`IS-416`); Sheet ↗ opens WIKI-19.
+- **Decided (D290, 2026-10-05):** each member's email address shows on their row, as a link that starts an email, to the campaign's GMs and its owner only; a player sees none, their own included. `#1116`.
 
 ### CAMP-9
 - **Who:** every member reads the campaign name/system/description; the GM edits everything here, including the stat-conversion queue.
