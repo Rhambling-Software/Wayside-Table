@@ -8075,7 +8075,9 @@ async def export_campaign(
             (
                 await db.execute(
                     sel(LoreSessionAppearance)
-                    .join(LoreEntry, LoreEntry.id == LoreSessionAppearance.lore_entry_id)
+                    .join(
+                        LoreEntry, LoreEntry.id == LoreSessionAppearance.lore_entry_id
+                    )
                     .where(
                         LoreEntry.campaign_id == campaign_id,
                         LoreEntry.proposed_by_bot == False,  # noqa: E712
