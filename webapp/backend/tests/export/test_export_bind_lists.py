@@ -122,6 +122,6 @@ async def test_no_statement_of_an_export_carries_an_argument_for_every_row(
     finally:
         event.remove(engine, "before_cursor_execute", note)
     assert response.status_code == 200, response.text
-    assert sent
+    assert len(sent) > 20, len(sent)
     worst = max(sent, key=lambda one: one[1])
     assert worst[1] <= LIMIT, worst
