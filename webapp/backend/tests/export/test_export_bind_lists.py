@@ -63,7 +63,9 @@ async def test_no_statement_of_an_export_carries_an_argument_for_every_row(
     atlas = Atlas(campaign_id=campaign_id, name="An atlas", created_at=when)
     party = Party(campaign_id=campaign_id, name="A second party")
     thread = DiscussionThread(
-        campaign_id=campaign_id, kind="discussion", title="Talk", started_by=dana.id
+        campaign_id=campaign_id, kind="discussion", title="Talk",
+        started_by=dana.id,
+        audience_kind="table",
     )
     db.add_all([*pages, *sessions, atlas, party, thread])
     await db.flush()

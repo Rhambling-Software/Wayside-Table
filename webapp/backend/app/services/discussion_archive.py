@@ -89,12 +89,20 @@ async def export_threads(
     )
     if not threads:
         return []
-    thread_ids = [t.id for t in threads]
+    # The threads, and their posts, as subqueries and not as lists of their
+    # ids, which would carry an argument a row (#1113).
+    live_threads = select(DiscussionThread.id).where(
+        DiscussionThread.campaign_id == campaign_id,
+        DiscussionThread.deleted_at.is_(None),
+    )
+    live_posts = select(DiscussionPost.id).where(
+        DiscussionPost.thread_id.in_(live_threads)
+    )
     posts = list(
         (
             await db.execute(
                 select(DiscussionPost)
-                .where(DiscussionPost.thread_id.in_(thread_ids))
+                .where(DiscussionPost.thread_id.in_(live_threads))
                 .order_by(DiscussionPost.created_at, DiscussionPost.id)
             )
         ).scalars()
@@ -103,8 +111,8 @@ async def export_threads(
         (
             await db.execute(
                 select(DiscussionAudiencePerson).where(
-                    DiscussionAudiencePerson.thread_id.in_(thread_ids)
-                    | DiscussionAudiencePerson.post_id.in_([p.id for p in posts])
+                    DiscussionAudiencePerson.thread_id.in_(live_threads)
+                    | DiscussionAudiencePerson.post_id.in_(live_posts)
                 )
             )
         ).scalars()
@@ -125,7 +133,20 @@ async def export_threads(
         {
             u.id: u.effective_display_name
             for u in (
-                await db.execute(select(User).where(User.id.in_(user_ids)))
+                await db.execute(
+                    select(User).where(
+                        User.id.in_(
+                            select(DiscussionThread.started_by).where(
+                                DiscussionThread.id.in_(live_threads)
+                            )
+                        )
+                        | User.id.in_(
+                            select(DiscussionPost.author_id).where(
+                                DiscussionPost.id.in_(live_posts)
+                            )
+                        )
+                    )
+                )
             ).scalars()
         }
         if user_ids

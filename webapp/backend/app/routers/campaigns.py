@@ -7948,7 +7948,9 @@ async def export_campaign(
         for note in (
             (
                 await db.execute(
-                    sel(SessionNote).where(SessionNote.session_id.in_(all_session_ids))
+                    sel(SessionNote)
+                    .join(Session, Session.id == SessionNote.session_id)
+                    .where(Session.campaign_id == campaign_id)
                 )
             )
             .scalars()
@@ -7958,9 +7960,9 @@ async def export_campaign(
         for att in (
             (
                 await db.execute(
-                    sel(SessionAttendance).where(
-                        SessionAttendance.session_id.in_(all_session_ids)
-                    )
+                    sel(SessionAttendance)
+                    .join(Session, Session.id == SessionAttendance.session_id)
+                    .where(Session.campaign_id == campaign_id)
                 )
             )
             .scalars()
@@ -8054,9 +8056,14 @@ async def export_campaign(
         relationships = list(
             (
                 await db.execute(
-                    sel(LoreRelationship).where(
+                    sel(LoreRelationship)
+                    .join(LoreEntry, LoreEntry.id == LoreRelationship.from_entry_id)
+                    .where(
                         LoreRelationship.campaign_id == campaign_id,
-                        LoreRelationship.from_entry_id.in_(lore_ids),
+                        # ``all_pages``, as a join: a list of their ids would
+                        # carry an argument a page (#1113).
+                        LoreEntry.campaign_id == campaign_id,
+                        LoreEntry.proposed_by_bot == False,  # noqa: E712
                         LoreRelationship.proposed_by_bot == False,  # noqa: E712
                     )
                 )
@@ -8067,8 +8074,11 @@ async def export_campaign(
         for app_ in (
             (
                 await db.execute(
-                    sel(LoreSessionAppearance).where(
-                        LoreSessionAppearance.lore_entry_id.in_(lore_ids)
+                    sel(LoreSessionAppearance)
+                    .join(LoreEntry, LoreEntry.id == LoreSessionAppearance.lore_entry_id)
+                    .where(
+                        LoreEntry.campaign_id == campaign_id,
+                        LoreEntry.proposed_by_bot == False,  # noqa: E712
                     )
                 )
             )
@@ -8081,8 +8091,11 @@ async def export_campaign(
         for owner in (
             (
                 await db.execute(
-                    sel(LoreEntryOwner).where(
-                        LoreEntryOwner.lore_entry_id.in_(lore_ids)
+                    sel(LoreEntryOwner)
+                    .join(LoreEntry, LoreEntry.id == LoreEntryOwner.lore_entry_id)
+                    .where(
+                        LoreEntry.campaign_id == campaign_id,
+                        LoreEntry.proposed_by_bot == False,  # noqa: E712
                     )
                 )
             )
@@ -8100,8 +8113,11 @@ async def export_campaign(
         for alias in (
             (
                 await db.execute(
-                    sel(LoreEntryAlias).where(
-                        LoreEntryAlias.lore_entry_id.in_(lore_ids)
+                    sel(LoreEntryAlias)
+                    .join(LoreEntry, LoreEntry.id == LoreEntryAlias.lore_entry_id)
+                    .where(
+                        LoreEntry.campaign_id == campaign_id,
+                        LoreEntry.proposed_by_bot == False,  # noqa: E712
                     )
                 )
             )
@@ -8136,7 +8152,9 @@ async def export_campaign(
         for app_ in (
             (
                 await db.execute(
-                    sel(NPCAppearance).where(NPCAppearance.npc_id.in_(npc_ids))
+                    sel(NPCAppearance)
+                    .join(NPC, NPC.id == NPCAppearance.npc_id)
+                    .where(NPC.campaign_id == campaign_id)
                 )
             )
             .scalars()
