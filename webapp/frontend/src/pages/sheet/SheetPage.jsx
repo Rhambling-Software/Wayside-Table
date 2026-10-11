@@ -68,7 +68,6 @@ import {
   NOT_YET,
   OPEN_THE_PAGE,
   PRINT_THE_SHEET,
-  QUEST_BOARD_JSON,
   REST,
   SHEET_WOULD_NOT_LOAD,
   TAKE_IT_BACK,
@@ -202,7 +201,7 @@ function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, edit
           {canEdit && <MenuItem onSelect={onVersions}>{VERSIONS}</MenuItem>}
         </MenuGroup>
         <MenuGroup last={!onProject}>
-          <MenuItem onSelect={() => download(sheetExportUrl(campaignId, sheetId))}>{QUEST_BOARD_JSON}</MenuItem>
+          <MenuItem onSelect={() => download(sheetExportUrl(campaignId, sheetId))}>Export as Quest Board JSON</MenuItem>
           <MenuItem onSelect={onPrint}>{PRINT_THE_SHEET}</MenuItem>
         </MenuGroup>
         {onProject && (

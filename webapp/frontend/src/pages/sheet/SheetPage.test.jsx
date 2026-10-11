@@ -664,12 +664,12 @@ async function openMore() {
 describe("More: the exports", () => {
   beforeEach(() => serve({ with: ossian() }));
 
-  it("offers Quest Board JSON and Print the sheet under More, and no Foundry actor (D200)", async () => {
+  it("offers the JSON export and Print the sheet under More, and no Foundry actor (D200)", async () => {
     open();
     await openMore();
     const menu = screen.getByRole("menu", { name: "More" });
     const names = within(menu).getAllByRole("menuitem").map((i) => i.textContent);
-    expect(names).toContain("Quest Board JSON");
+    expect(names).toContain("Export as Quest Board JSON");
     expect(names).toContain("Print the sheet");
     expect(names.some((n) => /foundry/i.test(n))).toBe(false);
   });
@@ -682,7 +682,7 @@ describe("More: the exports", () => {
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
       "Open the page",
       "Versions",
-      "Quest Board JSON",
+      "Export as Quest Board JSON",
       "Print the sheet",
       "Make a block…",
     ]);
@@ -695,7 +695,7 @@ describe("More: the exports", () => {
     const menu = screen.getByRole("menu", { name: "More" });
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
       "Open the page",
-      "Quest Board JSON",
+      "Export as Quest Board JSON",
       "Print the sheet",
     ]);
   });
@@ -716,7 +716,7 @@ describe("More: the exports", () => {
     });
     open();
     await openMore();
-    await userEvent.click(screen.getByRole("menuitem", { name: "Quest Board JSON" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Export as Quest Board JSON" }));
     expect(clicked).toEqual([{ href: "/api/campaigns/campaign-1/sheets/sheet-ossian-vale-level-6/export?format=questboard", download: true }]);
     spy.mockRestore();
   });
@@ -897,7 +897,7 @@ describe("the Export menu and the tables", () => {
   it("uses the library's menu list, so the items have padding, hover and focus", async () => {
     open();
     await openMore();
-    const item = screen.getByRole("menuitem", { name: "Quest Board JSON" });
+    const item = screen.getByRole("menuitem", { name: "Export as Quest Board JSON" });
     expect(item.closest("ul.menu__list")).not.toBeNull();
   });
 
