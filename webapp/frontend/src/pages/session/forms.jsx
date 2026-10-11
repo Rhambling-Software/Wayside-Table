@@ -291,7 +291,7 @@ export function EditDetails({ open, session, onClose, onSaved, onReload }) {
             </Button>
           }
         >
-          What you typed is still here and has not been saved. Loading theirs replaces it.
+          Your edits are unsaved. Loading theirs replaces them.
         </Banner>
       )}
       {save.failed && (
@@ -355,8 +355,8 @@ export function CancelSession({ open, day, label, busy, onKeep, onCancel }) {
       }
     >
       <p>
-        Everyone at the table is told, on Discord and by email if they asked for it. The notes and
-        the times stay, so you can put it back on the calendar later.
+        Everyone at the table is told, on Discord and by email if they asked. The notes and times
+        stay, so you can put it back later.
       </p>
       <Field
         label="Why, for the people you are telling"
@@ -551,8 +551,8 @@ export function PutBack({ open, label, busy, onKeep, onPutBack }) {
       }
     >
       <p>
-        It goes back to Upcoming as it was before it was called off, and everyone is told. Why it
-        was called off stays in its history.
+        It goes back to Upcoming as it was, and everyone is told. Why it was cancelled stays in
+        its history.
       </p>
     </Modal>
   );

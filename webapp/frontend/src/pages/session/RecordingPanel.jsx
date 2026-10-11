@@ -126,7 +126,7 @@ export default function RecordingPanel({ session, onChanged, routed }) {
 
       {!rec.known && (
         <p className="form__hint recp__line">
-          Nothing has been heard from the recorder yet. This clears as soon as it answers.
+          Nothing heard from the recorder yet. This clears when it answers.
         </p>
       )}
 

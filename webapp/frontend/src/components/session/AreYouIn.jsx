@@ -113,7 +113,7 @@ export default function AreYouIn({ session, roster, me, onSaved, layout = "inlin
         <p className={saidClass}>
           <b>{count}.</b>{" "}
           {session.vote
-            ? "The vote on a time is where you say whether you are coming."
+            ? "Say whether you are coming in the vote."
             : "Answers open once the time is settled."}
         </p>
       )}

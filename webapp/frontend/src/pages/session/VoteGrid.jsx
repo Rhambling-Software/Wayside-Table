@@ -72,7 +72,7 @@ export function Legend({ anyAhead, mine }) {
         No
       </span>
       <span>
-        <span className="dot dot--none" aria-hidden="true" />— not answered, which is not a no
+        <span className="dot dot--none" aria-hidden="true" />— not answered, not a no
       </span>
       {mine && (
         <span>

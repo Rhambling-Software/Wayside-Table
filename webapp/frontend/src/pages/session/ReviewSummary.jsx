@@ -189,7 +189,7 @@ export default function ReviewSummary({
               }
             >
               {conflict
-                ? "Your edit is still here, not saved. Saving it replaces what is there now, which stays in Versions."
+                ? "Your edit is not saved. Saving replaces what is there now, which stays in Versions."
                 : "Your edit is still here — try again."}
             </Banner>
           )}
@@ -230,7 +230,7 @@ export default function ReviewSummary({
         // reason three times beside them; each still carries it for a screen
         // reader (`why`, which the row below hides from sight only).
         <p className="form__hint sess-rev__why">
-          A rewrite is running — editing, rewriting and approving wait until it has finished.
+          A rewrite is running. Editing, rewriting and approving wait for it.
         </p>
       )}
       {!editing && !working && (
