@@ -17,7 +17,7 @@ import SheetPage, { identityLine } from "./SheetPage.jsx";
 import { makeModel } from "./model.js";
 import { MEMBER, buildSheet, buildSheetOut, loadDefinition } from "./sheetFixtures.js";
 
-const api = vi.hoisted(() => ({ fetchLoreEntry: vi.fn(), fetchMembers: vi.fn() }));
+const api = vi.hoisted(() => ({ fetchLoreEntry: vi.fn(), fetchMembers: vi.fn(), fetchCampaigns: vi.fn() }));
 const sheets = vi.hoisted(() => ({
   fetchSheet: vi.fn(),
   fetchSheetDefinition: vi.fn(),
@@ -44,6 +44,7 @@ const MEMBERS = [
 function serve({ entry = {}, with: fixture, members = MEMBERS } = {}) {
   api.fetchLoreEntry.mockResolvedValue({ entry: { ...ENTRY, ...entry } });
   api.fetchMembers.mockResolvedValue(members);
+  api.fetchCampaigns.mockResolvedValue([{ id: "campaign-1", my_role: "player" }]);
   if (fixture) {
     sheets.fetchSheet.mockResolvedValue(fixture.sheet);
     sheets.fetchSheetDefinition.mockResolvedValue({ definition: fixture.definition });
@@ -994,5 +995,36 @@ describe("The header's level (IS-437)", () => {
     expect(screen.getByRole("button", { name: "Not yet" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Take it back" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Let / })).toBeNull();
+  });
+});
+
+/* ── Changing who plays them (#1121) ──────────────────────────────────────── */
+
+describe("who plays them, for a GM", () => {
+  const asRole = (role) => api.fetchCampaigns.mockResolvedValue([{ id: "campaign-1", my_role: role }]);
+
+  it("is a link to Members & characters", async () => {
+    serve({ with: ossian() });
+    asRole("gm");
+    open();
+    const link = await screen.findByRole("link", { name: "played by Priya" });
+    expect(link).toHaveAttribute("href", "/campaigns/campaign-1/members");
+    expect(screen.getByText(/Level 6, 340\/1,000 XP · Medium/)).toBeInTheDocument();
+  });
+
+  it("offers to choose when nobody plays them", async () => {
+    serve({ with: ossian(), members: [] });
+    asRole("gm");
+    open();
+    const link = await screen.findByRole("link", { name: "Choose who plays them" });
+    expect(link).toHaveAttribute("href", "/campaigns/campaign-1/members");
+  });
+
+  it("is plain text for a player, with no link to choose", async () => {
+    serve({ with: ossian() });
+    asRole("player");
+    open();
+    expect(await screen.findByText(/· Medium · played by Priya$/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /played by|Choose who plays/ })).toBeNull();
   });
 });
