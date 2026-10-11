@@ -94,6 +94,12 @@ FEAT, SKILL, ASI, BOOST, SPELL = (
 )
 #: How many of the steps' ``options`` a feat search may return.
 OPTIONS_LIMIT = 60
+#: The most candidates `options` reads to fill OPTIONS_LIMIT with takeable
+#: feats (ten pages of 100). Level, owner, category and "already on the sheet"
+#: are in the query, so only unmet prerequisites are left to skip; this bounds
+#: what one request can make the server read, whatever the content holds.
+OPTIONS_SCAN = 1000
+OPTIONS_PAGE = 100
 
 
 # ── XP from the ledger (D204) ────────────────────────────────────────────────
@@ -914,6 +920,36 @@ def feat_why(
             if why:
                 return why
     return None
+
+
+def _cheap_refusals(level: int, entries: list) -> list:
+    """`feat_why`'s level and "already on the sheet" refusals as SQL, so a page
+    of candidates is mostly takeable. A feat with no level is takeable, as in
+    `feat_why`; on the sheet is by entry id, slug or name, as in `_on_sheet`."""
+    from sqlalchemy import func, or_
+
+    out = [or_(ReferenceEntry.level.is_(None), ReferenceEntry.level <= level)]
+    ids, slugs, names = [], set(), set()
+    for row in entries:
+        if not isinstance(row, Mapping) or row.get("kind") != FEAT:
+            continue
+        ref = row.get("ref") or {}
+        if ref.get("entry_id"):
+            try:
+                ids.append(S._as_uuid(ref["entry_id"]))
+            except Exception:
+                pass
+        if ref.get("slug"):
+            slugs.add(ref["slug"])
+        if row.get("name"):
+            names.add(str(row["name"]).strip().casefold())
+    if ids:
+        out.append(ReferenceEntry.id.not_in(ids))
+    if slugs:
+        out.append(ReferenceEntry.slug.not_in(sorted(slugs)))
+    if names:
+        out.append(func.lower(func.btrim(ReferenceEntry.name)).not_in(sorted(names)))
+    return out
 
 
 def _step_id(kind: str, category: str | None, seen: set[str]) -> str:
@@ -1984,9 +2020,12 @@ async def options(
     # the sheet" are decided here, so pages are read until the list is full or
     # the content runs out, never one capped page.
     out: list[dict[str, Any]] = []
-    page_size = 100
+    page_size = OPTIONS_PAGE
     offset = 0
-    while len(out) < OPTIONS_LIMIT:
+    cheap = _cheap_refusals(n, ctx.sheet.entries or [])
+    # With a search term the ranked candidates are read once, never paged.
+    scan = page_size if (q or "").strip() else OPTIONS_SCAN
+    while len(out) < OPTIONS_LIMIT and offset < scan:
         found = await S.picker(
             db,
             ctx,
@@ -1998,6 +2037,7 @@ async def options(
             categories=accepts,
             owner_rules={"ancestry": by_ancestry, "class": by_class},
             offset=offset,
+            extra=cheap,
         )
         results = found["results"]
         for r in results:

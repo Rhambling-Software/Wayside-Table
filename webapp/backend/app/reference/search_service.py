@@ -216,7 +216,8 @@ async def search(
     match up to a bound of its own (#1033) — and never past
     :data:`CANDIDATES`, which is all that is read to be ranked. *offset* pages
     on: a caller that filters what comes back asks for the next page until it
-    has enough or a page comes back short.
+    has enough or a page comes back short. With a query the ranked candidates
+    (at most :data:`CANDIDATES`) are read once and *offset* only slices them.
     """
     matching = await _matching(
         db,
@@ -232,6 +233,7 @@ async def search(
     if matching is None:
         return []
     conditions, rank, prefix_rank, query_text = matching
+    offset = max(0, min(int(offset or 0), CANDIDATES))
     ceiling = max(1, min(int(ceiling or MAX_LIMIT), CANDIDATES))
     limit = max(1, min(int(limit or DEFAULT_LIMIT), ceiling))
 
@@ -301,7 +303,7 @@ async def search(
                 group.c.id.asc(),
             )
             .offset(0 if query_text else offset)
-            .limit(max(limit + offset, CANDIDATES) if query_text else limit)
+            .limit(CANDIDATES if query_text else limit)
         )
     ).all()
     if query_text:

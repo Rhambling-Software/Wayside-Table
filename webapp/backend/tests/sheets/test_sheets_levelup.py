@@ -907,3 +907,48 @@ async def test_the_options_are_not_crowded_out_by_other_ancestrys_feats(api, wor
     assert "Cooperative Nature" in {o["name"] for o in ancestry}
     klass = await _options(api, "dana", world, sheet, category="class")
     assert "Gang Up" in {o["name"] for o in klass}
+
+
+async def test_above_level_feats_are_left_out_by_the_query(api, world, db, monkeypatch):
+    """Level is in the query: 120 feats above the character's level, sorting
+    first, do not crowd out a takeable one even when one page is all it reads."""
+    from tests.sheets.test_sheets_creation import flood
+
+    sheet, ids = await _class_sheet(api, world, db, class_name="Rogue", level=4)
+    await flood(db, ids, traits=["general"], category="general", level=20)
+    monkeypatch.setattr(sheet_levelup, "OPTIONS_SCAN", sheet_levelup.OPTIONS_PAGE)
+    out = await _options(api, "dana", world, sheet, category="general")
+    assert "Fleet" in {o["name"] for o in out}
+    assert not [o for o in out if o["name"].startswith("Aaa")]
+
+
+async def test_the_options_scan_stops_at_its_bound(api, world, db, monkeypatch):
+    from app.services import sheet_service
+    from tests.sheets.test_sheets_creation import flood
+
+    sheet, ids = await _class_sheet(api, world, db, class_name="Rogue", level=4)
+    await flood(
+        db,
+        ids,
+        traits=["general"],
+        category="general",
+        n=350,
+        prerequisites=["Level 20"],
+    )
+    calls = []
+    real = sheet_service.picker
+
+    async def counting(*a, **kw):
+        calls.append(kw.get("offset", 0))
+        return await real(*a, **kw)
+
+    monkeypatch.setattr(sheet_service, "picker", counting)
+    monkeypatch.setattr(sheet_levelup, "OPTIONS_PAGE", 100)
+    monkeypatch.setattr(sheet_levelup, "OPTIONS_SCAN", 200)
+    out = await _options(api, "dana", world, sheet, category="general")
+    assert calls == [0, 100]
+    assert not [o for o in out if o["name"].startswith("Aaa")]
+    # A search term reads the ranked candidates once, never page by page.
+    calls.clear()
+    await _options(api, "dana", world, sheet, category="general", q="Aaa")
+    assert calls == [0]

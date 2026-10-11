@@ -2282,6 +2282,7 @@ async def picker(
     categories: list[str] | None = None,
     owner_rules: dict | None = None,
     offset: int = 0,
+    extra: list | None = None,
 ) -> dict[str, Any]:
     """Route #12: rules records this sheet can take, from the campaign's
     system and the packs this campaign may use.
@@ -2371,7 +2372,7 @@ async def picker(
         campaign_id=ctx.campaign.id,
         user=ctx.user,
         limit=limit if one_kind or not accepts else search_service.MAX_LIMIT,
-        extra=narrow,
+        extra=[*narrow, *(extra or [])],
         offset=offset,
     )
     if accepts and kind is not None and kind not in accepts:

@@ -713,7 +713,7 @@ async def test_an_ancestry_feat_takes_its_slot_and_a_second_is_refused(api, worl
     assert (await add("dwarven-lore")).status_code == 201
 
 
-async def flood(db, ids, *, traits, category, n=120):
+async def flood(db, ids, *, traits, category, n=120, level=1, prerequisites=()):
     """More feats than one search page holds, all named to sort before the
     ones under test, so a filter applied after the page would find none."""
     like = await db.get(ReferenceEntry, uuid.UUID(str(ids["feat/rock-runner"])))
@@ -723,11 +723,16 @@ async def flood(db, ids, *, traits, category, n=120):
                 pack_id=like.pack_id,
                 system_id=like.system_id,
                 kind="feat",
-                slug=f"aaa-{category}-{traits[0]}-{i:03}",
-                name=f"Aaa {category} {traits[0]} {i:03}",
-                level=1,
+                slug=f"aaa-{category}-{traits[0]}-{level}-{i:03}",
+                name=f"Aaa {category} {traits[0]} {level} {i:03}",
+                level=level,
                 traits=traits,
-                fields={"category": category, "level": 1, "traits": traits},
+                fields={
+                    "category": category,
+                    "level": level,
+                    "traits": traits,
+                    "prerequisites": list(prerequisites),
+                },
             )
         )
     await db.flush()
