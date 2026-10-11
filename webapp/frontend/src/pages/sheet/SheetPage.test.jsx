@@ -384,7 +384,7 @@ describe("a sheet with fields withheld from its reader", () => {
 
   it("still draws a pool that is visible and has no kept value, as full", async () => {
     const { sheet, definition } = ossian({ access: MEMBER });
-    const { hero: _hero, ...resources } = sheet.resources;
+    const resources = Object.fromEntries(Object.entries(sheet.resources).filter(([k]) => k !== "hero"));
     serve({ with: { definition, sheet: { ...sheet, resources, withheld: [] } } });
     open();
     expect(await screen.findByRole("img", { name: "Hero Points, 3 of 3" })).toBeInTheDocument();

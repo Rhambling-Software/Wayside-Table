@@ -252,6 +252,23 @@ describe("conditions", () => {
     expect(screen.getByText(/until you retch/)).toBeInTheDocument();
   });
 
+  it("keeps Cancel and Add in view, and a picked row fills Condition and goes on to Value", async () => {
+    serve(ossian());
+    sheets.fetchSheetPicker.mockResolvedValue({ accepts: ["condition"], results: [] });
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Add a condition" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a condition" });
+    // The kit's sticky foot: the answer stays at the foot while a long list scrolls.
+    expect(dialog).toHaveClass("modal--foot");
+    await userEvent.click(within(dialog).getByRole("button", { name: /^Clumsy/ }));
+    expect(within(dialog).getByLabelText("Condition")).toHaveValue("Clumsy");
+    await waitFor(() => expect(within(dialog).getByLabelText("Value")).toHaveFocus());
+    // One that has no value picks without one.
+    await userEvent.click(within(dialog).getByRole("button", { name: /^Concealed/ }));
+    expect(within(dialog).getByLabelText("Condition")).toHaveValue("Concealed");
+    expect(within(dialog).queryByLabelText("Value")).toBeNull();
+  });
+
   it("lists the game's conditions from its table, merged with the modifiers, by name", () => {
     const dnd = knownConditions(loadDefinition("dnd5e/character"));
     expect(dnd).toHaveLength(15);

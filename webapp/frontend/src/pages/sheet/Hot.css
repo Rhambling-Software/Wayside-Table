@@ -6,7 +6,25 @@
 .cs__condpick .picker__side:empty {
   display: none;
 }
+/* Compact rows: the name and "Has a value" on one line, a touch target tall,
+   so about seven show before the list scrolls. */
 .cs__condpick .picker__find {
-  max-height: 22rem;
+  max-height: 21rem;
   overflow-y: auto;
+}
+.cs__condpick .picker .list,
+.cs__condpick .list {
+  gap: 0.2rem;
+}
+.cs__condpick .picker__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--sp-2);
+  row-gap: 0;
+  min-height: var(--touch);
+  padding-block: 0.1rem;
+}
+.cs__condpick .list .k:empty {
+  display: none;
 }
