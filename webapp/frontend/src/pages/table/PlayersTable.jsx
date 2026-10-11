@@ -228,7 +228,7 @@ export function PlayersTable({ session, name, live, routed, title }) {
   } else if (reveals.length === 0) {
     list = (
       <p className="faint tmp__none">
-        Nothing has been shown to the table yet. Anything your GM shows this session will appear here.
+        Nothing shown to the table yet. What your GM shows appears here.
       </p>
     );
   } else {

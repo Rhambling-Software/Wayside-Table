@@ -177,7 +177,7 @@ describe("before it starts", () => {
     sessionsApi.fetchRecordingLive.mockReturnValue(new Promise(() => {}));
     renderPanel();
     expect(screen.getByText("Status unknown")).toBeInTheDocument();
-    expect(screen.getByText(/Nothing has been heard from the recorder yet/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing heard from the recorder yet/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Start recording/ })).toBeDisabled();
   });
 

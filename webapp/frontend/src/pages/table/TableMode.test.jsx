@@ -222,7 +222,7 @@ describe("/sessions/:id/table (D111)", () => {
   it("is the players' face for anyone else in it", async () => {
     sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "player" });
     renderAt("/sessions/s-14/table");
-    expect(await screen.findByText(/Nothing has been shown to the table yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/Nothing shown to the table yet/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Shelf/ })).not.toBeInTheDocument();
     // The GM's shelf is never asked for on a player's behalf.
     expect(shelfApi.fetchShelf).not.toHaveBeenCalled();
@@ -235,7 +235,7 @@ describe("/sessions/:id/table (D111)", () => {
   it("shows even a GM the players' face with ?view=players", async () => {
     sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
     renderAt("/sessions/s-14/table?view=players");
-    expect(await screen.findByText(/Nothing has been shown to the table yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/Nothing shown to the table yet/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Shelf/ })).not.toBeInTheDocument();
   });
 
