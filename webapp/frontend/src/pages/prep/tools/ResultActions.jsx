@@ -43,7 +43,7 @@ export function Failed({ children, onRetry }) {
 }
 
 /** Save to the wiki: a new article, named and kinded here (PR-140). */
-export function SaveToWiki({ text, title: initialTitle = "", kind: initialKind = "concept", label = "Save to the wiki", linkish = false }) {
+export function SaveToWiki({ text, title: initialTitle = "", kind: initialKind = "concept", label = "Save to the wiki", linkish = false, fields = null }) {
   const { campaignId, routed } = usePrepTools();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(initialTitle);
@@ -77,7 +77,7 @@ export function SaveToWiki({ text, title: initialTitle = "", kind: initialKind =
     }
     setState({ busy: true, error: null, saved: null });
     try {
-      const entry = await createLoreEntry(campaignId, { entry_type: kind, title: title.trim(), body: text });
+      const entry = await createLoreEntry(campaignId, { entry_type: kind, title: title.trim(), body: text, ...fields });
       setState({ busy: false, error: null, saved: entry });
     } catch (err) {
       setState({ busy: false, error: err?.message || "It was not saved. Try again.", saved: null });
@@ -238,16 +238,17 @@ export function KeepIt({ runId, what, all = false, shelfLabel = "Add to shelf" }
 /**
  * The whole row. `wiki` is false for a tool that saves to the wiki per item
  * instead (Loot, Names); `append` is the article the tool was pointed at.
- * `children` go before Save to the wiki — Instant NPC's "Save as a page,
+ * `wikiFields` replace the plain text with a page's own fields (an NPC's
+ * pronouns, facts and GM block). `children` go before Save to the wiki — Instant NPC's "Save as a page,
  * with a block" (IS-432).
  */
-export function ResultActions({ runId, what, text, title, kind, append = null, wiki = true, copy = true, children }) {
+export function ResultActions({ runId, what, text, title, kind, append = null, wiki = true, copy = true, wikiFields = null, children }) {
   return (
     <div className="drawer__acts res__acts">
       <KeepIt runId={runId} what={what} />
       {append && <AppendTo target={append} text={text} />}
       {children}
-      {wiki && <SaveToWiki text={text} title={title} kind={kind} />}
+      {wiki && <SaveToWiki text={text} title={title} kind={kind} fields={wikiFields} />}
       {copy && <CopyButton text={text} />}
     </div>
   );

@@ -12,7 +12,8 @@
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, createMemoryRouter } from "react-router";
+import { RouterProvider } from "react-router/dom";
 import Editor from "./Editor.jsx";
 
 const api = vi.hoisted(() => ({
@@ -79,7 +80,7 @@ function article(entry) {
   return { entry, relationships: [], sessions: [], links: [], references: [], mentioned_in: [] };
 }
 
-function setup({ who = "gm", entry = {}, path = "/campaigns/campaign-1/wiki/entry-1/edit", settings = {} } = {}) {
+function setup({ who = "gm", entry = {}, path = "/campaigns/campaign-1/wiki/entry-1/edit", settings = {}, dataRouter = false } = {}) {
   mockUser = { id: who === "gm" ? "u-dana" : "u-priya" };
   api.fetchCampaigns.mockResolvedValue([{ id: "campaign-1", my_role: who === "gm" ? "gm" : "player" }]);
   api.fetchCampaign.mockResolvedValue({ id: "campaign-1", game_system_ref: null });
@@ -96,6 +97,18 @@ function setup({ who = "gm", entry = {}, path = "/campaigns/campaign-1/wiki/entr
   ]);
   const text = who === "gm" ? GM_COPY : PRIYA_COPY;
   api.fetchLoreEntry.mockResolvedValue(article({ ...ENTRY, text, ...entry }));
+  if (dataRouter) {
+    // A data router is the only place the leave guard is live.
+    const router = createMemoryRouter(
+      [
+        { path: "/campaigns/:id/wiki/new", element: <Editor /> },
+        { path: "/campaigns/:id/wiki/:entryId", element: <p>The article</p> },
+      ],
+      { initialEntries: [path] },
+    );
+    render(<RouterProvider router={router} />);
+    return router;
+  }
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -448,6 +461,19 @@ describe("Editor — a new page (WIKI-8)", () => {
       timeline_events: [],
     });
     expect(await screen.findByText("The article")).toBeInTheDocument();
+  });
+
+  it("opens the page it made without asking to leave", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    api.createLoreEntry.mockResolvedValue({ id: "entry-9" });
+    const router = setup({ who: "gm", path: "/campaigns/campaign-1/wiki/new", dataRouter: true });
+    await source();
+    await userEvent.type(screen.getByRole("textbox", { name: /Name/ }), "Thistle");
+    await userEvent.click(screen.getByRole("button", { name: "Create the page" }));
+    expect(await screen.findByText("The article")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/campaigns/campaign-1/wiki/entry-9");
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
   });
 
   it("tells a player where only the GMs write, and where to go instead", async () => {

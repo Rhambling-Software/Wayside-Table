@@ -303,7 +303,9 @@ describe("NPCs", () => {
     expect(campaignsApi.createLoreEntry).toHaveBeenCalledWith("c-1", {
       entry_type: "npc",
       title: "Merrow Tallis",
-      body: "Pronouns: she/her\nOccupation: harbour pilot\nWants: the Company off her dock",
+      pronouns: "she/her",
+      sidebar_fields: [{ label: "Occupation", value: "harbour pilot" }],
+      body: "## Wants\n\nthe Company off her dock",
     });
     expect(sheetsApi.draftSheetBlock).toHaveBeenCalledWith("c-1", "e-merrow");
     expect(await within(drawer).findByText(/is in the wiki, and a draft of the block is waiting for you/)).toBeInTheDocument();
@@ -311,6 +313,27 @@ describe("NPCs", () => {
     expect(within(drawer).getByRole("link", { name: "Review it" })).toHaveAttribute("href", "/campaigns/c-1/wiki/e-merrow/draft");
     // The plain save is still there, beside it.
     expect(within(drawer).getByRole("button", { name: "Save to the wiki" })).toBeInTheDocument();
+  });
+
+  it("Save to the wiki sends the NPC's fields, the secret in the GM block", async () => {
+    workbenchApi.drawWorkbenchItem.mockResolvedValue({
+      item: { ...MERROW.item, secret: "owes the Company", voice_cue: "slow" },
+      result_id: "run-m",
+    });
+    campaignsApi.createLoreEntry.mockResolvedValue({ id: "e-merrow", title: "Merrow Tallis" });
+    renderAt();
+    const drawer = await openDrawer("NPCs");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Save to the wiki" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(campaignsApi.createLoreEntry).toHaveBeenCalledTimes(1));
+    expect(campaignsApi.createLoreEntry).toHaveBeenCalledWith("c-1", {
+      entry_type: "npc",
+      title: "Merrow Tallis",
+      pronouns: "she/her",
+      sidebar_fields: [{ label: "Occupation", value: "harbour pilot" }],
+      body: "## Personality\n\nVoice: slow\n\n## Wants\n\nthe Company off her dock\n\n:::gm\n## Secrets\n\nowes the Company\n\n:::",
+    });
   });
 
   it("keeps the page when the block is not drafted, and drafts it again", async () => {
