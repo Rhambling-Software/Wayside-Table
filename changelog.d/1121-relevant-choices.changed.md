@@ -1,0 +1,1 @@
+- **[webapp] Start a character and Level up list only what fits the character.** Feats are narrowed by category, level and the ancestry or class they belong to, and heritages by ancestry. Another class's or ancestry's feat is no longer listed at Level up.

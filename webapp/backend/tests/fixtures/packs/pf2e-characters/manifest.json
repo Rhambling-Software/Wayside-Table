@@ -17,14 +17,14 @@
   },
   "generator": "hand-written (lane 11, #737)",
   "counts": {
-    "records": 68,
+    "records": 73,
     "by_kind": {
       "ancestry": 3,
       "background": 3,
       "class": 3,
       "condition": 8,
-      "feat": 17,
-      "heritage": 3,
+      "feat": 21,
+      "heritage": 4,
       "item": 21,
       "spell": 10
     },

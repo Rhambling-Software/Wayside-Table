@@ -174,7 +174,7 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
     id: r.entry_id,
     name: r.name,
     kind: capitalise(String(r.fields?.category ?? r.kind).replace(/_/g, " ")),
-    note: r.eligible ? undefined : r.other_class ? "another class" : "not yet",
+    note: r.eligible ? undefined : "not yet",
   }));
   const chosen = found.find((r) => r.entry_id === selected) ?? null;
   const typedId = useId();

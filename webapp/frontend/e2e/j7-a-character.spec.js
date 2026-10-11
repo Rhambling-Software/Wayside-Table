@@ -150,6 +150,17 @@ test.describe("J7 a character", () => {
     // What the ancestry brings is on the step, from the pack.
     await expect(page.getByRole("spinbutton", { name: "Ancestry Hit Points" })).toHaveValue("8");
     await kept((sheet) => sheet.data.ancestry === HERO.ancestry && sheet.data["ancestry.hp"] === 8);
+    // Only this ancestry's heritage and feat are offered, and the feat shows on the step once added (D291).
+    await chooseContent(page, project, "Heritage", "Skilled Human");
+    await activate(project, page.getByRole("button", { name: "Choose from the loaded content: ancestry feat", exact: true }));
+    const adding = page.getByRole("dialog", { name: "Add to the sheet" });
+    await expect(adding.getByRole("button", { name: /^Rock Runner/ })).toHaveCount(0);
+    await press(project, adding.getByRole("button", { name: /^Cooperative Nature/ }));
+    await activate(project, adding.getByRole("button", { name: "Add the cooperative nature" }));
+    await expect(adding).toBeHidden();
+    const chosenFeats = page.getByRole("list", { name: "Chosen: ancestry feat" });
+    await expect(chosenFeats.getByText("Cooperative Nature")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Choose from the loaded content: ancestry feat", exact: true })).toHaveCount(0);
     await scan(page);
 
     // ── Left half-made, it waits on Members (D249) ────────────────────────

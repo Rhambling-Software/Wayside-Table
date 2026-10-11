@@ -1554,6 +1554,22 @@ class Change:
         if found:
             self.problems.extend(found)
             return
+        if live is not None and kind == "feat":
+            # A feat a step of Start a character asks for (D291): it takes the
+            # slot and level the step is for, and a step that has its feats
+            # takes no more.
+            from app.services import sheet_creation
+
+            category = (live.get("fields") or {}).get("category")
+            chosen = sheet_creation.feat_choice(ctx, category, self.entries)
+            if chosen is not None:
+                choose, have = chosen
+                if have >= int(choose.get("choose") or 1):
+                    self.problems.append(
+                        (where, f"{category} feat: already chosen; remove it first")
+                    )
+                    return
+                clean = {**clean, "slot": category, "level": 1}
         overrides = _entry_overrides(
             {}, item.get("overrides") or {}, f"{where}.overrides", self.problems
         )
@@ -2199,10 +2215,19 @@ async def picker(
     field: str | None,
     level_max: float | None,
     limit: int,
+    category: str | None = None,
+    ancestry_id: Any = None,
+    class_id: Any = None,
 ) -> dict[str, Any]:
     """Route #12: rules records this sheet can take, from the campaign's
-    system and the packs this campaign may use."""
+    system and the packs this campaign may use.
+
+    *category*, *ancestry_id* and *class_id* narrow it to what belongs to this
+    character (D291): feats on their category and the ancestry or class they
+    are a trait of, heritages on their ancestry. An id that names no record
+    (a class typed by hand, D250) narrows nothing."""
     from app.reference import search_service
+    from app.services import sheet_levelup
 
     _editor(ctx)
     lists = {p: s for p, s in ctx.fields.items() if s.get("type") == "entries"}
@@ -2254,6 +2279,19 @@ async def picker(
             )
         ) or system_key
     one_kind = kind or (accepts[0] if len(accepts) == 1 else None)
+    ancestry = (
+        await visible_record(db, ctx, _as_uuid(ancestry_id)) if ancestry_id else None
+    )
+    cls = await visible_record(db, ctx, _as_uuid(class_id)) if class_id else None
+    ancestry_rule = (
+        await sheet_levelup.class_rule(db, ctx, ancestry, "ancestry")
+        if ancestry
+        else None
+    )
+    class_rule = await sheet_levelup.class_rule(db, ctx, cls) if cls else None
+    narrow = bool(category or ancestry or cls)
+    if narrow:
+        limit_asked, limit = limit, search_service.MAX_LIMIT
     found = await search_service.search(
         db,
         system_key=system_key,
@@ -2268,7 +2306,8 @@ async def picker(
         accepts = [kind]
     if accepts:
         found = [r for r in found if r["kind"] in accepts]
-    found = found[:limit]
+    if not narrow:
+        found = found[:limit]
     fields = {}
     if found:
         fields = dict(
@@ -2280,6 +2319,34 @@ async def picker(
                 )
             ).all()
         )
+    if narrow:
+        mine = (
+            {
+                str(ancestry.get("slug") or "").lower(),
+                str(ancestry.get("name") or "").lower(),
+            }
+            if ancestry
+            else set()
+        )
+        kept = []
+        for r in found:
+            f = fields.get(r["id"]) or {}
+            if r["kind"] == "feat":
+                cat = f.get("category")
+                if category and cat not in (None, category):
+                    continue
+                if cat == "ancestry" and sheet_levelup._other_class_why(
+                    ancestry_rule, r
+                ):
+                    continue
+                if cat == "class" and sheet_levelup._other_class_why(class_rule, r):
+                    continue
+            elif r["kind"] == "heritage" and ancestry:
+                owner = str(f.get("ancestry") or "").strip().lower()
+                if owner and owner not in mine:
+                    continue
+            kept.append(r)
+        found = kept[:limit_asked]
     return {
         "accepts": accepts,
         "results": [

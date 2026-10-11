@@ -175,10 +175,10 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     expect(screen.getByRole("button", { name: "Next: skill increase" })).not.toHaveAttribute("aria-disabled");
   });
 
-  it("shows another class's feat disabled with why, as it does a prerequisite (D261)", async () => {
+  it("lists only this character's feats; one not takeable yet stays, disabled (D291)", async () => {
     sheets.fetchLevelOptions.mockResolvedValue([
       { entry_id: "feat-gang-up", name: "Gang Up", kind: "feat", level: 4, summary: "Flank with ease.", fields: { category: "class" }, source: { pack_name: "Player Core" }, eligible: true },
-      { entry_id: "feat-sudden-charge", name: "Sudden Charge", kind: "feat", level: 1, summary: "Stride twice, then Strike.", fields: { category: "class" }, source: { pack_name: "Player Core" }, eligible: false, why: "A fighter feat.", other_class: true },
+      { entry_id: "feat-skirmish", name: "Skirmish Strike", kind: "feat", level: 6, summary: "Step, then Strike.", fields: { category: "class" }, source: { pack_name: "Player Core" }, eligible: false, why: "From level 6." },
     ]);
     const user = userEvent.setup();
     renderAt();
@@ -186,12 +186,11 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     await user.click(screen.getByRole("button", { name: "Next: class features" }));
     await user.click(screen.getByRole("button", { name: "Next: general feat" }));
 
-    await user.click(await screen.findByRole("button", { name: /Sudden Charge/ }));
-    expect(screen.getAllByText("A fighter feat.").length).toBeGreaterThan(0);
-    // Never "not yet": another class's feat does not become takeable.
-    expect(screen.getByText("Class · another class")).toBeInTheDocument();
-    expect(screen.queryByText(/not yet/)).toBeNull();
-    expect(screen.getByRole("button", { name: "Choose Sudden Charge" })).toHaveAttribute("aria-disabled", "true");
+    await user.click(await screen.findByRole("button", { name: /Skirmish Strike/ }));
+    expect(screen.getAllByText("From level 6.").length).toBeGreaterThan(0);
+    expect(screen.getByText("Class · not yet")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose Skirmish Strike" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByText(/another class/)).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /^Gang Up/ }));
     expect(screen.getByRole("button", { name: "Choose Gang Up" })).not.toHaveAttribute("aria-disabled");

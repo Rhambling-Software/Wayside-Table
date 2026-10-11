@@ -485,18 +485,19 @@ def level_spec(ctx: S.Ctx, n: int, cls: Mapping[str, Any] | None) -> dict[str, A
 
 
 async def class_record(
-    db: AsyncSession, ctx: S.Ctx, resolved: S.Resolved
+    db: AsyncSession, ctx: S.Ctx, resolved: S.Resolved, kind: str = "class"
 ) -> dict[str, Any] | None:
-    """The character's class, as the loaded content has it: an ``entries``
-    row of kind class (5e), or a class named on the sheet (PF2e's enum),
-    found by the entry it was chosen from or by its name."""
+    """The character's class (or, with *kind*, ancestry), as the loaded
+    content has it: an ``entries`` row of that kind (5e), or one named on the
+    sheet (PF2e's enum), found by the entry it was chosen from or by its
+    name."""
     for row in ctx.sheet.entries or []:
-        if isinstance(row, Mapping) and row.get("kind") == "class":
+        if isinstance(row, Mapping) and row.get("kind") == kind:
             view = S._entry_view(row, resolved)
             if view is not None:
                 return view
     for path, spec in ctx.fields.items():
-        if spec.get("type") != "enum" or spec.get("from") != "class":
+        if spec.get("type") != "enum" or spec.get("from") != kind:
             continue
         name = (ctx.sheet.data or {}).get(path)
         if not isinstance(name, str) or not name.strip():
@@ -508,7 +509,7 @@ async def class_record(
             found = await S.visible_record(db, ctx, S._as_uuid(picked["entry_id"]))
             if found is not None:
                 return found
-        return await find_by_name(db, ctx, "class", name)
+        return await find_by_name(db, ctx, kind, name)
     return None
 
 
@@ -544,7 +545,10 @@ async def find_by_name(
 
 
 async def class_rule(
-    db: AsyncSession, ctx: S.Ctx, cls: Mapping[str, Any] | None
+    db: AsyncSession,
+    ctx: S.Ctx,
+    cls: Mapping[str, Any] | None,
+    kind: str = "class",
 ) -> dict[str, Any] | None:
     """Whose feat a class feat may be (D261). A feat's class is a trait named
     for it (PF2e: ``rogue``), so a trait that matches the name or slug of
@@ -560,7 +564,7 @@ async def class_rule(
         select(ReferenceEntry, ContentPack)
         .join(ContentPack, ContentPack.id == ReferenceEntry.pack_id)
         .where(
-            ReferenceEntry.kind == "class",
+            ReferenceEntry.kind == kind,
             ReferenceEntry.system_id == ctx.ref.system_id,
             ContentPack.status == "active",
         )
@@ -589,8 +593,9 @@ async def class_rule(
 
 
 def _other_class_why(rule: Mapping[str, Any] | None, record: Mapping) -> str | None:
-    """ "A rogue feat." for a feat whose class traits don't include the
-    character's, or ``None`` (no class trait, or the character's among them)."""
+    """ "A rogue feat." for a feat whose class (or ancestry) traits don't
+    include the character's, or ``None`` (no such trait, or the character's
+    among them)."""
     if not rule:
         return None
     traits = record.get("traits") or (record.get("fields") or {}).get("traits")
@@ -707,6 +712,8 @@ class Plan:
     summary: list[str] = field(default_factory=list)
     #: Whose feat a class feat may be (D261): see :func:`class_rule`.
     by_class: dict | None = None
+    #: The same for an ancestry feat (D291).
+    by_ancestry: dict | None = None
 
     @property
     def missing(self) -> list[str]:
@@ -878,6 +885,7 @@ def feat_why(
     data: Mapping,
     entries: list,
     by_class: Mapping[str, Any] | None = None,
+    by_ancestry: Mapping[str, Any] | None = None,
 ) -> str | None:
     """Why a feat can't be taken at this step, or ``None``."""
     fields = record.get("fields") or {}
@@ -888,6 +896,10 @@ def feat_why(
         return f"It is {article} {words} feat."
     if accepts and "class" in accepts and category == "class":
         other = _other_class_why(by_class, record)
+        if other:
+            return other
+    if accepts and "ancestry" in accepts and category == "ancestry":
+        other = _other_class_why(by_ancestry, record)
         if other:
             return other
     own = record.get("level")
@@ -956,6 +968,9 @@ async def build(
         data=copy.deepcopy(sheet.data or {}),
         entries=copy.deepcopy(sheet.entries or []),
         by_class=await class_rule(db, ctx, cls),
+        by_ancestry=await class_rule(
+            db, ctx, await class_record(db, ctx, resolved, "ancestry"), "ancestry"
+        ),
     )
     lp = level_path(ctx)
 
@@ -1286,6 +1301,7 @@ async def _take_feat(db, ctx, plan: Plan, step, value, values, category) -> bool
             data=plan.data,
             entries=plan.entries,
             by_class=plan.by_class,
+            by_ancestry=plan.by_ancestry,
         )
         if why:
             step["done"] = False
@@ -1945,6 +1961,9 @@ async def options(
     accepts = _accepts(FEAT, category) if category else None
     cls = await class_record(db, ctx, resolved)
     by_class = await class_rule(db, ctx, cls)
+    by_ancestry = await class_rule(
+        db, ctx, await class_record(db, ctx, resolved, "ancestry"), "ancestry"
+    )
     if step:
         spec = level_spec(ctx, n, (cls or {}).get("fields"))
         seen = {"hp", "features"} if spec["grants"] else {"hp"}
@@ -1989,7 +2008,16 @@ async def options(
             data=ctx.sheet.data or {},
             entries=list(ctx.sheet.entries or []),
             by_class=by_class,
+            by_ancestry=by_ancestry,
         )
+        if (
+            fields.get("category") == "class" and _other_class_why(by_class, record)
+        ) or (
+            fields.get("category") == "ancestry"
+            and _other_class_why(by_ancestry, record)
+        ):
+            # Another class's or ancestry's feat is not offered at all (D291).
+            continue
         item = {
             "entry_id": r["entry_id"],
             "name": r["name"],
@@ -2002,10 +2030,6 @@ async def options(
         }
         if why:
             item["why"] = why
-            # Another class's feat never becomes takeable, so the list must
-            # not say "not yet" beside it (D261).
-            if by_class and why == _other_class_why(by_class, record):
-                item["other_class"] = True
         out.append(item)
         if len(out) >= OPTIONS_LIMIT:
             break

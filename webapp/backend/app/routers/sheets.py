@@ -454,6 +454,9 @@ async def sheet_picker(
     kind: str | None = Query(default=None, max_length=40),
     field: str | None = Query(default=None, max_length=200),
     level_max: float | None = Query(default=None),
+    category: str | None = Query(default=None, max_length=40),
+    ancestry_id: uuid.UUID | None = Query(default=None),
+    class_id: uuid.UUID | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
     user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
@@ -461,7 +464,16 @@ async def sheet_picker(
     try:
         ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
         out = await sheet_service.picker(
-            db, ctx, q=q, kind=kind, field=field, level_max=level_max, limit=limit
+            db,
+            ctx,
+            q=q,
+            kind=kind,
+            field=field,
+            level_max=level_max,
+            limit=limit,
+            category=category,
+            ancestry_id=ancestry_id,
+            class_id=class_id,
         )
     except SheetError as exc:
         return _error(exc)

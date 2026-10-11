@@ -417,16 +417,14 @@ async def _class_sheet(api, world, db, *, class_name: str, level: int = 6):
     return sheet, ids
 
 
-async def test_a_class_feat_step_shows_another_classes_feat_unavailable(api, world, db):
-    """D261: the feats carry their class as a trait, not a prerequisite, so a
-    Rogue was offered a Fighter's feat as if they could take it."""
+async def test_a_class_feat_step_omits_another_classes_feat(api, world, db):
+    """D291 (D261 before it): the feats carry their class as a trait, not a
+    prerequisite, so a Rogue was offered a Fighter's feat. Now it isn't listed."""
     sheet, _ids = await _class_sheet(api, world, db, class_name="Rogue")
     out = await _options(api, "dana", world, sheet, category="class")
     by_name = {o["name"]: o for o in out}
-    assert by_name["Sudden Charge"]["eligible"] is False
-    assert by_name["Sudden Charge"]["why"] == "A fighter feat."
-    assert by_name["Reactive Shield"]["why"] == "A fighter feat."
-    assert by_name["Sudden Charge"]["other_class"] is True
+    assert "Sudden Charge" not in by_name
+    assert "Reactive Shield" not in by_name
     # Their own class's, and one that names no class at all, are as before.
     assert by_name["Gang Up"]["eligible"] is True
     assert "why" not in by_name["Gang Up"]
@@ -447,15 +445,32 @@ async def test_a_class_feat_step_shows_another_classes_feat_unavailable(api, wor
     by_name = {o["name"]: o for o in out}
     assert by_name["Sudden Charge"]["eligible"] is True
     assert "why" not in by_name["Sudden Charge"]
-    assert by_name["Skirmish Strike"] == {
-        **by_name["Skirmish Strike"],
-        "eligible": False,
-        "why": "A rogue feat.",
-    }
+    assert "Skirmish Strike" not in by_name
+    assert "Gang Up" not in by_name
     # Only a class feat step minds: a general slot has no class feats at all,
     # and a skill feat carries no class trait.
     skill = await _options(api, "dana", world, fighter, category="skill")
     assert {o["why"] for o in skill if not o["eligible"]}.isdisjoint({"A rogue feat."})
+
+
+async def test_an_ancestry_feat_step_omits_another_ancestrys_feat(api, world, db):
+    """D291: a human is offered human ancestry feats, not a dwarf's."""
+    sheet, ids = await _class_sheet(api, world, db, class_name="Rogue", level=4)
+    out = await _options(api, "dana", world, sheet, category="ancestry")
+    names = {o["name"] for o in out}
+    assert "Cooperative Nature" in names
+    assert names.isdisjoint({"Dwarven Lore", "Rock Runner", "Elven Lore", "Nimble Elf"})
+    # Still refused at the apply, were it forced through.
+    p = await _preview(
+        api,
+        "dana",
+        world,
+        sheet,
+        choices={"feat_ancestry": {"entry_id": ids["feat/rock-runner"]}},
+    )
+    step = _step(p, "feat_ancestry")
+    assert step["done"] is False
+    assert step["blocking"] == "A dwarf feat."
 
 
 async def test_a_class_feat_chosen_for_another_class_holds_the_step_and_the_apply(
