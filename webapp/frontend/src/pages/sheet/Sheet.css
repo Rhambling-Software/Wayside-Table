@@ -247,6 +247,7 @@
     padding: 0;
     max-width: none;
   }
+  body.printing-sheet .charsheet .cs__bar,
   body.printing-sheet .charsheet .cs__acts,
   body.printing-sheet .charsheet .cs__level,
   body.printing-sheet .charsheet .cs__titlerow .save,
@@ -281,6 +282,11 @@
   margin: 0;
   min-width: 0;
 }
+/* The sheet's title row: the name, and "Level 7 is waiting" beside it. What can
+   be done sits on the bar below (`.cs__bar`). */
+.charsheet .cs__titlerow--start {
+  justify-content: flex-start;
+}
 /* A ghost button carries its padding as an indent: a standalone one lines up
    with the text above it. */
 .charsheet .cs__back {
@@ -311,7 +317,8 @@
 /* Editing a sheet (lane 11 PR 10): inputs in the cards' own rhythm. A field is
    a label and its control on one line where there is room and stacked where
    there is not; a locked one keeps its value as text and wears the GM's mark. */
-.charsheet .cs__titlerow .save {
+.charsheet .cs__titlerow .save,
+.charsheet .cs__bar .save {
   margin: 0;
 }
 .charsheet .csf {
@@ -1107,4 +1114,21 @@
 .charsheet.lu .lu__abil .btn {
   min-width: var(--touch);
   min-height: var(--touch);
+}
+
+/* A coarse pointer: the sheet's small controls take the kit's target size, as
+   `.btn--sm`, `.chip`, the tabs and the block's buttons do. The resource pips
+   (`.track__box--btn`) and the flag boxes stay 24px on purpose. The
+   rows that hold them (`.cs__condrow`, `.cs__resrow`) already wrap. */
+@media (pointer: coarse) {
+  .charsheet .rank__pip,
+  .charsheet .cs__condbtn,
+  .charsheet .cs__addcond,
+  .charsheet .cs__expended {
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+  .charsheet .cs__temp .cs__num {
+    min-height: var(--touch);
+  }
 }

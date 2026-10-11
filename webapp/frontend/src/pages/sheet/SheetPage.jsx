@@ -62,7 +62,6 @@ import {
   CARRY_ON_WITH,
   DONE_EDITING,
   EDIT_THE_SHEET,
-  EXPORT_THE_SHEET,
   LEVEL_UP,
   LOADING_THE_SHEET,
   MAKE_A_BLOCK,
@@ -165,55 +164,53 @@ function download(url) {
   a.remove();
 }
 
-function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, onEdit, onDone, doneBusy, versionsOpen, onVersions, onRest, onProject }) {
+function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, editPrimary = true, onEdit, onDone, doneBusy, onVersions, onRest, onProject }) {
   const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
   return (
-    <span className="row-wrap cs__acts">
+    <>
       {canEdit &&
         (editing ? (
           <Button variant="primary" size="sm" busy={doneBusy} onClick={onDone}>
             {DONE_EDITING}
           </Button>
         ) : (
-          <Button variant="primary" size="sm" onClick={onEdit}>
+          <Button variant={editPrimary ? "primary" : "default"} size="sm" onClick={onEdit}>
             {EDIT_THE_SHEET}
           </Button>
         ))}
-      <Link className="btn btn--ghost btn--sm" to={`/campaigns/${campaignId}/wiki/${entryId}`}>
-        {OPEN_THE_PAGE}
-      </Link>
       {onRest && (
         <Button variant="ghost" size="sm" aria-haspopup="dialog" onClick={onRest}>
           {REST}
-        </Button>
-      )}
-      {canEdit && (
-        <Button variant="ghost" size="sm" aria-expanded={versionsOpen} onClick={onVersions}>
-          {VERSIONS}
         </Button>
       )}
       <Menu
         open={open}
         onOpen={() => setOpen(true)}
         onClose={() => setOpen(false)}
-        label="Export the sheet"
+        label="More"
+        align="right"
         trigger={({ ref, props }) => (
-          <button type="button" ref={ref} className="btn btn--ghost btn--sm" {...props}>
-            {EXPORT_THE_SHEET}
+          <button type="button" ref={ref} className="btn btn--sm" {...props}>
+            More
           </button>
         )}
       >
-        <MenuGroup last>
+        <MenuGroup>
+          <MenuItem onSelect={() => navigate(`/campaigns/${campaignId}/wiki/${entryId}`)}>{OPEN_THE_PAGE}</MenuItem>
+          {canEdit && <MenuItem onSelect={onVersions}>{VERSIONS}</MenuItem>}
+        </MenuGroup>
+        <MenuGroup last={!onProject}>
           <MenuItem onSelect={() => download(sheetExportUrl(campaignId, sheetId))}>{QUEST_BOARD_JSON}</MenuItem>
           <MenuItem onSelect={onPrint}>{PRINT_THE_SHEET}</MenuItem>
         </MenuGroup>
+        {onProject && (
+          <MenuGroup last>
+            <MenuItem onSelect={onProject}>{MAKE_A_BLOCK}</MenuItem>
+          </MenuGroup>
+        )}
       </Menu>
-      {onProject && (
-        <Button variant="ghost" size="sm" aria-haspopup="dialog" onClick={onProject}>
-          {MAKE_A_BLOCK}
-        </Button>
-      )}
-    </span>
+    </>
   );
 }
 
@@ -241,68 +238,84 @@ function readNotYet(key) {
  * The server says who may (`access.can_offer_level`); `offer` is the page's
  * `{ busy, give, takeBack }`.
  */
-export function LevelCue({ sheet, to, playedBy = null, offer = null }) {
+export function LevelCue({ sheet, to, playedBy = null, offer = null, children = null, off = false }) {
   const adv = sheet?.advancement ?? null;
   const next = adv?.next_level ?? null;
   const key = sheet && next ? notYetKey(sheet.id, next) : null;
   const [dismissed, setDismissed] = useState(null);
   const later = Boolean(key) && (dismissed === key || readNotYet(key));
-  if (!adv || !next || !sheet.access?.can_level) return null;
-  if (offer && sheet.access?.can_offer_level) {
-    const who = playedBy ? firstName(playedBy) : null;
-    return (
-      <span className="row-wrap cs__level">
-        {adv.level_waiting && (
-          <Chip kind="on" icon="xp">
-            {levelIsWaitingFor(next, who)}
-          </Chip>
-        )}
-        <Link className="btn btn--ghost btn--sm" to={to}>
-          {LEVEL_UP}
-        </Link>
-        {adv.level_waiting ? (
-          <Button variant="ghost" size="sm" busy={offer.busy} onClick={offer.takeBack}>
-            {TAKE_IT_BACK}
-          </Button>
-        ) : (
-          <Button variant="ghost" size="sm" busy={offer.busy} onClick={offer.give}>
-            {letLevelUp(who)}
-          </Button>
-        )}
-      </span>
-    );
-  }
-  if (adv.level_waiting && !later) {
-    return (
-      <span className="row-wrap cs__level">
+  // `chip` is the title row's, `acts` the bar's, `primary` whether Level up is
+  // the page's one primary action (Edit then steps back). The header passes a
+  // render function to place the two; alone, both render in a line.
+  let chip = null;
+  let acts = null;
+  let primary = false;
+  if (!off && adv && next && sheet.access?.can_level) {
+    if (offer && sheet.access?.can_offer_level) {
+      const who = playedBy ? firstName(playedBy) : null;
+      chip = adv.level_waiting ? (
+        <Chip kind="on" icon="xp">
+          {levelIsWaitingFor(next, who)}
+        </Chip>
+      ) : null;
+      acts = (
+        <>
+          <Link className="btn btn--ghost btn--sm" to={to}>
+            {LEVEL_UP}
+          </Link>
+          {adv.level_waiting ? (
+            <Button variant="ghost" size="sm" busy={offer.busy} onClick={offer.takeBack}>
+              {TAKE_IT_BACK}
+            </Button>
+          ) : (
+            <Button variant="ghost" size="sm" busy={offer.busy} onClick={offer.give}>
+              {letLevelUp(who)}
+            </Button>
+          )}
+        </>
+      );
+    } else if (adv.level_waiting && !later) {
+      primary = true;
+      chip = (
         <Chip kind="on" icon="xp">
           {levelIsWaiting(next)}
         </Chip>
-        <Link className="btn btn--primary btn--sm" to={to}>
+      );
+      acts = (
+        <>
+          <Link className="btn btn--primary btn--sm" to={to}>
+            {LEVEL_UP}
+          </Link>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              try {
+                window.localStorage.setItem(key, "1");
+              } catch {
+                // Not remembered: it asks again next time.
+              }
+              setDismissed(key);
+            }}
+          >
+            {NOT_YET}
+          </Button>
+        </>
+      );
+    } else {
+      acts = (
+        <Link className="btn btn--ghost btn--sm" to={to}>
           {LEVEL_UP}
         </Link>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            try {
-              window.localStorage.setItem(key, "1");
-            } catch {
-              // Not remembered: it asks again next time.
-            }
-            setDismissed(key);
-          }}
-        >
-          {NOT_YET}
-        </Button>
-      </span>
-    );
+      );
+    }
   }
+  if (typeof children === "function") return children({ chip, acts, primary });
+  if (!chip && !acts) return null;
   return (
     <span className="row-wrap cs__level">
-      <Link className="btn btn--ghost btn--sm" to={to}>
-        {LEVEL_UP}
-      </Link>
+      {chip}
+      {acts}
     </span>
   );
 }
@@ -687,40 +700,51 @@ export default function SheetPage() {
 
   return (
     <Doc className={shell} label={label}>
-      <div className="cs__titlerow">
-        <h1>{heading}</h1>
-        {canEdit && (
-          <SaveState
-            id="cs-save"
-            tabIndex={-1}
-            blank
-            // A refused save put the field back: the line warns, in words that are true of it.
-            state={editor.state.refusal ? "failed" : save}
-            note={editor.state.refusal ? "Not saved. That part of the sheet is the GM's to change." : undefined}
-            at={editor.state.savedAt ?? undefined}
-            who={theirName}
-            when={theirs?.updated_at ? agoText(theirs.updated_at) : undefined}
-            onRetry={editor.retry}
-            onSee={() => setSeeing(true)}
-          />
+      <LevelCue sheet={sheet} to={`${pageUrl}/sheet/level-up`} playedBy={playedBy} offer={offer} off={editing}>
+        {(cue) => (
+          <>
+            <div className="cs__titlerow cs__titlerow--start">
+              <h1>{heading}</h1>
+              {cue.chip && <span className="row-wrap cs__level">{cue.chip}</span>}
+            </div>
+            <div className="cs__bar">
+              {canEdit ? (
+                <SaveState
+                  id="cs-save"
+                  tabIndex={-1}
+                  blank
+                  // A refused save put the field back: the line warns, in words that are true of it.
+                  state={editor.state.refusal ? "failed" : save}
+                  note={editor.state.refusal ? "Not saved. That part of the sheet is the GM's to change." : undefined}
+                  at={editor.state.savedAt ?? undefined}
+                  who={theirName}
+                  when={theirs?.updated_at ? agoText(theirs.updated_at) : undefined}
+                  onRetry={editor.retry}
+                  onSee={() => setSeeing(true)}
+                />
+              ) : null}
+              <span className="row-wrap cs__acts">
+                {cue.acts}
+                <Actions
+                  campaignId={campaignId}
+                  entryId={entryId}
+                  sheetId={sheet.id}
+                  onPrint={() => setPrinting(true)}
+                  canEdit={canEdit}
+                  editing={editing}
+                  editPrimary={!cue.primary}
+                  onEdit={() => setEditing(true)}
+                  onDone={onDone}
+                  doneBusy={leaving}
+                  onVersions={() => setShowVersions((v) => !v)}
+                  onRest={canRest && restsOf(definition).length > 0 ? () => setResting(true) : null}
+                  onProject={editor.live?.access?.can_project ? () => setProjecting(true) : null}
+                />
+              </span>
+            </div>
+          </>
         )}
-        {!editing && <LevelCue sheet={sheet} to={`${pageUrl}/sheet/level-up`} playedBy={playedBy} offer={offer} />}
-        <Actions
-          campaignId={campaignId}
-          entryId={entryId}
-          sheetId={sheet.id}
-          onPrint={() => setPrinting(true)}
-          canEdit={canEdit}
-          editing={editing}
-          onEdit={() => setEditing(true)}
-          onDone={onDone}
-          doneBusy={leaving}
-          versionsOpen={showVersions}
-          onVersions={() => setShowVersions((v) => !v)}
-          onRest={canRest && restsOf(definition).length > 0 ? () => setResting(true) : null}
-          onProject={editor.live?.access?.can_project ? () => setProjecting(true) : null}
-        />
-      </div>
+      </LevelCue>
       {(identity || gmLinks.length > 0) && (
         <p className="doc__lead">
           {identity}
@@ -737,19 +761,17 @@ export default function SheetPage() {
         {levelOffer.failed && (
           <InlineError>
             {levelOffer.error?.message || "That didn't go through. Try again."}{" "}
-            <button type="button" className="linkish" onClick={resetLevelOffer}>
+            <Button size="sm" variant="ghost" aria-label="Dismiss" onClick={resetLevelOffer}>
               <Icon name="close" />
-              <span className="sr-only">Dismiss</span>
-            </button>
+            </Button>
           </InlineError>
         )}
         {hot?.error && (
           <InlineError>
             {hot.error}{" "}
-            <button type="button" className="linkish" onClick={hot.clearError}>
+            <Button size="sm" variant="ghost" aria-label="Dismiss" onClick={hot.clearError}>
               <Icon name="close" />
-              <span className="sr-only">Dismiss</span>
-            </button>
+            </Button>
           </InlineError>
         )}
         {!canEdit && (

@@ -651,14 +651,56 @@ describe("a kind with no sheet (IS-426)", () => {
 
 /* ── Export (IS-428) ──────────────────────────────────────────────────────── */
 
-describe("Export…", () => {
+async function openMore() {
+  await userEvent.click(await screen.findByRole("button", { name: "More" }));
+}
+
+describe("More: the exports", () => {
   beforeEach(() => serve({ with: ossian() }));
 
-  it("offers Quest Board JSON and Print the sheet, and no Foundry actor (D200)", async () => {
+  it("offers Quest Board JSON and Print the sheet under More, and no Foundry actor (D200)", async () => {
     open();
-    await userEvent.click(await screen.findByRole("button", { name: "Export…" }));
-    const menu = screen.getByRole("menu", { name: "Export the sheet" });
-    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Quest Board JSON", "Print the sheet"]);
+    await openMore();
+    const menu = screen.getByRole("menu", { name: "More" });
+    const names = within(menu).getAllByRole("menuitem").map((i) => i.textContent);
+    expect(names).toContain("Quest Board JSON");
+    expect(names).toContain("Print the sheet");
+    expect(names.some((n) => /foundry/i.test(n))).toBe(false);
+  });
+
+  it("keeps Open the page, Versions, the exports and Make a block… under More, with their conditions", async () => {
+    serve({ with: ossian({ access: { ...MEMBER, role: "owner", can_edit: true, can_project: true } }) });
+    open();
+    await openMore();
+    const menu = screen.getByRole("menu", { name: "More" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Open the page",
+      "Versions",
+      "Quest Board JSON",
+      "Print the sheet",
+      "Make a block…",
+    ]);
+  });
+
+  it("offers a reader only Open the page and the exports: no Versions, no Make a block…", async () => {
+    serve({ with: ossian({ access: MEMBER }) });
+    open();
+    await openMore();
+    const menu = screen.getByRole("menu", { name: "More" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Open the page",
+      "Quest Board JSON",
+      "Print the sheet",
+    ]);
+  });
+
+  it("keeps Edit and Rest… on the bar, not under More", async () => {
+    open();
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+    for (const name of ["Versions", "Export…", "Make a block…", "Open the page"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+      expect(screen.queryByRole("link", { name })).toBeNull();
+    }
   });
 
   it("downloads the Quest Board JSON from the export route", async () => {
@@ -667,7 +709,7 @@ describe("Export…", () => {
       clicked.push({ href: this.getAttribute("href"), download: this.hasAttribute("download") });
     });
     open();
-    await userEvent.click(await screen.findByRole("button", { name: "Export…" }));
+    await openMore();
     await userEvent.click(screen.getByRole("menuitem", { name: "Quest Board JSON" }));
     expect(clicked).toEqual([{ href: "/api/campaigns/campaign-1/sheets/sheet-ossian-vale-level-6/export?format=questboard", download: true }]);
     spy.mockRestore();
@@ -677,7 +719,7 @@ describe("Export…", () => {
     const print = vi.fn();
     window.print = print;
     open();
-    await userEvent.click(await screen.findByRole("button", { name: "Export…" }));
+    await openMore();
     await userEvent.click(screen.getByRole("menuitem", { name: "Print the sheet" }));
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     expect(document.body).toHaveClass("printing-sheet");
@@ -742,14 +784,18 @@ describe("the page's own frame", () => {
     expect(container.querySelector(".sheet")).toBeNull();
   });
 
-  it("labels the page 'The wiki · People · Ossian Vale · Sheet', and puts the actions on the title's row", async () => {
+  it("labels the page 'The wiki · People · Ossian Vale · Sheet', and puts the actions on the bar under the title", async () => {
     serve({ with: ossian() });
     const { container } = open();
     await screen.findByRole("heading", { name: "Defenses" });
     const h1 = screen.getByRole("heading", { level: 1, name: "Ossian Vale" });
     expect(container.querySelector(".doc > .label")).toHaveTextContent("The wiki · People · Ossian Vale · Sheet");
-    expect(within(h1.parentElement).getByRole("link", { name: "Open the page" })).toBeInTheDocument();
-    expect(within(h1.parentElement).getByRole("button", { name: "Export…" })).toBeInTheDocument();
+    // The title's row has the name; the bar under it has the save line and the actions.
+    const bar = container.querySelector(".cs__bar");
+    expect(bar).not.toBeNull();
+    expect(within(bar).getByRole("button", { name: "More" })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(h1.parentElement).not.toContainElement(bar);
   });
 
   it("tells the frame where it is before the sheet has arrived", async () => {
@@ -844,7 +890,7 @@ describe("the Export menu and the tables", () => {
 
   it("uses the library's menu list, so the items have padding, hover and focus", async () => {
     open();
-    await userEvent.click(await screen.findByRole("button", { name: "Export…" }));
+    await openMore();
     const item = screen.getByRole("menuitem", { name: "Quest Board JSON" });
     expect(item.closest("ul.menu__list")).not.toBeNull();
   });
@@ -864,6 +910,14 @@ describe("the Export menu and the tables", () => {
     expect(shortbow).not.toHaveTextContent(/Item 0|Clumsy or enfeebled 0/);
   });
 
+  it("styles .rem in the kit's base, so the wiki article, the table card and Resource get it too", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const base = readFileSync(join(here, "../../ui/base.css"), "utf-8");
+    const sheet = readFileSync(join(here, "Sheet.css"), "utf-8");
+    expect(base).toMatch(/\n\.rem \{\s*font-size: var\(--step--1\)/);
+    expect(sheet).not.toMatch(/\.charsheet \.rem \{/);
+  });
+
   it("hides the header controls and the save line on paper, where the actions are now (the title's row)", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "Sheet.css"), "utf-8");
     const print = css.slice(css.indexOf("@media print"));
@@ -880,7 +934,7 @@ describe("the Export menu and the tables", () => {
     const print = vi.fn();
     window.print = print;
     open();
-    await userEvent.click(await screen.findByRole("button", { name: "Export…" }));
+    await openMore();
     await userEvent.click(screen.getByRole("menuitem", { name: "Print the sheet" }));
     await waitFor(() => expect(print).toHaveBeenCalled());
     expect(document.body).toHaveClass("printing-sheet");
@@ -905,7 +959,8 @@ describe("Make a block (IS-421)", () => {
         </Routes>
       </MemoryRouter>,
     );
-    await user.click(await screen.findByRole("button", { name: "Make a block…" }));
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: "Make a block…" }));
     const dialog = screen.getByRole("dialog", { name: "Make a block from Ossian Vale" });
     expect(within(dialog).getByText(/level 6, AC 23, HP 68/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Make the block" }));
@@ -917,7 +972,8 @@ describe("Make a block (IS-421)", () => {
     serve({ with: ossian({ access: MEMBER }) });
     open();
     await screen.findByRole("heading", { level: 1, name: "Ossian Vale" });
-    expect(screen.queryByRole("button", { name: "Make a block…" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByRole("menuitem", { name: "Make a block…" })).not.toBeInTheDocument();
   });
 });
 
@@ -989,7 +1045,9 @@ describe("The header's level (IS-437)", () => {
     await user.click(await screen.findByRole("button", { name: "Let Priya level up" }));
     expect(await screen.findByText("Nobody plays this character yet.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Let Priya level up" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    const dismiss = screen.getByRole("button", { name: "Dismiss" });
+    expect(dismiss).toHaveClass("btn");
+    await user.click(dismiss);
     expect(screen.queryByText("Nobody plays this character yet.")).toBeNull();
   });
 
@@ -1004,6 +1062,8 @@ describe("The header's level (IS-437)", () => {
     // The same cue an XP campaign's player gets, and none of the GM's.
     expect(await screen.findByText("Level 7 is waiting")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Level up" })).toHaveClass("btn--primary");
+    // One primary at a time: Edit steps back while Level up is the thing to do.
+    expect(screen.getByRole("button", { name: "Edit" })).not.toHaveClass("btn--primary");
     expect(screen.getByRole("button", { name: "Not yet" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Take it back" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Let / })).toBeNull();
