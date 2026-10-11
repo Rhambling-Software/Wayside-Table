@@ -32,7 +32,7 @@ explanatory callouts on frequent pages (D20). Only real changes are listed.
 | `ThisWeek.jsx`, archived banner (can restore) | …reminders have stopped. Everything in it is kept and still readable. | …reminders have stopped. Everything is kept and readable. |
 | `ThisWeek.jsx`, archived banner (cannot restore) | …reminders have stopped. Restoring it takes {owner}, or an instance administrator. | …reminders have stopped. Only {owner} or an instance administrator can restore it. |
 | `ThisWeek.jsx`, at-risk banner | …It has not been cancelled; nobody has to do anything yet. | …It has not been cancelled; nothing to do yet. |
-| `components/session/AreYouIn.jsx`, hint before answering (vote) | The vote on a time is where you say whether you are coming. | Say whether you are coming in the vote. |
+| `components/session/AreYouIn.jsx`, hint before answering (vote) | The vote on a time is where you say whether you are coming. | You answer in the vote on a time. |
 
 ## A session (`/sessions/:id`)
 
