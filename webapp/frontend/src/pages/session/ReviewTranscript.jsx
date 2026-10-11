@@ -113,7 +113,7 @@ export default function ReviewTranscript({ session, members, canEdit, draft, set
                 }
               >
                 {conflict
-                  ? "Your edit is still here, not saved. Saving it replaces what is there now."
+                  ? "Your edit is not saved. Saving replaces what is there now."
                   : "Your edit is still here — try again."}
               </Banner>
             )}

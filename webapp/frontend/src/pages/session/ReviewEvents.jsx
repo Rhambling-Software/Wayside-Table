@@ -48,7 +48,7 @@ const KIND_WORDS = { reveal: "Reveal", decision: "Decision", combat: "Combat", t
 
 /** Why no event can be corrected just now, when none can. */
 const BLOCKED = {
-  running: "A rewrite is running — the events can be corrected again once it has finished.",
+  running: "A rewrite is running. Events can be corrected once it finishes.",
   stale:
     "The changes saved above were made to an older summary. Discard them first, then correct these events.",
 };

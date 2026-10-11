@@ -275,7 +275,7 @@ export function Preview({
           )}
           {kind === "rule" && already && (
             <p className="faint peek__hint">
-              Added as a card. Show it and the players see only its name and what you write for them.
+              Added as a card. Players see only its name and what you write for them.
             </p>
           )}
         </>

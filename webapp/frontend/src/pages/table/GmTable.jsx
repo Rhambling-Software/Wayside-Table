@@ -706,7 +706,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       <div className="fb fb--state">
         <div className="fb__empty">
           <b>Nothing on the shelf for {name}.</b>
-          <span>Cards come from Prep and the wiki (“Add to the shelf”), or from Find.</span>
+          <span>Add cards from Prep, the wiki or Find.</span>
           <div className="row-wrap">
             <Button
               size="sm"
@@ -935,7 +935,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
                 </Button>
               }
             >
-              It stays where you left it on this screen. Reloading before this saves would put it back.
+              It stays here for now. Reloading before it saves puts it back.
             </Banner>
           )}
 

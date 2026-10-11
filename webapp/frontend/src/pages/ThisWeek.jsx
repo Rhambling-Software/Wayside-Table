@@ -301,7 +301,6 @@ function TableCard({ session, live, recording, isGm, routed }) {
       <p>
         {/* D121: what is true. Nothing opens it by itself, and the players'
             face has what the GM shows, not notes. */}
-        It is here while the session is being played.{" "}
         {isGm ? "Open it early to lay out the shelf." : "Open it to see what the GM shows."}
       </p>
       <Button block {...routed(`/sessions/${session.id}/table`)}>
@@ -531,8 +530,8 @@ function campaignBanners({ campaign, canRestore, restore, offer, me, answer }) {
       name: "this campaign is archived",
       title: "This campaign is archived",
       desc: canRestore
-        ? "Nothing can be scheduled and reminders have stopped. Everything in it is kept and still readable."
-        : `Nothing can be scheduled and reminders have stopped. Restoring it takes ${campaign.owner?.display_name ?? "its owner"}, or an instance administrator.`,
+        ? "Nothing can be scheduled and reminders have stopped. Everything is kept and readable."
+        : `Nothing can be scheduled and reminders have stopped. Only ${campaign.owner?.display_name ?? "its owner"} or an instance administrator can restore it.`,
       actions: canRestore ? (
         <Button size="sm" busy={restore.busy} onClick={() => restore.run()}>
           Restore campaign
@@ -725,8 +724,7 @@ export default function ThisWeek() {
         <span className="label">{THIS_WEEK}</span>
         <h1>Nothing this week</h1>
         <p className="doc__lead">
-          The campaign is put away, so nothing can be scheduled. Everything that happened in it
-          is here to read.
+          Nothing can be scheduled. What happened is here to read.
         </p>
         <div className="doc__grid">
           <div>
@@ -781,8 +779,7 @@ export default function ThisWeek() {
           {/* It cannot promise a day: nothing is scheduled, so "before Monday"
               names a Monday this campaign has never had. */}
           <p className="muted qb-week__say">
-            Nothing is scheduled yet. Once there is a session, this page becomes it — the time,
-            who is coming, and what still needs doing before you play.
+            Once there is a session, this page shows its time, who is coming and what is left to do.
           </p>
           {isGm && (
             <Button variant="primary" {...routed(`/campaigns/${id}/sessions/new`)}>
@@ -860,7 +857,7 @@ export default function ThisWeek() {
           className="qb-week__risk"
           title={`At risk — below the ${isGm ? "quorum you set" : "minimum the campaign needs"}`}
         >
-          {`${data.at_risk.likely_attendance} ${data.at_risk.likely_attendance === 1 ? "person is" : "are"} likely to come and this campaign needs ${data.at_risk.quorum_min_players}. It has not been cancelled; nobody has to do anything yet.`}
+          {`${data.at_risk.likely_attendance} ${data.at_risk.likely_attendance === 1 ? "person is" : "are"} likely to come and this campaign needs ${data.at_risk.quorum_min_players}. It has not been cancelled; nothing to do yet.`}
         </Banner>
       )}
 
