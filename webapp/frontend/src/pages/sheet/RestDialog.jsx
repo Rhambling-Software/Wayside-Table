@@ -236,7 +236,7 @@ export function RestDialog({ campaignId, sheet, heading, onHot, onClose }) {
             </div>
           )}
           {chosen && lines.length > 0 && (
-            <table className="rows cs__resttable">
+            <table className="tbl cs__tbl cs__resttable">
               <thead>
                 <tr>
                   <th scope="col">Restores</th>

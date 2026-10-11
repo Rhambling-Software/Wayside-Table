@@ -465,7 +465,7 @@ function Finished({ campaignId, sheet, definition, madePage, label }) {
   const page = `/campaigns/${campaignId}/wiki/${sheet.lore_entry_id}`;
   return (
     <Doc className={shell} label={label}>
-      <div className="sc__done">
+      <div className="card sc__done">
         <h1 ref={headingRef} tabIndex={-1}>
           {title}
         </h1>

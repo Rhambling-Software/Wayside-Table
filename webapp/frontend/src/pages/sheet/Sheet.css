@@ -1,6 +1,6 @@
 /* The sheet page (lane 11 PR 9, #737). From lane9.html's "The sheet (WIKI-19)"
    block, lines 67-115: the drawing's class names, scoped to `.sheet` so they
-   cannot reach a page that has a `.stat` or a `.rows` of its own. The pieces
+   cannot reach a page that has a `.stat` or a `.tbl` of its own. The pieces
    that have a component (`.der`, `.rank`, `.res`, `.track`, `.wiz`) keep their
    own stylesheets; what is here is the page's arrangement of them. */
 
@@ -43,7 +43,7 @@
 
 .charsheet .cs__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(15.625rem, 100%), 1fr));
   gap: var(--sp-3);
   align-items: start;
 }
@@ -97,11 +97,6 @@
 }
 .charsheet .csg p {
   margin: 0;
-}
-
-.charsheet .rem {
-  font-size: var(--step--1);
-  color: var(--ink-faint);
 }
 
 /* A computed figure, once, large; its terms are the Derivation's. */
@@ -160,7 +155,7 @@
   font-size: var(--step--1);
 }
 .charsheet .skl--wide {
-  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(11.875rem, 100%), 1fr));
 }
 .charsheet .skl li {
   display: flex;
@@ -172,34 +167,18 @@
   color: var(--ink-soft);
 }
 
-/* Rows the sheet lists. */
-.charsheet .rows {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--step--1);
-}
-.charsheet .rows th,
-.charsheet .rows td {
-  text-align: left;
-  padding: 0.3rem 0.4rem;
-  border-bottom: 1px solid var(--rule);
-  vertical-align: top;
-}
-.charsheet .rows th {
-  font-weight: 600;
-  color: var(--ink-soft);
-}
-.charsheet .rows td.from {
+/* Rows the sheet lists are the kit's `.tbl`; what is the sheet's own. */
+.charsheet .cs__tbl td.from {
   color: var(--ink-faint);
 }
-.charsheet .rows tr.gone td {
+.charsheet .cs__tbl tr.gone td {
   color: var(--ink-faint);
 }
 /* A figure in a table cell is a figure, not the stat block's headline. */
-.charsheet .rows .der__total {
+.charsheet .cs__tbl .der__total {
   font: 600 var(--step--1) / 1.4 var(--sans);
 }
-.charsheet .rows .der--cell {
+.charsheet .cs__tbl .der--cell {
   gap: 0;
 }
 /* Skill and save ranks are the pips; the word is for a screen reader. */
@@ -755,10 +734,6 @@
   display: grid;
   gap: var(--sp-3);
   margin-top: var(--sp-3);
-  padding: var(--sp-4);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-2);
-  background: var(--paper-raised);
 }
 .charsheet.sc .sc__done > * {
   margin: 0;
@@ -906,10 +881,10 @@
   min-height: var(--touch);
   text-align: center;
 }
-.charsheet.sc .sc__roll .rows select {
+.charsheet.sc .sc__roll .tbl select {
   min-height: var(--touch);
 }
-.charsheet.sc .sc__roll .rows td {
+.charsheet.sc .sc__roll .tbl td {
   vertical-align: middle;
 }
 
@@ -1130,6 +1105,6 @@
   font-size: var(--step-1);
 }
 .charsheet.lu .lu__abil .btn {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--touch);
+  min-height: var(--touch);
 }
