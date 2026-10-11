@@ -272,14 +272,16 @@ def _field_why(ctx: S.Ctx, path: str, values: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _chosen(ctx: S.Ctx, choose: Mapping[str, Any]) -> int | None:
+def _chosen(
+    ctx: S.Ctx, choose: Mapping[str, Any], entries: list | None = None
+) -> int | None:
     """How many of a step's ``choose`` are on the sheet (``from`` a kind);
     ``None`` when it can't be counted (``from`` a list path)."""
     src = choose.get("from")
     if not isinstance(src, Mapping):
         return None
     n = 0
-    for row in ctx.sheet.entries or []:
+    for row in (ctx.sheet.entries if entries is None else entries) or []:
         if not isinstance(row, Mapping) or row.get("kind") != src.get("kind"):
             continue
         category = src.get("category")
@@ -906,3 +908,22 @@ async def discard(db: AsyncSession, ctx: S.Ctx) -> None:
         raise S.SheetError("Only a character still being started can be deleted.", 409)
     await db.delete(ctx.sheet)
     await db.flush()
+
+
+def feat_choice(
+    ctx: S.Ctx, category: Any, entries: list
+) -> tuple[Mapping[str, Any], int] | None:
+    """A step's ``choose`` of feats of *category*, with how many are chosen
+    already, when this sheet is being started; else ``None`` (D291)."""
+    if ctx.sheet.status != "creating" or not category:
+        return None
+    for step in steps_of_definition(ctx):
+        for c in step.get("choose") or []:
+            src = c.get("from")
+            if (
+                isinstance(src, Mapping)
+                and src.get("kind") == "feat"
+                and src.get("category") == category
+            ):
+                return c, _chosen(ctx, c, entries) or 0
+    return None

@@ -641,7 +641,21 @@ export default function SheetPage() {
 
   const sheet = editor.live;
   const pageEditUrl = entry.can_edit ? `${pageUrl}/edit` : null;
-  const identity = identityLine(model, playedBy, { xp: sheet.advancement?.mode !== "milestone" });
+  // A GM gets "played by" as the way to change it (#1121), so the line leaves it out for them.
+  const gmPlayer = isGm && isCharacter && members !== null;
+  const identity = identityLine(model, gmPlayer ? null : playedBy, { xp: sheet.advancement?.mode !== "milestone" });
+  const gmLinks = [
+    gmPlayer && (
+      <Link key="player" to={`/campaigns/${campaignId}/members`}>
+        {playedBy ? `played by ${playedBy}` : "Choose who plays them"}
+      </Link>
+    ),
+    isGm && editing && (
+      <Link key="sees" to={`${pageUrl}/edit`}>
+        Who sees this page
+      </Link>
+    ),
+  ].filter(Boolean);
   const theirs = editor.state.current;
   const theirName = theirs?.updated_by?.name ? firstName(theirs.updated_by.name) : undefined;
 
@@ -707,7 +721,17 @@ export default function SheetPage() {
           onProject={editor.live?.access?.can_project ? () => setProjecting(true) : null}
         />
       </div>
-      {identity && <p className="doc__lead">{identity}</p>}
+      {(identity || gmLinks.length > 0) && (
+        <p className="doc__lead">
+          {identity}
+          {gmLinks.map((link, i) => (
+            <span key={link.key}>
+              {identity || i > 0 ? " · " : ""}
+              {link}
+            </span>
+          ))}
+        </p>
+      )}
       <div className="cs">
         {editor.state.refusal && <InlineError>{editor.state.refusal}</InlineError>}
         {levelOffer.failed && (

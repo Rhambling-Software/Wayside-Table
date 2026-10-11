@@ -95,6 +95,32 @@ beforeEach(() => {
   sheets.patchSheet.mockImplementation(async (_c, _s, body) => saved(ossian().sheet, { data: { ...ossian().sheet.data, ...body.data } }));
 });
 
+/* ── Who sees the page (#1121) ───────────────────────────────────────────── */
+
+describe("the way to who sees the page", () => {
+  it("is a link to the page editor for a GM editing the sheet", async () => {
+    serve({ with: ossian(), role: "gm" });
+    await edit();
+    expect(await screen.findByRole("link", { name: "Who sees this page" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/wiki/entry-1/edit",
+    );
+  });
+
+  it("is not there for a GM who is only reading", async () => {
+    serve({ with: ossian(), role: "gm" });
+    open();
+    await screen.findByRole("button", { name: "Edit" });
+    expect(screen.queryByRole("link", { name: "Who sees this page" })).toBeNull();
+  });
+
+  it("is not there for a player editing their own sheet", async () => {
+    serve({ with: ossian(), role: "player" });
+    await edit();
+    expect(screen.queryByRole("link", { name: "Who sees this page" })).toBeNull();
+  });
+});
+
 /* ── Who may edit ─────────────────────────────────────────────────────────── */
 
 describe("who is offered Edit", () => {

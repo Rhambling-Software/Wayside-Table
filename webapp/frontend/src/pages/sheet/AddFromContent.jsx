@@ -88,7 +88,7 @@ function rowFieldsFor(definition, kind) {
   return Object.entries(row).filter(([k, spec]) => !hot.has(k) && ["int", "enum"].includes(spec?.type) && (k === "qty" || spec.type === "enum"));
 }
 
-export function AddFromContent({ campaignId, sheetId, definition, field = null, onAdded, onBeforeAdd, onClose }) {
+export function AddFromContent({ campaignId, sheetId, definition, field = null, filter = null, onAdded, onBeforeAdd, onClose }) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("");
   const [found, setFound] = useState({ key: null, accepts: [], results: [], error: null });
@@ -98,13 +98,13 @@ export function AddFromContent({ campaignId, sheetId, definition, field = null, 
   const [refused, setRefused] = useState(null);
   const formId = useId();
 
-  const searchKey = JSON.stringify({ q: query.trim(), kind, field });
+  const searchKey = JSON.stringify({ q: query.trim(), kind, field, extra: filter?.params ?? {} });
   useEffect(() => {
     let live = true;
     const t = setTimeout(
       () => {
-        const { q, kind: k, field: f } = JSON.parse(searchKey);
-        fetchSheetPicker(campaignId, sheetId, { q, kind: k, field: f, limit: 20 })
+        const { q, kind: k, field: f, extra } = JSON.parse(searchKey);
+        fetchSheetPicker(campaignId, sheetId, { q, kind: k, field: f, ...extra, limit: 20 })
           .then((r) => live && setFound({ key: searchKey, accepts: r?.accepts ?? [], results: r?.results ?? [], error: null }))
           .catch((e) => live && setFound({ key: searchKey, accepts: [], results: [], error: e?.message ?? "The search did not answer." }));
       },
@@ -188,6 +188,7 @@ export function AddFromContent({ campaignId, sheetId, definition, field = null, 
         </>
       }
     >
+      {filter?.none && found.key !== null && !found.error && !found.results.length && !query.trim() && <p className="faint">{filter.none}</p>}
       <Picker
         label="Search the loaded content"
         query={query}

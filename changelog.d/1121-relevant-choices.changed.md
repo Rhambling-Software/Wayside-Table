@@ -1,0 +1,1 @@
+- **[webapp] Start a character and Level up list only what can be taken now.** Feats are narrowed by category, level and the ancestry or class they belong to, and heritages by ancestry. At Level up a feat of another class or ancestry, above the character's level, with an unmet prerequisite or already on the sheet is left out; a name can still be typed.

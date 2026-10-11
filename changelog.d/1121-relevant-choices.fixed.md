@@ -1,0 +1,1 @@
+- **[webapp] An ancestry feat chosen while starting a character now shows on the step.** It was added without being shown, so each retry added another; the step now lists what was chosen, with Remove, and closes Add once the choice is met. The feat takes its slot and level.
