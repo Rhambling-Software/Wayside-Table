@@ -44,7 +44,16 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import Text, and_, select, update
+from sqlalchemy import (
+    Text,
+    and_,
+    bindparam,
+    func,
+    or_,
+    select,
+    text,
+    update,
+)
 from sqlalchemy import cast as sa_cast
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1554,6 +1563,22 @@ class Change:
         if found:
             self.problems.extend(found)
             return
+        if live is not None and kind == "feat":
+            # A feat a step of Start a character asks for (D291): it takes the
+            # slot and level the step is for, and a step that has its feats
+            # takes no more.
+            from app.services import sheet_creation
+
+            category = (live.get("fields") or {}).get("category")
+            chosen = sheet_creation.feat_choice(ctx, category, self.entries)
+            if chosen is not None:
+                choose, have = chosen
+                if have >= int(choose.get("choose") or 1):
+                    self.problems.append(
+                        (where, f"{category} feat: already chosen; remove it first")
+                    )
+                    return
+                clean = {**clean, "slot": category, "level": 1}
         overrides = _entry_overrides(
             {}, item.get("overrides") or {}, f"{where}.overrides", self.problems
         )
@@ -2190,6 +2215,58 @@ async def export(db: AsyncSession, ctx: Ctx) -> dict[str, Any]:
     return out
 
 
+def _trait_in(keys: set[str], *, absent: bool = False):
+    """SQL: the entry has a trait whose trimmed, lower-cased text is in *keys*
+    (the same match :func:`sheet_levelup._other_class_why` makes)."""
+    # A name of its own: two of these in one query must not share a parameter.
+    name = f"keys_{uuid.uuid4().hex[:8]}"
+    return text(
+        ("NOT " if absent else "") + "EXISTS (SELECT 1 FROM jsonb_array_elements_text("
+        "reference_entries.traits) AS t(v) WHERE lower(btrim(t.v)) IN :" + name + ")"
+    ).bindparams(bindparam(name, sorted(keys), expanding=True))
+
+
+def _picker_narrowing(categories, ancestry, ancestry_rule, class_rule) -> list:
+    """The picker's narrowing as SQL conditions (D291), so it is part of the
+    search and never a filter on one capped page of it: a thousand feats of
+    other ancestries cannot crowd this character's out."""
+    cat = ReferenceEntry.fields["category"].astext
+    feat = []
+    if categories:
+        feat.append(or_(cat.is_(None), cat.in_(list(categories))))
+    for owned, rule in (("ancestry", ancestry_rule), ("class", class_rule)):
+        if rule and rule.get("own") and rule.get("all"):
+            feat.append(
+                or_(
+                    cat.is_distinct_from(owned),
+                    _trait_in(set(rule["own"])),
+                    _trait_in(set(rule["all"]), absent=True),
+                )
+            )
+    out = []
+    if feat:
+        out.append(or_(ReferenceEntry.kind != "feat", and_(*feat)))
+    if ancestry:
+        mine = {
+            k
+            for k in (
+                str(ancestry.get("slug") or "").strip().lower(),
+                str(ancestry.get("name") or "").strip().lower(),
+            )
+            if k
+        }
+        owner = func.lower(func.btrim(ReferenceEntry.fields["ancestry"].astext))
+        out.append(
+            or_(
+                ReferenceEntry.kind != "heritage",
+                owner.is_(None),
+                owner == "",
+                owner.in_(mine),
+            )
+        )
+    return out
+
+
 async def picker(
     db: AsyncSession,
     ctx: Ctx,
@@ -2199,10 +2276,23 @@ async def picker(
     field: str | None,
     level_max: float | None,
     limit: int,
+    category: str | None = None,
+    ancestry_id: Any = None,
+    class_id: Any = None,
+    categories: list[str] | None = None,
+    owner_rules: dict | None = None,
+    offset: int = 0,
+    extra: list | None = None,
 ) -> dict[str, Any]:
     """Route #12: rules records this sheet can take, from the campaign's
-    system and the packs this campaign may use."""
+    system and the packs this campaign may use.
+
+    *category*, *ancestry_id* and *class_id* narrow it to what belongs to this
+    character (D291): feats on their category and the ancestry or class they
+    are a trait of, heritages on their ancestry. An id that names no record
+    (a class typed by hand, D250) narrows nothing."""
     from app.reference import search_service
+    from app.services import sheet_levelup
 
     _editor(ctx)
     lists = {p: s for p, s in ctx.fields.items() if s.get("type") == "entries"}
@@ -2254,6 +2344,25 @@ async def picker(
             )
         ) or system_key
     one_kind = kind or (accepts[0] if len(accepts) == 1 else None)
+    ancestry = (
+        await visible_record(db, ctx, _as_uuid(ancestry_id)) if ancestry_id else None
+    )
+    cls = await visible_record(db, ctx, _as_uuid(class_id)) if class_id else None
+    ancestry_rule = (
+        await sheet_levelup.class_rule(db, ctx, ancestry, "ancestry")
+        if ancestry
+        else None
+    )
+    class_rule = await sheet_levelup.class_rule(db, ctx, cls) if cls else None
+    if owner_rules is not None:
+        ancestry_rule = owner_rules.get("ancestry")
+        class_rule = owner_rules.get("class")
+    narrow = _picker_narrowing(
+        categories or ([category] if category else None),
+        ancestry,
+        ancestry_rule,
+        class_rule,
+    )
     found = await search_service.search(
         db,
         system_key=system_key,
@@ -2263,6 +2372,8 @@ async def picker(
         campaign_id=ctx.campaign.id,
         user=ctx.user,
         limit=limit if one_kind or not accepts else search_service.MAX_LIMIT,
+        extra=[*narrow, *(extra or [])],
+        offset=offset,
     )
     if accepts and kind is not None and kind not in accepts:
         accepts = [kind]

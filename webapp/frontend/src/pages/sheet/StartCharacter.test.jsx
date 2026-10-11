@@ -588,6 +588,46 @@ describe("choices from the loaded content, typed or chosen (D250)", () => {
   });
 });
 
+describe("PF2e ancestry step: what was chosen, and only what fits (D291)", () => {
+  const FEAT = { id: "row-1", field: "feats", kind: "feat", name: "Rock Runner", fields: { slot: "ancestry", level: 1 } };
+  const live = (chosen) => ({ steps: [{ id: "ancestry", choose: [{ choose: 1, chosen }] }] });
+  const addButton = () => screen.queryByRole("button", { name: "Choose from the loaded content: ancestry feat" });
+
+  it("lists the chosen feat with Remove, counts from the live sheet, and closes Add once met", async () => {
+    const built = pf2e({ data: PF2E_READY, at: 1, creation: live(1) });
+    built.sheet.entries = [FEAT];
+    serve(built);
+    open();
+    await screen.findByRole("heading", { level: 1, name: "Ancestry" });
+    const list = screen.getByRole("list", { name: "Chosen: ancestry feat" });
+    expect(within(list).getByText("Rock Runner")).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "Remove Rock Runner" })).toBeInTheDocument();
+    expect(screen.getByText(/1 on the sheet/)).toBeInTheDocument();
+    expect(addButton()).toBeNull();
+  });
+
+  it("offers Add while nothing is chosen, and sends the step's category and level to the picker", async () => {
+    sheets.fetchSheetPicker.mockResolvedValue({ accepts: ["feat"], results: [] });
+    serve(pf2e({ data: PF2E_READY, at: 1, creation: live(0) }));
+    open();
+    await screen.findByRole("heading", { level: 1, name: "Ancestry" });
+    expect(screen.queryByRole("list", { name: "Chosen: ancestry feat" })).toBeNull();
+    await userEvent.click(addButton());
+    await waitFor(() =>
+      expect(sheets.fetchSheetPicker).toHaveBeenCalledWith("campaign-1", "sheet-new", expect.objectContaining({ field: "feats", category: "ancestry", level_max: 1 })),
+    );
+  });
+
+  it("says in one line when nothing fits", async () => {
+    sheets.fetchSheetPicker.mockResolvedValue({ accepts: ["feat"], results: [] });
+    serve(pf2e({ data: PF2E_READY, at: 1, creation: live(0) }));
+    open();
+    await screen.findByRole("heading", { level: 1, name: "Ancestry" });
+    await userEvent.click(addButton());
+    expect(await screen.findByText("No ancestry feats in the loaded content.")).toBeInTheDocument();
+  });
+});
+
 /* ── 5e: 4d6, drop the lowest ─────────────────────────────────────────────── */
 
 describe("5e ability scores: 4d6, drop the lowest", () => {

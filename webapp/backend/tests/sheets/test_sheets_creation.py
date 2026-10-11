@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 
 from app.models.campaign_character import CampaignCharacter
 from app.models.content_pack import utcnow
+from app.models.reference_entry import ReferenceEntry
 from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreType
 from app.models.sheet import CharacterSheet, CharacterSheetVersion
 from app.services import game_system_service, sheet_creation, sheet_definitions_service
@@ -627,3 +628,128 @@ async def test_starting_on_a_page_with_an_empty_sheet(api, world, db):
         json={"lore_entry_id": str(page.id)},
     )
     assert r.status_code == 409
+
+
+# ── Only what belongs to this character (D291, #1121) ────────────────────────
+
+
+async def _picker(api, who, world, sheet, **params):
+    r = await api(
+        who, "GET", f"{_base(world)}/sheets/{sheet['id']}/picker", params=params
+    )
+    assert r.status_code == 200, r.text
+    return {x["name"] for x in r.json()["results"]}
+
+
+async def _ossian_started(api, world):
+    ossian = world.characters["Ossian Vale"]
+    return (await _start(api, "priya", character_id=str(ossian.id)))["sheet"]
+
+
+async def test_the_picker_lists_only_what_the_character_can_take(api, world, db):
+    await _system(db, world, "pf2e")
+    ids = await _import(db, "pf2e")
+    sheet = await _ossian_started(api, world)
+    dwarf = {"ancestry_id": ids["ancestry/dwarf"]}
+
+    every = await _picker(api, "priya", world, sheet, kind="feat", category="ancestry")
+    assert {"Dwarven Lore", "Elven Lore", "Natural Ambition"} <= every
+    assert every.isdisjoint({"Fleet", "Gang Up"})
+
+    mine = await _picker(
+        api, "priya", world, sheet, kind="feat", category="ancestry", **dwarf
+    )
+    assert mine == {"Dwarven Lore", "Rock Runner"}
+    general = await _picker(
+        api, "priya", world, sheet, kind="feat", category="general", **dwarf
+    )
+    assert {"Fleet", "Toughness"} <= general
+
+    assert await _picker(api, "priya", world, sheet, kind="heritage", **dwarf) == {
+        "Rock Dwarf"
+    }
+    elf = {"ancestry_id": ids["ancestry/elf"]}
+    assert await _picker(api, "priya", world, sheet, kind="heritage", **elf) == {
+        "Woodland Elf"
+    }
+
+    # An ancestry typed by hand (no entry) narrows nothing.
+    assert await _picker(api, "priya", world, sheet, kind="heritage") >= {
+        "Rock Dwarf",
+        "Woodland Elf",
+        "Skilled Human",
+    }
+
+    capped = await _picker(
+        api, "priya", world, sheet, kind="feat", category="class", level_max=1
+    )
+    assert "Nimble Dodge" in capped and "Quick Draw" not in capped
+
+
+async def test_an_ancestry_feat_takes_its_slot_and_a_second_is_refused(api, world, db):
+    await _system(db, world, "pf2e")
+    ids = await _import(db, "pf2e")
+    sheet = await _ossian_started(api, world)
+    url = f"{_base(world)}/sheets/{sheet['id']}/entries"
+
+    def add(slug):
+        return api(
+            "priya",
+            "POST",
+            url,
+            json={"field": "feats", "ref": {"entry_id": ids[f"feat/{slug}"]}},
+        )
+
+    r = await add("rock-runner")
+    assert r.status_code == 201, r.text
+    body = r.json()
+    row = body["entries"][0]
+    assert row["fields"] == {"level": 1, "slot": "ancestry"}
+    assert _step(body["creation"]["steps"], "ancestry")["choose"][0]["chosen"] == 1
+
+    assert (await add("dwarven-lore")).status_code == 422
+
+    await _patch(api, "priya", body, entries={"remove": [row["id"]]})
+    assert (await add("dwarven-lore")).status_code == 201
+
+
+async def flood(db, ids, *, traits, category, n=120, level=1, prerequisites=()):
+    """More feats than one search page holds, all named to sort before the
+    ones under test, so a filter applied after the page would find none."""
+    like = await db.get(ReferenceEntry, uuid.UUID(str(ids["feat/rock-runner"])))
+    for i in range(n):
+        db.add(
+            ReferenceEntry(
+                pack_id=like.pack_id,
+                system_id=like.system_id,
+                kind="feat",
+                slug=f"aaa-{category}-{traits[0]}-{level}-{i:03}",
+                name=f"Aaa {category} {traits[0]} {level} {i:03}",
+                level=level,
+                traits=traits,
+                fields={
+                    "category": category,
+                    "level": level,
+                    "traits": traits,
+                    "prerequisites": list(prerequisites),
+                },
+            )
+        )
+    await db.flush()
+
+
+async def test_the_picker_narrows_in_the_search_not_on_one_page_of_it(api, world, db):
+    await _system(db, world, "pf2e")
+    ids = await _import(db, "pf2e")
+    await flood(db, ids, traits=["elf"], category="ancestry")
+    sheet = await _ossian_started(api, world)
+    mine = await _picker(
+        api,
+        "priya",
+        world,
+        sheet,
+        kind="feat",
+        category="ancestry",
+        ancestry_id=ids["ancestry/dwarf"],
+    )
+    assert mine == {"Dwarven Lore", "Rock Runner"}

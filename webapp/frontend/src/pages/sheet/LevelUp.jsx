@@ -174,7 +174,6 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
     id: r.entry_id,
     name: r.name,
     kind: capitalise(String(r.fields?.category ?? r.kind).replace(/_/g, " ")),
-    note: r.eligible ? undefined : r.other_class ? "another class" : "not yet",
   }));
   const chosen = found.find((r) => r.entry_id === selected) ?? null;
   const typedId = useId();
@@ -186,6 +185,7 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
           Chosen: <b>{current}</b>
         </p>
       )}
+      {search.result && !found.length && !query.trim() && <p className="faint">No feats to take at this level in the loaded content.</p>}
       <Picker
         label="Search the loaded content"
         query={query}
@@ -202,7 +202,6 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
               </h4>
               {full?.summary ? <p className="cs__cardsum">{full.summary}</p> : null}
               <KV rows={full ? cardLines(full) : []} />
-              {full && !full.eligible && <p className="rem">{full.why}</p>}
             </>
           );
         }}
@@ -210,7 +209,6 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
           chosen ? (
             <Button
               variant="primary"
-              why={chosen.eligible ? undefined : chosen.why}
               aria-pressed={value?.entry_id === chosen.entry_id}
               onClick={() => onChoose({ entry_id: chosen.entry_id })}
             >
