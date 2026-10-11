@@ -57,7 +57,7 @@ export function RevealModal({ card, sessionId, campaign, onRevealed, onFailed, o
       if (e?.status === 422) {
         setProblem(
           !text.trim()
-            ? "There is nothing here for the players yet. Write what they see, and it is shown instead of the card."
+            ? "Nothing here for the players yet. Write what they see; it is shown instead of the card."
             : e.message,
         );
       } else {

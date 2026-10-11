@@ -283,7 +283,7 @@ export function ScenesPanel({
         </Button>
       }
     >
-      <p className="muted scn__intro">A scene lasts beyond tonight. The docks are the docks next month too.</p>
+      <p className="muted scn__intro">A scene lasts beyond tonight.</p>
       {/* A delete, with its Undo, or what did not work — the page's own
           banner, shown here too because this dialog covers the page. */}
       {notice && (

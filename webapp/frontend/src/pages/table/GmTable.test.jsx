@@ -911,7 +911,7 @@ describe("showing a card to the table", () => {
     await loaded();
     const dialog = await openReveal();
     await userEvent.click(within(dialog).getByRole("button", { name: "Show it" }));
-    expect(await within(dialog).findByText(/There is nothing here for the players yet/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/Nothing here for the players yet/)).toBeInTheDocument();
   });
 
   it("will not show it nowhere, and says why", async () => {
