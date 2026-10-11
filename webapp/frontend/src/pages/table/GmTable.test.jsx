@@ -423,7 +423,7 @@ describe("Move and Resize without a mouse (D117)", () => {
     await start("Odile Marsh", "Move");
     await userEvent.keyboard("{ArrowRight}{Enter}");
     expect(await screen.findByText("Where you put Odile Marsh did not save")).toBeInTheDocument();
-    expect(screen.getByText(/Reloading before this saves would put it back/)).toBeInTheDocument();
+    expect(screen.getByText(/Reloading before it saves puts it back/)).toBeInTheDocument();
     shelfApi.updateShelfCard.mockResolvedValueOnce(ODILE);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByText(/did not save/)).not.toBeInTheDocument());
@@ -486,7 +486,7 @@ describe("the keys", () => {
     await userEvent.click(screen.getByRole("button", { name: "Keys" }));
     const sheet = screen.getByRole("dialog", { name: "At the table, without the mouse" });
     expect(within(sheet).getByText("Put that card on stage")).toBeInTheDocument();
-    expect(within(sheet).getByText(/while you are on the board or the stage/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/work on the board or the stage/)).toBeInTheDocument();
     expect(within(sheet).getByText(/Move or Resize/)).toBeInTheDocument();
   });
 });

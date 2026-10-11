@@ -799,7 +799,7 @@ describe("This week · an archived campaign", () => {
     expect(
       await screen.findByRole("heading", { name: "Nothing this week", level: 1 }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/nothing can be scheduled/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing can be scheduled\. What happened/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /The last session/ })).toBeInTheDocument();
     expect(screen.getByText("Session 13 · The Drowned Halls.")).toBeInTheDocument();
     expect(doc().querySelector(".about")).toHaveTextContent("The Amberwake Accord");

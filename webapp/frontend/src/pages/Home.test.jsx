@@ -873,7 +873,7 @@ describe("Home · one star, one wish", () => {
       }),
     );
     expect(await screen.findByText("Thank you")).toBeInTheDocument();
-    expect(screen.getByText(/without names, unless you put yours in/)).toBeInTheDocument();
+    expect(screen.getByText(/unnamed unless you signed/)).toBeInTheDocument();
   });
 
   it("signs it only when asked to", async () => {
