@@ -461,7 +461,7 @@ describe("This week · at risk", () => {
     const banner = await screen.findByText(/At risk — below the quorum you set/);
     expect(banner).toBeInTheDocument();
     expect(
-      screen.getByText(/It has not been cancelled; nobody has to do anything yet\./),
+      screen.getByText(/It has not been cancelled; nothing to do yet\./),
     ).toBeInTheDocument();
   });
 
@@ -741,7 +741,7 @@ describe("This week · nothing scheduled", () => {
       "/campaigns/campaign-1/sessions/new",
     );
     // It cannot promise a day, because nothing is scheduled.
-    expect(screen.getByText(/Nothing is scheduled yet\./)).toBeInTheDocument();
+    expect(screen.getByText(/Once there is a session/)).toBeInTheDocument();
     expect(doc().textContent).not.toMatch(/before Monday/);
   });
 
@@ -827,7 +827,7 @@ describe("This week · an archived campaign", () => {
     );
     renderPage();
 
-    expect(await screen.findByText(/Restoring it takes Dana Whitlock/)).toBeInTheDocument();
+    expect(await screen.findByText(/Only Dana Whitlock or an instance administrator can restore it/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Restore campaign" })).not.toBeInTheDocument();
   });
 });

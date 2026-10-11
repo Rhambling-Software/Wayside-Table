@@ -157,7 +157,7 @@ test.describe("J1 a GM's first campaign", () => {
     await expect(main.getByRole("heading", { name: "Your campaigns" })).toBeVisible();
     await expect(
       main.getByText(
-        "You are not in a campaign yet. Start one, or join one with the link or code your GM sent you.",
+        "You are not in a campaign yet. Start one, or join with a link or code.",
       ),
     ).toBeVisible();
     await expect(main.getByRole("link", { name: "Start a campaign" })).toHaveAttribute(
