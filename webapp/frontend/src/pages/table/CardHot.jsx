@@ -21,6 +21,7 @@ import { InlineError, Resource } from "../../ui/index.js";
 import { fetchCampaignSheetDefinitions, fetchSheetDefinition, postSheetResources } from "../../api/sheets.js";
 import { postShelfCardResources } from "../../api/shelf.js";
 import { Conditions } from "../sheet/Hot.jsx";
+import { stepsFor } from "../sheet/hot.js";
 import { isBlock } from "../sheet/Block.jsx";
 
 /** `{campaignId, sessionId, onCardResources(cardId, resources)}` — the GM's table. */
@@ -38,8 +39,6 @@ export function ruleHpMax(snapshot) {
   }
   return null;
 }
-
-const stepsFor = (max) => (max > 10 ? [-5, -1, 1] : [-1, 1]);
 
 /** `[{slug, name, value, until}]` → the hot half's `{slug: {value, until, ref: {name}}}`. */
 function conditionMap(list) {
@@ -179,6 +178,7 @@ export function CardHot({ card, readOnly = false }) {
             steps={stepsFor(shown.hp.max)}
             busy={busy}
             onChange={canWrite ? (_next, step) => apply([{ path: "hp", op: "add", value: step }]) : undefined}
+            onFull={canWrite ? (full) => apply([{ path: "hp", op: "set", value: full }]) : undefined}
           />
           {shown.hp.temp > 0 && <span className="rem">temp {shown.hp.temp}</span>}
         </div>

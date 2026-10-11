@@ -14,6 +14,7 @@ import { WikiText } from "../../wiki/WikiText.jsx";
 import { Cost } from "./cost.jsx";
 import { LockedChip, RankControl, ValueControl, isEditable } from "./EditFields.jsx";
 import { QuickRest, TempInput } from "./HotBits.jsx";
+import { stepsFor } from "./hot.js";
 import {
   bulkText,
   capitalise,
@@ -106,9 +107,6 @@ const scalarOf = (r, ...keys) => {
   return undefined;
 };
 
-/** The table's steps for a pool: −5 / −1 / + for hit points, − / + for a small one. */
-const stepsFor = (max) => (max > 10 ? [-5, -1, 1] : [-1, 1]);
-
 /** A small pool with nothing to work out and no rest of its own: drawn as dots (Hero Points). */
 export function isDotPool(model, path) {
   const spec = model.spec(path);
@@ -169,6 +167,7 @@ export function ResourceLine({ model, path, hot = null, bare = false }) {
           busy={hot?.busy}
           disabled={locked}
           onChange={hot ? (_next, step) => hot.apply([{ path, op: "add", value: step }]) : undefined}
+          onFull={hot && path === "hp" ? (full) => hot.apply([{ path, op: "set", value: full }]) : undefined}
         />
         {hot && tempy && <TempInput path={path} label={spec.label} value={temp ?? 0} hot={hot} disabled={locked} />}
         {hot && !locked && <QuickRest model={model} path={path} hot={hot} current={current} max={max} />}

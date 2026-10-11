@@ -1,0 +1,12 @@
+/* Add a condition: the game's list is one column in a modal, scrolling at about
+   eight rows, with the search above it. */
+.cs__condpick .picker__body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cs__condpick .picker__side:empty {
+  display: none;
+}
+.cs__condpick .picker__find {
+  max-height: 22rem;
+  overflow-y: auto;
+}
