@@ -378,15 +378,10 @@ async def test_pf2e_feats_the_step_may_take_and_why_not(api, world, db):
     assert {"Fleet", "Toughness", "Cat Fall"} <= set(by_name)
     assert "Gang Up" not in by_name
     assert by_name["Fleet"]["eligible"] is True
-    assert by_name["Wall Jump"] == {
-        **by_name["Wall Jump"],
-        "eligible": False,
-        "why": "Needs master in Athletics.",
-    }
-    # Offered first, the ones that can be taken.
-    assert [o["eligible"] for o in general] == sorted(
-        (o["eligible"] for o in general), reverse=True
-    )
+    # Only what can be taken now is listed (D291, Q167): not Wall Jump, whose
+    # prerequisite is unmet.
+    assert "Wall Jump" not in by_name
+    assert all(o["eligible"] for o in general)
     skill = await _options(api, "priya", world, sheet, step="feat_skill")
     assert {o["fields"]["category"] for o in skill} == {"skill"}
     # A player who can't level has no options to read either.
@@ -428,9 +423,6 @@ async def test_a_class_feat_step_omits_another_classes_feat(api, world, db):
     # Their own class's, and one that names no class at all, are as before.
     assert by_name["Gang Up"]["eligible"] is True
     assert "why" not in by_name["Gang Up"]
-    # Offered first, the ones that can be taken, then the rest.
-    flags = [o["eligible"] for o in out]
-    assert flags == sorted(flags, reverse=True)
 
     # A Fighter sees it the other way round.
     r = await api(
@@ -450,7 +442,7 @@ async def test_a_class_feat_step_omits_another_classes_feat(api, world, db):
     # Only a class feat step minds: a general slot has no class feats at all,
     # and a skill feat carries no class trait.
     skill = await _options(api, "dana", world, fighter, category="skill")
-    assert {o["why"] for o in skill if not o["eligible"]}.isdisjoint({"A rogue feat."})
+    assert all(o["eligible"] for o in skill)
 
 
 async def test_an_ancestry_feat_step_omits_another_ancestrys_feat(api, world, db):
@@ -903,3 +895,15 @@ async def test_5e_improvement_rules_and_a_feat_instead(api, world, db):
     grappler = next(e for e in out["entries"] if e["name"] == "Grappler")
     assert grappler["field"] == "feats"
     assert grappler["fields"] == {"level": 4}
+
+
+async def test_the_options_are_not_crowded_out_by_other_ancestrys_feats(api, world, db):
+    from tests.sheets.test_sheets_creation import flood
+
+    sheet, ids = await _class_sheet(api, world, db, class_name="Rogue", level=4)
+    await flood(db, ids, traits=["dwarf"], category="ancestry")
+    await flood(db, ids, traits=["fighter"], category="class")
+    ancestry = await _options(api, "dana", world, sheet, category="ancestry")
+    assert "Cooperative Nature" in {o["name"] for o in ancestry}
+    klass = await _options(api, "dana", world, sheet, category="class")
+    assert "Gang Up" in {o["name"] for o in klass}

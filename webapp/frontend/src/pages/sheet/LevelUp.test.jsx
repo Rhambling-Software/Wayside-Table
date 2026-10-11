@@ -44,7 +44,7 @@ function renderAt(path = "/campaigns/c1/wiki/entry-1/sheet/level-up") {
 
 const OSSIAN = { id: "sheet-ossian", version: 9, data: { name: "Ossian Vale", level: 6 } };
 const FLEET = "feat-fleet";
-const WALL_JUMP = "feat-wall-jump";
+const TOUGHNESS = "feat-toughness";
 
 function ossianPreview(body) {
   const c = body.choices ?? {};
@@ -99,7 +99,7 @@ function ossianPreview(body) {
 
 const GENERAL_OPTIONS = [
   { entry_id: FLEET, name: "Fleet", kind: "feat", level: 1, summary: "Your Speed increases by 5 feet.", fields: { category: "general" }, source: { pack_name: "Player Core", licence: { id: "orc", name: "ORC License" } }, eligible: true },
-  { entry_id: WALL_JUMP, name: "Wall Jump", kind: "feat", level: 7, summary: "Jump off a wall.", fields: { category: "skill" }, source: { pack_name: "Player Core" }, eligible: false, why: "Needs master in Athletics." },
+  { entry_id: TOUGHNESS, name: "Toughness", kind: "feat", level: 1, summary: "Gain extra Hit Points.", fields: { category: "general" }, source: { pack_name: "Player Core" }, eligible: true },
 ];
 
 describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
@@ -155,10 +155,9 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     await user.click(screen.getByRole("button", { name: "Next: general feat" }));
     await waitFor(() => expect(sheets.fetchLevelOptions).toHaveBeenCalledWith("c1", "sheet-ossian", { step: "feat_general", level: 7, q: "" }));
 
-    await user.click(await screen.findByRole("button", { name: /Wall Jump/ }));
-    expect(screen.getAllByText("Needs master in Athletics.").length).toBeGreaterThan(0);
-    const take = screen.getByRole("button", { name: "Choose Wall Jump" });
-    expect(take).toHaveAttribute("aria-disabled", "true");
+    // A feat whose prerequisite is unmet is not listed at all (D291, Q167).
+    await screen.findByRole("button", { name: /^Fleet/ });
+    expect(screen.queryByRole("button", { name: /Wall Jump/ })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /^Fleet/ }));
     // The card says where the feat is from once, and its category as a label.
@@ -175,10 +174,9 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     expect(screen.getByRole("button", { name: "Next: skill increase" })).not.toHaveAttribute("aria-disabled");
   });
 
-  it("lists only this character's feats; one not takeable yet stays, disabled (D291)", async () => {
+  it("lists only feats that can be taken now, and says so when there are none (D291)", async () => {
     sheets.fetchLevelOptions.mockResolvedValue([
       { entry_id: "feat-gang-up", name: "Gang Up", kind: "feat", level: 4, summary: "Flank with ease.", fields: { category: "class" }, source: { pack_name: "Player Core" }, eligible: true },
-      { entry_id: "feat-skirmish", name: "Skirmish Strike", kind: "feat", level: 6, summary: "Step, then Strike.", fields: { category: "class" }, source: { pack_name: "Player Core" }, eligible: false, why: "From level 6." },
     ]);
     const user = userEvent.setup();
     renderAt();
@@ -186,14 +184,20 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     await user.click(screen.getByRole("button", { name: "Next: class features" }));
     await user.click(screen.getByRole("button", { name: "Next: general feat" }));
 
-    await user.click(await screen.findByRole("button", { name: /Skirmish Strike/ }));
-    expect(screen.getAllByText("From level 6.").length).toBeGreaterThan(0);
-    expect(screen.getByText("Class · not yet")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Choose Skirmish Strike" })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.queryByText(/another class/)).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: /^Gang Up/ }));
+    await user.click(await screen.findByRole("button", { name: /^Gang Up/ }));
     expect(screen.getByRole("button", { name: "Choose Gang Up" })).not.toHaveAttribute("aria-disabled");
+    expect(screen.queryByText(/not yet|another class/)).toBeNull();
+    expect(screen.queryByText("No feats to take at this level in the loaded content.")).toBeNull();
+  });
+
+  it("says in one line when nothing can be taken", async () => {
+    sheets.fetchLevelOptions.mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderAt();
+    await screen.findByRole("heading", { level: 1, name: "Hit points" }, WAIT);
+    await user.click(screen.getByRole("button", { name: "Next: class features" }));
+    await user.click(screen.getByRole("button", { name: "Next: general feat" }));
+    expect(await screen.findByText("No feats to take at this level in the loaded content.")).toBeInTheDocument();
   });
 
   it("keeps the list it has while the next search is asked for (#1030)", async () => {
@@ -222,7 +226,7 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     await act(async () => answer(GENERAL_OPTIONS.filter((o) => o.name === "Fleet")));
     expect(screen.getByRole("button", { name: /^Fleet/ })).toBe(row);
     expect(row).toHaveFocus();
-    expect(screen.queryByRole("button", { name: /Wall Jump/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Toughness/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Choose Fleet" })).toBeInTheDocument();
   });
 

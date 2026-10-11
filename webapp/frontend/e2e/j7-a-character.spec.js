@@ -482,12 +482,10 @@ test.describe("J7 a character", () => {
     await scan(page);
     await activate(project, toSkillFeat);
 
-    // ── A skill feat: one she can't take yet says why ─────────────────────
+    // ── A skill feat: one she can't take yet is not listed (D291) ─────────
     await expect(page.getByRole("heading", { level: 1, name: "Skill feat" })).toBeFocused();
-    await press(project, page.getByRole("button", { name: new RegExp(`^${HERO.skill_feat_not_yet}`) }));
-    const refused = page.getByRole("button", { name: `Choose ${HERO.skill_feat_not_yet}` });
-    await expect(refused).toHaveAttribute("aria-disabled", "true");
-    await expect(refused).toHaveAccessibleDescription("Needs trained in Acrobatics.");
+    await page.getByRole("searchbox", { name: "Search the loaded content" }).fill(HERO.skill_feat_not_yet);
+    await expect(page.getByRole("button", { name: new RegExp(`^${HERO.skill_feat_not_yet}`) })).toHaveCount(0);
     await scan(page);
     await chooseFeat(page, project, HERO.skill_feat);
     await expect(page.getByText(`Chosen: ${HERO.skill_feat}`)).toBeVisible();

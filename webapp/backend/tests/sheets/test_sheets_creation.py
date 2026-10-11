@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 
 from app.models.campaign_character import CampaignCharacter
 from app.models.content_pack import utcnow
+from app.models.reference_entry import ReferenceEntry
 from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreType
 from app.models.sheet import CharacterSheet, CharacterSheetVersion
 from app.services import game_system_service, sheet_creation, sheet_definitions_service
@@ -710,3 +711,40 @@ async def test_an_ancestry_feat_takes_its_slot_and_a_second_is_refused(api, worl
 
     await _patch(api, "priya", body, entries={"remove": [row["id"]]})
     assert (await add("dwarven-lore")).status_code == 201
+
+
+async def flood(db, ids, *, traits, category, n=120):
+    """More feats than one search page holds, all named to sort before the
+    ones under test, so a filter applied after the page would find none."""
+    like = await db.get(ReferenceEntry, uuid.UUID(str(ids["feat/rock-runner"])))
+    for i in range(n):
+        db.add(
+            ReferenceEntry(
+                pack_id=like.pack_id,
+                system_id=like.system_id,
+                kind="feat",
+                slug=f"aaa-{category}-{traits[0]}-{i:03}",
+                name=f"Aaa {category} {traits[0]} {i:03}",
+                level=1,
+                traits=traits,
+                fields={"category": category, "level": 1, "traits": traits},
+            )
+        )
+    await db.flush()
+
+
+async def test_the_picker_narrows_in_the_search_not_on_one_page_of_it(api, world, db):
+    await _system(db, world, "pf2e")
+    ids = await _import(db, "pf2e")
+    await flood(db, ids, traits=["elf"], category="ancestry")
+    sheet = await _ossian_started(api, world)
+    mine = await _picker(
+        api,
+        "priya",
+        world,
+        sheet,
+        kind="feat",
+        category="ancestry",
+        ancestry_id=ids["ancestry/dwarf"],
+    )
+    assert mine == {"Dwarven Lore", "Rock Runner"}

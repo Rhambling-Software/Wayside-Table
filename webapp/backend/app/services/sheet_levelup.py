@@ -1979,59 +1979,72 @@ async def options(
             422,
             [{"path": "kind", "message": "is feat"}],
         )
-    found = await S.picker(
-        db, ctx, q=q, kind=FEAT, field=None, level_max=None, limit=100
-    )
-    out = []
-    for r in found["results"]:
-        record = {
-            "entry_id": str(r["entry_id"]),
-            "name": r["name"],
-            "kind": r["kind"],
-            "level": r["level"],
-            "fields": r["fields"],
-            "traits": r.get("traits") or [],
-            "slug": None,
-        }
-        fields = r.get("fields") or {}
-        if accepts and fields.get("category") not in (None, *accepts):
-            continue
-        if str(r["name"]).casefold() == "ability score improvement":
-            # 5e's improvement is the step's own first choice.
-            continue
-        why = feat_why(
+    # Only what can be taken now is listed (D291, Q167). The owner and
+    # category narrowing is in the query; level, prerequisites and "already on
+    # the sheet" are decided here, so pages are read until the list is full or
+    # the content runs out, never one capped page.
+    out: list[dict[str, Any]] = []
+    page_size = 100
+    offset = 0
+    while len(out) < OPTIONS_LIMIT:
+        found = await S.picker(
+            db,
             ctx,
-            record,
-            level=n,
-            accepts=accepts,
-            values=values,
-            data=ctx.sheet.data or {},
-            entries=list(ctx.sheet.entries or []),
-            by_class=by_class,
-            by_ancestry=by_ancestry,
+            q=q,
+            kind=FEAT,
+            field=None,
+            level_max=None,
+            limit=page_size,
+            categories=accepts,
+            owner_rules={"ancestry": by_ancestry, "class": by_class},
+            offset=offset,
         )
-        if (
-            fields.get("category") == "class" and _other_class_why(by_class, record)
-        ) or (
-            fields.get("category") == "ancestry"
-            and _other_class_why(by_ancestry, record)
-        ):
-            # Another class's or ancestry's feat is not offered at all (D291).
-            continue
-        item = {
-            "entry_id": r["entry_id"],
-            "name": r["name"],
-            "kind": r["kind"],
-            "level": r["level"],
-            "summary": r["summary"],
-            "fields": fields,
-            "source": r["source"],
-            "eligible": why is None,
-        }
-        if why:
-            item["why"] = why
-        out.append(item)
-        if len(out) >= OPTIONS_LIMIT:
+        results = found["results"]
+        for r in results:
+            record = {
+                "entry_id": str(r["entry_id"]),
+                "name": r["name"],
+                "kind": r["kind"],
+                "level": r["level"],
+                "fields": r["fields"],
+                "traits": r.get("traits") or [],
+                "slug": None,
+            }
+            fields = r.get("fields") or {}
+            if accepts and fields.get("category") not in (None, *accepts):
+                continue
+            if str(r["name"]).casefold() == "ability score improvement":
+                # 5e's improvement is the step's own first choice.
+                continue
+            why = feat_why(
+                ctx,
+                record,
+                level=n,
+                accepts=accepts,
+                values=values,
+                data=ctx.sheet.data or {},
+                entries=list(ctx.sheet.entries or []),
+                by_class=by_class,
+                by_ancestry=by_ancestry,
+            )
+            if why:
+                continue
+            out.append(
+                {
+                    "entry_id": r["entry_id"],
+                    "name": r["name"],
+                    "kind": r["kind"],
+                    "level": r["level"],
+                    "summary": r["summary"],
+                    "fields": fields,
+                    "source": r["source"],
+                    "eligible": True,
+                }
+            )
+            if len(out) >= OPTIONS_LIMIT:
+                break
+        if len(results) < page_size:
             break
+        offset += page_size
     out.sort(key=lambda o: (not o["eligible"], str(o["name"]).casefold()))
     return out
