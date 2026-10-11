@@ -1,0 +1,1 @@
+- **[webapp] A 5e sheet no longer prints each number twice in "how it's worked out": armor class reads "Chain mail 16 + Shield 2", and the same goes for saves, skills, initiative, attacks, spell attack and DC, hit points and carrying capacity. (#1121)**

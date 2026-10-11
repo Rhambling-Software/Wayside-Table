@@ -441,6 +441,17 @@ describe("Tam Ridley, D&D 5e", () => {
     expect(within(combat).getByText("Proficiency Bonus", { exact: false, selector: ".stat > span" }).closest(".stat")).toHaveTextContent("+2");
   });
 
+  it("says each term's figure once, not in the label and again beside it", async () => {
+    open();
+    const combat = await cardOf("Combat");
+    const ac = within(combat).getByText("Armor Class").closest(".stat");
+    expect(ac).toHaveTextContent("Chain mail 16 + Shield 2");
+    expect(ac.textContent).not.toMatch(/16\s*16|2\s*2\b/);
+    const init = within(combat).getByText("Initiative").closest(".stat");
+    expect(init).toHaveTextContent("Dex 1");
+    expect(init.textContent).not.toMatch(/Dex 1\s*1/);
+  });
+
   it("draws skills with a proficiency mark and the passive score", async () => {
     open();
     const skills = await cardOf("Skills");
@@ -466,6 +477,7 @@ describe("Tam Ridley, D&D 5e", () => {
     expect(within(attacks).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Name", "Attack", "Damage"]);
     expect(within(attacks).getByText("Longsword").closest("tr")).toHaveTextContent("+5");
     expect(within(attacks).getByText("Longsword").closest("tr")).toHaveTextContent("1d8+3 Slashing");
+    expect(within(attacks).getByText("Longsword").closest("tr").textContent).not.toMatch(/Str 3\s*3|Prof 2\s*2/);
     expect(card("Inventory")).toBeInTheDocument();
   });
 
