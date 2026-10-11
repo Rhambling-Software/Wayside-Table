@@ -14,6 +14,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { CampaignProvider, useActiveSheet } from "../../components/CampaignContext.jsx";
 import SheetPage, { identityLine } from "./SheetPage.jsx";
+import { evaluate } from "../../sheets/evaluate.js";
 import { makeModel } from "./model.js";
 import { MEMBER, buildSheet, buildSheetOut, loadDefinition } from "./sheetFixtures.js";
 
@@ -302,6 +303,91 @@ describe("groups narrower than the table (IS-407)", () => {
     const party = screen.getByRole("heading", { name: /Campaign notes/ }).closest(".csg");
     expect(party).not.toHaveClass("csg--gm");
     expect(party).toHaveTextContent("Who can see it: The party");
+  });
+});
+
+describe("Lore skills are named once", () => {
+  it("does not say Lore twice for a lore stored with the word already in it", () => {
+    const { sheet, definition } = ossian();
+    const lores = [
+      { name: "Sailing Lore", rank: 1 },
+      { name: "Tidewatch", rank: 1 },
+      { name: "warfare lore", rank: 1 },
+    ];
+    const run = evaluate(definition, { data: { ...sheet.data, lores }, entries: sheet.entries, resources: {}, overrides: {} });
+    expect(run.values.lore_list.map((r) => r.name)).toEqual(["Sailing Lore", "Tidewatch Lore", "warfare Lore"]);
+  });
+});
+
+/* ── Withheld fields (D295 left no banner to excuse a gap) ───────────────── */
+
+/** `ossian` as a reader outside the party is sent it: the keys under `prefixes` gone, and named in `withheld`. */
+function projected(prefixes, access = MEMBER) {
+  const { sheet, definition } = ossian({ access });
+  const gone = (k) => prefixes.some((p) => k === p || k.startsWith(`${p}.`));
+  const drop = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([k]) => !gone(k)));
+  const paths = [...makeModel(sheet, definition).specs.keys()].filter(gone);
+  return {
+    definition,
+    sheet: {
+      ...sheet,
+      data: drop(sheet.data),
+      values: drop(sheet.values),
+      derivations: drop(sheet.derivations),
+      resources: drop(sheet.resources),
+      absent: (sheet.absent ?? []).filter((k) => !gone(k)),
+      withheld: paths,
+    },
+  };
+}
+
+const headings = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.childNodes[0]?.textContent.trim());
+
+describe("a sheet with fields withheld from its reader", () => {
+  it("draws no attributes, skills or hero points, and no empty card for them", async () => {
+    serve({ with: projected(["abilities", "skills", "lore_list", "hero"]) });
+    open();
+    await screen.findByRole("group", { name: "Hit Points" });
+    expect(headings()).not.toContain("Attributes");
+    expect(headings()).not.toContain("Skills");
+    expect(screen.queryByText(/A modifier each/)).toBeNull();
+    expect(screen.queryByText(/1 Hero Point at the start/)).toBeNull();
+    // A pool the reader was not sent is not drawn as full.
+    expect(screen.queryByRole("img", { name: /^Hero Points/ })).toBeNull();
+    // What they were sent is still there.
+    expect(screen.getByRole("img", { name: "Dying, 0 of 4" })).toBeInTheDocument();
+  });
+
+  it("says so in one line when nothing is shared, and offers no tab", async () => {
+    const { sheet, definition } = ossian({ access: MEMBER });
+    const everything = [...makeModel(sheet, definition).specs.keys()];
+    serve({
+      with: {
+        definition,
+        sheet: { ...sheet, data: {}, values: {}, derivations: {}, resources: {}, entries: [], absent: [], withheld: everything },
+      },
+    });
+    open();
+    expect(await screen.findByText("Nothing on this sheet is shared with you.")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Pages of the sheet" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+  });
+
+  it("changes nothing for a reader who is sent everything", async () => {
+    serve({ with: ossian() });
+    open();
+    await screen.findByRole("group", { name: "Hit Points" });
+    expect(headings()).toContain("Attributes");
+    expect(headings()).toContain("Skills");
+    expect(screen.getAllByText(/Hero Points/).length).toBeGreaterThan(0);
+  });
+
+  it("still draws a pool that is visible and has no kept value, as full", async () => {
+    const { sheet, definition } = ossian({ access: MEMBER });
+    const { hero: _hero, ...resources } = sheet.resources;
+    serve({ with: { definition, sheet: { ...sheet, resources, withheld: [] } } });
+    open();
+    expect(await screen.findByRole("img", { name: "Hero Points, 3 of 3" })).toBeInTheDocument();
   });
 });
 
@@ -978,7 +1064,7 @@ describe("Make a block (IS-421)", () => {
     serve({ with: ossian({ access: MEMBER }) });
     open();
     await screen.findByRole("heading", { level: 1, name: "Ossian Vale" });
-    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await openMore();
     expect(screen.queryByRole("menuitem", { name: "Make a block…" })).not.toBeInTheDocument();
   });
 });

@@ -458,10 +458,55 @@ function pipRows(items) {
   );
 }
 
+/**
+ * A group's atoms as this reader may see them: a field the server withheld
+ * (`sheet.withheld`) is gone, and a pattern keeps only the paths that are not.
+ * `nothingLeft` is a group that had fields, all withheld.
+ */
+function shownAtoms(model, group) {
+  const all = group.blocks.flatMap((b) => atomsOf(model, b));
+  if (!model.withheld.size) return { atoms: all, nothingLeft: false };
+  const atoms = [];
+  let hadFields = false;
+  let hasFields = false;
+  // A line of text is a note on the field before it: it goes with it.
+  let lastShown = true;
+  for (const a of all) {
+    if (a.t === "text") {
+      if (lastShown) atoms.push(a);
+    } else if (a.t === "field") {
+      hadFields = true;
+      lastShown = !model.withheld.has(a.path);
+      if (lastShown) {
+        hasFields = true;
+        atoms.push(a);
+      }
+    } else if (a.t === "glob") {
+      hadFields = true;
+      const paths = a.paths.filter((p) => !model.withheld.has(p));
+      lastShown = paths.length > 0;
+      if (lastShown) {
+        hasFields = true;
+        atoms.push({ ...a, paths });
+      }
+    }
+  }
+  return { atoms, nothingLeft: hadFields && !hasFields };
+}
+
+/** Whether a page draws anything for this reader (a page of withheld groups is not offered). */
+export function pageHasGroups(model, page, hot = null) {
+  const ctx = pageContext(model, page, { me: null, pageEditUrl: null, playedBy: null, hot });
+  return page.groups.some((g, i) => renderGroup(ctx, g, i).length > 0);
+}
+
 export function renderGroup(outer, group, gi) {
   const ctx = { ...outer, groupTitle: group.title };
   const { model } = ctx;
-  const atoms = group.blocks.flatMap((b) => atomsOf(model, b));
+  const { atoms, nothingLeft } = shownAtoms(model, group);
+  // Every field of this group was withheld from this reader: no card, no
+  // reminder line that belonged to it.
+  if (nothingLeft) return [];
   const foot = atoms.some(isFoot) ? footOf(model) : { hint: null, foot: "", encumbered: false };
   const rest = atoms.filter((a) => !isFoot(a));
   const items = pipRows(paragraphs(buildRuns(model, rest).flatMap((run, i) => runItems(ctx, run, i)), group.title));
@@ -541,7 +586,7 @@ export function renderGroup(outer, group, gi) {
  */
 /** The sheet's first pool (hit points): where its conditions are drawn. */
 function primaryPool(model) {
-  for (const [path, spec] of model.specs) if (spec.type === "resource" && !model.absent.has(path)) return path;
+  for (const [path, spec] of model.specs) if (spec.type === "resource" && !model.absent.has(path) && !model.withheld.has(path)) return path;
   return null;
 }
 

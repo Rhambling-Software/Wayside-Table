@@ -112,6 +112,10 @@ export function makeModel(sheet, definition) {
   const specs = new Map();
   for (const [path, f] of cd.fields) specs.set(path, f.spec);
   const absent = new Set(sheet.absent ?? []);
+  // The paths the server did not send this reader (their audience excludes
+  // them). Not the same as empty: a withheld field is not drawn, and no default
+  // stands in for its value. Missing from an older server: nothing withheld.
+  const withheld = new Set(sheet.withheld ?? []);
   const values = sheet.values ?? {};
   const data = sheet.data ?? {};
   const entries = sheet.entries ?? [];
@@ -122,6 +126,7 @@ export function makeModel(sheet, definition) {
     definition,
     specs,
     absent,
+    withheld,
     entries,
     resources,
     spec: (path) => specs.get(path),

@@ -298,6 +298,8 @@ async def test_gms_and_the_characters_player_read_the_whole_sheet(api, world, db
     assert body["data"]["concept"] == "A thief who owes the Survey Office"
     assert body["visibility"]["concept"]["kind"] == "mine"
     assert body["locked_paths"] == []
+    # Sent everything, so nothing is named as withheld.
+    assert body["withheld"] == []
     entry = (await api(who, "GET", f"{_base(world)}/lore/{page.id}")).json()["entry"]
     texts = [line.get("text") for line in entry["stats"]["block"]]
     assert "A thief who owes the Survey Office" in texts
@@ -310,6 +312,9 @@ async def test_another_party_member_reads_the_partys_fields_only(api, world, db)
     assert body["data"]["name"] == "Ossian Vale"
     assert body["data"]["attributes"] == [{"label": "Nerve", "value": "High"}]
     assert "concept" not in body["data"]
+    # The field left out is named, so "withheld" is not mistaken for "empty".
+    assert "concept" in body["withheld"]
+    assert "name" not in body["withheld"]
     assert body["visibility"] is None
     assert body["locked_paths"] is None and body["rolls_log"] is None
     assert body["access"] == {
@@ -340,6 +345,7 @@ async def test_a_member_outside_the_party_reads_none_of_a_characters_fields(
     body = (await _read(api, "ade", page)).json()
     assert body["data"] == {}
     assert body["values"] == {}
+    assert {"name", "concept"} <= set(body["withheld"])
     entry = (await api("ade", "GET", f"{_base(world)}/lore/{page.id}")).json()["entry"]
     assert entry["stats"] is None
 

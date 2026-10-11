@@ -77,7 +77,7 @@ import {
   levelIsWaiting,
   levelIsWaitingFor,
 } from "../../vocabulary.js";
-import { SheetPageBody } from "./SheetBody.jsx";
+import { SheetPageBody, pageHasGroups } from "./SheetBody.jsx";
 import { ConflictPanel } from "./ConflictPanel.jsx";
 import { MakeSheetButton, SHEET_KINDS, mayMakeSheet } from "./MakeSheet.jsx";
 import { Versions } from "./Versions.jsx";
@@ -448,7 +448,12 @@ export default function SheetPage() {
     () => (editor.live && definition ? makeModel(editor.live, definition) : null),
     [editor.live, definition],
   );
-  const pages = useMemo(() => (model ? visiblePages(model) : []), [model]);
+  // A reader who is not sent some fields is not offered a page with nothing left on it.
+  const pages = useMemo(() => {
+    if (!model) return [];
+    const all = visiblePages(model);
+    return model.withheld.size ? all.filter((p) => pageHasGroups(model, p)) : all;
+  }, [model]);
 
   // The hot half's hand: what the GM locked is drawn locked for anyone else
   // (the server's `_locked_by`), so it cannot be pressed rather than refused.
@@ -811,6 +816,8 @@ export default function SheetPage() {
             ))}
           </nav>
         )}
+
+        {model && !pages.length && model.withheld.size > 0 && <p className="muted">Nothing on this sheet is shared with you.</p>}
 
         {printing
           ? pages.map((p) => (
