@@ -89,9 +89,10 @@ import { restsOf, useHotHalf } from "./hot.js";
 import { RestDialog } from "./RestDialog.jsx";
 import { AddFromContent } from "./AddFromContent.jsx";
 import { ProjectModal } from "./ProjectModal.jsx";
+import "../../ui/Tabs/Tabs.css";
+import "../../components/session/session.css";
 import "./Sheet.css";
 
-const possessive = (name) => `${name}’s`;
 
 /* ── The header: who this is ──────────────────────────────────────────────── */
 
@@ -774,14 +775,6 @@ export default function SheetPage() {
             </Button>
           </InlineError>
         )}
-        {!canEdit && (
-          <Banner icon="lock" title={`${possessive(playedBy ?? heading)} sheet`}>
-            {sheet.entity_kind === "character"
-              ? `You can read what the party sees. ${possessive(heading)} player and the GM change it.`
-              : "You can read what the party sees. The GM changes it."}
-          </Banner>
-        )}
-
         {seeing && theirs && (
           <ConflictPanel
             who={theirName ?? null}
@@ -805,16 +798,18 @@ export default function SheetPage() {
         )}
 
         {pages.length > 1 && (
-          <nav aria-label="Pages of the sheet" className="cs__pages">
-            <ul className="wiz">
-              {pages.map((p) => (
-                <li key={p.id} className={p.id === current?.id ? "is-on" : undefined}>
-                  <Link to={`?page=${p.id}`} aria-current={p.id === current?.id ? "page" : undefined} replace>
-                    {p.page}
-                  </Link>
-                </li>
-              ))}
-            </ul>
+          <nav aria-label="Pages of the sheet" className="tabs sess-tabs cs__pages">
+            {pages.map((p) => (
+              <Link
+                key={p.id}
+                className="tabs__btn"
+                to={`?page=${p.id}`}
+                aria-current={p.id === current?.id ? "page" : undefined}
+                replace
+              >
+                {p.page}
+              </Link>
+            ))}
           </nav>
         )}
 

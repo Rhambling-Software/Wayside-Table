@@ -140,7 +140,7 @@ describe("who is offered Edit", () => {
     await userEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.queryByRole("menuitem", { name: "Versions" })).toBeNull();
     expect(screen.queryByText(/^Saved/)).toBeNull();
-    expect(screen.getByText(/You can read what the party sees/)).toBeInTheDocument();
+    expect(screen.queryByText(/You can read what the party sees/)).toBeNull();
   });
 
   it("draws inputs of the right kind and nothing to save, and Done editing puts the text back", async () => {

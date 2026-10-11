@@ -1,7 +1,7 @@
 /* The sheet page (lane 11 PR 9, #737). From lane9.html's "The sheet (WIKI-19)"
    block, lines 67-115: the drawing's class names, scoped to `.sheet` so they
    cannot reach a page that has a `.stat` or a `.tbl` of its own. The pieces
-   that have a component (`.der`, `.rank`, `.res`, `.track`, `.wiz`) keep their
+   that have a component (`.der`, `.rank`, `.res`, `.track`) keep their
    own stylesheets; what is here is the page's arrangement of them. */
 
 .charsheet .cs {
@@ -24,21 +24,10 @@
   margin-left: auto;
 }
 
-/* The pages of the sheet: the flow's own pills, as links. */
-.charsheet .cs__pages .wiz li {
-  padding: 0;
-}
-.charsheet .cs__pages .wiz a {
-  color: inherit;
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch);
-  padding: 0.2rem 0.6rem;
-}
-.charsheet .cs__pages .wiz li.is-on a {
-  color: var(--accent-ink);
-  font-weight: 600;
+/* The pages of the sheet are underlined tabs, as an article's Read · Talk ·
+   History are (D293): the kit's `.tabs` and `.sess-tabs`. */
+.charsheet .cs__pages {
+  margin-top: 0;
 }
 
 .charsheet .cs__grid {
@@ -80,7 +69,7 @@
 }
 .charsheet .csg__t {
   margin: 0;
-  font-size: var(--step-0);
+  font-size: var(--step-1);
   display: flex;
   justify-content: space-between;
   align-items: baseline;

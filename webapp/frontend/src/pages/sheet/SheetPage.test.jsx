@@ -193,6 +193,10 @@ describe("Ossian Vale, the pages", () => {
     expect(links.map((l) => l.textContent)).toEqual(["Statistics", "Abilities & inventory", "Notes & actions"]);
     expect(links[0]).toHaveAttribute("aria-current", "page");
     expect(links[1]).not.toHaveAttribute("aria-current");
+    // Underlined tabs, as an article's Read · Talk · History (D293), not step pills.
+    expect(nav).toHaveClass("tabs");
+    expect(links[0]).toHaveClass("tabs__btn");
+    expect(nav.querySelector(".wiz")).toBeNull();
   });
 
   it("falls back to the first page for a page that is not there", async () => {
@@ -304,21 +308,23 @@ describe("groups narrower than the table (IS-407)", () => {
 /* ── Not the reader's to change ───────────────────────────────────────────── */
 
 describe("a sheet that is not the reader's to edit (IS-408)", () => {
-  it("says so quietly, and still draws what the reader may see", async () => {
+  it("draws what the reader may see, with no banner about whose it is (D295)", async () => {
     serve({ with: ossian({ access: MEMBER }), entry: { can_edit: false } });
     open();
-    expect(await screen.findByText("Priya’s sheet")).toBeInTheDocument();
-    expect(screen.getByText("You can read what the party sees. Ossian Vale’s player and the GM change it.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Defenses" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Defenses" })).toBeInTheDocument();
+    expect(screen.queryByText(/You can read what the party sees/)).toBeNull();
+    expect(screen.queryByText("Priya’s sheet")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   });
 
-  it("says only the GM changes a creature's", async () => {
+  it("says nothing of it for a creature's either", async () => {
     serve({
       entry: { entry_type: "npc", title: "Odile Marsh", sheet: { ...ENTRY.sheet, entity_kind: "creature" } },
       with: buildSheet("pf2e", "odile-marsh-block", { changes: { access: MEMBER } }),
     });
     open();
-    expect(await screen.findByText("You can read what the party sees. The GM changes it.")).toBeInTheDocument();
+    await screen.findByRole("heading", { name: "Defenses" });
+    expect(screen.queryByText(/You can read what the party sees/)).toBeNull();
   });
 
   it("says nothing of the kind to a reader who may edit it", async () => {
