@@ -56,12 +56,20 @@ export const conditionName = (slug) => {
  */
 export function knownConditions(definition) {
   const found = new Map();
+  // The game's own list first: `slug: "Name"` (5e) or `slug: {name, valued}` (2e).
+  // A modifier names the same condition with underscores ("off_guard"), so the
+  // two meet under that spelling; the slug kept is the table's.
+  for (const [slug, entry] of Object.entries(definition?.tables?.conditions ?? {})) {
+    const name = typeof entry === "string" ? entry : entry?.name;
+    if (!name) continue;
+    found.set(slug.replace(/-/g, "_"), { slug, name, valued: Boolean(entry?.valued) });
+  }
   const scan = (src, valued) => {
     if (typeof src !== "string") return;
     for (const match of src.matchAll(CONDITION_REF)) {
-      const slug = match[1].replace(/-/g, "_");
-      const was = found.get(slug);
-      found.set(slug, { slug, name: conditionName(slug), valued: Boolean(was?.valued) || valued });
+      const key = match[1].replace(/-/g, "_");
+      const was = found.get(key);
+      found.set(key, { slug: was?.slug ?? key, name: was?.name ?? conditionName(key), valued: Boolean(was?.valued) || valued });
     }
   };
   for (const m of definition?.modifiers ?? []) {
@@ -72,6 +80,9 @@ export function knownConditions(definition) {
   for (const spec of Object.values(definition?.fields ?? {})) scan(spec?.expr, true);
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** The table's steps for a pool: −5 / −1 / +1 / +5 for hit points, −1 / +1 for a small one. */
+export const stepsFor = (max) => (max > 10 ? [-5, -1, 1, 5] : [-1, 1]);
 
 /** A resource's current value: kept, else its max (a pool starts full). */
 export function currentOf(raw, max) {

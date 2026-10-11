@@ -133,8 +133,8 @@
           "label": "$label saving throw",
           "expr": "@abilities.$.mod + if(@abilities.$.save_prof, @proficiency_bonus, 0)",
           "derivation": [
-            {"label": "$short", "label_expr": "concat(@tables.ability_short.$, \" \", @abilities.$.mod)"},
-            {"label": "Prof", "label_expr": "concat(\"Prof \", if(@abilities.$.save_prof, @proficiency_bonus, 0))"}
+            "$short",
+            "Prof"
           ],
           "selectors": ["d20.save", "save.$"],
           "overridable": true
@@ -209,13 +209,9 @@
           "label": "$label",
           "expr": "@abilities.$ability.mod + rank(@skills.$.prof) * @proficiency_bonus",
           "derivation": [
-            {
-              "label": "$ability_short",
-              "label_expr": "concat(@tables.ability_short.$ability, \" \", @abilities.$ability.mod)"
-            },
+            "$ability_short",
             {
               "label": "Prof",
-              "label_expr": "concat(\"Prof \", rank(@skills.$.prof) * @proficiency_bonus)",
               "note_expr": "rank_name(@skills.$.prof)"
             }
           ],
@@ -283,10 +279,9 @@
       "label": "Initiative",
       "expr": "@abilities.dex.mod + rank(@initiative.prof) * @proficiency_bonus",
       "derivation": [
-        {"label": "Dex", "label_expr": "concat(\"Dex \", @abilities.dex.mod)"},
+        "Dex",
         {
           "label": "Prof",
-          "label_expr": "concat(\"Prof \", rank(@initiative.prof) * @proficiency_bonus)",
           "note_expr": "rank_name(@initiative.prof)"
         }
       ],
@@ -318,10 +313,9 @@
       "expr": "10 + @abilities.wis.mod + rank(@skills.perception.prof) * @proficiency_bonus",
       "derivation": [
         "10",
-        {"label": "Wis", "label_expr": "concat(\"Wis \", @abilities.wis.mod)"},
+        "Wis",
         {
           "label": "Prof",
-          "label_expr": "concat(\"Prof \", rank(@skills.perception.prof) * @proficiency_bonus)",
           "note_expr": "rank_name(@skills.perception.prof)"
         }
       ],

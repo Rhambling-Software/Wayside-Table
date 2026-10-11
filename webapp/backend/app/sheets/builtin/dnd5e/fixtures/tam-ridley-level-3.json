@@ -94,16 +94,16 @@
       "heroic_inspiration": false
     },
     "derivations": {
-      "proficiency_bonus": [["2", 2], ["⌊(3 − 1) / 4⌋", 0]],
-      "ac": [["Chain mail 16", 16], ["Dex 0", 0], ["Shield 2", 2]],
-      "hp.max": [["10", 10], ["2 × (d10 → 8, 7)", 15], ["Con 2 × 3", 6]],
-      "abilities.str.save": [["Str 3", 3], ["Prof 2", 2]],
-      "abilities.dex.save": [["Dex 1", 1], ["Prof 0", 0]],
-      "skills.athletics.total": [["Str 3", 3], ["Prof 2", 2, "proficient"]],
-      "skills.perception.total": [["Wis 1", 1], ["Prof 0", 0, "none"]],
-      "passive_perception": [["10", 10], ["Perception 1", 1]],
-      "attacks[0].attack": [["Str 3", 3], ["Prof 2", 2], ["Item 0", 0]],
-      "xp.current": [["Before 0", 0], ["Awarded 900", 900]]
+      "proficiency_bonus": [["2", 2], ["Level", 0, "⌊(3 − 1) / 4⌋"]],
+      "ac": [["Chain mail", 16], ["Dex", 0], ["Shield", 2]],
+      "hp.max": [["10", 10], ["2 levels", 15, "d10 → 8, 7"], ["Con", 6, "2 × 3"]],
+      "abilities.str.save": [["Str", 3], ["Prof", 2]],
+      "abilities.dex.save": [["Dex", 1], ["Prof", 0]],
+      "skills.athletics.total": [["Str", 3], ["Prof", 2, "proficient"]],
+      "skills.perception.total": [["Wis", 1], ["Prof", 0, "none"]],
+      "passive_perception": [["10", 10], ["Perception", 1]],
+      "attacks[0].attack": [["Str", 3], ["Prof", 2], ["Item", 0]],
+      "xp.current": [["Before", 0], ["Awarded", 900]]
     },
     "modifiers": {
       "speed": [],

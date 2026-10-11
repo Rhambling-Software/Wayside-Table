@@ -27,7 +27,7 @@
       "attacks": [ { "name": "Shortsword", "attack": 5, "damage": "1d6+3 Piercing" } ]
     },
     "derivations": {
-      "ac": [["Unarmored 10", 10], ["Dex 3", 3], ["Shield 0", 0]]
+      "ac": [["Unarmored", 10], ["Dex", 3], ["Shield", 0]]
     },
     "overrides": { "ac": { "value": 15, "computed": 13, "reason": "Unarmored Defense: 10 + Dex + Wis" } },
     "modifiers": { "speed": [["Grappled", 0, true]] }

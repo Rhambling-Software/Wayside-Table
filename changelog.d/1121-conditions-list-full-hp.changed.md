@@ -1,0 +1,1 @@
+- **[webapp] Conditions are picked from the game's list, and hit points heal in bigger steps.** Add a condition shows the game's conditions to pick from, with a typed name for one that is not on the list. Hit points move by −5, −1, +1 and +5, and Full HP sets them to the maximum without a rest, on the sheet and on a table card (D292, #1121).

@@ -8,14 +8,15 @@
  * Save, and no dice (D85) — Cast spends a slot, it does not roll the spell.
  */
 
-import { useEffect, useId, useState } from "react";
-import { Button, Chip, Field, Icon, InlineError, Modal, cx } from "../../ui/index.js";
+import { useEffect, useState } from "react";
+import { Button, Chip, Field, Icon, InlineError, Modal, Picker, cx } from "../../ui/index.js";
 import { fetchSheetPicker } from "../../api/sheets.js";
 import { ADD_A_CONDITION, CAST, EXPENDED } from "../../vocabulary.js";
 import { GoneChip } from "./Fields.jsx";
 import { LockedChip } from "./EditFields.jsx";
 import { conditionName, currentOf, knownConditions } from "./hot.js";
 import { plain, rowName } from "./model.js";
+import "./Hot.css";
 
 /* ── Spells: Cast, and the expended toggle (IS-412) ───────────────────────── */
 
@@ -230,7 +231,7 @@ function AddCondition({ model, hot, onClose }) {
   const [value, setValue] = useState("1");
   const [until, setUntil] = useState("");
   const [problem, setProblem] = useState(null);
-  const listId = useId();
+  const [find, setFind] = useState("");
   const campaignId = model.sheet.campaign_id;
   const sheetId = model.sheet.id;
   const canSearch = Boolean(model.sheet.access?.can_edit);
@@ -248,6 +249,7 @@ function AddCondition({ model, hot, onClose }) {
   const choices = [...known];
   for (const r of found) if (!choices.some((c) => c.name.toLowerCase() === r.name.toLowerCase())) choices.push({ slug: slugOf(r.name), name: r.name, valued: null, ref: r.entry_id });
   choices.sort(byName);
+  const shownChoices = choices.filter((c) => c.name.toLowerCase().includes(find.trim().toLowerCase()));
   const picked = choices.find((c) => c.name.toLowerCase() === name.trim().toLowerCase()) ?? null;
   const valued = picked ? picked.valued !== false : true;
 
@@ -283,12 +285,18 @@ function AddCondition({ model, hot, onClose }) {
         </>
       }
     >
-      <Field label="Condition" value={name} list={listId} autoComplete="off" onChange={(e) => setName(e.target.value)} />
-      <datalist id={listId}>
-        {choices.map((c) => (
-          <option key={c.slug} value={c.name} />
-        ))}
-      </datalist>
+      {choices.length > 0 && (
+        <Picker
+          className="cs__condpick"
+          label="Find a condition"
+          query={find}
+          onQuery={setFind}
+          results={shownChoices.map((c) => ({ id: c.slug, name: c.name, kind: c.valued === true ? "Has a value" : "" }))}
+          selected={picked?.slug}
+          onSelect={(id) => setName(choices.find((c) => c.slug === id)?.name ?? "")}
+        />
+      )}
+      <Field label="Condition" value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
       <div className={cx("form__two")}>
         {valued && (
           <Field label="Value" type="number" inputMode="numeric" min={0} max={99} value={value} onChange={(e) => setValue(e.target.value)} />

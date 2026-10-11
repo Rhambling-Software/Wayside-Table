@@ -94,8 +94,8 @@
           "label": "$label saving throw",
           "expr": "@abilities.$.mod + if(@abilities.$.save_prof, @proficiency_bonus, 0)",
           "derivation": [
-            {"label": "$short", "label_expr": "concat(@tables.ability_short.$, \" \", @abilities.$.mod)"},
-            {"label": "Prof", "label_expr": "concat(\"Prof \", if(@abilities.$.save_prof, @proficiency_bonus, 0))"}
+            "$short",
+            "Prof"
           ],
           "selectors": ["d20.save", "save.$"]
         }
@@ -169,13 +169,9 @@
           "label": "$label",
           "expr": "@abilities.$ability.mod + rank(@skills.$.prof) * @proficiency_bonus",
           "derivation": [
-            {
-              "label": "$ability_short",
-              "label_expr": "concat(@tables.ability_short.$ability, \" \", @abilities.$ability.mod)"
-            },
+            "$ability_short",
             {
               "label": "Prof",
-              "label_expr": "concat(\"Prof \", rank(@skills.$.prof) * @proficiency_bonus)",
               "note_expr": "rank_name(@skills.$.prof)"
             }
           ],
@@ -224,8 +220,8 @@
       "label": "Experience points",
       "expr": "@xp.base + @ext.xp_awarded",
       "derivation": [
-        {"label": "Before", "label_expr": "concat(\"Before \", @xp.base)"},
-        {"label": "Awarded", "label_expr": "concat(\"Awarded \", @ext.xp_awarded + 0)"}
+        "Before",
+        "Awarded"
       ]
     },
     "xp.next": {"type": "computed", "label": "XP for the next level", "expr": "lookup(\"xp_levels\", @level + 1)"},
@@ -233,7 +229,7 @@
       "type": "computed",
       "label": "Proficiency Bonus",
       "expr": "2 + floor((@level - 1) / 4)",
-      "derivation": ["2", {"label": "Level", "label_expr": "concat(\"⌊(\", @level, \" − 1) / 4⌋\")"}]
+      "derivation": ["2", {"label": "Level", "note_expr": "concat(\"⌊(\", @level, \" − 1) / 4⌋\")"}]
     },
     "armor_worn": {
       "type": "derived_rows",
@@ -270,12 +266,12 @@
       "derivation": [
         {
           "label": "Armor",
-          "label_expr": "if(count(@armor_worn[*]) > 0, concat(first(@armor_worn[*].name), \" \", @ac.armor), concat(\"Unarmored \", @ac.armor))"
+          "label_expr": "if(count(@armor_worn[*]) > 0, first(@armor_worn[*].name), \"Unarmored\")"
         },
-        {"label": "Dex", "label_expr": "concat(\"Dex \", @ac.dex)"},
+        "Dex",
         {
           "label": "Shield",
-          "label_expr": "if(@ac.shield > 0, concat(first(@shields_held[*].name), \" \", @ac.shield), \"Shield 0\")"
+          "label_expr": "if(@ac.shield > 0, first(@shields_held[*].name), \"Shield\")"
         }
       ],
       "overridable": true
@@ -310,9 +306,10 @@
         {"label": "Level 1", "label_expr": "str(@hit_die)"},
         {
           "label": "Later levels",
-          "label_expr": "if(count(@hp_levels_taken[*]) > 0, concat(count(@hp_levels_taken[*]), \" × (\", @hit_die.name, \" → \", join(@hp_levels_taken[*].value), \")\"), null)"
+          "label_expr": "if(count(@hp_levels_taken[*]) == 1, \"1 level\", if(count(@hp_levels_taken[*]) > 1, concat(count(@hp_levels_taken[*]), \" levels\"), null))",
+          "note_expr": "if(count(@hp_levels_taken[*]) > 0, concat(@hit_die.name, \" → \", join(@hp_levels_taken[*].value)), null)"
         },
-        {"label": "Con", "label_expr": "concat(\"Con \", @abilities.con.mod, \" × \", @level)"}
+        {"label": "Con", "note_expr": "concat(@abilities.con.mod, \" × \", @level)"}
       ]
     },
     "hit_dice": {"type": "resource", "label": "Hit Point Dice", "max_expr": "@level", "min": 0, "reset": ["long"]},
@@ -323,7 +320,7 @@
       "type": "computed",
       "label": "Initiative",
       "expr": "@abilities.dex.mod",
-      "derivation": [{"label": "Dex", "label_expr": "concat(\"Dex \", @abilities.dex.mod)"}],
+      "derivation": ["Dex"],
       "selectors": ["d20.check", "check.dex", "initiative"]
     },
     "speed.base": {"type": "quantity", "label": "Speed", "unit": "ft", "min": 0, "default": 30},
@@ -340,7 +337,7 @@
       "type": "computed",
       "label": "Passive Perception",
       "expr": "10 + @skills.perception.total",
-      "derivation": ["10", {"label": "Perception", "label_expr": "concat(\"Perception \", @skills.perception.total)"}],
+      "derivation": ["10", "Perception"],
       "selectors": ["passive.perception"]
     },
     "weapons": {
@@ -373,9 +370,9 @@
         "attack": {
           "expr": "it.ability + if(it.proficient, @proficiency_bonus, 0) + it.bonus",
           "derivation": [
-            {"label": "Ability", "label_expr": "concat(it.ability_name, \" \", it.ability)"},
-            {"label": "Prof", "label_expr": "concat(\"Prof \", if(it.proficient, @proficiency_bonus, 0))"},
-            {"label": "Item", "label_expr": "concat(\"Item \", it.bonus)"}
+            {"label": "Ability", "label_expr": "it.ability_name"},
+            "Prof",
+            "Item"
           ],
           "selectors": ["d20.attack", "attack.weapon"]
         },
@@ -395,7 +392,7 @@
       "type": "computed",
       "label": "Carrying capacity",
       "expr": "@abilities.str.score * 15",
-      "derivation": [{"label": "Str × 15", "label_expr": "concat(\"Str \", @abilities.str.score, \" × 15\")"}]
+      "derivation": [{"label": "Str", "note_expr": "concat(@abilities.str.score, \" × 15\")"}]
     },
     "feats": {"type": "entries", "label": "Feats", "kinds": ["feat"]},
     "features": {
@@ -438,10 +435,10 @@
       "expr": "8 + @proficiency_bonus + @spellcasting.mod",
       "derivation": [
         "8",
-        {"label": "Prof", "label_expr": "concat(\"Prof \", @proficiency_bonus)"},
+        "Prof",
         {
           "label": "Ability",
-          "label_expr": "concat(lookup(\"ability_short\", @spellcasting.ability, \"Ability\"), \" \", @spellcasting.mod)"
+          "label_expr": "lookup(\"ability_short\", @spellcasting.ability, \"Ability\")"
         }
       ]
     },
@@ -451,10 +448,10 @@
       "when": "@spellcasting.ability",
       "expr": "@proficiency_bonus + @spellcasting.mod",
       "derivation": [
-        {"label": "Prof", "label_expr": "concat(\"Prof \", @proficiency_bonus)"},
+        "Prof",
         {
           "label": "Ability",
-          "label_expr": "concat(lookup(\"ability_short\", @spellcasting.ability, \"Ability\"), \" \", @spellcasting.mod)"
+          "label_expr": "lookup(\"ability_short\", @spellcasting.ability, \"Ability\")"
         }
       ],
       "selectors": ["d20.attack", "attack.spell"]

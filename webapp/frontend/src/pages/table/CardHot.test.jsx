@@ -1,6 +1,6 @@
 /**
  * The table card with a block (lane 11 PR 12, #737; IS-414, IS-422, D207):
- * the drawing's GM side — the block, "HP 44 / 58 −5 −1 +", "Frightened 1",
+ * the drawing's GM side — the block, "HP 44 / 58 −5 −1 +1 +5", "Frightened 1",
  * "+ Condition" — as hot writes, to the page's sheet for a wiki card and to
  * the card itself for a rules card.
  */
@@ -9,7 +9,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CardFace, hasMore } from "./CardFace.jsx";
 import { CardHot, TableHotContext, ruleHpMax } from "./CardHot.jsx";
-import { postSheetResources } from "../../api/sheets.js";
+import { fetchSheetDefinition, postSheetResources } from "../../api/sheets.js";
 import { postShelfCardResources } from "../../api/shelf.js";
 
 vi.mock("../../api/sheets.js", () => ({
@@ -90,7 +90,9 @@ describe("a wiki card with a block (IS-422)", () => {
     expect(within(hp).getByText("/ 58")).toBeInTheDocument();
     expect(within(hp).getByRole("button", { name: "−5 HP" })).toBeInTheDocument();
     expect(within(hp).getByRole("button", { name: "−1 HP" })).toBeInTheDocument();
-    expect(within(hp).getByRole("button", { name: "+ HP" })).toBeInTheDocument();
+    expect(within(hp).getByRole("button", { name: "+1 HP" })).toBeInTheDocument();
+    expect(within(hp).getByRole("button", { name: "+5 HP" })).toBeInTheDocument();
+    expect(within(hp).getByRole("button", { name: "Full HP" })).toBeInTheDocument();
     expect(screen.getByText("Frightened 1")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a condition" })).toBeInTheDocument();
     // No roll buttons (D85).
@@ -107,6 +109,16 @@ describe("a wiki card with a block (IS-422)", () => {
     await user.click(screen.getByRole("button", { name: "−5 HP" }));
     expect(postSheetResources).toHaveBeenCalledWith("camp1", "sheet-odile", [{ path: "hp", op: "add", value: -5 }]);
     expect(await screen.findByText("39")).toBeInTheDocument();
+  });
+
+  it("sets the hit points to the maximum with Full HP, a hot write", async () => {
+    postSheetResources.mockResolvedValue({ resources: { hp: { current: 58 }, conditions: {} }, values: { "hp.max": 58 } });
+    const user = userEvent.setup();
+    atTheTable(<CardFace card={ODILE_CARD} />);
+    await user.click(screen.getByRole("button", { name: "Full HP" }));
+    expect(postSheetResources).toHaveBeenCalledWith("camp1", "sheet-odile", [{ path: "hp", op: "set", value: 58 }]);
+    expect(await screen.findByText("58")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Full HP" })).not.toBeInTheDocument();
   });
 
   it("changes a condition from the card", async () => {
@@ -160,6 +172,24 @@ describe("a rules card keeps its own (D207)", () => {
     expect(postShelfCardResources).toHaveBeenCalledWith("s-14", "c-adder", [{ path: "hp", op: "add", value: -5 }]);
     expect(await screen.findByText("20")).toBeInTheDocument();
     await waitFor(() => expect(HAND.onCardResources).toHaveBeenCalledWith("c-adder", { hp: { current: 20 } }));
+  });
+
+  it("heals a rules card to full with Full HP (route #19)", async () => {
+    postShelfCardResources.mockResolvedValue({ resources: { hp: { current: 30 } }, hp_max: 30 });
+    const user = userEvent.setup();
+    atTheTable(<CardFace card={ADDER_CARD} />);
+    await user.click(screen.getByRole("button", { name: "Full HP" }));
+    expect(postShelfCardResources).toHaveBeenCalledWith("s-14", "c-adder", [{ path: "hp", op: "set", value: 30 }]);
+  });
+
+  it("lists the game's conditions on a rules card from its creature definition", async () => {
+    fetchSheetDefinition.mockResolvedValueOnce({ definition: { tables: { conditions: { blinded: "Blinded", prone: "Prone" } } } });
+    const user = userEvent.setup();
+    atTheTable(<CardFace card={ADDER_CARD} />);
+    await user.click(screen.getByRole("button", { name: "Add a condition" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a condition" });
+    expect(await within(dialog).findByRole("button", { name: /^Blinded/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /^Prone/ })).toBeInTheDocument();
   });
 
   it("finds a record's hit points by the names the packs use", () => {
