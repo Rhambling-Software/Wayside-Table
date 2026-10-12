@@ -26,6 +26,7 @@ import * as highlightsApi from "../../api/highlights.js";
 import * as lootApi from "../../api/loot.js";
 import { ApiError } from "../../api/client.js";
 import { FIRST } from "./EventLog.jsx";
+import { HOSTILE, expectInert } from "../../wiki/inert.js";
 import {
   ATTENDANCE,
   EVENTS,
@@ -217,15 +218,23 @@ describe("what happened", () => {
   it("draws a link the server resolved for this reader, and bare words for the rest (D296)", async () => {
     withSession({
       summary: "Under [[The sea wall|the sea wall]] by [[The Hidden Place|a place]].",
-      summary_links: [{ target: "The sea wall", id: "e-wall", campaign_id: "c-1" }],
+      summary_links: [{ target: "The sea wall", id: "5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11", campaign_id: "7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22" }],
     });
     renderPage();
     const what = await section("What happened");
     const wall = await within(what).findByRole("link", { name: "the sea wall" });
-    expect(wall).toHaveAttribute("href", "/campaigns/c-1/wiki/e-wall");
+    expect(wall).toHaveAttribute("href", "/campaigns/7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22/wiki/5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11");
     expect(within(what).queryByRole("link", { name: "a place" })).not.toBeInTheDocument();
     expect(what).toHaveTextContent("by a place.");
     expect(what).not.toHaveTextContent("[[");
+  });
+
+  it("draws nothing a member typed in a summary as an image or a link (D296)", async () => {
+    withSession({ summary: HOSTILE, summary_links: [{ target: "The sea wall", id: "5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11", campaign_id: "7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22" }] });
+    renderPage();
+    const what = await section("What happened");
+    await within(what).findByRole("link", { name: "the wall" });
+    expectInert(what);
   });
 
   it("carries #recording for the old address and the shelf's link (SH-007)", async () => {

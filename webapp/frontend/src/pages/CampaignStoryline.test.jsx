@@ -18,6 +18,7 @@ import CampaignStoryline, {
   rowSub,
 } from "./CampaignStoryline.jsx";
 import { campaignContents } from "../shell/useContents.js";
+import { HOSTILE, expectInert } from "../wiki/inert.js";
 import { routes } from "../App.jsx";
 
 const api = vi.hoisted(() => ({
@@ -178,15 +179,24 @@ describe("Storyline · the story (WK-021, WK-025)", () => {
     api.fetchStoryline.mockResolvedValue(
       storyline({
         body: "Chapter 1 — [[The Ledger|The Ledger]]\n\nUnder [[The sea wall|the sea wall]] by [[Elsewhere|a place]].",
-        body_links: [{ target: "The sea wall", id: "e-wall", campaign_id: CAMPAIGN }],
+        body_links: [{ target: "The sea wall", id: "5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11", campaign_id: "7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22" }],
       }),
     );
     renderPage();
     const wall = await screen.findByRole("link", { name: "the sea wall" });
-    expect(wall).toHaveAttribute("href", `/campaigns/${CAMPAIGN}/wiki/e-wall`);
+    expect(wall).toHaveAttribute("href", "/campaigns/7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22/wiki/5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11");
     expect(screen.queryByRole("link", { name: "a place" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Chapter 1 — The Ledger" })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("[[");
+  });
+
+  it("draws nothing a member typed in the story as an image or a link (D296)", async () => {
+    api.fetchStoryline.mockResolvedValue(
+      storyline({ body: `Chapter 1 — A\n\n${HOSTILE}`, body_links: [{ target: "The sea wall", id: "5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11", campaign_id: "7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22" }] }),
+    );
+    renderPage();
+    await screen.findByRole("link", { name: "the wall" });
+    expectInert(document.querySelector(".qb-story__prose"));
   });
 
   it("names the session it was last written from, not a number it has not got (#760)", async () => {

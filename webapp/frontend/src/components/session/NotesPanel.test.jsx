@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event";
 import NotesPanel from "./NotesPanel.jsx";
 import * as sessionsApi from "../../api/sessions.js";
 import { ApiError } from "../../api/client.js";
+import { HOSTILE, expectInert } from "../../wiki/inert.js";
 
 vi.mock("../../api/sessions.js", () => ({
   fetchSessionNotes: vi.fn(),
@@ -209,16 +210,28 @@ describe("a GM", () => {
           updated_at: "2026-09-21T18:00:00Z",
         },
       ],
-      links: [{ target: "The sea wall", id: "e-wall", campaign_id: "c-1" }],
+      links: [{ target: "The sea wall", id: "5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11", campaign_id: "7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22" }],
     });
     renderAs("u-dana", { isGm: true });
     const fold = (await screen.findByText("Players’ own notes")).closest("details");
     expect(within(fold).getByRole("link", { name: "the sea wall" })).toHaveAttribute(
       "href",
-      "/campaigns/c-1/wiki/e-wall",
+      "/campaigns/7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22/wiki/5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11",
     );
     expect(within(fold).queryByRole("link", { name: "a place" })).not.toBeInTheDocument();
     expect(fold).not.toHaveTextContent("[[");
+  });
+
+  it("draws nothing a player typed in a note as an image or a link (D296)", async () => {
+    sessionsApi.fetchSessionNotes.mockResolvedValue({
+      ...GM_NOTES,
+      players: [{ user: { id: "u-priya", name: "Priya Raghunathan" }, content: HOSTILE, updated_at: "2026-09-21T18:00:00Z" }],
+      links: [{ target: "The sea wall", id: "5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11", campaign_id: "7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22" }],
+    });
+    renderAs("u-dana", { isGm: true });
+    const fold = (await screen.findByText("Players’ own notes")).closest("details");
+    await within(fold).findByRole("link", { name: "the wall" });
+    expectInert(fold);
   });
 
   it("reads each player's own note under their name (D97, D106)", async () => {

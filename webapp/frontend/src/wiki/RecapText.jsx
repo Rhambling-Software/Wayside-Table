@@ -3,7 +3,12 @@
  * real links (D296, #1135).
  *
  * It is `WikiText`'s own inline path (`parseInline` + `InlineTokens`), not a
- * second renderer, so a link here looks and behaves like one in an article,
+ * second renderer, in its allow-list mode (`only: ["link"]`): wiki links are
+ * the only thing drawn as anything but text. An image, a web address, code,
+ * emphasis or a footnote mark typed in a recap, a note or a fact is shown as
+ * the characters typed (never fetched, never followed): the text is any
+ * member's, and an `<img>` would be fetched as the reader opens the page.
+ * So a link here looks and behaves like one in an article,
  * `[[T#Section|x]]` included. What differs is only who decides: the server
  * sends `links` — the targets THIS reader may open, `[{target, id,
  * campaign_id}]` — and a name that is not in it draws as its plain words, with
@@ -20,13 +25,19 @@ import { slug } from "../ui/OnThisPage/index.jsx";
 import { InlineTokens } from "./WikiText.jsx";
 import { MARKER, parseInline } from "./wikiText.js";
 
+/** The only token type a recap, note or fact may draw as anything but text. */
+const ALLOWED = ["link"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const norm = (s) => String(s ?? "").toLowerCase().split(/\s+/).filter(Boolean).join(" ");
 
 /** `links` → the `resolveLink` that `InlineTokens` asks. */
 export function recapResolver(links) {
   const byName = new Map();
   for (const l of links ?? []) {
-    if (l?.target && l.id && l.campaign_id) byName.set(norm(l.target), l);
+    // The address is built from two ids and nothing the text says, so both
+    // must be ids.
+    if (l?.target && UUID.test(l.id ?? "") && UUID.test(l.campaign_id ?? "")) byName.set(norm(l.target), l);
   }
   return (title, section) => {
     const hit = byName.get(norm(title));
@@ -50,7 +61,7 @@ export function recapTokens(text) {
     // An escaped `\[[` is typed text: read what is around it on its own.
     line.split("\\[[").forEach((seg, j) => {
       if (j > 0) out.push({ type: "text", value: "[[" });
-      out.push(...parseInline(seg));
+      out.push(...parseInline(seg, { only: ALLOWED }));
     });
   });
   const kept = [];

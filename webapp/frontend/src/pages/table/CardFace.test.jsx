@@ -5,6 +5,7 @@
 import { render, screen } from "@testing-library/react";
 import { CardFace, hasMore } from "./CardFace.jsx";
 import { displayTitle, kindOf, sourceOf } from "./cardKinds.js";
+import { HOSTILE, expectInert } from "../../wiki/inert.js";
 
 const gen = (tool_id, output, title = "A card") => ({ snapshot: { kind: "generation", tool_id, title, output } });
 
@@ -74,12 +75,22 @@ describe("a card's face", () => {
   it("links a name the server resolved in a wiki card's summary (D296)", () => {
     const card = {
       snapshot: { kind: "lore", entry_type: "settlement", title: "Hold", summary: "Under [[The sea wall|the sea wall]] by [[Elsewhere|a place]]." },
-      links: [{ target: "The sea wall", id: "e-wall", campaign_id: "c-1" }],
+      links: [{ target: "The sea wall", id: "5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11", campaign_id: "7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22" }],
     };
     const { container } = render(<CardFace card={card} open />);
-    expect(screen.getByRole("link", { name: "the sea wall" })).toHaveAttribute("href", "/campaigns/c-1/wiki/e-wall");
+    expect(screen.getByRole("link", { name: "the sea wall" })).toHaveAttribute("href", "/campaigns/7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22/wiki/5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11");
     expect(screen.queryByRole("link", { name: "a place" })).not.toBeInTheDocument();
     expect(container).not.toHaveTextContent("[[");
+  });
+
+  it("draws nothing a member typed on a card as an image or a link (D296)", () => {
+    const card = {
+      snapshot: { kind: "lore", entry_type: "settlement", title: "Hold", summary: HOSTILE },
+      links: [{ target: "The sea wall", id: "5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11", campaign_id: "7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22" }],
+    };
+    const { container } = render(<CardFace card={card} open />);
+    expect(screen.getByRole("link", { name: "the wall" })).toBeInTheDocument();
+    expectInert(container);
   });
 
   it("reads wiki links in a wiki card's summary as their words (#1135)", () => {
