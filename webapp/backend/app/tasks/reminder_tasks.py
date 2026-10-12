@@ -15,7 +15,12 @@ from app.models.lore_entry import LoreEntry
 from app.models.session import Session
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
-from app.services import campaign_service, post_session_tasks as pst, wiki_links, wiki_text
+from app.services import (
+    campaign_service,
+    post_session_tasks as pst,
+    wiki_links,
+    wiki_text,
+)
 from app.services.bot_post_facts import played_facts, rsvp_facts, session_facts
 from app.services.bot_pubsub import (
     publish_bot_event,
