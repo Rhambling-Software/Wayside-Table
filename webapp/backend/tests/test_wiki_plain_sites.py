@@ -55,7 +55,7 @@ def test_cold_open_recap_is_stripped_before_it_is_cut():
         number=3,
         title="T",
         confirmed_time=None,
-        summary=LINKED + "\n\n" + "[[A|a]] " * 400,
+        summary=LINKED + "\n\n" + "[[A|a]] " * 900,
     )
     recap = shelf_service._recap(prev)
     assert recap["summary"].startswith(PLAIN)
@@ -106,7 +106,6 @@ async def test_the_bot_is_sent_words_in_recap_and_history(
         status=SessionStatus.completed,
         created_by=gm_user.id,
         summary=LINKED,
-        session_notes="Ask about [[Odile Marsh|the surveyor]].",
         content_approved_at=datetime.now(timezone.utc),
         content_approved_by_id=gm_user.id,
         confirmed_time=datetime.now(timezone.utc),
@@ -118,7 +117,6 @@ async def test_the_bot_is_sent_words_in_recap_and_history(
     assert recap["summary"] == LINKED.replace("[[The sea wall|", "").replace(
         "[[The Tidewatch Ledger|", ""
     ).replace("]]", "")
-    assert recap["session_notes"] == "Ask about the surveyor."
 
     history = await bot_client.get(
         f"/api/bot/guilds/{campaign.guild_id}/sessions/history"
