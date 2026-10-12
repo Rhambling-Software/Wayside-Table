@@ -71,6 +71,15 @@ describe("a card's face", () => {
     expect(screen.getByText("She stamped it.")).toBeInTheDocument();
   });
 
+  it("reads wiki links in a wiki card's summary as their words (#1135)", () => {
+    const card = {
+      snapshot: { kind: "lore", entry_type: "settlement", title: "Hold", summary: "Under [[The sea wall|the sea wall]]." },
+    };
+    const { container } = render(<CardFace card={card} open />);
+    expect(screen.getByText("Under the sea wall.")).toBeInTheDocument();
+    expect(container).not.toHaveTextContent("[[");
+  });
+
   it("gives a wiki card its summary and today's stat block, labelled by the game", () => {
     const card = {
       snapshot: { kind: "lore", entry_type: "creature", title: "Adder", summary: "A snake.", stats: { values: { ac: 19, perception: "+12" } } },

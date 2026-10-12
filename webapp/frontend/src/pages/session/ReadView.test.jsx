@@ -199,6 +199,21 @@ describe("what happened", () => {
     expect(within(what).getByText(/Under a stone at the tideline/)).toBeInTheDocument();
   });
 
+  it("reads wiki links in the summary as their words, never as [[ ]] (#1135)", async () => {
+    withSession({
+      summary:
+        "The stair under [[The sea wall|the sea wall]] ended at the gate the [[The Tidewatch Ledger|ledger]] calls the first.",
+    });
+    renderPage();
+    const what = await section("What happened");
+    expect(
+      await within(what).findByText(
+        "The stair under the sea wall ended at the gate the ledger calls the first.",
+      ),
+    ).toBeInTheDocument();
+    expect(what).not.toHaveTextContent("[[");
+  });
+
   it("carries #recording for the old address and the shelf's link (SH-007)", async () => {
     renderPage();
     const what = await section("What happened");

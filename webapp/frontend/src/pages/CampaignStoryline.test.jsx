@@ -188,6 +188,13 @@ describe("Storyline · the story (WK-021, WK-025)", () => {
     ]);
   });
 
+  it("reads wiki links in the story as their words (#1135)", () => {
+    expect(chapters("Chapter 2 — [[The Accord|The Accord]]\n\nUnder [[The sea wall|the sea wall]].")).toEqual([
+      { heading: true, text: "Chapter 2 — The Accord" },
+      { heading: false, text: "Under the sea wall." },
+    ]);
+  });
+
   it("drops a paragraph that is only rule characters, not prose (#773)", () => {
     expect(
       chapters(

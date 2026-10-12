@@ -23,6 +23,7 @@ import { npcGlance } from "../../components/generationPreview.js";
 import { statsOf, textOf } from "./cardKinds.js";
 import { Block, isBlock } from "../sheet/Block.jsx";
 import { CardHot } from "./CardHot.jsx";
+import { plainWikiText } from "../../wiki/plainWikiText.js";
 
 /** A text longer than this is clamped on the glance, with Show more. */
 const LONG = 160;
@@ -136,7 +137,8 @@ function Stats({ card, label, glance }) {
   );
 }
 
-function Line({ text, open }) {
+function Line({ text: raw, open }) {
+  const text = plainWikiText(raw);
   if (!text) return null;
   const clamp = !open && text.length > LONG;
   return <p className={clamp ? "tc__line tc__line--clamp" : "tc__line"}>{text}</p>;

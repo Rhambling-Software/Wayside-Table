@@ -36,6 +36,7 @@ import {
   useAsync,
 } from "../../ui/index.js";
 import { fetchSessionNotes, saveSessionNote } from "../../api/sessions.js";
+import { plainWikiText } from "../../wiki/plainWikiText.js";
 import { dayText, useMinute } from "../../utils/when.js";
 import "./session.css";
 
@@ -258,7 +259,7 @@ export default function NotesPanel({ sessionId, isGm, me, members = [], placehol
               {written.map((p) => (
                 <li key={p.user?.id ?? p.user?.name}>
                   <span className="label">{p.user?.name || "A former member"}</span>
-                  <p className="notes__text">{p.content}</p>
+                  <p className="notes__text">{plainWikiText(p.content)}</p>
                 </li>
               ))}
             </ul>

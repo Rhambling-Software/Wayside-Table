@@ -81,6 +81,7 @@ import {
   updateStoryline,
 } from "../api/campaigns.js";
 import { STORYLINE, THE_STORY, THE_TIMELINE } from "../vocabulary.js";
+import { plainWikiText } from "../wiki/plainWikiText.js";
 import "./CampaignStoryline.css";
 
 /* ── Words for things ─────────────────────────────────────────────────────── */
@@ -141,7 +142,7 @@ const CHAPTER = /^Chapter\s+\d+\s*[—–-]/i;
 const RULE_ONLY = /^[-–—*_\s]{3,}$/;
 
 export function chapters(body) {
-  return (body ?? "")
+  return plainWikiText(body)
     .split(/\n{2,}/)
     .map((text) => text.trim())
     .filter(Boolean)

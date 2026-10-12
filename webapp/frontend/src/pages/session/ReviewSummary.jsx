@@ -27,6 +27,7 @@ import { ApprovalFailed } from "./ReviewRecording.jsx";
 import SummaryVersions from "./SummaryVersions.jsx";
 import { minutesSince } from "./review.js";
 import { refusal } from "./reviewForms.jsx";
+import { plainWikiText } from "../../wiki/plainWikiText.js";
 
 const sentence = (text) => {
   const t = String(text ?? "").trim();
@@ -35,7 +36,7 @@ const sentence = (text) => {
 };
 
 function Plate({ text }) {
-  const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const paragraphs = plainWikiText(text).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
   return (
     <div className="plate sess-plate sess-rev__plate">
       {paragraphs.map((p, i) => (

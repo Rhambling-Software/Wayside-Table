@@ -182,6 +182,23 @@ describe("a GM", () => {
     expect(screen.getByText("Yours, and any other GM of this campaign.")).toBeInTheDocument();
   });
 
+  it("reads wiki links in a player's own note as their words (#1135)", async () => {
+    sessionsApi.fetchSessionNotes.mockResolvedValue({
+      ...GM_NOTES,
+      players: [
+        {
+          user: { id: "u-priya", name: "Priya Raghunathan" },
+          content: "Met [[Odile Marsh|the surveyor]] under [[The sea wall|the sea wall]].",
+          updated_at: "2026-09-21T18:00:00Z",
+        },
+      ],
+    });
+    renderAs("u-dana", { isGm: true });
+    const fold = (await screen.findByText("Players’ own notes")).closest("details");
+    expect(within(fold).getByText("Met the surveyor under the sea wall.")).toBeInTheDocument();
+    expect(fold).not.toHaveTextContent("[[");
+  });
+
   it("reads each player's own note under their name (D97, D106)", async () => {
     renderAs("u-dana", { isGm: true });
     const fold = (await screen.findByText("Players’ own notes")).closest("details");

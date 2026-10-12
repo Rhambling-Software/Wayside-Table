@@ -60,6 +60,7 @@ import {
 import { fetchSessions } from "../../api/sessions.js";
 import { fetchReferenceEntry } from "../../api/contentPacks.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
+import { plainWikiText } from "../../wiki/plainWikiText.js";
 import QuestFacts from "./QuestFacts.jsx";
 import OnTheMap from "./OnTheMap.jsx";
 import { displayTitle } from "../../wiki/PreviewCard.jsx";
@@ -312,7 +313,7 @@ function Margin({ campaignId, entry, isGm }) {
       {facts.length > 0 && (
         <div>
           <h3>Facts</h3>
-          <KV className="leaf__facts" rows={facts.map((f) => [f.label, f.value])} />
+          <KV className="leaf__facts" rows={facts.map((f) => [f.label, plainWikiText(f.value)])} />
         </div>
       )}
       {Object.keys(statValues).length > 0 && (

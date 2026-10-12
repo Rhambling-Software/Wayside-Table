@@ -49,6 +49,7 @@ import ShelfLeft from "./ShelfLeft.jsx";
 import ShownAtTheTable from "./ShownAtTheTable.jsx";
 import TranscriptState from "./TranscriptState.jsx";
 import WhoWasThere from "./WhoWasThere.jsx";
+import { plainWikiText } from "../../wiki/plainWikiText.js";
 import { useRead } from "./useRead.js";
 import {
   attendanceRoster,
@@ -113,7 +114,7 @@ const limitsText = (limits) =>
   limits.map((t) => (/[.!?]$/.test(t) ? t : `${t}.`)).join(" ");
 
 function Summary({ text }) {
-  const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const paragraphs = plainWikiText(text).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
   return (
     <div className="plate sess-plate">
       {paragraphs.map((p, i) => (
