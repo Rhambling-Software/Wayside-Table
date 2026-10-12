@@ -1,1 +1,0 @@
-- **[webapp] The first person to sign in to a new server is its owner** as well as its administrator, so Admin's "Run by" line and hand-the-server-on work from the first day. The J1 journey now walks Admin's leftovers, Backup and the not-an-administrator stop in all three projects.

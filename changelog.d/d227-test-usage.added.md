@@ -1,1 +1,0 @@
-- [webapp] A Test-the-bot run's AI usage now counts in the campaign's usage and credits like any other run, marked as a test (D227). `session_usage.session_id` is nullable; a test row carries `recording_test_id` and `purpose="test"` instead, and Admin → AI usage & speed shows it as "Test the bot".

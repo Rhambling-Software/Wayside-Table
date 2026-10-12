@@ -1,1 +1,0 @@
-- **[repo] The demo seed's dollar-cost usage row is now inside Admin's 30-day window.** It sat on the Salt Crown's last session, months old, so AI usage & speed never showed a cost; it now sits on The Tuesday Tide's latest played session.

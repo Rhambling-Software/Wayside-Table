@@ -1,2 +1,0 @@
-- **[webapp] A damaged image is refused with a message instead of "Internal server error".**
-  Uploading a picture whose file was cut short or whose image data was broken, as a map, a page's picture or an attached file, passed the checks on its header and then failed while Quest Board re-saved it, so the upload answered with a 500 and no reason. It now answers "This image is damaged or incomplete, so it could not be read." and stores nothing. Sound images are unaffected.

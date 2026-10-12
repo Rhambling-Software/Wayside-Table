@@ -1,1 +1,0 @@
-- **[webapp] The demo seed's played sessions load again (#978).** The seed wrote each played session's characters into `canonical_names`, which holds the name generator's picks, so every one of them failed with "This session could not be loaded"; a test now builds every seeded session's page as its GM and as a player.

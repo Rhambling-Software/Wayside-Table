@@ -1,1 +1,0 @@
-- **[webapp] On a character sheet, a GM can change who plays them and who sees the page.** "Played by" links to Members & characters, or reads "Choose who plays them"; editing the sheet adds "Who sees this page" (#1121).

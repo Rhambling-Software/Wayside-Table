@@ -1,1 +1,0 @@
-- [repo] Fixed uploads failing on an install whose `media` volume was created before #914: the one-shot `migrate` service now mounts it and hands it to the app user when it is not already owned by it (one cheap check, no walk of the tree on later starts), so an upgrade repairs it by itself (#1064).
