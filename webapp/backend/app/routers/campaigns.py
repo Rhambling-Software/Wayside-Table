@@ -84,6 +84,7 @@ from datetime import datetime, timedelta, timezone
 from pydantic import BaseModel, Field, field_validator
 from app.schemas.planning import ArcOrderBody
 from app.schemas.session import CampaignNoteEntry, SessionListItem
+from app.schemas.visible_link import VisibleLink
 from app.services import (
     analytics_service,
     audit_service,
@@ -5454,8 +5455,23 @@ async def get_lore_entry(
         mentioned_in=await wiki_links.mentioned_in(
             db, entry, reader.viewer, reader.roster
         ),
+        # The facts in the margin are read with the body's links (D296): one
+        # list, for one reader, of what each name in either means to them.
         links=await wiki_links.links_for(
-            db, campaign_id, entry_out.text, reader.viewer, names
+            db,
+            campaign_id,
+            "\n\n".join(
+                [
+                    entry_out.text or "",
+                    *(
+                        str(f.get("value") or "")
+                        for f in entry_out.sidebar_fields or []
+                        if isinstance(f, dict)
+                    ),
+                ]
+            ),
+            reader.viewer,
+            names,
         ),
         references=await wiki_links.references_for(
             db, campaign_id, entry_out.text, reader.viewer
@@ -7558,6 +7574,8 @@ class StorylineResponse(BaseModel):
     # GM to wonder why their storyline stopped updating itself.
     manually_edited_at: datetime | None = None
     updated_at: datetime
+    # The wiki links in ``body`` that THIS reader may open (D296, #1135).
+    body_links: list[VisibleLink] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -7569,7 +7587,7 @@ class StorylineUpdate(BaseModel):
 @router.get("/{campaign_id}/storyline", response_model=StorylineResponse)
 async def get_storyline(
     campaign_id: uuid.UUID,
-    _: User = Depends(require_campaign_member),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> StorylineResponse:
     """Return the campaign storyline (all members)."""
@@ -7583,14 +7601,18 @@ async def get_storyline(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="No storyline yet."
         )
-    return StorylineResponse.model_validate(storyline)
+    out = StorylineResponse.model_validate(storyline)
+    out.body_links = await wiki_links.visible_links_for_user(
+        db, campaign_id, current_user.id, storyline.body
+    )
+    return out
 
 
 @router.patch("/{campaign_id}/storyline", response_model=StorylineResponse)
 async def patch_storyline(
     campaign_id: uuid.UUID,
     body: StorylineUpdate,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> StorylineResponse:
     """GM manual edit of the storyline body.
@@ -7618,7 +7640,11 @@ async def patch_storyline(
         storyline.manually_edited_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(storyline)
-    return StorylineResponse.model_validate(storyline)
+    out = StorylineResponse.model_validate(storyline)
+    out.body_links = await wiki_links.visible_links_for_user(
+        db, campaign_id, current_user.id, storyline.body
+    )
+    return out
 
 
 @router.post(

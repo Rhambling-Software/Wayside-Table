@@ -257,6 +257,9 @@ async def get_session(
     # After the session (SESS-3): what the summary was written without, which
     # every member reads, and the window behind a deleted recording.
     response.summary_limits = await session_service.summary_limits(db, session)
+    response.summary_links = await wiki_links.visible_links_for_user(
+        db, session.campaign_id, current_user.id, session.summary
+    )
     response.audio_retention_days = await session_service.deleted_recording_window(
         db, session
     )
@@ -328,6 +331,9 @@ async def update_session(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     response = await session_service.build_session_response(updated, is_gm=True)
+    response.summary_links = await wiki_links.visible_links_for_user(
+        db, updated.campaign_id, current_user.id, updated.summary
+    )
     if plan is not None:
         # What else the move took with it, and where it stopped (#804).
         response.ripple = session_service.ripple_preview(plan)

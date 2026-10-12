@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.schemas.text_version import PersonRef, TextVersionListItem
+from app.schemas.visible_link import VisibleLink
 
 #: As the old note editor was bounded.
 MAX_NOTE_CHARS = 50000
@@ -63,6 +64,9 @@ class SessionNotesResponse(BaseModel):
     table: NoteOut | None
     gm: NoteOut | None = None
     players: list[PlayerNoteOut] | None = None
+    # The wiki links in the players' notes that THIS reader (a GM) may open
+    # (D296, #1135).
+    links: list[VisibleLink] = Field(default_factory=list)
 
 
 class NotePut(BaseModel):

@@ -57,6 +57,7 @@ from app.models.lore_entry import (
     LoreReference,
 )
 from app.services import wiki_audience, wiki_text
+from app.services import audience_service
 from app.services.audience_service import Roster, Viewer
 
 # ── Parsing ──────────────────────────────────────────────────────────────────
@@ -550,6 +551,70 @@ async def links_for(
     return out
 
 
+async def visible_links(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    viewer: Viewer,
+    *texts: str | None,
+    names: NameIndex | None = None,
+) -> list[dict]:
+    """The pages *viewer* may open that the ``[[links]]`` in *texts* mean, as
+    ``{"target": <as written>, "id": <entry id>}``, one row a name (#1135).
+
+    For text that is shown as prose outside a page (a recap, a note, a fact):
+    the browser draws a link only for a target listed here, and the words for
+    every other. A name that means a page the viewer can't see, no page at
+    all, or several pages (the disambiguation page is the article's) is
+    **left out entirely**, so the answer can't tell the two apart or count
+    what is hidden. Embeds are not links. Three queries for the names, one
+    for the audience, however many links and texts there are.
+    """
+    order: dict[str, str] = {}
+    for text in texts:
+        if not text or "[[" not in text:
+            continue
+        for link in parse(text)[0]:
+            if not link.embed:
+                order.setdefault(key(link.title), link.title)
+    if not order:
+        return []
+    names = names or await load_names(db, campaign_id)
+    candidates = {e for name_key in order for e in names.candidates(name_key)}
+    visible = await wiki_audience.visible_page_ids(db, viewer, candidates)
+    visible -= names.hidden_from(viewer)
+    out = []
+    for name_key, title in order.items():
+        state, found = names.for_reader(name_key, visible)
+        if state == "page":
+            out.append({"target": title, "id": found[0]})
+    return out
+
+
+async def visible_links_for_user(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    user_id: uuid.UUID,
+    *texts: str | None,
+) -> list[dict]:
+    """:func:`visible_links` for a signed-in user: their audience is read
+    from the campaign's roster. Nothing is queried when no text has a link."""
+    if not any(t and "[[" in t for t in texts):
+        return []
+    roster = await audience_service.load_roster(db, campaign_id)
+    return await visible_links(db, campaign_id, roster.viewer(user_id), *texts)
+
+
+async def visible_links_as_gm(
+    db: AsyncSession, campaign_id: uuid.UUID, *texts: str | None
+) -> list[dict]:
+    """:func:`visible_links` for a surface only a GM is ever sent (the prep
+    sheet), where every live page is theirs to open."""
+    if not any(t and "[[" in t for t in texts):
+        return []
+    viewer = Viewer(user_id=uuid.UUID(int=0), is_member=True, is_gm=True)
+    return await visible_links(db, campaign_id, viewer, *texts)
+
+
 async def pages_named(
     db: AsyncSession, campaign_id: uuid.UUID, name: str, viewer: Viewer
 ) -> list[dict]:
@@ -966,6 +1031,9 @@ __all__ = [
     "index_page",
     "key",
     "links_for",
+    "visible_links",
+    "visible_links_for_user",
+    "visible_links_as_gm",
     "load_names",
     "mentioned_in",
     "pages_linking",

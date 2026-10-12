@@ -58,10 +58,21 @@ def test_cold_open_recap_is_stripped_before_it_is_cut():
         summary=LINKED + "\n\n" + "[[A|a]] " * 900,
     )
     recap = shelf_service._recap(prev)
+    # Cut, so it goes out as words, stripped before the cut (D296).
     assert recap["summary"].startswith(PLAIN)
     assert "[[" not in recap["summary"] and "]]" not in recap["summary"]
     assert recap["truncated"] is True
-    assert all("[[" not in p for p in recap["closing_paragraphs"])
+    # Closing paragraphs are whole, so they keep their links for the app.
+    assert "[[A|a]]" in recap["closing_paragraphs"][-1]
+
+
+def test_a_cold_open_recap_that_fits_keeps_its_links():
+    prev = SimpleNamespace(
+        id="s1", number=3, title="T", confirmed_time=None, summary=LINKED
+    )
+    recap = shelf_service._recap(prev)
+    assert recap["summary"] == LINKED
+    assert recap["truncated"] is False
 
 
 def test_search_excerpts_never_show_or_cut_the_markup():
