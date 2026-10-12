@@ -3498,6 +3498,43 @@ class Builder(WikiMixin, SheetsMixin):
                         created_at=end + timedelta(minutes=30),
                     )
                 )
+                # The latest played session bills like a hosted deployment
+                # would: the one costed row, so "the cost/time split both
+                # draw" beside the main campaign's self-hosted rows. It sits
+                # here, not on the Salt Crown, because AI usage & speed reports
+                # the last 30 days only and the Salt Crown ended months ago.
+                if session.number == max(
+                    t.number for t in world.TUESDAY_SESSIONS if t.played
+                ):
+                    processed = end + timedelta(minutes=20)
+                    self.add(
+                        SessionUsage(
+                            id=self.did(f"usage:{key}:{session.number}:hosted"),
+                            session_id=sid,
+                            campaign_id=TUESDAY_ID,
+                            started_at=processed - timedelta(minutes=15),
+                            finished_at=processed,
+                            wall_clock_seconds=900.0,
+                            audio_seconds_submitted=3600.0,
+                            audio_seconds_transcribed=3600.0,
+                            asr_provider="openai",
+                            asr_model="whisper-large-v3-turbo",
+                            asr_endpoint_host="api.groq.com",
+                            asr_seconds=180.0,
+                            asr_cost_usd=Decimal("0.41"),
+                            llm_provider="openai",
+                            llm_model="gpt-4o-mini",
+                            llm_endpoint_host="api.openai.com",
+                            llm_calls=6,
+                            llm_prompt_tokens=41_000,
+                            llm_completion_tokens=2_100,
+                            llm_seconds=95.0,
+                            llm_cost_usd=Decimal("0.09"),
+                            cost_is_estimate=True,
+                            pricing_as_of=end.date(),
+                            status="succeeded",
+                        )
+                    )
                 for person in ("member", "jun", "ines"):
                     self.add(
                         SessionAttendance(
@@ -3719,38 +3756,6 @@ class Builder(WikiMixin, SheetsMixin):
                 created_at=processed + timedelta(minutes=30),
             )
         )
-        # The last successful session bills like a hosted deployment would —
-        # "the cost/time split both draw" alongside the self-hosted rows the
-        # two main campaigns already write.
-        if session.number == len(world.SALT_CROWN_SESSIONS) - 1:
-            self.add(
-                SessionUsage(
-                    id=self.did(f"usage:admin:{key}:{session.number}:hosted"),
-                    session_id=sid,
-                    campaign_id=campaign_id,
-                    started_at=processed - timedelta(minutes=15),
-                    finished_at=processed,
-                    wall_clock_seconds=900.0,
-                    audio_seconds_submitted=3600.0,
-                    audio_seconds_transcribed=3600.0,
-                    asr_provider="openai",
-                    asr_model="whisper-large-v3-turbo",
-                    asr_endpoint_host="api.groq.com",
-                    asr_seconds=180.0,
-                    asr_cost_usd=Decimal("0.41"),
-                    llm_provider="openai",
-                    llm_model="gpt-4o-mini",
-                    llm_endpoint_host="api.openai.com",
-                    llm_calls=6,
-                    llm_prompt_tokens=41_000,
-                    llm_completion_tokens=2_100,
-                    llm_seconds=95.0,
-                    llm_cost_usd=Decimal("0.09"),
-                    cost_is_estimate=True,
-                    pricing_as_of=when.date(),
-                    status="succeeded",
-                )
-            )
 
     async def salt_crown_campaign(self) -> None:
         key = world.SALT_CROWN_KEY
