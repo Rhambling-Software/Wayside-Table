@@ -158,10 +158,57 @@ def _scan(text: str | None):
         if f:
             yield i, f, None
             continue
-        for m in LINK.finditer(INLINE_CODE.sub(lambda c: " " * len(c.group(0)), line)):
+        for m in _links_in(line):
             target, _, _shown = m.group(2).partition("|")
             if target.partition("#")[0].strip():
                 yield i, None, m
+
+
+def _links_in(line: str):
+    """Each ``[[…]]`` / ``![[…]]`` match in one line, outside inline code."""
+    return LINK.finditer(INLINE_CODE.sub(lambda c: " " * len(c.group(0)), line))
+
+
+def plain_text(text: str | None) -> str:
+    """*text* as a reader should see it where wiki markup is not drawn: a
+    recap, a note or a fact quoted in an email, a post, a list (#1135).
+
+    ``[[T|shown]]`` is ``shown``; ``[[T]]`` and ``[[T#Section]]`` are ``T``
+    (what the article shows for a link with no text of its own, section
+    dropped); ``![[file]]`` is nothing, with no doubled space left behind; an
+    escaped ``\\[[x]]`` is ``[[x]]`` as typed; a ``:::`` marker line is never
+    shown. Everything else is left exactly as written. The same cases are run
+    by the frontend's ``plainWikiText`` (``conformance/wiki_plain/``).
+
+    This is not a projection: it decides nothing about who may read a block,
+    and a session's summary or a note is not block text.
+    """
+    if not text:
+        return text or ""
+    out: list[str] = []
+    for line in wiki_text.normalise(text).split("\n"):
+        if wiki_text.is_marker(line):
+            continue
+        embedded = False
+        if "[[" in line:
+            parts: list[str] = []
+            at = 0
+            for m in _links_in(line):
+                parts.append(line[at : m.start()])
+                at = m.end()
+                if m.group(1) == "!":
+                    embedded = True
+                    continue
+                target, _, shown = m.group(2).partition("|")
+                parts.append(shown.strip() or target.partition("#")[0].strip())
+            parts.append(line[at:])
+            line = "".join(parts).replace("\\[[", "[[")
+        if embedded:
+            line = re.sub(r"[ \t]{2,}", " ", line).strip()
+            if not line:
+                continue
+        out.append(line)
+    return "\n".join(out)
 
 
 def count(text: str | None) -> int:

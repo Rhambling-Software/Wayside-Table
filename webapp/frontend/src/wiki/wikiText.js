@@ -37,7 +37,7 @@
 // ── Lines ────────────────────────────────────────────────────────────────────
 
 /** A marker line: `:::` after only spaces or tabs (`wiki_text.py`'s `MARKER`). */
-const MARKER = /^[ \t]*:::(.*)$/;
+export const MARKER = /^[ \t]*:::(.*)$/;
 /** `\:::`, however many backslashes: how a literal `:::` is written. */
 const ESCAPED = /^([ \t]*)\\(\\*:::.*)$/;
 const HEADING = /^(#{1,6})\s+(.+?)\s*#*$/;
@@ -318,7 +318,7 @@ function parseLinkInner(inner) {
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
 const SAFE_SRC = /^(https?:\/\/|\/api\/campaigns\/[\w-]+\/files\/|\/media\/)/i;
 
-function extractAtoms(src) {
+export function extractAtoms(src) {
   const keep = [];
   const put = (atom) => {
     const ph = String.fromCodePoint(0xe000 + keep.length);
