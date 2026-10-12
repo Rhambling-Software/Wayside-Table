@@ -10,6 +10,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.5.0] — 2026-10-12
+
+The redesign: every page rebuilt in twelve lanes, each reviewed and signed off by
+the owner on a dev server running prereleases (`4.5.0-rc1` to `-rc12`).
+
+**Upgrading from 4.4.1**
+
+- **58 database migrations.** Back up first, then run `make migrate-safe` from the
+  new release before `docker compose up -d`; it runs the preflight, a backup and the
+  migrations from the new images and touches no running service. Rehearsed on a copy
+  of a production database: all 58 applied in under a minute.
+- **`BOT_CONTRACT_VERSION` goes from 1 to 2.** The backend and the bot must be
+  updated together; a bot from 4.4.1 refuses to start against this backend, and says
+  why. The compose files in this tag name both images at `4.5.0`.
+- Old stat blocks are converted to sheets by a migration, keeping who could see them,
+  and existing quests become wiki pages.
+
 **Added**
 
 - **Notifications leave the instance properly: Discord DMs, the GM's warnings, and
