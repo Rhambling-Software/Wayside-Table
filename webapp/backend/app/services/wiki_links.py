@@ -275,7 +275,7 @@ def plain_fragment(text: str | None) -> str:
         return text or ""
     text = _CLOSE_HEAD.sub("", text, count=1) if "]]" in text else text
     text = _OPEN_TAIL.sub("", text, count=1) if "[[" in text else text
-    return plain_text(text)
+    return plain_text(text).strip()
 
 
 # ── Names ────────────────────────────────────────────────────────────────────
