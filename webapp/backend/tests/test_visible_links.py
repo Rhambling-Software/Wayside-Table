@@ -191,7 +191,6 @@ async def test_session_detail_carries_only_visible_links(
     campaign_with_player: Campaign,
     gm_user: User,
     player_client: AsyncClient,
-    gm_client: AsyncClient,
 ):
     c = campaign_with_player
     vault, seen = await _hidden_world(db, c)
@@ -215,6 +214,25 @@ async def test_session_detail_carries_only_visible_links(
     assert str(vault.id) not in raw
     assert "Hidden Vault" not in raw
 
+
+async def test_session_detail_gives_a_gm_every_link(
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    gm_client: AsyncClient,
+):
+    c = campaign_with_player
+    vault, seen = await _hidden_world(db, c)
+    s = Session(
+        campaign_id=c.id,
+        title="Played",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+        summary=RECAP,
+    )
+    db.add(s)
+    await db.flush()
     gm = await gm_client.get(f"/api/sessions/{s.id}")
     assert {r["id"] for r in gm.json()["summary_links"]} == {
         str(seen.id),
