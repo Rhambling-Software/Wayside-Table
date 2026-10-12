@@ -7602,9 +7602,12 @@ async def get_storyline(
             status_code=status.HTTP_404_NOT_FOUND, detail="No storyline yet."
         )
     out = StorylineResponse.model_validate(storyline)
-    out.body_links = await wiki_links.visible_links_for_user(
-        db, campaign_id, current_user.id, storyline.body
-    )
+    out.body_links = [
+        VisibleLink(**row)
+        for row in await wiki_links.visible_links_for_user(
+            db, campaign_id, current_user.id, storyline.body
+        )
+    ]
     return out
 
 
@@ -7641,9 +7644,12 @@ async def patch_storyline(
     await db.commit()
     await db.refresh(storyline)
     out = StorylineResponse.model_validate(storyline)
-    out.body_links = await wiki_links.visible_links_for_user(
-        db, campaign_id, current_user.id, storyline.body
-    )
+    out.body_links = [
+        VisibleLink(**row)
+        for row in await wiki_links.visible_links_for_user(
+            db, campaign_id, current_user.id, storyline.body
+        )
+    ]
     return out
 
 

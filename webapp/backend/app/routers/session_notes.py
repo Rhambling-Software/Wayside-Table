@@ -43,6 +43,7 @@ from app.schemas.session_note import (
     QuickNoteOut,
     SessionNotesResponse,
 )
+from app.schemas.visible_link import VisibleLink
 from app.services import session_note_service, text_versions, wiki_links
 
 router = APIRouter()
@@ -134,12 +135,15 @@ async def get_notes(
             )
             for note, user in seen.players
         ]
-        body.links = await wiki_links.visible_links_for_user(
-            db,
-            session.campaign_id,
-            current_user.id,
-            *(p.content for p in body.players),
-        )
+        body.links = [
+            VisibleLink(**row)
+            for row in await wiki_links.visible_links_for_user(
+                db,
+                session.campaign_id,
+                current_user.id,
+                *(p.content for p in body.players),
+            )
+        ]
     return JSONResponse(content=body.model_dump(mode="json", exclude_unset=True))
 
 
