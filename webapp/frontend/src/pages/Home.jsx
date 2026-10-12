@@ -267,7 +267,7 @@ function StarWish({ prompt, many = false, onDone }) {
       <div>
         <b id={askId}>{`${session}${where}, last night: one star, one wish?`}</b>
         <p className="form__hint">
-          {`A line each, for ${gm}. Optional; gone tomorrow either way.`}
+          {`A line each, for ${gm}. Optional.`}
         </p>
       </div>
       <Field

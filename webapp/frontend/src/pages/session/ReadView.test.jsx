@@ -214,6 +214,20 @@ describe("what happened", () => {
     expect(what).not.toHaveTextContent("[[");
   });
 
+  it("draws a link the server resolved for this reader, and bare words for the rest (D296)", async () => {
+    withSession({
+      summary: "Under [[The sea wall|the sea wall]] by [[The Hidden Place|a place]].",
+      summary_links: [{ target: "The sea wall", id: "e-wall", campaign_id: "c-1" }],
+    });
+    renderPage();
+    const what = await section("What happened");
+    const wall = await within(what).findByRole("link", { name: "the sea wall" });
+    expect(wall).toHaveAttribute("href", "/campaigns/c-1/wiki/e-wall");
+    expect(within(what).queryByRole("link", { name: "a place" })).not.toBeInTheDocument();
+    expect(what).toHaveTextContent("by a place.");
+    expect(what).not.toHaveTextContent("[[");
+  });
+
   it("carries #recording for the old address and the shelf's link (SH-007)", async () => {
     renderPage();
     const what = await section("What happened");

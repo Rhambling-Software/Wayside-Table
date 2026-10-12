@@ -61,7 +61,7 @@ async def test_a_visible_page_resolves_for_a_player(
     out = await wiki_links.visible_links(
         db, campaign_with_player.id, viewer, "Under [[The sea wall|the wall]]."
     )
-    assert out == [{"target": "The sea wall", "id": wall.id}]
+    assert out == [{"target": "The sea wall", "id": wall.id, "campaign_id": campaign_with_player.id}]
 
 
 async def test_names_match_the_way_the_wiki_matches_them(
@@ -107,7 +107,7 @@ async def test_a_player_is_given_nothing_they_may_not_read(
 
     viewer = await _viewer(db, c, player_user)
     out = await wiki_links.visible_links(db, c.id, viewer, text)
-    assert out == [{"target": "Seen", "id": seen.id}]
+    assert out == [{"target": "Seen", "id": seen.id, "campaign_id": c.id}]
 
     gm = await _viewer(db, c, gm_user)
     gm_out = await wiki_links.visible_links(db, c.id, gm, text)
@@ -208,7 +208,7 @@ async def test_session_detail_carries_only_visible_links(
     resp = await player_client.get(f"/api/sessions/{s.id}")
     assert resp.status_code == 200
     assert resp.json()["summary_links"] == [
-        {"target": "The sea wall", "id": str(seen.id)}
+        {"target": "The sea wall", "id": str(seen.id), "campaign_id": str(c.id)}
     ]
     raw = json.dumps(resp.json())
     assert str(vault.id) not in raw
@@ -274,7 +274,7 @@ async def test_cold_open_carries_only_visible_links(
     # The markup reaches the app (it draws the links); the list names only
     # what this reader may open.
     assert "[[The sea wall|the wall]]" in recap["summary"]
-    assert recap["links"] == [{"target": "The sea wall", "id": str(seen.id)}]
+    assert recap["links"] == [{"target": "The sea wall", "id": str(seen.id), "campaign_id": str(c.id)}]
     raw = json.dumps(resp.json())
     assert str(vault.id) not in raw and "Hidden Vault" not in raw
 
@@ -290,7 +290,7 @@ async def test_storyline_carries_only_visible_links(
     await db.flush()
     resp = await player_client.get(f"/api/campaigns/{c.id}/storyline")
     assert resp.status_code == 200
-    assert resp.json()["body_links"] == [{"target": "The sea wall", "id": str(seen.id)}]
+    assert resp.json()["body_links"] == [{"target": "The sea wall", "id": str(seen.id), "campaign_id": str(c.id)}]
     assert str(vault.id) not in json.dumps(resp.json())
 
 
@@ -325,5 +325,5 @@ async def test_a_gm_reads_the_links_in_players_notes(
     await db.flush()
     resp = await gm_client.get(f"/api/sessions/{s.id}/notes")
     assert resp.status_code == 200
-    assert resp.json()["links"] == [{"target": "The sea wall", "id": str(seen.id)}]
+    assert resp.json()["links"] == [{"target": "The sea wall", "id": str(seen.id), "campaign_id": str(c.id)}]
 

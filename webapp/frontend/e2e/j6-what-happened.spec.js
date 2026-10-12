@@ -196,8 +196,15 @@ test.describe("J6 a player finds out what happened", () => {
     await expect(previously).toContainText(PAST);
     await expect(previously).toContainText(lastLine(PAST));
     // No wiki markup anywhere on This week (#1135): not in the recap, not in
-    // the "Last time" line beside it.
+    // the "Last time" line beside it. The recap's [[Sister Quill]] is a real
+    // link here, to the seeded table-visible page (D296); its
+    // [[Evening tide|the evening tide]] names no page, so it is bare words.
     expect(await page.locator("body").innerText()).not.toContain("[[");
+    await expect(previously.getByRole("link", { name: "Sister Quill", exact: true })).toHaveAttribute(
+      "href",
+      /\/campaigns\/[^/]+\/wiki\/[0-9a-f-]{36}$/,
+    );
+    await expect(previously.getByRole("link", { name: "the evening tide" })).toHaveCount(0);
 
     // …and the way to the rest of it. The aside's Last time is the same
     // session by a second door; a page that offered two doors to two different
@@ -268,8 +275,15 @@ test.describe("J6 a player finds out what happened", () => {
 
     const happened = sectionOf(page, "What happened");
     await expect(happened).toContainText(PAST);
-    // …and on the Read tab, in words rather than in brackets (#1135).
+    // …and on the Read tab, in words rather than in brackets (#1135), with
+    // the same link to the page this reader may open and none for the name
+    // that has no page (D296).
     expect(await page.locator("body").innerText()).not.toContain("[[");
+    await expect(happened.getByRole("link", { name: "Sister Quill", exact: true })).toHaveAttribute(
+      "href",
+      /\/campaigns\/[^/]+\/wiki\/[0-9a-f-]{36}$/,
+    );
+    await expect(happened.getByRole("link", { name: "the evening tide" })).toHaveCount(0);
     // Approved, by whom, and so final: the table is not asked about it (D96).
     await expect(happened).toContainText(
       new RegExp(`Approved by ${people.dana.name.split(" ")[0]} on `),

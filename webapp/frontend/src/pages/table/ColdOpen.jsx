@@ -18,6 +18,7 @@
 import { useState } from "react";
 import { Button, Icon } from "../../ui/index.js";
 import { closingOf, useColdOpen } from "../../components/session/PreviouslyOn.jsx";
+import { RecapText } from "../../wiki/RecapText.jsx";
 import { sessionLabel } from "../../vocabulary.js";
 
 const dismissKey = (sessionId) => `qb.coldopen.dismissed.${sessionId}`;
@@ -75,7 +76,7 @@ export function ColdOpen({ sessionId, routed }) {
         {recap.title && recap.number != null ? `, ${recap.title}` : ""}
       </span>
       <p>
-        {last}{" "}
+        <RecapText text={last} links={recap.links} />{" "}
         <a className="linkish" {...routed(`/sessions/${recap.session_id}`)}>
           Read all of it
         </a>

@@ -199,6 +199,28 @@ describe("a GM", () => {
     expect(fold).not.toHaveTextContent("[[");
   });
 
+  it("links a name the server resolved in a player's own note (D296)", async () => {
+    sessionsApi.fetchSessionNotes.mockResolvedValue({
+      ...GM_NOTES,
+      players: [
+        {
+          user: { id: "u-priya", name: "Priya Raghunathan" },
+          content: "Under [[The sea wall|the sea wall]] by [[Elsewhere|a place]].",
+          updated_at: "2026-09-21T18:00:00Z",
+        },
+      ],
+      links: [{ target: "The sea wall", id: "e-wall", campaign_id: "c-1" }],
+    });
+    renderAs("u-dana", { isGm: true });
+    const fold = (await screen.findByText("Players’ own notes")).closest("details");
+    expect(within(fold).getByRole("link", { name: "the sea wall" })).toHaveAttribute(
+      "href",
+      "/campaigns/c-1/wiki/e-wall",
+    );
+    expect(within(fold).queryByRole("link", { name: "a place" })).not.toBeInTheDocument();
+    expect(fold).not.toHaveTextContent("[[");
+  });
+
   it("reads each player's own note under their name (D97, D106)", async () => {
     renderAs("u-dana", { isGm: true });
     const fold = (await screen.findByText("Players’ own notes")).closest("details");

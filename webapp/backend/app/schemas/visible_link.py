@@ -14,3 +14,5 @@ class VisibleLink(BaseModel):
     target: str
     """The title as written in the text (any case or spacing is matched)."""
     id: uuid.UUID
+    campaign_id: uuid.UUID
+    """Where the page is, so a link can be drawn from this row alone."""

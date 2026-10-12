@@ -71,6 +71,17 @@ describe("a card's face", () => {
     expect(screen.getByText("She stamped it.")).toBeInTheDocument();
   });
 
+  it("links a name the server resolved in a wiki card's summary (D296)", () => {
+    const card = {
+      snapshot: { kind: "lore", entry_type: "settlement", title: "Hold", summary: "Under [[The sea wall|the sea wall]] by [[Elsewhere|a place]]." },
+      links: [{ target: "The sea wall", id: "e-wall", campaign_id: "c-1" }],
+    };
+    const { container } = render(<CardFace card={card} open />);
+    expect(screen.getByRole("link", { name: "the sea wall" })).toHaveAttribute("href", "/campaigns/c-1/wiki/e-wall");
+    expect(screen.queryByRole("link", { name: "a place" })).not.toBeInTheDocument();
+    expect(container).not.toHaveTextContent("[[");
+  });
+
   it("reads wiki links in a wiki card's summary as their words (#1135)", () => {
     const card = {
       snapshot: { kind: "lore", entry_type: "settlement", title: "Hold", summary: "Under [[The sea wall|the sea wall]]." },

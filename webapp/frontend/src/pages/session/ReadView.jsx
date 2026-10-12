@@ -49,7 +49,7 @@ import ShelfLeft from "./ShelfLeft.jsx";
 import ShownAtTheTable from "./ShownAtTheTable.jsx";
 import TranscriptState from "./TranscriptState.jsx";
 import WhoWasThere from "./WhoWasThere.jsx";
-import { plainWikiText } from "../../wiki/plainWikiText.js";
+import { RecapText } from "../../wiki/RecapText.jsx";
 import { useRead } from "./useRead.js";
 import {
   attendanceRoster,
@@ -113,13 +113,13 @@ export const leadFor = (session, members, data) =>
 const limitsText = (limits) =>
   limits.map((t) => (/[.!?]$/.test(t) ? t : `${t}.`)).join(" ");
 
-function Summary({ text }) {
-  const paragraphs = plainWikiText(text).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+function Summary({ text, links }) {
+  const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
   return (
     <div className="plate sess-plate">
       {paragraphs.map((p, i) => (
         <p className="prose sess-plate__p" key={i}>
-          {p}
+          <RecapText text={p} links={links} />
         </p>
       ))}
     </div>
@@ -184,7 +184,7 @@ export default function ReadView({
         </div>
 
         {summary && !working ? (
-          <Summary text={summary} />
+          <Summary text={summary} links={session.summary_links} />
         ) : (
           <p className="muted sess-read__none">No summary yet.</p>
         )}

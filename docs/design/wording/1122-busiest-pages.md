@@ -13,7 +13,7 @@ explanatory callouts on frequent pages (D20). Only real changes are listed.
 |---|---|---|
 | Needs you failed to load, banner body | Your campaigns are below as usual. | Your campaigns are below. |
 | One star, one wish, thank-you body | {GM} sees every star and wish with {session}’s recap — without names, unless you put yours in. | {GM} sees them with {session}’s recap, unnamed unless you signed. |
-| One star, one wish, hint | A line each, for {GM}. Not required, and gone from here tomorrow either way. | A line each, for {GM}. Optional; gone tomorrow either way. |
+| One star, one wish, hint | A line each, for {GM}. Not required, and gone from here tomorrow either way. | A line each, for {GM}. Optional. |
 | One star, one wish, "Sign it" toggle hint | Off, {GM} sees the lines without knowing whose they are. | Off, {GM} cannot see whose they are. |
 | Join, joined banner body | It is in your campaigns now. | It is in your campaigns. |
 | Join, asked-to-join banner body | Its GM approves new players. It appears here once they say yes. | It appears here once its GM approves. |

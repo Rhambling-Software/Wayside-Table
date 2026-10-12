@@ -1,0 +1,1 @@
+- **[webapp] Home's "One star, one wish" prompt now says just "Optional."** The hint reads "A line each, for {GM}. Optional."; the "gone tomorrow either way" tail is dropped.

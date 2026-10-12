@@ -35,6 +35,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Busy, Button, Icon } from "../../ui/index.js";
 import { fetchSessionReveals } from "../../api/shelf.js";
 import { closingOf, useColdOpen } from "../../components/session/PreviouslyOn.jsx";
+import { RecapText } from "../../wiki/RecapText.jsx";
 import { useSeconds } from "../../shell/usePoll.js";
 import { FlagConcern } from "../safety/FlagConcern.jsx";
 import { TableBar } from "./TableBar.jsx";
@@ -134,7 +135,9 @@ function Recap({ sessionId }) {
       <span className="label" id="recap-head">
         <Icon name="recap" /> Previously on
       </span>
-      <p>{last}</p>
+      <p>
+        <RecapText text={last} links={recap.links} />
+      </p>
       <div>
         <Button size="sm" variant="ghost" aria-expanded="true" onClick={() => fold(true)}>
           Hide

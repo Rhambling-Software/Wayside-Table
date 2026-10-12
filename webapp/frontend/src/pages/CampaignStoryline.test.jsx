@@ -174,6 +174,21 @@ describe("Storyline · the story (WK-021, WK-025)", () => {
     expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(4);
   });
 
+  it("links a name the server resolved in the story and leaves the rest as words (D296)", async () => {
+    api.fetchStoryline.mockResolvedValue(
+      storyline({
+        body: "Chapter 1 — [[The Ledger|The Ledger]]\n\nUnder [[The sea wall|the sea wall]] by [[Elsewhere|a place]].",
+        body_links: [{ target: "The sea wall", id: "e-wall", campaign_id: CAMPAIGN }],
+      }),
+    );
+    renderPage();
+    const wall = await screen.findByRole("link", { name: "the sea wall" });
+    expect(wall).toHaveAttribute("href", `/campaigns/${CAMPAIGN}/wiki/e-wall`);
+    expect(screen.queryByRole("link", { name: "a place" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Chapter 1 — The Ledger" })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("[[");
+  });
+
   it("names the session it was last written from, not a number it has not got (#760)", async () => {
     renderPage();
     expect(
@@ -188,10 +203,10 @@ describe("Storyline · the story (WK-021, WK-025)", () => {
     ]);
   });
 
-  it("reads wiki links in the story as their words (#1135)", () => {
+  it("reads a chapter heading as words and keeps a paragraph's links for Prose (D296)", () => {
     expect(chapters("Chapter 2 — [[The Accord|The Accord]]\n\nUnder [[The sea wall|the sea wall]].")).toEqual([
       { heading: true, text: "Chapter 2 — The Accord" },
-      { heading: false, text: "Under the sea wall." },
+      { heading: false, text: "Under [[The sea wall|the sea wall]]." },
     ]);
   });
 
