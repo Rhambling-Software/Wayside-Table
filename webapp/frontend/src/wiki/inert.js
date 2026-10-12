@@ -2,6 +2,8 @@
 // and only a wiki link the server resolved may become an anchor. This is what
 // every surface using it is held to.
 
+import { expect } from "vitest";
+
 export const HOSTILE =
   "![x](https://evil.example/p.png) ![x](/api/auth/logout) [click](https://evil.example) " +
   "<img src=x onerror=alert(1)> and [[The sea wall|the wall]]";
