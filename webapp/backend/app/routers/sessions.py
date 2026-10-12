@@ -100,6 +100,7 @@ from app.services import (
     settings_service,
     summary_recompose_service,
     transcript_qa_service,
+    wiki_links,
 )
 from app.schemas.loot import GoldResponse, LootResponse, XpResponse
 from app.schemas.highlight import (
@@ -1502,7 +1503,7 @@ async def approve_session_content(
                         **post_facts,
                         "title": session_title or "Untitled Session",
                         "campaign_name": campaign.name,
-                        "summary": session_summary or "",
+                        "summary": wiki_links.plain_text(session_summary),
                         "summary_discord_message_id": summary_msg_id,
                         "top_quote": top_quote,
                         **session_url_extra(session_id),

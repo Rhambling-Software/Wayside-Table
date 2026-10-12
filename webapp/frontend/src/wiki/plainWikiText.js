@@ -19,8 +19,6 @@
 
 import { MARKER, extractAtoms } from "./wikiText.js";
 
-const ESCAPED_OPEN = "";
-
 function restore(atom) {
   switch (atom.type) {
     case "link":
@@ -33,9 +31,28 @@ function restore(atom) {
       return `![${atom.alt}](${atom.src})`;
     case "weblink":
       return `[${atom.value}](${atom.href})`;
+    case "text":
+      return atom.value;
     default:
       return "";
   }
+}
+
+const PLACEHOLDER = /[\ue000-\uf8ff]/g;
+const HAS_PLACEHOLDER = /[\ue000-\uf8ff]/;
+
+/** One stretch of a line with no escaped `\[[` in it → { line, embedded }. */
+function plainSegment(src) {
+  if (!src.includes("[[") && !HAS_PLACEHOLDER.test(src)) return { line: src, embedded: false };
+  const { text: masked, keep } = extractAtoms(src);
+  let embedded = false;
+  const line = masked.replace(PLACEHOLDER, (ph) => {
+    const atom = keep[ph.codePointAt(0) - 0xe000];
+    if (!atom) return ph;
+    if (atom.type === "link" && atom.embed) embedded = true;
+    return restore(atom);
+  });
+  return { line, embedded };
 }
 
 export function plainWikiText(text) {
@@ -43,20 +60,21 @@ export function plainWikiText(text) {
   const out = [];
   for (const raw of String(text).replace(/\r\n?/g, "\n").split("\n")) {
     if (MARKER.test(raw)) continue;
-    let line = raw;
-    if (line.includes("[[")) {
-      const { text: masked, keep } = extractAtoms(line.split("\\[[").join(ESCAPED_OPEN));
-      let embedded = false;
-      line = masked.replace(/[-]/g, (ph) => {
-        const atom = keep[ph.codePointAt(0) - 0xe000];
-        if (atom.type === "link" && atom.embed) embedded = true;
-        return restore(atom);
-      });
-      line = line.split(ESCAPED_OPEN).join("[[");
-      if (embedded) {
-        line = line.replace(/[ \t]{2,}/g, " ").trim();
-        if (!line) continue;
-      }
+    // An escaped `\[[` is typed text: each stretch between them is read on
+    // its own and they are joined with the `[[` the writer meant, so no
+    // sentinel character is needed that the text itself could contain.
+    let embedded = false;
+    let line = raw
+      .split("\\[[")
+      .map((seg) => {
+        const r = plainSegment(seg);
+        embedded ||= r.embedded;
+        return r.line;
+      })
+      .join("[[");
+    if (embedded) {
+      line = line.replace(/[ \t]{2,}/g, " ").trim();
+      if (!line) continue;
     }
     out.push(line);
   }

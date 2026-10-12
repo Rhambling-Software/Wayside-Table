@@ -16,6 +16,9 @@
     { "name": "untouched", "text": "**bold** *em* [a](https://x.org) [^1]", "expect": "**bold** *em* [a](https://x.org) [^1]" },
     { "name": "empty", "text": "", "expect": "" },
     { "name": "no markup", "text": "Nothing here.", "expect": "Nothing here." },
+    { "name": "private-use alone", "text": "a\ue000b\ue001c\uf8ffd", "expect": "a\ue000b\ue001c\uf8ffd" },
+    { "name": "private-use beside a link", "text": "\ue000 [[Sea wall|the wall]] \ue001 \uf8ff", "expect": "\ue000 the wall \ue001 \uf8ff" },
+    { "name": "private-use beside an escape", "text": "\uf8ff \\[[x]] [[T|t]] \ue000", "expect": "\uf8ff [[x]] t \ue000" },
     { "name": "spaces in link", "text": "[[ T | shown ]]", "expect": "shown" }
   ]
 }

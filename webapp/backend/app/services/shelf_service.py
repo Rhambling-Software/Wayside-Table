@@ -110,7 +110,9 @@ def _lore_snapshot(entry: LoreEntry) -> dict:
     )
     # The card's face, which a reveal can post to the table and to Discord:
     # the table's view of the text, never a block (lane 8).
-    summary = (entry.summary or wiki_text.table_view(entry.body)).strip()
+    summary = wiki_links.plain_text(
+        entry.summary or wiki_text.table_view(entry.body)
+    ).strip()
     from app.services import wiki_audience
 
     return {
@@ -1339,7 +1341,9 @@ def _recap(previous: Session | None) -> dict | None:
     """The "previously on" of the session after *previous* (``ColdOpenRecap``)."""
     if previous is None:
         return None
-    summary = (previous.summary or "").strip()
+    # Wiki markup comes out before the cut, so it never leaves half a ``[[``
+    # (#1135).
+    summary = wiki_links.plain_text(previous.summary).strip()
     return {
         "session_id": previous.id,
         "number": previous.number,

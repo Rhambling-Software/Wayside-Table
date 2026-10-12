@@ -24,6 +24,7 @@ from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
+from app.services import wiki_links
 from app.notifications.templates import EmailButton, footer, render, unsubscribe_headers
 
 logger = logging.getLogger(__name__)
@@ -84,7 +85,7 @@ def build_recap_email(
     builder; see ``build_notification_email``."""
     safe_title = html.escape(session_title)
     safe_campaign = html.escape(campaign_name)
-    safe_summary = html.escape(summary).replace(chr(10), "<br>")
+    safe_summary = html.escape(wiki_links.plain_text(summary)).replace(chr(10), "<br>")
     body_html = (
         f"<p><strong>Campaign:</strong> {safe_campaign}</p>"
         f"<h3 style='margin-bottom:4px;'>Summary</h3>"

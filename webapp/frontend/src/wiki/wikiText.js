@@ -325,7 +325,10 @@ export function extractAtoms(src) {
     keep.push(atom);
     return ph;
   };
-  let text = src.replace(/`([^`\n]+)`/g, (m, code) => put({ type: "code", value: code }));
+  // Text a writer typed can itself hold a private-use character; it is kept
+  // as the literal it is, so it can never be mistaken for a placeholder.
+  let text = src.replace(/[\ue000-\uf8ff]/g, (ch) => put({ type: "text", value: ch }));
+  text = text.replace(/`([^`\n]+)`/g, (m, code) => put({ type: "code", value: code }));
   text = text.replace(/(!?)\[\[([^[\]\n]+?)\]\]/g, (m, bang, inner) =>
     put({ type: "link", embed: bang === "!", ...parseLinkInner(inner) }),
   );
@@ -350,7 +353,7 @@ function splitPlaceholders(text, keep) {
   let last = 0;
   for (const m of text.matchAll(/[-]/g)) {
     if (m.index > last) out.push({ type: "text", value: text.slice(last, m.index) });
-    out.push(keep[m[0].codePointAt(0) - 0xe000]);
+    out.push(keep[m[0].codePointAt(0) - 0xe000] ?? { type: "text", value: m[0] });
     last = m.index + 1;
   }
   if (last < text.length) out.push({ type: "text", value: text.slice(last) });

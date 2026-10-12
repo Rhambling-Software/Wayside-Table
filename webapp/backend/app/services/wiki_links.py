@@ -263,6 +263,21 @@ def parse(text: str | None) -> tuple[list[ParsedLink], list[ParsedReference]]:
     return links, refs
 
 
+_OPEN_TAIL = re.compile(r"!?\[\[[^\[\]\n]*$")
+_CLOSE_HEAD = re.compile(r"^[^\[\]\n]*\]\]")
+
+
+def plain_fragment(text: str | None) -> str:
+    """:func:`plain_text` for a piece cut out of a longer text (a search
+    headline): a link whose opening or closing brackets fell outside the
+    cut goes with them, so the piece never starts or ends in half a link."""
+    if not text:
+        return text or ""
+    text = _CLOSE_HEAD.sub("", text, count=1) if "]]" in text else text
+    text = _OPEN_TAIL.sub("", text, count=1) if "[[" in text else text
+    return plain_text(text)
+
+
 # ── Names ────────────────────────────────────────────────────────────────────
 
 

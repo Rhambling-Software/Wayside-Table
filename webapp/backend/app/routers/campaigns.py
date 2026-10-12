@@ -2839,7 +2839,7 @@ async def search_session_memory(
             session_number=row.number,
             session_title=row.title,
             occurred_at=row.occurred_at,
-            snippet=row.snippet,
+            snippet=wiki_links.plain_fragment(row.snippet),
         )
 
     if search_transcripts:
