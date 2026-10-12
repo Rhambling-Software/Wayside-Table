@@ -26,6 +26,7 @@ import * as highlightsApi from "../../api/highlights.js";
 import * as lootApi from "../../api/loot.js";
 import { ApiError } from "../../api/client.js";
 import { FIRST } from "./EventLog.jsx";
+import { HOSTILE, expectInert } from "../../wiki/inert.js";
 import {
   ATTENDANCE,
   EVENTS,
@@ -197,6 +198,43 @@ describe("what happened", () => {
       within(what).getByText("The party woke to find the marked passage flooded and the chalk arrows gone."),
     ).toBeInTheDocument();
     expect(within(what).getByText(/Under a stone at the tideline/)).toBeInTheDocument();
+  });
+
+  it("reads wiki links in the summary as their words, never as [[ ]] (#1135)", async () => {
+    withSession({
+      summary:
+        "The stair under [[The sea wall|the sea wall]] ended at the gate the [[The Tidewatch Ledger|ledger]] calls the first.",
+    });
+    renderPage();
+    const what = await section("What happened");
+    expect(
+      await within(what).findByText(
+        "The stair under the sea wall ended at the gate the ledger calls the first.",
+      ),
+    ).toBeInTheDocument();
+    expect(what).not.toHaveTextContent("[[");
+  });
+
+  it("draws a link the server resolved for this reader, and bare words for the rest (D296)", async () => {
+    withSession({
+      summary: "Under [[The sea wall|the sea wall]] by [[The Hidden Place|a place]].",
+      summary_links: [{ target: "The sea wall", id: "5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11", campaign_id: "7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22" }],
+    });
+    renderPage();
+    const what = await section("What happened");
+    const wall = await within(what).findByRole("link", { name: "the sea wall" });
+    expect(wall).toHaveAttribute("href", "/campaigns/7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22/wiki/5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11");
+    expect(within(what).queryByRole("link", { name: "a place" })).not.toBeInTheDocument();
+    expect(what).toHaveTextContent("by a place.");
+    expect(what).not.toHaveTextContent("[[");
+  });
+
+  it("draws nothing a member typed in a summary as an image or a link (D296)", async () => {
+    withSession({ summary: HOSTILE, summary_links: [{ target: "The sea wall", id: "5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11", campaign_id: "7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22" }] });
+    renderPage();
+    const what = await section("What happened");
+    await within(what).findByRole("link", { name: "the wall" });
+    expectInert(what);
   });
 
   it("carries #recording for the old address and the shelf's link (SH-007)", async () => {

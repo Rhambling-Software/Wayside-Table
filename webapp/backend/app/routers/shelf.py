@@ -201,7 +201,9 @@ async def shelf_cold_open(
             CampaignMember.user_id == user.id,
         )
     )
-    return await shelf_service.cold_open(db, session, gm_view=role == MemberRole.gm)
+    return await shelf_service.cold_open(
+        db, session, gm_view=role == MemberRole.gm, user_id=user.id
+    )
 
 
 # ── Reveal to table (#245) ───────────────────────────────────────────────────

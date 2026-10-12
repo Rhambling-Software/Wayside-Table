@@ -60,6 +60,7 @@ import {
 import { fetchSessions } from "../../api/sessions.js";
 import { fetchReferenceEntry } from "../../api/contentPacks.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
+import { RecapText } from "../../wiki/RecapText.jsx";
 import QuestFacts from "./QuestFacts.jsx";
 import OnTheMap from "./OnTheMap.jsx";
 import { displayTitle } from "../../wiki/PreviewCard.jsx";
@@ -296,8 +297,13 @@ function BasedOn({ campaignId, referenceId }) {
   );
 }
 
-function Margin({ campaignId, entry, isGm }) {
+function Margin({ campaignId, entry, isGm, links }) {
   const facts = entry.sidebar_fields ?? [];
+  // The article's own answer for this reader (`links`), as the pages they may
+  // open: a fact's name that is wanted, shared or hidden is its plain words.
+  const factLinks = (links ?? [])
+    .filter((l) => l.state === "page")
+    .map((l) => ({ target: l.title, id: l.entry_id, campaign_id: campaignId }));
   // A sheet's block is drawn in the page itself (lane 11 PR 12, IS-419); the
   // margin keeps an old stat envelope's figures only.
   const statValues = isBlock(entry.stats) ? {} : (entry.stats?.values ?? {});
@@ -312,7 +318,7 @@ function Margin({ campaignId, entry, isGm }) {
       {facts.length > 0 && (
         <div>
           <h3>Facts</h3>
-          <KV className="leaf__facts" rows={facts.map((f) => [f.label, f.value])} />
+          <KV className="leaf__facts" rows={facts.map((f) => [f.label, <RecapText key={f.label} text={f.value} links={factLinks} />])} />
         </div>
       )}
       {Object.keys(statValues).length > 0 && (
@@ -560,7 +566,7 @@ export default function Article() {
           <MentionedIn campaignId={campaignId} mentionedIn={mentioned_in} />
           <Timeline events={entry.timeline_events} />
         </div>
-        <Margin campaignId={campaignId} entry={entry} isGm={isGm} />
+        <Margin campaignId={campaignId} entry={entry} isGm={isGm} links={links} />
       </div>
     </Doc>
   );

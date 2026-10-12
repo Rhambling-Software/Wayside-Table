@@ -70,6 +70,13 @@ const RECORDED_SPEAKERS = [
 ];
 
 /**
+ * The recap as a reader should see it: the seed writes it with a wiki link in
+ * it (`[[Evening tide|the evening tide]]`), and nothing outside the wiki
+ * draws that markup (#1135), so the page carries the words, not the brackets.
+ */
+const PAST = canon.recaps.past.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1");
+
+/**
  * The first sentence, as `home_service.first_sentence` cuts it — the line a
  * card shows where the whole recap will not fit. Written out rather than
  * imported because the server's copy is Python, and kept this naive on
@@ -157,7 +164,7 @@ test.describe("J6 a player finds out what happened", () => {
     await expect(card).toContainText(
       `Session ${campaign.past_session_number}, “${campaign.past_session_title}”`,
     );
-    await expect(card).toContainText(firstLine(canon.recaps.past));
+    await expect(card).toContainText(firstLine(PAST));
 
     // Scanned here as well as in J2, which also starts on Home: the rule is a
     // scan on every page a journey *reaches*, not on every page somebody has
@@ -186,8 +193,18 @@ test.describe("J6 a player finds out what happened", () => {
     await expect(previously).toBeVisible();
     // The *whole* recap, not the card's line: its last sentence is here too,
     // which is the difference between the section and the summary above it.
-    await expect(previously).toContainText(canon.recaps.past);
-    await expect(previously).toContainText(lastLine(canon.recaps.past));
+    await expect(previously).toContainText(PAST);
+    await expect(previously).toContainText(lastLine(PAST));
+    // No wiki markup anywhere on This week (#1135): not in the recap, not in
+    // the "Last time" line beside it. The recap's [[Sister Quill]] is a real
+    // link here, to the seeded table-visible page (D296); its
+    // [[Evening tide|the evening tide]] names no page, so it is bare words.
+    expect(await page.locator("body").innerText()).not.toContain("[[");
+    await expect(previously.getByRole("link", { name: "Sister Quill", exact: true })).toHaveAttribute(
+      "href",
+      /\/campaigns\/[^/]+\/wiki\/[0-9a-f-]{36}$/,
+    );
+    await expect(previously.getByRole("link", { name: "the evening tide" })).toHaveCount(0);
 
     // …and the way to the rest of it. The aside's Last time is the same
     // session by a second door; a page that offered two doors to two different
@@ -234,7 +251,7 @@ test.describe("J6 a player finds out what happened", () => {
     await axe();
     await page.unroute("**/api/sessions/*/shelf/cold-open");
     await page.reload();
-    await expect(previously).toContainText(canon.recaps.past);
+    await expect(previously).toContainText(PAST);
 
     // ── Through the door: the Read tab (SESS-3) ──────────────────────────
     //
@@ -257,7 +274,16 @@ test.describe("J6 a player finds out what happened", () => {
     await expect(sessionTabs.getByRole("link", { name: /^Review\b/ })).toHaveCount(0);
 
     const happened = sectionOf(page, "What happened");
-    await expect(happened).toContainText(canon.recaps.past);
+    await expect(happened).toContainText(PAST);
+    // …and on the Read tab, in words rather than in brackets (#1135), with
+    // the same link to the page this reader may open and none for the name
+    // that has no page (D296).
+    expect(await page.locator("body").innerText()).not.toContain("[[");
+    await expect(happened.getByRole("link", { name: "Sister Quill", exact: true })).toHaveAttribute(
+      "href",
+      /\/campaigns\/[^/]+\/wiki\/[0-9a-f-]{36}$/,
+    );
+    await expect(happened.getByRole("link", { name: "the evening tide" })).toHaveCount(0);
     // Approved, by whom, and so final: the table is not asked about it (D96).
     await expect(happened).toContainText(
       new RegExp(`Approved by ${people.dana.name.split(" ")[0]} on `),
@@ -278,7 +304,7 @@ test.describe("J6 a player finds out what happened", () => {
     // Back the way she came, to the campaign.
     await page.goBack();
     await page.waitForURL(new RegExp(`/campaigns/${campaignId}$`));
-    await expect(previously).toContainText(canon.recaps.past);
+    await expect(previously).toContainText(PAST);
 
     /* ── 2. Highlights ───────────────────────────────────────────────────── */
 
@@ -390,7 +416,7 @@ test.describe("J6 a player finds out what happened", () => {
     await expect(story).toContainText(campaign.earlier_session_title);
     await expect(story).toContainText(campaign.past_session_title);
     await expect(story).toContainText(canon.recaps.earlier);
-    await expect(story).toContainText(canon.recaps.past);
+    await expect(story).toContainText(PAST);
     await expect(story).toContainText("Written from the recaps");
 
     // The way round it (D110): every chapter, and the jump to the timeline,

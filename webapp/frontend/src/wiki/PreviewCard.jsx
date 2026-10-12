@@ -15,6 +15,7 @@ import { cx } from "../ui/cx.js";
 import { Chip, Icon, ListRow } from "../ui/index.js";
 import { ENTRY_TYPE_LABELS } from "../entryTypes.js";
 import { GROUP_COLOURS, GROUP_ICON, groupOfType } from "./entryGroups.js";
+import { plainWikiText } from "./plainWikiText.js";
 
 /** The title this reader reads: an unidentified item's apparent name, never
  * its true one (IS-122) — the same rule `wiki_audience.title_for` applies
@@ -40,7 +41,7 @@ export function PreviewCard({ entry, campaignId, meta, className }) {
         <span className={cx("row-wrap", "wiki-card__sub")}>
           <Chip className={GROUP_COLOURS[group]}>{typeLabel}</Chip>
           {entry.pronouns && <span className="faint">{entry.pronouns}</span>}
-          {entry.summary && <span>{entry.summary}</span>}
+          {entry.summary && <span>{plainWikiText(entry.summary)}</span>}
         </span>
       }
       end={meta}

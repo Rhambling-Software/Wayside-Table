@@ -27,6 +27,7 @@ import { ApprovalFailed } from "./ReviewRecording.jsx";
 import SummaryVersions from "./SummaryVersions.jsx";
 import { minutesSince } from "./review.js";
 import { refusal } from "./reviewForms.jsx";
+import { RecapText } from "../../wiki/RecapText.jsx";
 
 const sentence = (text) => {
   const t = String(text ?? "").trim();
@@ -34,13 +35,13 @@ const sentence = (text) => {
   return /[.!?]$/.test(t) ? t : `${t}.`;
 };
 
-function Plate({ text }) {
+function Plate({ text, links }) {
   const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
   return (
     <div className="plate sess-plate sess-rev__plate">
       {paragraphs.map((p, i) => (
         <p className="prose sess-plate__p" key={i}>
-          {p}
+          <RecapText text={p} links={links} />
         </p>
       ))}
     </div>
@@ -214,7 +215,7 @@ export default function ReviewSummary({
           </FormActions>
         </>
       ) : text && !working ? (
-        <Plate text={text} />
+        <Plate text={text} links={session.summary_links} />
       ) : (
         <p className="muted sess-read__none">No summary yet.</p>
       )}

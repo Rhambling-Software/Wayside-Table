@@ -36,6 +36,7 @@ import {
 } from "../../ui/index.js";
 import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
 import { closingOf } from "../../components/session/PreviouslyOn.jsx";
+import { RecapText } from "../../wiki/RecapText.jsx";
 import { rsvpOpen } from "../../components/session/roster.js";
 import { fetchRsvps, fetchSession } from "../../api/sessions.js";
 import { addShelfCard, fetchShelf, updateShelfCard } from "../../api/shelf.js";
@@ -347,7 +348,9 @@ function WhereWeLeft({ recap, session, routed }) {
         <>
           <div className="prose prep__recap">
             {closingOf(recap).map((p, i) => (
-              <p key={i}>{p}</p>
+              <p key={i}>
+                <RecapText text={p} links={recap.links} />
+              </p>
             ))}
           </div>
           <p className="faint">

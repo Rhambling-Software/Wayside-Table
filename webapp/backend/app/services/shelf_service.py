@@ -354,7 +354,32 @@ async def card_view(db: AsyncSession, card: ShelfCard) -> dict:
         entry = await db.get(LoreEntry, card.lore_entry_id)
     revealed = _is_revealed(card, await _live_reveal_card_ids(db, card.session_id))
     scene = await db.get(Scene, card.scene_id) if card.scene_id else None
-    return _view(card, pin, entry, revealed, scene)
+    view = _view(card, pin, entry, revealed, scene)
+    owner = await db.get(Session, card.session_id)
+    if owner is not None:
+        await _attach_links(db, owner.campaign_id, [view])
+    return view
+
+
+async def _attach_links(
+    db: AsyncSession, campaign_id: uuid.UUID, views: list[dict]
+) -> None:
+    """Each card's ``links``: the wiki links in its face text that the reader
+    may open (D296). The shelf is the GM's alone, so the reader is a GM. One
+    batch for the whole shelf, however many cards or links."""
+    texts = [(v["snapshot"] or {}).get("summary") for v in views]
+    found = await wiki_links.visible_links_as_gm(db, campaign_id, *texts)
+    by_key = {wiki_links.key(link["target"]): link for link in found}
+    for view, text in zip(views, texts):
+        view["links"] = (
+            [
+                by_key[wiki_links.key(link.title)]
+                for link in wiki_links.parse(text)[0]
+                if not link.embed and wiki_links.key(link.title) in by_key
+            ]
+            if text and "[[" in text
+            else []
+        )
 
 
 async def list_shelf(db: AsyncSession, session: Session) -> list[dict]:
@@ -393,7 +418,7 @@ async def list_shelf(db: AsyncSession, session: Session) -> list[dict]:
         rows = await db.execute(select(Scene).where(Scene.id.in_(scene_ids)))
         scenes = {s.id: s for s in rows.scalars()}
 
-    return [
+    views = [
         _view(
             c,
             pins.get(c.pin_id),
@@ -403,6 +428,8 @@ async def list_shelf(db: AsyncSession, session: Session) -> list[dict]:
         )
         for c in cards
     ]
+    await _attach_links(db, session.campaign_id, views)
+    return views
 
 
 # ── Carry-forward materialization ────────────────────────────────────────────
@@ -1339,26 +1366,58 @@ def _recap(previous: Session | None) -> dict | None:
     """The "previously on" of the session after *previous* (``ColdOpenRecap``)."""
     if previous is None:
         return None
-    summary = (previous.summary or "").strip()
+    # A recap that fits goes out with its wiki links, for the app to draw as
+    # links (D296). One that is cut goes out as words, stripped *before* the
+    # cut so it never ends in half a ``[[`` (#1135). Closing paragraphs are
+    # whole paragraphs, so they keep theirs.
+    full = (previous.summary or "").strip()
+    words = wiki_links.plain_text(full).strip()
+    truncated = len(words) > _RECAP_MAX
+    summary = words if truncated else full
     return {
         "session_id": previous.id,
         "number": previous.number,
         "title": previous.title,
         "confirmed_time": previous.confirmed_time,
         "summary": summary[:_RECAP_MAX],
-        "truncated": len(summary) > _RECAP_MAX,
-        "closing_paragraphs": _closing_paragraphs(summary),
+        "truncated": truncated,
+        "closing_paragraphs": _closing_paragraphs(full),
+        "links": [],
     }
 
 
-async def previously_on(db: AsyncSession, session: Session) -> dict | None:
+async def previously_on(
+    db: AsyncSession,
+    session: Session,
+    *,
+    user_id: uuid.UUID | None = None,
+    as_gm: bool = False,
+) -> dict | None:
     """The last recap before *session*: the cold open's, and the prep sheet's
-    "Where we left it" (lane 6). One implementation for both."""
-    return _recap(await _previous_played_session(db, session))
+    "Where we left it" (lane 6). One implementation for both.
+
+    With *user_id* (or *as_gm*, for the GM-only prep sheet) the recap also
+    carries the wiki links in it that reader may open (D296)."""
+    recap = _recap(await _previous_played_session(db, session))
+    if recap is not None and (user_id is not None or as_gm):
+        texts = [recap["summary"], *recap["closing_paragraphs"]]
+        if as_gm:
+            recap["links"] = await wiki_links.visible_links_as_gm(
+                db, session.campaign_id, *texts
+            )
+        else:
+            recap["links"] = await wiki_links.visible_links_for_user(
+                db, session.campaign_id, user_id, *texts
+            )
+    return recap
 
 
 async def cold_open(
-    db: AsyncSession, session: Session, *, gm_view: bool = True
+    db: AsyncSession,
+    session: Session,
+    *,
+    gm_view: bool = True,
+    user_id: uuid.UUID | None = None,
 ) -> dict:
     """What a table needs to start this session warm (#248, players #388).
 
@@ -1386,6 +1445,14 @@ async def cold_open(
     """
     previous = await _previous_played_session(db, session)
     previously_on = _recap(previous)
+    if previously_on is not None and user_id is not None:
+        previously_on["links"] = await wiki_links.visible_links_for_user(
+            db,
+            session.campaign_id,
+            user_id,
+            previously_on["summary"],
+            *previously_on["closing_paragraphs"],
+        )
     # "New last time": opened since the last played session began. Nothing is
     # new with no last session to be new since.
     since = _aware(previous.confirmed_time) if previous is not None else None
@@ -1474,7 +1541,8 @@ def default_player_text(card: ShelfCard) -> str:
     """
     snapshot = card.snapshot or {}
     if card.card_kind == SHELF_CARD_KIND_LORE:
-        return (snapshot.get("summary") or "").strip()
+        # Seeds a reveal, which goes to the table and Discord: words (D296).
+        return wiki_links.plain_text(snapshot.get("summary")).strip()
     if card.card_kind == SHELF_CARD_KIND_GENERATION:
         output = snapshot.get("output")
         output = output if isinstance(output, dict) else {}
@@ -2078,7 +2146,7 @@ def _promote_text(card: ShelfCard) -> str:
     parts: list[str] = []
     if title:
         parts.append(f"# {title}")
-    summary = (snapshot.get("summary") or "").strip()
+    summary = wiki_links.plain_text(snapshot.get("summary")).strip()
     if summary:
         parts.append(summary)
     elif card.card_kind == SHELF_CARD_KIND_NOTE and (card.tonight_notes or "").strip():

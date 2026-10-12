@@ -61,6 +61,7 @@ import { WIKI_SEARCH_KINDS, useWikiSearch } from "../../wiki/useWikiSearch.js";
 import { searchPagePath } from "../../utils/searchPage.js";
 import { useRulePeek } from "../../components/rulePeek/useRulePeek.jsx";
 import WhereParty from "./WhereParty.jsx";
+import { plainWikiText } from "../../wiki/plainWikiText.js";
 import "./Front.css";
 
 /* ── Browse by group ──────────────────────────────────────────────────────── */
@@ -174,7 +175,7 @@ function WaitingForYou({ campaignId, proposals, relProposals, suggestions = [], 
       key: `e-${p.id}`,
       what: "New page",
       title: p.title,
-      line: p.summary,
+      line: plainWikiText(p.summary),
       // Not linked to the entry itself: a pending proposal isn't a page yet
       // (a GM's own `GET /lore/{id}` 404s on one, `headline 11`'s fix), and
       // reviewing it is `/wiki/proposals`' job (WIKI-10, P4), not a page of

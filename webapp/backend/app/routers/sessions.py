@@ -100,8 +100,10 @@ from app.services import (
     settings_service,
     summary_recompose_service,
     transcript_qa_service,
+    wiki_links,
 )
 from app.schemas.loot import GoldResponse, LootResponse, XpResponse
+from app.schemas.visible_link import VisibleLink
 from app.schemas.highlight import (
     HighlightCreate,
     HighlightResponse,
@@ -256,6 +258,12 @@ async def get_session(
     # After the session (SESS-3): what the summary was written without, which
     # every member reads, and the window behind a deleted recording.
     response.summary_limits = await session_service.summary_limits(db, session)
+    response.summary_links = [
+        VisibleLink(**row)
+        for row in await wiki_links.visible_links_for_user(
+            db, session.campaign_id, current_user.id, session.summary
+        )
+    ]
     response.audio_retention_days = await session_service.deleted_recording_window(
         db, session
     )
@@ -327,6 +335,12 @@ async def update_session(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     response = await session_service.build_session_response(updated, is_gm=True)
+    response.summary_links = [
+        VisibleLink(**row)
+        for row in await wiki_links.visible_links_for_user(
+            db, updated.campaign_id, current_user.id, updated.summary
+        )
+    ]
     if plan is not None:
         # What else the move took with it, and where it stopped (#804).
         response.ripple = session_service.ripple_preview(plan)
@@ -1502,7 +1516,7 @@ async def approve_session_content(
                         **post_facts,
                         "title": session_title or "Untitled Session",
                         "campaign_name": campaign.name,
-                        "summary": session_summary or "",
+                        "summary": wiki_links.plain_text(session_summary),
                         "summary_discord_message_id": summary_msg_id,
                         "top_quote": top_quote,
                         **session_url_extra(session_id),

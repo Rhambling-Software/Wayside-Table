@@ -120,6 +120,9 @@ NOT_A_PAGE = {
     ("routers/campaigns.py", "create_lore_entry", "data"),
     ("routers/campaigns.py", "export_campaign", "storyline"),
     ("routers/campaigns.py", "patch_storyline", "body"),
+    # The campaign's storyline, read to find the pages its links name (#1135).
+    ("routers/campaigns.py", "get_storyline", "storyline"),
+    ("routers/campaigns.py", "patch_storyline", "storyline"),
     ("routers/discussions.py", "edit_discussion_post", "payload"),
     ("services/discussion_archive.py", "export_threads", "p"),
     ("services/discussion_service.py", "_post_view", "post"),

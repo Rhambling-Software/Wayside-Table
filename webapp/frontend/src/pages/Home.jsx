@@ -266,9 +266,7 @@ function StarWish({ prompt, many = false, onDone }) {
     <Card className="qb-home__starwish" role="group" aria-labelledby={askId}>
       <div>
         <b id={askId}>{`${session}${where}, last night: one star, one wish?`}</b>
-        <p className="form__hint">
-          {`A line each, for ${gm}. Optional; gone tomorrow either way.`}
-        </p>
+        <p className="form__hint">Optional.</p>
       </div>
       <Field
         label="A star: what shone"

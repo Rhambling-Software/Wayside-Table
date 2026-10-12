@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.campaign import Campaign, CampaignMember
 from app.models.session import Session, SessionStatus
+from app.services import wiki_links
 
 # Feed window: only sessions whose confirmed_time falls within this many days
 # in the past are included in the multi-session feed, so a long-lived
@@ -87,7 +88,7 @@ def _description(
         parts.append(f"Cancelled: {cancel_reason}")
     parts.append(title)
     if description:
-        parts.append(description)
+        parts.append(wiki_links.plain_text(description))
     return _escape("\n\n".join(parts))
 
 

@@ -38,6 +38,7 @@ from app.services import (
     quest_service,
     safety_service,
     session_service,
+    wiki_links,
 )
 from app.services.discord_summary import (
     summary_cleared_for_discord,
@@ -1232,7 +1233,7 @@ async def bot_guild_session_history(
             number=s.number,
             title=s.title,
             confirmed_time=s.confirmed_time,
-            summary=s.summary,
+            summary=wiki_links.plain_text(s.summary),
         )
         for s in rows.scalars().all()
     ]
@@ -1271,7 +1272,8 @@ def _summary_for_discord(session: Session) -> tuple[str | None, SummaryStatus | 
         return None, None
     if not summary_cleared_for_discord(session):
         return None, "awaiting_approval"
-    return session.summary, "approved"
+    # Wiki markup is the web app's, not Discord's (#1135).
+    return wiki_links.plain_text(session.summary), "approved"
 
 
 class SessionSummaryResponse(BaseModel):
@@ -1338,7 +1340,11 @@ def _session_summary_response(
         title=session.title,
         confirmed_time=session.confirmed_time,
         summary=summary,
-        session_notes=session.session_notes,
+        session_notes=(
+            wiki_links.plain_text(session.session_notes)
+            if session.session_notes
+            else session.session_notes
+        ),
         feedback_counts=None,
         summary_status=summary_status,
         guild_id=campaign.guild_id if campaign else None,

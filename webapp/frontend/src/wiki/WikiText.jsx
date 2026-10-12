@@ -47,7 +47,7 @@ import { slug } from "../ui/OnThisPage/index.jsx";
 import { asideLabel, parseInline, parseWikiDoc } from "./wikiText.js";
 import "./WikiText.css";
 
-function InlineTokens({ tokens, resolveLink, footnoteIndex }) {
+export function InlineTokens({ tokens, resolveLink, footnoteIndex }) {
   return tokens.map((tok, i) => {
     const key = i;
     switch (tok.type) {

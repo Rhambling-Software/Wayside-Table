@@ -1,0 +1,24 @@
+{
+  "name": "wiki_plain",
+  "description": "wiki_links.plain_text / plainWikiText (#1135): wiki markup as a reader should see it where it is not drawn. Both sides run every case verbatim.",
+  "cases": [
+    { "name": "piped", "text": "The stair under [[The sea wall|the sea wall]] ended.", "expect": "The stair under the sea wall ended." },
+    { "name": "bare qualified", "text": "Met at [[Kettlebridge (town)]] again.", "expect": "Met at Kettlebridge (town) again." },
+    { "name": "section bare", "text": "See [[The Ledger#Debts]].", "expect": "See The Ledger." },
+    { "name": "section piped", "text": "See [[The Ledger#Debts|the ledger]].", "expect": "See the ledger." },
+    { "name": "two links", "text": "[[A|a]] and [[B]]", "expect": "a and B" },
+    { "name": "embed mid", "text": "Look  ![[map.png]] here", "expect": "Look here" },
+    { "name": "embed alone", "text": "one\n![[map.png]]\ntwo", "expect": "one\ntwo" },
+    { "name": "embed end", "text": "Sketch ![[map.png]]", "expect": "Sketch" },
+    { "name": "escaped", "text": "Typed \\[[x]] as is", "expect": "Typed [[x]] as is" },
+    { "name": "marker lines", "text": "before\n:::gm\ninside\n:::\nafter", "expect": "before\ninside\nafter" },
+    { "name": "inline code", "text": "Use `[[raw]]` and [[Real|real]]", "expect": "Use `[[raw]]` and real" },
+    { "name": "untouched", "text": "**bold** *em* [a](https://x.org) [^1]", "expect": "**bold** *em* [a](https://x.org) [^1]" },
+    { "name": "empty", "text": "", "expect": "" },
+    { "name": "no markup", "text": "Nothing here.", "expect": "Nothing here." },
+    { "name": "private-use alone", "text": "a\ue000b\ue001c\uf8ffd", "expect": "a\ue000b\ue001c\uf8ffd" },
+    { "name": "private-use beside a link", "text": "\ue000 [[Sea wall|the wall]] \ue001 \uf8ff", "expect": "\ue000 the wall \ue001 \uf8ff" },
+    { "name": "private-use beside an escape", "text": "\uf8ff \\[[x]] [[T|t]] \ue000", "expect": "\uf8ff [[x]] t \ue000" },
+    { "name": "spaces in link", "text": "[[ T | shown ]]", "expect": "shown" }
+  ]
+}

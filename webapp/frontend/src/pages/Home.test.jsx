@@ -858,7 +858,7 @@ describe("Home · one star, one wish", () => {
     expect(
       await screen.findByText("Session 13, last night: one star, one wish?"),
     ).toBeInTheDocument();
-    expect(screen.getByText(/A line each, for Dana/)).toBeInTheDocument();
+    expect(screen.getByText("Optional.")).toBeInTheDocument();
     // Nothing written yet, so Send says what it is waiting for.
     expect(screen.getByText("Write a line in one of the two.")).toBeInTheDocument();
 
