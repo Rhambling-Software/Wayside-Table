@@ -1,1 +1,0 @@
-- **[webapp] Home's "One star, one wish" prompt hint now reads just "Optional."** It no longer names the GM or says the prompt is gone tomorrow; the thank-you after sending still says who sees it.

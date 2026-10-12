@@ -1,1 +1,0 @@
-- **[webapp] The Members page shows each member's email address to the campaign's GMs and its owner.** The address sits under the name as a link that starts an email. Players do not see addresses on that page, their own included (#1116).

@@ -1,1 +1,0 @@
-- **[webapp] The notifications panel no longer scrolls inside itself.** Its hidden "unread" labels were not contained by the list, which made the panel taller than its box; the heading could end up half cut off at the top (#1023).

@@ -1,1 +1,0 @@
-- **[webapp]** A member's email address is now sent only to the campaign's GMs and to that member; other players no longer receive it in the members list (#677).

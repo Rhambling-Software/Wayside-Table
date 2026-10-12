@@ -1,1 +1,0 @@
-- [repo] Fixed every upload failing on a fresh install: the backend image now creates `/app/media` owned by its own user, so a new `media` volume is writable (#914).

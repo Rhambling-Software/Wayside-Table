@@ -1,1 +1,0 @@
-- **[webapp] A temporary hit point figure typed straight after a sheet opens is no longer put back to the old number.** The box reset itself to the server's figure on mount, which could run after an early edit (#1017).

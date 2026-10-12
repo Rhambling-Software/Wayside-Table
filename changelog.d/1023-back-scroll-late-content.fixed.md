@@ -1,1 +1,0 @@
-- **[webapp] Back and forward return to where you were on pages that load their content after the page opens.** A session's Review tab and Admin → Audit log came back short, or at the top, because the position was set before the page was tall enough; it is now kept trying until the page can reach it, and stops the moment you scroll yourself (#1023).

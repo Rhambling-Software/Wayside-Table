@@ -1,4 +1,0 @@
-- **[repo] CI's two slowest jobs now run in parallel pieces (#939).**
-  - **Vitest was running on one worker.** CI jobs get 2 CPUs, and vitest's default is CPUs − 1, so the whole suite took 1,603 s. The frontend job is now two shards, each with `--maxWorkers=2`. Lint, the build and the audit run once, in shard 1.
-  - **The journeys were running one project after another.** They're now a matrix of three jobs (desktop, phone, keyboard), each with its own stack. The one-worker constraint (per-IP login rate limit, one shared seeded database) is per stack, so no spec changes.
-  - **Three prep-sheet test waits no longer fail under load.** Their explicit `timeout: 4000` was shorter than the suite-wide 5 s `asyncUtilTimeout`. The two that wait on the 1 s autosave now wait 8 s.
