@@ -586,9 +586,7 @@ async def visible_links(
     for name_key, title in order.items():
         state, found = names.for_reader(name_key, visible)
         if state == "page":
-            out.append(
-                {"target": title, "id": found[0], "campaign_id": campaign_id}
-            )
+            out.append({"target": title, "id": found[0], "campaign_id": campaign_id})
     return out
 
 

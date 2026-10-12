@@ -371,11 +371,15 @@ async def _attach_links(
     found = await wiki_links.visible_links_as_gm(db, campaign_id, *texts)
     by_key = {wiki_links.key(link["target"]): link for link in found}
     for view, text in zip(views, texts):
-        view["links"] = [
-            by_key[wiki_links.key(link.title)]
-            for link in wiki_links.parse(text)[0]
-            if not link.embed and wiki_links.key(link.title) in by_key
-        ] if text and "[[" in text else []
+        view["links"] = (
+            [
+                by_key[wiki_links.key(link.title)]
+                for link in wiki_links.parse(text)[0]
+                if not link.embed and wiki_links.key(link.title) in by_key
+            ]
+            if text and "[[" in text
+            else []
+        )
 
 
 async def list_shelf(db: AsyncSession, session: Session) -> list[dict]:
