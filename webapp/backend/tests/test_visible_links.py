@@ -37,7 +37,7 @@ async def _page(
 ) -> LoreEntry:
     entry = LoreEntry(
         campaign_id=campaign.id,
-        entry_type=LoreType.location,
+        entry_type=LoreType.settlement,
         title=title,
         body="",
         audience_kind=audience,
