@@ -800,6 +800,22 @@ async def sheet_out(
             notices.append({"licence_id": lid, "text": resolved.notices[lid]})
             seen.add(lid)
     latest = await defs.latest_version(db, ctx.ref.system_id, sheet.entity_kind)
+    shown_fields = {
+        *part["data"],
+        *part["values"],
+        *part["resources"],
+        *(str(r.get("field") or "entries") for r in part["entries"]),
+    }
+    # The fields this reader is not sent (their audience leaves them out), so
+    # the page can tell "withheld" from "empty": a key that is simply missing
+    # means either. A full reader (the GM, the character's player) has none.
+    withheld = (
+        []
+        if reader.full
+        else sorted(
+            p for p in ctx.fields if not reader.sees(p) and p not in shown_fields
+        )
+    )
     return {
         "id": sheet.id,
         "lore_entry_id": sheet.lore_entry_id,
@@ -827,6 +843,7 @@ async def sheet_out(
         "values": part["values"],
         "derivations": part["derivations"],
         "absent": part["absent"],
+        "withheld": withheld,
         "visibility": _visibility_out(ctx) if ctx.access.can_edit_visibility else None,
         "locked_paths": list(sheet.locked_paths or []) if editor else None,
         "rolls_log": list(sheet.rolls_log or []) if editor else None,

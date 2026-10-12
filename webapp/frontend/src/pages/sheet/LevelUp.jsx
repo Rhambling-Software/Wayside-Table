@@ -466,7 +466,7 @@ export default function LevelUp() {
   if (done) {
     return (
       <Doc className={shell} label={label}>
-        <div className="sc__done">
+        <div className="card sc__done">
           <DoneHeading>{done.milestone?.title ?? `${heading} reached level ${done.data?.level}`}</DoneHeading>
           <p className="muted">
             The sheet at level {preview?.from_level} is kept as a version.

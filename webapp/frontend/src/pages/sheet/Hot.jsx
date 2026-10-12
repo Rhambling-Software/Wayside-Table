@@ -8,7 +8,7 @@
  * Save, and no dice (D85) — Cast spends a slot, it does not roll the spell.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Chip, Field, Icon, InlineError, Modal, Picker, cx } from "../../ui/index.js";
 import { fetchSheetPicker } from "../../api/sheets.js";
 import { ADD_A_CONDITION, CAST, EXPENDED } from "../../vocabulary.js";
@@ -232,6 +232,7 @@ function AddCondition({ model, hot, onClose }) {
   const [until, setUntil] = useState("");
   const [problem, setProblem] = useState(null);
   const [find, setFind] = useState("");
+  const valueRow = useRef(null);
   const campaignId = model.sheet.campaign_id;
   const sheetId = model.sheet.id;
   const canSearch = Boolean(model.sheet.access?.can_edit);
@@ -276,6 +277,8 @@ function AddCondition({ model, hot, onClose }) {
       open
       onClose={onClose}
       title={ADD_A_CONDITION}
+      // A long list scrolls the dialog, not its buttons: Cancel and Add stay in view.
+      stickyFoot
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -293,11 +296,18 @@ function AddCondition({ model, hot, onClose }) {
           onQuery={setFind}
           results={shownChoices.map((c) => ({ id: c.slug, name: c.name, kind: c.valued === true ? "Has a value" : "" }))}
           selected={picked?.slug}
-          onSelect={(id) => setName(choices.find((c) => c.slug === id)?.name ?? "")}
+          onSelect={(id) => {
+            const chosen = choices.find((c) => c.slug === id);
+            setName(chosen?.name ?? "");
+            // A condition with a value goes on to its value.
+            if (chosen && chosen.valued !== false) {
+              setTimeout(() => valueRow.current?.querySelector('input[type="number"]')?.focus(), 0);
+            }
+          }}
         />
       )}
       <Field label="Condition" value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
-      <div className={cx("form__two")}>
+      <div className={cx("form__two")} ref={valueRow}>
         {valued && (
           <Field label="Value" type="number" inputMode="numeric" min={0} max={99} value={value} onChange={(e) => setValue(e.target.value)} />
         )}

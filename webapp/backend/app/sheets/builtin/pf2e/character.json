@@ -530,7 +530,7 @@
       "label": "Lore",
       "over": "@lores[*]",
       "columns": {
-        "name": {"expr": "concat(row.name, \" Lore\")", "label": "Lore"},
+        "name": {"expr": "concat(without_suffix(row.name, \" Lore\"), \" Lore\")", "label": "Lore"},
         "value": {
           "expr": "@abilities.int.mod + (rank(row.rank, \"pf2e\") + if(rank(row.rank, \"pf2e\") > 0, @level, 0))",
           "label": "Modifier",

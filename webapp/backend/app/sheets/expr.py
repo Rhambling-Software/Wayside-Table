@@ -84,6 +84,7 @@ FUNCTIONS: dict[str, tuple[int, int | None]] = {
     "has": (2, 2),
     "concat": (1, None),
     "str": (1, 1),
+    "without_suffix": (2, 2),
     "signed": (1, 1),
     "first": (1, 1),
     "last": (1, 1),
@@ -909,6 +910,16 @@ def _fn_str(call, env, loc):
     return to_text(call.args[0].ev(env, loc))
 
 
+def _fn_without_suffix(call, env, loc):
+    """The text without a closing word it already ends in (case aside), so a
+    label that adds one ("Sailing" + " Lore") does not say it twice."""
+    text = to_text(call.args[0].ev(env, loc))
+    suffix = to_text(call.args[1].ev(env, loc))
+    if suffix and text.lower().endswith(suffix.lower()) and len(text) > len(suffix):
+        return text[: -len(suffix)].rstrip()
+    return text
+
+
 def _fn_signed(call, env, loc):
     value = call.args[0].ev(env, loc)
     if value is None:
@@ -960,6 +971,7 @@ _CALLS = {
     "has": _fn_has,
     "concat": _fn_concat,
     "str": _fn_str,
+    "without_suffix": _fn_without_suffix,
     "signed": _fn_signed,
     "first": _fn_first,
     "last": _fn_last,
