@@ -480,6 +480,9 @@ NOT_A_PAGE = {
     # A link as written in a page's text: the name typed, not a page's title.
     ("services/wiki_links.py", "index_page", "link"),
     ("services/wiki_links.py", "links_for", "link"),
+    # A parsed link's target as the text wrote it, not a page's title (#1135).
+    ("services/wiki_links.py", "visible_links", "link"),
+    ("services/shelf_service.py", "_attach_links", "link"),
     ("services/wiki_links.py", "references_for", "Session"),
     ("tasks/reminder_tasks.py", "_auto_complete_sessions_async", "session"),
     ("tasks/reminder_tasks.py", "_build", "session"),
