@@ -28,9 +28,7 @@ revealed card's text only as its player-safe layer.
 
 from __future__ import annotations
 
-import re
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
 
 import discord
 
@@ -202,45 +200,6 @@ def who_is_in(extra: dict) -> str | None:
     return SEP.join(parts) or None
 
 
-_ZW = "\u200b"
-
-
-def inert(text: object, *, limit: int | None = None, oneline: bool = False, plain: bool = False) -> str:
-    """Person-written text made safe for an embed's description or field value.
-
-    Those render markdown, including masked links, so this is applied by
-    ``face()`` to everything a builder hands it (titles and footers are plain
-    text and are not touched). It always:
-
-    * breaks masked links: ``](`` gets a zero-width space between;
-    * breaks autolinks: ``://`` and ``www.`` and ``discord.gg/`` (invites);
-    * leaves everything else as it was, so a summary's paragraphs, a ``**bold**``
-      a builder wrote, a ``<t:..>`` timestamp and a ``<#channel>`` still render.
-
-    With ``plain`` (a short thing a person typed, such as a title or a name) it
-    also escapes markdown and mentions and breaks ``<``. With ``oneline`` any run
-    of whitespace and control characters becomes one space, and ``limit`` caps
-    the length with ``…``.
-    """
-    out = str(text)
-    if oneline:
-        out = " ".join(re.sub(r"[\x00-\x1f\x7f\u2028\u2029]+", " ", out).split())
-    if limit is not None and len(out) > limit:
-        out = out[: max(0, limit - 1)].rstrip() + "…"
-    if plain:
-        out = discord.utils.escape_mentions(discord.utils.escape_markdown(out))
-        out = out.replace("<", "<" + _ZW).replace("[", "\\[").replace("]", "\\]")
-    out = re.sub(r"\]\s*\(", "]" + _ZW + "(", out)
-    out = out.replace("://", ":" + _ZW + "//")
-    out = re.sub(r"(?i)\b(www\.|discord\.gg/|discord\.com/invite/|discordapp\.com/invite/)", lambda m: m.group(1)[:1] + _ZW + m.group(1)[1:], out)
-    return out
-
-
-def _safe_url(url: str) -> str:
-    """A link's address kept from closing its own ``[text](url)`` early."""
-    return url.replace(" ", "%20").replace(")", "%29").replace("(", "%28").replace("<", "%3C").replace(">", "%3E")
-
-
 def face(
     tone: str,
     title: str,
@@ -259,7 +218,7 @@ def face(
     """
     embed = discord.Embed(
         title=title[:256],
-        description=inert(description) if description else None,
+        description=description or None,
         color=TONES[tone],
     )
     for entry in fields or []:
@@ -267,11 +226,9 @@ def face(
         wide = bool(entry[2]) if len(entry) > 2 else False
         if value in (None, ""):
             continue
-        embed.add_field(name=name, value=inert(value), inline=not wide)
+        embed.add_field(name=name, value=str(value), inline=not wide)
     if url:
-        embed.add_field(
-            name=LINK_FIELD_NAME, value=f"[{link_text}]({_safe_url(url)})", inline=False
-        )
+        embed.add_field(name=LINK_FIELD_NAME, value=f"[{link_text}]({url})", inline=False)
     if footer:
         embed.set_footer(text=footer[:2048])
     fit_embed(embed)
@@ -466,103 +423,19 @@ def reminder(extra: dict) -> discord.Embed:
     )
 
 
-def safe_link(url: object, base_urls: tuple[str, ...] | list[str] | None) -> str | None:
-    """A backend-supplied link, or None when it cannot be trusted in a post.
+def vote_nudge(extra: dict, poll_url: str | None = None, *, max_mentions: int = 40) -> str:
+    """EX-027: one line naming who has not voted, with a way to the poll.
 
-    Only ``http(s)``, with a host, no whitespace, control or angle-bracket
-    characters, at most 300 characters, and (when ``base_urls`` is given) on the
-    host of the configured Quest Board address. Returned wrapped as ``<url>``,
-    so it is a link of its own that adjacent text cannot fuse with.
+    Plain text, not an embed, because a mention inside an embed pings nobody.
+    People who have not linked their Discord cannot be mentioned, so they are
+    named, with the one thing that fixes it (#392).
     """
-    text = str(url or "")
-    if not text.startswith(("https://", "http://")) or len(text) > 300:
-        return None
-    if re.search(r"[\s\x00-\x1f\x7f<>  ]", text):
-        return None
-    host = (urlsplit(text).hostname or "").lower()
-    if not host:
-        return None
-    if base_urls is not None:
-        allowed = {(urlsplit(str(b)).hostname or "").lower() for b in base_urls}
-        if host not in allowed - {""}:
-            return None
-    return f"<{text}>"
-
-
-def mention_ids(extra: dict, *, max_mentions: int = 40) -> list[str]:
-    """The Discord ids a nudge may mention: digits only, capped, deduplicated."""
-    ids: list[str] = []
-    for raw in extra.get("discord_user_ids") or []:
-        uid = str(raw).strip()
-        if uid.isascii() and uid.isdigit() and uid not in ids:
-            ids.append(uid)
-    return ids[:max_mentions] if max_mentions else ids
-
-
-def session_label(extra: dict) -> str:
-    """"Session 14" from the integer number, else "the session".
-
-    Never the title: a pinging line carries no text a person typed.
-    """
-    number = extra.get("number")
-    if isinstance(number, int) and not isinstance(number, bool) and number > 0:
-        return f"Session {number}"
-    return "the session"
-
-
-def _mention_line(extra: dict, max_mentions: int) -> str:
-    ids = mention_ids(extra, max_mentions=0)
+    name = session_name(extra)
+    ids = [str(u) for u in (extra.get("discord_user_ids") or []) if u]
+    unlinked = [str(n) for n in (extra.get("unlinked_names") or []) if n]
     mentions = " ".join(f"<@{u}>" for u in ids[:max_mentions])
     if len(ids) > max_mentions:
         mentions += f" and {len(ids) - max_mentions} more"
-    return mentions
-
-
-def nudge_card(extra: dict, *, what: str) -> discord.Embed:
-    """The embed that rides with a nudge: which session, and who is not linked.
-
-    Everything a person typed (the session's title, the campaign's name,
-    display names) is here and not in the pinging line: an embed's mentions
-    ping nobody. *what* is "answered" or "voted".
-    """
-    title = inert(extra.get("title") or "", limit=100, oneline=True, plain=True)
-    session_title = title if title and title != "Untitled Session" else None
-    unlinked = [
-        inert(n, limit=40, oneline=True, plain=True)
-        for n in (extra.get("unlinked_names") or [])
-        if n
-    ]
-    shown = ""
-    if unlinked:
-        shown = names_list(unlinked[:10])
-        if len(unlinked) > 10:
-            shown += f" and {len(unlinked) - 10} more"
-        shown += ". `/link` connects your account, so your reaction counts."
-    return face(
-        "accent",
-        f"Who hasn't {what}{SEP}{session_label(extra)}",
-        description=session_title,
-        fields=[("Not linked yet", shown, True)],
-        footer=_campaign(extra),
-    )
-
-
-def vote_nudge(
-    extra: dict,
-    poll_url: str | None = None,
-    *,
-    max_mentions: int = 40,
-    base_urls: tuple[str, ...] | list[str] | None = None,
-) -> str:
-    """EX-027: one line of mentions saying voting is open, with a way to the poll.
-
-    Plain text, because a mention inside an embed pings nobody. It carries no
-    text a person typed: mentions of validated ids, fixed words, the session
-    number, a time and links the bot or the backend made (``nudge_card`` holds
-    the rest). People who have not linked are named in that card (#392).
-    """
-    name = session_label(extra)
-    mentions = _mention_line(extra, max_mentions)
     closes = epoch(extra.get("closes_at"))
     line = (
         f"Voting on {name} closes <t:{closes}:R>."
@@ -570,41 +443,55 @@ def vote_nudge(
         else f"Voting on {name} is still open."
     )
     line += " Which times work?"
-    if poll_url:
-        line += f" [The poll]({poll_url})"
-    else:
-        target = safe_link(link_of(extra), base_urls)
-        if target:
-            line += f" Vote in Quest Board: {target}"
-    text = f"{mentions} {line}" if mentions else line
-    return text[:2000]
-
-
-def rsvp_nudge(
-    extra: dict,
-    *,
-    max_mentions: int = 40,
-    base_urls: tuple[str, ...] | list[str] | None = None,
-) -> str:
-    """D302, D303: one line of mentions asking who has not answered "Are you in?".
-
-    Plain text, so the mentions ping, and so carrying nothing a person typed:
-    validated ids, fixed words, the session number, a Discord timestamp (each
-    reader sees their own zone) and the backend's link. The way to answer is
-    the confirmed post's own, in the same words (``CONFIRMED_FOOTER``): the bot
-    puts the same three reactions on this message and counts them the same way.
-    The title, campaign and unlinked names are in ``nudge_card``.
-    """
-    mentions = _mention_line(extra, max_mentions)
-    stamp = epoch(extra.get("confirmed_time"))
-    line = f"Are you in for {session_label(extra)}"
-    line += f", <t:{stamp}:F>?" if stamp is not None else "?"
-    line += f" {CONFIRMED_FOOTER}"
-    target = safe_link(link_of(extra), base_urls)
+    target = poll_url or link_of(extra)
     if target:
-        line += f" Session page: {target}"
+        label = "The poll" if poll_url else "Vote in Quest Board"
+        line += f" [{label}]({target})"
     text = f"{mentions} {line}" if mentions else line
+    if unlinked:
+        shown = names_list(unlinked[:10])
+        if len(unlinked) > 10:
+            shown += f" and {len(unlinked) - 10} more"
+        text += f"\nNot linked yet: {shown}. `/link` connects your account, so your reactions count."
     return text[:2000]
+
+
+def rsvp_nudge(extra: dict) -> str:
+    """D302, D303: one plain line asking who has not answered "Are you in?".
+
+    It holds no text a person typed: not the title, not the campaign's name, not
+    a display name, and none of those is read here. It is built from mentions of
+    Discord ids that are all digits, fixed words, the session number as an int,
+    the time as a Discord timestamp (each reader sees their own zone) and the
+    backend's session link when that is plain http(s), wrapped as ``<url>``.
+    A link that is not is left off and the line is still sent. The answer is the
+    confirmed post's own, in the same words: the bot puts the same three
+    reactions on this message and counts them the same way.
+    """
+    ids: list[str] = []
+    for raw in extra.get("discord_user_ids") or []:
+        uid = str(raw)
+        if uid.isascii() and uid.isdigit() and uid not in ids:
+            ids.append(uid)
+    mentions = " ".join(f"<@{u}>" for u in ids[:40])
+    if len(ids) > 40:
+        mentions += f" and {len(ids) - 40} more"
+    number = extra.get("number")
+    if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+        session = f"Session {number}"
+    else:
+        session = "the next session"
+    stamp = when(extra.get("confirmed_time"))
+    line = f"Are you in for {session}" + (f", {stamp}?" if stamp else "?")
+    line += f" {CONFIRMED_FOOTER}"
+    url = str(extra.get("session_url") or "")
+    if (
+        url.startswith(("https://", "http://"))
+        and len(url) <= 300
+        and not any(c.isspace() or c in "<>" or ord(c) < 32 for c in url)
+    ):
+        line += f" Answer here: <{url}>"
+    return f"{mentions} {line}" if mentions else line
 
 
 def cancelled(extra: dict) -> discord.Embed:

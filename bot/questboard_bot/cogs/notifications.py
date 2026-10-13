@@ -74,10 +74,10 @@ extra fields by event_type:
                           open_threads: list[str] (optional, final reminder only)
     session_vote_reminder — title, campaign_name, discord_user_ids,
                           unlinked_names, nonresponder_count
-    rsvp_nudge          — title, campaign_name, confirmed_time: ISO-8601 str,
-                          discord_user_ids, unlinked_names, unanswered_count
-                          (D302, D303: who has not answered "Are you in?"; the
-                          post gets the confirmed post's RSVP reactions)
+    rsvp_nudge          — confirmed_time: ISO-8601 str, discord_user_ids,
+                          unanswered_count (D302, D303: who has not answered
+                          "Are you in?"; the post gets the confirmed post's
+                          RSVP reactions; no title or name is read)
     session_cancelled   — title: str, campaign_name: str, reason: str | None,
                           cancelled_by: str (optional), confirmed_time (optional)
     session_completed   — title: str, campaign_name: str,
@@ -1022,14 +1022,9 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             str(uid) for uid in (extra.get("discord_user_ids") or []) if uid
         ]
         await channel.send(
-            content=faces.vote_nudge(extra, poll_url, base_urls=self._own_urls()),
-            embed=faces.nudge_card(extra, what="voted"),
+            content=faces.vote_nudge(extra, poll_url),
             allowed_mentions=discord.AllowedMentions(
-                everyone=False,
-                roles=False,
-                users=[
-                    discord.Object(id=int(u)) for u in faces.mention_ids(extra)
-                ],
+                users=True, roles=False, everyone=False
             ),
         )
         log.info(
@@ -1039,38 +1034,33 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             len(extra.get("unlinked_names") or []),
         )
 
-    def _own_urls(self) -> list[str]:
-        """The Quest Board addresses a link in a post may point at."""
-        cfg = self.bot.settings
-        return [
-            str(getattr(cfg, "questboard_public_url", "") or ""),
-            str(getattr(cfg, "questboard_api_url", "") or ""),
-        ]
-
     async def _handle_rsvp_nudge(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """D302, D303: name who has not answered a confirmed session, once.
+        """D302, D303: one line asking the unanswered, once, with the RSVP reactions.
 
-        Plain text, as the vote nudge is, so the mentions ping. The message is
-        then an RSVP message like the confirmed post: it gets the same three
-        reactions and the same mapping, so a ✅ ❌ or ❔ on it becomes an
-        answer through the voting cog's one attendance path.
+        The line holds no text a person typed (``faces.rsvp_nudge``). It pings
+        only the exact ids it names. It is then an RSVP message like the
+        confirmed post: the same three reactions and the same mapping, so a
+        ✅ ❌ or ❔ on it becomes an answer through the voting cog's one
+        attendance path.
         """
+        ids: list[int] = []
+        for raw in extra.get("discord_user_ids") or []:
+            uid = str(raw)
+            if uid.isascii() and uid.isdigit() and int(uid) not in ids:
+                ids.append(int(uid))
         message = await channel.send(
-            content=faces.rsvp_nudge(extra, base_urls=self._own_urls()),
-            embed=faces.nudge_card(extra, what="answered"),
+            content=faces.rsvp_nudge(extra),
             allowed_mentions=discord.AllowedMentions(
                 everyone=False,
                 roles=False,
-                users=[
-                    discord.Object(id=int(u)) for u in faces.mention_ids(extra)
-                ],
+                users=[discord.Object(id=i) for i in ids[:40]],
             ),
         )
-        # The mapping first: the post is already out, and a reaction that
-        # cannot be seeded (Add Reactions not granted) must not leave it
-        # unanswerable for people who add the emoji themselves.
+        # The mapping first: the post is out, and a reaction that cannot be
+        # seeded (Add Reactions not granted) must not leave it unanswerable
+        # for people who add the emoji themselves.
         await self._store_message_map(
             message.id, session_id, [], map_type="attendance", channel_id=channel.id
         )
@@ -1085,11 +1075,8 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 break
             await asyncio.sleep(0.5)
         log.info(
-            "Posted rsvp_nudge (session_id=%s message_id=%d linked=%d unlinked=%d)",
-            session_id,
-            message.id,
-            len(extra.get("discord_user_ids") or []),
-            len(extra.get("unlinked_names") or []),
+            "Posted rsvp_nudge (session_id=%s message_id=%d ids=%d)",
+            session_id, message.id, len(ids),
         )
 
     async def _handle_cancelled(

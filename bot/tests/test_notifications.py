@@ -731,11 +731,9 @@ async def test_every_template_renders_the_deep_link(
     rendered = _rendered_post(channel.send.call_args)
     assert SESSION_URL in rendered
     # Rendered as a markdown link, not a bare URL pasted into a field.
-    # (The nudges send the backend's link wrapped as <url> instead, so it
-    # cannot fuse with adjacent text.)
-    assert f"]({SESSION_URL})" in rendered or f"<{SESSION_URL}>" in rendered
+    assert f"]({SESSION_URL})" in rendered
     # One link, and only one (EXT-2's one shape).
-    assert rendered.count("](") <= 1
+    assert rendered.count("](") == 1
 
 
 @pytest.mark.parametrize(
@@ -773,7 +771,7 @@ async def test_vote_reminder_still_links_after_moving_to_the_shared_helper(
     )
 
     content = channel.send.call_args.kwargs["content"]
-    assert f"Vote in Quest Board: <{SESSION_URL}>" in content
+    assert f"[Vote in Quest Board]({SESSION_URL})" in content
 
 
 async def test_the_nudge_names_who_has_not_voted_and_jumps_to_the_poll(
@@ -798,15 +796,12 @@ async def test_the_nudge_names_who_has_not_voted_and_jumps_to_the_poll(
         )
     )
     kwargs = channel.send.call_args.kwargs
+    assert kwargs.get("embed") is None
     content = kwargs["content"]
     assert content.startswith("<@1234> <@5678> Voting on Session 14 is still open.")
     assert "[The poll](https://discord.com/channels/777/5151/4242)" in content
-    # The names of people who have not linked are person-written text, so they
-    # ride in the embed with the title, not in the pinging line.
-    assert "Wes" not in content
-    field = kwargs["embed"].fields[0]
-    assert field.name == "Not linked yet" and "Wes" in field.value
-    assert "`/link`" in field.value
+    assert "Not linked yet: Wes." in content
+    assert "`/link`" in content
 
 
 async def test_a_campaign_url_is_used_when_there_is_no_session_url(
