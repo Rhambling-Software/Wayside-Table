@@ -227,7 +227,7 @@ describe("the series card · changing the rule", () => {
 
     expect(screen.getByText("Nothing it has already made changes.")).toBeInTheDocument();
     expect(
-      screen.getByText("There is nothing upcoming left for it to move."),
+      screen.getByText("Nothing upcoming is left to move."),
     ).toBeInTheDocument();
   });
 

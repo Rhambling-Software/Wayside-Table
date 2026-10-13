@@ -163,7 +163,7 @@ function SeriesEdit({ series, occurrences, timezone, onSaved, onCancel, onStop }
     : "";
   const moveSome =
     moves.length === 0
-      ? "There is nothing upcoming left for it to move."
+      ? "Nothing upcoming is left to move."
       : `${names(moves)} move${moves.length === 1 ? "s" : ""} too.${leftAlone}`;
 
   const lengths = DURATIONS.includes(Number(duration))
@@ -181,7 +181,7 @@ function SeriesEdit({ series, occurrences, timezone, onSaved, onCancel, onStop }
           hint={
             timezone
               ? `In the campaign’s time, ${ruleZoneLabel({ ...series, time_of_day: time }, timezone) || timezone}, whatever the clocks do.`
-              : "In UTC — this campaign has set no timezone, so that is the clock the series keeps."
+              : "In UTC, because this campaign has no timezone."
           }
         />
         <Select

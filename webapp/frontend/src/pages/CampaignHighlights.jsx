@@ -149,7 +149,7 @@ export default function CampaignHighlights() {
               </Button>
             }
           >
-            Nothing in them has been lost.
+            Nothing is lost.
           </Banner>
         )}
 

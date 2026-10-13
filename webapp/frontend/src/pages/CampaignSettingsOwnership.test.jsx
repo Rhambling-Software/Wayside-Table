@@ -100,7 +100,7 @@ describe("Ownership · as it stands (CA-040)", () => {
     // In a sentence, so underlined rather than set apart by colour alone (#367).
     expect(link).toHaveClass("textlink");
     expect(
-      screen.getByText(/where the rest of what you can do to someone already is/),
+      screen.getByText(/Who runs the table is set beside each person on/),
     ).toBeInTheDocument();
   });
 
@@ -144,10 +144,10 @@ describe("Ownership · handing it on (CA-030, CA-029)", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/has seven days to take it\. Nothing changes until they do\./),
+      await screen.findByText(/has seven days to accept\. Nothing changes until they do\./),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Afterwards they can archive it, delete it and hand it on, and you cannot/),
+      screen.getByText(/Then they can archive it, delete it and hand it on, and you cannot/),
     ).toBeInTheDocument();
   });
 

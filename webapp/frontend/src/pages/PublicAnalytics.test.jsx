@@ -161,7 +161,7 @@ describe("PublicAnalytics", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/Two played sessions are needed before an average means anything/),
+      await screen.findByText(/An average needs two played sessions/),
     ).toBeInTheDocument();
     expect(screen.getByText(/This campaign has one/)).toBeInTheDocument();
     // No average to print, so the sentence does not pretend to one.

@@ -372,7 +372,7 @@ function TestRuns({ tests, onOpen, campaignId, onChanged }) {
       <div className="tbx__runs">
         <h3>Test runs</h3>
         <p className="muted" style={{ margin: 0 }}>
-          None kept. A test you choose to keep turns up here.
+          None kept.
         </p>
       </div>
     );

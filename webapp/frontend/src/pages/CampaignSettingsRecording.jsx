@@ -811,14 +811,14 @@ function AiPanel({ campaignId, loaded, wasOff }) {
             </Button>
           }
         >
-          What this campaign had set is back in use, as you left it. Nothing had to be set up again.
+          What this campaign had set is back in use, as you left it.
         </Banner>
       )}
 
       <p className="muted qb-set__say">
         Leave these alone and this campaign uses the instance’s models. Fill them in and it uses
-        yours — and the bill is yours too. The two halves are separate: your own summariser and the
-        instance’s transcriber is an ordinary way to set this up.
+        yours, and the bill is yours too. The two halves are separate: you can use your own
+        summariser with the instance’s transcriber.
       </p>
 
       {/* One form, two halves. They are saved together because the endpoint
@@ -1106,7 +1106,7 @@ function Models({ campaignId, ai, wasOff }) {
         <p className="muted qb-set__say">
           This campaign’s AI settings could not be read just now. <b>Anything set here is kept</b>{" "}
           — the address, the model and the key are untouched — and this campaign goes on using
-          whatever is configured. Nothing has been lost.
+          whatever is configured.
         </p>
       </Panel>
     );
@@ -1318,7 +1318,7 @@ function AfterSession({ form, set, languages }) {
         />
         <Toggle
           label="Open the next session with “previously on”"
-          hint="Skipped until a session has been approved, so the first one never opens with a blank."
+          hint="Skipped until a session has been approved."
           checked={form.previously}
           onChange={(previously) => set({ previously })}
         />

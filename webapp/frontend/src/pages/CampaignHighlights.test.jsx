@@ -204,7 +204,7 @@ describe("Highlights · nothing, waiting, and a read that failed", () => {
 
     const banner = await screen.findByRole("alert");
     expect(banner).toHaveTextContent("The highlights could not be loaded");
-    expect(banner).toHaveTextContent("Nothing in them has been lost.");
+    expect(banner).toHaveTextContent("Nothing is lost.");
 
     api.fetchCampaignQuotes.mockResolvedValue(LINES);
     await user.click(within(banner).getByRole("button", { name: "Try again" }));

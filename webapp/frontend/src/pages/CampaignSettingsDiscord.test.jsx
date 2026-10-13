@@ -524,7 +524,7 @@ describe("Discord · the three pickers (D226)", () => {
     renderPage();
 
     expect(await screen.findByLabelText("Server")).toHaveValue(GUILD);
-    expect(screen.getByText(/Link your Discord to choose/)).toBeInTheDocument();
+    expect(screen.getByText(/Link your Discord to pick from a list/)).toBeInTheDocument();
   });
 
   it("offers a picker once this GM's own linked Discord lists a server", async () => {
@@ -601,7 +601,7 @@ describe("Discord · the three pickers (D226)", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/Could not ask the bot which of your Discord servers/),
+      await screen.findByText(/Could not get your server list from the bot/),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Server").tagName).toBe("INPUT");
   });

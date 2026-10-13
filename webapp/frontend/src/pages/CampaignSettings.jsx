@@ -135,7 +135,7 @@ function NotYours({ campaignId, owner = false }) {
       plain={
         owner
           ? "Only the person who owns this campaign can open this section."
-          : "Settings is for whoever runs this campaign. What a member reads of it — the name, the game and what it is about — is on This week."
+          : "Settings is for whoever runs this campaign. Members read the name, the game and what it is about on This week."
       }
       actions={
         <Link className="btn btn--primary" to={`/campaigns/${campaignId}`}>
@@ -233,7 +233,7 @@ export default function CampaignSettings() {
       // counts what is on the page instead, because the rebuild lands a
       // section at a time (build plan §2) and a page that says nine while
       // showing three is the one thing an index must not do.
-      lead={`${count(sections.length)}. Each says whose it is, so nobody has to find out by clicking.`}
+      lead={`${count(sections.length)}. Each says whose it is.`}
     >
       <nav className="setnav" aria-label={SETTINGS}>
         {sections.map((s) => (

@@ -647,7 +647,7 @@ describe("Members · the owner stepping down (D57, IS-383)", () => {
     await user.click(await screen.findByRole("button", { name: "Step down as GM" }));
     const dialog = await screen.findByRole("dialog", { name: "Step down as GM?" });
     expect(dialog).toHaveTextContent(
-      "Marcus Vane stays GM and runs the table. You stay the owner, and can make yourself GM again whenever you like.",
+      "Marcus Vane stays GM and runs the table. You stay the owner and can make yourself GM again.",
     );
 
     await user.click(within(dialog).getByRole("button", { name: "Step down" }));
@@ -965,7 +965,7 @@ describe("Members · waiting for you to approve (CA-032)", () => {
     expect(screen.getByText("Used an invite link · yesterday")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "They are not members until you say so, and they cannot see anything in the campaign meanwhile.",
+        "They are not members, and see nothing, until you approve.",
       ),
     ).toBeInTheDocument();
   });

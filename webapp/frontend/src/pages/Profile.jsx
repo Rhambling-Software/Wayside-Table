@@ -199,7 +199,7 @@ function YouSection({ user, refreshUser }) {
   return (
     <>
       <p className="form__hint">
-        Signed in as <b>{signInName}</b>, the name your sign-in gives.
+        Signed in as <b>{signInName}</b>.
       </p>
       <FormTwo>
         <Field
@@ -545,7 +545,7 @@ function AccountsSection() {
             state === "none" ? (
               <>
                 Run <code>/link</code> in any server with the Quest Board bot; it sends
-                you a link to finish here. An ID cannot be typed in by hand.
+                you a link to finish here.
               </>
             ) : (
               <>
@@ -742,8 +742,8 @@ function CalendarSection({ mail }) {
       )}
       <p className="form__hint">
         {mail
-          ? "Emailed invites, which update themselves when a session moves, are a row under Notifications."
-          : "This server sends no email, so there are no emailed invites; the link above is the way."}
+          ? "Emailed invites, which update when a session moves, are under Notifications."
+          : "This server sends no email; use the link above."}
       </p>
 
       <Modal

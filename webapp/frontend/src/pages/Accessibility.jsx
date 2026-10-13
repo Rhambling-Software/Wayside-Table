@@ -66,7 +66,7 @@ export default function Accessibility() {
       <h1>How accessible Quest Board is, and where it is not</h1>
       <p className="pub__lead">
         Quest Board aims at <b>WCAG 2.2 AA</b>. This page says how far it has got,
-        what is known to be wrong, and how to tell us about something that is not listed.
+        what is known to be wrong, and how to report something not listed.
       </p>
 
       <h2>What is done</h2>
@@ -85,8 +85,7 @@ export default function Accessibility() {
         ))}
       </ul>
       <p className="pub__small">
-        This list is kept honest as the rebuild lands: if something here is fixed, it goes;
-        if the rebuild breaks something, it is added.
+        This list is kept current: fixed items go, new problems are added.
       </p>
 
       <h2>Telling us</h2>

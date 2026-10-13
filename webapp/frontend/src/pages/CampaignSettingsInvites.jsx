@@ -200,7 +200,7 @@ function NewLink({ onCreate, busy, failed, onRetry }) {
         placeholder="Autumn table"
         value={label}
         onChange={(e) => setLabel(e.target.value)}
-        hint="Only you see this. It is how you tell two links apart later."
+        hint="Only you see this. It tells your links apart."
       />
       <FormTwo>
         <div className="form__row">
@@ -218,7 +218,7 @@ function NewLink({ onCreate, busy, failed, onRetry }) {
       </FormTwo>
       {failed && (
         <InlineError onRetry={onRetry}>
-          The link was not made, and nothing has changed.
+          The link was not made.
         </InlineError>
       )}
       <FormActions>
@@ -298,7 +298,7 @@ function Invites({ campaignId, campaign }) {
         <Section first>
           <Toggle
             label="New members need my approval"
-            hint="They wait in the member list until you say yes, and see nothing in the campaign meanwhile."
+            hint="They wait in the member list, seeing nothing, until you say yes."
             checked={approval}
             onChange={(next) => approve.run(next)}
           />
@@ -312,7 +312,7 @@ function Invites({ campaignId, campaign }) {
           )}
           {approve.failed && (
             <InlineError onRetry={approve.retry}>
-              That was not saved, so joining still works the way it did.
+              That was not saved; joining works as before.
             </InlineError>
           )}
         </Section>

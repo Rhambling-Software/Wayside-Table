@@ -98,7 +98,7 @@ const MODE_HINT = {
   vote: "Two to five options. Everyone picks what works, and the vote stays open until you confirm one.",
   direct: "Confirmed straight away. Everyone is asked whether they are in.",
   tentative:
-    "A time with a question mark on it. People can give a soft answer, nobody is asked to commit, and it goes in nobody’s calendar.",
+    "A time with a question mark. People answer softly, nobody has to commit, and it goes in nobody’s calendar.",
 };
 
 const CADENCES = [
@@ -483,7 +483,7 @@ export default function SessionForm({ editing = false }) {
         <Stop
           label={SESSIONS}
           voice="The page would not come."
-          plain="Nothing has been changed. It may just be the moment — try again."
+          plain="Nothing has changed. It may just be the moment — try again."
           said={(session.error ?? campaign.error ?? mine.error)?.message}
           actions={
             <>
@@ -514,7 +514,7 @@ export default function SessionForm({ editing = false }) {
         <Stop
           label={SESSIONS}
           voice="You have strayed from the path"
-          plain="Putting a session up is the GM’s: it is how the table is told when to come."
+          plain="Putting a session up is the GM’s job."
           actions={
             <>
               <Button variant="primary" {...routed(`/campaigns/${campaignId}/sessions`)}>
@@ -589,7 +589,7 @@ export default function SessionForm({ editing = false }) {
       }
       lead={
         editing
-          ? "The title and what it is about. Moving it has its own control on the session page, because moving it tells people."
+          ? "The title and what it is about. Moving it is on the session page, because it tells people."
           : "Pick a time yourself, or put two to five up and let the table choose."
       }
     >
@@ -747,8 +747,8 @@ export default function SessionForm({ editing = false }) {
               )}
               {mode === "vote" && (
                 <p className="form__hint">
-                  The warnings come from the standing availability people set on their profile.
-                  They are a nudge, not a block.
+                  Warnings come from the availability people set on their profile. They are a
+                  nudge, not a block.
                 </p>
               )}
               {/* `CA-137`. A single session is an instant, and its reader will
@@ -822,7 +822,7 @@ export default function SessionForm({ editing = false }) {
             {said ??
               `${editing ? "The session was not saved" : series ? "The series was not made" : "The session was not created"} — ${
                 plainClause(save.error, "the server did not answer")
-              }. Nothing was saved, so it is safe to try again.`}
+              }. Nothing was saved; try again.`}
           </p>
         )}
 

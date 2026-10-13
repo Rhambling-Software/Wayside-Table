@@ -252,8 +252,6 @@ export function Bell({
     body = (
       <p className="menu__empty">
         Nothing needs you.
-        <br />
-        <span className="faint">Questions, votes and finished summaries turn up here.</span>
       </p>
     );
   } else {

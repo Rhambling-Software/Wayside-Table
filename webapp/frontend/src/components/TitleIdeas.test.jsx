@@ -158,7 +158,7 @@ describe("TitleIdeas · asking for new ones", () => {
     await user.click(await screen.findByRole("button", { name: /Regenerate/ }));
 
     expect(
-      await screen.findByText("The model did not answer, so these are still the ideas you had."),
+      await screen.findByText("The model did not answer; these are the earlier ideas."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "The Coast Road" })).toBeInTheDocument();
     expect(screen.queryByText(IDEAS_HINT)).not.toBeInTheDocument();

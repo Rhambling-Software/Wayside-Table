@@ -202,7 +202,7 @@ describe("Analytics · the share link (CA-233 to CA-237)", () => {
 
     expect(
       await screen.findByText(
-        /No link yet\. Anyone with a link can see this page without signing in — the whole table, as you see it here, not the player’s view\./,
+        /No link yet\. Anyone with a link can see this page without signing in: the whole table, more than a player sees in Quest Board\./,
       ),
     ).toBeInTheDocument();
   });

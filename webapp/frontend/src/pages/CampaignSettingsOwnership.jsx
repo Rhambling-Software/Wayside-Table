@@ -170,8 +170,7 @@ function Ownership({ campaignId, campaign }) {
               />
               <p className="form__hint">
                 Who runs the table is set beside each person on{" "}
-                <Link className="textlink" to={`/campaigns/${campaignId}/members`}>{MEMBERS}</Link>, where the rest of
-                what you can do to someone already is.
+                <Link className="textlink" to={`/campaigns/${campaignId}/members`}>{MEMBERS}</Link>.
                 {canStepDown && (
                   <>
                     {" "}
@@ -235,9 +234,9 @@ function Ownership({ campaignId, campaign }) {
             }
           >
             <p className="muted qb-set__say">
-              The person you choose gets an offer and has seven days to take it. Nothing changes
-              until they do. Afterwards they can archive it, delete it and hand it on, and you
-              cannot — everything else you do here stays the same.
+              The person you choose has seven days to accept. Nothing changes until they do.
+              Then they can archive it, delete it and hand it on, and you cannot; everything
+              else stays the same.
               {hosted && (
                 <>
                   {" "}

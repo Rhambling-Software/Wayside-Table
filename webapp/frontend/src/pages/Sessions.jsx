@@ -338,7 +338,7 @@ const EMPTY = {
   },
   completed: {
     gm: "No sessions played yet. Once one is marked as played, its recap turns up here.",
-    player: "No sessions played yet — the recaps turn up here afterwards.",
+    player: "No sessions played yet.",
   },
   cancelled: { gm: "Nothing has been cancelled.", player: "Nothing has been cancelled." },
 };
@@ -518,7 +518,7 @@ export default function Sessions() {
             </Button>
           }
         >
-          Nothing in this campaign has changed.
+          Nothing has changed.
         </Banner>
       )}
 
@@ -673,7 +673,7 @@ export default function Sessions() {
         }
       >
         <p>
-          It moves back to Upcoming. Its recap, transcript and notes stay exactly as they are.
+          It moves back to Upcoming. Its recap, transcript and notes stay as they are.
         </p>
       </Modal>
     </Doc>

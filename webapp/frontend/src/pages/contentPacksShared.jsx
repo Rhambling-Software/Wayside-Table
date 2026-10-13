@@ -523,7 +523,7 @@ export function LoadOne({ campaignId = null, systems, onLoaded, whoOptions = CAM
             setUrl(e.target.value);
             setSaid(null);
           }}
-          hint="Quest Board fetches it itself, over http or https: a JSON file or a zip, up to 50 MB. It has to be reachable from the server, which is not always the same as from your desk."
+          hint="Quest Board fetches it itself, over http or https: a JSON file or a zip, up to 50 MB. It has to be reachable from the server, not just from your desk."
         />
       )}
 
@@ -601,7 +601,7 @@ export function LoadOne({ campaignId = null, systems, onLoaded, whoOptions = CAM
         <div className="qb-set__outcome">
           {outcome.mode === "queued" ? (
             <Banner kind="quiet" icon="clock" title={`${outcome.name} is loading in the background`}>
-              It is big enough to take a few minutes. It shows in the list above as it goes, and you can leave this
+              It takes a few minutes. It shows in the list above as it goes, and you can leave this
               page.
             </Banner>
           ) : (

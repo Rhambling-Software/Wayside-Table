@@ -358,7 +358,7 @@ describe("Sessions · the GM's row actions", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
-      "It moves back to Upcoming. Its recap, transcript and notes stay exactly as they are.",
+      "It moves back to Upcoming. Its recap, transcript and notes stay as they are.",
     );
     expect(dialog).toHaveAccessibleName("Mark The Drowned Halls as not played?");
     await user.click(within(dialog).getByRole("button", { name: "Mark as not played" }));
@@ -670,7 +670,7 @@ describe("Sessions · loading the rest", () => {
     );
 
     expect(await screen.findByText("The sessions could not be loaded")).toBeInTheDocument();
-    expect(screen.getByText("Nothing in this campaign has changed.")).toBeInTheDocument();
+    expect(screen.getByText("Nothing has changed.")).toBeInTheDocument();
 
     sessionsApi.fetchSessionsPage.mockResolvedValue({ items: ALL, total: ALL.length });
     await user.click(screen.getByRole("button", { name: "Try again" }));

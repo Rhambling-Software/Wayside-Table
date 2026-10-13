@@ -29,8 +29,8 @@ export function StatusBanners({ className }) {
     <div className={className}>
       {!online && (
         <Banner kind="warn" title="You are offline">
-          Nothing here can load or be saved until you&rsquo;re back. What you see is
-          what was already on screen.
+          Nothing can load or be saved until you&rsquo;re back. What you see was already on
+          screen.
         </Banner>
       )}
       {ready && (
