@@ -239,7 +239,9 @@ async def send_nudge(
                 "The bot needs updating before it can post this reminder."
             )
         linked = [
-            (u, link) for u, link in people if link is not None and link.platform_user_id
+            (u, link)
+            for u, link in people
+            if link is not None and link.platform_user_id
         ]
         payload = {
             "event_type": "rsvp_nudge",
@@ -282,9 +284,7 @@ async def send_nudge(
             ):
                 recipients.append(user.id)
         if not recipients:
-            raise NudgeRefused(
-                "Nobody who has not answered can be reached by email."
-            )
+            raise NudgeRefused("Nobody who has not answered can be reached by email.")
         reminded, via = len(recipients), "email"
 
     # Claim it: one conditional UPDATE, committed before anything leaves.
@@ -347,6 +347,8 @@ async def send_nudge(
             rsvp_nudged_at=previous_nudged,
             **({"rsvp_auto_nudged_for": previous_auto} if automatic else {}),
         )
-        raise NudgeRefused("The reminder could not be sent just now. Try again in a minute.")
+        raise NudgeRefused(
+            "The reminder could not be sent just now. Try again in a minute."
+        )
 
     return NudgeResult(reminded=reminded, via=via, at=now)

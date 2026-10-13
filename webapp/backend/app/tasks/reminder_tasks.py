@@ -2343,9 +2343,7 @@ async def _poll_rsvp_nudges_async() -> None:
                 )
                 continue
             if result is None:
-                logger.info(
-                    "poll_rsvp_nudges: already sent session=%s", session_id
-                )
+                logger.info("poll_rsvp_nudges: already sent session=%s", session_id)
             else:
                 logger.info(
                     "poll_rsvp_nudges: reminded %d by %s for session=%s",

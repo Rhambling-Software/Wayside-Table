@@ -171,7 +171,11 @@ async def test_it_names_only_the_unanswered_and_only_those_not_muted(
 
 
 async def test_it_is_audited(
-    gm_client: AsyncClient, discord_table: dict, bot_can_nudge, db: AsyncSession, gm_user
+    gm_client: AsyncClient,
+    discord_table: dict,
+    bot_can_nudge,
+    db: AsyncSession,
+    gm_user,
 ):
     session = discord_table["session"]
     with patch(PUBLISH):
@@ -219,9 +223,7 @@ async def test_a_player_cannot_press_it(
 ):
     session = discord_table["session"]
     with patch(PUBLISH) as publish:
-        resp = await player_client.post(
-            f"/api/sessions/{session.id}/remind-unanswered"
-        )
+        resp = await player_client.post(f"/api/sessions/{session.id}/remind-unanswered")
     assert resp.status_code in (403, 404)
     publish.assert_not_called()
 
