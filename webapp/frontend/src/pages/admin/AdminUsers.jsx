@@ -209,7 +209,7 @@ function HandServerModal({ open, onClose, admins, onDone }) {
         />
       )}
       <p className="form__hint">
-        What the owner is for: nobody can remove the owner as an administrator or delete the account, so this
+        Nobody can remove the owner as an administrator or delete the account, so this
         server always has someone who answers for it.
       </p>
       {offer.failed && <InlineError>It was not offered. Try again.</InlineError>}
@@ -340,7 +340,7 @@ export default function AdminUsers() {
 
       {list.failed ? (
         <Banner kind="warn" title="The accounts would not load" actions={<Button size="sm" onClick={reload}>Try again</Button>}>
-          Nothing has changed. Try again in a moment.
+          Nothing has changed.
         </Banner>
       ) : busy ? (
         <Busy>Loading everyone…</Busy>

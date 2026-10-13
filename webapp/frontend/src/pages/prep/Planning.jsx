@@ -231,7 +231,7 @@ export default function Planning() {
         <Stop
           label="Planning"
           voice="You have strayed from the path"
-          plain="Planning is for the GMs of this campaign: it is where a GM gets its sessions, arcs and scenes ready. What the table sees of it arrives on the night."
+          plain="Planning is for the GMs of this campaign. What the table sees of it arrives on the night."
           actions={
             <>
               <Button variant="primary" {...routed(`/campaigns/${campaignId}`)}>
@@ -357,7 +357,7 @@ export default function Planning() {
                   })}
                 </ul>
               ) : (
-                <p className="muted">Nothing pinned yet. Pin something on a sheet and it is listed here for as long as it rides along.</p>
+                <p className="muted">Nothing pinned yet. Pin something on a sheet and it is listed here while it rides along.</p>
               )}
               {data.ended_pins?.length > 0 && (
                 <p className="faint planning__ended">
@@ -438,7 +438,7 @@ export default function Planning() {
                   ))}
                 </ul>
               ) : (
-                !naming && <p className="muted">No scenes yet. A scene can be made before it has anything in it.</p>
+                !naming && <p className="muted">No scenes yet. A scene can start empty.</p>
               )}
             </Section>
 
@@ -497,7 +497,7 @@ export default function Planning() {
                 })
               ) : (
                 <p className="muted">
-                  Nothing kept for later. Keep something from the tools here, and it waits in this list until it is moved to a sheet.
+                  Nothing kept for later. Keep something from the tools and it waits here until it is moved to a sheet.
                 </p>
               )}
             </Section>

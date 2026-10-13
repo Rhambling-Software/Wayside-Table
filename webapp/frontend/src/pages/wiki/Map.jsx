@@ -316,7 +316,7 @@ function AddMapForm({ campaignId, world, current, onDone, onCancel }) {
         accept="image/png,image/jpeg,image/webp"
         onChange={(e) => setFile(e.target.files?.[0] ?? null)}
       />
-      <p className="faint qmap__hint">An image; there is no drawing tool. A big one is cut into tiles so it pans smoothly on a phone.</p>
+      <p className="faint qmap__hint">An image; there is no drawing tool. Big ones are tiled so they pan smoothly on a phone.</p>
       {save.failed && (
         <InlineError onRetry={save.retry}>The map didn&rsquo;t upload. {save.error?.message}</InlineError>
       )}
@@ -561,8 +561,8 @@ export default function MapPage() {
   const placesHere = onMap.filter((m) => ["place", "portal", "holding", "quest"].includes(m.kind));
 
   const lead = gm
-    ? "Everything on it, including what the players can’t see. A place that has its own map opens it."
-    : "The world as the party knows it, with the notes you’ve shared. A place that has its own map opens it.";
+    ? "Everything, including what players can’t see. A place with its own map opens it."
+    : "The world as the party knows it, with the notes you’ve shared. A place with its own map opens it.";
 
   const actions = (
     <span className="row-wrap">

@@ -135,7 +135,7 @@ function AboutPick({ campaignId, value, onChange }) {
             Not about this
           </button>
         </div>
-        <p className="form__hint">A thread about something is listed on its Talk tab as well as here.</p>
+        <p className="form__hint">Also listed on its Talk tab.</p>
       </div>
     );
   }
@@ -152,7 +152,7 @@ function AboutPick({ campaignId, value, onChange }) {
         value={q}
         onChange={(e) => setQ(e.target.value)}
         placeholder="An article, a session, or nothing in particular"
-        hint="A thread about something is listed on its Talk tab as well as here."
+        hint="Also listed on its Talk tab."
         autoComplete="off"
       />
       {shown.length > 0 && (

@@ -231,7 +231,7 @@ it("says nothing is waiting (WK-186)", async () => {
   api.fetchLoreSuggestions.mockResolvedValue([]);
   api.fetchRelationshipProposals.mockResolvedValue([]);
   renderIt();
-  expect(await screen.findByText(/Nothing suggested right now/)).toBeInTheDocument();
+  expect(await screen.findByText(/Nothing suggested\./)).toBeInTheDocument();
   expect(screen.getByRole("heading", { level: 1, name: "Suggested wiki updates · 0" })).toBeInTheDocument();
 });
 

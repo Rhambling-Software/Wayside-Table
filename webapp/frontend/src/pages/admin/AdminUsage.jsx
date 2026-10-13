@@ -99,9 +99,7 @@ function Preflight() {
         </Banner>
       )}
       {load.failed && (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
-          Try again in a moment.
-        </Banner>
+        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       )}
       {run.busy ? (
         <Busy>Measuring: one health check and one short generation. On a CPU-only deployment this can take a couple of minutes — that is the measurement, not a hang.</Busy>
@@ -210,9 +208,7 @@ function Usage() {
   return (
     <Section title={<><Icon name="analytics" /> What it has used</>}>
       {load.failed ? (
-        <Banner kind="warn" title="Usage would not load" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
-          Try again in a moment.
-        </Banner>
+        <Banner kind="warn" title="Usage would not load" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       ) : load.status !== "done" ? (
         <Busy>Loading what has been used…</Busy>
       ) : sessions.length === 0 ? (

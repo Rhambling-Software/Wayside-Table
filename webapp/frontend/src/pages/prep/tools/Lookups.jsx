@@ -176,7 +176,7 @@ function Lookup({ kind, label, placeholder, groupsOf, bodyOf }) {
           {found.asking && !found.answered && <Busy>Searching…</Busy>}
           {found.failed && (
             <p className="tfield__err" role="alert">
-              The search did not answer. Try again in a moment.
+              The search did not answer. Try again.
             </p>
           )}
           {found.answered && !found.failed && found.items.length === 0 && (
