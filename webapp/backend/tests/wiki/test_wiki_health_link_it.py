@@ -6,6 +6,7 @@ The route finds the first bare mention the health report counted and writes a
 
 from __future__ import annotations
 
+import time
 import uuid
 
 import pytest
@@ -334,3 +335,130 @@ async def test_a_page_cannot_be_linked_to_itself(api, world, db):
     odile = await _page(db, world, "Odile Marsh", "Odile Marsh wrote this.")
     r = await _link(api, world, odile, odile)
     assert r.status_code == 404
+
+
+# -- Work stays linear on text a member controls ------------------------------
+
+_ADVERSARIAL = {
+    "footnote": "[^" * 100_000,
+    "anchor": "{#" * 100_000,
+    "web": "](" * 100_000,
+    "open_links": "[[" * 100_000,
+    "backticks": "`" * 200_000,
+    "alternating_ticks": "` " * 100_000,
+    "many_lines_footnote": ("[^" * 4_000 + "\n") * 25,
+    "many_lines_web": ("](" * 4_000 + "\n") * 25,
+    "many_lines_ticks": ("`` ` " * 2_000 + "\n") * 25,
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_ADVERSARIAL))
+def test_blanking_is_linear_on_a_crafted_line(shape):
+    text = _ADVERSARIAL[shape]
+    started = time.perf_counter()
+    out = wiki_health._bare_text(text)
+    found = wiki_health.find_mention(out, ["Odile Marsh", "Marsh"])
+    assert time.perf_counter() - started < 1.0
+    assert len(out) == len(text)
+    assert found == []
+
+
+@pytest.mark.parametrize("shape", ["footnote", "web", "many_lines_ticks"])
+async def test_the_report_and_the_route_finish_over_a_crafted_page(
+    api, world, db, shape
+):
+    odile = await _page(db, world, "Odile Marsh")
+    page = await _page(db, world, "Ledger", _ADVERSARIAL[shape] + "\nOdile Marsh.")
+    started = time.perf_counter()
+    report = await api("dana", "GET", f"{_camp(world)}/wiki/health")
+    assert report.status_code == 200
+    r = await _link(api, world, page, odile)
+    assert time.perf_counter() - started < 3.0
+    assert r.status_code in (200, 409)
+
+
+def test_a_page_over_the_cap_is_not_searched():
+    big = "Odile Marsh " * 50_000
+    assert len(big) > wiki_health._BODY_SCAN_CAP
+    assert wiki_health.find_mention(wiki_health._bare_text(big), ["Odile Marsh"]) == []
+    assert wiki_health._bare_text("a\r\nb") == " \r\n "
+
+
+# -- What a player can see afterwards -----------------------------------------
+
+
+async def test_a_players_view_after_linking_a_gm_only_page_shows_nothing_of_it(
+    api, world, db
+):
+    secret = await api(
+        "dana",
+        "POST",
+        f"{_camp(world)}/lore",
+        json={
+            "entry_type": "npc",
+            "title": "The Hollow King",
+            "body": "Hidden.",
+            "audience": {"kind": "gm"},
+        },
+    )
+    assert secret.status_code == 201, secret.text
+    secret_id = secret.json()["id"]
+    page = await _page(db, world, "Ledger", "Beware the hollow king tonight.")
+    r = await api(
+        "dana",
+        "POST",
+        f"{_camp(world)}/lore/{page.id}/link-mention",
+        json={"to": secret_id},
+    )
+    assert r.status_code == 200, r.text
+    assert (
+        await _body(db, page) == "Beware the [[The Hollow King|hollow king]] tonight."
+    )
+
+    article = await api("ade", "GET", f"{_camp(world)}/lore/{page.id}")
+    assert article.status_code == 200
+    seen = [
+        article.text,
+        (await api("ade", "GET", f"{_camp(world)}/wiki/recent")).text,
+        (await api("ade", "GET", f"{_camp(world)}/lore/{page.id}/versions")).text,
+    ]
+    for text in seen:
+        assert "Hollow King" not in text
+        assert secret_id not in text
+    # The words stay, as plain words.
+    assert "hollow king" in article.text
+
+    events = (
+        (await db.execute(select(WikiEvent).where(WikiEvent.lore_entry_id == page.id)))
+        .scalars()
+        .all()
+    )
+    assert [e.kind for e in events] == ["updated"]
+
+
+async def test_a_missing_page_and_another_campaigns_page_answer_alike(api, world, db):
+    odile = await _page(db, world, "Odile Marsh")
+    here = await _page(db, world, "Ledger", "Odile Marsh came.")
+    elsewhere = await _page(db, world, "Elsewhere", "x", campaign=world.other_campaign)
+
+    class Ghost:
+        id = uuid.uuid4()
+
+    answers = [
+        await _link(api, world, here, Ghost),
+        await _link(api, world, here, elsewhere),
+        await _link(api, world, Ghost, odile),
+        await _link(api, world, elsewhere, odile),
+    ]
+    assert {a.status_code for a in answers} == {404}
+    assert len({a.text for a in answers}) == 1
+    assert "Elsewhere" not in answers[1].text
+
+
+async def test_the_ambiguity_sentence_names_no_page(api, world, db):
+    mine = await _page(db, world, "Marsh", "")
+    await _page(db, world, "Marsh", "", kind=LoreType.geography)
+    page = await _page(db, world, "Ledger", "Marsh was there.")
+    r = await _link(api, world, page, mine)
+    assert r.status_code == 422
+    assert "Marsh" not in r.json()["detail"]

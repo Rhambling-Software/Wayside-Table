@@ -142,12 +142,20 @@ def _blank(m: re.Match) -> str:
 
 
 #: Where a name is not a bare mention: a web link's address, a bare address, a
-#: footnote's label, a heading's anchor.
-_WEB_TARGET = re.compile(r"(?<=\])\([^)\n]*\)")
-_BARE_URL = re.compile(r"https?://\S+", re.IGNORECASE)
-_FOOTNOTE_LABEL = re.compile(r"\[\^[^\]\n]*\]")
-_HEADING_ANCHOR = re.compile(r"\{#[^}\n]*\}")
+#: footnote's label, a heading's anchor. Every run is **bounded** (a member
+#: writes this text, and an unmatched opener must not scan to the end of the
+#: line for every opener after it): a construct longer than its bound is not
+#: recognised, so a name inside it counts as a bare mention.
+_WEB_TARGET = re.compile(r"(?<=\])\([^)\n]{0,200}\)")
+_BARE_URL = re.compile(r"https?://\S{1,500}", re.IGNORECASE)
+_FOOTNOTE_LABEL = re.compile(r"\[\^[^\]\n]{0,100}\]")
+_HEADING_ANCHOR = re.compile(r"\{#[^}\n]{0,100}\}")
+_CODE = re.compile(r"(?<!`)(`{1,8})(?!`)[^`\n]{0,500}?(?<!`)\1(?!`)")
 _EOL = re.compile(r"(\r\n|\r|\n)")
+#: A page longer than this is not searched at all, and a line longer than the
+#: second is not searched either (it is no prose): the work stays linear.
+_BODY_SCAN_CAP = 500_000
+_LINE_SCAN_CAP = 10_000
 
 
 def _bare_text(body: str | None) -> str:
@@ -158,15 +166,24 @@ def _bare_text(body: str | None) -> str:
     Blanked: ``:::`` marker lines (text inside a block stays), fenced code,
     inline code, ``[[links]]`` and ``![[embeds]]``, a web link's address, a
     bare address, a footnote's ``[^label]`` and a heading's ``{#anchor}``.
+    A page over ``_BODY_SCAN_CAP`` characters, or a line over
+    ``_LINE_SCAN_CAP``, is blanked whole: nothing in it is a mention.
     """
-    parts = _EOL.split(body or "")
+    body = body or ""
+    if len(body) > _BODY_SCAN_CAP:
+        return _EOL.sub(lambda m: m.group(0), re.sub(r"[^\r\n]", " ", body))
+    parts = _EOL.split(body)
     lines = parts[0::2]
     fenced = wiki_text._fenced(lines)
     for i, line in enumerate(lines):
-        if fenced[i] or wiki_text.MARKER.match(line):
+        if (
+            fenced[i]
+            or len(line) > _LINE_SCAN_CAP
+            or wiki_text.MARKER.match(line)
+        ):
             lines[i] = " " * len(line)
             continue
-        line = wiki_links.INLINE_CODE.sub(_blank, line)
+        line = _CODE.sub(_blank, line)
         line = wiki_links.LINK.sub(_blank, line)
         for pattern in (_WEB_TARGET, _BARE_URL, _FOOTNOTE_LABEL, _HEADING_ANCHOR):
             line = pattern.sub(_blank, line)
@@ -176,11 +193,13 @@ def _bare_text(body: str | None) -> str:
 
 
 def _matches(text: str, name: str):
-    """Each place *name* appears as its own word(s) in *text*, ignoring case."""
+    """The first place *name* appears as its own word(s) in *text*, ignoring
+    case, as a one-item iterator (or none)."""
     if not name.strip():
         return iter(())
     pattern = r"(?<!\w)" + re.escape(name.strip()) + r"(?!\w)"
-    return re.finditer(pattern, text, re.IGNORECASE)
+    found = re.search(pattern, text, re.IGNORECASE)
+    return iter(() if found is None else (found,))
 
 
 def _mentions(text: str, name: str) -> bool:
@@ -189,9 +208,10 @@ def _mentions(text: str, name: str) -> bool:
 
 
 def find_mention(text: str, names: list[str]) -> list[re.Match]:
-    """Every bare mention of any of *names* in *text* (already
-    :func:`_bare_text`), first place first, the longer name first where two
-    start together."""
+    """The first bare mention of each of *names* in *text* (already
+    :func:`_bare_text`), earliest first, the longer name first where two start
+    together. One per name is enough: whether a mention can be written as a
+    link depends on the name, not on the place."""
     found = [m for name in names for m in _matches(text, name)]
     found.sort(key=lambda m: (m.start(), -(m.end() - m.start())))
     return found
@@ -399,6 +419,7 @@ async def link_mention(
     already = await db.scalar(
         select(LoreLink.id)
         .where(
+            LoreLink.campaign_id == campaign_id,
             LoreLink.from_entry_id == mentioner.id,
             LoreLink.to_entry_id == target.id,
         )
