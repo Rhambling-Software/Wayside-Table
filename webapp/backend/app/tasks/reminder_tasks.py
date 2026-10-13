@@ -30,6 +30,16 @@ from app.services.bot_pubsub import (
 from app.services.url_policy_service import is_discord_webhook_url, url_host
 from app.tasks.celery_app import celery_app
 from app.tasks.llm_task import LlmPolicy, llm_task, task_body
+from app.services.session_label import display_title
+
+
+def _named_by_number(post_extra: dict | None) -> str:
+    """What a task queued with no title calls its session: "Session 14" from
+    the number the post carries (D300). Callers send a title already; this is
+    for one queued before they did."""
+    number = (post_extra or {}).get("number")
+    return f"Session {number}" if isinstance(number, int) else "Untitled Session"
+
 
 # The channel-wide backends: a campaign's own Discord webhook. Email is not one
 # of them any more (#736, D153) — it had no recipient, so it mailed the
@@ -343,7 +353,7 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
                 return []
             organizer_email = cfg.from_address
 
-            title = session.title or "Untitled Session"
+            title = display_title(session)
             verb = "Cancelled" if method == "CANCEL" else "Confirmed"
             # The number in the subject (D86, O8): a mailbox with several
             # campaigns' worth of "Session Confirmed" lines needs it at a
@@ -500,7 +510,7 @@ def send_session_confirmed(
         confirmed_time = datetime.fromisoformat(confirmed_time_iso).replace(
             tzinfo=timezone.utc
         )
-        title = session_title or "Untitled Session"
+        title = session_title or _named_by_number(post_extra)
 
         # Published to the bot over Redis when the campaign has a guild_id;
         # otherwise (or on bot delivery failure) falls back to the webhook.
@@ -659,7 +669,7 @@ def send_recap_email(self, session_id: str) -> None:
                         if uid in wants
                     ]
                     return {
-                        "session_title": session.title or "Untitled Session",
+                        "session_title": display_title(session),
                         "campaign_name": campaign.name,
                         "summary": session.summary or "",
                         "smtp_cfg": smtp_cfg,
@@ -1745,7 +1755,7 @@ def send_vote_notification(
     """
     import httpx
 
-    title = session_title or "Untitled Session"
+    title = session_title or _named_by_number(post_extra)
 
     if guild_id:
         try:
@@ -2143,7 +2153,7 @@ async def _poll_session_reminders_async() -> None:
                 hours_until = offset_minutes / 60
                 session_id_str = str(session.id)
                 confirmed_iso = confirmed_time.isoformat()
-                title = session.title or "Untitled Session"
+                title = display_title(session)
 
                 # Only the FINAL (smallest-offset) reminder ever carries a recap,
                 # and only when the campaign has opted in. For every other
@@ -2483,7 +2493,7 @@ async def _poll_session_at_risk_async() -> None:
                             "channel_id": campaign.notification_channel_id or "",
                             "extra": {
                                 **session_facts(session, campaign),
-                                "title": session.title or "Untitled Session",
+                                "title": display_title(session),
                                 "campaign_name": campaign.name,
                                 "confirmed_time": confirmed_time.isoformat(),
                                 "likely_attendance": likely_attendance,
@@ -2652,7 +2662,7 @@ async def _auto_complete_sessions_async() -> None:
                     session_id=str(session.id),
                     campaign_id=str(campaign.id),
                     campaign_name=campaign.name,
-                    session_title=session.title or "",
+                    session_title=display_title(session),
                     guild_id=campaign.guild_id,
                     notification_channel_id=campaign.notification_channel_id or "",
                     bot_url=bot_url,
@@ -2843,7 +2853,7 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
             "channel_id": campaign.notification_channel_id,
             "extra": {
                 **session_facts(session, campaign),
-                "title": session.title or "Untitled Session",
+                "title": display_title(session),
                 "campaign_name": campaign.name,
                 "discord_user_ids": discord_user_ids,
                 "unlinked_names": unlinked_names,
@@ -4993,7 +5003,7 @@ async def _warn_before_audio_deletion_async(
                             "channel_id": campaign.notification_channel_id,
                             "extra": {
                                 **session_facts(session, campaign),
-                                "title": session.title or "Untitled Session",
+                                "title": display_title(session),
                                 "campaign_name": campaign.name,
                                 "deletion_at": deletion_at.isoformat(),
                                 # The failed case is the one where this audio is
@@ -7522,7 +7532,7 @@ async def _generate_session_title_suggestions_async(
     for s in recent_sessions:
         words = (s.summary or "").split()
         excerpt = " ".join(words[:_SESSION_TITLE_SUMMARY_WORD_CAP])
-        title = s.title or "Untitled Session"
+        title = display_title(s)
         context_parts.append(f"Recent session — {title}:\n{excerpt}")
 
     context = "\n\n".join(context_parts)
@@ -7598,10 +7608,11 @@ async def _materialize_session_series_async() -> None:
     from app.database import task_session
     from app.models.campaign import Campaign, CampaignMember, MemberRole
     from app.models.session import SchedulingMode, Session, SessionStatus
-    from app.models.session_series import SessionSeries
+    from app.models.session_series import SessionSeries, SessionSeriesSkip
     from app.services.series_service import (
         compute_occurrence_times,
         iter_series_occurrences,
+        local_day,
         materialize_floor,
     )
     from app.services.session_numbering import allocate_session_number
@@ -7702,8 +7713,38 @@ async def _materialize_session_series_async() -> None:
                 ).scalars()
             )
 
+            # Dates the series must not fill: ones a GM deleted outright
+            # (D298), and days one of its own sessions already stands on
+            # because it was moved there (D299). The session standing there
+            # *is* that day's occurrence, whatever occurrence date it holds; a
+            # second one beside it is the duplicate #1156 was filed over. A
+            # cancelled session does not hold its day.
+            skipped_dates = set(
+                (
+                    await db.execute(
+                        select(SessionSeriesSkip.occurrence_date).where(
+                            SessionSeriesSkip.series_id == series.id
+                        )
+                    )
+                ).scalars()
+            )
+            standing_days = {
+                local_day(when, tz_name)
+                for when in (
+                    await db.execute(
+                        select(Session.confirmed_time).where(
+                            Session.series_id == series.id,
+                            Session.confirmed_time.is_not(None),
+                            Session.status != SessionStatus.cancelled,
+                        )
+                    )
+                ).scalars()
+            }
+
             for _ordinal, occ_date in iter_series_occurrences(series, window_end):
                 if occ_date < window_start or occ_date in existing:
+                    continue
+                if occ_date in skipped_dates or occ_date in standing_days:
                     continue
                 if (
                     floor is not None

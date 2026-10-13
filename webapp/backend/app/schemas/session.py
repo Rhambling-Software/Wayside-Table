@@ -145,6 +145,15 @@ class RippleStopItem(BaseModel):
     reason: Literal["moved_by_hand", "cancelled", "played", "voting", "pencilled"]
 
 
+class RippleSameDayItem(BaseModel):
+    """Another session of the series already on the day a move lands on (D299)."""
+
+    session_id: uuid.UUID
+    number: int | None = None
+    title: str | None = None
+    when: datetime | None = None
+
+
 class RipplePreview(BaseModel):
     """What moving a session to ``to`` does to the sessions after it.
 
@@ -158,6 +167,9 @@ class RipplePreview(BaseModel):
     to: datetime
     moves: list[RippleMoveItem] = Field(default_factory=list)
     stopped_at: RippleStopItem | None = None
+    # Other sessions of the same series on the day it lands on (D299). A nudge,
+    # not a block: the form says so before saving.
+    same_day: list[RippleSameDayItem] = Field(default_factory=list)
 
     model_config = {"populate_by_name": True}
 
@@ -428,6 +440,11 @@ class SessionResponse(BaseModel):
     # the move did to the series sessions after it (#804), so the page can say
     # what else moved and where the walk stopped. Null everywhere else.
     ripple: RipplePreview | None = None
+    # Whether the GM may delete this session outright (D298, #1156): nothing
+    # has happened on it and nobody was told about it. Set only by ``GET
+    # /sessions/{id}``, and only for a GM; False everywhere else. The answer is
+    # ``session_deletion.not_empty_reason``, the same one the delete route asks.
+    can_delete: bool = False
     # Two facts about the *reader* and the *campaign*, not the session, filled
     # in only by ``GET /sessions/{id}`` — the one read the session page makes
     # (lane 4, #730). Null on every other response, which is why they are not
