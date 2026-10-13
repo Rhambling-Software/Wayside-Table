@@ -371,6 +371,7 @@ All twelve are recorded here with the rest.
 | D294 | **How dense the sheet is (#1121).** The sheet's cards are tighter than the app's, and their titles smaller. | **The sheet stays dense; its group titles take the size the app uses for a heading inside a card (`--step-1`) (Q171, owner, 2026-10-11).** Padding, radius and gaps are unchanged. Issue #1121. **Owner, 2026-10-11.** | WIKI-19 |
 | D295 | **The read-only line on someone else's sheet (#1121).** A banner said "You can read what the party sees" above a sheet the reader may not change. | **The banner is dropped and nothing replaces it (Q172, owner, 2026-10-11).** The sheet simply has no Edit for that reader; fields are text where they may not edit. Issue #1121. **Owner, 2026-10-11.** | WIKI-19 |
 | D296 | **Wiki links in a recap, a note or a fact (#1135).** They showed as raw `[[…]]` text wherever the text was drawn outside the wiki. | **Real links inside the app, plain words outside it (Q173, owner, 2026-10-12: "I do want links everywhere except Discord and email").** A reader only gets a link to a page they may read: a target they cannot see and a page that does not exist both draw as the plain words, indistinguishable from each other and from ordinary text. The server decides, per viewer, and sends `<field>_links` beside the text (`summary_links`, `body_links`, `links`) holding only visible targets. Drawn with the article's own inline renderer wherever the text is prose; words where a link cannot go (inside a link, button or clickable row: Home's "Last time", the Sessions list, timeline lines, search), anything the server cuts, and everything that leaves the app (Discord, email, the calendar feed, prompts). Issue #1135. **Owner, 2026-10-12.** | SESS-3, CAMP-1, WIKI-3 |
+| D301 | **“Link it” on Wiki health did not link anything (#1157).** It opened the mentioning page’s editor, where the GM had to find the same mention among the editor’s own suggestions and Save. | **“Link it” makes the link, in one press.** The first plain mention of the page in the mentioning page’s text becomes a `[[link]]` (the words keep their capitalisation: `[[Title|the words]]` unless they read exactly as the title), saved as that GM’s ordinary edit (a version in History, Recent changes, the link index). The row becomes one quiet line, “Linked in {page}.”, with an Undo that puts the page back and is refused with a sentence if the page has changed since. A mention that is gone says so and the row goes. A page the whole table cannot see is not named in another page’s text from here (the GM links it in the editor). No “Link all”. Issue #1157. **Owner, 2026-10-13.** | WIKI-16 |
 
 ## Surface index
 
@@ -3982,7 +3983,7 @@ _Today:_ new (#593)
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-055 | Wiki health: wanted pages (linked but not yet written) | GM | #593 | — |
-| IS-056 | Wiki health: unlinked mentions, in both directions | GM | #593 | — |
+| IS-056 | Wiki health: unlinked mentions, in both directions; Link it makes the link, with an Undo (D301, #1157) | GM | #593 | — |
 | IS-057 | Wiki health: duplicate titles, with a way to tell them apart | GM | #593 | — |
 | IS-058 | Wiki health: orphan pages that nothing links to | GM | #593 | — |
 | IS-059 | Wiki health: stale pages, e.g. "last edited in session 3, appeared in session 12" | GM | #593 | — |

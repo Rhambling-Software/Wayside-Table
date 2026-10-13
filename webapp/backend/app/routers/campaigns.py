@@ -4868,6 +4868,54 @@ async def get_wiki_recent(
     }
 
 
+class LinkMentionIn(BaseModel):
+    to: uuid.UUID
+
+
+@router.post("/{campaign_id}/lore/{entry_id}/link-mention")
+async def link_wiki_mention(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    data: LinkMentionIn,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Wiki health's "Link it" (D301): link the first bare mention of page
+    ``to`` in this page's text, as this GM's ordinary edit. 409 when the
+    mention is no longer there; nothing changes then. ``undo_version_id`` is
+    the version to put back (``.../versions/{id}/restore?if_version_id=...``)."""
+    try:
+        done = await wiki_health.link_mention(
+            db, campaign_id, entry_id, data.to, editor_id=current_user.id
+        )
+    except wiki_health.LinkMentionError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+    from app.services import audit_service
+
+    await audit_service.log_event(
+        db,
+        event="lore.mention_linked",
+        description="A mention was linked from Wiki health",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="lore_entry",
+        target_id=str(entry_id),
+        context={
+            "to": str(done.target.id),
+            "version_id": str(done.version_id),
+            "undo_version_id": str(done.undo_version_id),
+        },
+    )
+    await db.commit()
+    return {
+        "from": {"id": str(done.mentioner.id), "title": done.mentioner.title},
+        "to": {"id": str(done.target.id), "title": done.target.title},
+        "written": done.written,
+        "version_id": str(done.version_id),
+        "undo_version_id": str(done.undo_version_id),
+    }
+
+
 @router.get("/{campaign_id}/wiki/health")
 async def get_wiki_health(
     campaign_id: uuid.UUID,
@@ -6109,10 +6157,14 @@ async def restore_lore_version(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     version_id: uuid.UUID,
+    if_version_id: uuid.UUID | None = None,
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Roll a lore entry back to one of its earlier versions (#408).
+
+    ``if_version_id`` (D301, Wiki health's Undo): put it back only if the page
+    is still at that version; otherwise 409 and nothing changes.
 
     The version history has always been visible and never actionable, so
     recovering from a bad edit meant copying an old body out of the history
@@ -6134,6 +6186,24 @@ async def restore_lore_version(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You cannot restore an earlier version of this lore entry",
+        )
+
+    from app.models.lore_entry import LoreEntry
+
+    # Held until this request ends, and the page read again under the lock, so
+    # the snapshot taken before the restore is the page as it is now.
+    await db.execute(
+        sel(LoreEntry.version_id).where(LoreEntry.id == entry.id).with_for_update()
+    )
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id, fresh=True)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    if if_version_id is not None and entry.version_id != if_version_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The page has changed since. See its History.",
         )
 
     # Scoped to this entry, so a version id belonging to another entry — or

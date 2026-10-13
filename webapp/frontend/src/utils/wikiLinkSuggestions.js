@@ -149,7 +149,11 @@ export function applySuggestionToBody(body, suggestion) {
   const { start, end, entry_title: entryTitle } = suggestion;
   if (typeof start !== "number" || typeof end !== "number") return body;
   if (start < 0 || end > body.length || start >= end) return body;
-  return `${body.slice(0, start)}[[${entryTitle}]]${body.slice(end)}`;
+  // The words stay as written: `[[Title]]` when they are the title exactly,
+  // else `[[Title|the words]]` (Wiki health's "Link it" writes the same).
+  const shown = body.slice(start, end);
+  const link = shown === entryTitle ? `[[${entryTitle}]]` : `[[${entryTitle}|${shown}]]`;
+  return `${body.slice(0, start)}${link}${body.slice(end)}`;
 }
 
 export function applySuggestionsToBody(body, suggestions) {

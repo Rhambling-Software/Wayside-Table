@@ -9,7 +9,12 @@
  * Every row carries its fix:
  *
  *   Wanted        Create — a new page with the name filled in (WIKI-8)
- *   Unlinked      Link it — the page that mentions it, in the editor
+ *   Unlinked      Link it — makes the link, in one press (D301, #1157):
+ *                 `POST /lore/:from/link-mention {to}` writes `[[…]]` over
+ *                 the first plain mention, as the GM's own edit. The row
+ *                 becomes one quiet line, "Linked in {page}." with an Undo
+ *                 (the page's History put-back, refused if the page changed
+ *                 since); a mention that is gone says so and the row goes.
  *   Duplicates    Merge (IS-060) — `POST /lore/:a/merge {from: b}` starts a
  *                 merge draft on the page that stays, which opens here next;
  *                 or Keep both
@@ -25,11 +30,11 @@
  * the GM's, and nothing is fetched.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { Banner, Busy, Button, Doc, Icon, InlineError, Stop, useAsync } from "../../ui/index.js";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
-import { fetchLoreTrash, fetchWikiHealth, startLoreMerge } from "../../api/campaigns.js";
+import { fetchLoreTrash, fetchWikiHealth, linkWikiMention, restoreLoreVersion, startLoreMerge } from "../../api/campaigns.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { WIKI } from "../../vocabulary.js";
 import "./Suggestions.css";
@@ -61,7 +66,7 @@ function writeKept(campaignId, set) {
 
 /* ── One list ────────────────────────────────────────────────────────────── */
 
-function HealthSection({ title, why, rows, render }) {
+function HealthSection({ title, why, rows, render, count = rows.length }) {
   const [all, setAll] = useState(false);
   const shown = all ? rows : rows.slice(0, SHOWN);
   const id = `health-${title.toLowerCase().replace(/\W+/g, "-")}`;
@@ -69,11 +74,11 @@ function HealthSection({ title, why, rows, render }) {
     <section className="health__sec" aria-labelledby={id}>
       <h2 className="health__h" id={id}>
         <span className="health__n tnum" aria-hidden="true">
-          {rows.length}
+          {count}
         </span>
         <span>
           <b>{title}</b>
-          <span className="sr-only"> · {rows.length}</span>
+          <span className="sr-only"> · {count}</span>
           <span className="health__why">{why}</span>
         </span>
       </h2>
@@ -86,6 +91,35 @@ function HealthSection({ title, why, rows, render }) {
         </div>
       )}
     </section>
+  );
+}
+
+/* ── An unlinked mention, once Link it has been pressed ──────────────────── */
+
+const mentionKey = (u) => `${u.from.id}>${u.to.id}`;
+
+/** The quiet line that replaces a row. Focus goes to its Undo (the Link it
+ * button it replaces is gone), or to the line itself when it has none. */
+function MentionLine({ line, from, undoing, onUndo, children }) {
+  const ref = useRef(null);
+  const hasUndo = Boolean(line.undo);
+  // On arrival, and again when the Undo goes (it was the focused thing).
+  useEffect(() => {
+    ref.current?.focus();
+  }, [hasUndo]);
+  return (
+    <>
+      <span className="health__what" role="status" tabIndex={-1} ref={line.undo ? null : ref}>
+        {children ?? line.text}
+      </span>
+      {line.undo && (
+        <span className="health__acts">
+          <Button ref={ref} size="sm" busy={undoing} onClick={onUndo} aria-label={`Undo: linked in ${from.title}`}>
+            Undo
+          </Button>
+        </span>
+      )}
+    </>
   );
 }
 
@@ -121,6 +155,30 @@ export default function Health() {
 
   const [merging, setMerging] = useState(null);
   const [mergeError, setMergeError] = useState(null); // {key, message}
+  // Link it: which rows are mid-press, what became of the ones pressed
+  // ({text, undo?: {versionId, pageVersionId}}), and any row's own error.
+  const [linking, setLinking] = useState(() => new Set());
+  const [undoing, setUndoing] = useState(() => new Set());
+  const [lines, setLines] = useState({});
+  const [linkError, setLinkError] = useState({});
+  // The report read again after a change (so the counts and Orphans are
+  // right), kept apart from `health` because reloading that would draw the
+  // page's spinner over the line the GM is reading.
+  const [fresh, setFresh] = useState(null);
+  const reread = useCallback(async () => {
+    try {
+      setFresh(await fetchWikiHealth(campaignId));
+    } catch {
+      /* the report on screen stays: it was right a moment ago */
+    }
+  }, [campaignId]);
+  const mark = (setter, key, on) =>
+    setter((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
 
   if (known && !gm) {
     return (
@@ -157,9 +215,15 @@ export default function Health() {
     );
   }
 
-  const h = health.result ?? {};
+  const h = fresh ?? health.result ?? {};
   const wanted = h.wanted ?? [];
-  const unlinked = h.unlinked_mentions ?? [];
+  const reported = h.unlinked_mentions ?? [];
+  // A row Link it was pressed on stays as its line, where it was, even once
+  // the report no longer lists it.
+  const unlinked = [...reported];
+  for (const [key, line] of Object.entries(lines)) {
+    if (!reported.some((u) => mentionKey(u) === key)) unlinked.splice(Math.min(line.at ?? 0, unlinked.length), 0, line.u);
+  }
   const orphans = h.orphans ?? [];
   const duplicates = (h.possible_duplicates ?? []).filter((d) => !keptNow.has(pairKey(d.a.id, d.b.id)));
   const stale = h.stale ?? [];
@@ -189,6 +253,66 @@ export default function Health() {
             : "The merge did not start. Both pages are as they were; try again.",
       });
       setMerging(null);
+    }
+  };
+
+  const linkIt = async (u) => {
+    const key = mentionKey(u);
+    if (linking.has(key)) return;
+    mark(setLinking, key, true);
+    setLinkError((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    const at = Math.max(0, unlinked.findIndex((x) => mentionKey(x) === key));
+    try {
+      const done = await linkWikiMention(campaignId, u.from.id, u.to.id);
+      setLines((prev) => ({
+        ...prev,
+        [key]: { u, at, linked: true, undo: { versionId: done.undo_version_id, pageVersionId: done.version_id } },
+      }));
+    } catch (e) {
+      if (e?.status === 409 || e?.status === 404) {
+        // The mention, or a page, is gone since the report.
+        setLines((prev) => ({
+          ...prev,
+          [key]: { u, at, text: e.status === 404 ? "That page is gone." : e.message || "That mention is gone; the page has changed." },
+        }));
+      } else {
+        setLinkError((prev) => ({
+          ...prev,
+          [key]: e?.status === 422 && e.message ? e.message : "Not linked. Try again.",
+        }));
+      }
+    } finally {
+      mark(setLinking, key, false);
+      reread();
+    }
+  };
+
+  const undoLink = async (u) => {
+    const key = mentionKey(u);
+    const line = lines[key];
+    if (!line?.undo || undoing.has(key)) return;
+    mark(setUndoing, key, true);
+    try {
+      await restoreLoreVersion(campaignId, u.from.id, line.undo.versionId, { ifVersionId: line.undo.pageVersionId });
+      setLines((prev) => ({ ...prev, [key]: { ...line, linked: false, text: "Put back.", undo: null } }));
+    } catch (e) {
+      const text =
+        e?.status === 409
+          ? `${u.from.title} has changed since. See its History.`
+          : e?.status === 404
+            ? "That page is gone."
+            : "Not put back. Try again.";
+      setLines((prev) => ({
+        ...prev,
+        [key]: { ...line, linked: false, text, undo: e?.status === 409 || e?.status === 404 ? null : line.undo },
+      }));
+    } finally {
+      mark(setUndoing, key, false);
+      reread();
     }
   };
 
@@ -224,18 +348,38 @@ export default function Health() {
             title="Unlinked mentions"
             why="A page’s name appears in text without a link."
             rows={unlinked}
-            render={(u) => (
-              <li key={`${u.from.id}>${u.to.id}`}>
-                <span className="health__what">
-                  “{u.to.title}” in {page(u.from)}
-                </span>
-                <span className="health__acts">
-                  <Link className="btn btn--sm" to={at(`/wiki/${u.from.id}/edit`)} aria-label={`Link it: ${u.to.title} in ${u.from.title}`}>
-                    Link it
-                  </Link>
-                </span>
-              </li>
-            )}
+            count={unlinked.filter((u) => !lines[mentionKey(u)]).length}
+            render={(u) => {
+              const key = mentionKey(u);
+              const line = lines[key];
+              if (line) {
+                return (
+                  <li key={key}>
+                    <MentionLine line={line} from={u.from} undoing={undoing.has(key)} onUndo={() => undoLink(u)}>
+                      {line.linked ? <>Linked in {page(u.from)}.</> : null}
+                    </MentionLine>
+                  </li>
+                );
+              }
+              return (
+                <li key={key}>
+                  <span className="health__what">
+                    “{u.to.title}” in {page(u.from)}
+                  </span>
+                  <span className="health__acts">
+                    <Button
+                      size="sm"
+                      onClick={() => linkIt(u)}
+                      busy={linking.has(key)}
+                      aria-label={`Link it: ${u.to.title} in ${u.from.title}`}
+                    >
+                      Link it
+                    </Button>
+                  </span>
+                  {linkError[key] && <InlineError>{linkError[key]}</InlineError>}
+                </li>
+              );
+            }}
           />
           <HealthSection
             title="Orphans"
