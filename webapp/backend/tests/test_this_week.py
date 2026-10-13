@@ -322,9 +322,23 @@ async def test_the_gm_gets_the_prep_sheet_and_the_ideas_waiting(
     assert body["gm"]["has_any_session"] is True
 
 
-async def test_the_gm_reads_what_the_remind_button_needs_and_a_player_does_not(
-    gm_client: AsyncClient,
+async def test_a_player_is_given_neither_of_the_remind_buttons_fields(
     player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+):
+    await _session(db, campaign_with_player, gm_user, rsvp_nudged_at=NOW)
+
+    resp = await player_client.get(_url(campaign_with_player))
+
+    assert resp.json()["gm"] is None
+    assert "rsvp_nudged_at" not in resp.text
+    assert "unanswered_players" not in resp.text
+
+
+async def test_the_gm_reads_what_the_remind_button_needs(
+    gm_client: AsyncClient,
     db: AsyncSession,
     campaign_with_player: Campaign,
     gm_user: User,
@@ -336,14 +350,7 @@ async def test_the_gm_reads_what_the_remind_button_needs_and_a_player_does_not(
 
     gm_body = (await gm_client.get(_url(campaign_with_player))).json()
     assert gm_body["gm"]["unanswered_players"] == 1  # the GM is not asked
-    assert gm_body["gm"]["rsvp_nudged_at"] is not None
     assert datetime.fromisoformat(gm_body["gm"]["rsvp_nudged_at"]) == nudged
-
-    # A player's payload has neither field, anywhere.
-    player_resp = await player_client.get(_url(campaign_with_player))
-    assert player_resp.json()["gm"] is None
-    assert "rsvp_nudged_at" not in player_resp.text
-    assert "unanswered_players" not in player_resp.text
 
     db.add(
         SessionAttendance(

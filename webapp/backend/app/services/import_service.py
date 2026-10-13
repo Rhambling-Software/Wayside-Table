@@ -97,7 +97,7 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import select
+from sqlalchemy import null, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
@@ -149,6 +149,25 @@ from app.services.session_note_service import combine
 from app.services.session_numbering import allocate_session_numbers
 
 logger = logging.getLogger(__name__)
+
+def _nudge_setting(campaign_data: dict) -> dict:
+    """The campaign's nudge lead time from a file, as constructor keywords (#1158).
+
+    A key that is there is the GM's choice, and ``null`` is "off", not the
+    default: it is passed as a SQL NULL, because the ORM would otherwise treat
+    a plain ``None`` as unset and apply the column's default. No key (an older
+    file) or a value that is not a lead time (a whole number of minutes from 1
+    to 43200) gives nothing, and the campaign has the default.
+    """
+    if "rsvp_nudge_minutes" not in campaign_data:
+        return {}
+    raw = campaign_data["rsvp_nudge_minutes"]
+    if raw is None:
+        return {"rsvp_nudge_minutes": null()}
+    if isinstance(raw, int) and not isinstance(raw, bool) and 1 <= raw <= 43200:
+        return {"rsvp_nudge_minutes": raw}
+    return {}
+
 
 SUPPORTED_SCHEMA_VERSIONS = {
     "2",
@@ -786,15 +805,7 @@ async def import_campaign(
     # The nudge's lead time (#1158): a key that is there is the GM's choice,
     # and ``null`` is "off", not the default. No key (an older file) or a
     # value that is not a lead time leaves the campaign the default.
-    nudge: dict = {}
-    if "rsvp_nudge_minutes" in campaign_data:
-        raw_nudge = campaign_data["rsvp_nudge_minutes"]
-        if raw_nudge is None or (
-            isinstance(raw_nudge, int)
-            and not isinstance(raw_nudge, bool)
-            and 1 <= raw_nudge <= 43200
-        ):
-            nudge["rsvp_nudge_minutes"] = raw_nudge
+    nudge = _nudge_setting(campaign_data)
 
     # ── Campaign ──────────────────────────────────────────────────────────────
     campaign = Campaign(

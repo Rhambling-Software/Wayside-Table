@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 
 from app.models.campaign import Campaign
+from app.services.import_service import _nudge_setting
 from tests.export.test_export_bin import _export, _import, _zip
 
 
@@ -54,10 +55,12 @@ async def test_an_older_file_without_the_key_imports_with_the_default(api, world
     assert campaign.rsvp_nudge_minutes == 2880
 
 
-async def test_a_value_that_is_not_a_lead_time_leaves_the_default(api, world, db):
-    _content, _archive, data = await _export(api, world)
-    for bad in (0, -5, 99999, "soon", True, 1.5):
-        odd = copy.deepcopy(data)
-        odd["campaign"]["rsvp_nudge_minutes"] = bad
-        campaign = await _imported(db, await _import(api, _zip(odd)))
-        assert campaign.rsvp_nudge_minutes == 2880, bad
+def test_a_value_that_is_not_a_lead_time_leaves_the_default():
+    # (One import per minute is all the route allows, so this is the reader.)
+    for bad in (0, -5, 99999, "soon", True, False, 1.5, [30], {"m": 30}):
+        assert _nudge_setting({"rsvp_nudge_minutes": bad}) == {}, repr(bad)
+    assert _nudge_setting({}) == {}
+    assert _nudge_setting({"rsvp_nudge_minutes": 1}) == {"rsvp_nudge_minutes": 1}
+    assert _nudge_setting({"rsvp_nudge_minutes": 43200}) == {
+        "rsvp_nudge_minutes": 43200
+    }
