@@ -347,6 +347,9 @@ def _dm_event(
     }
     if when is not None:
         extra["when"] = when.isoformat()
+    zone = str(getattr(campaign, "timezone", None) or "").strip()
+    if zone:
+        extra["timezone"] = zone
     if session is not None and session.number is not None:
         extra["number"] = session.number
     return {

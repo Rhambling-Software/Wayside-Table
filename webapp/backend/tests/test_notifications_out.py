@@ -183,6 +183,7 @@ async def test_a_dm_is_one_event_with_the_bells_line_and_nothing_else(
     campaign_with_player.guild_id = "777666555444333222"
     campaign_with_player.notification_channel_id = "999888777666555444"
     confirmed_session.number = 14
+    campaign_with_player.timezone = "Europe/Berlin"
     await notification_settings_service.set_channel(
         db, player_user, "sessions", "discord_dm", True
     )
@@ -205,6 +206,8 @@ async def test_a_dm_is_one_event_with_the_bells_line_and_nothing_else(
     assert extra["when"] == confirmed_session.confirmed_time.isoformat()
     assert extra["number"] == 14
     assert extra["campaign_name"] == campaign_with_player.name
+    # The campaign's zone, for "8:00 pm CEST" beside the reader's own time (#1167).
+    assert extra["timezone"] == "Europe/Berlin"
     assert set(extra) == {
         "discord_user_id",
         "kind",
@@ -213,6 +216,7 @@ async def test_a_dm_is_one_event_with_the_bells_line_and_nothing_else(
         "when",
         "number",
         "campaign_name",
+        "timezone",
     }
 
     # Claimed before it was published, so a retry sends nothing.

@@ -52,6 +52,22 @@ def test_no_voice_channel_means_no_where_rather_than_a_wrong_one():
         assert facts == {"number": 14}
 
 
+def test_the_campaigns_zone_travels_with_every_session_post():
+    """#1167: the bot names the zone beside Discord's own local time."""
+    campaign = SimpleNamespace(voice_channel_id=None, timezone="Europe/Berlin")
+    assert session_facts(SimpleNamespace(number=14), campaign) == {
+        "number": 14,
+        "timezone": "Europe/Berlin",
+    }
+    assert played_facts(SimpleNamespace(number=3, recorded_seconds=None), campaign) == {
+        "number": 3,
+        "timezone": "Europe/Berlin",
+    }
+    for blank in (None, "", "  "):
+        campaign = SimpleNamespace(voice_channel_id=None, timezone=blank)
+        assert "timezone" not in session_facts(SimpleNamespace(number=14), campaign)
+
+
 def test_played_facts_add_the_recordings_length_only_when_there_was_one():
     campaign = SimpleNamespace(voice_channel_id=None)
     assert played_facts(

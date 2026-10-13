@@ -225,7 +225,7 @@ def test_the_nudge_is_a_line_of_mentions_not_an_embed(by_key):
     assert post.content == (
         "<@100000000000000101> <@100000000000000102> Voting on Session 14 closes "
         f"<t:{stamp}:R>. Which times work? [Vote in Quest Board]({SESSION_URL})\n"
-        "Not linked yet: Ines. `/link` connects your account, so your reactions count."
+        "1 other has not linked Discord: `/link` connects your account, so your reactions count."
     )
 
 

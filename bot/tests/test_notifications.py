@@ -800,7 +800,8 @@ async def test_the_nudge_names_who_has_not_voted_and_jumps_to_the_poll(
     content = kwargs["content"]
     assert content.startswith("<@1234> <@5678> Voting on Session 14 is still open.")
     assert "[The poll](https://discord.com/channels/777/5151/4242)" in content
-    assert "Not linked yet: Wes." in content
+    assert "1 other has not linked Discord: `/link`" in content
+    assert "Wes" not in content
     assert "`/link`" in content
 
 

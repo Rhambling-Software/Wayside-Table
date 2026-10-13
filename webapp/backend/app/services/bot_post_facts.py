@@ -34,6 +34,12 @@ def session_facts(session, campaign) -> dict:
     voice = str(getattr(campaign, "voice_channel_id", None) or "").strip()
     if voice.isdigit():
         facts["voice_channel_id"] = voice
+    # The campaign's IANA zone (#1167), so a post can say "20:00 CEST" beside
+    # Discord's own local time. The bot resolves it and never prints the name;
+    # one it cannot resolve, or none, leaves the post with Discord's time only.
+    zone = str(getattr(campaign, "timezone", None) or "").strip()
+    if zone:
+        facts["timezone"] = zone
     return facts
 
 
