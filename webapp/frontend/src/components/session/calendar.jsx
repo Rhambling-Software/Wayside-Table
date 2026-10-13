@@ -37,8 +37,13 @@ const gcalStamp = (date) => date.toISOString().replace(/[-:]/g, "").replace(/\.\
 
 /** When the event ends: `end_time`, else `minutes` after the start. */
 export function eventEnd(session, minutes) {
-  if (session.end_time) return new Date(session.end_time);
   const start = new Date(session.confirmed_time);
+  // An end that is not after the start is no end (#1159: a moved session once
+  // kept its old one).
+  if (session.end_time) {
+    const end = new Date(session.end_time);
+    if (end > start) return end;
+  }
   return new Date(start.getTime() + (minutes || FALLBACK_MINUTES) * 60_000);
 }
 

@@ -8,7 +8,7 @@ time, and each clash cost a merge and a fresh CI run.
 
 Instead, each PR adds one small file under `changelog.d/` — see
 `changelog.d/README.md` for the format contributors write. This script has
-three subcommands:
+four subcommands:
 
 * ``check`` — validate every fragment's filename and content. Run by CI.
 * ``assemble`` — move every fragment's bullets into `CHANGELOG.md` under
@@ -18,6 +18,11 @@ three subcommands:
   exactly as ``assemble`` would insert them under `## [Unreleased]`, writing
   and deleting nothing. A prerelease's release notes come from this, since a
   prerelease does not gather the fragments that belong to the final (#1043).
+
+* ``release-notes`` — write the body of a tag's Forgejo release to a file,
+  shortened to a summary with a link when it is too long for a release page
+  (#1154). ``release.yml`` passes the file on; the notes never travel through
+  an argument list or environment value, whose size the kernel limits.
 
 Deliberately dependency-free (stdlib only), so it needs no install step, in
 the spirit of ``scripts/check_version_sync.py``.
@@ -264,27 +269,120 @@ def assemble(
     return 0
 
 
-def render(fragments_dir: Path = FRAGMENTS_DIR) -> int:
-    """Print the pending fragments as Markdown. Writes and deletes nothing.
+def _render_text(fragments_dir: Path = FRAGMENTS_DIR) -> str:
+    """The pending fragments as Markdown. Raises FragmentError if invalid.
 
     Reuses ``_assemble_text`` on an empty `[Unreleased]` section, so the
     grouping, ordering and spacing are ``assemble``'s own rather than a copy.
     """
+    fragments = _validated_fragments(fragments_dir)
+    if not fragments:
+        return "No changes recorded."
+    skeleton = "## [Unreleased]\n"
+    rendered = _assemble_text(skeleton, fragments)[len(skeleton) :]
+    return rendered.strip("\n")
+
+
+def render(fragments_dir: Path = FRAGMENTS_DIR) -> int:
+    """Print the pending fragments as Markdown. Writes and deletes nothing."""
     try:
-        fragments = _validated_fragments(fragments_dir)
+        text = _render_text(fragments_dir)
     except FragmentError as exc:
         print("changelog.d check FAILED\n", file=sys.stderr)
         for line in str(exc).splitlines():
             print(f"  - {line}", file=sys.stderr)
         return 1
+    print(text)
+    return 0
 
-    if not fragments:
-        print("No changes recorded.")
-        return 0
 
-    skeleton = "## [Unreleased]\n"
-    rendered = _assemble_text(skeleton, fragments)[len(skeleton) :]
-    print(rendered.strip("\n"))
+# A Forgejo release page struggles well before any hard limit, and the notes
+# used to be passed as one argument/env value (128 KB per string on Linux),
+# which the 4.5.0 section (344,457 characters) overran (#1154).
+RELEASE_NOTES_MAX_CHARS = 60_000
+
+
+def _final_notes(version: str, changelog_path: Path) -> str:
+    """The `## [version]` section of *changelog_path*, without its heading."""
+    with open(changelog_path, encoding="utf-8") as f:
+        text = f.read()
+    pattern = rf"## \[{re.escape(version)}\][^\n]*\n(.*?)(?=\n## \[|\Z)"
+    match = re.search(pattern, text, re.DOTALL)
+    if not match:
+        print(f"WARNING: No CHANGELOG entry found for {version}", file=sys.stderr)
+        return "No changelog entry found for this version."
+    return match.group(1).strip()
+
+
+def _summarise(notes: str, preamble: str, link: str, link_label: str) -> str:
+    """*preamble*, a line per heading with its entry count, then the link."""
+    headings = list(_HEADING_RE.finditer(notes))
+    lines = [preamble.strip(), ""]
+    if headings:
+        lines.append(
+            "These notes are too long for a release page. "
+            "Entries per section (the full list is linked below):"
+        )
+        lines.append("")
+    for i, match in enumerate(headings):
+        end = headings[i + 1].start() if i + 1 < len(headings) else len(notes)
+        count = len(re.findall(r"(?m)^- ", notes[match.end() : end]))
+        noun = "entry" if count == 1 else "entries"
+        lines.append(f"- **{match.group(1)}**: {count} {noun}")
+    lines.append("")
+    lines.append(f"Full notes: [{link_label}]({link})")
+    return "\n".join(lines).strip() + "\n"
+
+
+def release_notes(
+    tag: str,
+    max_chars: int,
+    out: Path,
+    *,
+    base_url: str = "",
+    changelog_path: Path = CHANGELOG_PATH,
+    fragments_dir: Path = FRAGMENTS_DIR,
+) -> int:
+    """Write the release body for *tag* to *out*.
+
+    A final (`vX.Y.Z`) takes its `CHANGELOG.md` section; a prerelease
+    (`vX.Y.Z-rcN`, any tag with a hyphen) takes the pending fragments under a
+    first line saying it is for the dev server. Over *max_chars*, the body is
+    the preamble, a count per heading and a link to the full text at
+    *base_url* (`<server>/<repo>/src/tag/<tag>`).
+    """
+    version = tag.lstrip("v")
+    if "-" in version:
+        base = version.split("-", 1)[0]
+        try:
+            pending = _render_text(fragments_dir)
+        except FragmentError as exc:
+            print(f"changelog.d check FAILED\n{exc}", file=sys.stderr)
+            return 1
+        preamble = (
+            f"Prerelease of {base} for testing on the dev server; not for production."
+        )
+        notes = f"{preamble}\n\n{pending}"
+        link, label = f"{base_url}/changelog.d", "changelog.d at this tag"
+        body_for_counts = pending
+    else:
+        notes = _final_notes(version, changelog_path)
+        first = _HEADING_RE.search(notes)
+        preamble = notes[: first.start()] if first else notes
+        link, label = f"{base_url}/CHANGELOG.md", f"CHANGELOG.md, section {version}"
+        body_for_counts = notes
+
+    if len(notes) > max_chars:
+        print(
+            f"release notes are {len(notes)} characters (limit {max_chars}); "
+            "writing the summary",
+            file=sys.stderr,
+        )
+        notes = _summarise(body_for_counts, preamble, link, label)
+        if len(notes) > max_chars:
+            # A preamble alone over the limit: keep the cap honest.
+            notes = notes[: max_chars - 1].rstrip() + "\n"
+    out.write_text(notes.rstrip("\n") + "\n", encoding="utf-8")
     return 0
 
 
@@ -297,6 +395,18 @@ def main(argv: list[str] | None = None) -> int:
     subparsers.add_parser(
         "render",
         help="Print the pending fragments as Markdown; writes nothing.",
+    )
+    notes_parser = subparsers.add_parser(
+        "release-notes",
+        help="Write a tag's release body to a file, capped in size.",
+    )
+    notes_parser.add_argument("--tag", required=True, help="e.g. v4.5.0 or v4.5.0-rc1")
+    notes_parser.add_argument("--max-chars", type=int, default=RELEASE_NOTES_MAX_CHARS)
+    notes_parser.add_argument("--out", required=True, type=Path)
+    notes_parser.add_argument(
+        "--base-url",
+        default="",
+        help="<server>/<repo>/src/tag/<tag>, for the link in a capped body.",
     )
     assemble_parser = subparsers.add_parser(
         "assemble", help="Gather fragments into CHANGELOG.md."
@@ -313,6 +423,14 @@ def main(argv: list[str] | None = None) -> int:
         return check()
     if args.command == "render":
         return render()
+    if args.command == "release-notes":
+        return release_notes(
+            args.tag,
+            args.max_chars,
+            args.out,
+            base_url=args.base_url.rstrip("/"),
+            changelog_path=CHANGELOG_PATH,
+        )
     return assemble(dry_run=args.dry_run)
 
 

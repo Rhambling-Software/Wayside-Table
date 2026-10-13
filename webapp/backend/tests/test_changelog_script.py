@@ -342,3 +342,115 @@ def test_render_fails_on_an_invalid_fragment_like_check(clog, fragments_dir, cap
     assert "changelog.d check FAILED" in captured.err
     assert "unknown section" in captured.err
     assert captured.out == ""
+
+
+# --- release-notes (#1154) ---------------------------------------------------
+
+_BASE = "https://forge.example/o/r/src/tag/v1.0.0"
+
+
+def _release_changelog(tmp_path, bullets_per_heading):
+    lines = ["# Changelog", "", "## [Unreleased]", "", "## [1.0.0] — 2026-01-01", ""]
+    lines += ["Intro line.", "", "**Upgrading**", "", "- Back up first.", ""]
+    for name, count in bullets_per_heading.items():
+        lines += [f"**{name}**", ""]
+        lines += [f"- **[x] entry {i}.** Detail.\n  more detail." for i in range(count)]
+        lines.append("")
+    lines += ["## [0.9.0] — 2025-01-01", "", "**Added**", "", "- old.", ""]
+    path = tmp_path / "CHANGELOG.md"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
+def test_release_notes_under_the_cap_is_the_full_section(clog, tmp_path):
+    changelog = _release_changelog(tmp_path, {"Added": 2})
+    out = tmp_path / "notes.md"
+
+    assert clog.release_notes("v1.0.0", 10_000, out, changelog_path=changelog) == 0
+
+    text = out.read_text(encoding="utf-8")
+    assert text.startswith("Intro line.")
+    assert "entry 1." in text
+    assert "old." not in text
+
+
+def test_release_notes_over_the_cap_is_preamble_counts_and_link(clog, tmp_path):
+    changelog = _release_changelog(tmp_path, {"Added": 30, "Security": 1, "Fixed": 5})
+    out = tmp_path / "notes.md"
+
+    assert (
+        clog.release_notes("v1.0.0", 500, out, base_url=_BASE, changelog_path=changelog)
+        == 0
+    )
+
+    text = out.read_text(encoding="utf-8")
+    assert len(text) <= 500
+    assert text.startswith("Intro line.")
+    assert "- Back up first." in text
+    assert "- **Added**: 30 entries" in text
+    assert "- **Security**: 1 entry" in text
+    assert "- **Fixed**: 5 entries" in text
+    assert f"({_BASE}/CHANGELOG.md)" in text
+    assert "entry 1." not in text
+
+
+def test_release_notes_missing_section_still_writes_a_body(clog, tmp_path):
+    changelog = _release_changelog(tmp_path, {"Added": 1})
+    out = tmp_path / "notes.md"
+
+    assert clog.release_notes("v9.9.9", 10_000, out, changelog_path=changelog) == 0
+    assert out.read_text(encoding="utf-8").strip() == (
+        "No changelog entry found for this version."
+    )
+
+
+def test_release_notes_prerelease_renders_fragments_under_a_first_line(
+    clog, tmp_path, fragments_dir
+):
+    _write_fragment(fragments_dir, "1-a.added.md", "- **[x] new thing.**\n")
+    out = tmp_path / "notes.md"
+
+    assert (
+        clog.release_notes("v1.0.0-rc2", 10_000, out, fragments_dir=fragments_dir) == 0
+    )
+
+    text = out.read_text(encoding="utf-8")
+    assert text.splitlines()[0] == (
+        "Prerelease of 1.0.0 for testing on the dev server; not for production."
+    )
+    assert "- **[x] new thing.**" in text
+
+
+def test_release_notes_prerelease_over_the_cap_links_changelog_d(
+    clog, tmp_path, fragments_dir
+):
+    for i in range(20):
+        _write_fragment(fragments_dir, f"{i}-a.added.md", f"- **[x] thing {i}.**\n")
+    _write_fragment(fragments_dir, "z.fixed.md", "- **[x] a fix.**\n")
+    out = tmp_path / "notes.md"
+    base = "https://forge.example/o/r/src/tag/v1.0.0-rc2"
+
+    assert (
+        clog.release_notes(
+            "v1.0.0-rc2", 400, out, base_url=base, fragments_dir=fragments_dir
+        )
+        == 0
+    )
+
+    text = out.read_text(encoding="utf-8")
+    assert text.startswith("Prerelease of 1.0.0")
+    assert "- **Added**: 20 entries" in text
+    assert "- **Fixed**: 1 entry" in text
+    assert f"({base}/changelog.d)" in text
+    assert "thing 3." not in text
+
+
+def test_release_notes_cli(clog, tmp_path, monkeypatch):
+    changelog = _release_changelog(tmp_path, {"Added": 1})
+    monkeypatch.setattr(clog, "CHANGELOG_PATH", changelog)
+    out = tmp_path / "notes.md"
+
+    rc = clog.main(["release-notes", "--tag", "v1.0.0", "--out", str(out)])
+
+    assert rc == 0
+    assert "entry 0." in out.read_text(encoding="utf-8")

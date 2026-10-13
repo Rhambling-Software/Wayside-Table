@@ -58,7 +58,7 @@ from dataclasses import dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.models.audience import (
     AUDIENCE_GM,
@@ -96,6 +96,19 @@ def _at_most(value: str | None, limit: int, what: str) -> str | None:
 # ── Export ───────────────────────────────────────────────────────────────────
 
 
+Carried = aliased(LoreEntry)
+
+
+def _on_the_way_out(campaign_id: uuid.UUID) -> tuple:
+    """The pages the file carries (``lore_key``): the campaign's own, live or
+    in the bin, but not a proposal. Said as a join, not a list of their ids,
+    which would carry an argument a page (#1113)."""
+    return (
+        LoreEntry.campaign_id == campaign_id,
+        LoreEntry.proposed_by_bot == False,  # noqa: E712
+    )
+
+
 async def export_quests(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -122,7 +135,9 @@ async def export_quests(
                     QuestObjective.audience_people
                 )
             )
-            .where(QuestDetails.lore_entry_id.in_(list(lore_key)))
+            .join(LoreEntry, LoreEntry.id == QuestDetails.lore_entry_id)
+            .where(*_on_the_way_out(campaign_id))
+            .order_by(QuestDetails.lore_entry_id)
         )
     ).all()
     if not details:
@@ -138,32 +153,36 @@ async def export_quests(
             )
         ).all()
     }
-    posters = {d.posted_by_user_id for d in details} - {None}
-    names = (
-        {
-            u.id: u.effective_display_name
-            for u in (await db.scalars(select(User).where(User.id.in_(posters)))).all()
-        }
-        if posters
-        else {}
+    posters = (
+        select(QuestDetails.posted_by_user_id)
+        .join(LoreEntry, LoreEntry.id == QuestDetails.lore_entry_id)
+        .where(*_on_the_way_out(campaign_id))
     )
+    names = {
+        u.id: u.effective_display_name
+        for u in (await db.scalars(select(User).where(User.id.in_(posters)))).all()
+    }
     # The givers that are live pages, by name, for the Markdown only. The
     # GM's own file: the true title, as the page's own file has.
-    givers = {d.giver_entry_id for d in details} - {None}
-    giver_title = (
-        {
-            row.id: row.title
-            for row in await db.execute(
-                select(LoreEntry.id, LoreEntry.title).where(
-                    LoreEntry.id.in_(givers),
-                    LoreEntry.campaign_id == campaign_id,
-                    LoreEntry.deleted_at.is_(None),
-                )
-            )
-        }
-        if givers
-        else {}
+    giver_ids = (
+        select(QuestDetails.giver_entry_id)
+        .join(Carried, Carried.id == QuestDetails.lore_entry_id)
+        .where(
+            Carried.campaign_id == campaign_id,
+            Carried.proposed_by_bot == False,  # noqa: E712
+            QuestDetails.giver_entry_id.is_not(None),
+        )
     )
+    giver_title = {
+        row.id: row.title
+        for row in await db.execute(
+            select(LoreEntry.id, LoreEntry.title).where(
+                LoreEntry.id.in_(giver_ids),
+                LoreEntry.campaign_id == campaign_id,
+                LoreEntry.deleted_at.is_(None),
+            )
+        )
+    }
     session_title = {s.id: s.title or "Untitled Session" for s in sessions}
 
     def audience(objective: QuestObjective) -> dict:
