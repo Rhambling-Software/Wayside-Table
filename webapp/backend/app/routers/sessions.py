@@ -178,7 +178,12 @@ async def create_session(
     - direct:    exactly 1 time; session is confirmed immediately.
     - tentative: exactly 1 time; session stays proposed until GM confirms.
     """
-    return await session_service.create_session(db, campaign_id, current_user, data)
+    try:
+        return await session_service.create_session(db, campaign_id, current_user, data)
+    except session_service.EndBeforeStartError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
 
 
 # ── Session-scoped: detail, update, cancel, confirm ───────────────────────────
@@ -334,6 +339,10 @@ async def update_session(
     try:
         updated, plan = await session_service.update_session_with_plan(
             db, session, data, actor_id=current_user.id
+        )
+    except session_service.EndBeforeStartError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))

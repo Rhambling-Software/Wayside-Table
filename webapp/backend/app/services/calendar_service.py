@@ -93,6 +93,17 @@ def _description(
     return _escape("\n\n".join(parts))
 
 
+def _event_end(session: Session, confirmed: datetime) -> datetime:
+    """When the event ends: the session's end, unless it is missing or not after
+    the start (#1159: a moved session once kept an end from before its new
+    start), in which case the default length."""
+    if session.end_time is not None:
+        end = session.end_time.astimezone(timezone.utc)
+        if end > confirmed:
+            return end
+    return confirmed + _DEFAULT_DURATION
+
+
 def _build_vevent(session: Session, campaign_name: str) -> str:
     """Return a single ``BEGIN:VEVENT ... END:VEVENT`` block for one session.
 
@@ -100,11 +111,7 @@ def _build_vevent(session: Session, campaign_name: str) -> str:
     for filtering out sessions with no confirmed time.
     """
     confirmed = session.confirmed_time.astimezone(timezone.utc)  # type: ignore[union-attr]
-    dtend = (
-        session.end_time.astimezone(timezone.utc)
-        if session.end_time is not None
-        else confirmed + _DEFAULT_DURATION
-    )
+    dtend = _event_end(session, confirmed)
     now = datetime.now(timezone.utc)
     updated = session.updated_at.astimezone(timezone.utc)
 
@@ -261,11 +268,7 @@ def build_itip_invite(
     invitation is an event for the recipient's own calendar, not a calendar.
     """
     confirmed = session.confirmed_time.astimezone(timezone.utc)  # type: ignore[union-attr]
-    dtend = (
-        session.end_time.astimezone(timezone.utc)
-        if session.end_time is not None
-        else confirmed + _DEFAULT_DURATION
-    )
+    dtend = _event_end(session, confirmed)
     now = datetime.now(timezone.utc)
     updated = session.updated_at.astimezone(timezone.utc)
 

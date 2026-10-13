@@ -1,7 +1,7 @@
 """session_series_skips: occurrence dates a series must not make again (#1156)
 
 Revision ID: e5f6a7b8c9d1
-Revises: d1054a2b3c4e
+Revises: e1159a1b2c3d
 Create Date: 2026-10-13
 
 """
@@ -9,7 +9,7 @@ Create Date: 2026-10-13
 from alembic import op
 
 revision = "e5f6a7b8c9d1"
-down_revision = "d1054a2b3c4e"
+down_revision = "e1159a1b2c3d"
 branch_labels = None
 depends_on = None
 
