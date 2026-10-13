@@ -140,3 +140,14 @@ def test_the_card_holds_a_title_and_names_as_one_capped_line_of_plain_text():
 def test_inert_leaves_what_a_builder_wrote_alone():
     text = "**bold** <t:123:F> <#456> `code` line one\n\nline two"
     assert faces.inert(text) == text
+
+
+def test_the_one_shape_itself_defuses_whatever_it_is_handed():
+    embed = faces.face(
+        "accent",
+        "T",
+        description=HOSTILE,
+        fields=[("Name", HOSTILE), ("Wide", HOSTILE, True)],
+    )
+    for text in [embed.description] + [f.value for f in embed.fields]:
+        assert "](" not in text.replace("]\u200b(", "") and "://" not in text
