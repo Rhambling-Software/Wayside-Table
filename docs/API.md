@@ -3986,9 +3986,16 @@ safety, for a GM; `null` for a player (#121: a number, nothing else).
 
 The `Thread` plus
 `{ campaign_id, answer_post_id, verdict: { verdict, at, by } | null, seen_by: [{ user_id, name }], you_are_gm, read_through: datetime | null, posts: Post[] }`,
-posts oldest first. Reading it marks it read, after the answer is built:
-`read_through` is the reader's position as they opened it (`null` if they never
-had), and each post's `is_new` is judged against it (#1020).
+posts oldest first. A read, nothing more: it does not mark the thread read
+(#1163). `read_through` is the reader's position as they opened it (`null` if
+they never had), and each post's `is_new` is judged against it (#1020).
+
+### `POST /api/discussions/{thread_id}/read`
+
+Marks the thread read for the caller, up to now (the page calls it once, when it
+shows the thread). No body. Idempotent. **Response `204`.** **`404`** for a
+thread the caller cannot see, the same as `GET`. Only the caller's own position
+moves.
 
 ### `PATCH /api/discussions/{thread_id}`
 

@@ -6,9 +6,9 @@
  *
  * - **A thread or post the reader can't see is a 404**, the same as one that
  *   does not exist. A page says "not here" for both and never guesses which.
- * - **Reading a thread marks it read**, so the Contents' count can fall. The
- *   frame hears that through `onTalkRead` (below): a GET is not a write, so
- *   the shared client's `onApiWrite` never announces it.
+ * - **Showing a thread marks it read** (an explicit `POST .../read`, not the
+ *   GET: #1163), so the Contents' count can fall. The frame hears that through
+ *   `onTalkRead` (below).
  *
  * Reads are uncached: the board is opened because someone wants to know what
  * is new *now*, and the client's 15-second cache would answer a reply and the
@@ -58,9 +58,21 @@ export function fetchTalkCounts(campaignId, about = {}, options = {}) {
 /* ── A thread ───────────────────────────────────────────────────────────── */
 
 export async function fetchThread(threadId, options = {}) {
-  const thread = await request(`/api/discussions/${threadId}`, { ...options, cache: false });
-  announceRead(thread?.campaign_id);
-  return thread;
+  return request(`/api/discussions/${threadId}`, { ...options, cache: false });
+}
+
+/**
+ * Mark a thread read (`POST /api/discussions/{id}/read`, #1163). The page
+ * calls it once, when the thread is shown. A failure is swallowed: not being
+ * able to clear the dot must never break the thread.
+ */
+export async function markThreadRead(threadId, campaignId) {
+  try {
+    await request(`/api/discussions/${threadId}/read`, { method: "POST" });
+    announceRead(campaignId);
+  } catch {
+    // The thread stays unread; the page is fine.
+  }
 }
 
 export const updateThread = (threadId, body) => request(`/api/discussions/${threadId}`, json("PATCH", body));

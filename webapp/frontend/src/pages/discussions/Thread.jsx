@@ -52,6 +52,7 @@ import {
   deleteThread,
   editPost,
   fetchThread,
+  markThreadRead,
   followThread,
   hidePost,
   lockThread,
@@ -202,6 +203,8 @@ export default function Thread() {
         setNewIds(new Set(t.posts.filter((p) => p.is_new).map((p) => p.id)));
         setReadThrough(t.read_through ?? null);
         setLoadError(null);
+        // Once per open, after it is shown (never on a refetch).
+        markThreadRead(threadId, t.campaign_id);
       })
       .catch((e) => live && setLoadError(e));
     return () => {
