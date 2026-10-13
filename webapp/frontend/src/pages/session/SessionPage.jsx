@@ -36,6 +36,7 @@ import {
   cancelSession,
   completeSession,
   confirmSession,
+  deleteSession,
   fetchSession,
   fetchSessionNotes,
   reopenForVoting,
@@ -76,7 +77,7 @@ import ReadView, { leadFor, useReadData } from "./ReadView.jsx";
 import ReviewView from "./ReviewView.jsx";
 import { readSections, toDoCount } from "./read.js";
 import { reviewSections } from "./review.js";
-import { CancelSession, EditDetails, MarkPlayed, PutBack } from "./forms.jsx";
+import { CancelSession, DeleteSession, EditDetails, MarkPlayed, PutBack } from "./forms.jsx";
 import { weekdayOf } from "./sessionText.js";
 import { useRouted } from "./useRouted.js";
 import { FlagConcern } from "../safety/FlagConcern.jsx";
@@ -387,9 +388,11 @@ export default function SessionPage({ tab = "read" }) {
   /* ── The GM's actions ───────────────────────────────────────────────── */
   const [failed, setFailed] = useState(null);
   const [busy, setBusy] = useState(null);
-  // "edit" | "cancel" | "vote" | "played" | "putback" | "detach"
+  // "edit" | "cancel" | "delete" | "vote" | "played" | "putback" | "detach"
   const [asking, setAsking] = useState(null);
   const [voteError, setVoteError] = useState(null);
+  const [deleteError, setDeleteError] = useState(null);
+  const navigate = useNavigate();
 
   /**
    * Run one GM action. On success the page reloads — the session may now be
@@ -474,10 +477,14 @@ export default function SessionPage({ tab = "read" }) {
   const EDIT = { label: "Edit the title and description", onSelect: ask("edit") };
   const CANCEL = { label: "Cancel the session", danger: true, onSelect: ask("cancel") };
   const PLAYED = { label: "Mark as played", onSelect: ask("played") };
+  /* D298: only while the server says nothing has happened on it and nobody was
+     told. Anything else can only be cancelled. */
+  const DELETE = { label: "Delete the session…", danger: true, onSelect: ask("delete") };
+  const canDelete = session.can_delete ? [DELETE] : [];
   /* D52: the everyday first, the destructive last and apart. */
   const GROUPS = {
-    vote: [[EDIT], [{ label: "Start the vote again", danger: true, onSelect: ask("vote") }, CANCEL]],
-    pencilled: [[EDIT, { label: "Let the table vote instead", onSelect: ask("vote") }], [CANCEL]],
+    vote: [[EDIT], [{ label: "Start the vote again", danger: true, onSelect: ask("vote") }, CANCEL, ...canDelete]],
+    pencilled: [[EDIT, { label: "Let the table vote instead", onSelect: ask("vote") }], [CANCEL, ...canDelete]],
     confirmed: [
       [
         EDIT,
@@ -486,7 +493,7 @@ export default function SessionPage({ tab = "read" }) {
           ? [{ label: "Take it out of the series", onSelect: ask("detach") }]
           : []),
       ],
-      [{ label: "Back to voting", danger: true, onSelect: ask("vote") }, CANCEL],
+      [{ label: "Back to voting", danger: true, onSelect: ask("vote") }, CANCEL, ...canDelete],
     ],
     live: [[EDIT, PLAYED], [CANCEL]],
     cancelled: [],
@@ -658,6 +665,38 @@ export default function SessionPage({ tab = "read" }) {
               () => cancelSession(session.id, reason),
             );
             setAsking(null);
+          }}
+        />
+      )}
+      {asking === "delete" && (
+        <DeleteSession
+          open
+          label={label}
+          inSeries={Boolean(session.series_id)}
+          busy={busy === "delete"}
+          error={deleteError}
+          onKeep={() => {
+            setAsking(null);
+            setDeleteError(null);
+          }}
+          onDelete={async () => {
+            setBusy("delete");
+            setDeleteError(null);
+            try {
+              await deleteSession(session.id);
+            } catch (e) {
+              // The server's own sentence for a session that has since had
+              // something happen on it (409); anything else is ours.
+              setDeleteError(
+                e?.status === 409
+                  ? e.message
+                  : "That did not work. The session is still here — try again.",
+              );
+              setBusy(null);
+              return;
+            }
+            setBusy(null);
+            navigate("/campaigns/" + session.campaign_id + "/sessions");
           }}
         />
       )}

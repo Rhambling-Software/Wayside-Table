@@ -216,6 +216,11 @@ def _wall(moment: datetime, tz_name: str | None) -> datetime:
     return moment.astimezone(_zone(tz_name)).replace(tzinfo=None)
 
 
+def local_day(moment: datetime, tz_name: str | None) -> date:
+    """The calendar day an instant falls on in the campaign's zone."""
+    return _wall(moment, tz_name).date()
+
+
 def _slot_wall(series: SessionSeries, day: date) -> datetime:
     return datetime.combine(day, series.time_of_day)
 
@@ -330,6 +335,9 @@ class MovePlan:
     new_occurrence_date: date | None
     moves: list[RippleMove] = field(default_factory=list)
     stop: RippleStop | None = None
+    # The series' other sessions that stand on the day this one lands on and
+    # stay there (D299): the clash the move form names before saving.
+    same_day: list[Session] = field(default_factory=list)
 
 
 async def plan_series_move(
@@ -458,6 +466,22 @@ async def plan_series_move(
         return None
 
     new_day = _wall(to_time, tz_name).date()
+    # A session of this series already on the day it lands on, and not leaving
+    # it. A cancelled one does not hold a day, as in the materialiser. When the
+    # series has no session there but would make one, nothing is reported: the
+    # session landing there becomes that occurrence and the materialiser makes
+    # no second beside it.
+    plan.same_day = sorted(
+        (
+            s
+            for s in siblings
+            if s.id not in moving
+            and s.status != SessionStatus.cancelled
+            and s.confirmed_time is not None
+            and local_day(s.confirmed_time, tz_name) == new_day
+        ),
+        key=lambda s: s.confirmed_time,
+    )
     plan.new_occurrence_date = _take(
         new_day if is_regular_day(series, new_day) else None,
         session.series_occurrence_date,

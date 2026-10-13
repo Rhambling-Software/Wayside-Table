@@ -43,7 +43,7 @@ const TOOLS = [
   ["task", "☐", "Task list"],
   ["quote", "❝", "Quote"],
   ["table", "⊞", "Table"],
-  ["img", "▣", "Picture · or paste one"],
+  ["img", "▣", "Add a picture · or paste one"],
 ];
 
 const SHORTCUTS = { b: "bold", i: "italic", k: "link" };
@@ -239,6 +239,28 @@ export default function EditorPane({
 
   const trackCaret = (e) => setCaret(e.currentTarget.selectionEnd);
 
+  /* A picture is an upload, pasted or chosen with ▣ (#1138, D297): the text
+     only ever points at the page's own copy of it. */
+  const pickerRef = useRef(null);
+  const pickerAt = useRef({ start: 0, end: 0 });
+  const uploadPicture = async (file, start, end) => {
+    if (!entryId) {
+      onUploadState?.({ state: "failed", name: file.name, message: "Create the page first, then add the picture." });
+      return;
+    }
+    onUploadState?.({ state: "uploading", name: file.name });
+    try {
+      const att = await uploadLoreAttachment(campaignId, entryId, file);
+      const md = `![${file.name.replace(/\.[^.]+$/, "")}](${loreFileUrl(campaignId, att.id)})`;
+      const at = Math.min(start, value.length);
+      onChange(value.slice(0, at) + md + value.slice(end));
+      onUploadState?.(null);
+      select(at + md.length);
+    } catch (err) {
+      onUploadState?.({ state: "failed", name: file.name, message: err?.message ?? "It did not upload." });
+    }
+  };
+
   /* Pasting */
   const onPaste = async (e) => {
     const el = e.currentTarget;
@@ -250,21 +272,7 @@ export default function EditorPane({
       .find(Boolean);
     if (file) {
       e.preventDefault();
-      if (!entryId) {
-        onUploadState?.({ state: "failed", name: file.name, message: "Create the page first, then paste the picture." });
-        return;
-      }
-      onUploadState?.({ state: "uploading", name: file.name });
-      try {
-        const att = await uploadLoreAttachment(campaignId, entryId, file);
-        const md = `![${file.name.replace(/\.[^.]+$/, "")}](${loreFileUrl(campaignId, att.id)})`;
-        const at = Math.min(start, value.length);
-        onChange(value.slice(0, at) + md + value.slice(end));
-        onUploadState?.(null);
-        select(at + md.length);
-      } catch (err) {
-        onUploadState?.({ state: "failed", name: file.name, message: err?.message ?? "It did not upload." });
-      }
+      uploadPicture(file, start, end);
       return;
     }
     const md = htmlToMarkdown(e.clipboardData?.getData?.("text/html"));
@@ -307,11 +315,33 @@ export default function EditorPane({
               className={`ed-tool ed-tool--${k}`}
               aria-label={label}
               title={label}
-              onClick={() => tool(k)}
+              onClick={() => {
+                if (k !== "img") return tool(k);
+                const el = ta.current;
+                pickerAt.current = {
+                  start: el ? el.selectionStart : value.length,
+                  end: el ? el.selectionEnd : value.length,
+                };
+                pickerRef.current?.click();
+              }}
             >
               {glyph}
             </button>
           ))}
+          <input
+            ref={pickerRef}
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            data-testid="ed-picture-input"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) uploadPicture(file, pickerAt.current.start, pickerAt.current.end);
+            }}
+          />
           {isGm && (
             <button
               type="button"

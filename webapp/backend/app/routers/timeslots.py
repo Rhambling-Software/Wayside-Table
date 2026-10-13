@@ -27,6 +27,7 @@ from app.models.session import Session
 from app.models.user import User
 from app.schemas.session import TimeSlotCreate, TimeSlotResponse
 from app.services import session_service
+from app.services.session_label import display_title
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +104,7 @@ async def _announce_slate_change(
                 "extra": {
                     **session_facts(session, campaign),
                     **what,
-                    "title": session.title or "Untitled Session",
+                    "title": display_title(session),
                     "campaign_name": campaign.name,
                     **session_url_extra(session.id),
                 },

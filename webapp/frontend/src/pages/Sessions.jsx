@@ -61,6 +61,7 @@ import {
 } from "../api/sessions.js";
 import SeriesManager, { useCampaignSeries } from "../components/SeriesManager.jsx";
 import { moveTableNote } from "../components/session/moveNotes.js";
+import { alsoThatDay } from "../components/session/sameDay.js";
 import { lowerFirst, ruleLine } from "../components/seriesText.js";
 import { dayText, plural, useMinute, whenText } from "../utils/when.js";
 import { PREP, SESSIONS, sessionLabel } from "../vocabulary.js";
@@ -93,7 +94,7 @@ const statusLabel = (s) =>
  * A session, as a line. The GM's actions live on the row rather than behind a
  * hover, because a phone has no hover and this is a page players read on one.
  */
-function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, series }) {
+function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, series, also }) {
   const name = titleOf(session);
   const tag = statusLabel(session);
   const cancelled = session.status === "cancelled";
@@ -197,7 +198,7 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, ser
                   <span className="faint slist__untitled"> · no title yet</span>
                 </>
               ) : (
-                "Untitled session"
+                sessionLabel(session)
               ))}
           </a>
           {/* Which rule put it there (`IS-368`). Not a link: the rule is one
@@ -215,6 +216,10 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, ser
           )}
         </div>
         {line}
+        {/* D299: quiet. Two sessions of one campaign on one day; no banner. */}
+        {also?.length > 0 && (
+          <span className="slist__line faint">Also that day: {also.join(", ")}</span>
+        )}
         {acts.length > 0 && <div className="row-wrap slist__acts">{acts}</div>}
       </div>
       <span className="slist__when">{when}</span>
@@ -302,7 +307,7 @@ function MergeNotes({ source, targets, onClose, onDone }) {
         <option value="">Choose a session</option>
         {targets.map((t) => (
           <option key={t.id} value={t.id}>
-            {`${titleOf(t) ?? "Untitled session"} (${t.status === "completed" ? "played" : t.status})`}
+            {`${titleOf(t) ?? sessionLabel(t)} (${t.status === "completed" ? "played" : t.status})`}
           </option>
         ))}
       </Select>
@@ -453,6 +458,8 @@ export default function Sessions() {
     return out;
   }, [rows]);
 
+  const sameDay = useMemo(() => alsoThatDay(buckets.upcoming), [buckets.upcoming]);
+
   const tabs = [
     { id: "upcoming", label: "Upcoming", count: buckets.upcoming.length },
     { id: "completed", label: "Completed", count: buckets.completed.length },
@@ -598,6 +605,7 @@ export default function Sessions() {
                     routed={routed}
                     busyId={busyId}
                     onAct={onAct}
+                    also={active === "upcoming" ? sameDay.get(s.id) : undefined}
                   />
                 ))}
               </ul>

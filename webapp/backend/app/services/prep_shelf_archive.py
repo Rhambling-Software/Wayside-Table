@@ -105,7 +105,8 @@ from app.models.campaign_character import CampaignCharacter
 from app.models.prep_item import PREP_ITEM_KINDS, PREP_ITEM_SECTIONS, PrepItem
 from app.models.prep_sheet import PrepSheet
 from app.models.scene import Scene
-from app.models.session import SessionStatus
+from app.models.lore_entry import LoreEntry
+from app.models.session import Session, SessionStatus
 from app.models.shelf_card import SHELF_CARD_KIND_RULE, SHELF_CARD_KINDS, ShelfCard
 from app.models.shelf_pin import ShelfPin
 from app.models.shelf_reveal import (
@@ -283,7 +284,8 @@ async def export_sections(
             (
                 await db.scalars(
                     select(ShelfCard)
-                    .where(ShelfCard.session_id.in_(session_ids))
+                    .join(Session, Session.id == ShelfCard.session_id)
+                    .where(Session.campaign_id == campaign_id)
                     .order_by(ShelfCard.created_at, ShelfCard.id)
                 )
             ).all()
@@ -317,7 +319,9 @@ async def export_sections(
             s.session_id: s
             for s in (
                 await db.scalars(
-                    select(PrepSheet).where(PrepSheet.session_id.in_(session_ids))
+                    select(PrepSheet)
+                    .join(Session, Session.id == PrepSheet.session_id)
+                    .where(Session.campaign_id == campaign_id)
                 )
             ).all()
         }
@@ -482,8 +486,19 @@ async def _reveals_out(
             .options(selectinload(ShelfReveal.audience_people))
             .where(
                 or_(
-                    ShelfReveal.session_id.in_(list(session_key)),
-                    ShelfReveal.lore_entry_id.in_(list(lore_key)),
+                    # The campaign's sessions and pages, as subqueries and not
+                    # lists of their keys, which would carry an argument each
+                    # (#1113). ``session_key`` is every session; ``lore_key``
+                    # every page, live or binned, but a proposal.
+                    ShelfReveal.session_id.in_(
+                        select(Session.id).where(Session.campaign_id == campaign_id)
+                    ),
+                    ShelfReveal.lore_entry_id.in_(
+                        select(LoreEntry.id).where(
+                            LoreEntry.campaign_id == campaign_id,
+                            LoreEntry.proposed_by_bot == False,  # noqa: E712
+                        )
+                    ),
                 )
             )
             .order_by(ShelfReveal.revealed_at, ShelfReveal.id)

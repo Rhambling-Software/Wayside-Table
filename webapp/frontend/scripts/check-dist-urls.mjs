@@ -54,8 +54,10 @@ for (const file of cssFiles(dist)) {
     if (raw === "" || raw.startsWith("#")) continue;
     checked += 1;
     if (raw.startsWith("data:")) {
-      // An inlined image is fine (`img-src` allows data:), an inlined font is
-      // not: `font-src 'self'` blocks it. vite.config.js keeps fonts out of
+      // An inlined image is let through here, and it is Leaflet's, which is
+      // never drawn (a layers control and a default marker the map does not
+      // use), so `img-src 'self'` (#1138) does not break it. An inlined font
+      // is not fine: `font-src 'self'` blocks it. vite.config.js keeps fonts out of
       // `build.assetsInlineLimit`; this is what notices if that ever changes.
       if (/^data:(font\/|application\/(x-)?font)/i.test(raw)) {
         problems.push(`${where}: url(${raw.slice(0, 40)}...) inlines a font, which font-src 'self' blocks`);

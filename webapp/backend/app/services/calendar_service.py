@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.services.session_label import display_title
 from app.models.campaign import Campaign, CampaignMember
 from app.models.session import Session, SessionStatus
 from app.services import wiki_links
@@ -92,6 +93,17 @@ def _description(
     return _escape("\n\n".join(parts))
 
 
+def _event_end(session: Session, confirmed: datetime) -> datetime:
+    """When the event ends: the session's end, unless it is missing or not after
+    the start (#1159: a moved session once kept an end from before its new
+    start), in which case the default length."""
+    if session.end_time is not None:
+        end = session.end_time.astimezone(timezone.utc)
+        if end > confirmed:
+            return end
+    return confirmed + _DEFAULT_DURATION
+
+
 def _build_vevent(session: Session, campaign_name: str) -> str:
     """Return a single ``BEGIN:VEVENT ... END:VEVENT`` block for one session.
 
@@ -99,15 +111,11 @@ def _build_vevent(session: Session, campaign_name: str) -> str:
     for filtering out sessions with no confirmed time.
     """
     confirmed = session.confirmed_time.astimezone(timezone.utc)  # type: ignore[union-attr]
-    dtend = (
-        session.end_time.astimezone(timezone.utc)
-        if session.end_time is not None
-        else confirmed + _DEFAULT_DURATION
-    )
+    dtend = _event_end(session, confirmed)
     now = datetime.now(timezone.utc)
     updated = session.updated_at.astimezone(timezone.utc)
 
-    title = session.title or "Game Session"
+    title = display_title(session)
     campaign = _escape(campaign_name)
     # The number, not the title, is what SUMMARY carries (D86): a calendar app
     # shows SUMMARY in the grid, and "Session 14 · The Amberwake Accord" is
@@ -260,15 +268,11 @@ def build_itip_invite(
     invitation is an event for the recipient's own calendar, not a calendar.
     """
     confirmed = session.confirmed_time.astimezone(timezone.utc)  # type: ignore[union-attr]
-    dtend = (
-        session.end_time.astimezone(timezone.utc)
-        if session.end_time is not None
-        else confirmed + _DEFAULT_DURATION
-    )
+    dtend = _event_end(session, confirmed)
     now = datetime.now(timezone.utc)
     updated = session.updated_at.astimezone(timezone.utc)
 
-    title = session.title or "Game Session"
+    title = display_title(session)
     campaign = _escape(campaign_name)
     summary = f"Session {session.number} · {campaign}"
     ics_status = "CANCELLED" if method == "CANCEL" else "CONFIRMED"

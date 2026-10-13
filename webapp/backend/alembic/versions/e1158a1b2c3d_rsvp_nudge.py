@@ -16,7 +16,7 @@ Three columns, all additive:
 lost, and nothing else refers to them.
 
 Revision ID: e1158a1b2c3d
-Revises: d1054a2b3c4e
+Revises: e5f6a7b8c9d1
 Create Date: 2026-10-13
 
 """
@@ -25,7 +25,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "e1158a1b2c3d"
-down_revision = "d1054a2b3c4e"
+down_revision = "e5f6a7b8c9d1"
 branch_labels = None
 depends_on = None
 

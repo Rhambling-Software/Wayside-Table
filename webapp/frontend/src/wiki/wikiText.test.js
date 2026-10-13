@@ -252,6 +252,34 @@ describe("parseInline — web links and pictures (lane 8 PR P3)", () => {
     ]);
   });
 
+  it("makes a picture from an outside address a link to it, never an image (#1138, D297)", () => {
+    expect(parseInline("![A wren](https://example.invalid/p.png)")).toEqual([
+      { type: "outsideImage", alt: "A wren", src: "https://example.invalid/p.png", href: "https://example.invalid/p.png" },
+    ]);
+    expect(parseInline("![](HTTP://example.invalid/p.png)")[0]).toMatchObject({
+      type: "outsideImage",
+      href: "HTTP://example.invalid/p.png",
+    });
+    expect(parseInline("![x](//example.invalid/p.png)")[0]).toMatchObject({
+      type: "outsideImage",
+      href: "https://example.invalid/p.png",
+    });
+  });
+
+  it("draws no picture for a path of ours that is not a picture route", () => {
+    for (const src of [
+      "/api/auth/logout",
+      "/api/anything",
+      "/media/x.png",
+      "/api/campaigns/c-1/files/../../auth/logout",
+      "/api/campaigns/c-1/files/f-1/extra",
+      "javascript:alert(1)",
+    ]) {
+      const toks = parseInline(`![x](${src})`);
+      expect(toks.map((t) => t.type)).toEqual(["text"]);
+    }
+  });
+
   it("never mistakes a wiki link for a web link", () => {
     expect(parseInline("[[Kettlebridge]]")).toEqual([
       { type: "link", embed: false, title: "Kettlebridge", section: null, display: null },

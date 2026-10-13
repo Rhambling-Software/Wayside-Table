@@ -60,6 +60,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.audience import AUDIENCE_GM, AUDIENCE_PARTY, AUDIENCE_TABLE
+from app.models.party import Party
 from app.models.map import (
     MARKER_KINDS,
     Atlas,
@@ -144,11 +145,20 @@ async def export_atlas(
         if m.atlas_id in atlas_key
     ]
     map_key = {m.id: str(i) for i, m in enumerate(maps)}
+    # The markers of the maps the file carries, as a join on the campaign and
+    # not a list of the maps' ids, which would carry an argument a map; and the
+    # same for what hangs off them (#1113).
+    marker_ids = (
+        select(MapMarker.id)
+        .join(Map, Map.id == MapMarker.map_id)
+        .join(Atlas, Atlas.id == Map.atlas_id)
+        .where(Map.campaign_id == campaign_id, Atlas.campaign_id == campaign_id)
+    )
     markers = (
         (
             await db.scalars(
                 select(MapMarker)
-                .where(MapMarker.map_id.in_(list(map_key)))
+                .where(MapMarker.id.in_(marker_ids))
                 .order_by(MapMarker.created_at, MapMarker.id)
             )
         ).all()
@@ -161,8 +171,8 @@ async def export_atlas(
             await db.scalars(
                 select(MapLink)
                 .where(
-                    MapLink.from_marker_id.in_(list(marker_key)),
-                    MapLink.to_marker_id.in_(list(marker_key)),
+                    MapLink.from_marker_id.in_(marker_ids),
+                    MapLink.to_marker_id.in_(marker_ids),
                 )
                 .order_by(MapLink.id)
             )
@@ -174,7 +184,8 @@ async def export_atlas(
         (
             await db.scalars(
                 select(TrailStop)
-                .where(TrailStop.party_id.in_(list(party_key)))
+                .join(Party, Party.id == TrailStop.party_id)
+                .where(Party.campaign_id == campaign_id)
                 .order_by(TrailStop.created_at, TrailStop.id)
             )
         ).all()

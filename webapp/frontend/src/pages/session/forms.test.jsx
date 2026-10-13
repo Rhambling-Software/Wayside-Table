@@ -84,6 +84,24 @@ describe("what a move takes with it", () => {
     expect(container).toHaveTextContent("");
   });
 
+  it("names the series session already on the day, as a nudge with a way out (D299)", () => {
+    render(
+      <RippleNote
+        preview={{ moves: [], stopped_at: null, same_day: [{ session_id: "s-16", number: 16, title: null, when: TUE }] }}
+      />,
+    );
+    const note = screen.getByText(/^Session 16 is already on /);
+    expect(note).toHaveTextContent(/is already on \w+ \d+ \w+ at \d+:\d\d (am|pm)\./);
+    expect(note).toHaveTextContent("Pick another day, or delete or cancel that one.");
+  });
+
+  it("says nothing of a clash when none is reported", () => {
+    const { container } = render(
+      <RippleNote preview={{ moves: [], stopped_at: null, same_day: [] }} />,
+    );
+    expect(container).toHaveTextContent("");
+  });
+
   it("names the one later session it moves", () => {
     render(
       <RippleNote

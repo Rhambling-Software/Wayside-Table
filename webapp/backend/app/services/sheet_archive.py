@@ -463,6 +463,19 @@ def _source_ref_out(
     return out
 
 
+def _carried(campaign_id: uuid.UUID) -> tuple:
+    """The sheets the file carries, joined to their page (``lore_key``: the
+    campaign's pages, live or in the bin, but not a proposal). A join and not a
+    list of ids, which would carry an argument a sheet (#1113)."""
+    return (
+        CharacterSheet.campaign_id == campaign_id,
+        LoreEntry.campaign_id == campaign_id,
+        LoreEntry.proposed_by_bot == False,  # noqa: E712
+        # A character still being started stays behind.
+        CharacterSheet.status == "active",
+    )
+
+
 async def export_sheets(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -497,12 +510,8 @@ async def export_sheets(
     sheets = (
         await db.scalars(
             select(CharacterSheet)
-            .where(
-                CharacterSheet.campaign_id == campaign_id,
-                CharacterSheet.lore_entry_id.in_(list(lore_key)),
-                # A character still being started stays behind.
-                CharacterSheet.status == "active",
-            )
+            .join(LoreEntry, LoreEntry.id == CharacterSheet.lore_entry_id)
+            .where(*_carried(campaign_id))
             .order_by(CharacterSheet.created_at, CharacterSheet.id)
         )
     ).all()
@@ -514,14 +523,24 @@ async def export_sheets(
         for row in await db.execute(
             select(SheetDefinition, GameSystem.key, GameSystem.name)
             .join(GameSystem, GameSystem.id == SheetDefinition.system_id)
-            .where(SheetDefinition.id.in_({s.definition_id for s in sheets}))
+            .where(
+                SheetDefinition.id.in_(
+                    select(CharacterSheet.definition_id)
+                    .join(LoreEntry, LoreEntry.id == CharacterSheet.lore_entry_id)
+                    .where(*_carried(campaign_id))
+                )
+            )
         )
     }
     history = dict(
         (
             await db.execute(
                 select(CharacterSheetVersion.sheet_id, func.count())
-                .where(CharacterSheetVersion.sheet_id.in_([s.id for s in sheets]))
+                .join(
+                    CharacterSheet, CharacterSheet.id == CharacterSheetVersion.sheet_id
+                )
+                .join(LoreEntry, LoreEntry.id == CharacterSheet.lore_entry_id)
+                .where(*_carried(campaign_id))
                 .group_by(CharacterSheetVersion.sheet_id)
             )
         ).all()

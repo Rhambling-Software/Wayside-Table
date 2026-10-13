@@ -61,12 +61,13 @@ import { fetchSessions } from "../../api/sessions.js";
 import { fetchReferenceEntry } from "../../api/contentPacks.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
 import { RecapText } from "../../wiki/RecapText.jsx";
+import { Picture } from "../../wiki/Picture.jsx";
 import QuestFacts from "./QuestFacts.jsx";
 import OnTheMap from "./OnTheMap.jsx";
 import { displayTitle } from "../../wiki/PreviewCard.jsx";
 import { GROUP_ICON, groupOfType } from "../../wiki/entryGroups.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
-import { OPEN_THE_SHEET, WIKI } from "../../vocabulary.js";
+import { OPEN_THE_SHEET, WIKI, sessionLabel } from "../../vocabulary.js";
 import { ArticleMore, DeletedBanner } from "./ArticleMore.jsx";
 import { ArticleHandout } from "./ArticleHandout.jsx";
 import "./Article.css";
@@ -210,7 +211,7 @@ function Appearances({ sessions }) {
         {sessions.map((s) => (
           <li key={s.id}>
             <Link className="linkish" to={`/sessions/${s.id}`}>
-              {s.canonical_name ?? s.title ?? "Untitled session"}
+              {s.canonical_name ?? s.title ?? sessionLabel(s)}
             </Link>
           </li>
         ))}
@@ -311,7 +312,7 @@ function Margin({ campaignId, entry, isGm, links }) {
     <aside className="leaf__side">
       {entry.image_url && (
         <div className="leaf__image">
-          <img src={entry.image_url} alt="" />
+          <Picture src={entry.image_url} />
         </div>
       )}
       {entry.unidentified && !isGm && <Chip kind="warn">Unidentified</Chip>}

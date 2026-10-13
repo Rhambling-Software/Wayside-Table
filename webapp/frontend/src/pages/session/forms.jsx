@@ -29,7 +29,7 @@ import {
 import { fetchReschedulePreview, updateSession } from "../../api/sessions.js";
 import { utcIsoToZonedNaive, zonedNaiveToUtcIso } from "../../utils/datetime.js";
 import { sessionLabel } from "../../vocabulary.js";
-import { authoringZone, countWord, countWordCap, slotDay } from "./sessionText.js";
+import { authoringZone, countWord, countWordCap, onDayAt, slotDay } from "./sessionText.js";
 
 /** The most times a vote may offer, and the fewest. The server says so too. */
 export const MAX_TIMES = 5;
@@ -121,8 +121,17 @@ export function RippleNote({ preview }) {
   if (!preview) return null;
   const moves = preview.moves ?? [];
   const stop = preview.stopped_at;
+  const same = preview.same_day ?? [];
   return (
     <div className="form__hint ripple">
+      {/* D299: a nudge, not a block. The way out is another day, or taking the
+          other one out of the way. */}
+      {same.map((s) => (
+        <p key={s.session_id}>
+          {sessionLabel(s)} is already on {onDayAt(s.when)}. Pick another day, or delete or cancel
+          that one.
+        </p>
+      ))}
       {moves.length > 0 && (
         <p>
           {countWordCap(moves.length)} later {moves.length === 1 ? "session moves" : "sessions move"}{" "}
@@ -365,6 +374,42 @@ export function CancelSession({ open, day, label, busy, onKeep, onCancel }) {
         placeholder="Three of us are out and I have no voice"
         onChange={(e) => setReason(e.target.value)}
       />
+    </Modal>
+  );
+}
+
+/* ── Deleting a session nothing has happened on (D298, #1156) ─────────────── */
+
+/**
+ * D12's confirmation for a removal that cannot be taken back: what happens, in
+ * a sentence or two. Only offered while the server says `can_delete`, so
+ * nobody was told about it and nothing is on it. A series session is not made
+ * again.
+ */
+export function DeleteSession({ open, label, inSeries, busy, error, onKeep, onDelete }) {
+  return (
+    <Modal
+      open={open}
+      onClose={onKeep}
+      title={`Delete ${label}?`}
+      actions={
+        <>
+          <Button onClick={onKeep}>Keep it</Button>
+          <Button variant="danger" busy={busy} onClick={onDelete}>
+            Delete it
+          </Button>
+        </>
+      }
+    >
+      <p>
+        It is removed for good, and nobody is told.
+        {inSeries ? " The series will not make it again." : ""}
+      </p>
+      {error && (
+        <p className="form__err" role="alert">
+          <Icon name="warning" /> {error}
+        </p>
+      )}
     </Modal>
   );
 }
