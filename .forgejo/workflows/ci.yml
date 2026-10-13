@@ -545,8 +545,7 @@ jobs:
   # runners. So a pull request runs only what it can break:
   #
   #  - **nothing**, when every changed file is one the journeys cannot see: the
-  #    bot (the stack runs a fake one), docs, changelog fragments, the feedback
-  #    site, the evals;
+  #    bot (the stack runs a fake one), docs, changelog fragments and tools;
   #  - **all three projects**, when it changes the journeys themselves or what
   #    the stack is built from, or when it is a release branch — a new spec is
   #    exactly what fails on the phone or by keyboard alone;
@@ -587,13 +586,17 @@ jobs:
               say true "$all" "A release branch: all three projects run."
               exit 0 ;;
           esac
-          if [ -z "$BASE" ] || ! changed=$(git diff --name-only "$BASE"...HEAD) || [ -z "$changed" ]; then
+          if [ -z "$BASE" ] || ! changed=$(git diff --no-renames --name-only "$BASE"...HEAD) || [ -z "$changed" ]; then
             say true "$all" "Could not read what changed; failing open, so all three projects run."
             exit 0
           fi
           # What the journeys cannot see. An allow-list on purpose: a path that
-          # is not named here runs them.
-          unseen='^(bot/|docs/|changelog\.d/|tools/|webapp/backend/evals/|webapp/backend/tests/|\.claude/|[^/]+\.md$|LICENSE$)'
+          # is not named here runs them. Nothing under webapp/backend/ is on it,
+          # tests and evals included: the stack's backend image copies that whole
+          # tree, and the seed reads tests/fixtures/packs/ from it.
+          # `--no-renames` above so a file moved out of the product into one of
+          # these folders is still seen leaving.
+          unseen='^(bot/|docs/|changelog\.d/|tools/|\.claude/|[^/]+\.md$|LICENSE$)'
           # The journeys themselves, and what their stack is built from.
           whole='^(webapp/frontend/e2e/|scripts/journeys\.sh$|Dockerfile$|docker-compose[^/]*\.yml$|webapp/frontend/nginx\.conf$|webapp/frontend/package(-lock)?\.json$|\.forgejo/workflows/ci\.yml$)'
           seen=$(printf '%s\n' "$changed" | grep -Ev "$unseen" || true)
