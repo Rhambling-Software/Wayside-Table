@@ -537,6 +537,81 @@ jobs:
           --fail-under-coverage 0.5
           --fail-under-beat-validation 0.5
 
+  # Which journeys a run needs (#1173).
+  #
+  # A journeys job stands up an 11-container stack and builds about ten images,
+  # outside the cap the runner puts on the job's own container, and three of
+  # them start together. That is most of this repository's weight on the shared
+  # runners. So a pull request runs only what it can break:
+  #
+  #  - **nothing**, when every changed file is one the journeys cannot see: the
+  #    bot (the stack runs a fake one), docs, changelog fragments and tools;
+  #  - **all three projects**, when it changes the journeys themselves or what
+  #    the stack is built from, or when it is a release branch — a new spec is
+  #    exactly what fails on the phone or by keyboard alone;
+  #  - **`desktop` only**, otherwise.
+  #
+  # A push to main and a manual dispatch always run all three, so main is never
+  # unproved; the cost is that a phone-only or keyboard-only regression in
+  # product code is caught there rather than on its pull request. Anything that
+  # cannot be read fails open: all three run. Same shape as `audio_paths`, whose
+  # comment records that branch protection accepts a skipped `CI / *` check.
+  journeys_plan:
+    name: Which journeys does this change need?
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      projects: ${{ steps.decide.outputs.projects }}
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Decide
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          all='["desktop","phone","keyboard"]'
+          say() { echo "run=$1" >> "$GITHUB_OUTPUT"; echo "projects=$2" >> "$GITHUB_OUTPUT"; echo "$3"; }
+          if [ "$EVENT" != "pull_request" ]; then
+            say true "$all" "Not a pull request ($EVENT): all three projects run."
+            exit 0
+          fi
+          case "$HEAD_REF" in
+            chore/release-*)
+              say true "$all" "A release branch: all three projects run."
+              exit 0 ;;
+          esac
+          if [ -z "$BASE" ] || ! changed=$(git diff --no-renames --name-only "$BASE"...HEAD) || [ -z "$changed" ]; then
+            say true "$all" "Could not read what changed; failing open, so all three projects run."
+            exit 0
+          fi
+          # What the journeys cannot see. An allow-list on purpose: a path that
+          # is not named here runs them. Nothing under webapp/backend/ is on it,
+          # tests and evals included: the stack's backend image copies that whole
+          # tree, and the seed reads tests/fixtures/packs/ from it.
+          # `--no-renames` above so a file moved out of the product into one of
+          # these folders is still seen leaving.
+          unseen='^(bot/|docs/|changelog\.d/|tools/|\.claude/|[^/]+\.md$|LICENSE$)'
+          # The journeys themselves, and what their stack is built from.
+          whole='^(webapp/frontend/e2e/|scripts/journeys\.sh$|Dockerfile$|docker-compose[^/]*\.yml$|webapp/frontend/nginx\.conf$|webapp/frontend/package(-lock)?\.json$|\.forgejo/workflows/ci\.yml$)'
+          seen=$(printf '%s\n' "$changed" | grep -Ev "$unseen" || true)
+          if [ -z "$seen" ]; then
+            say false '["desktop"]' "Nothing the journeys can see changed; they are skipped."
+            exit 0
+          fi
+          hits=$(printf '%s\n' "$changed" | grep -E "$whole" || true)
+          if [ -n "$hits" ]; then
+            say true "$all" "Touches the journeys or their stack, so all three projects run:"
+            printf '  %s\n' $hits
+          else
+            say true '["desktop"]' "A pull request to product code: desktop only. Phone and keyboard run on main."
+          fi
+
   # The end-to-end journeys (#726). The brief's seven journeys are the
   # acceptance bar for the redesign (docs/design/v4.5.0-brief.md §2); this is
   # the job that makes them executable, and it is a merge gate — a journey that
@@ -573,7 +648,9 @@ jobs:
   journeys:
     name: End-to-end journeys (${{ matrix.project }})
     runs-on: ubuntu-latest
-    needs: docker
+    needs: [docker, journeys_plan]
+    # Which projects, and whether at all: see `journeys_plan` above (#1173).
+    if: needs.journeys_plan.outputs.run == 'true'
 
     # One job per Playwright project, each with a stack of its own (#939).
     #
@@ -589,7 +666,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [desktop, phone, keyboard]
+        project: ${{ fromJSON(needs.journeys_plan.outputs.projects) }}
 
     # One stack per run, sharing nothing with another run on the same runner.
     #
