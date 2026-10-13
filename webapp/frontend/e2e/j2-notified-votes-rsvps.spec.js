@@ -686,7 +686,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       // Nothing but the line, the link and the time (D152): no summary, no
       // campaign content.
       expect(Object.keys(dm.extra).sort()).toEqual(
-        ["campaign_name", "discord_user_id", "kind", "line", "number", "url", "when"].sort(),
+        ["campaign_name", "discord_user_id", "kind", "line", "number", "timezone", "url", "when"].sort(),
       );
 
       // ── Priya reacts ❔ on Discord, and the session page says maybe ──────
