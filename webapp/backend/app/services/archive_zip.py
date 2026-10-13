@@ -182,8 +182,8 @@ def too_slow_upload() -> HTTPException:
     return HTTPException(
         status_code=408,
         detail=(
-            "The upload was arriving too slowly to finish and was stopped. "
-            "Nothing was imported. Try again on a faster connection."
+            "The upload was too slow to finish and was stopped. "
+            "Nothing was imported. Try a faster connection."
         ),
     )
 
@@ -329,9 +329,8 @@ def too_large(limit_bytes: int) -> HTTPException:
     return HTTPException(
         status_code=413,
         detail=(
-            f"This file is larger than the {_mb(limit_bytes)} this server takes "
-            "in an import. An administrator can raise that in Admin, under "
-            "Import a campaign."
+            f"This file is larger than the {_mb(limit_bytes)} limit on imports. "
+            "An administrator can raise it in Admin → Import a campaign."
         ),
     )
 
@@ -347,7 +346,7 @@ def stalled_upload() -> HTTPException:
     return HTTPException(
         status_code=408,
         detail=(
-            "The upload stopped partway and was not received in time. "
+            "The upload stopped partway. "
             "Nothing was imported. Try again."
         ),
     )

@@ -1144,8 +1144,7 @@ def _send_smtp_test_sync(cfg: "settings_service.SmtpConfig", to_address: str) ->
     msg.attach(
         MIMEText(
             "<h2>Quest Board Email Test</h2>"
-            "<p>SMTP is configured correctly. Notifications will be "
-            "delivered to this address.</p>",
+            "<p>SMTP works. Notifications will arrive at this address.</p>",
             "html",
         )
     )

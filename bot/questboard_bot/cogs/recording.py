@@ -397,7 +397,7 @@ DENIED_NOT_AUTHORIZED = (
     "finish it in the browser, then try again."
 )
 DENIED_UNVERIFIABLE = (
-    "Could not verify your permission to do that right now — Quest Board is "
+    "Could not verify your permission: Quest Board is "
     "unreachable, or no campaign is linked to this server.\n\n"
     "If this server has just been set up, a GM needs to put this server's ID "
     "into the campaign's **Discord Server ID / Guild ID** field in Quest Board. "
@@ -427,9 +427,9 @@ def _unannounced_warning(session_title: str) -> str:
 # upload was attempted — hours later, with the audio already captured against
 # an id nothing would accept.
 SESSION_NOT_FOUND = (
-    "I could not find that session in Quest Board, so there is nothing to "
-    "attach a recording to and I have not started one.\n\n"
-    "Pick the session from the list that appears as you type — `/record start` "
+    "I could not find that session in Quest Board, so I have not started a "
+    "recording.\n\n"
+    "Pick the session from the list that appears as you type: `/record start` "
     "offers this server's upcoming and in-progress sessions."
 )
 

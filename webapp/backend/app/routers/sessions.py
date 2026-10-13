@@ -727,8 +727,7 @@ async def generate_lore_proposals(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
-                "Could not queue lore generation right now — the task broker is "
-                "unreachable. Nothing was lost; try again shortly."
+                "Could not queue lore generation. Nothing was lost; try again shortly."
             ),
         ) from exc
 
@@ -935,8 +934,7 @@ async def upsert_my_note(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "This note was changed somewhere else since you opened it. "
-                "Reload to see the current version before saving."
+                "This note changed elsewhere since you opened it. Reload before saving."
             ),
         ) from exc
     return _legacy_response(note)
@@ -2717,8 +2715,7 @@ async def recompose_summary(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
-                "Could not queue the regenerate right now — the task broker is "
-                "unreachable. Nothing was changed; try again shortly."
+                "Could not queue the regenerate. Nothing was changed; try again shortly."
             ),
         ) from exc
 

@@ -222,7 +222,7 @@ describe("ImportFailedBanner (#991 part 2)", () => {
 
   it("says what the server said about a file over the limit", () => {
     const detail =
-      "This file is larger than the 1,024 MB this server takes in an import. An administrator can raise that in Admin, under Import a campaign.";
+      "This file is larger than the 1,024 MB limit on imports. An administrator can raise it in Admin → Import a campaign.";
     render(<ImportFailedBanner error={new ApiError(detail, 413, { detail })} />);
     expect(screen.getByText("The file was not imported")).toBeInTheDocument();
     expect(screen.getByText(detail)).toBeInTheDocument();
@@ -246,7 +246,7 @@ describe("ImportFailedBanner (#991 part 2)", () => {
   it.each([
     [503, "Another import is in progress on this server. Try again in a few minutes."],
     [429, "You already have an import in progress. Wait for it to finish before starting another."],
-    [408, "The upload stopped partway and was not received in time. Nothing was imported. Try again."],
+    [408, "The upload stopped partway. Nothing was imported. Try again."],
   ])("shows the server's sentence for a %i (#991 part 2)", (status, detail) => {
     render(<ImportFailedBanner error={new ApiError(detail, status, { detail })} />);
     expect(screen.getByText(detail)).toBeInTheDocument();

@@ -108,9 +108,8 @@ _LOST_MAPPING_MSG = (
 # straight to the channel rather than being tried as a DM first (#371).
 _LINK_PROMPT = (
     "Your reaction was noted, but your Discord account isn't linked to "
-    "Quest Board yet, so your vote wasn't recorded.\n\n"
-    "Run `/link` in the server to connect your accounts — it only takes "
-    "a moment!"
+    "Quest Board, so your vote wasn't recorded.\n\n"
+    "Run `/link` in the server to connect them."
 )
 
 # Longer than an ordinary failure receipt: this one asks the reader to go and
@@ -289,9 +288,8 @@ class VotingCog(commands.Cog, name="Voting"):
             )
             await self._notify_failure(
                 payload,
-                "Quest Board couldn't record your RSVP just now, so **it wasn't "
-                "saved** — your reaction on the message doesn't reflect it. Try "
-                "reacting again in a minute, or set it in Quest Board.",
+                "Quest Board couldn't record your RSVP, so **it wasn't saved**. "
+                "Try reacting again in a minute, or set it in Quest Board.",
             )
             return
 
@@ -423,10 +421,9 @@ class VotingCog(commands.Cog, name="Voting"):
             # knowing a vote was missing.
             await self._notify_failure(
                 payload,
-                f"Quest Board couldn't record your vote for **{option}** just "
-                "now, so **it wasn't counted** — your reaction on the poll "
-                "doesn't reflect it. Try reacting again in a minute, or vote in "
-                "Quest Board directly, before voting closes.",
+                f"Quest Board couldn't record your vote for **{option}**, so **it "
+                "wasn't counted**. Try reacting again in a minute, or vote in "
+                "Quest Board before voting closes.",
             )
             return
 

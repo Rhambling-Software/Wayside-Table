@@ -56,7 +56,7 @@ COMMANDS: list[tuple[str, str]] = [
 ]
 
 _HELP_FOOTER = (
-    "Reactions on a session poll are votes — link your account with /link so "
+    "Reactions on a session poll are votes. Link your account with /link so "
     "they count."
 )
 

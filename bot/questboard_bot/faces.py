@@ -806,9 +806,9 @@ def connected(extra: dict) -> discord.Embed:
     campaign = _campaign(extra)
     lead = f"{who} sent this test." if who else "This is a test."
     tail = (
-        f" Posts for {campaign} will arrive in this channel."
+        f" Posts for {campaign} will arrive here."
         if campaign
-        else " Posts for this campaign will arrive in this channel."
+        else " Posts for this campaign will arrive here."
     )
     return face("good", "Quest Board is connected", description=lead + tail)
 
@@ -983,7 +983,7 @@ def kept_not_sent(label: str) -> discord.Embed:
         f"Recording kept, not yet sent{SEP}{label}",
         description=(
             "Quest Board did not answer. The audio is safe on the server, and I "
-            "will send it again by myself the next time I start."
+            "will send it again the next time I start."
         ),
     )
 

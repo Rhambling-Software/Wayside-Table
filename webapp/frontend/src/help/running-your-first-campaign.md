@@ -1,8 +1,8 @@
 # Running your first campaign
 
-This is the GM's tour. It goes in the order you will actually need things:
-get the campaign set up, get everyone in, get a session on the calendar, then
-the parts that only matter once you have played a session or two.
+This is the GM's tour, in the order you will need things: set the campaign up,
+get everyone in, get a session on the calendar, then the parts that matter once
+you have played a session or two.
 
 If you are a player rather than a GM, read
 [Joining a campaign](/help/player) instead.
@@ -11,10 +11,10 @@ If you are a player rather than a GM, read
 
 ## 1. Make the campaign
 
-From **Your Campaigns** on Home, choose **New Campaign**. A name is
-all that is required. The game system is optional — if you type something Quest
-Board recognises, it offers to link it to its built-in system, which is what
-lets it read stat blocks later. You can link or unlink that at any time.
+From **Your Campaigns** on Home, choose **New Campaign**. Only a name
+is required. The game system is optional: if Quest Board recognises what you
+type, it offers to link its built-in system, which lets it read stat blocks
+later. You can link or unlink it at any time.
 
 You are the GM of anything you create, and its **owner**.
 
@@ -63,10 +63,9 @@ whenever you like — it never comes back on that campaign.
 
 **Edit** on the campaign page, then **Campaign timezone**.
 
-This is worth doing before you schedule anything. Without it, every session
-time is shown in whatever timezone the person looking at it happens to be in,
-which is fine until someone is travelling. With it set, everybody sees the same
-clock, labelled as the campaign's.
+Do this before you schedule anything. Without it, each person sees session times
+in their own timezone, which is fine until someone travels. With it set,
+everybody sees the same clock, labelled as the campaign's.
 
 ## 3. Invite your players
 
@@ -75,21 +74,19 @@ link**.
 
 Choose how long the link lasts — 1 day, 7 days or 30 days, a week unless you
 say otherwise — and how many times it can be used: once, 5, 10, or unlimited.
-You can give it a label, like "for Sam", so you can tell your links apart
-later. Nobody holding the link sees the label.
+You can label it, like "for Sam", to tell your links apart. Nobody holding the
+link sees the label.
 
 You get a link that looks like `https://your-quest-board/join/xxxxxxxxx`. Paste
 it wherever your group talks. Whoever opens it sees the campaign's name, who
-invited them, and a button to join — signing in first if they need to, and
-coming straight back to the invite afterwards. They do not need an account
-before they click it. A player who would rather type can paste the whole link
+invited them and a button to join, signing in first if they need to and coming
+straight back. They do not need an account before they click it. A player who would rather type can paste the whole link
 under **Join** on Home.
 
-Each link in the list shows how long it has left and how many of its uses are
-gone. When a link expires or runs out it stops working and says so in the list;
-anyone who opens it is told to ask you for a new one. **Revoke** stops a link
-immediately — do that if one escapes somewhere you did not intend, then make a
-new one. There is no single permanent link any more: a link pasted into a chat
+Each link in the list shows how long it has left and how many uses are gone. An
+expired or used-up link stops working and says so in the list; anyone who opens
+it is told to ask you for a new one. **Revoke** stops a link immediately: do
+that if one escapes somewhere you did not intend, then make a new one. There is no single permanent link any more: a link pasted into a chat
 once should not stay a way into your campaign's transcripts for ever.
 
 **New members need my approval**, beside the links, changes what a link does.
@@ -102,14 +99,13 @@ going somewhere bigger than your table, like a community server.
 *already* have an account on this Quest Board and adds them directly, no invite
 needed.
 
-Some installations gate *registration* behind an instance-wide invite code. A
-working campaign link is enough to get a new player through that gate, so you
-do not need to pass the instance code along as well — but the link has to still
-be working when they finish signing in.
+Some installations gate *registration* behind an instance-wide invite code. A working campaign link is enough to get a new player through that gate, so you
+do not need to pass the instance code too, but the link must still work when
+they finish signing in.
 
 ## 4. Connect Discord
 
-Optional. Skip it if your group does not use Discord — everything below still
+Optional. Skip it if your group does not use Discord: everything below still
 works in the web app. With it connected, Quest Board can post polls, reminders,
 recaps and highlights to your channel, and can record and transcribe your voice
 sessions.
@@ -126,8 +122,8 @@ Two halves have to meet:
 
 Use **Test channel** next to the field before you save. A wrong channel ID is
 otherwise invisible: notifications go nowhere and nothing says so. If delivery
-does start failing later, a red banner at the top of the campaign page says so
-and takes you back to the field.
+fails later, a red banner at the top of the campaign page says so and links back
+to the field.
 
 Then ask everyone to run `/link` in Discord once. That connects their Discord
 account to their Quest Board account, which is what makes their reactions,
@@ -154,8 +150,7 @@ each one.
 
 Once a session is confirmed or tentative, everyone sees **Are you in?** on its
 page with Yes / Maybe / No, and the whole roster of who has answered. That is
-separate from attendance, which is what you record afterwards about who
-actually turned up.
+separate from attendance, which you record afterwards.
 
 **Reminders** are per campaign, under **Edit**. Up to four offsets — a day
 before, an hour before, whatever suits. If you set a **minimum players** number,
@@ -173,8 +168,8 @@ planner, and **Quests** for the plot threads you have left open. Nothing any of
 it produces reaches your canon on its own; you review everything, and you decide
 what gets kept.
 
-These tools need an LLM configured on this Quest Board. If none is, the panels
-say so rather than failing quietly.
+These tools need an LLM configured on this Quest Board. If there is none, the
+panels say so.
 
 The **Session Reference Shelf** (**Shelf**, from a session) is the live-play
 side of Prep: a board of generated content and pinned wiki entries that stays
@@ -247,7 +242,7 @@ table knows that before you press start.
 ## When something is not working
 
 - **Nothing is arriving in Discord.** Check the campaign page for the red
-  delivery banner, and use **Test channel** in the edit form. Nine times in ten
+  delivery banner, and use **Test channel** in the edit form. Usually
   it is the channel ID.
 - **A command does not exist in Discord.** Slash commands are registered
   globally and Discord can take up to an hour to roll them out to a server.

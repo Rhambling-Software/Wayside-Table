@@ -453,7 +453,7 @@ describe("New campaign · importing a file", () => {
 
   it("says what the server said when the file is over the limit (#991 part 2)", async () => {
     const detail =
-      "This file is larger than the 1,024 MB this server takes in an import. An administrator can raise that in Admin, under Import a campaign.";
+      "This file is larger than the 1,024 MB limit on imports. An administrator can raise it in Admin → Import a campaign.";
     const refused = Object.assign(new Error(detail), { status: 413, body: { detail } });
     api.importCampaign.mockRejectedValue(refused);
     await chooseImport();
