@@ -114,6 +114,8 @@ async def export_threads(
                     DiscussionAudiencePerson.thread_id.in_(live_threads)
                     | DiscussionAudiencePerson.post_id.in_(live_posts)
                 )
+                # No created_at on this table: by key, so two exports agree.
+                .order_by(DiscussionAudiencePerson.id)
             )
         ).scalars()
     )

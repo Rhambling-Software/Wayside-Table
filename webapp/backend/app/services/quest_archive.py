@@ -137,6 +137,7 @@ async def export_quests(
             )
             .join(LoreEntry, LoreEntry.id == QuestDetails.lore_entry_id)
             .where(*_on_the_way_out(campaign_id))
+            .order_by(QuestDetails.lore_entry_id)
         )
     ).all()
     if not details:
