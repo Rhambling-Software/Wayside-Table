@@ -107,7 +107,7 @@ Scope read:
 | IS-053 | Campaign setting: wiki edit permissions — GM only / players edit own pages (default, today's behaviour) / players edit everything / players suggest edits for GM approval | GM/owner | #593 | four-option setting | CAMP-14 |
 | IS-054 | Player-suggested edit reuses the existing suggestion-review queue | GM | #593 | — | WIKI-10 |
 | IS-055 | Wiki health: wanted pages (linked but not yet written) | GM | #593 | — | WIKI-16 |
-| IS-056 | Wiki health: unlinked mentions, in both directions | GM | #593 | — | WIKI-16 |
+| IS-056 | Wiki health: unlinked mentions, in both directions; Link it makes the link, with an Undo (D301, #1157) | GM | #593 | — | WIKI-16 |
 | IS-057 | Wiki health: duplicate titles, with a way to tell them apart | GM | #593 | — | WIKI-16 |
 | IS-058 | Wiki health: orphan pages that nothing links to | GM | #593 | — | WIKI-16 |
 | IS-059 | Wiki health: stale pages, e.g. "last edited in session 3, appeared in session 12" | GM | #593 | — | WIKI-16 |

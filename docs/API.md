@@ -158,13 +158,17 @@ Handles the redirect from the OIDC provider after successful authentication.
 
 ---
 
-### `GET /auth/logout`
+### `POST /auth/logout`
 
-Deletes the server-side session and clears the cookie.
+Deletes the server-side session and clears the cookie. A POST since #1163: a GET that signs you out is one any link, image or prefetch can follow. The session cookie is `SameSite=Lax`, so a cross-site POST arrives without it and ends nothing. Works with no session (idempotent).
 
 **Rate limit:** 10 requests/minute per IP.
 
-**Response:** `302 Redirect` to `/login` with cookie deleted.
+**Response:** `200` with `{"redirect": "<APP_URL>/login"}` and the cookie deleted. The frontend navigates there.
+
+### `GET /auth/logout`
+
+Ends nothing (#1163). Answers `302 Redirect` to `<APP_URL>/`, so an old bookmark or a cached link lands on the app rather than an error.
 
 ---
 

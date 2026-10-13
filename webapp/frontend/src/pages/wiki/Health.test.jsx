@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
   fetchWikiHealth: vi.fn(),
   fetchLoreTrash: vi.fn(),
   startLoreMerge: vi.fn(),
+  linkWikiMention: vi.fn(),
+  restoreLoreVersion: vi.fn(),
 }));
 vi.mock("../../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
 
@@ -59,10 +61,7 @@ it("lists the five kinds of loose end, each row with its fix", async () => {
     expect(screen.getByRole("heading", { name: new RegExp(title) })).toBeInTheDocument();
   }
   expect(screen.getByRole("link", { name: "Create" })).toHaveAttribute("href", "/campaigns/c1/wiki/new?title=The%20Sallow%20Reach");
-  expect(screen.getByRole("link", { name: "Link it: Kettlebridge in Odile Marsh" })).toHaveAttribute(
-    "href",
-    "/campaigns/c1/wiki/e-odile/edit",
-  );
+  expect(screen.getByRole("button", { name: "Link it: Kettlebridge in Odile Marsh" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Find a home for Garrow" })).toHaveAttribute("href", "/campaigns/c1/wiki/e-garrow");
   expect(screen.getByRole("link", { name: "Review The Drowned Halls" })).toHaveAttribute("href", "/campaigns/c1/wiki/e-halls/edit");
   expect(screen.getByText(/in Session 12, and not updated since/)).toBeInTheDocument();
@@ -109,4 +108,121 @@ it("says it did not load, and tries again", async () => {
   expect(await screen.findByText("Wiki health did not load")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("heading", { name: /Wanted pages/ })).toBeInTheDocument();
+});
+
+const LINK_IT = { name: "Link it: Kettlebridge in Odile Marsh" };
+const done = { from: page("e-odile", "Odile Marsh"), to: page("e-kettle", "Kettlebridge"), written: "[[Kettlebridge]]", version_id: "v-2", undo_version_id: "v-1" };
+
+describe("Link it (D301)", () => {
+  it("makes the link in one press and leaves one quiet line with an Undo", async () => {
+    api.linkWikiMention.mockResolvedValue(done);
+    renderIt();
+    const section = (await screen.findByRole("heading", { name: /Unlinked mentions/ })).closest("section");
+    expect(within(section).getByText("1", { selector: ".health__n" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", LINK_IT));
+    await waitFor(() => expect(api.linkWikiMention).toHaveBeenCalledWith("c1", "e-odile", "e-kettle"));
+    const line = await within(section).findByRole("status");
+    expect(line).toHaveTextContent("Linked in Odile Marsh.");
+    expect(within(line).getByRole("link", { name: "Odile Marsh" })).toHaveAttribute("href", "/campaigns/c1/wiki/e-odile");
+    expect(screen.queryByRole("button", LINK_IT)).not.toBeInTheDocument();
+    // The section's count drops; the Undo has focus.
+    expect(within(section).getByText("0", { selector: ".health__n" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo: linked in Odile Marsh" })).toHaveFocus();
+  });
+
+  it("puts the page back with Undo, only if it is still at the version the link made", async () => {
+    api.linkWikiMention.mockResolvedValue(done);
+    api.restoreLoreVersion.mockResolvedValue({});
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", LINK_IT));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo: linked in Odile Marsh" }));
+    await waitFor(() =>
+      expect(api.restoreLoreVersion).toHaveBeenCalledWith("c1", "e-odile", "v-1", { ifVersionId: "v-2" }),
+    );
+    expect(await screen.findByText("Put back.")).toBeInTheDocument();
+  });
+
+  it("refuses an Undo once the page has changed, with a sentence", async () => {
+    api.linkWikiMention.mockResolvedValue(done);
+    api.restoreLoreVersion.mockRejectedValue(Object.assign(new Error("changed"), { status: 409 }));
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", LINK_IT));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo: linked in Odile Marsh" }));
+    expect(
+      await screen.findByText("Odile Marsh has changed since. See its History."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Undo/ })).not.toBeInTheDocument();
+  });
+
+  it("says the mention is gone on a 409, and the row goes", async () => {
+    api.linkWikiMention.mockRejectedValue(
+      Object.assign(new Error("That mention is gone; the page has changed."), { status: 409 }),
+    );
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", LINK_IT));
+    expect(await screen.findByText("That mention is gone; the page has changed.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", LINK_IT)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Undo/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps the row and says why when the link could not be made", async () => {
+    api.linkWikiMention.mockRejectedValue(Object.assign(new Error("boom"), { status: 500 }));
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", LINK_IT));
+    expect(await screen.findByText("Not linked. Try again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", LINK_IT)).toBeEnabled();
+  });
+
+  it("is busy on its own row only", async () => {
+    const two = {
+      ...REPORT,
+      unlinked_mentions: [
+        { from: page("e-odile", "Odile Marsh"), to: page("e-kettle", "Kettlebridge", "settlement") },
+        { from: page("e-garrow", "Garrow"), to: page("e-kettle", "Kettlebridge", "settlement") },
+      ],
+    };
+    api.fetchWikiHealth.mockResolvedValue(two);
+    let release;
+    api.linkWikiMention.mockImplementation(() => new Promise((resolve) => (release = resolve)));
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", LINK_IT));
+    const mine = screen.getByRole("button", LINK_IT);
+    const other = screen.getByRole("button", { name: "Link it: Kettlebridge in Garrow" });
+    expect(mine).toHaveAttribute("aria-busy", "true");
+    expect(other).not.toHaveAttribute("aria-busy", "true");
+    expect(other).toBeEnabled();
+    release(done);
+    expect(await screen.findByText(/Linked in/)).toBeInTheDocument();
+  });
+
+  it("keeps focus on the line when the Undo goes", async () => {
+    api.linkWikiMention.mockResolvedValue(done);
+    api.restoreLoreVersion.mockRejectedValue(Object.assign(new Error("changed"), { status: 409 }));
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", LINK_IT));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo: linked in Odile Marsh" }));
+    const line = await screen.findByText("Odile Marsh has changed since. See its History.");
+    await waitFor(() => expect(line.closest("[role=status]")).toHaveFocus());
+  });
+
+  it("reads the report again after Link it and after Undo, and keeps the line", async () => {
+    api.linkWikiMention.mockResolvedValue(done);
+    api.restoreLoreVersion.mockResolvedValue({});
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", LINK_IT));
+    await waitFor(() => expect(api.fetchWikiHealth).toHaveBeenCalledTimes(2));
+    api.fetchWikiHealth.mockResolvedValue({ ...REPORT, unlinked_mentions: [], orphans: [] });
+    await userEvent.click(await screen.findByRole("button", { name: "Undo: linked in Odile Marsh" }));
+    await waitFor(() => expect(api.fetchWikiHealth).toHaveBeenCalledTimes(3));
+    expect(await screen.findByText("Put back.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Find a home for Garrow" })).not.toBeInTheDocument();
+  });
+
+  it("says the page is gone on a 404, not try again", async () => {
+    api.linkWikiMention.mockRejectedValue(Object.assign(new Error("Lore entry not found"), { status: 404 }));
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", LINK_IT));
+    expect(await screen.findByText("That page is gone.")).toBeInTheDocument();
+    expect(screen.queryByText(/Try again/)).not.toBeInTheDocument();
+  });
 });

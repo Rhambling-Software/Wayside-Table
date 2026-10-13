@@ -1,0 +1,1 @@
+- **[webapp] Wiki health's “Link it” now makes the link.** It used to open the mentioning page in the editor and leave you to find the mention and Save. It now links the first plain mention in one press, as your own edit (it shows in History), and leaves a line “Linked in {page}.” with an Undo. A mention that has gone since the report says so. (#1157)
