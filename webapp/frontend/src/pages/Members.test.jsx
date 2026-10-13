@@ -647,7 +647,7 @@ describe("Members · the owner stepping down (D57, IS-383)", () => {
     await user.click(await screen.findByRole("button", { name: "Step down as GM" }));
     const dialog = await screen.findByRole("dialog", { name: "Step down as GM?" });
     expect(dialog).toHaveTextContent(
-      "Marcus Vane stays GM and runs the table. You stay the owner, and can make yourself GM again whenever you like.",
+      "Marcus Vane stays GM and runs the table. You stay the owner and can make yourself GM again.",
     );
 
     await user.click(within(dialog).getByRole("button", { name: "Step down" }));

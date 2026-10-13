@@ -147,7 +147,7 @@ describe("Ownership · handing it on (CA-030, CA-029)", () => {
       await screen.findByText(/has seven days to accept\. Nothing changes until they do\./),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Afterwards they can archive it, delete it and hand it on, and you cannot/),
+      screen.getByText(/Then they can archive it, delete it and hand it on, and you cannot/),
     ).toBeInTheDocument();
   });
 

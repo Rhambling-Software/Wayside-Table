@@ -507,7 +507,7 @@ describe("Calendar", () => {
     await open();
     expect(
       await screen.findByText(
-        "This server sends no email, so there are no emailed invites; the link above is the way.",
+        "This server sends no email; use the link above.",
       ),
     ).toBeInTheDocument();
   });

@@ -192,7 +192,7 @@ describe("JoinCampaign", () => {
     ).toBeInTheDocument();
     // The sentence that is the point of the state: why one line covers five
     // reasons.
-    expect(screen.getByText(/anyone could try codes/)).toBeInTheDocument();
+    expect(screen.getByText(/nobody can try codes/)).toBeInTheDocument();
     // No reason offered — expired, used up, revoked and archived look alike.
     expect(screen.queryByText(/archived|expired|revoked/i)).not.toBeInTheDocument();
     // It is a stop, not a failure: there is nothing to retry.
