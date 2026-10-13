@@ -170,6 +170,10 @@ class QuestBoardBot(commands.Bot):
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+        # Links in posts must point at Quest Board's own host (#1166). The
+        # placeholder default is not an address anyone chose, so it is no rule.
+        public = str(settings.questboard_public_url or "")
+        faces.set_app_host(None if "questboard.example.com" in public else public)
         self.api = QuestBoardClient(settings.questboard_api_url, settings.bot_api_key)
         self._redis_listener_task: asyncio.Task | None = None
         # Recovery of interrupted recordings runs once per process (#399).

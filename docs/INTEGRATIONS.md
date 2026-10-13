@@ -184,6 +184,31 @@ Adding an event is additive and does **not** require a `BOT_CONTRACT_VERSION` bu
 that version governs the `/api/bot/*` request/response shapes, not the event
 vocabulary. An older bot simply logs and ignores an event type it does not know.
 
+### Times and text in posts (#1166, #1167)
+
+**Times.** Every event that carries a session time also carries the campaign's
+IANA zone as `extra.timezone` (additive; no contract bump). The bot shows the
+time in that zone with its abbreviation, then the reader's own in brackets:
+`Tuesday 13 October at 8:00 pm CEST (8:00 pm your time)`, the second time being a
+Discord timestamp each reader sees in their own zone. The zone's name is resolved
+and never printed. A zone that is missing or unknown leaves Discord's own
+timestamp, as before. A poll's times are one wide line each, with the bracket on
+every line (about 70 characters; ten slots stay under 800).
+
+**Text a person wrote.** The bot does not escape Discord's markdown; five reviews
+showed escaping does not converge. Instead:
+
+| Where it lands | Rule |
+|---|---|
+| A plain-text post that pings (the vote reminder, the RSVP nudge) | No person-written text at all. The session is named by number ("Session 14", or "the next session"), never by title; people who have not linked Discord are counted ("2 others have not linked Discord"), never named. |
+| A person's name in a description or field (who is in, added by, cancelled by, a speaker) | Passed through `faces.plain_name`, an allow-list: letters, digits, spaces and `' - .`, at most 40 characters, "Someone" when nothing is left. |
+| GM-written prose in a description or field (the approved summary, the recap excerpt, a cancel reason, handout and reveal text, thread titles, a campaign name or session title in a sentence) | **Trusted.** It is the GM's own post to their own channel and keeps its markdown. Only two guards: Discord's length limits, and collapsing to one line where the post expects one. |
+| The "Open in Quest Board" link | Built only from a URL that is http or https, has no whitespace or `<>()[]`, and (when `QUESTBOARD_PUBLIC_URL` is set) is on that host; otherwise the field is left off. The URL is never encoded or patched. |
+| An embed title or footer | Plain text in Discord; person-written text may stay there unchanged. |
+
+`bot/tests/test_faces_text.py` lists every function in `faces.py` against these
+rules; a new post without a row fails it.
+
 ### Direct messages (#736)
 
 A person who links and verifies their Discord can choose **Discord DM** for any row of
@@ -191,7 +216,7 @@ their notification settings. GM tasks by DM is on by default, so a GM who links
 Discord gets their warnings privately from then on (D151).
 
 - **What a DM says** (D152): the same line as the bell, a link to the page, and for
-  session news the time (a Discord timestamp, so it reads in the reader's own zone).
+  session news the time (in the campaign's zone, with a Discord timestamp beside it, so it also reads in the reader's own).
   Never a summary, a transcript or a wiki suggestion.
 - **How it travels:** a `notification_dm` event on the same durable stream as every
   post, claimed in Quest Board before it is sent, so a retry never sends it twice.

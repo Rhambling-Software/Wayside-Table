@@ -24,11 +24,36 @@ handler fetched, passed in), so ``tests/test_faces.py`` can pin each face and
 Nothing here may log, or put in a post, anything a backend did not send for
 exactly that purpose: a summary goes only into the approved post (D96), and a
 revealed card's text only as its player-safe layer.
+
+Where text a person wrote may land (#1166). There is no escaping for Discord's
+markdown here: it does not converge, so the rules are structural instead.
+
+1. **Plain-text posts that ping** (``vote_nudge``, ``rsvp_nudge``) hold no
+   person-written text at all: the session by number, never by title, and
+   people who have not linked Discord counted, never named.
+2. **Names of people** in a description or a field value go through
+   ``plain_name``, an allow-list (letters, digits, spaces, ``' - .``), never
+   an escaper.
+3. **GM-written prose** in a description or field value (the approved summary,
+   the recap excerpt, a cancel reason, handout and reveal text, quest and thread
+   titles, a campaign name or a session title that reaches a description) is
+   TRUSTED: it is the GM's own post to their own channel and keeps its
+   markdown. Only two guards touch it: Discord's length limits, and collapsing
+   to one line where the face expects one line.
+4. **The link field** is built only from a URL that passes ``safe_url``, the
+   one validator the nudge shares; otherwise the field is left off.
+5. **Titles and footers** are plain text in Discord, so person-written text
+   may stay in them unchanged.
+
+``tests/test_faces_text.py`` lists every public function here against these
+rules; a new face without a row fails it.
 """
 
 from __future__ import annotations
 
+import unicodedata
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 import discord
 
@@ -86,6 +111,79 @@ def session_name(extra: dict) -> str:
     return "the session"
 
 
+_NAME_KEEP = frozenset("'-. ")
+_NAME_MAX = 40
+
+
+def plain_name(value) -> str:
+    """A person's name, reduced to what cannot be read as anything but a name.
+
+    An allow-list, not an escaper (#1166, rule 2): Unicode letters, digits and
+    their combining marks, spaces, and ``' - .`` are kept; everything else
+    (mentions, brackets, backticks, markdown, control and format characters,
+    emoji) is dropped. Whitespace collapses, the result is at most 40
+    characters, and nothing left reads "Someone".
+    """
+    out: list[str] = []
+    marks = 0
+    for ch in str(value if value is not None else "")[:400].replace("’", "'"):
+        if ch.isspace():
+            out.append(" ")
+            marks = 0
+        elif ch in _NAME_KEEP:
+            out.append(ch)
+            marks = 0
+        else:
+            kind = unicodedata.category(ch)[0]
+            if kind in "LN":
+                out.append(ch)
+                marks = 0
+            elif kind == "M" and out and marks < 3:
+                out.append(ch)  # a combining mark, a few per letter at most
+                marks += 1
+    return " ".join("".join(out).split())[:_NAME_MAX].rstrip() or "Someone"
+
+
+def one_line(text) -> str:
+    """GM prose collapsed to a single line (rule 3's second guard)."""
+    return " ".join(str(text if text is not None else "").split())
+
+
+_APP_HOST: str | None = None
+
+
+def set_app_host(public_url: str | None) -> None:
+    """Tell the faces the host Quest Board's links must point at, if known."""
+    global _APP_HOST
+    try:
+        host = (urlsplit(str(public_url or "")).hostname or "").lower()
+    except ValueError:
+        host = ""
+    _APP_HOST = host or None
+
+
+def safe_url(url, *, host: str | None = None) -> str | None:
+    """*url* if it may be put in a post as a link, else None (#1166, rule 4).
+
+    http or https, at most 300 characters, no whitespace or control character,
+    none of ``<>()[]``, and, when the bot knows the app's host, that host. The
+    URL is never encoded or patched: it passes as it is or not at all.
+    """
+    value = str(url or "")
+    if not value.startswith(("https://", "http://")) or len(value) > 300:
+        return None
+    if any(c.isspace() or c in "<>()[]" or ord(c) < 32 for c in value):
+        return None
+    wanted = host if host is not None else _APP_HOST
+    if wanted:
+        try:
+            if (urlsplit(value).hostname or "").lower() != wanted.lower():
+                return None
+        except ValueError:
+            return None
+    return value
+
+
 def _cap(text: str) -> str:
     """Capitalise the first letter only ("the session" at a sentence start)."""
     return text[:1].upper() + text[1:] if text else text
@@ -112,16 +210,55 @@ def epoch(value) -> int | None:
         return None
 
 
-def when(value, *, relative: bool = False) -> str | None:
-    """A Discord timestamp ("Monday, 22 September 2026 20:00"), or None.
+def _in_zone(unix: int, zone) -> str | None:
+    """"Monday 22 September at 8:00 pm CEST (<t:N:t> your time)", or None.
 
+    The campaign's own zone named by its abbreviation (a numeric one reads
+    ``UTC+3``), with Discord's local time beside it for anyone elsewhere. The
+    zone name is resolved, never printed; a missing, unknown or hostile one
+    gives None and the caller falls back to Discord's own timestamp.
+    """
+    try:
+        from zoneinfo import ZoneInfo
+
+        local = datetime.fromtimestamp(unix, ZoneInfo(str(zone)))
+        abbr = local.tzname() or ""
+        if not abbr or abbr[0] in "+-":
+            offset = local.utcoffset()
+            minutes = int(offset.total_seconds() // 60) if offset else 0
+            sign = "+" if minutes >= 0 else "-"
+            hours, mins = divmod(abs(minutes), 60)
+            abbr = f"UTC{sign}{hours}" + (f":{mins:02d}" if mins else "")
+        weekday = (
+            "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
+        )[local.weekday()]
+        month = (
+            "January February March April May June July August September "
+            "October November December"
+        ).split()[local.month - 1]
+        return (
+            f"{weekday} {local.day} {month} at {local.hour % 12 or 12}:"
+            f"{local.minute:02d} {'am' if local.hour < 12 else 'pm'} {abbr} "
+            f"(<t:{unix}:t> your time)"
+        )
+    except Exception:  # noqa: BLE001 - missing, unknown or hostile zone
+        return None
+
+
+def when(value, *, relative: bool = False, zone=None) -> str | None:
+    """A session time, or None.
+
+    With the campaign's *zone* (an IANA name from the event's ``timezone``)
+    it reads in that zone with Discord's local time beside it (#1167);
+    without one, or with one that does not resolve, a Discord timestamp
+    ("Monday, 22 September 2026 20:00") that each reader sees in their own.
     With *relative*, "· **in 3 days**" follows it, which Discord keeps up to
     date by itself.
     """
     t = epoch(value)
     if t is None:
         return None
-    text = f"<t:{t}:F>"
+    text = _in_zone(t, zone) or f"<t:{t}:F>"
     if relative:
         text += f"{SEP}**<t:{t}:R>**"
     return text
@@ -145,8 +282,8 @@ def link_of(extra: dict) -> str | None:
     link at all rather than one that goes nowhere.
     """
     for key in ("session_url", "campaign_url", "url"):
-        url = str(extra.get(key) or "")
-        if url.startswith(("https://", "http://")):
+        url = safe_url(extra.get(key))
+        if url:
             return url
     return None
 
@@ -177,8 +314,8 @@ def voices_phrase(count: int) -> str:
 
 
 def names_list(names: list[str]) -> str:
-    """"Priya, Marcus, Tomás"."""
-    return ", ".join(str(n) for n in names if n)
+    """"Priya, Marcus, Tomás", each name through ``plain_name``."""
+    return ", ".join(plain_name(n) for n in names if n)
 
 
 def who_is_in(extra: dict) -> str | None:
@@ -227,8 +364,9 @@ def face(
         if value in (None, ""):
             continue
         embed.add_field(name=name, value=str(value), inline=not wide)
-    if url:
-        embed.add_field(name=LINK_FIELD_NAME, value=f"[{link_text}]({url})", inline=False)
+    link = safe_url(url)
+    if link:
+        embed.add_field(name=LINK_FIELD_NAME, value=f"[{link_text}]({link})", inline=False)
     if footer:
         embed.set_footer(text=footer[:2048])
     fit_embed(embed)
@@ -281,7 +419,11 @@ def poll(
     closes = epoch(extra.get("closes_at"))
     if closes is not None:
         description += f" Voting closes <t:{closes}:R>."
-    fields = [(emoji, when(t)) for emoji, t in slots]
+    # One slot per line, wide, each with the campaign's zone and the reader's
+    # own time in brackets: about 70 characters a line, so even ten slots are
+    # under 800 characters and far inside Discord's field and embed limits.
+    zone = extra.get("timezone")
+    fields = [(emoji, when(t, zone=zone), True) for emoji, t in slots]
     if not slots:
         description += (
             f" There are {slot_count_if_unknown} times to choose from: react with "
@@ -311,7 +453,7 @@ def closed_poll(embed: discord.Embed, extra: dict) -> discord.Embed:
     title = f"Closed: When should {name} be?"
     if campaign:
         title += f"{SEP}{campaign}"
-    decided = when(extra.get("confirmed_time"))
+    decided = when(extra.get("confirmed_time"), zone=extra.get("timezone"))
     description = (
         f"Voting has closed: {name} is **{decided}**."
         if decided
@@ -322,7 +464,9 @@ def closed_poll(embed: discord.Embed, extra: dict) -> discord.Embed:
     # fields were named "🇦 Option A"); only the old instructions, the old
     # link and the link line go, and the link is added back once below.
     dropped = {"How to vote", "Quest Board", "Voting is closed", LINK_FIELD_NAME}
-    slot_fields = [(f.name, f.value) for f in embed.fields if f.name not in dropped]
+    slot_fields = [
+        (f.name, f.value, not f.inline) for f in embed.fields if f.name not in dropped
+    ]
     return face(
         "muted",
         title,
@@ -340,8 +484,8 @@ def time_added(extra: dict, emoji: str, slot_time) -> discord.Embed:
     nobody.
     """
     name = session_name(extra)
-    stamp = when(slot_time) or "a new time"
-    who = str(extra.get("added_by") or "").strip()
+    stamp = when(slot_time, zone=extra.get("timezone")) or "a new time"
+    who = plain_name(extra["added_by"]) if str(extra.get("added_by") or "").strip() else ""
     lead = f"{who} added" if who else "Added:"
     return face(
         "accent",
@@ -365,7 +509,10 @@ def confirmed(extra: dict) -> discord.Embed:
     return face(
         "good",
         title,
-        fields=[("When", when(extra.get("confirmed_time"))), ("Where", where(extra))],
+        fields=[
+            ("When", when(extra.get("confirmed_time"), zone=extra.get("timezone"))),
+            ("Where", where(extra)),
+        ],
         url=link_of(extra),
         footer=CONFIRMED_FOOTER,
     )
@@ -407,12 +554,15 @@ def reminder(extra: dict) -> discord.Embed:
     """
     name = session_name(extra)
     recap = str(extra.get("recap_excerpt") or "").strip()
-    threads = [str(t) for t in (extra.get("open_threads") or []) if t]
+    threads = [one_line(t) for t in (extra.get("open_threads") or []) if t]
     return face(
         "accent",
         f"{reminder_lead(extra.get('hours_until'))}: {name}",
         fields=[
-            ("When", when(extra.get("confirmed_time"), relative=True)),
+            (
+                "When",
+                when(extra.get("confirmed_time"), relative=True, zone=extra.get("timezone")),
+            ),
             ("Where", where(extra)),
             ("Who's in", who_is_in(extra)),
             ("Last time", recap[:1024], True),
@@ -423,19 +573,38 @@ def reminder(extra: dict) -> discord.Embed:
     )
 
 
+def _numbered(extra: dict) -> str:
+    """"Session 14", or "the next session": the number, never a title (rule 1)."""
+    number = extra.get("number")
+    if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+        return f"Session {number}"
+    return "the next session"
+
+
+def _mentions(extra: dict, limit: int) -> str:
+    """``<@id> <@id> and 3 more`` from the all-digit ids in ``discord_user_ids``."""
+    ids: list[str] = []
+    for raw in extra.get("discord_user_ids") or []:
+        uid = str(raw)
+        if uid.isascii() and uid.isdigit() and uid not in ids:
+            ids.append(uid)
+    mentions = " ".join(f"<@{u}>" for u in ids[:limit])
+    if len(ids) > limit:
+        mentions += f" and {len(ids) - limit} more"
+    return mentions
+
+
 def vote_nudge(extra: dict, poll_url: str | None = None, *, max_mentions: int = 40) -> str:
     """EX-027: one line naming who has not voted, with a way to the poll.
 
     Plain text, not an embed, because a mention inside an embed pings nobody.
-    People who have not linked their Discord cannot be mentioned, so they are
-    named, with the one thing that fixes it (#392).
+    It holds no text a person typed (#1166, rule 1): the session by number,
+    never its title, and people who have not linked their Discord are counted,
+    not named, with the one thing that fixes it (#392).
     """
-    name = session_name(extra)
-    ids = [str(u) for u in (extra.get("discord_user_ids") or []) if u]
-    unlinked = [str(n) for n in (extra.get("unlinked_names") or []) if n]
-    mentions = " ".join(f"<@{u}>" for u in ids[:max_mentions])
-    if len(ids) > max_mentions:
-        mentions += f" and {len(ids) - max_mentions} more"
+    name = _numbered(extra)
+    unlinked = len([n for n in (extra.get("unlinked_names") or []) if n])
+    mentions = _mentions(extra, max_mentions)
     closes = epoch(extra.get("closes_at"))
     line = (
         f"Voting on {name} closes <t:{closes}:R>."
@@ -449,10 +618,11 @@ def vote_nudge(extra: dict, poll_url: str | None = None, *, max_mentions: int = 
         line += f" [{label}]({target})"
     text = f"{mentions} {line}" if mentions else line
     if unlinked:
-        shown = names_list(unlinked[:10])
-        if len(unlinked) > 10:
-            shown += f" and {len(unlinked) - 10} more"
-        text += f"\nNot linked yet: {shown}. `/link` connects your account, so your reactions count."
+        who = "1 other has" if unlinked == 1 else f"{unlinked} others have"
+        text += (
+            f"\n{who} not linked Discord: `/link` connects your account, so your "
+            "reactions count."
+        )
     return text[:2000]
 
 
@@ -462,64 +632,20 @@ def rsvp_nudge(extra: dict) -> str:
     It holds no text a person typed: not the title, not the campaign's name, not
     a display name, and none of those is read here. It is built from mentions of
     Discord ids that are all digits, fixed words, the session number as an int,
-    the time as a Discord timestamp (each reader sees their own zone) and the
-    backend's session link when that is plain http(s), wrapped as ``<url>``.
-    A link that is not is left off and the line is still sent. The answer is the
-    confirmed post's own, in the same words: the bot puts the same three
-    reactions on this message and counts them the same way.
+    the time in the campaign's zone with a Discord timestamp beside it (each
+    reader sees their own) and the backend's session link when it passes
+    ``safe_url``, wrapped as ``<url>``. A link that does not is left off and the
+    line is still sent. The answer is the confirmed post's own, in the same
+    words: the bot puts the same three reactions on this message and counts
+    them the same way.
     """
-    ids: list[str] = []
-    for raw in extra.get("discord_user_ids") or []:
-        uid = str(raw)
-        if uid.isascii() and uid.isdigit() and uid not in ids:
-            ids.append(uid)
-    mentions = " ".join(f"<@{u}>" for u in ids[:40])
-    if len(ids) > 40:
-        mentions += f" and {len(ids) - 40} more"
-    number = extra.get("number")
-    if isinstance(number, int) and not isinstance(number, bool) and number > 0:
-        session = f"Session {number}"
-    else:
-        session = "the next session"
-    stamp = when(extra.get("confirmed_time"))
-    # The campaign's own zone, named by its abbreviation, with Discord's local
-    # time beside it for anyone elsewhere. The zone name is resolved, never
-    # printed; anything that does not resolve falls back to the bare Discord
-    # timestamp.
-    unix = epoch(extra.get("confirmed_time"))
-    try:
-        from zoneinfo import ZoneInfo
-
-        local = datetime.fromtimestamp(unix, ZoneInfo(str(extra.get("timezone"))))
-        abbr = local.tzname() or ""
-        if not abbr or abbr[0] in "+-":
-            offset = local.utcoffset()
-            minutes = int(offset.total_seconds() // 60) if offset else 0
-            sign = "+" if minutes >= 0 else "-"
-            hours, mins = divmod(abs(minutes), 60)
-            abbr = f"UTC{sign}{hours}" + (f":{mins:02d}" if mins else "")
-        weekday = (
-            "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
-        )[local.weekday()]
-        month = (
-            "January February March April May June July August September "
-            "October November December"
-        ).split()[local.month - 1]
-        stamp = (
-            f"{weekday} {local.day} {month} at {local.hour % 12 or 12}:"
-            f"{local.minute:02d} {'am' if local.hour < 12 else 'pm'} {abbr} "
-            f"(<t:{unix}:t> your time)"
-        )
-    except Exception:  # noqa: BLE001 - missing, unknown or hostile zone, or no time
-        pass
+    mentions = _mentions(extra, 40)
+    session = _numbered(extra)
+    stamp = when(extra.get("confirmed_time"), zone=extra.get("timezone"))
     line = f"Are you in for {session}" + (f", {stamp}?" if stamp else "?")
     line += f" {CONFIRMED_FOOTER}"
-    url = str(extra.get("session_url") or "")
-    if (
-        url.startswith(("https://", "http://"))
-        and len(url) <= 300
-        and not any(c.isspace() or c in "<>" or ord(c) < 32 for c in url)
-    ):
+    url = safe_url(extra.get("session_url"))
+    if url:
         line += f" Answer here: <{url}>"
     return f"{mentions} {line}" if mentions else line
 
@@ -527,9 +653,9 @@ def rsvp_nudge(extra: dict) -> str:
 def cancelled(extra: dict) -> discord.Embed:
     """EX-028: cancelled, by whom, and why when the GM said (D101)."""
     name = session_name(extra)
-    who = str(extra.get("cancelled_by") or "").strip()
-    reason = str(extra.get("reason") or "").strip()
-    stamp = when(extra.get("confirmed_time"))
+    who = plain_name(extra["cancelled_by"]) if str(extra.get("cancelled_by") or "").strip() else ""
+    reason = one_line(extra.get("reason"))
+    stamp = when(extra.get("confirmed_time"), zone=extra.get("timezone"))
     sentence = f"{who} cancelled {name}" if who else f"{_cap(name)} is cancelled"
     if stamp:
         sentence += f", planned for {stamp}"
@@ -585,7 +711,10 @@ def at_risk(extra: dict) -> discord.Embed:
         "warn",
         f"Short-handed: {name}",
         description=description,
-        fields=[("When", when(extra.get("confirmed_time"))), ("Where", where(extra))],
+        fields=[
+            ("When", when(extra.get("confirmed_time"), zone=extra.get("timezone"))),
+            ("Where", where(extra)),
+        ],
         url=link_of(extra),
         footer=_campaign(extra),
     )
@@ -655,8 +784,8 @@ def approved(extra: dict) -> discord.Embed:
     quote = extra.get("top_quote")
     quote_line = None
     if isinstance(quote, dict) and quote.get("text"):
-        speaker = str(quote.get("speaker") or "").strip() or "Unknown"
-        quote_line = f"“{quote['text']}” — {speaker}"
+        speaker = plain_name(quote["speaker"]) if str(quote.get("speaker") or "").strip() else "Unknown"
+        quote_line = f"“{one_line(quote['text'])}” — {speaker}"
     footer = f"Approved by {who}." if who else "Approved by the GM."
     campaign = _campaign(extra)
     if campaign:
@@ -673,7 +802,7 @@ def approved(extra: dict) -> discord.Embed:
 
 def connected(extra: dict) -> discord.Embed:
     """EX-036: the campaign's "Send a test message", from its settings."""
-    who = str(extra.get("sent_by") or "").strip()
+    who = plain_name(extra["sent_by"]) if str(extra.get("sent_by") or "").strip() else ""
     campaign = _campaign(extra)
     lead = f"{who} sent this test." if who else "This is a test."
     tail = (
@@ -689,7 +818,7 @@ def vote_counts(extra: dict, slots: list[tuple[str, object, int, int]]) -> disco
     name = session_name(extra)
     fields = []
     for emoji, t, yes, maybe in slots:
-        value = f"{when(t) or 'A time'}{SEP}**{yes}**"
+        value = f"{when(t, zone=extra.get('timezone')) or 'A time'}{SEP}**{yes}**"
         if maybe:
             value += f"{SEP}{maybe} maybe"
         fields.append((emoji, value))
@@ -714,7 +843,10 @@ def notification_dm(extra: dict) -> discord.Embed:
     return face(
         "accent",
         title,
-        fields=[("When", when(extra.get("when"))), ("Where", where(extra))],
+        fields=[
+            ("When", when(extra.get("when"), zone=extra.get("timezone"))),
+            ("Where", where(extra)),
+        ],
         url=link_of(extra),
         footer=DM_FOOTER,
     )
@@ -754,7 +886,7 @@ def recording_label(number, title: str | None) -> str:
 
 def recording_started(label: str, voice_mention: str, who: str | None = None) -> discord.Embed:
     """EX-010: the announcement, the one thing the group's consent asks for."""
-    lead = f"{who} has started recording" if who else "Recording has started"
+    lead = f"{plain_name(who)} has started recording" if who else "Recording has started"
     return face(
         "live",
         f"● Recording{SEP}{label}",
@@ -764,7 +896,7 @@ def recording_started(label: str, voice_mention: str, who: str | None = None) ->
 
 def test_started(who: str | None, campaign: str, voice_mention: str, seconds: int) -> discord.Embed:
     """IS-447: Test the bot's announcement (D124, D171)."""
-    person = who or "The GM"
+    person = plain_name(who) if who else "The GM"
     return face(
         "live",
         f"● Recording a test{SEP}{campaign}",
@@ -780,7 +912,7 @@ def test_finished(who: str | None, campaign: str) -> discord.Embed:
     return face(
         "muted",
         f"Test finished{SEP}{campaign}",
-        description=f"The results are with {who or 'the GM'} in Quest Board.",
+        description=f"The results are with {plain_name(who) if who else 'the GM'} in Quest Board.",
     )
 
 
