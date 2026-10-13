@@ -129,9 +129,9 @@ async def not_empty_reason(db: AsyncSession, session: Session) -> str | None:
 
     refs = _session_references()
     checks = [
-        exists(select(literal(1)).select_from(col.table).where(col == session.id)).label(
-            f"r{i}"
-        )
+        exists(
+            select(literal(1)).select_from(col.table).where(col == session.id)
+        ).label(f"r{i}")
         for i, (_, col) in enumerate(refs)
     ]
     row = (await db.execute(select(*checks))).one()

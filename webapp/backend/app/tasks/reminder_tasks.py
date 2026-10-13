@@ -40,6 +40,7 @@ def _named_by_number(post_extra: dict | None) -> str:
     number = (post_extra or {}).get("number")
     return f"Session {number}" if isinstance(number, int) else "Untitled Session"
 
+
 # The channel-wide backends: a campaign's own Discord webhook. Email is not one
 # of them any more (#736, D153) — it had no recipient, so it mailed the
 # server's own from-address. Session news reaches each member as a

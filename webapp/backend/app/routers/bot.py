@@ -2387,8 +2387,7 @@ async def bot_ask_question(
 
     campaign_name = campaign.name
     summaries = [
-        {"title": display_title(s), "summary": s.summary}
-        for s in session_objs
+        {"title": display_title(s), "summary": s.summary} for s in session_objs
     ]
 
     lore_entries = await ask_lore_context(db, campaign.id)

@@ -1,7 +1,6 @@
 """Deleting a session nothing has happened on (D298), the series' same-day rule
 (D299) and untitled sessions reading "Session N" (D300). #1156."""
 
-import uuid
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta, timezone
 from unittest.mock import patch
@@ -37,8 +36,10 @@ EIGHT_PM = time(20, 0)
 
 
 def _wall(day: date, at: time = EIGHT_PM) -> datetime:
-    return datetime.combine(day, at).replace(tzinfo=ZoneInfo(ZONE)).astimezone(
-        timezone.utc
+    return (
+        datetime.combine(day, at)
+        .replace(tzinfo=ZoneInfo(ZONE))
+        .astimezone(timezone.utc)
     )
 
 
@@ -154,9 +155,7 @@ async def _add_vote(db, s, gm, player):
 
 async def _add_note(db, s, gm, player):
     db.add(
-        SessionNote(
-            session_id=s.id, user_id=gm.id, content="x", visibility=NOTE_MINE
-        )
+        SessionNote(session_id=s.id, user_id=gm.id, content="x", visibility=NOTE_MINE)
     )
 
 
@@ -380,12 +379,16 @@ async def test_deleting_the_latest_occurrence_does_not_bring_it_back(
     series = await _series(db, table, gm_user, _in_days(1))
     await _materialize(db)
     last = (
-        await db.execute(
-            select(Session)
-            .where(Session.series_id == series.id)
-            .order_by(Session.series_occurrence_date.desc())
+        (
+            await db.execute(
+                select(Session)
+                .where(Session.series_id == series.id)
+                .order_by(Session.series_occurrence_date.desc())
+            )
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
     gone = last.series_occurrence_date
     await gm_client.post(f"/api/sessions/{last.id}/delete")
     await _materialize(db)
@@ -418,7 +421,9 @@ async def test_the_series_ending_and_detaching_are_unaffected(
     await _materialize(db)
     assert (
         await db.scalar(
-            select(func.count()).select_from(Session).where(Session.series_id == series.id)
+            select(func.count())
+            .select_from(Session)
+            .where(Session.series_id == series.id)
         )
     ) == 1
     # Taking the other out of the series leaves no skip behind.
@@ -530,9 +535,7 @@ async def test_the_calendar_feed_names_an_untitled_session(db, table, gm_user):
     assert "Game Session" not in ics
 
 
-async def test_the_bot_is_sent_session_n_for_an_untitled_session(
-    db, table, gm_user
-):
+async def test_the_bot_is_sent_session_n_for_an_untitled_session(db, table, gm_user):
     from app.tasks import reminder_tasks
 
     assert reminder_tasks._named_by_number({"number": 16}) == "Session 16"
@@ -559,4 +562,3 @@ async def test_search_names_an_untitled_session(db, table, gm_user):
     await db.flush()
     items = await search._sessions(db, table.id, "ferry")
     assert [i.title for i in items] == [f"Session {s.number}"]
-
