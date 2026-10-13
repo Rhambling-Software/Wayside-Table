@@ -171,7 +171,7 @@ def _bare_text(body: str | None) -> str:
     """
     body = body or ""
     if len(body) > _BODY_SCAN_CAP:
-        return _EOL.sub(lambda m: m.group(0), re.sub(r"[^\r\n]", " ", body))
+        return re.sub(r"[^\r\n]", " ", body)
     parts = _EOL.split(body)
     lines = parts[0::2]
     fenced = wiki_text._fenced(lines)
