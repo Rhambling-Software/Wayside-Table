@@ -26,6 +26,9 @@ const dayAndClock = (d) =>
 export const remindedLine = (count, at) =>
   `Reminded ${count} ${count === 1 ? "person" : "people"} at ${clock(new Date(at))}.`;
 
+/** Nothing was posted: none of them has linked Discord, so Quest Board is the reminder. */
+export const NOBODY_LINKED = "None of them has linked Discord, so they were reminded in Quest Board.";
+
 /** When the limit lets the next one go, or null if it already does. */
 export function nextAllowed(nudgedAt, now = Date.now()) {
   if (!nudgedAt) return null;
@@ -33,14 +36,27 @@ export function nextAllowed(nudgedAt, now = Date.now()) {
   return again > now ? new Date(again) : null;
 }
 
-export default function RemindUnanswered({ session, roster, isGm, className, onSent }) {
+/**
+ * `unanswered`, when the page has it from the server (This week's
+ * `gm.unanswered_players`), is the count of people the reminder would reach,
+ * and replaces the count read off the roster.
+ */
+export default function RemindUnanswered({
+  session,
+  roster,
+  isGm,
+  className,
+  onSent,
+  unanswered: unansweredFromServer,
+}) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState(null);
   const [failure, setFailure] = useState(null);
   // What the server last said it did, until the session is read again.
   const [sentAt, setSentAt] = useState(null);
 
-  const unanswered = roster.filter((r) => r.role !== "gm" && r.status == null).length;
+  const unanswered =
+    unansweredFromServer ?? roster.filter((r) => r.role !== "gm" && r.status == null).length;
   if (!isGm || !rsvpOpen(session) || session.status !== "confirmed") return null;
   if (unanswered === 0) return null;
 
@@ -51,7 +67,7 @@ export default function RemindUnanswered({ session, roster, isGm, className, onS
     setFailure(null);
     try {
       const result = await remindUnanswered(session.id);
-      setSaid(remindedLine(result.reminded, result.at));
+      setSaid(result.via === "app" ? NOBODY_LINKED : remindedLine(result.reminded, result.at));
       setSentAt(result.at);
       await onSent?.();
     } catch (err) {

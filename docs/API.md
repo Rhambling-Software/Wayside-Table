@@ -1702,11 +1702,19 @@ which the page could draw without.
       "plan_drafted": "boolean",
       "has_sheet": "boolean"
     },
-    "has_any_session": "boolean"
+    "has_any_session": "boolean",
+    "rsvp_nudged_at": "ISO-8601 | null",
+    "unanswered_players": "integer"
   }
 }
 ```
 
+- `gm.rsvp_nudged_at` and `gm.unanswered_players` feed the GM's "Remind who
+  hasn't answered" button (#1158, D302): when the last reminder for the
+  session went (the 12-hour limit), and how many players are unanswered, counted
+  as the reminder counts them (not the GM, not anyone who muted the campaign;
+  0 unless the session is confirmed). A player's payload has `gm: null`, so
+  neither is ever sent to one.
 - `gm.prep` is the session's prep sheet, counted exactly as Planning's Sessions
   ahead counts it (lane 6): `beats` is the non-blank lines of the beat notes,
   `plan_drafted` whether the sheet has a plan, `has_sheet` whether it has been
@@ -5354,6 +5362,8 @@ An import is **under way** from the moment its upload begins until its job ends:
 | Everything read from it, together, is over the import limit | `This archive unpacks to more than the 1,024 MB this server takes in an import. Nothing was imported.` In a schema 18 file this is `data.json` alone going over: a picture, an attachment or a map that would go over is **left out and listed** instead (`files_left_out`), and the import goes on |
 
 The fixed bounds (`data.json`'s 24 MB and 1,200,000 values, 20,000 entries, how many of each kind of thing one import takes, and the 400 MB an import may grow the worker by while it is read) are not settings. Every kind and its bound is listed in `docs/OPERATIONS.md`, "How much one import takes"; the numbers live in `app/services/import_bounds.py`. `data.json` is the one part of the archive that is read into memory, and parsing it costs many times its size, so its bounds are set by the worker's 1 GB and not by how large an export might be: see `docs/OPERATIONS.md`, "Campaign exports and imports: size, time and disk". They were 8 MB and 400,000 values until the worker took over the reading from the backend, which has half the memory (#1054).
+
+The `campaign` object carries `rsvp_nudge_minutes`, the lead time of the automatic "who hasn't answered" nudge (#1158); `null` is "off" and imports as off, and a file without the key (one made before it existed) imports with the default of 2880. It is an optional setting like the others in that object, so the schema version is unchanged.
 
 An import of a file whose `schema_version` is newer than this server reads is refused with a `422` that says so: `This archive was made by a newer Quest Board (export schema version N); this one reads up to version M. Update this Quest Board, then import it again.` (A server older than #1009 words it `Unsupported export schema version 'N'. Supported versions: …`.)
 

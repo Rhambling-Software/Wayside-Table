@@ -13,8 +13,10 @@ means nothing is sent, and nothing is claimed.
 
 **Where it goes.** A campaign with a Discord channel gets one post there naming
 only those people (``rsvp_nudge``, to a bot that says it can, see
-``bot_features``): a mention for a linked account, a name for one that is not.
-A campaign with no Discord at all gets the same by email, as a
+``bot_features``): a mention for each linked account. Somebody with no linked
+account is counted in that line and is reminded in Quest Board instead, by a
+``session_reminder`` notification in their bell; when nobody is linked nothing
+is posted at all. A campaign with no Discord at all gets the same by email, as a
 ``session_reminder`` notification to each unanswered member who has an address
 and has not turned Sessions email off. That kind is the one the session emails
 already carry the "I'm in / Maybe / I can't" buttons on.
@@ -81,7 +83,10 @@ class NudgeResult:
     """What a nudge did: how many were reminded, how, and when."""
 
     reminded: int
-    via: str  # "discord" or "email"
+    # "discord", "email", or "app" when the campaign posts to Discord but none
+    # of the unanswered has linked it: nothing was posted, and the reminder
+    # they already get in Quest Board is the nudge.
+    via: str
     at: datetime
 
 
@@ -230,23 +235,27 @@ async def send_nudge(
         raise NudgeRefused("Everyone has answered, so there is nobody to remind.")
 
     to_discord = bool(campaign.guild_id and campaign.notification_channel_id)
+    payload: dict = {}
     if to_discord:
-        features = await bot_features.bot_features(db)
-        if features is None:
-            # Not asked yet, or not answering: that is not "out of date".
-            raise NudgeRefused(
-                "The bot is not answering. Try again in a minute.", status_code=503
-            )
-        if bot_features.FEATURE_RSVP_NUDGE not in features:
-            raise NudgeRefused(
-                "The bot is an older version and cannot post this yet. "
-                "Ask whoever runs Quest Board to update it."
-            )
         linked = [
             (u, link)
             for u, link in people
             if link is not None and link.platform_user_id
         ]
+        # Nobody to ping: no post at all, and the bot need not be new enough.
+        if linked:
+            features = await bot_features.bot_features(db)
+            if features is None:
+                # Not asked yet, or not answering: that is not "out of date".
+                raise NudgeRefused(
+                    "The bot is not answering. Try again in a minute.",
+                    status_code=503,
+                )
+            if bot_features.FEATURE_RSVP_NUDGE not in features:
+                raise NudgeRefused(
+                    "The bot is an older version and cannot post this yet. "
+                    "Ask whoever runs Quest Board to update it."
+                )
         payload = {
             "event_type": "rsvp_nudge",
             "session_id": str(session_id),
@@ -262,19 +271,31 @@ async def send_nudge(
                 # which the bot resolves and never prints.
                 "timezone": campaign.timezone,
                 "unanswered_count": len(people),
+                # A count, never names (#1166 rule 1): the bot says how many
+                # could not be pinged and prints nobody's name.
                 "unlinked_count": len(people) - len(linked),
                 **session_url_extra(session_id),
             },
         }
-        recipients: list[uuid.UUID] = []
-        reminded, via = len(people), "discord"
+        if not linked:
+            payload = {}
+        # Whoever cannot be pinged is reminded in Quest Board instead, so the
+        # line's "have not linked Discord" is followed by something that
+        # reaches them. A mute already left the audience, and in-app is not a
+        # channel a person can turn off (NotificationChannel), so there is no
+        # ``wants`` test here; their email and DM settings apply to the row as
+        # they do to any notification.
+        linked_ids = {u.id for u, _ in linked}
+        recipients: list[uuid.UUID] = [
+            u.id for u, _ in people if u.id not in linked_ids
+        ]
+        reminded, via = len(people), ("discord" if linked else "app")
     else:
         if notification_settings_service.campaign_has_discord_channel(campaign):
             raise NudgeRefused(
                 "This campaign reaches Discord only through a webhook, which "
                 "cannot ping people."
             )
-        payload = {}
         recipients = []
         for user, _ in people:
             if user.email and await notification_settings_service.wants(
@@ -326,9 +347,13 @@ async def send_nudge(
     await db.refresh(session, _MARKERS)
 
     try:
-        if to_discord:
+        if to_discord and payload:
             await off_loop(publish_bot_event, payload)
-        else:
+        if recipients:
+            # In the bell for the people who cannot be pinged: it is the only
+            # place they would see it. ``in_bell=False`` is for the rows that
+            # exist to go by email beside a channel the person already sees
+            # (a campaign with no Discord, where the email is the reminder).
             rows = await notification_service.notify(
                 db,
                 kind=NotificationKind.session_reminder,
@@ -336,11 +361,18 @@ async def send_nudge(
                 subject_id=session_id,
                 recipients=recipients,
                 campaign_id=campaign_id,
-                in_bell=False,
+                in_bell=to_discord,
             )
-            if not rows:
+            if rows:
+                await db.commit()
+            elif not payload:
                 raise RuntimeError("no notification could be written")
-            await db.commit()
+            else:
+                # The post is out; do not hand the claim back and post twice.
+                logger.warning(
+                    "rsvp nudge for session %s: post sent, in-app rows were not",
+                    session_id,
+                )
     except Exception:
         logger.exception("rsvp nudge for session %s could not be sent", session_id)
         await _restore(

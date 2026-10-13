@@ -322,6 +322,66 @@ async def test_the_gm_gets_the_prep_sheet_and_the_ideas_waiting(
     assert body["gm"]["has_any_session"] is True
 
 
+async def test_a_player_is_given_neither_of_the_remind_buttons_fields(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+):
+    await _session(db, campaign_with_player, gm_user, rsvp_nudged_at=NOW)
+
+    resp = await player_client.get(_url(campaign_with_player))
+
+    assert resp.json()["gm"] is None
+    assert "rsvp_nudged_at" not in resp.text
+    assert "unanswered_players" not in resp.text
+
+
+async def test_the_gm_reads_what_the_remind_button_needs(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    player_user: User,
+):
+    """#1158: the button's last-sent time and whether a player is unanswered."""
+    nudged = NOW - timedelta(hours=2)
+    session = await _session(db, campaign_with_player, gm_user, rsvp_nudged_at=nudged)
+
+    gm_body = (await gm_client.get(_url(campaign_with_player))).json()
+    assert gm_body["gm"]["unanswered_players"] == 1  # the GM is not asked
+    assert datetime.fromisoformat(gm_body["gm"]["rsvp_nudged_at"]) == nudged
+
+    db.add(
+        SessionAttendance(
+            session_id=session.id,
+            user_id=player_user.id,
+            rsvp_status=RsvpStatus.maybe,
+            rsvp_at=NOW,
+        )
+    )
+    await db.flush()
+    answered = (await gm_client.get(_url(campaign_with_player))).json()
+    assert answered["gm"]["unanswered_players"] == 0
+
+
+async def test_a_session_not_confirmed_has_nobody_to_remind(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+):
+    await _session(
+        db,
+        campaign_with_player,
+        gm_user,
+        status=SessionStatus.proposed,
+        mode=SchedulingMode.tentative,
+    )
+    body = (await gm_client.get(_url(campaign_with_player))).json()
+    assert body["gm"]["unanswered_players"] == 0
+
+
 async def test_with_no_session_there_is_no_prep_sheet_to_continue(
     gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
 ):

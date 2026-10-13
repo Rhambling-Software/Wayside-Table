@@ -118,6 +118,60 @@ def test_with_no_time_it_still_asks():
     assert "Are you in for Session 14? React" in text
 
 
+_UNLINKED_TAIL = (
+    " not linked Discord: `/link` connects your account, so your reactions count."
+)
+
+
+def test_people_without_discord_are_counted_in_the_vote_reminders_words():
+    plain = faces.rsvp_nudge(_extra())
+    two = faces.rsvp_nudge(_extra(unlinked_count=2))
+    assert two == plain + "\n2 others have" + _UNLINKED_TAIL
+    one = faces.rsvp_nudge(_extra(unlinked_count=1))
+    assert one == plain + "\n1 other has" + _UNLINKED_TAIL
+    # The same sentence the vote reminder ends with.
+    vote = faces.vote_nudge({"number": 14, "unlinked_names": ["a", "b"]})
+    assert vote.endswith("2 others have" + _UNLINKED_TAIL)
+
+
+def test_the_unlinked_count_is_an_int_or_it_is_ignored_and_it_stops_at_99():
+    plain = faces.rsvp_nudge(_extra())
+    for bad in (0, -1, True, False, "3", 2.0, None, [2], {"n": 2}, HOSTILE):
+        assert faces.rsvp_nudge(_extra(unlinked_count=bad)) == plain, repr(bad)
+    assert "99+ others have" in faces.rsvp_nudge(_extra(unlinked_count=100))
+    assert "99 others have" in faces.rsvp_nudge(_extra(unlinked_count=99))
+    assert "99+ others have" in faces.rsvp_nudge(_extra(unlinked_count=10**30))
+    assert len(faces.rsvp_nudge(_extra(unlinked_count=10**30))) <= 2000
+
+
+def test_the_count_line_still_holds_no_person_written_text():
+    plain = faces.rsvp_nudge(_extra(unlinked_count=3))
+    hostile = faces.rsvp_nudge(
+        _extra(
+            unlinked_count=3,
+            title=HOSTILE,
+            campaign_name=HOSTILE,
+            unlinked_names=[HOSTILE, "Dev"],
+        )
+    )
+    assert hostile == plain
+    assert "Dev" not in plain
+
+
+async def test_the_post_with_a_count_pings_the_same_exact_ids(bot, channel):
+    cog = NotificationsCog(bot)
+    cog._resolve_channel = AsyncMock(return_value=(channel, None))
+    extra = _extra(discord_user_ids=["101", "102"], unlinked_count=2)
+
+    await cog.on_bot_notify(_payload(extra))
+
+    kwargs = channel.send.call_args.kwargs
+    assert kwargs["content"].endswith("2 others have" + _UNLINKED_TAIL)
+    allowed = kwargs["allowed_mentions"]
+    assert allowed.everyone is False and allowed.roles is False
+    assert [u.id for u in allowed.users] == [101, 102]
+
+
 async def test_the_post_pings_exactly_the_valid_ids_and_seeds_the_answers(
     bot, channel, message
 ):

@@ -118,7 +118,8 @@ ROWS: dict[str, Row] = {
     ),
     "rsvp_nudge": Row(
         lambda n, p, t: faces.rsvp_nudge(
-            _extra(title=t, campaign_name=t, unlinked_names=[n], discord_user_ids=["101", n])
+            _extra(title=t, campaign_name=t, unlinked_names=[n], unlinked_count=3,
+                discord_user_ids=["101", n])
         ),
         why="rule 1",
     ),

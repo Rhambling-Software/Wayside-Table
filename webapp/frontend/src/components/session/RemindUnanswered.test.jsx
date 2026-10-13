@@ -5,7 +5,7 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import RemindUnanswered, { nextAllowed, remindedLine } from "./RemindUnanswered.jsx";
+import RemindUnanswered, { NOBODY_LINKED, nextAllowed, remindedLine } from "./RemindUnanswered.jsx";
 
 const api = vi.hoisted(() => ({ remindUnanswered: vi.fn() }));
 vi.mock("../../api/sessions.js", () => ({ remindUnanswered: api.remindUnanswered }));
@@ -127,5 +127,27 @@ describe("RemindUnanswered", () => {
     expect(nextAllowed("2026-10-13T10:00:00Z", now)?.toISOString()).toBe(
       "2026-10-13T22:00:00.000Z",
     );
+  });
+
+  it("says so, and not a count, when nothing was posted because nobody is linked", async () => {
+    const user = userEvent.setup();
+    api.remindUnanswered.mockResolvedValue({
+      reminded: 2,
+      via: "app",
+      at: new Date().toISOString(),
+    });
+    render(<RemindUnanswered session={session()} roster={[ana]} isGm />);
+    await user.click(screen.getByRole("button", BUTTON));
+    expect(await screen.findByText(NOBODY_LINKED)).toBeInTheDocument();
+    expect(screen.queryByText(/Reminded/)).not.toBeInTheDocument();
+  });
+
+  it("takes the server's count over the roster's when the page has one", () => {
+    const { rerender } = render(
+      <RemindUnanswered session={session()} roster={[ana]} unanswered={0} isGm />,
+    );
+    expect(screen.queryByRole("button", BUTTON)).not.toBeInTheDocument();
+    rerender(<RemindUnanswered session={session()} roster={[]} unanswered={2} isGm />);
+    expect(screen.getByRole("button", BUTTON)).toBeEnabled();
   });
 });
