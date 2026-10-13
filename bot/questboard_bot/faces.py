@@ -433,9 +433,9 @@ def plain(text: object) -> str:
     sent with an exact ``AllowedMentions`` (see ``mention_ids``).
     """
     out = discord.utils.escape_mentions(discord.utils.escape_markdown(str(text)))
-    return (
-        out.replace("<", "<\u200b").replace("[", "\\[").replace("]", "\\]")
-    )
+    # A zero-width space after "<" and between "]" and "(" breaks mention and
+    # link syntax whatever the client does with a backslash.
+    return out.replace("<", "<\u200b").replace("](", "]\u200b(")
 
 
 def mention_ids(extra: dict, *, max_mentions: int = 40) -> list[str]:
