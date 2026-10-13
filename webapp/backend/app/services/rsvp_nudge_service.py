@@ -305,7 +305,6 @@ async def send_nudge(
         .execution_options(synchronize_session=False)
     )
     if claimed.first() is None:
-        await db.rollback()
         if automatic:
             return None
         raise NudgeRefused(
@@ -332,7 +331,6 @@ async def send_nudge(
             await db.commit()
     except Exception:
         logger.exception("rsvp nudge for session %s could not be sent", session_id)
-        await db.rollback()
         await _restore(
             db,
             session_id,
