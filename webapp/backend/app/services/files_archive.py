@@ -53,7 +53,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.models.lore_entry import LoreAttachment
+from app.models.lore_entry import LoreAttachment, LoreEntry
 from app.services import archive_json as J
 from app.services import archive_zip, files_service
 
@@ -208,13 +208,19 @@ async def export_attachments(
     An attachment whose file is not on disk is left out without a word, as a
     page's picture that is not there always was: there is nothing to carry.
     """
-    page_ids = [page_id for page_id, _page, _binned in pages]
     rows: dict[uuid.UUID, list[LoreAttachment]] = {}
-    if page_ids:
+    if pages:
+        # The campaign's pages, as a join and not a list of their ids, which
+        # would carry an argument a page (#1113). ``pages`` is every one the
+        # export wrote: the campaign's, live or in the bin, not a proposal.
         for a in (
             await db.scalars(
                 select(LoreAttachment)
-                .where(LoreAttachment.lore_entry_id.in_(page_ids))
+                .join(LoreEntry, LoreEntry.id == LoreAttachment.lore_entry_id)
+                .where(
+                    LoreEntry.campaign_id == campaign_id,
+                    LoreEntry.proposed_by_bot == False,  # noqa: E712
+                )
                 .order_by(LoreAttachment.created_at, LoreAttachment.id)
             )
         ).all():
