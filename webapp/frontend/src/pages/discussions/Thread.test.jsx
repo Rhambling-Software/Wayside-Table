@@ -102,24 +102,18 @@ describe("reading it", () => {
   });
 
   it("does not mark while the tab is hidden, only once it is visible", async () => {
-    let state = "visible";
+    let state = "hidden";
     const spy = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => state);
     try {
-      const base = thread();
       renderThread();
       await screen.findAllByRole("article");
-      expect(api.markThreadRead).toHaveBeenCalledTimes(1);
-      state = "hidden";
-      api.fetchThread.mockResolvedValue({
-        ...base,
-        posts: [...base.posts, post({ id: "p-bg", author: author(DANA), body: "While away." })],
-      });
-      window.dispatchEvent(new Event("focus"));
-      await screen.findByText("While away.");
-      expect(api.markThreadRead).toHaveBeenCalledTimes(1);
+      expect(api.markThreadRead).not.toHaveBeenCalled();
       state = "visible";
       document.dispatchEvent(new Event("visibilitychange"));
-      await waitFor(() => expect(api.markThreadRead).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(api.markThreadRead).toHaveBeenCalledTimes(1));
+      // The refetch the same event triggers changes nothing: no second post.
+      await waitFor(() => expect(api.fetchThread).toHaveBeenCalledTimes(2));
+      expect(api.markThreadRead).toHaveBeenCalledTimes(1);
     } finally {
       spy.mockRestore();
     }
