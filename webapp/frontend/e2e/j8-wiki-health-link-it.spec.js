@@ -110,7 +110,7 @@ test.describe("J8 — Link it on Wiki health (#1157)", () => {
       await activate(project, section.getByRole("button", { name: `Undo: linked in ${second.title}` }));
       await expect(section.getByText("Put back.")).toBeVisible();
       const now = await api(page, "GET", `/api/campaigns/${campaignId}/lore/${second.id}`);
-      expect(now.text ?? now.body).toBe(`Again to ${targetTitle}.`);
+      expect(now.entry.body).toBe(`Again to ${targetTitle}.`);
     } finally {
       await page.request.fetch(`/api/campaigns/${campaignId}/lore/${second.id}`, { method: "DELETE" });
     }
