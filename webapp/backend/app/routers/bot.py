@@ -45,6 +45,7 @@ from app.services.discord_summary import (
     summary_cleared_for_discord_sql,
 )
 from app.version import APP_VERSION, BOT_CONTRACT_VERSION
+from app.services.session_label import display_title
 
 logger = logging.getLogger(__name__)
 
@@ -271,7 +272,7 @@ async def bot_upcoming_sessions(
                 session_id=session.id,
                 campaign_id=campaign.id,
                 campaign_name=campaign.name,
-                title=session.title,
+                title=display_title(session),
                 confirmed_time=session.confirmed_time,
                 webhook_url=campaign.discord_webhook_url,
             )
@@ -634,7 +635,7 @@ async def bot_session_timeslots(
         game_system=game_system_service.resolve_effective_system_name(campaign)
         if campaign
         else None,
-        title=session.title,
+        title=display_title(session),
         description=session.description,
         reminder_offsets_minutes=campaign.reminder_offsets_minutes
         if campaign
@@ -881,7 +882,7 @@ async def bot_guild_next_session(
         campaign_name=campaign.name,
         game_system=game_system_service.resolve_effective_system_name(campaign),
         number=session.number,
-        title=session.title,
+        title=display_title(session),
         confirmed_time=session.confirmed_time,
         rsvp_counts=counts,
     )
@@ -1337,7 +1338,7 @@ def _session_summary_response(
         session_id=session.id,
         campaign_name=campaign.name if campaign else "",
         number=session.number,
-        title=session.title,
+        title=display_title(session),
         confirmed_time=session.confirmed_time,
         summary=summary,
         session_notes=(
@@ -2386,7 +2387,7 @@ async def bot_ask_question(
 
     campaign_name = campaign.name
     summaries = [
-        {"title": s.title or "Untitled Session", "summary": s.summary}
+        {"title": display_title(s), "summary": s.summary}
         for s in session_objs
     ]
 

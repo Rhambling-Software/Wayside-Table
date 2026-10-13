@@ -95,6 +95,7 @@ from app.services import (
     provider_slots,
     session_beat_service,
     session_feedback_service,
+    session_deletion,
     session_note_service,
     session_service,
     settings_service,
@@ -102,6 +103,7 @@ from app.services import (
     transcript_qa_service,
     wiki_links,
 )
+from app.services.session_label import display_title
 from app.schemas.loot import GoldResponse, LootResponse, XpResponse
 from app.schemas.visible_link import VisibleLink
 from app.schemas.highlight import (
@@ -272,6 +274,7 @@ async def get_session(
     # whether the summary is posted to Discord — and how many suggested wiki
     # updates are waiting from it. The GM's alone, like the tab.
     if is_gm:
+        response.can_delete = await session_deletion.can_delete(db, session)
         # Approving only bins the audio under trash_after_approval (#834): a
         # retain_days / retain_indefinitely campaign is untouched by approval,
         # so telling the GM a bin number here would be a fact about a bin they
@@ -395,6 +398,40 @@ async def cancel_session(
     the clients that already call it.
     """
     await _cancel(db, session, current_user, None)
+
+
+@router.post("/sessions/{session_id}/delete", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_empty_session(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """Delete a session nothing has happened on (GM only; D298, #1156).
+
+    ``DELETE /sessions/{id}`` cancels and tells the table; this removes a
+    session that was never announced, answered or used, and tells nobody. A
+    session that is not empty is refused with a 409: it can only be cancelled.
+    Audited. A series session is not made again by the series.
+    """
+    if await session_deletion.not_empty_reason(db, session) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=session_deletion.NOT_EMPTY
+        )
+    await audit_service.log_event(
+        db,
+        event="session.deleted",
+        description=(
+            f"Session {session.number} ({session_id}) deleted while empty"
+            + (" and left out of its series" if session.series_id else "")
+        ),
+        actor_id=current_user.id,
+        campaign_id=session.campaign_id,
+        target_type="session",
+        target_id=str(session_id),
+    )
+    await session_deletion.delete_empty_session(db, session)
+    await db.commit()
 
 
 @router.post("/sessions/{session_id}/cancel", response_model=SessionResponse)
@@ -1391,7 +1428,7 @@ async def approve_session_content(
 
     # Snapshot fields needed for the bot notify before commit clears lazy state.
     summary_msg_id = session.summary_discord_message_id
-    session_title = session.title
+    session_title = display_title(session)
     session_summary = session.summary
     campaign_id = session.campaign_id
     # "The summary · Session 14", "Approved by Dana." (lane 10, EX-035).
@@ -1514,7 +1551,7 @@ async def approve_session_content(
                     "extra": {
                         # Additive (lane 10): number and approved_by.
                         **post_facts,
-                        "title": session_title or "Untitled Session",
+                        "title": session_title,
                         "campaign_name": campaign.name,
                         "summary": wiki_links.plain_text(session_summary),
                         "summary_discord_message_id": summary_msg_id,

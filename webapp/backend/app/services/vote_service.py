@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.enqueue import enqueue
 from app.models.timeslot import TimeSlot
 from app.models.vote import Availability, Vote
+from app.services.session_label import display_title
 
 logger = logging.getLogger(__name__)
 
@@ -205,7 +206,7 @@ async def notify_vote_cast(
         await _enqueue_vote_notification(
             send_vote_notification,
             campaign_name=campaign.name,
-            session_title=session.title or "Untitled Session",
+            session_title=display_title(session),
             webhook_url=webhook_url,
             mode="each_vote",
             voter_name=voter_name,
@@ -228,7 +229,7 @@ async def notify_vote_cast(
             await _enqueue_vote_notification(
                 send_vote_notification,
                 campaign_name=campaign.name,
-                session_title=session.title or "Untitled Session",
+                session_title=display_title(session),
                 webhook_url=webhook_url,
                 mode="all_voted",
                 **bot_kwargs,

@@ -18,6 +18,7 @@ from app.models.user import User
 from app.retention import readable_transcript
 from app.schemas.session import (
     RippleMoveItem,
+    RippleSameDayItem,
     RipplePreview,
     RippleStopItem,
     SessionCreate,
@@ -35,6 +36,7 @@ from app.services.bot_post_facts import (
 )
 from app.services.series_service import MovePlan
 from app.services.session_numbering import allocate_session_number
+from app.services.session_label import display_title
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -100,7 +102,7 @@ async def _send_confirmation_notice(
         send_session_confirmed,
         str(session.id),
         campaign.name,
-        session.title or "Untitled Session",
+        display_title(session),
         confirmed_time.astimezone(timezone.utc).isoformat(),
         webhook_url or "",
         guild_id=campaign.guild_id or "",
@@ -249,7 +251,7 @@ async def create_session(
                     str(session.id),
                     str(campaign_id),
                     campaign.name,
-                    session.title or "Untitled Session",
+                    display_title(session),
                     campaign.guild_id,
                     campaign.notification_channel_id or "",
                     slot_ids,
@@ -694,6 +696,15 @@ def ripple_preview(plan: MovePlan) -> RipplePreview:
             for m in plan.moves
         ],
         stopped_at=stop,
+        same_day=[
+            RippleSameDayItem(
+                session_id=s.id,
+                number=getattr(s, "number", None),
+                title=s.title,
+                when=s.confirmed_time,
+            )
+            for s in plan.same_day
+        ],
     )
 
 
@@ -1043,7 +1054,7 @@ async def cancel_session(
             str(session.id),
             str(session.campaign_id),
             campaign.name,
-            session.title or "Untitled Session",
+            display_title(session),
             campaign.guild_id or "",
             campaign.notification_channel_id or "",
             bot_url,
@@ -1254,7 +1265,7 @@ async def complete_session(
             session_id=str(session.id),
             campaign_id=str(campaign.id),
             campaign_name=campaign.name,
-            session_title=session.title or "",
+            session_title=display_title(session),
             guild_id=campaign.guild_id,
             notification_channel_id=campaign.notification_channel_id or "",
             bot_url=bot_url,
@@ -1510,7 +1521,7 @@ async def reopen_session_for_voting(
                 str(session.id),
                 str(session.campaign_id),
                 campaign.name,
-                session.title or "Untitled Session",
+                display_title(session),
                 campaign.guild_id,
                 campaign.notification_channel_id or "",
                 slot_ids,

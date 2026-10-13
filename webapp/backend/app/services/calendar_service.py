@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.services.session_label import display_title
 from app.models.campaign import Campaign, CampaignMember
 from app.models.session import Session, SessionStatus
 from app.services import wiki_links
@@ -107,7 +108,7 @@ def _build_vevent(session: Session, campaign_name: str) -> str:
     now = datetime.now(timezone.utc)
     updated = session.updated_at.astimezone(timezone.utc)
 
-    title = session.title or "Game Session"
+    title = display_title(session)
     campaign = _escape(campaign_name)
     # The number, not the title, is what SUMMARY carries (D86): a calendar app
     # shows SUMMARY in the grid, and "Session 14 · The Amberwake Accord" is
@@ -268,7 +269,7 @@ def build_itip_invite(
     now = datetime.now(timezone.utc)
     updated = session.updated_at.astimezone(timezone.utc)
 
-    title = session.title or "Game Session"
+    title = display_title(session)
     campaign = _escape(campaign_name)
     summary = f"Session {session.number} · {campaign}"
     ics_status = "CANCELLED" if method == "CANCEL" else "CONFIRMED"
