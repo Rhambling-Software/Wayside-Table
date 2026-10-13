@@ -4890,6 +4890,23 @@ async def link_wiki_mention(
         )
     except wiki_health.LinkMentionError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+    from app.services import audit_service
+
+    await audit_service.log_event(
+        db,
+        event="lore.mention_linked",
+        description="A mention was linked from Wiki health",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="lore_entry",
+        target_id=str(entry_id),
+        context={
+            "to": str(done.target.id),
+            "version_id": str(done.version_id),
+            "undo_version_id": str(done.undo_version_id),
+        },
+    )
+    await db.commit()
     return {
         "from": {"id": str(done.mentioner.id), "title": done.mentioner.title},
         "to": {"id": str(done.target.id), "title": done.target.title},
@@ -6171,11 +6188,22 @@ async def restore_lore_version(
             detail="You cannot restore an earlier version of this lore entry",
         )
 
+    from app.models.lore_entry import LoreEntry
+
+    # Held until this request ends, and the page read again under the lock, so
+    # the snapshot taken before the restore is the page as it is now.
+    await db.execute(
+        sel(LoreEntry.version_id).where(LoreEntry.id == entry.id).with_for_update()
+    )
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id, fresh=True)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
     if if_version_id is not None and entry.version_id != if_version_id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="The page has changed since. Open its History to put back "
-            "an earlier version.",
+            detail="The page has changed since. See its History.",
         )
 
     # Scoped to this entry, so a version id belonging to another entry — or

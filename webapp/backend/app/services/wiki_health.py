@@ -176,28 +176,86 @@ _WEB_TARGET = re.compile(r"(?<=\])\([^)\n]{0,200}\)")
 _BARE_URL = re.compile(r"https?://\S{1,500}", re.IGNORECASE)
 _FOOTNOTE_LABEL = re.compile(r"\[\^[^\]\n]{0,100}\]")
 _HEADING_ANCHOR = re.compile(r"\{#[^}\n]{0,100}\}")
-#: Where a new block starts, so a paragraph ends (the renderer's own tests).
-_BLOCK_START = re.compile(
-    r"^(#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\||-{3,}\s*$|\*{3,}\s*$|\[\^[^\]\s]+\]:)"
-)
+_OVER_URL = re.compile(r"https?://\S{501}", re.IGNORECASE)
+#: How the frontend's ``parseBlocks`` sees a line (``wikiText.js``, on the
+#: trimmed line, any indent). A line it calls any of these is **not prose**:
+#: the server's own reading may differ, so where the two could disagree the
+#: line is blanked, never linked.
+_FE_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*$")
+_FE_HR = re.compile(r"^(-{3,}|\*{3,})\s*$")
+_FE_FENCE_OPEN = re.compile(r"^(`{3,}|~{3,})(.*)$")
+_FE_FENCE_CLOSE = re.compile(r"^(`{3,}|~{3,})\s*$")
+_FE_FOOTNOTE_DEF = re.compile(r"^ {0,3}\[\^([^\]\s]+)\]:[ \t]*(.*?)[ \t]*$")
+_FE_LIST = re.compile(r"^([-*+]|\d+[.)])\s+(.*)$")
+_FE_TABLE_ROW = re.compile(r"^\|.*\|$")
 _EOL = re.compile(r"(\r\n|\r|\n)")
 #: A page longer than this is not searched at all, and a paragraph longer than
 #: the second is not searched either (it is no prose): the work stays linear.
 _BODY_SCAN_CAP = 500_000
 _PARAGRAPH_SCAN_CAP = 20_000
+_URL_CAP = 500
+_CODE_CAP = 2000
+_LINK_CAP = 300
+_NOT_A_LINK_TITLE = re.compile(r"[\[\]|#\n\r]")
 
 
-def _blank_atoms(run: str) -> str:
+def _fenced_either(lines: list[str]) -> list[bool]:
+    """Per line, whether the server's reading *or* the frontend's says it is in
+    (or opens or closes) a fenced block. Where they end it in different
+    places, the later end wins."""
+    server = wiki_text._fenced(lines)
+    out: list[bool] = []
+    fence: tuple[str, int] | None = None
+    for i, line in enumerate(lines):
+        t = line.strip()
+        if fence is None:
+            m = _FE_FENCE_OPEN.match(t)
+            if m:
+                fence = (m.group(1)[0], len(m.group(1)))
+                out.append(True)
+            else:
+                out.append(server[i])
+        else:
+            out.append(True)
+            m = _FE_FENCE_CLOSE.match(t)
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= fence[1]:
+                fence = None
+    return [f or s for f, s in zip(out, server, strict=True)]
+
+
+def _blank_atoms(run: str) -> str | None:
     """*run* (one paragraph, line breaks already spaces) with every construct
-    that is not prose blanked to spaces, same length."""
+    that is not prose blanked to spaces, same length. None when a construct
+    was left unrecognised because it was longer than its bound: the caller
+    then treats the whole paragraph as not prose."""
     work = run
     for pattern in _ATOMS:
         work = pattern.sub(lambda m: _PH * len(m.group(0)), work)
     for pattern in (_CODE, _WEB_TARGET, _BARE_URL, _FOOTNOTE_LABEL, _HEADING_ANCHOR):
         work = pattern.sub(lambda m: _PH * len(m.group(0)), work)
+    # What is left of an opener whose closer is out of reach.
+    if _OVER_URL.search(run):
+        return None
+    for opener, closer in (("[[", "]]"), ("[^", "]"), ("{#", "}"), ("](", ")")):
+        at = work.find(opener)
+        if at != -1 and work.find(closer, at + 2) != -1:
+            return None
+    ticks = [m.start() for m in re.finditer("`", work)]
+    for x, y in zip(ticks, ticks[1:]):
+        if y - x > 1 and "`" not in work[x + 1 : y] and y - x > _CODE_CAP:
+            return None
     return "".join(
         " " if w == _PH and r != _PH else r for w, r in zip(work, run, strict=True)
     )
+
+
+def _quote_prefix(line: str) -> int:
+    """How many leading characters of a ``>`` line are the quote mark."""
+    n = len(line) - len(line.lstrip())
+    n += 1  # the ">"
+    if n < len(line) and line[n].isspace():
+        n += 1
+    return n
 
 
 def _bare_text(body: str | None) -> str:
@@ -205,10 +263,14 @@ def _bare_text(body: str | None) -> str:
     **the same length** and with the same line breaks, so a position found in
     it is a position in the stored text.
 
-    Blanked: ``:::`` marker lines (text inside a block stays), fenced code, and
-    in each paragraph the constructs of :data:`_ATOMS` and their leftovers.
-    A page over ``_BODY_SCAN_CAP`` characters, or a paragraph over
-    ``_PARAGRAPH_SCAN_CAP``, is blanked whole: nothing in it is a mention.
+    Blanked: ``:::`` marker lines (text inside a block stays); fenced code by
+    either reading; headings, footnote definitions, rules; and in each
+    paragraph (a run of plain lines, or of ``>`` lines with the mark taken
+    off, as the renderer reads them) the constructs of :data:`_ATOMS` and
+    their leftovers. List items and table rows stand alone and the line after
+    one starts a new paragraph. A paragraph holding a construct longer than
+    its bound, a paragraph over ``_PARAGRAPH_SCAN_CAP`` and a page over
+    ``_BODY_SCAN_CAP`` are blanked whole: nothing in them is a mention.
     """
     body = body or ""
     if len(body) > _BODY_SCAN_CAP:
@@ -216,49 +278,103 @@ def _bare_text(body: str | None) -> str:
     parts = _EOL.split(body)
     lines = parts[0::2]
     breaks = parts[1::2]
-    fenced = wiki_text._fenced(lines)
+    fenced = _fenced_either(lines)
     out = list(lines)
-    group: list[int] = []
+    group: list[tuple[int, int]] = []  # (line index, characters to skip)
+
+    def gap(i: int) -> int:
+        return len(breaks[i]) if i < len(breaks) else 0
 
     def flush() -> None:
         if not group:
             return
-        run = "".join(
-            lines[i] + (" " * len(breaks[i]) if i < len(breaks) else "") for i in group
+        run = "".join(lines[i][skip:] + " " * gap(i) for i, skip in group)
+        blanked = (
+            None if len(run) > _PARAGRAPH_SCAN_CAP else _blank_atoms(run)
         )
-        if len(run) > _PARAGRAPH_SCAN_CAP:
+        if blanked is None:
             blanked = " " * len(run)
-        else:
-            blanked = _blank_atoms(run)
         at = 0
-        for i in group:
-            out[i] = blanked[at : at + len(lines[i])]
-            at += len(lines[i]) + (len(breaks[i]) if i < len(breaks) else 0)
+        for i, skip in group:
+            width = len(lines[i]) - skip
+            out[i] = " " * skip + blanked[at : at + width]
+            at += width + gap(i)
         group.clear()
 
+    quoting = False
     for i, line in enumerate(lines):
+        t = line.strip()
         if fenced[i] or wiki_text.MARKER.match(line):
             flush()
+            quoting = False
             out[i] = " " * len(line)
-        elif not line.strip():
+            continue
+        if not t:
             flush()
-        else:
-            if _BLOCK_START.match(line.strip()):
+            quoting = False
+            continue
+        alone = (
+            _FE_HEADING.match(t)
+            or _FE_FOOTNOTE_DEF.match(t)
+            or _FE_HR.match(t)
+            or _FE_LIST.match(t)
+            or _FE_TABLE_ROW.match(t)
+            or t.startswith("|")
+        )
+        if t.startswith(">"):
+            if not quoting:
                 flush()
-            group.append(i)
+            quoting = True
+            skip = _quote_prefix(line)
+            inner = line[skip:].strip()
+            if (
+                not inner
+                or inner.startswith(">")
+                or _FE_HEADING.match(inner)
+                or _FE_FOOTNOTE_DEF.match(inner)
+                or _FE_HR.match(inner)
+                or _FE_LIST.match(inner)
+                or inner.startswith("|")
+                or _FE_FENCE_OPEN.match(inner)
+            ):
+                out[i] = " " * len(line)
+            else:
+                group.append((i, skip))
+            continue
+        flush()
+        quoting = False
+        if alone:
+            # A heading, a footnote definition and a rule are not prose; a
+            # list item or table row is drawn by its own rules, so it is
+            # read by itself and nothing after it joins it.
+            if _FE_LIST.match(t) and not (
+                _FE_HEADING.match(t) or _FE_FOOTNOTE_DEF.match(t) or _FE_HR.match(t)
+            ):
+                group.append((i, 0))
+                flush()
+            else:
+                out[i] = " " * len(line)
+            if t.startswith("|"):
+                out[i] = " " * len(line)
+            continue
+        group.append((i, 0))
+        # A plain line continues the paragraph until a blank or another block.
     flush()
     parts[0::2] = out
     return "".join(parts)
 
 
 def _matches(text: str, name: str):
-    """The first place *name* appears as its own word(s) in *text*, ignoring
-    case, as a one-item iterator (or none)."""
+    """Each place *name* appears as its own word(s) in *text*, ignoring case,
+    in order, **skipping** one that would become something else if linked: the
+    character before it is ``!`` (``![[…]]`` is an embed) or ``\\`` (an escape)."""
     if not name.strip():
-        return iter(())
+        return
     pattern = r"(?<!\w)" + re.escape(name.strip()) + r"(?!\w)"
-    found = re.search(pattern, text, re.IGNORECASE)
-    return iter(() if found is None else (found,))
+    for m in re.finditer(pattern, text, re.IGNORECASE):
+        if m.start() > 0 and text[m.start() - 1] in "!\\":
+            continue
+        yield m
 
 
 def _mentions(text: str, name: str) -> bool:
@@ -266,14 +382,21 @@ def _mentions(text: str, name: str) -> bool:
     return next(_matches(text, name), None) is not None
 
 
+#: How many places one name is tried at before :func:`link_mention` gives up.
+_TRIES = 200
+
+
 def find_mention(text: str, names: list[str]) -> list[re.Match]:
-    """The first bare mention of each of *names* in *text* (already
+    """The places any of *names* appears in *text* (already
     :func:`_bare_text`), earliest first, the longer name first where two start
-    together. One per name is enough: whether a mention can be written as a
-    link depends on the name, not on the place."""
-    found = [m for name in names for m in _matches(text, name)]
-    found.sort(key=lambda m: (m.start(), -(m.end() - m.start())))
-    return found
+    together; at most ``_TRIES`` in all. Not only the first: the caller takes
+    the first one it can write a link over."""
+    import heapq
+    from itertools import islice
+
+    streams = [_matches(text, name) for name in names]
+    merged = heapq.merge(*streams, key=lambda m: (m.start(), -(m.end() - m.start())))
+    return list(islice(merged, _TRIES))
 
 
 async def _unlinked_mentions(
@@ -314,6 +437,8 @@ async def _unlinked_mentions(
                 continue
             if (mentioner.id, target.id) in already_linked:
                 continue
+            if _NOT_A_LINK_TITLE.search(target.title):
+                continue  # no link can be written to it from here
             if any(_mentions(haystack, name) for name in names.get(target.id, [])):
                 out.append(
                     {
@@ -417,6 +542,8 @@ class LinkMentionError(Exception):
 
 
 MENTION_GONE = "That mention is gone; the page has changed."
+#: The longest a page's text may be (the editor's own limit).
+MAX_BODY = 100_000
 _NOT_IN_A_LINK = re.compile(r"[\[\]|#\n\r]")
 
 
@@ -462,10 +589,8 @@ async def link_mention(
 
     if from_id == to_id:
         raise LinkMentionError(404, "Lore entry not found")
-    await db.execute(
-        select(LoreEntry.id).where(LoreEntry.id == from_id).with_for_update()
-    )
-    mentioner = await lore_service.get_lore_entry(db, from_id, campaign_id, fresh=True)
+    # Both pages must be this campaign's before anything is locked.
+    mentioner = await lore_service.get_lore_entry(db, from_id, campaign_id)
     target = await lore_service.get_lore_entry(db, to_id, campaign_id)
     if (
         mentioner is None
@@ -479,13 +604,17 @@ async def link_mention(
     ):
         # The link writes the page's name into this page's text, which anyone
         # who may edit or read it as source sees; a page the whole table may
-        # not know of keeps its name out of it. (A GM can still link it by
-        # hand in the editor.)
+        # not know of keeps its name out of it. (A GM links it by hand.)
         raise LinkMentionError(
-            422,
-            "That page isn't shared with everyone, so its name can't be "
-            "written into this one from here. Link it in the editor.",
+            422, "Not shared with everyone. Link it in the editor."
         )
+    # Held until this request ends: the text read below is the text saved over.
+    await db.execute(
+        select(LoreEntry.version_id).where(LoreEntry.id == from_id).with_for_update()
+    )
+    mentioner = await lore_service.get_lore_entry(db, from_id, campaign_id, fresh=True)
+    if mentioner is None:
+        raise LinkMentionError(404, "Lore entry not found")
 
     already = await db.scalar(
         select(LoreLink.id)
@@ -523,9 +652,7 @@ async def link_mention(
     if chosen is None:
         if mentions:
             raise LinkMentionError(
-                422,
-                "That name means more than one page, so it can't be linked "
-                "from here. Link it in the editor.",
+                422, "More than one page has that name. Link it in the editor."
             )
         raise LinkMentionError(409, MENTION_GONE)
     start, end, written, found = chosen
@@ -534,6 +661,8 @@ async def link_mention(
     # is read by the server's own parser as exactly one more link. Otherwise
     # nothing is saved.
     new_body = body[:start] + written + body[end:]
+    if len(new_body) > MAX_BODY:
+        raise LinkMentionError(422, "The page is too long to add a link.")
     if (
         len(haystack) != len(body)
         or haystack[start:end] != body[start:end]
@@ -542,22 +671,14 @@ async def link_mention(
     ):
         raise LinkMentionError(409, MENTION_GONE)
 
+    made: dict = {}
     updated = await lore_service.update_lore_entry(
-        db,
-        mentioner,
-        {"body": new_body},
-        editor_id=editor_id,
-    )
-    snapshot = await db.scalar(
-        select(LoreEntryVersion.id)
-        .where(LoreEntryVersion.lore_entry_id == mentioner.id)
-        .order_by(LoreEntryVersion.created_at.desc())
-        .limit(1)
+        db, mentioner, {"body": new_body}, editor_id=editor_id, made=made
     )
     return LinkedMention(
         mentioner=updated,
         target=target,
         written=written,
-        version_id=updated.version_id,
-        undo_version_id=snapshot,
+        version_id=made["version_id"],
+        undo_version_id=made["snapshot_id"],
     )
