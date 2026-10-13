@@ -102,9 +102,11 @@ const mentionKey = (u) => `${u.from.id}>${u.to.id}`;
  * button it replaces is gone), or to the line itself when it has none. */
 function MentionLine({ line, from, undoing, onUndo, children }) {
   const ref = useRef(null);
+  const hasUndo = Boolean(line.undo);
+  // On arrival, and again when the Undo goes (it was the focused thing).
   useEffect(() => {
     ref.current?.focus();
-  }, []);
+  }, [hasUndo]);
   return (
     <>
       <span className="health__what" role="status" tabIndex={-1} ref={line.undo ? null : ref}>
@@ -159,6 +161,17 @@ export default function Health() {
   const [undoing, setUndoing] = useState(() => new Set());
   const [lines, setLines] = useState({});
   const [linkError, setLinkError] = useState({});
+  // The report read again after a change (so the counts and Orphans are
+  // right), kept apart from `health` because reloading that would draw the
+  // page's spinner over the line the GM is reading.
+  const [fresh, setFresh] = useState(null);
+  const reread = useCallback(async () => {
+    try {
+      setFresh(await fetchWikiHealth(campaignId));
+    } catch {
+      /* the report on screen stays: it was right a moment ago */
+    }
+  }, [campaignId]);
   const mark = (setter, key, on) =>
     setter((prev) => {
       const next = new Set(prev);
@@ -202,9 +215,15 @@ export default function Health() {
     );
   }
 
-  const h = health.result ?? {};
+  const h = fresh ?? health.result ?? {};
   const wanted = h.wanted ?? [];
-  const unlinked = h.unlinked_mentions ?? [];
+  const reported = h.unlinked_mentions ?? [];
+  // A row Link it was pressed on stays as its line, where it was, even once
+  // the report no longer lists it.
+  const unlinked = [...reported];
+  for (const [key, line] of Object.entries(lines)) {
+    if (!reported.some((u) => mentionKey(u) === key)) unlinked.splice(Math.min(line.at ?? 0, unlinked.length), 0, line.u);
+  }
   const orphans = h.orphans ?? [];
   const duplicates = (h.possible_duplicates ?? []).filter((d) => !keptNow.has(pairKey(d.a.id, d.b.id)));
   const stale = h.stale ?? [];
@@ -246,27 +265,29 @@ export default function Health() {
       delete next[key];
       return next;
     });
+    const at = Math.max(0, unlinked.findIndex((x) => mentionKey(x) === key));
     try {
       const done = await linkWikiMention(campaignId, u.from.id, u.to.id);
       setLines((prev) => ({
         ...prev,
-        [key]: {
-          linked: true,
-          undo: { versionId: done.undo_version_id, pageVersionId: done.version_id },
-        },
+        [key]: { u, at, linked: true, undo: { versionId: done.undo_version_id, pageVersionId: done.version_id } },
       }));
     } catch (e) {
-      if (e?.status === 409) {
-        // The page changed since the report: the mention is not there.
-        setLines((prev) => ({ ...prev, [key]: { text: e.message || "That mention is gone; the page has changed." } }));
+      if (e?.status === 409 || e?.status === 404) {
+        // The mention, or a page, is gone since the report.
+        setLines((prev) => ({
+          ...prev,
+          [key]: { u, at, text: e.status === 404 ? "That page is gone." : e.message || "That mention is gone; the page has changed." },
+        }));
       } else {
         setLinkError((prev) => ({
           ...prev,
-          [key]: e?.status === 422 && e.message ? e.message : "The link was not made. The page is as it was; try again.",
+          [key]: e?.status === 422 && e.message ? e.message : "Not linked. Try again.",
         }));
       }
     } finally {
       mark(setLinking, key, false);
+      reread();
     }
   };
 
@@ -277,20 +298,21 @@ export default function Health() {
     mark(setUndoing, key, true);
     try {
       await restoreLoreVersion(campaignId, u.from.id, line.undo.versionId, { ifVersionId: line.undo.pageVersionId });
-      setLines((prev) => ({ ...prev, [key]: { text: `Put back: ${u.from.title} is as it was.` } }));
+      setLines((prev) => ({ ...prev, [key]: { ...line, linked: false, text: "Put back.", undo: null } }));
     } catch (e) {
+      const text =
+        e?.status === 409
+          ? `${u.from.title} has changed since. See its History.`
+          : e?.status === 404
+            ? "That page is gone."
+            : "Not put back. Try again.";
       setLines((prev) => ({
         ...prev,
-        [key]: {
-          text:
-            e?.status === 409
-              ? `${u.from.title} has changed since, so it was not put back. Its History has the earlier versions.`
-              : `${u.from.title} was not put back. It is as the link left it; try again.`,
-          undo: e?.status === 409 ? null : line.undo,
-        },
+        [key]: { ...line, linked: false, text, undo: e?.status === 409 || e?.status === 404 ? null : line.undo },
       }));
     } finally {
       mark(setUndoing, key, false);
+      reread();
     }
   };
 

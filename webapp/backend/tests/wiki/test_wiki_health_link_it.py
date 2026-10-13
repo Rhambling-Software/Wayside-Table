@@ -167,6 +167,18 @@ async def test_a_shared_title_with_a_matching_alias_links_through_the_alias(
         "Footnote[^Odile Marsh] only.",
         "## Heading {#Odile Marsh}",
         ":::for Odile Marsh\n:::",
+        "## Odile Marsh",
+        "   ### Odile Marsh ##",
+        "[^1]: Odile Marsh wrote it",
+        "  [^2]: see Odile Marsh",
+        "> a `code\n> Odile Marsh` end",
+        "> a [x\n> Odile Marsh](https://e.org)",
+        "```\ncode\n``` x\nOdile Marsh",
+        "     ```\nOdile Marsh\n```",
+        "`" + "x " * 1300 + "Odile Marsh`",
+        "[a](" + "u" * 600 + ") Odile Marsh",
+        "!Odile Marsh",
+        "\\Odile Marsh",
         "Double ``Odile Marsh`` tick.",
         "A [see Odile Marsh](https://example.org) label.",
         "A ![Odile Marsh](/media/map.png) picture.",
@@ -198,7 +210,6 @@ async def test_it_skips_what_is_not_a_bare_mention(api, world, db, body):
         ("a\r\n\r\nOdile Marsh\r\n", "a\r\n\r\n[[Odile Marsh]]\r\n"),
         (":::gm\nX\n:::\nOdile Marsh", ":::gm\nX\n:::\n[[Odile Marsh]]"),
         ("> quote Odile Marsh", "> quote [[Odile Marsh]]"),
-        ("## Odile Marsh", "## [[Odile Marsh]]"),
     ],
 )
 async def test_what_the_renderer_draws_as_prose_is_linked(
@@ -514,3 +525,64 @@ async def test_the_ambiguity_sentence_names_no_page(api, world, db):
     r = await _link(api, world, page, mine)
     assert r.status_code == 422
     assert "Marsh" not in r.json()["detail"]
+
+
+async def test_an_unusable_occurrence_does_not_hide_a_good_one(api, world, db):
+    odile = await _page(db, world, "Odile Marsh")
+    page = await _page(
+        db,
+        world,
+        "Ledger",
+        "## Odile Marsh\n\n!Odile Marsh \\Odile Marsh then Odile Marsh.",
+    )
+    r = await _link(api, world, page, odile)
+    assert r.status_code == 200, r.text
+    assert (await _body(db, page)).endswith("then [[Odile Marsh]].")
+
+
+async def test_a_line_after_a_heading_list_or_quote_is_read_on_its_own(
+    api, world, db
+):
+    odile = await _page(db, world, "Odile Marsh")
+    for body, expected in [
+        ("# A `\nOdile Marsh `", "# A `\n[[Odile Marsh]] `"),
+        ("- item `\nOdile Marsh `", "- item `\n[[Odile Marsh]] `"),
+        ("> quoted Odile Marsh", "> quoted [[Odile Marsh]]"),
+    ]:
+        page = await _page(db, world, f"L {body[:6]}", body)
+        r = await _link(api, world, page, odile)
+        assert r.status_code == 200, (body, r.text)
+        assert await _body(db, page) == expected
+
+
+async def test_a_title_no_link_can_name_is_left_out_of_the_report(api, world, db):
+    odd = await _page(db, world, "Odile #1")
+    page = await _page(db, world, "Ledger", "We met Odile #1 there.")
+    assert not await _listed(api, world, page, odd)
+
+
+async def test_a_page_too_long_to_take_the_link_is_refused(api, world, db):
+    odile = await _page(db, world, "Odile Marsh")
+    body = "Odile Marsh " + "x" * (99_999 - 12)
+    page = await _page(db, world, "Ledger", body)
+    r = await _link(api, world, page, odile)
+    assert r.status_code == 422
+    assert await _body(db, page) == body
+
+
+async def test_the_link_is_written_to_the_audit_log(api, world, db):
+    from app.models.audit_log import AuditLog
+
+    odile = await _page(db, world, "Odile Marsh")
+    page = await _page(db, world, "Ledger", "Odile Marsh came.")
+    out = (await _link(api, world, page, odile)).json()
+    row = await db.scalar(
+        select(AuditLog).where(
+            AuditLog.event == "lore.mention_linked",
+            AuditLog.target_id == str(page.id),
+        )
+    )
+    assert row is not None
+    assert row.actor_id == world.id("dana")
+    assert out["undo_version_id"] in str(row.context)
+    assert "Odile" not in row.description
