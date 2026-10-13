@@ -43,15 +43,16 @@ test.describe("J8 a GM deletes an empty session", () => {
       proposed_times: [new Date(Date.now() + 40 * 86_400_000).toISOString()],
     });
 
+    const project = test.info().project.name;
     await page.goto(`/sessions/${made.id}`);
-    await page.getByRole("button", { name: /Manage/ }).click();
-    await page.getByRole("menuitem", { name: "Delete the session…" }).click();
+    await activate(project, page.getByRole("button", { name: /Manage/ }));
+    await activate(project, page.getByRole("menuitem", { name: "Delete the session…" }));
 
     const dialog = page.getByRole("dialog", { name: /^Delete / });
     await expect(dialog).toContainText("It is removed for good, and nobody is told.");
     // Not in a series, so it says nothing of one.
     await expect(dialog).not.toContainText("series");
-    await dialog.getByRole("button", { name: "Delete it" }).click();
+    await activate(project, dialog.getByRole("button", { name: "Delete it" }));
 
     await page.waitForURL(new RegExp(`/campaigns/${campaignId}/sessions$`));
     await expect(page.getByText(`J8 a session made by mistake`).first()).toHaveCount(0);
@@ -75,7 +76,7 @@ test.describe("J8 a GM deletes an empty session", () => {
     await api(page, "PUT", `/api/sessions/${made.id}/rsvp`, { status: "yes" });
 
     await page.goto(`/sessions/${made.id}`);
-    await page.getByRole("button", { name: /Manage/ }).click();
+    await activate(test.info().project.name, page.getByRole("button", { name: /Manage/ }));
     await expect(page.getByRole("menuitem", { name: "Cancel the session" })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: /Delete/ })).toHaveCount(0);
 
@@ -84,6 +85,16 @@ test.describe("J8 a GM deletes an empty session", () => {
     expect(refused.status()).toBe(409);
   });
 });
+
+/**
+ * Press something the way this project's person would: a pointer on the
+ * desktop, a thumb on the phone, Enter on the keyboard.
+ */
+async function activate(project, target) {
+  if (project === "keyboard") await target.press("Enter");
+  else if (project === "phone") await target.tap();
+  else await target.click();
+}
 
 async function api(page, method, url, body) {
   const response = await page.request.fetch(url, {
