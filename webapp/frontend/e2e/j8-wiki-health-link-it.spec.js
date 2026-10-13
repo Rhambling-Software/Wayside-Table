@@ -9,7 +9,7 @@
 // NOT RUN when written (#1157): the machine it was written on has no browser
 // stack. Read it as a draft until a CI run has passed it.
 
-import { test, expect, openAs } from "./fixtures.js";
+import { test, expect, openAs, campaign } from "./fixtures.js";
 
 async function api(page, method, url, data) {
   const response = await page.request.fetch(url, { method, data });
@@ -43,7 +43,7 @@ test.describe("J8 — Link it on Wiki health (#1157)", () => {
     mentionerTitle = `Ledger ${tag}`;
     dana = await openAs(browser, testInfo, "dana");
     const mine = await api(dana.page, "GET", "/api/campaigns");
-    campaignId = mine.find((c) => c.name === "The Amberwake Accord")?.id;
+    campaignId = mine.find((c) => c.name === campaign.name)?.id;
     expect(campaignId, "the seed made The Amberwake Accord, and Dana runs it").toBeTruthy();
     const lore = `/api/campaigns/${campaignId}/lore`;
     target = await api(dana.page, "POST", lore, {
@@ -67,7 +67,8 @@ test.describe("J8 — Link it on Wiki health (#1157)", () => {
     await dana.context?.close();
   });
 
-  test("Link it links the mention in one press, and Undo puts the page back", async (_fixtures, testInfo) => {
+  test("Link it links the mention in one press, and Undo puts the page back", async ({ browser }, testInfo) => {
+    expect(browser).toBeTruthy();
     const project = testInfo.project.name;
     const { page } = dana;
     await page.goto(`/campaigns/${campaignId}/wiki/health`);
@@ -92,7 +93,8 @@ test.describe("J8 — Link it on Wiki health (#1157)", () => {
     await expect(page.getByRole("button", { name: `Link it: ${targetTitle} in ${mentionerTitle}` })).toHaveCount(0);
   });
 
-  test("Undo from the line puts the page back", async (_fixtures, testInfo) => {
+  test("Undo from the line puts the page back", async ({ browser }, testInfo) => {
+    expect(browser).toBeTruthy();
     const project = testInfo.project.name;
     const { page } = dana;
     // The first test linked it; make a new mention to undo.
