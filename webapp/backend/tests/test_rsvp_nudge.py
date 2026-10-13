@@ -453,7 +453,9 @@ async def test_an_unlinked_player_who_muted_the_campaign_is_not_counted(
 ):
     session = discord_table["session"]
     people = discord_table["people"]
-    db.add(CampaignMute(user_id=people["dev"].id, campaign_id=discord_table["campaign"].id))
+    db.add(
+        CampaignMute(user_id=people["dev"].id, campaign_id=discord_table["campaign"].id)
+    )
     await db.flush()
     with patch(PUBLISH) as publish:
         resp = await gm_client.post(f"/api/sessions/{session.id}/remind-unanswered")
@@ -471,7 +473,9 @@ async def test_nobody_left_to_remind_is_refused_and_claims_nothing(
     people = discord_table["people"]
     await _answer(db, session, people["ana"], RsvpStatus.yes)
     await _answer(db, session, people["bea"], RsvpStatus.yes)
-    db.add(CampaignMute(user_id=people["dev"].id, campaign_id=discord_table["campaign"].id))
+    db.add(
+        CampaignMute(user_id=people["dev"].id, campaign_id=discord_table["campaign"].id)
+    )
     await db.flush()
     with patch(PUBLISH) as publish:
         resp = await gm_client.post(f"/api/sessions/{session.id}/remind-unanswered")
