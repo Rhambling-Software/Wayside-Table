@@ -500,9 +500,25 @@ export const fetchLoreVersions = (campaignId, entryId) =>
  * restore is itself undoable — never the old plain PATCH the pre-lane-8
  * article page did instead (the survey's "never called" bug).
  */
-export const restoreLoreVersion = (campaignId, entryId, versionId) =>
-  request(`${BASE}/${campaignId}/lore/${entryId}/versions/${versionId}/restore`, {
+export const restoreLoreVersion = (campaignId, entryId, versionId, { ifVersionId = null } = {}) =>
+  request(
+    `${BASE}/${campaignId}/lore/${entryId}/versions/${versionId}/restore` +
+      (ifVersionId ? `?if_version_id=${encodeURIComponent(ifVersionId)}` : ""),
+    { method: "POST" },
+  );
+
+/**
+ * Wiki health's "Link it" (D301, GM only): link the first plain mention of
+ * page `toId` in page `fromId`'s text, as the GM's own edit. Answers
+ * `{from, to, written, version_id, undo_version_id}`; 409 when the mention is
+ * no longer there (nothing changed), 422 when the name can't be written from
+ * here. Undo is `restoreLoreVersion(…, undo_version_id, {ifVersionId:
+ * version_id})`, refused with a 409 if the page has changed since.
+ */
+export const linkWikiMention = (campaignId, fromId, toId) =>
+  request(`${BASE}/${campaignId}/lore/${fromId}/link-mention`, {
     method: "POST",
+    body: JSON.stringify({ to: toId }),
   });
 
 /** Entries in the trash, with when each is gone for good (WIKI-18, GM only). */

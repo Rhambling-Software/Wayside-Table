@@ -4868,6 +4868,54 @@ async def get_wiki_recent(
     }
 
 
+class LinkMentionIn(BaseModel):
+    to: uuid.UUID
+
+
+@router.post("/{campaign_id}/lore/{entry_id}/link-mention")
+async def link_wiki_mention(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    data: LinkMentionIn,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Wiki health's "Link it" (D301): link the first bare mention of page
+    ``to`` in this page's text, as this GM's ordinary edit. 409 when the
+    mention is no longer there; nothing changes then. ``undo_version_id`` is
+    the version to put back (``.../versions/{id}/restore?if_version_id=...``)."""
+    try:
+        done = await wiki_health.link_mention(
+            db, campaign_id, entry_id, data.to, editor_id=current_user.id
+        )
+    except wiki_health.LinkMentionError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+    from app.services import audit_service
+
+    await audit_service.log_event(
+        db,
+        event="lore.mention_linked",
+        description="A mention was linked from Wiki health",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="lore_entry",
+        target_id=str(entry_id),
+        context={
+            "to": str(done.target.id),
+            "version_id": str(done.version_id),
+            "undo_version_id": str(done.undo_version_id),
+        },
+    )
+    await db.commit()
+    return {
+        "from": {"id": str(done.mentioner.id), "title": done.mentioner.title},
+        "to": {"id": str(done.target.id), "title": done.target.title},
+        "written": done.written,
+        "version_id": str(done.version_id),
+        "undo_version_id": str(done.undo_version_id),
+    }
+
+
 @router.get("/{campaign_id}/wiki/health")
 async def get_wiki_health(
     campaign_id: uuid.UUID,
@@ -6109,10 +6157,14 @@ async def restore_lore_version(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     version_id: uuid.UUID,
+    if_version_id: uuid.UUID | None = None,
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Roll a lore entry back to one of its earlier versions (#408).
+
+    ``if_version_id`` (D301, Wiki health's Undo): put it back only if the page
+    is still at that version; otherwise 409 and nothing changes.
 
     The version history has always been visible and never actionable, so
     recovering from a bad edit meant copying an old body out of the history
@@ -6134,6 +6186,24 @@ async def restore_lore_version(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You cannot restore an earlier version of this lore entry",
+        )
+
+    from app.models.lore_entry import LoreEntry
+
+    # Held until this request ends, and the page read again under the lock, so
+    # the snapshot taken before the restore is the page as it is now.
+    await db.execute(
+        sel(LoreEntry.version_id).where(LoreEntry.id == entry.id).with_for_update()
+    )
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id, fresh=True)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    if if_version_id is not None and entry.version_id != if_version_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The page has changed since. See its History.",
         )
 
     # Scoped to this entry, so a version id belonging to another entry — or
@@ -7980,7 +8050,10 @@ async def export_campaign(
         for note in (
             (
                 await db.execute(
-                    sel(SessionNote).where(SessionNote.session_id.in_(all_session_ids))
+                    sel(SessionNote)
+                    .join(Session, Session.id == SessionNote.session_id)
+                    .where(Session.campaign_id == campaign_id)
+                    .order_by(SessionNote.created_at, SessionNote.id)
                 )
             )
             .scalars()
@@ -7990,9 +8063,10 @@ async def export_campaign(
         for att in (
             (
                 await db.execute(
-                    sel(SessionAttendance).where(
-                        SessionAttendance.session_id.in_(all_session_ids)
-                    )
+                    sel(SessionAttendance)
+                    .join(Session, Session.id == SessionAttendance.session_id)
+                    .where(Session.campaign_id == campaign_id)
+                    .order_by(SessionAttendance.noted_at, SessionAttendance.id)
                 )
             )
             .scalars()
@@ -8086,11 +8160,17 @@ async def export_campaign(
         relationships = list(
             (
                 await db.execute(
-                    sel(LoreRelationship).where(
+                    sel(LoreRelationship)
+                    .join(LoreEntry, LoreEntry.id == LoreRelationship.from_entry_id)
+                    .where(
                         LoreRelationship.campaign_id == campaign_id,
-                        LoreRelationship.from_entry_id.in_(lore_ids),
+                        # ``all_pages``, as a join: a list of their ids would
+                        # carry an argument a page (#1113).
+                        LoreEntry.campaign_id == campaign_id,
+                        LoreEntry.proposed_by_bot == False,  # noqa: E712
                         LoreRelationship.proposed_by_bot == False,  # noqa: E712
                     )
+                    .order_by(LoreRelationship.created_at, LoreRelationship.id)
                 )
             )
             .scalars()
@@ -8099,8 +8179,18 @@ async def export_campaign(
         for app_ in (
             (
                 await db.execute(
-                    sel(LoreSessionAppearance).where(
-                        LoreSessionAppearance.lore_entry_id.in_(lore_ids)
+                    sel(LoreSessionAppearance)
+                    .join(
+                        LoreEntry, LoreEntry.id == LoreSessionAppearance.lore_entry_id
+                    )
+                    .where(
+                        LoreEntry.campaign_id == campaign_id,
+                        LoreEntry.proposed_by_bot == False,  # noqa: E712
+                    )
+                    .order_by(
+                        LoreSessionAppearance.created_at,
+                        LoreSessionAppearance.lore_entry_id,
+                        LoreSessionAppearance.session_id,
                     )
                 )
             )
@@ -8113,8 +8203,17 @@ async def export_campaign(
         for owner in (
             (
                 await db.execute(
-                    sel(LoreEntryOwner).where(
-                        LoreEntryOwner.lore_entry_id.in_(lore_ids)
+                    sel(LoreEntryOwner)
+                    .join(LoreEntry, LoreEntry.id == LoreEntryOwner.lore_entry_id)
+                    .where(
+                        LoreEntry.campaign_id == campaign_id,
+                        LoreEntry.proposed_by_bot == False,  # noqa: E712
+                    )
+                    .order_by(
+                        LoreEntryOwner.created_at,
+                        LoreEntryOwner.lore_entry_id,
+                        LoreEntryOwner.user_id,
+                        LoreEntryOwner.owner_role,
                     )
                 )
             )
@@ -8132,9 +8231,13 @@ async def export_campaign(
         for alias in (
             (
                 await db.execute(
-                    sel(LoreEntryAlias).where(
-                        LoreEntryAlias.lore_entry_id.in_(lore_ids)
+                    sel(LoreEntryAlias)
+                    .join(LoreEntry, LoreEntry.id == LoreEntryAlias.lore_entry_id)
+                    .where(
+                        LoreEntry.campaign_id == campaign_id,
+                        LoreEntry.proposed_by_bot == False,  # noqa: E712
                     )
+                    .order_by(LoreEntryAlias.created_at, LoreEntryAlias.id)
                 )
             )
             .scalars()
@@ -8168,7 +8271,14 @@ async def export_campaign(
         for app_ in (
             (
                 await db.execute(
-                    sel(NPCAppearance).where(NPCAppearance.npc_id.in_(npc_ids))
+                    sel(NPCAppearance)
+                    .join(NPC, NPC.id == NPCAppearance.npc_id)
+                    .where(NPC.campaign_id == campaign_id)
+                    .order_by(
+                        NPCAppearance.created_at,
+                        NPCAppearance.npc_id,
+                        NPCAppearance.session_id,
+                    )
                 )
             )
             .scalars()

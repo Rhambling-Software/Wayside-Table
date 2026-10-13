@@ -155,7 +155,9 @@ export async function openAs(browser, testInfo, who) {
 
 /** Sign out through the product, and forget the issuer's session too. */
 export async function signOut(page) {
-  await page.goto("/auth/logout");
+  // A POST since #1163: a GET to /auth/logout ends nothing. page.request shares
+  // the context's cookies, so this clears the session cookie the page holds.
+  await page.request.post("/auth/logout");
   await page.goto(`${OIDC_ORIGIN}/forget`);
 }
 

@@ -1117,8 +1117,13 @@ land before the tag**, or the release body comes out empty.
    git push origin vX.Y.Z
    ```
 
-5. **Confirm the release published** with the changelog body, then deploy —
-   dev first, then production (see "Updating Production" below).
+5. **Check the release page exists** once the tag's workflow run is done: open
+   the release for `vX.Y.Z` on Forgejo and see that it carries a body. The
+   job's last step fails when it does not, but a red run nobody opens is no
+   alarm. A section over 60,000 characters is cut to its preamble, a count per
+   heading and a link to `CHANGELOG.md` at the tag (`release-notes` in
+   `scripts/changelog.py`; #1154). Then deploy — dev first, then production
+   (see "Updating Production" below).
 
 ### Cutting a prerelease
 
@@ -1138,8 +1143,12 @@ Production").
 3. **Open a `chore(release): vX.Y.Z-rcN` PR** and merge it once CI is green.
 4. **Tag and push:** `git tag -a vX.Y.Z-rcN -m "vX.Y.Z-rcN"` then
    `git push origin vX.Y.Z-rcN`.
-5. **The images are `:X.Y.Z-rcN` only.** A prerelease never moves `:latest`.
-6. **Deploy it to dev** (the `/qb-deploy-dev` skill, or "Running from Published
+5. **Check the release page exists** after the tag's workflow run: the
+   prerelease for `vX.Y.Z-rcN`, flagged as a prerelease, with a body. Over
+   60,000 characters the body is the first line, a count per heading and a link
+   to `changelog.d/` at the tag.
+6. **The images are `:X.Y.Z-rcN` only.** A prerelease never moves `:latest`.
+7. **Deploy it to dev** (the `/qb-deploy-dev` skill, or "Running from Published
    Images" below).
 
 The final release then follows the steps above: the same changelog fragments,

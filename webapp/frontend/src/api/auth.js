@@ -35,6 +35,33 @@ export const updateMe = (data) =>
   });
 
 /**
+ * End the session (#1163). A POST: a GET that signs you out is one any link,
+ * image or prefetch can follow. The server drops the session, clears the
+ * cookie and answers `{ redirect }`, the page to land on.
+ */
+export const logout = () =>
+  request("/auth/logout", {
+    method: "POST",
+    handleUnauthorized: false,
+    cache: false,
+    errorMessage: "Failed to sign out",
+  });
+
+/**
+ * Sign out and leave with a full page load, as the old anchor did.
+ *
+ * Signed out means the server said so: the page is left only after a success
+ * response. Any failure (offline, 403, 5xx) rejects and leaves the caller
+ * where it was, still signed in, so the caller can say so. Never swallow it
+ * here: on a shared computer a screen that looks signed out over a live
+ * session is worse than an error. And never fall back to a GET.
+ */
+export async function signOutAndLeave() {
+  const body = await logout();
+  window.location.assign(body?.redirect || "/login");
+}
+
+/**
  * Admin: list all users.
  */
 export const fetchAdminUsers = () =>
