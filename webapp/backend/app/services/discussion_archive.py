@@ -110,7 +110,8 @@ async def export_threads(
     people = list(
         (
             await db.execute(
-                select(DiscussionAudiencePerson).where(
+                select(DiscussionAudiencePerson)
+                .where(
                     DiscussionAudiencePerson.thread_id.in_(live_threads)
                     | DiscussionAudiencePerson.post_id.in_(live_posts)
                 )
