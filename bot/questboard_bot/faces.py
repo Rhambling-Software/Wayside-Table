@@ -425,46 +425,6 @@ def reminder(extra: dict) -> discord.Embed:
     )
 
 
-PLAIN_LIMIT = 40
-_ZW = "\u200b"
-
-
-def plain(text: object, limit: int = PLAIN_LIMIT) -> str:
-    """Person-written text made safe to put in a plain-text post.
-
-    A title, campaign name or display name is typed by a user, and a message
-    sent as text (not an embed) renders markdown, parses mentions and makes
-    links. What the result guarantees:
-
-    * one line: any run of whitespace, newlines and control characters is one
-      space, so nothing can start a heading, quote, list or ``-#`` line;
-    * at most ``limit`` characters (then ``…``), so a long title cannot push
-      the real link out of the 2000-character message;
-    * no live mention: ``@everyone``, ``@here``, ``<@id>``, ``<@&id>`` are
-      broken, and every ``<`` and ``>`` is followed by a zero-width space;
-    * no markdown: ``*``, ``_``, backticks, ``~``, ``|`` and ``\\`` are escaped, and
-      ``[`` and ``]`` are, so ``[text](url)`` is not a masked link;
-    * no autolink: ``://`` and a dot between word characters (bare domains,
-      invite links such as ``discord.gg/x``) are broken with a zero-width
-      space, and a leading ``#`` ``>`` ``-`` is too.
-
-    It is the second line of defence; the post also goes out with an exact
-    ``AllowedMentions`` (``mention_ids``).
-    """
-    out = " ".join(re.sub(r"[\x00-\x1f\x7f\u2028\u2029]+", " ", str(text)).split())
-    if len(out) > limit:
-        out = out[: max(0, limit - 1)].rstrip() + "…"
-    out = discord.utils.escape_markdown(out)
-    out = discord.utils.escape_mentions(out)
-    out = out.replace("[", "\\[").replace("]", "\\]")
-    out = out.replace("<", "<" + _ZW).replace(">", ">" + _ZW)
-    out = out.replace("://", ":" + _ZW + "//")
-    out = re.sub(r"(?<=\w)\.(?=\w)", "." + _ZW, out)
-    if out[:1] in ("#", ">", "-", "+"):
-        out = _ZW + out
-    return out
-
-
 def safe_link(url: object, base_urls: tuple[str, ...] | list[str] | None) -> str | None:
     """A backend-supplied link, or None when it cannot be trusted in a post.
 
@@ -476,7 +436,7 @@ def safe_link(url: object, base_urls: tuple[str, ...] | list[str] | None) -> str
     text = str(url or "")
     if not text.startswith(("https://", "http://")) or len(text) > 300:
         return None
-    if re.search(r"[\s\x00-\x1f\x7f<>\u2028\u2029]", text):
+    if re.search(r"[\s\x00-\x1f\x7f<>  ]", text):
         return None
     host = (urlsplit(text).hostname or "").lower()
     if not host:
@@ -498,6 +458,47 @@ def mention_ids(extra: dict, *, max_mentions: int = 40) -> list[str]:
     return ids[:max_mentions] if max_mentions else ids
 
 
+def session_label(extra: dict) -> str:
+    """"Session 14" from the integer number, else "the session".
+
+    Never the title: a pinging line carries no text a person typed.
+    """
+    number = extra.get("number")
+    if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+        return f"Session {number}"
+    return "the session"
+
+
+def _mention_line(extra: dict, max_mentions: int) -> str:
+    ids = mention_ids(extra, max_mentions=0)
+    mentions = " ".join(f"<@{u}>" for u in ids[:max_mentions])
+    if len(ids) > max_mentions:
+        mentions += f" and {len(ids) - max_mentions} more"
+    return mentions
+
+
+def nudge_card(extra: dict, *, what: str) -> discord.Embed:
+    """The embed that rides with a nudge: which session, and who is not linked.
+
+    Everything a person typed (the session's title, the campaign's name,
+    display names) is here and not in the pinging line: an embed's mentions
+    ping nobody. *what* is "answered" or "voted".
+    """
+    unlinked = [str(n) for n in (extra.get("unlinked_names") or []) if n]
+    shown = ""
+    if unlinked:
+        shown = names_list(unlinked[:10])
+        if len(unlinked) > 10:
+            shown += f" and {len(unlinked) - 10} more"
+        shown += ". `/link` connects your account, so your reaction counts."
+    return face(
+        "accent",
+        f"Who hasn't {what}{SEP}{session_name(extra)}",
+        fields=[("Not linked yet", shown, True)],
+        footer=_campaign(extra),
+    )
+
+
 def vote_nudge(
     extra: dict,
     poll_url: str | None = None,
@@ -505,18 +506,15 @@ def vote_nudge(
     max_mentions: int = 40,
     base_urls: tuple[str, ...] | list[str] | None = None,
 ) -> str:
-    """EX-027: one line naming who has not voted, with a way to the poll.
+    """EX-027: one line of mentions saying voting is open, with a way to the poll.
 
-    Plain text, not an embed, because a mention inside an embed pings nobody.
-    People who have not linked their Discord cannot be mentioned, so they are
-    named, with the one thing that fixes it (#392).
+    Plain text, because a mention inside an embed pings nobody. It carries no
+    text a person typed: mentions of validated ids, fixed words, the session
+    number, a time and links the bot or the backend made (``nudge_card`` holds
+    the rest). People who have not linked are named in that card (#392).
     """
-    name = plain(session_name(extra))
-    ids = mention_ids(extra, max_mentions=0)
-    unlinked = [plain(n) for n in (extra.get("unlinked_names") or []) if n]
-    mentions = " ".join(f"<@{u}>" for u in ids[:max_mentions])
-    if len(ids) > max_mentions:
-        mentions += f" and {len(ids) - max_mentions} more"
+    name = session_label(extra)
+    mentions = _mention_line(extra, max_mentions)
     closes = epoch(extra.get("closes_at"))
     line = (
         f"Voting on {name} closes <t:{closes}:R>."
@@ -524,8 +522,6 @@ def vote_nudge(
         else f"Voting on {name} is still open."
     )
     line += " Which times work?"
-    # The poll link is built by the bot from Discord ids; the session link is
-    # the backend's, so it is checked and wrapped (``safe_link``).
     if poll_url:
         line += f" [The poll]({poll_url})"
     else:
@@ -533,11 +529,6 @@ def vote_nudge(
         if target:
             line += f" Vote in Quest Board: {target}"
     text = f"{mentions} {line}" if mentions else line
-    if unlinked:
-        shown = names_list(unlinked[:10])
-        if len(unlinked) > 10:
-            shown += f" and {len(unlinked) - 10} more"
-        text += f"\nNot linked yet: {shown}. `/link` connects your account, so your reactions count."
     return text[:2000]
 
 
@@ -547,38 +538,24 @@ def rsvp_nudge(
     max_mentions: int = 40,
     base_urls: tuple[str, ...] | list[str] | None = None,
 ) -> str:
-    """D302, D303: one line naming only who has not answered "Are you in?".
+    """D302, D303: one line of mentions asking who has not answered "Are you in?".
 
-    Plain text, because a mention inside an embed pings nobody. A linked
-    account is mentioned; one that is not linked is named, with the one thing
-    that fixes it (as the vote nudge does, #392). The time is a Discord
-    timestamp, so each reader sees it in their own zone. The way to answer is
-    the confirmed post's own: the same three reactions, in the same words
-    (``CONFIRMED_FOOTER``), which the bot puts on this message and counts
-    the same way; the session page is the other way.
+    Plain text, so the mentions ping, and so carrying nothing a person typed:
+    validated ids, fixed words, the session number, a Discord timestamp (each
+    reader sees their own zone) and the backend's link. The way to answer is
+    the confirmed post's own, in the same words (``CONFIRMED_FOOTER``): the bot
+    puts the same three reactions on this message and counts them the same way.
+    The title, campaign and unlinked names are in ``nudge_card``.
     """
-    name = plain(session_name(extra))
-    ids = mention_ids(extra, max_mentions=0)
-    unlinked = [plain(n) for n in (extra.get("unlinked_names") or []) if n]
-    mentions = " ".join(f"<@{u}>" for u in ids[:max_mentions])
-    if len(ids) > max_mentions:
-        mentions += f" and {len(ids) - max_mentions} more"
+    mentions = _mention_line(extra, max_mentions)
     stamp = epoch(extra.get("confirmed_time"))
-    line = f"Are you in for {name}"
+    line = f"Are you in for {session_label(extra)}"
     line += f", <t:{stamp}:F>?" if stamp is not None else "?"
     line += f" {CONFIRMED_FOOTER}"
     target = safe_link(link_of(extra), base_urls)
     if target:
         line += f" Session page: {target}"
     text = f"{mentions} {line}" if mentions else line
-    if unlinked:
-        shown = names_list(unlinked[:10])
-        if len(unlinked) > 10:
-            shown += f" and {len(unlinked) - 10} more"
-        text += (
-            f"\nNot linked yet: {shown}. `/link` connects your account, so "
-            "your reaction counts."
-        )
     return text[:2000]
 
 

@@ -1023,6 +1023,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         ]
         await channel.send(
             content=faces.vote_nudge(extra, poll_url, base_urls=self._own_urls()),
+            embed=faces.nudge_card(extra, what="voted"),
             allowed_mentions=discord.AllowedMentions(
                 everyone=False,
                 roles=False,
@@ -1058,6 +1059,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         """
         message = await channel.send(
             content=faces.rsvp_nudge(extra, base_urls=self._own_urls()),
+            embed=faces.nudge_card(extra, what="answered"),
             allowed_mentions=discord.AllowedMentions(
                 everyone=False,
                 roles=False,

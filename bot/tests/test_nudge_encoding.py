@@ -1,31 +1,102 @@
-"""What the nudge posts guarantee about person-written text and links (#1158).
+"""The pinging line of a nudge carries nothing a person typed (#1158).
 
-Titles, campaign names and display names are typed by users; the session link
-comes from the backend. Neither may ping, link, or take over the layout of a
-plain-text post.
+Escaping user text for Discord's markdown parser is a losing game, so the
+design does not try: the plain-text ``content`` is built only from validated
+numeric ids, fixed words, the session number, a time the bot renders and links
+the bot or backend made. The title, campaign name and display names ride in an
+embed on the same message, where a mention pings nobody.
 """
 
-from questboard_bot import faces
+from unittest.mock import AsyncMock
 
-SESSION_URL = "https://questboard.example.com/sessions/aaaaaaaa-bbbb"
+from questboard_bot import faces
+from questboard_bot.cogs.notifications import NotificationsCog
+
+SESSION_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+SESSION_URL = f"https://questboard.example.com/sessions/{SESSION_ID}"
 BASES = ["https://questboard.example.com"]
+
+HOSTILE = (
+    "@everyone @here <@123> <@&456> [x](http://evil) `tick` \\\\ \\* "
+    "\n# heading\n> quote\n-# small discord.gg/abc https://evil.example.org"
+)
 
 
 def _extra(**over) -> dict:
     return {
         "number": 14,
+        "title": "The Amberwake Council",
+        "campaign_name": "Westmarch",
         "confirmed_time": "2026-09-22T19:00:00+00:00",
         "discord_user_ids": ["101", "102"],
         "unlinked_names": ["Ines"],
+        "closes_at": "2026-09-20T19:00:00+00:00",
         "session_url": SESSION_URL,
         **over,
     }
 
 
-def test_the_link_is_the_backends_on_our_host_and_wrapped():
+def _hostile(**over) -> dict:
+    return _extra(
+        title=HOSTILE, campaign_name=HOSTILE, unlinked_names=[HOSTILE], **over
+    )
+
+
+def test_the_rsvp_line_is_byte_identical_whatever_the_title_says():
+    plain = faces.rsvp_nudge(_extra(), base_urls=BASES)
+    assert faces.rsvp_nudge(_hostile(), base_urls=BASES) == plain
+
+
+def test_the_vote_line_is_byte_identical_whatever_the_title_says():
+    plain = faces.vote_nudge(_extra(), base_urls=BASES)
+    assert faces.vote_nudge(_hostile(), base_urls=BASES) == plain
+    assert faces.vote_nudge(_hostile(), "https://discord.com/channels/1/2/3") == (
+        faces.vote_nudge(_extra(), "https://discord.com/channels/1/2/3")
+    )
+
+
+def test_even_with_no_number_the_title_never_enters_the_line():
+    plain = faces.rsvp_nudge(_extra(number=None), base_urls=BASES)
+    assert faces.rsvp_nudge(_hostile(number=None), base_urls=BASES) == plain
+    assert "Are you in for the session" in plain
+
+
+def test_the_line_has_only_ids_fixed_words_a_time_and_the_link():
     text = faces.rsvp_nudge(_extra(), base_urls=BASES)
-    assert f"Session page: <{SESSION_URL}>" in text
+    assert text == (
+        "<@101> <@102> Are you in for Session 14, "
+        "<t:1790103600:F>? "
+        "React ✅ if you are in, ❌ if you are not, ❔ if you might. "
+        f"Session page: <{SESSION_URL}>"
+    )
+    assert "\n" not in text and "!" not in text
+
+
+def test_the_hostile_text_is_in_the_embed_where_it_pings_nobody():
+    card = faces.nudge_card(_hostile(), what="answered")
+    assert "@everyone" in (card.title or "")  # present, and inert there
+    assert card.fields and "Not linked yet" == card.fields[0].name
+
+
+def test_only_numeric_ids_are_ever_mentioned():
+    ids = ["101", "<@&456>", "@everyone", "12 34", "", "٣٣", "101"]
+    assert faces.mention_ids({"discord_user_ids": ids}) == ["101"]
+    text = faces.rsvp_nudge(_extra(discord_user_ids=ids))
+    assert text.count("<@") == 1 and "<@101>" in text
+
+
+def test_the_mention_list_is_capped_and_the_line_fits():
+    ids = [str(10**17 + i) for i in range(60)]
+    text = faces.rsvp_nudge(_extra(discord_user_ids=ids), base_urls=BASES)
+    assert text.count("<@") == 40 and "and 20 more" in text
+    assert len(text) <= 2000 and f"<{SESSION_URL}>" in text
+
+
+def test_the_link_is_the_backends_on_our_host_and_wrapped():
     assert faces.safe_link(SESSION_URL, BASES) == f"<{SESSION_URL}>"
+    assert f"Session page: <{SESSION_URL}>" in faces.rsvp_nudge(
+        _extra(), base_urls=BASES
+    )
 
 
 def test_a_link_off_our_host_or_not_http_is_dropped():
@@ -42,66 +113,38 @@ def test_a_link_off_our_host_or_not_http_is_dropped():
         None,
     ):
         assert faces.safe_link(bad, BASES) is None, bad
-    text = faces.rsvp_nudge(
-        _extra(session_url="https://evil.example.org/x"), base_urls=BASES
-    )
-    assert "evil" not in text and "Session page" not in text
-
-
-def test_a_title_is_one_line_with_no_heading_quote_or_list():
-    out = faces.plain("line one\n# Heading\n> quote\n- item\n-# small\r\nend")
-    assert "\n" not in out and "\r" not in out
-    for lead in ("# Heading", "> quote", "-# small", "- item"):
-        assert faces.plain(lead)[0] not in "#>-+"
-
-
-def test_backticks_and_angle_brackets_are_neutralised():
-    out = faces.plain("`code` <b> > y")
-    assert "`code`" not in out
-    assert "<b>" not in out
-
-
-def test_bare_urls_and_invites_do_not_become_links():
-    out = faces.plain("see https://evil.example.org/x and discord.gg/abc and evil.com")
-    assert "://" not in out
-    assert "discord.gg" not in out and "evil.com" not in out
-    assert "evil" in out  # still readable
-
-
-def test_a_long_title_is_capped_and_cannot_push_the_link_out():
-    extra = _extra(
-        number=None,
-        title="x" * 5000,
-        unlinked_names=["n" * 500] * 30,
-        discord_user_ids=[str(10**17 + i) for i in range(60)],
-    )
-    text = faces.rsvp_nudge(extra, base_urls=BASES)
-    assert len(text) <= 2000
-    assert f"Session page: <{SESSION_URL}>" in text
-    assert "x" * 100 not in text
-    assert faces.plain("x" * 5000).endswith("…")
-    assert len(faces.plain("x" * 5000)) <= faces.PLAIN_LIMIT
-
-
-def test_display_names_get_the_same_treatment_as_titles():
-    hostile = "Eve\n# big\n> q @everyone [x](http://evil) discord.gg/x `c`"
     for text in (
-        faces.rsvp_nudge(_extra(unlinked_names=[hostile])),
-        faces.vote_nudge({"discord_user_ids": [], "unlinked_names": [hostile]}),
+        faces.rsvp_nudge(
+            _extra(session_url="https://evil.example.org/x"), base_urls=BASES
+        ),
+        faces.vote_nudge(
+            _extra(session_url="https://evil.example.org/x"), base_urls=BASES
+        ),
     ):
-        names_line = text.split("Not linked yet: ", 1)[1].split(". `/link`", 1)[0]
-        assert "\n" not in names_line
-        assert "@everyone" not in text and "](http://evil)" not in text
-        assert "discord.gg" not in text
+        assert "evil" not in text
 
 
-def test_the_vote_nudge_link_is_checked_too():
-    ok = faces.vote_nudge(
-        {"session_url": SESSION_URL, "discord_user_ids": ["1"]}, base_urls=BASES
-    )
-    assert f"Vote in Quest Board: <{SESSION_URL}>" in ok
-    bad = faces.vote_nudge(
-        {"session_url": "https://evil.example.org/x", "discord_user_ids": ["1"]},
-        base_urls=BASES,
-    )
-    assert "evil" not in bad
+async def test_a_hostile_event_pings_exactly_the_validated_ids(bot, channel):
+    cog = NotificationsCog(bot)
+    cog._resolve_channel = AsyncMock(return_value=(channel, None))
+    for event_type in ("rsvp_nudge", "session_vote_reminder"):
+        channel.send.reset_mock()
+        await cog.on_bot_notify(
+            {
+                "event_type": event_type,
+                "session_id": SESSION_ID,
+                "campaign_id": "11111111-2222-3333-4444-555555555555",
+                "guild_id": "777666555444333222",
+                "channel_id": "999888777666555444",
+                "extra": _hostile(
+                    discord_user_ids=["101", "<@&456>", "@everyone", "102"]
+                ),
+            }
+        )
+        kwargs = channel.send.call_args.kwargs
+        allowed = kwargs["allowed_mentions"]
+        assert allowed.everyone is False and allowed.roles is False
+        assert [u.id for u in allowed.users] == [101, 102]
+        assert "@everyone" not in kwargs["content"]
+        assert "evil" not in kwargs["content"] and "<@&" not in kwargs["content"]
+        assert kwargs["embed"] is not None

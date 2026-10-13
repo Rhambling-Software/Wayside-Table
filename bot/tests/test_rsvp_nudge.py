@@ -16,6 +16,7 @@ from questboard_bot.main import BOT_FEATURES
 
 SESSION_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 SESSION_URL = f"https://questboard.example.com/sessions/{SESSION_ID}"
+BASES = ["https://questboard.example.com"]
 AT = "2026-09-22T19:00:00+00:00"
 STAMP = int(datetime(2026, 9, 22, 19, 0, tzinfo=timezone.utc).timestamp())
 
@@ -50,22 +51,27 @@ def test_the_bot_says_it_can_post_the_nudge():
     assert "rsvp_nudge" in BOT_FEATURES
 
 
-def test_the_text_mentions_the_linked_and_names_the_unlinked():
+def test_the_text_mentions_the_linked_and_the_card_names_the_unlinked():
     text = faces.rsvp_nudge(_extra())
     assert text == (
         f"<@101> <@102> <@103> Are you in for Session 14, <t:{STAMP}:F>? "
         "React ✅ if you are in, ❌ if you are not, ❔ if you might. "
-        f"Session page: <{SESSION_URL}>\n"
-        "Not linked yet: Ines. `/link` connects your account, so your reaction counts."
+        f"Session page: <{SESSION_URL}>"
     )
     assert "!" not in text
+    card = faces.nudge_card(_extra(), what="answered")
+    assert "The Amberwake Council" in card.title
+    assert card.fields[0].name == "Not linked yet"
+    assert "Ines" in card.fields[0].value and "/link" in card.fields[0].value
+    assert card.footer.text == "Westmarch"
 
 
-def test_with_nobody_linked_there_are_no_mentions_and_the_names_remain():
+def test_with_nobody_linked_there_are_no_mentions():
     text = faces.rsvp_nudge(_extra(discord_user_ids=[], unlinked_names=["Ines", "Wes"]))
     assert "<@" not in text
     assert text.startswith("Are you in for Session 14")
-    assert "Not linked yet: Ines, Wes." in text
+    card = faces.nudge_card(_extra(unlinked_names=["Ines", "Wes"]), what="answered")
+    assert "Ines, Wes" in card.fields[0].value
 
 
 def test_with_no_link_or_time_it_still_asks_and_says_how():
@@ -94,8 +100,8 @@ async def test_the_post_pings_only_users_and_seeds_the_three_answers(
 
     channel.send.assert_called_once()
     kwargs = channel.send.call_args.kwargs
-    assert kwargs.get("embed") is None
-    assert kwargs["content"] == faces.rsvp_nudge(_extra())
+    assert kwargs["embed"].title.startswith("Who hasn't answered")
+    assert kwargs["content"] == faces.rsvp_nudge(_extra(), base_urls=BASES)
     mentions = kwargs["allowed_mentions"]
     assert mentions.everyone is False and mentions.roles is False
     assert [u.id for u in mentions.users] == [101, 102, 103]
@@ -144,72 +150,3 @@ async def test_an_event_type_this_bot_does_not_know_is_ignored(bot, channel):
     await cog.on_bot_notify(payload)
 
     channel.send.assert_not_called()
-
-
-# ── Nothing a person typed can ping (security review) ────────────────────────
-
-HOSTILE = "@everyone @here <@123> <@&456> [x](http://evil) **b**"
-
-
-def _assert_defused(text: str) -> None:
-    for live in ("@everyone", "@here", "<@123>", "<@&456>", "](http://evil)"):
-        assert live not in text
-
-
-def test_a_hostile_title_and_names_are_defused_in_the_nudge():
-    text = faces.rsvp_nudge(
-        _extra(number=None, title=HOSTILE, unlinked_names=[HOSTILE])
-    )
-    _assert_defused(text)
-
-
-def test_a_hostile_title_and_names_are_defused_in_the_vote_nudge():
-    text = faces.vote_nudge(
-        {"title": HOSTILE, "unlinked_names": [HOSTILE], "discord_user_ids": ["101"]}
-    )
-    _assert_defused(text)
-
-
-def test_only_numeric_ids_are_ever_mentioned():
-    ids = ["101", "<@&456>", "@everyone", "12 34", "", "٣٣", "101"]
-    assert faces.mention_ids({"discord_user_ids": ids}) == ["101"]
-    text = faces.rsvp_nudge(_extra(discord_user_ids=ids, unlinked_names=[]))
-    assert text.count("<@") == 1 and "<@101>" in text
-
-
-async def test_the_allowed_list_is_exact_for_a_hostile_event(bot, channel, message):
-    cog = NotificationsCog(bot)
-    cog._resolve_channel = AsyncMock(return_value=(channel, None))
-    extra = _extra(
-        number=None,
-        title=HOSTILE,
-        campaign_name=HOSTILE,
-        discord_user_ids=["101", "<@&456>", "@everyone"],
-        unlinked_names=[HOSTILE],
-    )
-    await cog.on_bot_notify(_payload(extra))
-    kwargs = channel.send.call_args.kwargs
-    allowed = kwargs["allowed_mentions"]
-    assert allowed.everyone is False and allowed.roles is False
-    assert [u.id for u in allowed.users] == [101]
-    _assert_defused(kwargs["content"])
-
-
-async def test_the_vote_nudge_sends_with_an_exact_allowed_list(bot, channel):
-    cog = NotificationsCog(bot)
-    cog._resolve_channel = AsyncMock(return_value=(channel, None))
-    payload = _payload(
-        {
-            "title": HOSTILE,
-            "discord_user_ids": ["101", "<@&456>"],
-            "unlinked_names": [HOSTILE],
-            "nonresponder_count": 3,
-        }
-    )
-    payload["event_type"] = "session_vote_reminder"
-    await cog.on_bot_notify(payload)
-    kwargs = channel.send.call_args.kwargs
-    allowed = kwargs["allowed_mentions"]
-    assert allowed.everyone is False and allowed.roles is False
-    assert [u.id for u in allowed.users] == [101]
-    _assert_defused(kwargs["content"])
