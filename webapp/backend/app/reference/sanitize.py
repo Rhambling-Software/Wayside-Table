@@ -104,6 +104,32 @@ _MD_AUTOLINK = re.compile(rf"(?i)<\s*(?:{_BAD_SCHEMES}):[^>]*>")
 
 _WHITESPACE_RUN = re.compile(r"\s+")
 
+# `![alt](target "title")` and `![alt][ref]`. A picture the reader's browser
+# would fetch from another server tells that server who read the page and when
+# (#1138, D297), so imported text carries no picture of that kind: it is a link
+# to it, the same rule the pages follow. The only addresses a picture keeps are
+# this app's own (``image_service.is_own_picture_url``), which an import never
+# has. `[^\]\n]*` so an unclosed `![` cannot swallow what follows it.
+_MD_INLINE_IMAGE = re.compile(r"!\[([^\]\n]*)\]\(\s*([^)\s]*)[^)\n]*\)")
+_MD_REFERENCE_IMAGE = re.compile(r"!(\[[^\]\n]*\]\[[^\]\n]*\])")
+
+
+def _images_to_links(text: str) -> str:
+    """Turn Markdown pictures into links to them (their text is the alt text,
+    or the address when there is none)."""
+    from app.services.image_service import is_own_picture_url
+
+    def inline(m: re.Match[str]) -> str:
+        alt, target = m.group(1), m.group(2)
+        if is_own_picture_url(target):
+            return m.group(0)
+        if not target:
+            return alt
+        return f"[{alt or target}]({target})"
+
+    text = _MD_INLINE_IMAGE.sub(inline, text)
+    return _MD_REFERENCE_IMAGE.sub(r"\1", text)
+
 
 def _scrub_markdown_urls(text: str) -> str:
     """Neutralise link targets a renderer would turn into script execution."""
@@ -155,6 +181,7 @@ def sanitize_markdown(raw: str | None) -> str:
         return ""
     if looks_like_markup(text):
         text = to_markdown(clean_html(text))
+    text = _images_to_links(text)
     text = _scrub_markdown_urls(text)
     return text.strip()
 

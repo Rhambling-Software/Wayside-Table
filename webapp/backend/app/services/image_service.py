@@ -26,6 +26,7 @@ import io
 import ipaddress
 import logging
 import os
+import re
 import socket
 import struct
 import tempfile
@@ -219,6 +220,27 @@ def present_image_url(
     if is_legacy_url(url):
         return image_route_url(campaign_id, entry_id, "1")
     return url
+
+
+#: The addresses of a picture this app stores, as text may point at them:
+#: an upload (a page's attachment or a handout) and a page's own picture. The
+#: same two the frontend draws (``wiki/ownPicture.js``) and no others (#1138,
+#: D297): a picture from an outside address would be fetched by every reader's
+#: browser. ``\w`` and ``-`` hold no ``.``, ``/`` or ``%``, so no ``..``.
+_OWN_PICTURE_URL = re.compile(
+    r"\A/api/campaigns/[\w-]+/(?:files/[\w-]+|lore/[\w-]+/image(?:\?v=[\w.-]+)?)\Z"
+)
+
+
+def is_own_picture_url(url: str | None) -> bool:
+    """Whether *url* is an address of a picture this app stores."""
+    return bool(url) and _OWN_PICTURE_URL.match(url) is not None
+
+
+def own_picture_url(url: str | None) -> str | None:
+    """*url* if it is one of this app's own pictures, else ``None``: what a
+    page's ``image_url`` may hold when it is written (#1138, D297)."""
+    return url if is_own_picture_url(url) else None
 
 
 def is_legacy_url(url: str | None) -> bool:

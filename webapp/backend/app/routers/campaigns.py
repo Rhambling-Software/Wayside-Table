@@ -5810,6 +5810,17 @@ async def update_lore_entry(
     section = updates.pop("section", None)
     rewrite_links = bool(updates.pop("rewrite_links", False))
     updates.pop("name_clash", None)
+    if updates.get("image_url") is not None and not (
+        image_service.is_own_picture_url(updates["image_url"])
+        or image_service.is_legacy_url(updates["image_url"])
+    ):
+        # A picture is an upload (#1138, D297): an address on another server
+        # would be fetched by every reader's browser. A web address is
+        # fetched and stored by the server, at .../image/from-url.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A page's picture is uploaded, or fetched from a web address.",
+        )
     right = None if entry.proposed_by_bot and not is_gm else reader.right(entry)
     if right is None:
         raise _refuse_edit(reader)
