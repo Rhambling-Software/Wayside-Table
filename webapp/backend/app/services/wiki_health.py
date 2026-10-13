@@ -408,7 +408,17 @@ async def link_mention(
         raise LinkMentionError(409, MENTION_GONE)
 
     body = mentioner.body or ""
-    aliases = [a.alias for a in target.aliases]
+    aliases = list(
+        (
+            await db.execute(
+                select(LoreEntryAlias.alias).where(
+                    LoreEntryAlias.lore_entry_id == target.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
     names = await wiki_links.load_names(db, campaign_id)
     haystack = _bare_text(body)
     mentions = find_mention(haystack, [target.title, *aliases])

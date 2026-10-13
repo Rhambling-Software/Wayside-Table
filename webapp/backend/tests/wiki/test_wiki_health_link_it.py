@@ -130,7 +130,7 @@ async def test_a_title_two_pages_share_is_not_guessed(
     api, world, db
 ):
     mine = await _page(db, world, "Marsh", "")
-    other = await _page(db, world, "Marsh", "", kind=LoreType.location)
+    other = await _page(db, world, "Marsh", "", kind=LoreType.geography)
     db.add(LoreEntryAlias(lore_entry_id=mine.id, alias="Old Marsh"))
     await db.commit()
     page = await _page(db, world, "Ledger", "Marsh was there.")
@@ -146,7 +146,7 @@ async def test_a_shared_title_with_a_matching_alias_links_through_the_alias(
     api, world, db
 ):
     mine = await _page(db, world, "Wren", "")
-    await _page(db, world, "Wren", "", kind=LoreType.location)
+    await _page(db, world, "Wren", "", kind=LoreType.geography)
     db.add(LoreEntryAlias(lore_entry_id=mine.id, alias="Wren the Elder"))
     await db.commit()
     page = await _page(db, world, "Ledger", "Wren the Elder was there.")
@@ -186,14 +186,14 @@ async def test_it_skips_what_is_not_a_bare_mention(api, world, db, body):
 async def test_a_mention_after_a_skipped_one_is_the_one_linked(api, world, db):
     odile = await _page(db, world, "Odile Marsh")
     body = (
-        "`Odile Marsh` and [[Odile Marsh]] and\n```\nOdile Marsh\n```\n"
+        "`Odile Marsh` and [a](https://x.org/Odile Marsh) and\n```\nOdile Marsh\n```\n"
         "then Odile Marsh at last."
     )
     page = await _page(db, world, "Ledger", body)
     r = await _link(api, world, page, odile)
     assert r.status_code == 200, r.text
     assert (await _body(db, page)).endswith("then [[Odile Marsh]] at last.")
-    assert (await _body(db, page)).startswith("`Odile Marsh` and [[Odile Marsh]] and")
+    assert (await _body(db, page)).startswith("`Odile Marsh` and [a](https://x.org/Odile Marsh) and")
 
 
 async def test_a_mention_inside_a_gm_block_is_linked_and_stays_in_it(api, world, db):
