@@ -308,6 +308,10 @@ PAGE_TITLES = {
         "the GM's own Planning page (require_gm)",
     ),
     ("services/wiki_health.py", "_page_out", "entry"): (1, "Wiki health is GM-only"),
+    ("services/wiki_health.py", "_unlinked_mentions", "target"): (
+        1,
+        "Wiki health is GM-only: pairs whose title no link can name are left out",
+    ),
     ("services/wiki_health.py", "link_mention", "target"): (
         1,
         "Link it (D301) is GM-only (require_gm): the link is written with the page's own title",
