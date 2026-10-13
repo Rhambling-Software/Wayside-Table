@@ -31,6 +31,7 @@ from app.models.campaign_ai_settings import CampaignAiSettings
 from app.models.session import AudioProcessingStatus, Session
 from app.models.user import User
 from app.schemas.campaign import AdminOwnerUpdate
+from app.services.session_label import display_title
 from app.services.audio_path_service import validate_audio_path
 from app.services.backup_path_service import (
     get_backup_root,
@@ -171,7 +172,7 @@ async def list_recordings(
                 audio_retention_source=source,
                 content_approved=session.content_approved_at is not None,
                 session_id=session.id,
-                session_title=session.title,
+                session_title=display_title(session),
                 campaign_id=campaign.id,
                 campaign_name=campaign.name,
                 audio_processing_status=session.audio_processing_status.value,

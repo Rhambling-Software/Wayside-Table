@@ -516,7 +516,7 @@ describe("the session form · making a series", () => {
 
     expect(screen.queryByLabelText(/What it is about/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Title template")).toBeInTheDocument();
-    expect(screen.getByText("Every session it makes is called this.")).toBeInTheDocument();
+    expect(screen.getByText(/^Every session it makes is called this\. Without one, each is called by its number, like Session 16\.$/)).toBeInTheDocument();
   });
 
   it("offers the three cadences, the day, the length and the three ways of ending", async () => {

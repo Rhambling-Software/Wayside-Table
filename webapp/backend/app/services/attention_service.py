@@ -44,6 +44,7 @@ from app.models.timeslot import TimeSlot
 from app.models.vote import Vote
 from app.schemas.attention import AttentionItem
 from app.services import ownership_service
+from app.services.session_label import display_title
 
 # How far ahead an un-RSVPed session is worth nagging about. Beyond this the
 # honest answer is "you do not know yet", and an item you cannot usefully act on
@@ -152,7 +153,7 @@ async def get_attention_items(
                 campaign_name=_name(row.campaign_id),
                 session_id=row.id,
                 session_number=row.number,
-                title=row.title or "Untitled Session",
+                title=display_title(row),
                 href=f"/sessions/{row.id}",
                 when=row.confirmed_time,
                 timezone=_tz(row.campaign_id),
@@ -194,7 +195,7 @@ async def get_attention_items(
                 campaign_name=_name(row.campaign_id),
                 session_id=row.id,
                 session_number=row.number,
-                title=row.title or "Untitled Session",
+                title=display_title(row),
                 href=f"/sessions/{row.id}",
                 when=row.earliest,
                 timezone=_tz(row.campaign_id),
@@ -236,7 +237,7 @@ async def get_attention_items(
                 campaign_name=_name(row.campaign_id),
                 session_id=row.id,
                 session_number=row.number,
-                title=row.title or "Untitled Session",
+                title=display_title(row),
                 href=f"/sessions/{row.id}",
                 when=row.confirmed_time,
                 timezone=_tz(row.campaign_id),
@@ -296,7 +297,7 @@ async def get_attention_items(
                 campaign_name=_name(row.campaign_id),
                 session_id=row.id,
                 session_number=row.number,
-                title=row.title or "Untitled Session",
+                title=display_title(row),
                 # Straight to the GM's Review tab (SESS-4, #730): approving is
                 # done there, not on the Read tab everyone shares.
                 href=f"/sessions/{row.id}/review",

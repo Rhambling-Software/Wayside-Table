@@ -83,3 +83,26 @@ class SessionSeries(Base):
         onupdate=func.now(),
         nullable=False,
     )
+
+
+class SessionSeriesSkip(Base):
+    """An occurrence date the series must not make again (D298, #1156).
+
+    Written when a GM deletes a series session that had nothing on it. The
+    session is gone, so nothing holds its ``(series_id, series_occurrence_date)``
+    any more, and without this row the next hourly run would put it straight
+    back. The end condition does not read this table: a skipped date still
+    counts towards ``count``, as a cancelled one does.
+    """
+
+    __tablename__ = "session_series_skips"
+
+    series_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("session_series.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    occurrence_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

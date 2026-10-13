@@ -474,7 +474,7 @@ def _relative_day(moment: datetime, ctx: "_Context") -> str:
 
 
 def _title(session_title: str | None) -> str:
-    return session_title or "Untitled session"
+    return session_title or "A session"
 
 
 def _subject(session: Session | None) -> str:
