@@ -955,7 +955,7 @@ _Today:_ NavBar user cluster (Profile, Admin, theme, Sign out)
 | SH-024 | "Profile" link in the user cluster | user | `NavBar.jsx:135-137` |  |
 | SH-025 | "Admin" link in the user cluster, instance admins only | admin | `NavBar.jsx:138-142` |  |
 | SH-026 | Theme toggle button (☀/☾ icon, tooltip names the *other* mode) | user | `NavBar.jsx:143-149` |  |
-| SH-027 | "Sign out" link → `/auth/logout` (plain anchor, full page navigation) | user | `NavBar.jsx:150-152` |  |
+| SH-027 | "Sign out" → POST `/auth/logout`, then a full page navigation to the login page (#1163) | user | `NavBar.jsx:150-152` |  |
 | SH-037 | Initial theme follows the OS's `prefers-color-scheme` when the user has never explicitly toggled it (no longer defaults to dark for everyone) | user | `hooks/useTheme.jsx:15-30` | private-browsing: falls back the same way each load since the choice can't persist |
 | SH-038 | Theme toggle applies site-wide instantly and persists the explicit choice (localStorage) so it survives future visits on the same browser | user | `hooks/useTheme.jsx:36-67` |  |
 | SH-039 | Private-browsing edge case: if `localStorage` throws, the toggled theme still applies for the current session, just doesn't persist | user | `hooks/useTheme.jsx:55-59` |  |
@@ -1321,7 +1321,7 @@ _Today:_ `/profile`
 | SH-149 | Delete-account dialog: generic inline error when deletion fails for another reason | user | `Profile.jsx:913-915` |  |
 | SH-150 | Delete-account dialog: Cancel button | user | `Profile.jsx:340-345,917-923` |  |
 | SH-151 | Delete-account dialog: "Delete permanently" button, disabled until the typed name matches exactly; "Deleting…" busy label | user | `Profile.jsx:925-933` |  |
-| SH-152 | Successful account deletion hard-navigates to `/auth/logout`, clearing the session server-side and landing on login | user | `Profile.jsx:347-357` | also: PUB-1 |
+| SH-152 | Successful account deletion POSTs `/auth/logout` then hard-navigates, clearing the session server-side and landing on login | user | `Profile.jsx:347-357` | also: PUB-1 |
 | SH-153 | Connected Accounts panel intro: linking lets the Discord bot identify you | user | `Profile.jsx:684-687` |  |
 | SH-154 | Post-link success banner: "<Platform> account linked successfully!", driven by a `?linked=` query param on return from the bot's linking flow | user | `Profile.jsx:92-94,688-690` |  |
 | SH-155 | Connected accounts loading state | user | `Profile.jsx:692-693` |  |
