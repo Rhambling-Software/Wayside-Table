@@ -97,8 +97,8 @@ async def test_the_post_pings_only_users_and_seeds_the_three_answers(
     assert kwargs.get("embed") is None
     assert kwargs["content"] == faces.rsvp_nudge(_extra())
     mentions = kwargs["allowed_mentions"]
-    assert mentions.users is True and mentions.roles is False
-    assert mentions.everyone is False
+    assert mentions.everyone is False and mentions.roles is False
+    assert [u.id for u in mentions.users] == [101, 102, 103]
     seeded = [call.args[0] for call in message.add_reaction.call_args_list]
     assert seeded == ["✅", "❌", "❔"]
 
@@ -144,3 +144,72 @@ async def test_an_event_type_this_bot_does_not_know_is_ignored(bot, channel):
     await cog.on_bot_notify(payload)
 
     channel.send.assert_not_called()
+
+
+# ── Nothing a person typed can ping (security review) ────────────────────────
+
+HOSTILE = "@everyone @here <@123> <@&456> [x](http://evil) **b**"
+
+
+def _assert_defused(text: str) -> None:
+    for live in ("@everyone", "@here", "<@123>", "<@&456>", "](http://evil)"):
+        assert live not in text
+
+
+def test_a_hostile_title_and_names_are_defused_in_the_nudge():
+    text = faces.rsvp_nudge(
+        _extra(number=None, title=HOSTILE, unlinked_names=[HOSTILE])
+    )
+    _assert_defused(text)
+
+
+def test_a_hostile_title_and_names_are_defused_in_the_vote_nudge():
+    text = faces.vote_nudge(
+        {"title": HOSTILE, "unlinked_names": [HOSTILE], "discord_user_ids": ["101"]}
+    )
+    _assert_defused(text)
+
+
+def test_only_numeric_ids_are_ever_mentioned():
+    ids = ["101", "<@&456>", "@everyone", "12 34", "", "٣٣", "101"]
+    assert faces.mention_ids({"discord_user_ids": ids}) == ["101"]
+    text = faces.rsvp_nudge(_extra(discord_user_ids=ids, unlinked_names=[]))
+    assert text.count("<@") == 1 and "<@101>" in text
+
+
+async def test_the_allowed_list_is_exact_for_a_hostile_event(bot, channel, message):
+    cog = NotificationsCog(bot)
+    cog._resolve_channel = AsyncMock(return_value=(channel, None))
+    extra = _extra(
+        number=None,
+        title=HOSTILE,
+        campaign_name=HOSTILE,
+        discord_user_ids=["101", "<@&456>", "@everyone"],
+        unlinked_names=[HOSTILE],
+    )
+    await cog.on_bot_notify(_payload(extra))
+    kwargs = channel.send.call_args.kwargs
+    allowed = kwargs["allowed_mentions"]
+    assert allowed.everyone is False and allowed.roles is False
+    assert [u.id for u in allowed.users] == [101]
+    _assert_defused(kwargs["content"])
+
+
+async def test_the_vote_nudge_sends_with_an_exact_allowed_list(bot, channel):
+    cog = NotificationsCog(bot)
+    cog._resolve_channel = AsyncMock(return_value=(channel, None))
+    payload = _payload(
+        {
+            "title": HOSTILE,
+            "discord_user_ids": ["101", "<@&456>"],
+            "unlinked_names": [HOSTILE],
+            "nonresponder_count": 3,
+        }
+    )
+    payload["event_type"] = "session_vote_reminder"
+    await cog.on_bot_notify(payload)
+    kwargs = channel.send.call_args.kwargs
+    allowed = kwargs["allowed_mentions"]
+    assert allowed.everyone is False and allowed.roles is False
+    assert [u.id for u in allowed.users] == [101]
+    _assert_defused(kwargs["content"])

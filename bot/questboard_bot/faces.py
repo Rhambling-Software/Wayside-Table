@@ -423,6 +423,31 @@ def reminder(extra: dict) -> discord.Embed:
     )
 
 
+def plain(text: object) -> str:
+    """Person-written text made safe to put in a plain-text post.
+
+    A title, campaign name or display name is typed by a user, and a message
+    sent as text (not an embed) renders markdown and parses mentions. This
+    defuses ``@everyone``, ``@here``, ``<@id>``, ``<@&role>``, markdown and
+    ``[x](url)`` links. It is the second line of defence: the post is also
+    sent with an exact ``AllowedMentions`` (see ``mention_ids``).
+    """
+    out = discord.utils.escape_mentions(discord.utils.escape_markdown(str(text)))
+    return (
+        out.replace("<", "<\u200b").replace("[", "\\[").replace("]", "\\]")
+    )
+
+
+def mention_ids(extra: dict, *, max_mentions: int = 40) -> list[str]:
+    """The Discord ids a nudge may mention: digits only, capped, deduplicated."""
+    ids: list[str] = []
+    for raw in extra.get("discord_user_ids") or []:
+        uid = str(raw).strip()
+        if uid.isascii() and uid.isdigit() and uid not in ids:
+            ids.append(uid)
+    return ids[:max_mentions] if max_mentions else ids
+
+
 def vote_nudge(extra: dict, poll_url: str | None = None, *, max_mentions: int = 40) -> str:
     """EX-027: one line naming who has not voted, with a way to the poll.
 
@@ -430,9 +455,9 @@ def vote_nudge(extra: dict, poll_url: str | None = None, *, max_mentions: int = 
     People who have not linked their Discord cannot be mentioned, so they are
     named, with the one thing that fixes it (#392).
     """
-    name = session_name(extra)
-    ids = [str(u) for u in (extra.get("discord_user_ids") or []) if u]
-    unlinked = [str(n) for n in (extra.get("unlinked_names") or []) if n]
+    name = plain(session_name(extra))
+    ids = mention_ids(extra, max_mentions=0)
+    unlinked = [plain(n) for n in (extra.get("unlinked_names") or []) if n]
     mentions = " ".join(f"<@{u}>" for u in ids[:max_mentions])
     if len(ids) > max_mentions:
         mentions += f" and {len(ids) - max_mentions} more"
@@ -467,9 +492,9 @@ def rsvp_nudge(extra: dict, *, max_mentions: int = 40) -> str:
     (``CONFIRMED_FOOTER``), which the bot puts on this message and counts
     the same way; the session page is the other way.
     """
-    name = session_name(extra)
-    ids = [str(u) for u in (extra.get("discord_user_ids") or []) if u]
-    unlinked = [str(n) for n in (extra.get("unlinked_names") or []) if n]
+    name = plain(session_name(extra))
+    ids = mention_ids(extra, max_mentions=0)
+    unlinked = [plain(n) for n in (extra.get("unlinked_names") or []) if n]
     mentions = " ".join(f"<@{u}>" for u in ids[:max_mentions])
     if len(ids) > max_mentions:
         mentions += f" and {len(ids) - max_mentions} more"

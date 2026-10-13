@@ -1024,7 +1024,11 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         await channel.send(
             content=faces.vote_nudge(extra, poll_url),
             allowed_mentions=discord.AllowedMentions(
-                users=True, roles=False, everyone=False
+                everyone=False,
+                roles=False,
+                users=[
+                    discord.Object(id=int(u)) for u in faces.mention_ids(extra)
+                ],
             ),
         )
         log.info(
@@ -1047,7 +1051,11 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         message = await channel.send(
             content=faces.rsvp_nudge(extra),
             allowed_mentions=discord.AllowedMentions(
-                users=True, roles=False, everyone=False
+                everyone=False,
+                roles=False,
+                users=[
+                    discord.Object(id=int(u)) for u in faces.mention_ids(extra)
+                ],
             ),
         )
         # The mapping first: the post is already out, and a reaction that
