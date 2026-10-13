@@ -81,13 +81,6 @@ class NudgeResult:
     at: datetime
 
 
-@dataclass(frozen=True)
-class _Audience:
-    user_ids: list[uuid.UUID]
-    discord_user_ids: list[str]
-    unlinked_names: list[str]
-
-
 def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
@@ -251,16 +244,14 @@ async def send_nudge(
             "channel_id": campaign.notification_channel_id,
             "extra": {
                 **session_facts(session, campaign),
-                "title": session.title or "Untitled Session",
-                "campaign_name": campaign.name,
                 "confirmed_time": when_iso(confirmed),
                 "discord_user_ids": [link.platform_user_id for _, link in linked],
-                "unlinked_names": [
-                    u.effective_display_name
-                    for u, link in people
-                    if link is None or not link.platform_user_id
-                ],
+                # No title, campaign name or display name: the bot's line holds
+                # no text a person typed. The zone is the campaign's IANA name,
+                # which the bot resolves and never prints.
+                "timezone": campaign.timezone,
                 "unanswered_count": len(people),
+                "unlinked_count": len(people) - len(linked),
                 **session_url_extra(session_id),
             },
         }

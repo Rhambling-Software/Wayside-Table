@@ -467,7 +467,6 @@ NOT_A_PAGE = {
     ),
     ("services/shelf_service.py", "_recap", "previous"),
     ("services/shelf_service.py", "_session_label", "session"),
-    ("services/rsvp_nudge_service.py", "send_nudge", "session"),
     ("services/shelf_service.py", "_session_ref", "session"),
     ("services/shelf_service.py", "add_card", "payload"),  # the GM's own words
     ("services/shelf_service.py", "update_card", "payload"),  # the GM's own words

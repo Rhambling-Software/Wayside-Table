@@ -111,6 +111,7 @@ async def discord_table(db: AsyncSession, campaign: Campaign, gm_user: User) -> 
     """
     campaign.guild_id = "777666555444333222"
     campaign.notification_channel_id = "999888777666555444"
+    campaign.timezone = "America/Chicago"
     people = {
         "ana": await _user(db, "Ana", discord="1001"),
         "bea": await _user(db, "Bea", discord="1002"),
@@ -157,9 +158,13 @@ async def test_it_names_only_the_unanswered_and_only_those_not_muted(
     # Linked accounts are mentioned; the one not linked is named. The GM, the
     # three answers (a maybe is an answer) and the muted member are absent.
     assert sorted(extra["discord_user_ids"]) == ["1001", "1002"]
-    assert extra["unlinked_names"] == ["Dev"]
+    assert extra["unlinked_count"] == 1
     assert extra["unanswered_count"] == 3
-    assert extra["title"] == "The Amberwake Council"
+    # Nothing a person typed rides in the event; the zone is a name to resolve.
+    assert "title" not in extra and "campaign_name" not in extra
+    assert "unlinked_names" not in extra and "Dev" not in str(event)
+    assert "The Amberwake Council" not in str(event)
+    assert extra["timezone"] == discord_table["campaign"].timezone
     assert extra["confirmed_time"].startswith(
         session.confirmed_time.astimezone(timezone.utc).isoformat()[:16]
     )
