@@ -372,7 +372,9 @@ async def test_a_failed_publish_gives_the_claim_back(
 async def _unlink(db: AsyncSession, *users: User) -> None:
     for user in users:
         for link in (
-            await db.scalars(select(PlatformLink).where(PlatformLink.user_id == user.id))
+            await db.scalars(
+                select(PlatformLink).where(PlatformLink.user_id == user.id)
+            )
         ).all():
             await db.delete(link)
     await db.flush()
