@@ -783,6 +783,19 @@ async def import_campaign(
         if campaign_data.get("advancement") in ADVANCEMENT_MODES:
             advancement = campaign_data["advancement"]
 
+    # The nudge's lead time (#1158): a key that is there is the GM's choice,
+    # and ``null`` is "off", not the default. No key (an older file) or a
+    # value that is not a lead time leaves the campaign the default.
+    nudge: dict = {}
+    if "rsvp_nudge_minutes" in campaign_data:
+        raw_nudge = campaign_data["rsvp_nudge_minutes"]
+        if raw_nudge is None or (
+            isinstance(raw_nudge, int)
+            and not isinstance(raw_nudge, bool)
+            and 1 <= raw_nudge <= 43200
+        ):
+            nudge["rsvp_nudge_minutes"] = raw_nudge
+
     # ── Campaign ──────────────────────────────────────────────────────────────
     campaign = Campaign(
         id=campaign_id or uuid.uuid4(),
@@ -805,6 +818,7 @@ async def import_campaign(
         recap_email_enabled=bool(campaign_data.get("recap_email_enabled", False)),
         journal_entry_enabled=bool(campaign_data.get("journal_entry_enabled", False)),
         narrative_style=campaign_data.get("narrative_style"),
+        **nudge,
         # Past every number the bundle keeps, so nothing allocated below — or
         # created in this campaign afterwards — can land on one (#760).
         next_session_number=max(kept_numbers.values(), default=0) + 1,

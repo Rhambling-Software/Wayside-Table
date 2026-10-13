@@ -54,6 +54,7 @@ from app.services import (
     availability_service,
     home_service,
     planning_service,
+    rsvp_nudge_service,
 )
 
 
@@ -154,7 +155,12 @@ async def _gm(
     any_session = await db.scalar(
         select(Session.id).where(Session.campaign_id == campaign.id).limit(1)
     )
+    unanswered = 0
+    if session is not None and session.status == SessionStatus.confirmed:
+        unanswered = await rsvp_nudge_service.count_unanswered(db, session.id, campaign)
     return ThisWeekGm(
+        rsvp_nudged_at=session.rsvp_nudged_at if session is not None else None,
+        unanswered_players=unanswered,
         title_suggestions=len(campaign.next_session_title_suggestions or []),
         prep=prep,
         has_any_session=any_session is not None,

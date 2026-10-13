@@ -626,6 +626,21 @@ def vote_nudge(extra: dict, poll_url: str | None = None, *, max_mentions: int = 
     return text[:2000]
 
 
+#: The most the nudge will say it could not ping; past it, "N+".
+_UNLINKED_CAP = 99
+
+
+def _unlinked_count(value: object) -> int:
+    """A count the backend sent, or 0 when it is not a non-negative int.
+
+    A bool is an int in Python and is not a count; a string, a float and a
+    negative number are not either. Nothing is parsed out of text.
+    """
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
+
+
 def rsvp_nudge(extra: dict) -> str:
     """D302, D303: one plain line asking who has not answered "Are you in?".
 
@@ -637,7 +652,9 @@ def rsvp_nudge(extra: dict) -> str:
     ``safe_url``, wrapped as ``<url>``. A link that does not is left off and the
     line is still sent. The answer is the confirmed post's own, in the same
     words: the bot puts the same three reactions on this message and counts
-    them the same way.
+    them the same way. People who have not linked Discord are counted, never
+    named, in the vote reminder's own words (``unlinked_count``, an int the
+    backend sends; anything else is ignored, and the count stops at 99+).
     """
     mentions = _mentions(extra, 40)
     session = _numbered(extra)
@@ -647,7 +664,20 @@ def rsvp_nudge(extra: dict) -> str:
     url = safe_url(extra.get("session_url"))
     if url:
         line += f" Answer here: <{url}>"
-    return f"{mentions} {line}" if mentions else line
+    text = f"{mentions} {line}" if mentions else line
+    unlinked = _unlinked_count(extra.get("unlinked_count"))
+    if unlinked:
+        if unlinked == 1:
+            who = "1 other has"
+        elif unlinked > _UNLINKED_CAP:
+            who = f"{_UNLINKED_CAP}+ others have"
+        else:
+            who = f"{unlinked} others have"
+        text += (
+            f"\n{who} not linked Discord: `/link` connects your account, so your "
+            "reactions count."
+        )
+    return text
 
 
 def cancelled(extra: dict) -> discord.Embed:

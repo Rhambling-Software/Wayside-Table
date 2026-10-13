@@ -69,6 +69,7 @@ import {
   useAsync,
 } from "../ui/index.js";
 import AreYouIn from "../components/session/AreYouIn.jsx";
+import RemindUnanswered from "../components/session/RemindUnanswered.jsx";
 import { SafetyAside } from "./safety/SafetyAside.jsx";
 import { gmNamesOf } from "./safety/words.js";
 import PreviouslyOn from "../components/session/PreviouslyOn.jsx";
@@ -883,6 +884,18 @@ export default function ThisWeek() {
                   onSaved={refresh}
                   saidClass="qb-week__said"
                 />
+                {/* The GM's own button: the session page's component and route.
+                    `gm` is absent for a player, so it is too. */}
+                {gm && (
+                  <RemindUnanswered
+                    session={{ ...session, rsvp_nudged_at: gm.rsvp_nudged_at }}
+                    roster={roster}
+                    unanswered={gm.unanswered_players}
+                    isGm
+                    className="qb-week__remind"
+                    onSent={refresh}
+                  />
+                )}
               </Section>
             </SectionBoundary>
           )}

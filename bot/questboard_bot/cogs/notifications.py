@@ -75,9 +75,12 @@ extra fields by event_type:
     session_vote_reminder — title, campaign_name, discord_user_ids,
                           unlinked_names, nonresponder_count
     rsvp_nudge          — confirmed_time: ISO-8601 str, discord_user_ids,
-                          unanswered_count (D302, D303: who has not answered
-                          "Are you in?"; the post gets the confirmed post's
-                          RSVP reactions; no title or name is read)
+                          unanswered_count, unlinked_count (D302, D303: who
+                          has not answered "Are you in?"; the post gets the
+                          confirmed post's RSVP reactions; no title or name is
+                          read; unlinked_count is how many unanswered players
+                          could not be pinged, a non-negative int, never
+                          names, optional)
     session_cancelled   — title: str, campaign_name: str, reason: str | None,
                           cancelled_by: str (optional), confirmed_time (optional)
     session_completed   — title: str, campaign_name: str,

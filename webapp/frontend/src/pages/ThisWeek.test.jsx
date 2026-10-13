@@ -49,7 +49,7 @@ vi.mock("../api/campaigns.js", () => ({
   fetchThisWeek: vi.fn(),
   restoreCampaign: vi.fn(),
 }));
-vi.mock("../api/sessions.js", () => ({ setMyRsvp: vi.fn() }));
+vi.mock("../api/sessions.js", () => ({ setMyRsvp: vi.fn(), remindUnanswered: vi.fn() }));
 vi.mock("../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn() }));
 vi.mock("../api/safety.js", () => ({ sendToTheGms: vi.fn() }));
 
@@ -149,6 +149,8 @@ const GM_BLOCK = {
   title_suggestions: 4,
   prep: { has_beat_notes: true, generation_results: 3, shelf_cards: 5 },
   has_any_session: true,
+  rsvp_nudged_at: null,
+  unanswered_players: 1,
 };
 
 const week = (o = {}) => ({
@@ -373,6 +375,79 @@ describe("This week · who is coming", () => {
     const row = (await screen.findByText("2 still deciding")).closest("li");
     expect(row).toHaveTextContent("Bastian Crowe has not answered");
     expect(row).toHaveTextContent("Nix Tallow said maybe");
+  });
+});
+
+/* ── Remind who hasn't answered (D302, SE-159) ────────────────────────────── */
+
+describe("This week · remind who hasn't answered", () => {
+  const BUTTON = { name: /Remind who hasn’t answered/ };
+
+  it("is under Are you in? for a GM while a player is unanswered, and sends", async () => {
+    const user = userEvent.setup();
+    sessionsApi.remindUnanswered.mockResolvedValue({
+      reminded: 1,
+      via: "discord",
+      at: "2026-09-20T01:02:00Z",
+    });
+    renderPage();
+
+    await user.click(await screen.findByRole("button", BUTTON));
+
+    expect(sessionsApi.remindUnanswered).toHaveBeenCalledWith("s-14");
+    expect(await screen.findByText(/Reminded 1 person at /)).toBeInTheDocument();
+    // The page is read again, so the button's 12-hour limit comes from the server.
+    await waitFor(() => expect(campaignsApi.fetchThisWeek).toHaveBeenCalledTimes(2));
+  });
+
+  it("says nothing was posted when none of them has linked Discord", async () => {
+    const user = userEvent.setup();
+    sessionsApi.remindUnanswered.mockResolvedValue({
+      reminded: 2,
+      via: "app",
+      at: "2026-09-20T01:02:00Z",
+    });
+    renderPage();
+
+    await user.click(await screen.findByRole("button", BUTTON));
+
+    expect(
+      await screen.findByText(
+        "None of them has linked Discord, so they were reminded in Quest Board.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("is disabled, with the reason, inside twelve hours of the last one", async () => {
+    campaignsApi.fetchThisWeek.mockResolvedValue(
+      week({
+        gm: { ...GM_BLOCK, rsvp_nudged_at: new Date(Date.now() - 3600 * 1000).toISOString() },
+      }),
+    );
+    renderPage();
+
+    const button = await screen.findByRole("button", BUTTON);
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription(/You can remind them again after/);
+  });
+
+  it("is not there when nobody but the GM is unanswered", async () => {
+    campaignsApi.fetchThisWeek.mockResolvedValue(
+      week({ gm: { ...GM_BLOCK, unanswered_players: 0 } }),
+    );
+    renderPage();
+
+    await screen.findByText("The Coast Road");
+    expect(screen.queryByRole("button", BUTTON)).not.toBeInTheDocument();
+  });
+
+  it("is not there for a player", async () => {
+    mockUser = { id: "u-priya", is_admin: false, display_name: "Priya Raghunathan" };
+    campaignsApi.fetchThisWeek.mockResolvedValue(week({ gm: null }));
+    renderPage();
+
+    await screen.findByRole("button", { name: "Yes" });
+    expect(screen.queryByRole("button", BUTTON)).not.toBeInTheDocument();
   });
 });
 

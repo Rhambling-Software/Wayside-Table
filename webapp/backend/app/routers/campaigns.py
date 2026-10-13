@@ -8429,6 +8429,10 @@ async def export_campaign(
             "description": campaign.description,
             "timezone": campaign.timezone,
             "reminder_offsets_minutes": campaign.reminder_offsets_minutes,
+            # Minutes before a confirmed session the "who hasn't answered"
+            # nudge goes (#1158); null is off, and is not the default. A file
+            # without the key (an older export) imports with the default.
+            "rsvp_nudge_minutes": campaign.rsvp_nudge_minutes,
             "vote_notification_mode": campaign.vote_notification_mode,
             "vote_auto_close_hours": campaign.vote_auto_close_hours,
             "recap_email_enabled": campaign.recap_email_enabled,

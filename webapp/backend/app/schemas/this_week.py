@@ -145,6 +145,14 @@ class ThisWeekGm(BaseModel):
     # cannot be read off the campaign or the roster. False is what makes the
     # page the checklist rather than a session.
     has_any_session: bool = False
+    # What the GM's "Remind who hasn't answered" button needs (#1158, D302):
+    # when the last reminder of the page's session went (the 12-hour limit is
+    # shown from it), and how many players are unanswered, counted as the
+    # reminder itself counts them (a GM and a member who muted the campaign are
+    # not). 0 for a session that is not confirmed. A player's payload has
+    # neither: ``gm`` is null for them.
+    rsvp_nudged_at: datetime | None = None
+    unanswered_players: int = 0
 
 
 class ThisWeekResponse(BaseModel):

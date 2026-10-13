@@ -76,6 +76,13 @@
 .qb-week__said b {
   color: var(--ink);
 }
+/* The GM's "Remind who hasn't answered", under the answers (D302). */
+.qb-week__remind {
+  margin-top: var(--sp-3);
+}
+.qb-week__remind p {
+  margin: var(--sp-2) 0 0;
+}
 
 /* ── Previously on, and the last time ─────────────────────────────────────── */
 /* The recap's first line is `.camp__last`, the kit's own rule (CampCard.css):

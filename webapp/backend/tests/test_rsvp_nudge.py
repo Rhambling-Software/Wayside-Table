@@ -369,6 +369,52 @@ async def test_a_failed_publish_gives_the_claim_back(
     assert publish.call_count == 1
 
 
+async def _unlink(db: AsyncSession, *users: User) -> None:
+    for user in users:
+        for link in (
+            await db.scalars(select(PlatformLink).where(PlatformLink.user_id == user.id))
+        ).all():
+            await db.delete(link)
+    await db.flush()
+
+
+async def test_every_unanswered_player_unlinked_posts_nothing_but_claims_it(
+    gm_client: AsyncClient, discord_table: dict, monkeypatch, db: AsyncSession
+):
+    # An older bot does not matter either: there is nothing to hand it.
+    async def _only_dm(_db):
+        return frozenset({"dm"})
+
+    monkeypatch.setattr(bot_features, "bot_features", _only_dm)
+    people = discord_table["people"]
+    await _unlink(db, people["ana"], people["bea"])
+    session = discord_table["session"]
+    with patch(PUBLISH) as publish:
+        resp = await gm_client.post(f"/api/sessions/{session.id}/remind-unanswered")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["via"] == "app"
+    assert resp.json()["reminded"] == 3
+    publish.assert_not_called()
+    await db.refresh(session)
+    assert session.rsvp_nudged_at is not None
+
+
+async def test_the_automatic_nudge_with_nobody_linked_posts_nothing_and_goes_once(
+    discord_table: dict, bot_can_nudge, same_task_session, db: AsyncSession
+):
+    people = discord_table["people"]
+    await _unlink(db, people["ana"], people["bea"])
+    session = discord_table["session"]
+    session.confirmed_time = datetime.now(timezone.utc) + timedelta(minutes=2880)
+    await db.flush()
+
+    assert await _poll() == []
+    await db.refresh(session)
+    assert session.rsvp_auto_nudged_for is not None
+    assert await _poll() == []
+
+
 async def test_the_gm_reads_when_it_last_went_and_a_player_does_not(
     gm_client: AsyncClient, discord_table: dict, bot_can_nudge
 ):

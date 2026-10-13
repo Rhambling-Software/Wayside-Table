@@ -594,7 +594,7 @@ class RemindUnansweredResponse(BaseModel):
     """How many people the reminder went to, how, and when (D302)."""
 
     reminded: int
-    via: Literal["discord", "email"]
+    via: Literal["discord", "email", "app"]
     at: datetime
 
 

@@ -77,7 +77,10 @@ class NudgeResult:
     """What a nudge did: how many were reminded, how, and when."""
 
     reminded: int
-    via: str  # "discord" or "email"
+    # "discord", "email", or "app" when the campaign posts to Discord but none
+    # of the unanswered has linked it: nothing was posted, and the reminder
+    # they already get in Quest Board is the nudge.
+    via: str
     at: datetime
 
 
@@ -226,16 +229,20 @@ async def send_nudge(
         raise NudgeRefused("Everyone has answered, so there is nobody to remind.")
 
     to_discord = bool(campaign.guild_id and campaign.notification_channel_id)
+    payload: dict = {}
     if to_discord:
-        if not await bot_features.bot_can(db, bot_features.FEATURE_RSVP_NUDGE):
-            raise NudgeRefused(
-                "The bot needs updating before it can post this reminder."
-            )
         linked = [
             (u, link)
             for u, link in people
             if link is not None and link.platform_user_id
         ]
+        # Nobody to ping: no post at all, and the bot need not be new enough.
+        if linked and not await bot_features.bot_can(
+            db, bot_features.FEATURE_RSVP_NUDGE
+        ):
+            raise NudgeRefused(
+                "The bot needs updating before it can post this reminder."
+            )
         payload = {
             "event_type": "rsvp_nudge",
             "session_id": str(session_id),
@@ -251,19 +258,22 @@ async def send_nudge(
                 # which the bot resolves and never prints.
                 "timezone": campaign.timezone,
                 "unanswered_count": len(people),
+                # A count, never names (#1166 rule 1): the bot says how many
+                # could not be pinged and prints nobody's name.
                 "unlinked_count": len(people) - len(linked),
                 **session_url_extra(session_id),
             },
         }
+        if not linked:
+            payload = {}
         recipients: list[uuid.UUID] = []
-        reminded, via = len(people), "discord"
+        reminded, via = len(people), ("discord" if linked else "app")
     else:
         if notification_settings_service.campaign_has_discord_channel(campaign):
             raise NudgeRefused(
                 "This campaign reaches Discord only through a webhook, which "
                 "cannot ping people."
             )
-        payload = {}
         recipients = []
         for user, _ in people:
             if user.email and await notification_settings_service.wants(
@@ -316,7 +326,8 @@ async def send_nudge(
 
     try:
         if to_discord:
-            await off_loop(publish_bot_event, payload)
+            if payload:
+                await off_loop(publish_bot_event, payload)
         else:
             rows = await notification_service.notify(
                 db,
