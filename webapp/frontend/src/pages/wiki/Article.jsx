@@ -61,6 +61,7 @@ import { fetchSessions } from "../../api/sessions.js";
 import { fetchReferenceEntry } from "../../api/contentPacks.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
 import { RecapText } from "../../wiki/RecapText.jsx";
+import { Picture } from "../../wiki/Picture.jsx";
 import QuestFacts from "./QuestFacts.jsx";
 import OnTheMap from "./OnTheMap.jsx";
 import { displayTitle } from "../../wiki/PreviewCard.jsx";
@@ -311,7 +312,7 @@ function Margin({ campaignId, entry, isGm, links }) {
     <aside className="leaf__side">
       {entry.image_url && (
         <div className="leaf__image">
-          <img src={entry.image_url} alt="" />
+          <Picture src={entry.image_url} />
         </div>
       )}
       {entry.unidentified && !isGm && <Chip kind="warn">Unidentified</Chip>}
