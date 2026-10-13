@@ -110,7 +110,7 @@ def test_a_link_that_is_not_plain_http_is_left_off_and_the_line_is_still_sent():
     ):
         text = faces.rsvp_nudge(_extra(session_url=bad))
         assert "Answer here" not in text and "evil" not in text
-        assert text.startswith("<@101> Are you in for Session 14")
+        assert text.startswith("<@101> <@102> <@103> Are you in for Session 14")
 
 
 def test_with_no_time_it_still_asks():
