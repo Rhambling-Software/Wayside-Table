@@ -75,7 +75,7 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe("reading it", () => {
-  it("marks the thread read once when it is shown, and not again on a refetch (#1163)", async () => {
+  it("marks the thread read once when it is shown, and not again on a refetch that changed nothing (#1163)", async () => {
     renderThread();
     await screen.findAllByRole("article");
     expect(api.markThreadRead).toHaveBeenCalledTimes(1);
@@ -83,6 +83,46 @@ describe("reading it", () => {
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(api.fetchThread).toHaveBeenCalledTimes(2));
     expect(api.markThreadRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks it again once when a refetch brings a new post into view", async () => {
+    const base = thread();
+    renderThread();
+    await screen.findAllByRole("article");
+    api.fetchThread.mockResolvedValue({
+      ...base,
+      posts: [...base.posts, post({ id: "p-late", author: author(DANA), body: "Arrived while reading." })],
+    });
+    window.dispatchEvent(new Event("focus"));
+    await screen.findByText("Arrived while reading.");
+    await waitFor(() => expect(api.markThreadRead).toHaveBeenCalledTimes(2));
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(api.fetchThread.mock.calls.length).toBeGreaterThanOrEqual(3));
+    expect(api.markThreadRead).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not mark while the tab is hidden, only once it is visible", async () => {
+    let state = "visible";
+    const spy = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => state);
+    try {
+      const base = thread();
+      renderThread();
+      await screen.findAllByRole("article");
+      expect(api.markThreadRead).toHaveBeenCalledTimes(1);
+      state = "hidden";
+      api.fetchThread.mockResolvedValue({
+        ...base,
+        posts: [...base.posts, post({ id: "p-bg", author: author(DANA), body: "While away." })],
+      });
+      window.dispatchEvent(new Event("focus"));
+      await screen.findByText("While away.");
+      expect(api.markThreadRead).toHaveBeenCalledTimes(1);
+      state = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(api.markThreadRead).toHaveBeenCalledTimes(2));
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("does not mark a thread it could not show", async () => {
