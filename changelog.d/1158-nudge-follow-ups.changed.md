@@ -8,10 +8,9 @@
   "off" stays off, and a file made before this imports with the default 48
   hours. The export schema version stays 20. A player who has not linked Discord
   is reminded in Quest Board instead (a session reminder in their bell).
-When every unanswered player has not linked Discord, nothing
-  is posted there and the button says "None of
-  them has linked Discord, so they were reminded in Quest Board." (the
-  response's `via` is then `app`). No migration.
+  When every unanswered player has not linked Discord, nothing is posted
+  there and the button says "None of them has linked Discord, so they were
+  reminded in Quest Board." (the response's `via` is then `app`). No migration.
 - **[bot] The nudge says how many people it could not ping.** When some
   unanswered players have not linked Discord, the line ends with "2 others
   have not linked Discord: `/link` connects your account, so your reactions
