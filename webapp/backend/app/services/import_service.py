@@ -150,6 +150,7 @@ from app.services.session_numbering import allocate_session_numbers
 
 logger = logging.getLogger(__name__)
 
+
 def _nudge_setting(campaign_data: dict) -> dict:
     """The campaign's nudge lead time from a file, as constructor keywords (#1158).
 
