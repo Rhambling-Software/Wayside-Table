@@ -202,6 +202,45 @@ def who_is_in(extra: dict) -> str | None:
     return SEP.join(parts) or None
 
 
+_ZW = "\u200b"
+
+
+def inert(text: object, *, limit: int | None = None, oneline: bool = False, plain: bool = False) -> str:
+    """Person-written text made safe for an embed's description or field value.
+
+    Those render markdown, including masked links, so this is applied by
+    ``face()`` to everything a builder hands it (titles and footers are plain
+    text and are not touched). It always:
+
+    * breaks masked links: ``](`` gets a zero-width space between;
+    * breaks autolinks: ``://`` and ``www.`` and ``discord.gg/`` (invites);
+    * leaves everything else as it was, so a summary's paragraphs, a ``**bold**``
+      a builder wrote, a ``<t:..>`` timestamp and a ``<#channel>`` still render.
+
+    With ``plain`` (a short thing a person typed, such as a title or a name) it
+    also escapes markdown and mentions and breaks ``<``. With ``oneline`` any run
+    of whitespace and control characters becomes one space, and ``limit`` caps
+    the length with ``…``.
+    """
+    out = str(text)
+    if oneline:
+        out = " ".join(re.sub(r"[\x00-\x1f\x7f\u2028\u2029]+", " ", out).split())
+    if limit is not None and len(out) > limit:
+        out = out[: max(0, limit - 1)].rstrip() + "…"
+    if plain:
+        out = discord.utils.escape_mentions(discord.utils.escape_markdown(out))
+        out = out.replace("<", "<" + _ZW).replace("[", "\\[").replace("]", "\\]")
+    out = re.sub(r"\]\s*\(", "]" + _ZW + "(", out)
+    out = out.replace("://", ":" + _ZW + "//")
+    out = re.sub(r"(?i)\b(www\.|discord\.gg/|discord\.com/invite/|discordapp\.com/invite/)", lambda m: m.group(1)[:1] + _ZW + m.group(1)[1:], out)
+    return out
+
+
+def _safe_url(url: str) -> str:
+    """A link's address kept from closing its own ``[text](url)`` early."""
+    return url.replace(" ", "%20").replace(")", "%29").replace("(", "%28").replace("<", "%3C").replace(">", "%3E")
+
+
 def face(
     tone: str,
     title: str,
@@ -220,7 +259,7 @@ def face(
     """
     embed = discord.Embed(
         title=title[:256],
-        description=description or None,
+        description=inert(description) if description else None,
         color=TONES[tone],
     )
     for entry in fields or []:
@@ -228,9 +267,11 @@ def face(
         wide = bool(entry[2]) if len(entry) > 2 else False
         if value in (None, ""):
             continue
-        embed.add_field(name=name, value=str(value), inline=not wide)
+        embed.add_field(name=name, value=inert(value), inline=not wide)
     if url:
-        embed.add_field(name=LINK_FIELD_NAME, value=f"[{link_text}]({url})", inline=False)
+        embed.add_field(
+            name=LINK_FIELD_NAME, value=f"[{link_text}]({_safe_url(url)})", inline=False
+        )
     if footer:
         embed.set_footer(text=footer[:2048])
     fit_embed(embed)
@@ -484,9 +525,13 @@ def nudge_card(extra: dict, *, what: str) -> discord.Embed:
     display names) is here and not in the pinging line: an embed's mentions
     ping nobody. *what* is "answered" or "voted".
     """
-    title = str(extra.get("title") or "").strip()
+    title = inert(extra.get("title") or "", limit=100, oneline=True, plain=True)
     session_title = title if title and title != "Untitled Session" else None
-    unlinked = [str(n) for n in (extra.get("unlinked_names") or []) if n]
+    unlinked = [
+        inert(n, limit=40, oneline=True, plain=True)
+        for n in (extra.get("unlinked_names") or [])
+        if n
+    ]
     shown = ""
     if unlinked:
         shown = names_list(unlinked[:10])
