@@ -1,10 +1,11 @@
 """The "who hasn't answered" nudge (#1158, D302, D303).
 
-One post in the campaign's channel naming only the people who have not answered
-a confirmed session, which then counts reactions as answers the way the
-confirmed post does.
+One plain line in the campaign's channel naming only the people who have not
+answered a confirmed session. It holds no text a person typed, and reactions on
+it count as answers the way they do on the confirmed post.
 """
 
+import inspect
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
@@ -16,9 +17,10 @@ from questboard_bot.main import BOT_FEATURES
 
 SESSION_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 SESSION_URL = f"https://questboard.example.com/sessions/{SESSION_ID}"
-BASES = ["https://questboard.example.com"]
 AT = "2026-09-22T19:00:00+00:00"
 STAMP = int(datetime(2026, 9, 22, 19, 0, tzinfo=timezone.utc).timestamp())
+
+HOSTILE = "@everyone <@123> <@&456> [x](http://evil) `tick` \\ \n# heading"
 
 
 def _extra(**over) -> dict:
@@ -28,7 +30,6 @@ def _extra(**over) -> dict:
         "campaign_name": "Westmarch",
         "confirmed_time": AT,
         "discord_user_ids": ["101", "102", "103"],
-        "unlinked_names": ["Ines"],
         "unanswered_count": 4,
         "session_url": SESSION_URL,
         **over,
@@ -51,62 +52,104 @@ def test_the_bot_says_it_can_post_the_nudge():
     assert "rsvp_nudge" in BOT_FEATURES
 
 
-def test_the_text_mentions_the_linked_and_the_card_names_the_unlinked():
+def test_the_line_is_mentions_fixed_words_the_number_a_time_and_the_link():
     text = faces.rsvp_nudge(_extra())
     assert text == (
         f"<@101> <@102> <@103> Are you in for Session 14, <t:{STAMP}:F>? "
         "React ✅ if you are in, ❌ if you are not, ❔ if you might. "
-        f"Session page: <{SESSION_URL}>"
+        f"Answer here: <{SESSION_URL}>"
     )
-    assert "!" not in text
-    card = faces.nudge_card(_extra(), what="answered")
-    assert card.description == "The Amberwake Council"
-    assert card.fields[0].name == "Not linked yet"
-    assert "Ines" in card.fields[0].value and "/link" in card.fields[0].value
-    assert card.footer.text == "Westmarch"
+    assert "!" not in text and "\n" not in text
 
 
-def test_with_nobody_linked_there_are_no_mentions():
-    text = faces.rsvp_nudge(_extra(discord_user_ids=[], unlinked_names=["Ines", "Wes"]))
-    assert "<@" not in text
-    assert text.startswith("Are you in for Session 14")
-    card = faces.nudge_card(_extra(unlinked_names=["Ines", "Wes"]), what="answered")
-    assert "Ines, Wes" in card.fields[0].value
-
-
-def test_with_no_link_or_time_it_still_asks_and_says_how():
-    text = faces.rsvp_nudge(
-        {"discord_user_ids": ["7"], "unlinked_names": [], "title": "Untitled Session"}
+def test_the_function_takes_only_the_event_and_reads_no_name():
+    assert list(inspect.signature(faces.rsvp_nudge).parameters) == ["extra"]
+    plain = faces.rsvp_nudge(_extra())
+    hostile = faces.rsvp_nudge(
+        _extra(
+            title=HOSTILE,
+            campaign_name=HOSTILE,
+            unlinked_names=[HOSTILE],
+            campaign=HOSTILE,
+        )
     )
-    assert text.startswith("<@7> Are you in for the session? React ✅")
-    assert "](" not in text
+    assert hostile == plain  # byte for byte
+    assert "Amberwake" not in plain and "Westmarch" not in plain
 
 
-def test_a_long_list_is_capped_and_stays_under_the_limit():
-    ids = [str(1000 + i) for i in range(60)]
-    text = faces.rsvp_nudge(_extra(discord_user_ids=ids, unlinked_names=[]))
-    assert text.count("<@") == 40
-    assert "and 20 more" in text
+def test_without_a_number_it_says_the_next_session():
+    text = faces.rsvp_nudge(_extra(number=None, title=HOSTILE))
+    assert "Are you in for the next session," in text
+    assert "Session True" not in faces.rsvp_nudge(_extra(number=True))
+
+
+def test_ids_that_are_not_all_digits_are_dropped():
+    ids = ["101", "<@&456>", "@everyone", "12 34", "", "٣٣", "1e5", "-7", "101"]
+    text = faces.rsvp_nudge(_extra(discord_user_ids=ids))
+    assert text.count("<@") == 1 and text.startswith("<@101> Are you in")
+    assert "@everyone" not in text and "&456" not in text
+
+
+def test_the_mention_list_is_capped_and_the_line_fits():
+    ids = [str(10**17 + i) for i in range(60)]
+    text = faces.rsvp_nudge(_extra(discord_user_ids=ids))
+    assert text.count("<@") == 40 and "and 20 more" in text
     assert len(text) <= 2000
 
 
-async def test_the_post_pings_only_users_and_seeds_the_three_answers(
+def test_a_link_that_is_not_plain_http_is_left_off_and_the_line_is_still_sent():
+    for bad in (
+        "javascript:alert(1)",
+        "ftp://questboard.example.com/x",
+        "https://questboard.example.com/x y",
+        "https://questboard.example.com/x>[y](http://evil)",
+        "https://questboard.example.com/x\nhttp://evil",
+        "https://questboard.example.com/" + "a" * 400,
+        "",
+        None,
+    ):
+        text = faces.rsvp_nudge(_extra(session_url=bad))
+        assert "Answer here" not in text and "evil" not in text
+        assert text.startswith("<@101> Are you in for Session 14")
+
+
+def test_with_no_time_it_still_asks():
+    text = faces.rsvp_nudge(_extra(confirmed_time=None))
+    assert "Are you in for Session 14? React" in text
+
+
+async def test_the_post_pings_exactly_the_valid_ids_and_seeds_the_answers(
     bot, channel, message
 ):
     cog = NotificationsCog(bot)
     cog._resolve_channel = AsyncMock(return_value=(channel, None))
+    extra = _extra(discord_user_ids=["101", "<@&456>", "@everyone", "102", "101"])
 
-    await cog.on_bot_notify(_payload(_extra()))
+    await cog.on_bot_notify(_payload(extra))
 
     channel.send.assert_called_once()
     kwargs = channel.send.call_args.kwargs
-    assert kwargs["embed"].title.startswith("Who hasn't answered")
-    assert kwargs["content"] == faces.rsvp_nudge(_extra(), base_urls=BASES)
-    mentions = kwargs["allowed_mentions"]
-    assert mentions.everyone is False and mentions.roles is False
-    assert [u.id for u in mentions.users] == [101, 102, 103]
+    assert kwargs.get("embed") is None
+    assert kwargs["content"] == faces.rsvp_nudge(extra)
+    allowed = kwargs["allowed_mentions"]
+    assert allowed.everyone is False and allowed.roles is False
+    assert [u.id for u in allowed.users] == [101, 102]
     seeded = [call.args[0] for call in message.add_reaction.call_args_list]
     assert seeded == ["✅", "❌", "❔"]
+
+
+async def test_a_hostile_title_changes_nothing_that_is_posted(bot, channel):
+    cog = NotificationsCog(bot)
+    cog._resolve_channel = AsyncMock(return_value=(channel, None))
+    await cog.on_bot_notify(_payload(_extra()))
+    plain = channel.send.call_args.kwargs["content"]
+    channel.send.reset_mock()
+
+    payload = _payload(_extra(title=HOSTILE, campaign_name=HOSTILE))
+    payload["event_id"] = "evt-2"
+    await cog.on_bot_notify(payload)
+
+    assert channel.send.call_args.kwargs["content"] == plain
 
 
 async def test_a_reaction_on_the_nudge_counts_as_an_answer(bot, channel, message):
