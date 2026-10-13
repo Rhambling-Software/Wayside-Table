@@ -771,7 +771,7 @@ async def test_vote_reminder_still_links_after_moving_to_the_shared_helper(
     )
 
     content = channel.send.call_args.kwargs["content"]
-    assert f"[Vote in Quest Board]({SESSION_URL})" in content
+    assert f"Vote in Quest Board: <{SESSION_URL}>" in content
 
 
 async def test_the_nudge_names_who_has_not_voted_and_jumps_to_the_poll(

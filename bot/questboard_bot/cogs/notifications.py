@@ -1022,7 +1022,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             str(uid) for uid in (extra.get("discord_user_ids") or []) if uid
         ]
         await channel.send(
-            content=faces.vote_nudge(extra, poll_url),
+            content=faces.vote_nudge(extra, poll_url, base_urls=self._own_urls()),
             allowed_mentions=discord.AllowedMentions(
                 everyone=False,
                 roles=False,
@@ -1038,6 +1038,14 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             len(extra.get("unlinked_names") or []),
         )
 
+    def _own_urls(self) -> list[str]:
+        """The Quest Board addresses a link in a post may point at."""
+        cfg = self.bot.settings
+        return [
+            str(getattr(cfg, "questboard_public_url", "") or ""),
+            str(getattr(cfg, "questboard_api_url", "") or ""),
+        ]
+
     async def _handle_rsvp_nudge(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
@@ -1049,7 +1057,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         answer through the voting cog's one attendance path.
         """
         message = await channel.send(
-            content=faces.rsvp_nudge(extra),
+            content=faces.rsvp_nudge(extra, base_urls=self._own_urls()),
             allowed_mentions=discord.AllowedMentions(
                 everyone=False,
                 roles=False,

@@ -28,7 +28,9 @@ revealed card's text only as its player-safe layer.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 import discord
 
@@ -423,19 +425,67 @@ def reminder(extra: dict) -> discord.Embed:
     )
 
 
-def plain(text: object) -> str:
+PLAIN_LIMIT = 40
+_ZW = "\u200b"
+
+
+def plain(text: object, limit: int = PLAIN_LIMIT) -> str:
     """Person-written text made safe to put in a plain-text post.
 
     A title, campaign name or display name is typed by a user, and a message
-    sent as text (not an embed) renders markdown and parses mentions. This
-    defuses ``@everyone``, ``@here``, ``<@id>``, ``<@&role>``, markdown and
-    ``[x](url)`` links. It is the second line of defence: the post is also
-    sent with an exact ``AllowedMentions`` (see ``mention_ids``).
+    sent as text (not an embed) renders markdown, parses mentions and makes
+    links. What the result guarantees:
+
+    * one line: any run of whitespace, newlines and control characters is one
+      space, so nothing can start a heading, quote, list or ``-#`` line;
+    * at most ``limit`` characters (then ``…``), so a long title cannot push
+      the real link out of the 2000-character message;
+    * no live mention: ``@everyone``, ``@here``, ``<@id>``, ``<@&id>`` are
+      broken, and every ``<`` and ``>`` is followed by a zero-width space;
+    * no markdown: ``*``, ``_``, backticks, ``~``, ``|`` and ``\\`` are escaped, and
+      ``[`` and ``]`` are, so ``[text](url)`` is not a masked link;
+    * no autolink: ``://`` and a dot between word characters (bare domains,
+      invite links such as ``discord.gg/x``) are broken with a zero-width
+      space, and a leading ``#`` ``>`` ``-`` is too.
+
+    It is the second line of defence; the post also goes out with an exact
+    ``AllowedMentions`` (``mention_ids``).
     """
-    out = discord.utils.escape_mentions(discord.utils.escape_markdown(str(text)))
-    # A zero-width space after "<" and between "]" and "(" breaks mention and
-    # link syntax whatever the client does with a backslash.
-    return out.replace("<", "<\u200b").replace("](", "]\u200b(")
+    out = " ".join(re.sub(r"[\x00-\x1f\x7f\u2028\u2029]+", " ", str(text)).split())
+    if len(out) > limit:
+        out = out[: max(0, limit - 1)].rstrip() + "…"
+    out = discord.utils.escape_markdown(out)
+    out = discord.utils.escape_mentions(out)
+    out = out.replace("[", "\\[").replace("]", "\\]")
+    out = out.replace("<", "<" + _ZW).replace(">", ">" + _ZW)
+    out = out.replace("://", ":" + _ZW + "//")
+    out = re.sub(r"(?<=\w)\.(?=\w)", "." + _ZW, out)
+    if out[:1] in ("#", ">", "-", "+"):
+        out = _ZW + out
+    return out
+
+
+def safe_link(url: object, base_urls: tuple[str, ...] | list[str] | None) -> str | None:
+    """A backend-supplied link, or None when it cannot be trusted in a post.
+
+    Only ``http(s)``, with a host, no whitespace, control or angle-bracket
+    characters, at most 300 characters, and (when ``base_urls`` is given) on the
+    host of the configured Quest Board address. Returned wrapped as ``<url>``,
+    so it is a link of its own that adjacent text cannot fuse with.
+    """
+    text = str(url or "")
+    if not text.startswith(("https://", "http://")) or len(text) > 300:
+        return None
+    if re.search(r"[\s\x00-\x1f\x7f<>\u2028\u2029]", text):
+        return None
+    host = (urlsplit(text).hostname or "").lower()
+    if not host:
+        return None
+    if base_urls is not None:
+        allowed = {(urlsplit(str(b)).hostname or "").lower() for b in base_urls}
+        if host not in allowed - {""}:
+            return None
+    return f"<{text}>"
 
 
 def mention_ids(extra: dict, *, max_mentions: int = 40) -> list[str]:
@@ -448,7 +498,13 @@ def mention_ids(extra: dict, *, max_mentions: int = 40) -> list[str]:
     return ids[:max_mentions] if max_mentions else ids
 
 
-def vote_nudge(extra: dict, poll_url: str | None = None, *, max_mentions: int = 40) -> str:
+def vote_nudge(
+    extra: dict,
+    poll_url: str | None = None,
+    *,
+    max_mentions: int = 40,
+    base_urls: tuple[str, ...] | list[str] | None = None,
+) -> str:
     """EX-027: one line naming who has not voted, with a way to the poll.
 
     Plain text, not an embed, because a mention inside an embed pings nobody.
@@ -468,10 +524,14 @@ def vote_nudge(extra: dict, poll_url: str | None = None, *, max_mentions: int = 
         else f"Voting on {name} is still open."
     )
     line += " Which times work?"
-    target = poll_url or link_of(extra)
-    if target:
-        label = "The poll" if poll_url else "Vote in Quest Board"
-        line += f" [{label}]({target})"
+    # The poll link is built by the bot from Discord ids; the session link is
+    # the backend's, so it is checked and wrapped (``safe_link``).
+    if poll_url:
+        line += f" [The poll]({poll_url})"
+    else:
+        target = safe_link(link_of(extra), base_urls)
+        if target:
+            line += f" Vote in Quest Board: {target}"
     text = f"{mentions} {line}" if mentions else line
     if unlinked:
         shown = names_list(unlinked[:10])
@@ -481,7 +541,12 @@ def vote_nudge(extra: dict, poll_url: str | None = None, *, max_mentions: int = 
     return text[:2000]
 
 
-def rsvp_nudge(extra: dict, *, max_mentions: int = 40) -> str:
+def rsvp_nudge(
+    extra: dict,
+    *,
+    max_mentions: int = 40,
+    base_urls: tuple[str, ...] | list[str] | None = None,
+) -> str:
     """D302, D303: one line naming only who has not answered "Are you in?".
 
     Plain text, because a mention inside an embed pings nobody. A linked
@@ -502,9 +567,9 @@ def rsvp_nudge(extra: dict, *, max_mentions: int = 40) -> str:
     line = f"Are you in for {name}"
     line += f", <t:{stamp}:F>?" if stamp is not None else "?"
     line += f" {CONFIRMED_FOOTER}"
-    target = link_of(extra)
+    target = safe_link(link_of(extra), base_urls)
     if target:
-        line += f" [Session page]({target})"
+        line += f" Session page: {target}"
     text = f"{mentions} {line}" if mentions else line
     if unlinked:
         shown = names_list(unlinked[:10])

@@ -55,7 +55,7 @@ def test_the_text_mentions_the_linked_and_names_the_unlinked():
     assert text == (
         f"<@101> <@102> <@103> Are you in for Session 14, <t:{STAMP}:F>? "
         "React ✅ if you are in, ❌ if you are not, ❔ if you might. "
-        f"[Session page]({SESSION_URL})\n"
+        f"Session page: <{SESSION_URL}>\n"
         "Not linked yet: Ines. `/link` connects your account, so your reaction counts."
     )
     assert "!" not in text
