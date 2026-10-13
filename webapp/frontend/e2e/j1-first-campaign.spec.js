@@ -586,7 +586,7 @@ test.describe("J1 a GM's first campaign", () => {
 
         // The table's zone, which is not the reader's: the field says so.
         await zone.selectOption(TABLE_ZONE);
-        await expect(page.getByText(/It is not your timezone, it is the table.s\./)).toBeVisible();
+        await expect(page.getByText(/It is the table.s zone, not yours\./)).toBeVisible();
 
         const general = page.waitForResponse(
           (r) =>
