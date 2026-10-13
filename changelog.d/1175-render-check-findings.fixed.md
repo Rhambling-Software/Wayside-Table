@@ -1,0 +1,4 @@
+- **[webapp] A confirmed session no longer says "Nobody has answered yet." beside the GM's own answer.** The count is of players and says so ("4 of 5 players have answered"); with only the GM's answer it reads "No players have answered yet.", and with no players it shows no count at all.
+- **[webapp] Map: every control on the page is at least 24 px square at phone width** (see the Map item in #1175).
+- **[webapp] `/favicon.ico` serves the app icon** instead of the app's HTML page.
+- **[webapp] "Remind who hasn't answered" says what is true about the bot.** An older bot gets "The bot is an older version and cannot post this yet. Ask whoever runs Quest Board to update it."; a bot that does not answer gets "The bot is not answering. Try again in a minute." (503).

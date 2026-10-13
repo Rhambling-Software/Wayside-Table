@@ -102,6 +102,19 @@ describe("RemindUnanswered", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("People were reminded recently");
   });
 
+  it.each([
+    [409, "The bot is an older version and cannot post this yet. Ask whoever runs Quest Board to update it."],
+    [503, "The bot is not answering. Try again in a minute."],
+  ])("says the bot's state as the server does (%i)", async (status, message) => {
+    const user = userEvent.setup();
+    api.remindUnanswered.mockRejectedValueOnce({ message, status });
+    render(<RemindUnanswered session={session()} roster={[ana]} isGm />);
+
+    await user.click(screen.getByRole("button", BUTTON));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  });
+
   it("says one person, not '1 people'", () => {
     expect(remindedLine(1, "2026-10-13T20:02:00Z")).toMatch(/^Reminded 1 person at /);
     expect(remindedLine(2, "2026-10-13T20:02:00Z")).toMatch(/^Reminded 2 people at /);
