@@ -1,1 +1,0 @@
-- **[bot] pyjwt 2.14.0 → 2.15.0**, clearing CVE-2026-101918 against the version the bot pulls in through redis; and **[webapp] serialize-javascript 7.1.1 → 7.1.2** in the frontend's lockfile (GHSA-gfhx-hw2g-v5hg), a build-time dependency that is not shipped (#995).

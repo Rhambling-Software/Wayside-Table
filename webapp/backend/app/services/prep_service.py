@@ -209,7 +209,7 @@ async def sheet_view(db: AsyncSession, session: Session) -> dict:
         "version": sheet.version if sheet else 0,
         "updated_at": sheet.updated_at if sheet else None,
         "updated_by": people.get(sheet.updated_by) if sheet else None,
-        "where_we_left": await shelf_service.previously_on(db, session),
+        "where_we_left": await shelf_service.previously_on(db, session, as_gm=True),
         "items": await item_views(db, list(items.all()), live_cards=live_cards),
         "carried": await shelf_service.carried_onto_sheet(db, session),
         "history": await history_service.sheet_history(db, session),

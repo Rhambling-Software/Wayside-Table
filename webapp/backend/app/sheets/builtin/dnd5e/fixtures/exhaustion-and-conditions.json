@@ -47,8 +47,8 @@
       "attacks": [ { "name": "Longsword", "attack": 0, "damage": "1d8+1 Slashing" } ]
     },
     "derivations": {
-      "abilities.str.save": [["Str 1", 1], ["Prof 3", 3]],
-      "attacks[0].attack": [["Str 1", 1], ["Prof 3", 3], ["Item 0", 0]]
+      "abilities.str.save": [["Str", 1], ["Prof", 3]],
+      "attacks[0].attack": [["Str", 1], ["Prof", 3], ["Item", 0]]
     },
     "modifiers": {
       "abilities.str.save": [["Exhaustion 2", -4, true]],

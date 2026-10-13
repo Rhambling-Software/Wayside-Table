@@ -81,6 +81,8 @@ import {
   updateStoryline,
 } from "../api/campaigns.js";
 import { STORYLINE, THE_STORY, THE_TIMELINE } from "../vocabulary.js";
+import { RecapText } from "../wiki/RecapText.jsx";
+import { plainWikiText } from "../wiki/plainWikiText.js";
 import "./CampaignStoryline.css";
 
 /* ── Words for things ─────────────────────────────────────────────────────── */
@@ -141,12 +143,17 @@ const CHAPTER = /^Chapter\s+\d+\s*[—–-]/i;
 const RULE_ONLY = /^[-–—*_\s]{3,}$/;
 
 export function chapters(body) {
+  // A heading is words (it is also the chapter list's title and an anchor's
+  // text); a paragraph keeps its markup, for `Prose` to draw the links in.
   return (body ?? "")
     .split(/\n{2,}/)
     .map((text) => text.trim())
     .filter(Boolean)
     .filter((text) => !RULE_ONLY.test(text))
-    .map((text) => ({ heading: CHAPTER.test(text), text }));
+    .map((text) => {
+      const heading = CHAPTER.test(text);
+      return { heading, text: heading ? plainWikiText(text) : text };
+    });
 }
 
 /**
@@ -364,7 +371,7 @@ export function StoryNav({ body }) {
 
 /* ── The story ────────────────────────────────────────────────────────────── */
 
-function Prose({ body }) {
+function Prose({ body, links }) {
   // Each heading wears the anchor the chapter list links to, in order.
   const ids = chapterHeads(body).map((h) => h.id);
   const parts = [];
@@ -378,7 +385,11 @@ function Prose({ body }) {
       );
       chapter += 1;
     } else {
-      parts.push(<p key={i}>{part.text}</p>);
+      parts.push(
+        <p key={i}>
+          <RecapText text={part.text} links={links} />
+        </p>,
+      );
     }
   }
   return <div className="prose qb-story__prose">{parts}</div>;
@@ -613,7 +624,7 @@ function StoryPart({
         </Banner>
       )}
 
-      <Prose body={body} />
+      <Prose body={body} links={storyline?.body_links} />
 
       <p className="faint qb-story__foot">
         {lastSession?.title

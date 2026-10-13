@@ -523,7 +523,7 @@ describe("Manage, for the GM", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Cancel the session" }));
     // A vote has no day yet, so it is asked by number.
     const dialog = screen.getByRole("dialog", { name: "Cancel Session 14?" });
-    expect(dialog).toHaveTextContent("The notes and the times stay");
+    expect(dialog).toHaveTextContent("The notes and times stay");
     const why = within(dialog).getByLabelText("Why, for the people you are telling");
     expect(why).toHaveAttribute("placeholder", "Three of us are out and I have no voice");
     await userEvent.type(why, "Three of us are out");

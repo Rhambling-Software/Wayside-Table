@@ -58,7 +58,7 @@ from app.schemas.home import (
     HomeThisWeek,
     HomeVote,
 )
-from app.services import game_system_service
+from app.services import game_system_service, wiki_links
 from app.services.settings_service import get_trash_retention_days
 
 #: How much of the summary the card's recap line is: its first sentence.
@@ -80,7 +80,9 @@ def first_sentence(summary: str | None) -> str | None:
     """
     if not summary:
         return None
-    text = " ".join(summary.split())
+    # Wiki markup comes out first, so the cut below never leaves half a
+    # ``[[`` (#1135).
+    text = " ".join(wiki_links.plain_text(summary).split())
     if not text:
         return None
     for i, ch in enumerate(text):

@@ -27,6 +27,7 @@ import { ApprovalFailed } from "./ReviewRecording.jsx";
 import SummaryVersions from "./SummaryVersions.jsx";
 import { minutesSince } from "./review.js";
 import { refusal } from "./reviewForms.jsx";
+import { RecapText } from "../../wiki/RecapText.jsx";
 
 const sentence = (text) => {
   const t = String(text ?? "").trim();
@@ -34,13 +35,13 @@ const sentence = (text) => {
   return /[.!?]$/.test(t) ? t : `${t}.`;
 };
 
-function Plate({ text }) {
+function Plate({ text, links }) {
   const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
   return (
     <div className="plate sess-plate sess-rev__plate">
       {paragraphs.map((p, i) => (
         <p className="prose sess-plate__p" key={i}>
-          {p}
+          <RecapText text={p} links={links} />
         </p>
       ))}
     </div>
@@ -189,7 +190,7 @@ export default function ReviewSummary({
               }
             >
               {conflict
-                ? "Your edit is still here, not saved. Saving it replaces what is there now, which stays in Versions."
+                ? "Your edit is not saved. Saving replaces what is there now, which stays in Versions."
                 : "Your edit is still here — try again."}
             </Banner>
           )}
@@ -214,7 +215,7 @@ export default function ReviewSummary({
           </FormActions>
         </>
       ) : text && !working ? (
-        <Plate text={text} />
+        <Plate text={text} links={session.summary_links} />
       ) : (
         <p className="muted sess-read__none">No summary yet.</p>
       )}
@@ -230,7 +231,7 @@ export default function ReviewSummary({
         // reason three times beside them; each still carries it for a screen
         // reader (`why`, which the row below hides from sight only).
         <p className="form__hint sess-rev__why">
-          A rewrite is running — editing, rewriting and approving wait until it has finished.
+          A rewrite is running. Editing, rewriting and approving wait for it.
         </p>
       )}
       {!editing && !working && (

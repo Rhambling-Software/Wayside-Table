@@ -14,6 +14,7 @@ import { WikiText } from "../../wiki/WikiText.jsx";
 import { Cost } from "./cost.jsx";
 import { LockedChip, RankControl, ValueControl, isEditable } from "./EditFields.jsx";
 import { QuickRest, TempInput } from "./HotBits.jsx";
+import { stepsFor } from "./hot.js";
 import {
   bulkText,
   capitalise,
@@ -106,9 +107,6 @@ const scalarOf = (r, ...keys) => {
   return undefined;
 };
 
-/** The table's steps for a pool: −5 / −1 / + for hit points, − / + for a small one. */
-const stepsFor = (max) => (max > 10 ? [-5, -1, 1] : [-1, 1]);
-
 /** A small pool with nothing to work out and no rest of its own: drawn as dots (Hero Points). */
 export function isDotPool(model, path) {
   const spec = model.spec(path);
@@ -169,6 +167,7 @@ export function ResourceLine({ model, path, hot = null, bare = false }) {
           busy={hot?.busy}
           disabled={locked}
           onChange={hot ? (_next, step) => hot.apply([{ path, op: "add", value: step }]) : undefined}
+          onFull={hot && path === "hp" ? (full) => hot.apply([{ path, op: "set", value: full }]) : undefined}
         />
         {hot && tempy && <TempInput path={path} label={spec.label} value={temp ?? 0} hot={hot} disabled={locked} />}
         {hot && !locked && <QuickRest model={model} path={path} hot={hot} current={current} max={max} />}
@@ -355,7 +354,7 @@ export function RowsTable({ model, path }) {
 
   if (sameKeys(spec, ["label", "current", "max"])) {
     return (
-      <table className="rows" aria-label={label}>
+      <table className="tbl cs__tbl" aria-label={label}>
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}>
@@ -371,7 +370,7 @@ export function RowsTable({ model, path }) {
   }
   if (sameKeys(spec, ["label", "size", "filled"])) {
     return (
-      <table className="rows" aria-label={label}>
+      <table className="tbl cs__tbl" aria-label={label}>
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}>
@@ -387,7 +386,7 @@ export function RowsTable({ model, path }) {
   }
   if (sameKeys(spec, ["label", "value"])) {
     return (
-      <table className="rows" aria-label={label}>
+      <table className="tbl cs__tbl" aria-label={label}>
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}>
@@ -413,7 +412,7 @@ export function RowsTable({ model, path }) {
   }
   if (sameKeys(spec, ["name", "qty"])) {
     return (
-      <table className="rows" aria-label={label}>
+      <table className="tbl cs__tbl" aria-label={label}>
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}>
@@ -433,7 +432,7 @@ export function RowsTable({ model, path }) {
     // Wider than a phone (a creature's strikes): the region scrolls, not the card.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <div className="scroll-x" tabIndex={0} role="region" aria-label={label}>
-      <table className="rows" aria-label={label}>
+      <table className="tbl cs__tbl" aria-label={label}>
         <thead>
           <tr>
             {columns.map(([k, c]) => (
@@ -489,7 +488,7 @@ export function DerivedTable({ model, path, withFrom = false }) {
     // A table that scrolls sideways is a region a keyboard can reach and scroll (axe: scrollable-region-focusable).
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <div className="scroll-x" tabIndex={0} role="region" aria-label={spec.label}>
-      <table className="rows" aria-label={spec.label}>
+      <table className="tbl cs__tbl" aria-label={spec.label}>
         <thead>
           <tr>
             {columns.map(([k, c]) => (
@@ -565,7 +564,7 @@ export function ActionsTable({ model, paths }) {
     // A table that scrolls sideways is a region a keyboard can reach and scroll (axe: scrollable-region-focusable).
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <div className="scroll-x" tabIndex={0} role="region" aria-label="Actions">
-      <table className="rows" aria-label="Actions">
+      <table className="tbl cs__tbl" aria-label="Actions">
         <thead>
           <tr>
             <th scope="col">Action</th>
@@ -595,7 +594,7 @@ export function ActionsTable({ model, paths }) {
 
 export function BasicActions({ actions }) {
   return (
-    <table className="rows" aria-label="Basic actions">
+    <table className="tbl cs__tbl" aria-label="Basic actions">
       <tbody>
         {actions.map((a) => (
           <tr key={a.name}>
@@ -630,7 +629,7 @@ export function InventoryTable({ model, rows, kind }) {
     // A table that scrolls sideways is a region a keyboard can reach and scroll (axe: scrollable-region-focusable).
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <div className="scroll-x" tabIndex={0} role="region" aria-label={model.label(rows[0]?.field ?? "inventory")}>
-      <table className="rows" aria-label={model.label(rows[0]?.field ?? "inventory")}>
+      <table className="tbl cs__tbl" aria-label={model.label(rows[0]?.field ?? "inventory")}>
         <thead>
           <tr>
             <th scope="col">Item</th>
@@ -690,7 +689,7 @@ export function FeatsByLevel({ rows }) {
   }
   const levels = [...byLevel.keys()].sort((a, b) => a - b);
   return (
-    <table className="rows" aria-label="Feats by level">
+    <table className="tbl cs__tbl" aria-label="Feats by level">
       <tbody>
         {levels.map((level) => (
           <tr key={level}>

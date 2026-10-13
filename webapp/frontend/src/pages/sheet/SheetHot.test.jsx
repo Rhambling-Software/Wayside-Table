@@ -105,7 +105,7 @@ beforeEach(() => {
 /* ── Hit points and tracks (IS-414, "Ossian's HP from his phone") ─────────── */
 
 describe("hit points at the table", () => {
-  it("−5 / −1 / + change the hit points at once, and the page shows the server's answer", async () => {
+  it("−5 / −1 / +1 / +5 change the hit points at once, and the page shows the server's answer", async () => {
     const sheet = serve(ossian());
     sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { hp: { current: 46, temp: 0 } }));
     open();
@@ -117,7 +117,19 @@ describe("hit points at the table", () => {
     // A hot write is not a save: nothing is patched, no version moves.
     expect(sheets.patchSheet).not.toHaveBeenCalled();
     expect(within(hp).getByRole("button", { name: "−1 Hit Points" })).toBeInTheDocument();
-    expect(within(hp).getByRole("button", { name: "+ Hit Points" })).toBeInTheDocument();
+    expect(within(hp).getByRole("button", { name: "+1 Hit Points" })).toBeInTheDocument();
+    expect(within(hp).getByRole("button", { name: "+5 Hit Points" })).toBeInTheDocument();
+  });
+
+  it("Full HP sets the hit points to the maximum, and is not there at the maximum", async () => {
+    const sheet = serve(ossian());
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { hp: { current: 68, temp: 0 } }));
+    open();
+    const hp = await screen.findByRole("group", { name: "Hit Points" });
+    await userEvent.click(within(hp).getByRole("button", { name: "Full HP" }));
+    expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [{ path: "hp", op: "set", value: 68 }]);
+    await waitFor(() => expect(screen.getByRole("group", { name: "Hit Points" })).toHaveTextContent("68"));
+    expect(within(screen.getByRole("group", { name: "Hit Points" })).queryByRole("button", { name: "Full HP" })).toBeNull();
   });
 
   it("sets the temporary hit points when the number is left", async () => {
@@ -171,7 +183,7 @@ describe("what the GM locked, as the page loads", () => {
     serve(ossian({ locked_paths: ["hp", "hero"] }));
     open();
     const hp = await screen.findByRole("group", { name: "Hit Points" });
-    for (const name of ["−5 Hit Points", "−1 Hit Points", "+ Hit Points"]) {
+    for (const name of ["−5 Hit Points", "−1 Hit Points", "+1 Hit Points", "+5 Hit Points", "Full HP"]) {
       expect(within(hp).getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
     }
     await userEvent.click(within(hp).getByRole("button", { name: "−1 Hit Points" }));
@@ -240,11 +252,71 @@ describe("conditions", () => {
     expect(screen.getByText(/until you retch/)).toBeInTheDocument();
   });
 
+  it("keeps Cancel and Add in view, and a picked row fills Condition and goes on to Value", async () => {
+    serve(ossian());
+    sheets.fetchSheetPicker.mockResolvedValue({ accepts: ["condition"], results: [] });
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Add a condition" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a condition" });
+    // The kit's sticky foot: the answer stays at the foot while a long list scrolls.
+    expect(dialog).toHaveClass("modal--foot");
+    await userEvent.click(within(dialog).getByRole("button", { name: /^Clumsy/ }));
+    expect(within(dialog).getByLabelText("Condition")).toHaveValue("Clumsy");
+    await waitFor(() => expect(within(dialog).getByLabelText("Value")).toHaveFocus());
+    // One that has no value picks without one.
+    await userEvent.click(within(dialog).getByRole("button", { name: /^Concealed/ }));
+    expect(within(dialog).getByLabelText("Condition")).toHaveValue("Concealed");
+    expect(within(dialog).queryByLabelText("Value")).toBeNull();
+  });
+
+  it("lists the game's conditions from its table, merged with the modifiers, by name", () => {
+    const dnd = knownConditions(loadDefinition("dnd5e/character"));
+    expect(dnd).toHaveLength(15);
+    expect(dnd.map((c) => c.name)).toEqual([...dnd.map((c) => c.name)].sort((a, b) => a.localeCompare(b)));
+    expect(dnd.find((c) => c.slug === "blinded")).toMatchObject({ name: "Blinded", valued: false });
+    expect(dnd.find((c) => c.slug === "exhaustion").valued).toBe(true);
+    const pf = knownConditions(loadDefinition("pf2e/character"));
+    expect(pf).toHaveLength(32);
+    expect(pf.find((c) => c.slug === "clumsy")).toMatchObject({ name: "Clumsy", valued: true });
+    expect(knownConditions({})).toEqual([]);
+  });
+
+  it("offers the game's conditions as a list to pick from, and the typed field below it", async () => {
+    const sheet = serve(ossian());
+    sheets.fetchSheetPicker.mockResolvedValue({ accepts: ["condition"], results: [] });
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { conditions: { blinded: { value: null } } }));
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Add a condition" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a condition" });
+    expect(within(dialog).getAllByRole("button", { pressed: false }).length).toBeGreaterThanOrEqual(32);
+    await userEvent.type(within(dialog).getByRole("searchbox", { name: "Find a condition" }), "dazz");
+    expect(within(dialog).getAllByRole("button", { pressed: false })).toHaveLength(1);
+    await userEvent.click(within(dialog).getByRole("button", { name: /^Dazzled/ }));
+    expect(within(dialog).getByLabelText("Condition")).toHaveValue("Dazzled");
+    expect(within(dialog).queryByLabelText("Value")).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add Dazzled" }));
+    expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [{ path: "conditions.dazzled", op: "set", value: { value: null } }]);
+  });
+
+  it("adds a valued condition from the list at 1", async () => {
+    const sheet = serve(ossian());
+    sheets.fetchSheetPicker.mockResolvedValue({ accepts: ["condition"], results: [] });
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet));
+    open();
+    await userEvent.click(await screen.findByRole("button", { name: "Add a condition" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a condition" });
+    await userEvent.click(within(dialog).getByRole("button", { name: /^Clumsy/ }));
+    expect(within(dialog).getByLabelText("Value")).toHaveValue(1);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add Clumsy" }));
+    expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [{ path: "conditions.clumsy", op: "set", value: { value: 1 } }]);
+  });
+
   it("knows which conditions carry a value from the definition's modifiers", () => {
     const known = knownConditions(loadDefinition("pf2e/character"));
     const by = Object.fromEntries(known.map((c) => [c.slug, c]));
     expect(by.frightened).toMatchObject({ name: "Frightened", valued: true });
-    expect(by.off_guard).toMatchObject({ name: "Off-guard", valued: false });
+    expect(by["off-guard"]).toMatchObject({ name: "Off-guard", valued: false });
+    expect(by.off_guard).toBeUndefined();
     expect(by.doomed.valued).toBe(true);
   });
 

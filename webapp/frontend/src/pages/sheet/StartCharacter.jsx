@@ -131,10 +131,10 @@ export function NewCharacter() {
 
 /* ── Content a step names (an ancestry, a class, a background) ───────────── */
 
-function ChooseContent({ campaignId, sheetId, field, label, onChosen, onClose }) {
+function ChooseContent({ campaignId, sheetId, field, label, filter = null, onChosen, onClose }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(null);
-  const search = useAsync((q) => fetchSheetPicker(campaignId, sheetId, { q, field, limit: 30 }));
+  const search = useAsync((q) => fetchSheetPicker(campaignId, sheetId, { q, field, ...filter?.params, limit: 30 }));
   const { run } = search;
   useEffect(() => {
     const t = setTimeout(() => run(query.trim()), query ? 250 : 0);
@@ -148,6 +148,7 @@ function ChooseContent({ campaignId, sheetId, field, label, onChosen, onClose })
   if (answer && answer !== found) setFound(answer);
   const results = found.map((r) => ({ id: r.entry_id, name: r.name, kind: capitalise(r.kind), note: r.source?.pack_name ?? undefined }));
   const chosen = found.find((r) => r.entry_id === selected) ?? null;
+  const none = filter?.none && search.result && !found.length && !query.trim();
   return (
     <Modal
       open
@@ -170,6 +171,7 @@ function ChooseContent({ campaignId, sheetId, field, label, onChosen, onClose })
         </>
       }
     >
+      {none && <p className="faint">{filter.none}</p>}
       <Picker
         label="Search the loaded content"
         query={query}
@@ -331,7 +333,48 @@ function GeneratorStep({ campaignId, step, definition, model, creation, editor }
   );
 }
 
-function StepBody({ campaignId, step, definition, model, creation, editor, ed, onChoose, onAddNamed }) {
+/** The rows on the sheet that a step's `choose` counts: its kind, and its category when it names one. */
+function chosenRows(rows, from) {
+  return rows.filter((r) => {
+    if (r.kind !== from.kind) return false;
+    const category = r.entry?.fields?.category ?? r.snapshot?.fields?.category ?? r.fields?.slot;
+    return !from.category || !category || category === from.category;
+  });
+}
+
+/** The entry chosen for *path* (an ancestry, a class) while it is still the name on the sheet: a name typed by hand has none (D250). */
+function pickedFor(path, model, creation) {
+  const picked = creation.picked?.[path];
+  const value = model.value(path);
+  const same = typeof value === "string" && value.trim().toLowerCase() === String(picked?.name ?? "").trim().toLowerCase();
+  return picked?.entry_id && same ? picked : null;
+}
+
+/**
+ * What the picker narrows to for a step's feat choice (D291): its category and
+ * level, and the character's ancestry or class when it came from the content.
+ * `none` is the line for an empty answer.
+ */
+function ownerFilter(from, model, creation) {
+  const params = {};
+  if (from.category) params.category = from.category;
+  if (from.level_max !== undefined) params.level_max = from.level_max;
+  const path = from.category === "class" ? "class" : from.category === "ancestry" ? "ancestry" : null;
+  const owner = path ? pickedFor(path, model, creation) : null;
+  if (owner) params[`${path}_id`] = owner.entry_id;
+  const who = owner ? `${owner.name.toLowerCase()} ` : "";
+  return { params, none: `No ${who}${from.category ? `${from.category} ` : ""}${from.kind}s in the loaded content.` };
+}
+
+/** A heritage is narrowed to the chosen ancestry's (D291). */
+function heritageFilter(path, model, creation) {
+  if (model.spec(path)?.from !== "heritage") return null;
+  const owner = pickedFor("ancestry", model, creation);
+  if (!owner) return null;
+  return { params: { ancestry_id: owner.entry_id }, none: `No ${owner.name.toLowerCase()} heritages in the loaded content.` };
+}
+
+function StepBody({ campaignId, step, definition, model, creation, editor, ed, onChoose, onAddNamed, onAddFrom }) {
   const gen = generatorOfStep(step, definition, model);
   const genPaths = new Set(gen?.paths ?? []);
   const paths = (step.fields ?? []).flatMap((pattern) => model.expand(pattern)).filter((p) => !genPaths.has(p));
@@ -354,21 +397,34 @@ function StepBody({ campaignId, step, definition, model, creation, editor, ed, o
         const text = chooseText(c, model);
         const field = c.from && typeof c.from === "object" ? fieldForKind(model, c.from.kind) : null;
         if (!text) return null;
+        // The count is the live sheet's: the definition's steps carry none.
+        const live = editor.live?.creation?.steps?.find((x) => x.id === step.id)?.choose?.[i]?.chosen;
+        const count = typeof live === "number" ? live : c.chosen;
+        const rows = field ? chosenRows(model.entriesOf(field), c.from) : [];
+        const met = field && typeof count === "number" && count >= (c.choose ?? 1);
+        const what = [c.from?.category, c.from?.kind].filter(Boolean).join(" ");
         return (
           <div key={i} className="csf sc__choose">
             <div className="csf__head">
               <span className="csf__l">
                 {text}
-                {typeof c.chosen === "number" ? <span className="rem"> · {c.chosen} on the sheet</span> : null}
+                {typeof count === "number" ? <span className="rem"> · {count} on the sheet</span> : null}
               </span>
             </div>
-            {field && (
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={chooseFor([c.from.category, c.from.kind].filter(Boolean).join(" "))}
-                onClick={() => ed.addFrom(field)}
-              >
+            {rows.length > 0 && (
+              <ul className="sc__rows" aria-label={`Chosen: ${what}`}>
+                {rows.map((r) => (
+                  <li key={r.id}>
+                    <span>{rowName(r)}</span>
+                    <Button size="sm" variant="ghost" aria-label={`Remove ${rowName(r)}`} onClick={() => ed.removeEntry(r.id)}>
+                      Remove
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {field && !met && (
+              <Button size="sm" variant="ghost" aria-label={chooseFor(what)} onClick={() => onAddFrom(field, ownerFilter(c.from, model, creation))}>
                 {CHOOSE_FROM_THE_LOADED_CONTENT}
               </Button>
             )}
@@ -409,7 +465,7 @@ function Finished({ campaignId, sheet, definition, madePage, label }) {
   const page = `/campaigns/${campaignId}/wiki/${sheet.lore_entry_id}`;
   return (
     <Doc className={shell} label={label}>
-      <div className="sc__done">
+      <div className="card sc__done">
         <h1 ref={headingRef} tabIndex={-1}>
           {title}
         </h1>
@@ -617,6 +673,7 @@ function StartCharacterPage() {
             ed={ed}
             onChoose={(path, fieldLabel) => setChoosing({ path, label: fieldLabel })}
             onAddNamed={addNamed}
+            onAddFrom={(field, filter) => setAdding({ field, filter })}
           />
         </section>
       )}
@@ -673,6 +730,7 @@ function StartCharacterPage() {
           sheetId={sheetId}
           definition={definition}
           field={adding.field}
+          filter={adding.filter}
           onBeforeAdd={async () => {
             await editor.flush();
           }}
@@ -686,6 +744,7 @@ function StartCharacterPage() {
           sheetId={sheetId}
           field={choosing.path}
           label={choosing.label}
+          filter={heritageFilter(choosing.path, model, creation)}
           onChosen={(result) => {
             if (!result) return;
             editor.edit(choosing.path, result.name);

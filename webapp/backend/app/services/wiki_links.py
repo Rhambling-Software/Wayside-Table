@@ -57,6 +57,7 @@ from app.models.lore_entry import (
     LoreReference,
 )
 from app.services import wiki_audience, wiki_text
+from app.services import audience_service
 from app.services.audience_service import Roster, Viewer
 
 # ── Parsing ──────────────────────────────────────────────────────────────────
@@ -158,10 +159,57 @@ def _scan(text: str | None):
         if f:
             yield i, f, None
             continue
-        for m in LINK.finditer(INLINE_CODE.sub(lambda c: " " * len(c.group(0)), line)):
+        for m in _links_in(line):
             target, _, _shown = m.group(2).partition("|")
             if target.partition("#")[0].strip():
                 yield i, None, m
+
+
+def _links_in(line: str):
+    """Each ``[[…]]`` / ``![[…]]`` match in one line, outside inline code."""
+    return LINK.finditer(INLINE_CODE.sub(lambda c: " " * len(c.group(0)), line))
+
+
+def plain_text(text: str | None) -> str:
+    """*text* as a reader should see it where wiki markup is not drawn: a
+    recap, a note or a fact quoted in an email, a post, a list (#1135).
+
+    ``[[T|shown]]`` is ``shown``; ``[[T]]`` and ``[[T#Section]]`` are ``T``
+    (what the article shows for a link with no text of its own, section
+    dropped); ``![[file]]`` is nothing, with no doubled space left behind; an
+    escaped ``\\[[x]]`` is ``[[x]]`` as typed; a ``:::`` marker line is never
+    shown. Everything else is left exactly as written. The same cases are run
+    by the frontend's ``plainWikiText`` (``conformance/wiki_plain/``).
+
+    This is not a projection: it decides nothing about who may read a block,
+    and a session's summary or a note is not block text.
+    """
+    if not text:
+        return text or ""
+    out: list[str] = []
+    for line in wiki_text.normalise(text).split("\n"):
+        if wiki_text.is_marker(line):
+            continue
+        embedded = False
+        if "[[" in line:
+            parts: list[str] = []
+            at = 0
+            for m in _links_in(line):
+                parts.append(line[at : m.start()])
+                at = m.end()
+                if m.group(1) == "!":
+                    embedded = True
+                    continue
+                target, _, shown = m.group(2).partition("|")
+                parts.append(shown.strip() or target.partition("#")[0].strip())
+            parts.append(line[at:])
+            line = "".join(parts).replace("\\[[", "[[")
+        if embedded:
+            line = re.sub(r"[ \t]{2,}", " ", line).strip()
+            if not line:
+                continue
+        out.append(line)
+    return "\n".join(out)
 
 
 def count(text: str | None) -> int:
@@ -214,6 +262,21 @@ def parse(text: str | None) -> tuple[list[ParsedLink], list[ParsedReference]]:
         )
         position += 1
     return links, refs
+
+
+_OPEN_TAIL = re.compile(r"!?\[\[[^\[\]\n]*$")
+_CLOSE_HEAD = re.compile(r"^[^\[\]\n]*\]\]")
+
+
+def plain_fragment(text: str | None) -> str:
+    """:func:`plain_text` for a piece cut out of a longer text (a search
+    headline): a link whose opening or closing brackets fell outside the
+    cut goes with them, so the piece never starts or ends in half a link."""
+    if not text:
+        return text or ""
+    text = _CLOSE_HEAD.sub("", text, count=1) if "]]" in text else text
+    text = _OPEN_TAIL.sub("", text, count=1) if "[[" in text else text
+    return plain_text(text).strip()
 
 
 # ── Names ────────────────────────────────────────────────────────────────────
@@ -486,6 +549,70 @@ async def links_for(
             row["pages"] = [_page_out(names, e, viewer) for e in found]
         out.append(row)
     return out
+
+
+async def visible_links(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    viewer: Viewer,
+    *texts: str | None,
+    names: NameIndex | None = None,
+) -> list[dict]:
+    """The pages *viewer* may open that the ``[[links]]`` in *texts* mean, as
+    ``{"target": <as written>, "id": <entry id>, "campaign_id": …}``, one row a name (#1135).
+
+    For text that is shown as prose outside a page (a recap, a note, a fact):
+    the browser draws a link only for a target listed here, and the words for
+    every other. A name that means a page the viewer can't see, no page at
+    all, or several pages (the disambiguation page is the article's) is
+    **left out entirely**, so the answer can't tell the two apart or count
+    what is hidden. Embeds are not links. Three queries for the names, one
+    for the audience, however many links and texts there are.
+    """
+    order: dict[str, str] = {}
+    for text in texts:
+        if not text or "[[" not in text:
+            continue
+        for link in parse(text)[0]:
+            if not link.embed:
+                order.setdefault(key(link.title), link.title)
+    if not order:
+        return []
+    names = names or await load_names(db, campaign_id)
+    candidates = {e for name_key in order for e in names.candidates(name_key)}
+    visible = await wiki_audience.visible_page_ids(db, viewer, candidates)
+    visible -= names.hidden_from(viewer)
+    out = []
+    for name_key, title in order.items():
+        state, found = names.for_reader(name_key, visible)
+        if state == "page":
+            out.append({"target": title, "id": found[0], "campaign_id": campaign_id})
+    return out
+
+
+async def visible_links_for_user(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    user_id: uuid.UUID,
+    *texts: str | None,
+) -> list[dict]:
+    """:func:`visible_links` for a signed-in user: their audience is read
+    from the campaign's roster. Nothing is queried when no text has a link."""
+    if not any(t and "[[" in t for t in texts):
+        return []
+    roster = await audience_service.load_roster(db, campaign_id)
+    return await visible_links(db, campaign_id, roster.viewer(user_id), *texts)
+
+
+async def visible_links_as_gm(
+    db: AsyncSession, campaign_id: uuid.UUID, *texts: str | None
+) -> list[dict]:
+    """:func:`visible_links` for a surface only a GM is ever sent (the prep
+    sheet), where every live page is theirs to open."""
+    if not any(t and "[[" in t for t in texts):
+        return []
+    viewer = Viewer(user_id=uuid.UUID(int=0), is_member=True, is_gm=True)
+    return await visible_links(db, campaign_id, viewer, *texts)
 
 
 async def pages_named(
@@ -904,6 +1031,9 @@ __all__ = [
     "index_page",
     "key",
     "links_for",
+    "visible_links",
+    "visible_links_for_user",
+    "visible_links_as_gm",
     "load_names",
     "mentioned_in",
     "pages_linking",

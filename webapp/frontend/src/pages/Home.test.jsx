@@ -393,7 +393,7 @@ describe("Home · Needs you", () => {
     renderAt();
 
     expect(await screen.findByText("What needs you could not be loaded")).toBeInTheDocument();
-    expect(screen.getByText("Your campaigns are below as usual.")).toBeInTheDocument();
+    expect(screen.getByText("Your campaigns are below.")).toBeInTheDocument();
     expect(
       within(doc()).getByRole("heading", { name: "The Amberwake Accord" }),
     ).toBeInTheDocument();
@@ -615,7 +615,7 @@ describe("Home · your campaigns", () => {
     renderAt();
 
     expect(
-      await screen.findByText("No campaigns on the go. The ones you have put away are below."),
+      await screen.findByText("No active campaigns. Put-away ones are below."),
     ).toBeInTheDocument();
     // The fold holds all there is, so it is open.
     expect(document.querySelector("details.fold")).toHaveAttribute("open");
@@ -652,7 +652,7 @@ describe("Home · joining a campaign", () => {
 
     expect(api.joinCampaign).toHaveBeenCalledWith("HX7-KQ2");
     expect(await screen.findByText("You are in Hollow & Ash")).toBeInTheDocument();
-    expect(screen.getByText("It is in your campaigns now.")).toBeInTheDocument();
+    expect(screen.getByText("It is in your campaigns.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "/campaigns/c2");
     expect(api.fetchHome).toHaveBeenCalledTimes(2);
   });
@@ -669,7 +669,7 @@ describe("Home · joining a campaign", () => {
 
     expect(await screen.findByText("Asked to join Tidewater Nights")).toBeInTheDocument();
     expect(
-      screen.getByText("Its GM approves new players. It appears here once they say yes."),
+      screen.getByText("It appears here once its GM approves."),
     ).toBeInTheDocument();
     // No card is added, and nothing is re-fetched: you are not in it yet.
     expect(document.querySelectorAll(".camp")).toHaveLength(1);
@@ -703,7 +703,7 @@ describe("Home · joining a campaign", () => {
 
   it("will not send an empty box, and says why", async () => {
     await openJoin();
-    expect(screen.getByText("Paste the link or type the code first.")).toBeInTheDocument();
+    expect(screen.getByText("Paste the link or code first.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Join" }));
     expect(api.joinCampaign).not.toHaveBeenCalled();
   });
@@ -858,7 +858,7 @@ describe("Home · one star, one wish", () => {
     expect(
       await screen.findByText("Session 13, last night: one star, one wish?"),
     ).toBeInTheDocument();
-    expect(screen.getByText(/A line each, for Dana/)).toBeInTheDocument();
+    expect(screen.getByText("Optional.")).toBeInTheDocument();
     // Nothing written yet, so Send says what it is waiting for.
     expect(screen.getByText("Write a line in one of the two.")).toBeInTheDocument();
 
@@ -873,7 +873,7 @@ describe("Home · one star, one wish", () => {
       }),
     );
     expect(await screen.findByText("Thank you")).toBeInTheDocument();
-    expect(screen.getByText(/without names, unless you put yours in/)).toBeInTheDocument();
+    expect(screen.getByText(/unnamed unless you signed/)).toBeInTheDocument();
   });
 
   it("signs it only when asked to", async () => {

@@ -185,7 +185,7 @@ export function KeysSheet({ onClose }) {
         </tbody>
       </table>
       <p className="form__hint">
-        The single keys work while you are on the board or the stage, so typing in a note never moves the stage.
+        Single keys work on the board or the stage, so typing in a note never moves the stage.
         Ctrl K works anywhere.
       </p>
     </Modal>

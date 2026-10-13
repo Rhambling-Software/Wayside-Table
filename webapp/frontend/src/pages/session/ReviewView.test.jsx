@@ -603,7 +603,7 @@ describe("the summary", () => {
     // The three buttons a rewrite holds say why once, not three times side by
     // side — and each still carries its reason for a screen reader.
     expect(
-      within(summary).getByText("A rewrite is running — editing, rewriting and approving wait until it has finished."),
+      within(summary).getByText("A rewrite is running. Editing, rewriting and approving wait for it."),
     ).toBeInTheDocument();
     const again = within(summary).getByRole("button", { name: "Rewrite from the events" });
     expect(again).toHaveAttribute("aria-disabled", "true");
@@ -614,7 +614,7 @@ describe("the summary", () => {
     // The events wait too, and say so once.
     const events = await section("The events it was built from");
     expect(
-      within(events).getByText("A rewrite is running — the events can be corrected again once it has finished."),
+      within(events).getByText("A rewrite is running. Events can be corrected once it finishes."),
     ).toBeInTheDocument();
     expect(within(events).queryByRole("button", { name: /Strike the event/ })).not.toBeInTheDocument();
 

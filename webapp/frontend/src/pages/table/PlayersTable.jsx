@@ -35,6 +35,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Busy, Button, Icon } from "../../ui/index.js";
 import { fetchSessionReveals } from "../../api/shelf.js";
 import { closingOf, useColdOpen } from "../../components/session/PreviouslyOn.jsx";
+import { RecapText } from "../../wiki/RecapText.jsx";
 import { useSeconds } from "../../shell/usePoll.js";
 import { FlagConcern } from "../safety/FlagConcern.jsx";
 import { TableBar } from "./TableBar.jsx";
@@ -134,7 +135,9 @@ function Recap({ sessionId }) {
       <span className="label" id="recap-head">
         <Icon name="recap" /> Previously on
       </span>
-      <p>{last}</p>
+      <p>
+        <RecapText text={last} links={recap.links} />
+      </p>
       <div>
         <Button size="sm" variant="ghost" aria-expanded="true" onClick={() => fold(true)}>
           Hide
@@ -228,7 +231,7 @@ export function PlayersTable({ session, name, live, routed, title }) {
   } else if (reveals.length === 0) {
     list = (
       <p className="faint tmp__none">
-        Nothing has been shown to the table yet. Anything your GM shows this session will appear here.
+        Nothing shown to the table yet. What your GM shows appears here.
       </p>
     );
   } else {

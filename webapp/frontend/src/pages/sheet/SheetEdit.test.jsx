@@ -95,6 +95,32 @@ beforeEach(() => {
   sheets.patchSheet.mockImplementation(async (_c, _s, body) => saved(ossian().sheet, { data: { ...ossian().sheet.data, ...body.data } }));
 });
 
+/* ── Who sees the page (#1121) ───────────────────────────────────────────── */
+
+describe("the way to who sees the page", () => {
+  it("is a link to the page editor for a GM editing the sheet", async () => {
+    serve({ with: ossian(), role: "gm" });
+    await edit();
+    expect(await screen.findByRole("link", { name: "Who sees this page" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/wiki/entry-1/edit",
+    );
+  });
+
+  it("is not there for a GM who is only reading", async () => {
+    serve({ with: ossian(), role: "gm" });
+    open();
+    await screen.findByRole("button", { name: "Edit" });
+    expect(screen.queryByRole("link", { name: "Who sees this page" })).toBeNull();
+  });
+
+  it("is not there for a player editing their own sheet", async () => {
+    serve({ with: ossian(), role: "player" });
+    await edit();
+    expect(screen.queryByRole("link", { name: "Who sees this page" })).toBeNull();
+  });
+});
+
 /* ── Who may edit ─────────────────────────────────────────────────────────── */
 
 describe("who is offered Edit", () => {
@@ -111,9 +137,10 @@ describe("who is offered Edit", () => {
     open();
     await screen.findByRole("heading", { name: "Defenses" });
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Versions" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByRole("menuitem", { name: "Versions" })).toBeNull();
     expect(screen.queryByText(/^Saved/)).toBeNull();
-    expect(screen.getByText(/You can read what the party sees/)).toBeInTheDocument();
+    expect(screen.queryByText(/You can read what the party sees/)).toBeNull();
   });
 
   it("draws inputs of the right kind and nothing to save, and Done editing puts the text back", async () => {
@@ -433,7 +460,8 @@ describe("versions (D69, D74)", () => {
     sheets.fetchSheetVersions.mockResolvedValue(VERSIONS);
     sheets.restoreSheetVersion.mockResolvedValue(saved(ossian().sheet, { version: 5 }));
     open();
-    await userEvent.click(await screen.findByRole("button", { name: "Versions" }));
+    await userEvent.click(await screen.findByRole("button", { name: "More" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Versions" }));
     const panel = await screen.findByRole("region", { name: /^Versions/ });
     const items = await within(panel).findAllByRole("listitem");
     expect(items[0]).toHaveTextContent(/Dana Whitlock · XP 340/);
@@ -455,7 +483,8 @@ describe("versions (D69, D74)", () => {
     sheets.fetchSheetVersions.mockResolvedValue(VERSIONS);
     sheets.restoreSheetVersion.mockRejectedValue(Object.assign(new Error("This sheet changed somewhere else."), { status: 409 }));
     open();
-    await userEvent.click(await screen.findByRole("button", { name: "Versions" }));
+    await userEvent.click(await screen.findByRole("button", { name: "More" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Versions" }));
     const items = await within(await screen.findByRole("region", { name: /^Versions/ })).findAllByRole("listitem");
     await userEvent.click(within(items[1]).getByRole("button", { name: /^Put back/ }));
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Put back" }));
@@ -466,7 +495,8 @@ describe("versions (D69, D74)", () => {
     serve({ with: ossian() });
     sheets.fetchSheetVersions.mockRejectedValueOnce(new Error("no")).mockResolvedValue(VERSIONS);
     open();
-    await userEvent.click(await screen.findByRole("button", { name: "Versions" }));
+    await userEvent.click(await screen.findByRole("button", { name: "More" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Versions" }));
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
     expect(await screen.findAllByRole("listitem")).not.toHaveLength(0);
   });

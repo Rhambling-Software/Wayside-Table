@@ -1672,7 +1672,11 @@ async def _next_beat_recap_context(
     recap = await shelf_service.previously_on(db, session)
     if not recap or not recap.get("closing_paragraphs"):
         return ""
-    return "Where the last session ended:\n" + "\n\n".join(recap["closing_paragraphs"])
+    from app.services import wiki_links
+
+    return "Where the last session ended:\n" + "\n\n".join(
+        wiki_links.plain_text(p) for p in recap["closing_paragraphs"]
+    )
 
 
 async def _next_beat_arcs_context(

@@ -56,7 +56,7 @@ export function ConflictPanel({ who, model, server, draft, current, onKeepMine, 
         What changed
       </h2>
       {rows.length > 0 ? (
-        <table className="rows" aria-label="What differs">
+        <table className="tbl cs__tbl" aria-label="What differs">
           <thead>
             <tr>
               <th scope="col">Field</th>

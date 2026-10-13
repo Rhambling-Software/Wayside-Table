@@ -1,2 +1,0 @@
-- **[webapp] A player's Handouts page no longer breaks** when a handout was shown to her with no file of its own; it is listed as a page.
-- **[webapp] The party page's character links are underlined**, not told apart from the text around them by colour alone (WCAG 1.4.1).

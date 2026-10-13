@@ -1,1 +1,0 @@
-- **[webapp] Awarding XP is the GMs' alone (D241).** The campaign's "players can add loot" setting still lets players add items and gold, but no longer XP; removing or restoring an award is the GMs' too.

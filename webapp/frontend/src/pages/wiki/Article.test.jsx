@@ -9,7 +9,8 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, useLocation } from "react-router";
+import { HOSTILE, expectInert } from "../../wiki/inert.js";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { AuthContext } from "../../hooks/authContext.js";
 import Article from "./Article.jsx";
 
@@ -36,7 +37,7 @@ vi.mock("../../api/maps.js", async (importOriginal) => ({ ...(await importOrigin
 
 vi.mock("react-router", async () => {
   const actual = await vi.importActual("react-router");
-  return { ...actual, useParams: () => ({ id: "campaign-1", entryId: "entry-1" }) };
+  return { ...actual, useParams: () => globalThis.__routeParams ?? { id: "campaign-1", entryId: "entry-1" } };
 });
 
 const GM_ROLE = { id: "campaign-1", my_role: "gm" };
@@ -59,27 +60,36 @@ const ENTRY = {
 const GM_TEXT = "Odile surveys the coast.\n\n:::gm\nShe is secretly loyal to the Tidewatch.\n:::";
 const PLAYER_TEXT = "Odile surveys the coast.";
 
-function mockArticle({ text, viewingAs = null, entry = {} } = {}) {
+function mockArticle({ text, viewingAs = null, entry = {}, links = [] } = {}) {
   api.fetchLoreEntry.mockResolvedValue({
     entry: { ...ENTRY, text, ...entry },
     relationships: [],
     sessions: [],
     viewing_as: viewingAs,
     mentioned_in: [],
-    links: [],
+    links,
     references: [],
   });
 }
 
-function setup({ role = GM_ROLE, text = GM_TEXT, members = [{ user_id: "u-dana", role: "gm", display_name: "Dana Whitlock" }] } = {}) {
+function setup({ role = GM_ROLE, text = GM_TEXT, members = [{ user_id: "u-dana", role: "gm", display_name: "Dana Whitlock" }], entry = {}, links = [], at = null } = {}) {
   api.fetchCampaigns.mockResolvedValue([role]);
   api.fetchMembers.mockResolvedValue(members);
   api.fetchLoreDraft.mockRejectedValue(Object.assign(new Error("No draft"), { status: 404 }));
   api.fetchLoreEntryCustody.mockResolvedValue([]);
   sessionsApi.fetchSessions.mockResolvedValue([]);
   discussionsApi.fetchTalkCounts.mockResolvedValue({ about: { open: 0 } });
-  mockArticle({ text });
+  mockArticle({ text, entry, links });
 
+  if (at) {
+    return render(
+      <MemoryRouter initialEntries={[at]}>
+        <Routes>
+          <Route path="/campaigns/:id/wiki/:entryId" element={<Article />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
   return render(
     <MemoryRouter>
       <Article />
@@ -89,6 +99,42 @@ function setup({ role = GM_ROLE, text = GM_TEXT, members = [{ user_id: "u-dana",
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe("Article — Facts in the margin (D296)", () => {
+  beforeEach(() => {
+    globalThis.__routeParams = { id: "7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22", entryId: "5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11" };
+  });
+  afterEach(() => {
+    delete globalThis.__routeParams;
+  });
+  const WALL = "5b1f6d2e-1c3a-4e7b-9a10-0d6f2c4e8a11";
+  const CAMP = "7c2e8a40-3b5d-4f19-8e21-1a7d3b5c9f22";
+
+  it("links a fact's name the page resolved for this reader, and leaves the rest as words", async () => {
+    setup({
+      text: PLAYER_TEXT,
+      entry: { sidebar_fields: [{ label: "Seen at", value: "[[The sea wall|the wall]] by [[Elsewhere|a place]]" }] },
+      links: [
+        { title: "The sea wall", state: "page", entry_id: WALL },
+        { title: "Elsewhere", state: "wanted", entry_id: null },
+      ],
+    });
+    const wall = await screen.findByRole("link", { name: "the wall" });
+    expect(wall.getAttribute("href")).toBe(`/campaigns/${CAMP}/wiki/${WALL}`);
+    expect(screen.queryByRole("link", { name: "a place" })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("[[");
+  });
+
+  it("draws nothing a member typed in a fact as an image or a link", async () => {
+    setup({
+      text: PLAYER_TEXT,
+      entry: { sidebar_fields: [{ label: "Seen at", value: HOSTILE }] },
+      links: [{ title: "The sea wall", state: "page", entry_id: WALL }],
+    });
+    await screen.findByRole("link", { name: "the wall" });
+    expectInert(document.querySelector(".leaf__facts"));
+  });
 });
 
 describe("Article — GM block visibility (never filtered client-side)", () => {

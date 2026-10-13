@@ -58,6 +58,7 @@ from app.services import (
     search_rank,
     sheet_projection,
     wiki_audience,
+    wiki_links,
     wiki_text,
 )
 from app.services.audience_service import Roster, load_roster
@@ -122,6 +123,9 @@ def _excerpt(text: str | None, needle: str) -> str:
     """
     if not text:
         return ""
+    # Wiki markup comes out before the cut, so no excerpt starts or ends in
+    # half a ``[[`` (#1135).
+    text = wiki_links.plain_text(text)
     lowered = text.casefold()
     at = lowered.find(needle.casefold())
     if at < 0:
@@ -148,7 +152,7 @@ def _lead(text: str | None, *, unless: str | None) -> str:
     — and nothing at all when there is none, or when it would only say
     *unless* (the title) again.
     """
-    words = " ".join((text or "").split())
+    words = " ".join(wiki_links.plain_text(text).split())
     if not words:
         return ""
     limit = EXCERPT_RADIUS * 2

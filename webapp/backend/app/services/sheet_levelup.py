@@ -94,6 +94,12 @@ FEAT, SKILL, ASI, BOOST, SPELL = (
 )
 #: How many of the steps' ``options`` a feat search may return.
 OPTIONS_LIMIT = 60
+#: The most candidates `options` reads to fill OPTIONS_LIMIT with takeable
+#: feats (ten pages of 100). Level, owner, category and "already on the sheet"
+#: are in the query, so only unmet prerequisites are left to skip; this bounds
+#: what one request can make the server read, whatever the content holds.
+OPTIONS_SCAN = 1000
+OPTIONS_PAGE = 100
 
 
 # ── XP from the ledger (D204) ────────────────────────────────────────────────
@@ -485,18 +491,19 @@ def level_spec(ctx: S.Ctx, n: int, cls: Mapping[str, Any] | None) -> dict[str, A
 
 
 async def class_record(
-    db: AsyncSession, ctx: S.Ctx, resolved: S.Resolved
+    db: AsyncSession, ctx: S.Ctx, resolved: S.Resolved, kind: str = "class"
 ) -> dict[str, Any] | None:
-    """The character's class, as the loaded content has it: an ``entries``
-    row of kind class (5e), or a class named on the sheet (PF2e's enum),
-    found by the entry it was chosen from or by its name."""
+    """The character's class (or, with *kind*, ancestry), as the loaded
+    content has it: an ``entries`` row of that kind (5e), or one named on the
+    sheet (PF2e's enum), found by the entry it was chosen from or by its
+    name."""
     for row in ctx.sheet.entries or []:
-        if isinstance(row, Mapping) and row.get("kind") == "class":
+        if isinstance(row, Mapping) and row.get("kind") == kind:
             view = S._entry_view(row, resolved)
             if view is not None:
                 return view
     for path, spec in ctx.fields.items():
-        if spec.get("type") != "enum" or spec.get("from") != "class":
+        if spec.get("type") != "enum" or spec.get("from") != kind:
             continue
         name = (ctx.sheet.data or {}).get(path)
         if not isinstance(name, str) or not name.strip():
@@ -508,7 +515,7 @@ async def class_record(
             found = await S.visible_record(db, ctx, S._as_uuid(picked["entry_id"]))
             if found is not None:
                 return found
-        return await find_by_name(db, ctx, "class", name)
+        return await find_by_name(db, ctx, kind, name)
     return None
 
 
@@ -544,7 +551,10 @@ async def find_by_name(
 
 
 async def class_rule(
-    db: AsyncSession, ctx: S.Ctx, cls: Mapping[str, Any] | None
+    db: AsyncSession,
+    ctx: S.Ctx,
+    cls: Mapping[str, Any] | None,
+    kind: str = "class",
 ) -> dict[str, Any] | None:
     """Whose feat a class feat may be (D261). A feat's class is a trait named
     for it (PF2e: ``rogue``), so a trait that matches the name or slug of
@@ -560,7 +570,7 @@ async def class_rule(
         select(ReferenceEntry, ContentPack)
         .join(ContentPack, ContentPack.id == ReferenceEntry.pack_id)
         .where(
-            ReferenceEntry.kind == "class",
+            ReferenceEntry.kind == kind,
             ReferenceEntry.system_id == ctx.ref.system_id,
             ContentPack.status == "active",
         )
@@ -589,8 +599,9 @@ async def class_rule(
 
 
 def _other_class_why(rule: Mapping[str, Any] | None, record: Mapping) -> str | None:
-    """ "A rogue feat." for a feat whose class traits don't include the
-    character's, or ``None`` (no class trait, or the character's among them)."""
+    """ "A rogue feat." for a feat whose class (or ancestry) traits don't
+    include the character's, or ``None`` (no such trait, or the character's
+    among them)."""
     if not rule:
         return None
     traits = record.get("traits") or (record.get("fields") or {}).get("traits")
@@ -707,6 +718,8 @@ class Plan:
     summary: list[str] = field(default_factory=list)
     #: Whose feat a class feat may be (D261): see :func:`class_rule`.
     by_class: dict | None = None
+    #: The same for an ancestry feat (D291).
+    by_ancestry: dict | None = None
 
     @property
     def missing(self) -> list[str]:
@@ -878,6 +891,7 @@ def feat_why(
     data: Mapping,
     entries: list,
     by_class: Mapping[str, Any] | None = None,
+    by_ancestry: Mapping[str, Any] | None = None,
 ) -> str | None:
     """Why a feat can't be taken at this step, or ``None``."""
     fields = record.get("fields") or {}
@@ -888,6 +902,10 @@ def feat_why(
         return f"It is {article} {words} feat."
     if accepts and "class" in accepts and category == "class":
         other = _other_class_why(by_class, record)
+        if other:
+            return other
+    if accepts and "ancestry" in accepts and category == "ancestry":
+        other = _other_class_why(by_ancestry, record)
         if other:
             return other
     own = record.get("level")
@@ -902,6 +920,36 @@ def feat_why(
             if why:
                 return why
     return None
+
+
+def _cheap_refusals(level: int, entries: list) -> list:
+    """`feat_why`'s level and "already on the sheet" refusals as SQL, so a page
+    of candidates is mostly takeable. A feat with no level is takeable, as in
+    `feat_why`; on the sheet is by entry id, slug or name, as in `_on_sheet`."""
+    from sqlalchemy import func, or_
+
+    out = [or_(ReferenceEntry.level.is_(None), ReferenceEntry.level <= level)]
+    ids, slugs, names = [], set(), set()
+    for row in entries:
+        if not isinstance(row, Mapping) or row.get("kind") != FEAT:
+            continue
+        ref = row.get("ref") or {}
+        if ref.get("entry_id"):
+            try:
+                ids.append(S._as_uuid(ref["entry_id"]))
+            except Exception:
+                pass
+        if ref.get("slug"):
+            slugs.add(ref["slug"])
+        if row.get("name"):
+            names.add(str(row["name"]).strip().casefold())
+    if ids:
+        out.append(ReferenceEntry.id.not_in(ids))
+    if slugs:
+        out.append(ReferenceEntry.slug.not_in(sorted(slugs)))
+    if names:
+        out.append(func.lower(func.btrim(ReferenceEntry.name)).not_in(sorted(names)))
+    return out
 
 
 def _step_id(kind: str, category: str | None, seen: set[str]) -> str:
@@ -956,6 +1004,9 @@ async def build(
         data=copy.deepcopy(sheet.data or {}),
         entries=copy.deepcopy(sheet.entries or []),
         by_class=await class_rule(db, ctx, cls),
+        by_ancestry=await class_rule(
+            db, ctx, await class_record(db, ctx, resolved, "ancestry"), "ancestry"
+        ),
     )
     lp = level_path(ctx)
 
@@ -1286,6 +1337,7 @@ async def _take_feat(db, ctx, plan: Plan, step, value, values, category) -> bool
             data=plan.data,
             entries=plan.entries,
             by_class=plan.by_class,
+            by_ancestry=plan.by_ancestry,
         )
         if why:
             step["done"] = False
@@ -1945,6 +1997,9 @@ async def options(
     accepts = _accepts(FEAT, category) if category else None
     cls = await class_record(db, ctx, resolved)
     by_class = await class_rule(db, ctx, cls)
+    by_ancestry = await class_rule(
+        db, ctx, await class_record(db, ctx, resolved, "ancestry"), "ancestry"
+    )
     if step:
         spec = level_spec(ctx, n, (cls or {}).get("fields"))
         seen = {"hp", "features"} if spec["grants"] else {"hp"}
@@ -1960,54 +2015,76 @@ async def options(
             422,
             [{"path": "kind", "message": "is feat"}],
         )
-    found = await S.picker(
-        db, ctx, q=q, kind=FEAT, field=None, level_max=None, limit=100
-    )
-    out = []
-    for r in found["results"]:
-        record = {
-            "entry_id": str(r["entry_id"]),
-            "name": r["name"],
-            "kind": r["kind"],
-            "level": r["level"],
-            "fields": r["fields"],
-            "traits": r.get("traits") or [],
-            "slug": None,
-        }
-        fields = r.get("fields") or {}
-        if accepts and fields.get("category") not in (None, *accepts):
-            continue
-        if str(r["name"]).casefold() == "ability score improvement":
-            # 5e's improvement is the step's own first choice.
-            continue
-        why = feat_why(
+    # Only what can be taken now is listed (D291, Q167). The owner and
+    # category narrowing is in the query; level, prerequisites and "already on
+    # the sheet" are decided here, so pages are read until the list is full or
+    # the content runs out, never one capped page.
+    out: list[dict[str, Any]] = []
+    page_size = OPTIONS_PAGE
+    offset = 0
+    cheap = _cheap_refusals(n, ctx.sheet.entries or [])
+    # With a search term the ranked candidates are read once, never paged.
+    scan = page_size if (q or "").strip() else OPTIONS_SCAN
+    while len(out) < OPTIONS_LIMIT and offset < scan:
+        found = await S.picker(
+            db,
             ctx,
-            record,
-            level=n,
-            accepts=accepts,
-            values=values,
-            data=ctx.sheet.data or {},
-            entries=list(ctx.sheet.entries or []),
-            by_class=by_class,
+            q=q,
+            kind=FEAT,
+            field=None,
+            level_max=None,
+            limit=page_size,
+            categories=accepts,
+            owner_rules={"ancestry": by_ancestry, "class": by_class},
+            offset=offset,
+            extra=cheap,
         )
-        item = {
-            "entry_id": r["entry_id"],
-            "name": r["name"],
-            "kind": r["kind"],
-            "level": r["level"],
-            "summary": r["summary"],
-            "fields": fields,
-            "source": r["source"],
-            "eligible": why is None,
-        }
-        if why:
-            item["why"] = why
-            # Another class's feat never becomes takeable, so the list must
-            # not say "not yet" beside it (D261).
-            if by_class and why == _other_class_why(by_class, record):
-                item["other_class"] = True
-        out.append(item)
-        if len(out) >= OPTIONS_LIMIT:
+        results = found["results"]
+        for r in results:
+            record = {
+                "entry_id": str(r["entry_id"]),
+                "name": r["name"],
+                "kind": r["kind"],
+                "level": r["level"],
+                "fields": r["fields"],
+                "traits": r.get("traits") or [],
+                "slug": None,
+            }
+            fields = r.get("fields") or {}
+            if accepts and fields.get("category") not in (None, *accepts):
+                continue
+            if str(r["name"]).casefold() == "ability score improvement":
+                # 5e's improvement is the step's own first choice.
+                continue
+            why = feat_why(
+                ctx,
+                record,
+                level=n,
+                accepts=accepts,
+                values=values,
+                data=ctx.sheet.data or {},
+                entries=list(ctx.sheet.entries or []),
+                by_class=by_class,
+                by_ancestry=by_ancestry,
+            )
+            if why:
+                continue
+            out.append(
+                {
+                    "entry_id": r["entry_id"],
+                    "name": r["name"],
+                    "kind": r["kind"],
+                    "level": r["level"],
+                    "summary": r["summary"],
+                    "fields": fields,
+                    "source": r["source"],
+                    "eligible": True,
+                }
+            )
+            if len(out) >= OPTIONS_LIMIT:
+                break
+        if len(results) < page_size:
             break
+        offset += page_size
     out.sort(key=lambda o: (not o["eligible"], str(o["name"]).casefold()))
     return out

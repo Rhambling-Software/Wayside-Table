@@ -2,13 +2,13 @@
 # Regenerate with: pip-compile requirements.in
 
 # ── Web framework ──────────────────────────────────────────────────────────────
-fastapi==0.142.2
+fastapi==0.143.0
 uvicorn[standard]==0.52.4
 python-multipart==0.0.32
 
 # ── Database ───────────────────────────────────────────────────────────────────
 sqlalchemy[asyncio]==2.0.54
-asyncpg==0.31.0
+asyncpg==0.32.0
 alembic==1.20.0
 
 # ── Authentication ─────────────────────────────────────────────────────────────

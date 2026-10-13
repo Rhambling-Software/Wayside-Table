@@ -255,6 +255,10 @@ export default function Editor() {
   const [rewriteLinks, setRewriteLinks] = useState(true);
   const [upload, setUpload] = useState(null);
   const [suggested, setSuggested] = useState(false);
+  // The id of the page just made. The form is no longer unsaved once it is
+  // set, and the move to the new page happens in an effect after that render,
+  // so the leave guard never reads a stale "dirty".
+  const [createdId, setCreatedId] = useState(null);
 
   const key = draftKey(campaignId, me, entryId, sectionIndex);
 
@@ -356,7 +360,7 @@ export default function Editor() {
       draft.pronouns.trim() !== "" ||
       rowsOnWire(draft.sidebarFields, ["label", "value"]).length > 0 ||
       rowsOnWire(draft.timelineEvents, ["title", "details"]).length > 0);
-  const dirty = isNew ? newDirty && !suggested : Boolean(payload);
+  const dirty = isNew ? newDirty && !suggested && !createdId : Boolean(payload);
 
   // Kept on the device as it is typed, and dropped once it is saved.
   const draftRef = useRef(draft);
@@ -380,6 +384,9 @@ export default function Editor() {
   }, [draft, dirty, status, key, entry, section, restore]);
 
   useLeaveGuard(dirty, entry ? displayTitle(entry) : "this page");
+  useEffect(() => {
+    if (createdId) navigate(`/campaigns/${campaignId}/wiki/${createdId}`, { replace: true });
+  }, [createdId, campaignId, navigate]);
 
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
 
@@ -520,7 +527,7 @@ export default function Editor() {
         setSuggested(true);
         return;
       }
-      navigate(`/campaigns/${campaignId}/wiki/${created.id}`, { replace: true });
+      setCreatedId(created.id);
     } catch (err) {
       if (err?.status === 409 && err.body?.clash) setClash(err.body.clash);
       else setCreateError(err?.status && err.status < 500 ? err.message : "The page was not created. Nothing you wrote is lost; try again.");

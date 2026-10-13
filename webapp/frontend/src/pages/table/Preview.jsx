@@ -42,8 +42,17 @@ function loreToSnapshot(entry) {
     summary: (entry.summary || entry.body || "").trim(),
     pronouns: entry.pronouns ?? null,
     stats: entry.stats ?? null,
+    links: entry.links ?? [],
   };
 }
+
+/** The article's resolved names as the pages this reader may open, the shape
+ * `RecapText` draws links from (the page's own `links` also lists wanted and
+ * shared names, which are words here). */
+const pageLinks = (links, campaignId) =>
+  (links ?? [])
+    .filter((l) => l.state === "page")
+    .map((l) => ({ target: l.title, id: l.entry_id, campaign_id: campaignId }));
 
 /** A raw reference entry, shaped the way `_rule_snapshot` would shape it. */
 function referenceToSnapshot(entry) {
@@ -107,7 +116,10 @@ export function Peek({
     // its relationships and sessions.
     const fetcher =
       kind === "wiki"
-        ? fetchLoreEntry(campaignId, id).then((article) => article.entry)
+        ? fetchLoreEntry(campaignId, id).then((article) => ({
+            ...article.entry,
+            links: pageLinks(article.links, campaignId),
+          }))
         : fetchReferenceEntry(id, { campaignId });
     fetcher
       .then((entry) => !gone && setState({ id, entry, error: null }))
@@ -169,7 +181,7 @@ export function Peek({
           <p className="peek__title">
             {named && <b>{displayTitle({ snapshot })}</b>} <span className="faint">{kindOf({ snapshot })}</span>
           </p>
-          <CardFace card={{ snapshot }} open stage statLabel={statLabel} />
+          <CardFace card={{ snapshot, links: snapshot.links }} open stage statLabel={statLabel} />
           {children?.(snapshot)}
         </>
       )}
@@ -275,7 +287,7 @@ export function Preview({
           )}
           {kind === "rule" && already && (
             <p className="faint peek__hint">
-              Added as a card. Show it and the players see only its name and what you write for them.
+              Added as a card. Players see only its name and what you write for them.
             </p>
           )}
         </>

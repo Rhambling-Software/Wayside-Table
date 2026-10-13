@@ -1,1 +1,0 @@
-- **[webapp] A click on the design reference page no longer scrolls it down.** Each search preview there brought itself into view after every click. A search now does that only for the person typing in it (#1108).

@@ -48,5 +48,5 @@ it("asks nothing where answers are not open, and says why", () => {
     <AreYouIn session={{ id: "s-14", status: "proposed", scheduling_mode: "vote", vote: {} }} roster={ROSTER} me="u-priya" />,
   );
   expect(screen.queryByRole("group", { name: "Are you in?" })).not.toBeInTheDocument();
-  expect(screen.getByText(/The vote on a time is where you say whether you are coming\./)).toBeInTheDocument();
+  expect(screen.getByText(/You answer in the vote on a time\./)).toBeInTheDocument();
 });

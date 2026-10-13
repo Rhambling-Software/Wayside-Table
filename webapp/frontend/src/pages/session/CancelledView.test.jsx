@@ -269,7 +269,7 @@ describe("putting it back on the calendar", () => {
     await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar" }));
     const dialog = screen.getByRole("dialog", { name: "Put Session 9 back on the calendar?" });
     expect(dialog).toHaveTextContent(
-      "It goes back to Upcoming as it was before it was called off, and everyone is told. Why it was called off stays in its history.",
+      "It goes back to Upcoming as it was, and everyone is told. Why it was cancelled stays in its history.",
     );
     sessionsApi.fetchSession.mockResolvedValue(
       confirmedSession({ id: "s-9", number: 9, title: "A Civil Matter", my_role: "gm" }),

@@ -18,6 +18,7 @@ import { ArticlePicker } from "./ArticlePicker.jsx";
 import { RunState, ToolChips } from "./bits.jsx";
 import { Failed, ResultActions } from "./ResultActions.jsx";
 import { usePrepTools } from "./PrepTools.jsx";
+import { npcPage } from "./npcPage.js";
 import { useToolRun } from "./useToolRun.js";
 
 export const NPC_TOOLS = [
@@ -45,7 +46,7 @@ function npcText(n) {
  * the sheet until a GM approves it. A campaign whose game has no block to
  * draft (the generic sheet) gets no button, only Save to the wiki.
  */
-function SaveWithBlock({ name, text }) {
+function SaveWithBlock({ npc }) {
   const { campaignId, routed } = usePrepTools();
   const [can, setCan] = useState(false);
   // { step: idle | busy | page_failed | draft_failed | done, entry, why }
@@ -74,7 +75,7 @@ function SaveWithBlock({ name, text }) {
     setState({ step: "busy", entry: null, why: null });
     let entry;
     try {
-      entry = await createLoreEntry(campaignId, { entry_type: "npc", title: name, body: text });
+      entry = await createLoreEntry(campaignId, { entry_type: "npc", title: npc.name, ...npcPage(npc) });
     } catch (err) {
       setState({ step: "page_failed", entry: null, why: err?.message ?? null });
       return;
@@ -165,8 +166,8 @@ function InstantNpc({ initialRun }) {
               </p>
             )}
           </div>
-          <ResultActions runId={run.runId} what={n.name} text={npcText(n)} title={n.name} kind="npc">
-            <SaveWithBlock key={run.runId ?? n.name} name={n.name} text={npcText(n)} />
+          <ResultActions runId={run.runId} what={n.name} text={npcText(n)} title={n.name} kind="npc" wikiFields={npcPage(n)}>
+            <SaveWithBlock key={run.runId ?? n.name} npc={n} />
           </ResultActions>
         </>
       )}

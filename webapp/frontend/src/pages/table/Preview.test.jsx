@@ -159,7 +159,7 @@ describe("Preview", () => {
       target: { kind: "rule", id: "ref-viper" },
       cards: [{ id: "c-viper", reference_entry_id: "ref-viper", snapshot: { kind: "rule", title: "Marsh viper", entry_kind: "creature", summary: "" } }],
     });
-    expect(screen.getByText(/players see only its name and what you write/)).toBeInTheDocument();
+    expect(screen.getByText(/Players see only its name and what you write/)).toBeInTheDocument();
   });
 
   describe("coming into view (#1020)", () => {

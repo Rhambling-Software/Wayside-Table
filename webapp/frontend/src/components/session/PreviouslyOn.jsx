@@ -29,6 +29,7 @@ import { useEffect, useState } from "react";
 import { Banner, Button, Chip, Icon, List, ListRow, Section, useAsync } from "../../ui/index.js";
 import { fetchShelfColdOpen } from "../../api/shelf.js";
 import { PREVIOUSLY_ON, sessionLabel } from "../../vocabulary.js";
+import { RecapText } from "../../wiki/RecapText.jsx";
 import { countWordCap } from "./words.js";
 import "./session.css";
 
@@ -118,7 +119,9 @@ function WeekRecap({ recap, routed }) {
   return (
     <Section title={heading}>
       <div className="prose">
-        <p>{recap.summary}</p>
+        <p>
+          <RecapText text={recap.summary} links={recap.links} />
+        </p>
       </div>
       <div className="row-wrap">
         <Button variant="ghost" size="sm" {...routed(`/sessions/${recap.session_id}`)}>
@@ -166,7 +169,7 @@ function PageRecap({ cold, sessionId, me, routed, id }) {
           <div className="plate prevon__plate">
             {closingOf(recap).map((p, i) => (
               <p key={i} className="prose prevon__p">
-                {p}
+                <RecapText text={p} links={recap.links} />
               </p>
             ))}
             <p className="prevon__more">

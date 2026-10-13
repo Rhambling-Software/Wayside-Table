@@ -15,7 +15,12 @@ from app.models.lore_entry import LoreEntry
 from app.models.session import Session
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
-from app.services import campaign_service, post_session_tasks as pst, wiki_text
+from app.services import (
+    campaign_service,
+    post_session_tasks as pst,
+    wiki_links,
+    wiki_text,
+)
 from app.services.bot_post_facts import played_facts, rsvp_facts, session_facts
 from app.services.bot_pubsub import (
     publish_bot_event,
@@ -2015,7 +2020,9 @@ async def _build_reminder_recap(db, campaign, upcoming_session_id) -> dict:
     )
     previous_session = excerpt_result.scalars().first()
     if previous_session is not None and previous_session.summary:
-        recap["recap_excerpt"] = _truncate_recap_excerpt(previous_session.summary)
+        recap["recap_excerpt"] = _truncate_recap_excerpt(
+            wiki_links.plain_text(previous_session.summary)
+        )
 
     open_threads = await quest_service.list_open_quest_titles(
         db, campaign.id, limit=_RECAP_MAX_THREADS

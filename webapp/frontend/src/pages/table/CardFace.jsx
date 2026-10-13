@@ -23,6 +23,8 @@ import { npcGlance } from "../../components/generationPreview.js";
 import { statsOf, textOf } from "./cardKinds.js";
 import { Block, isBlock } from "../sheet/Block.jsx";
 import { CardHot } from "./CardHot.jsx";
+import { RecapText } from "../../wiki/RecapText.jsx";
+import { plainWikiText } from "../../wiki/plainWikiText.js";
 
 /** A text longer than this is clamped on the glance, with Show more. */
 const LONG = 160;
@@ -136,10 +138,14 @@ function Stats({ card, label, glance }) {
   );
 }
 
-function Line({ text, open }) {
+function Line({ text, open, links }) {
   if (!text) return null;
-  const clamp = !open && text.length > LONG;
-  return <p className={clamp ? "tc__line tc__line--clamp" : "tc__line"}>{text}</p>;
+  const clamp = !open && plainWikiText(text).length > LONG;
+  return (
+    <p className={clamp ? "tc__line tc__line--clamp" : "tc__line"}>
+      <RecapText text={text} links={links} />
+    </p>
+  );
 }
 
 /**
@@ -296,7 +302,7 @@ export function CardFace({ card, open: asked = false, stage = false, statLabel }
           <>
             <Block stats={s.stats} gm compact title={s.title} part="glance" />
             <CardHot card={card} readOnly={stage} />
-            {open && <Line text={s.summary} open />}
+            {open && <Line text={s.summary} links={card?.links} open />}
             {open && <Block stats={s.stats} gm compact title={s.title} part="rest" />}
           </>
         );
@@ -304,20 +310,20 @@ export function CardFace({ card, open: asked = false, stage = false, statLabel }
       return (
         <>
           <Stats card={card} label={statLabel} glance={!open} />
-          <Line text={s.summary} open={open} />
+          <Line text={s.summary} links={card?.links} open={open} />
         </>
       );
     case "rule":
       return (
         <>
-          <Line text={s.summary} open={open} />
+          <Line text={s.summary} links={card?.links} open={open} />
           {open && s.traits?.length > 0 && <p className="tc__line">{s.traits.join(" · ")}</p>}
           <Stats card={card} label={statLabel} glance={!open} />
           <CardHot card={card} readOnly={stage} />
         </>
       );
     case "note":
-      return <Line text={s.summary} open={open} />;
+      return <Line text={s.summary} links={card?.links} open={open} />;
     default:
       return <Line text={textOf(card)} open={open} />;
   }

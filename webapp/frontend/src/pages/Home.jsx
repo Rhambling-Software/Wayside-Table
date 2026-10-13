@@ -173,7 +173,7 @@ function NeedsYou({ items, failed, onRetry, routed, now }) {
             </Button>
           }
         >
-          Your campaigns are below as usual.
+          Your campaigns are below.
         </Banner>
       </>
     );
@@ -257,7 +257,7 @@ function StarWish({ prompt, many = false, onDone }) {
   if (sent) {
     return (
       <Banner kind="quiet" title="Thank you" className="qb-home__thanks">
-        {`${gm} sees every star and wish with ${session}’s recap — without names, unless you put yours in.`}
+        {`${gm} sees them with ${session}’s recap, unnamed unless you signed.`}
       </Banner>
     );
   }
@@ -266,9 +266,7 @@ function StarWish({ prompt, many = false, onDone }) {
     <Card className="qb-home__starwish" role="group" aria-labelledby={askId}>
       <div>
         <b id={askId}>{`${session}${where}, last night: one star, one wish?`}</b>
-        <p className="form__hint">
-          {`A line each, for ${gm}. Not required, and gone from here tomorrow either way.`}
-        </p>
+        <p className="form__hint">Optional.</p>
       </div>
       <Field
         label="A star: what shone"
@@ -286,7 +284,7 @@ function StarWish({ prompt, many = false, onDone }) {
         label="Sign it with my name"
         checked={signed}
         onChange={setSigned}
-        hint={`Off, ${gm} sees the lines without knowing whose they are.`}
+        hint={`Off, ${gm} cannot see whose they are.`}
       />
       {send.failed && (
         <InlineError onRetry={send.retry}>Your star and wish were not sent.</InlineError>
@@ -344,12 +342,12 @@ function JoinForm({ onClose, onJoined, routed }) {
           title={`You are in ${outcome.campaign_name}`}
           actions={open(outcome.campaign_id)}
         >
-          It is in your campaigns now.
+          It is in your campaigns.
         </Banner>
       )}
       {outcome?.outcome === "requested" && (
         <Banner kind="quiet" title={`Asked to join ${outcome.campaign_name}`}>
-          Its GM approves new players. It appears here once they say yes.
+          It appears here once its GM approves.
         </Banner>
       )}
       {outcome?.outcome === "already_member" && (
@@ -365,7 +363,7 @@ function JoinForm({ onClose, onJoined, routed }) {
         <>
           <Field
             label="Invite link or code"
-            placeholder="Paste the link, or type the code"
+            placeholder="Paste the link or code"
             value={code}
             onChange={(e) => setCode(e.target.value)}
           />
@@ -387,7 +385,7 @@ function JoinForm({ onClose, onJoined, routed }) {
               variant="primary"
               size="sm"
               busy={join.busy}
-              why={code.trim() ? undefined : "Paste the link or type the code first."}
+              why={code.trim() ? undefined : "Paste the link or code first."}
               onClick={() => join.run(code)}
             >
               {join.busy ? "Joining…" : "Join"}
@@ -796,8 +794,7 @@ export default function Home() {
           {nothingAnywhere && (
             <>
               <p className="muted">
-                You are not in a campaign yet. Start one, or join one with the link or code your
-                GM sent you.
+                You are not in a campaign yet. Start one, or join with a link or code.
               </p>
               <div className="row-wrap">
                 <Button variant="primary" {...routed("/campaigns/new")}>
@@ -811,7 +808,7 @@ export default function Home() {
 
           {data && campaigns.length === 0 && !nothingAnywhere && (
             <p className="muted">
-              No campaigns on the go. The ones you have put away are below.
+              No active campaigns. Put-away ones are below.
             </p>
           )}
 

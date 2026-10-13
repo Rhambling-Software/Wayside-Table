@@ -1,9 +1,10 @@
 /**
  * Resource — `{ current, max, temp }` with the drawing's HP control: the
- * number large, "/ max", temp beside it, and −5 / −1 / + to change it.
- * `steps` is the list of changes (default −5, −1, +1); `onChange(next, step)`
+ * number large, "/ max", temp beside it, and −5 / −1 / +1 / +5 to change it.
+ * `steps` is the list of changes (default −5, −1, +1, +5); `onChange(next, step)`
  * gets the new current, clamped to 0..max. Without `onChange` it is read-only
- * and draws no buttons. `resetLabel` ("Long rest") says what refills it.
+ * and draws no buttons. `onFull` adds a "Full HP"-style button (`fullLabel`),
+ * shown only while current < max. `resetLabel` ("Long rest") says what refills it.
  *
  * Buttons are >= 44 px (--touch), named with their own text plus the resource
  * ("−5 Hit points"). At a bound the button is `aria-disabled`, not removed.
@@ -14,9 +15,9 @@
 import { cx } from "../cx.js";
 import "./Resource.css";
 
-const text = (s) => (s === 1 ? "+" : s > 0 ? `+${s}` : `−${Math.abs(s)}`);
+const text = (s) => (s > 0 ? `+${s}` : `−${Math.abs(s)}`);
 
-export function Resource({ current, max, temp, steps = [-5, -1, 1], onChange, label, resetLabel, busy = false, disabled = false, className, ...rest }) {
+export function Resource({ current, max, temp, steps = [-5, -1, 1, 5], onChange, onFull, fullLabel = "Full HP", label, resetLabel, busy = false, disabled = false, className, ...rest }) {
   return (
     <div className={cx("res", className)} role="group" aria-label={label} {...rest}>
       <b className="res__cur">{current}</b>
@@ -41,6 +42,19 @@ export function Resource({ current, max, temp, steps = [-5, -1, 1], onChange, la
             </button>
           );
         })}
+      {onChange && onFull && current < max && (
+        <button
+          type="button"
+          className="btn btn--ghost res__btn res__full"
+          aria-disabled={disabled || busy || undefined}
+          aria-busy={busy || undefined}
+          onClick={() => {
+            if (!(disabled || busy)) onFull(max);
+          }}
+        >
+          {fullLabel}
+        </button>
+      )}
       {resetLabel && <span className="res__reset rem">{resetLabel}</span>}
     </div>
   );

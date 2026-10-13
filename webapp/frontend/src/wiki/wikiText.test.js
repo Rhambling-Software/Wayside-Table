@@ -258,3 +258,18 @@ describe("parseInline — web links and pictures (lane 8 PR P3)", () => {
     ]);
   });
 });
+
+describe("parseInline — private-use characters in the text (#1135)", () => {
+  it("keeps a typed private-use character and never throws", () => {
+    const joined = parseInline("abc")
+      .map((t) => t.value)
+      .join("");
+    expect(joined).toBe("abc");
+  });
+
+  it("does not mistake one for the placeholder of a real link", () => {
+    const toks = parseInline(" [[Odile]]");
+    expect(toks.filter((t) => t.type === "link")).toHaveLength(1);
+    expect(toks.filter((t) => t.type === "text").map((t) => t.value).join("")).toBe(" ");
+  });
+});

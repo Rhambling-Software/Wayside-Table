@@ -32,6 +32,8 @@ find it" unanswerable.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
+from typing import Any
 
 from sqlalchemy import Float, Integer, and_, case, cast, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -98,6 +100,7 @@ async def _matching(
     level_max: float | None,
     campaign_id: uuid.UUID | None,
     user: User | None,
+    extra: Sequence[Any] = (),
 ):
     """What *user* may see that matches: the ``WHERE`` that :func:`search` and
     :func:`count` both run, so the number and the list are never answers to
@@ -149,6 +152,7 @@ async def _matching(
         conditions.append(ReferenceEntry.level >= level_min)
     if level_max is not None:
         conditions.append(ReferenceEntry.level <= level_max)
+    conditions.extend(extra)
     return conditions, rank, prefix_rank, query_text
 
 
@@ -202,13 +206,18 @@ async def search(
     user: User | None = None,
     limit: int = DEFAULT_LIMIT,
     ceiling: int = MAX_LIMIT,
+    extra: Sequence[Any] = (),
+    offset: int = 0,
 ) -> list[dict]:
     """Return matching reference entries, best first. See the module docstring.
 
     *ceiling* is the most *limit* may ask for: :data:`MAX_LIMIT` unless the
     caller says otherwise — the campaign search's results page lists every
     match up to a bound of its own (#1033) — and never past
-    :data:`CANDIDATES`, which is all that is read to be ranked.
+    :data:`CANDIDATES`, which is all that is read to be ranked. *offset* pages
+    on: a caller that filters what comes back asks for the next page until it
+    has enough or a page comes back short. With a query the ranked candidates
+    (at most :data:`CANDIDATES`) are read once and *offset* only slices them.
     """
     matching = await _matching(
         db,
@@ -219,10 +228,12 @@ async def search(
         level_max=level_max,
         campaign_id=campaign_id,
         user=user,
+        extra=extra,
     )
     if matching is None:
         return []
     conditions, rank, prefix_rank, query_text = matching
+    offset = max(0, min(int(offset or 0), CANDIDATES))
     ceiling = max(1, min(int(ceiling or MAX_LIMIT), CANDIDATES))
     limit = max(1, min(int(limit or DEFAULT_LIMIT), ceiling))
 
@@ -291,7 +302,8 @@ async def search(
                 group.c.name.asc(),
                 group.c.id.asc(),
             )
-            .limit(max(limit, CANDIDATES) if query_text else limit)
+            .offset(0 if query_text else offset)
+            .limit(CANDIDATES if query_text else limit)
         )
     ).all()
     if query_text:
@@ -300,7 +312,7 @@ async def search(
             query_text,
             name=lambda row: row.name,
             group=lambda row: (row.kind, row.slug),
-        )[:limit]
+        )[offset : offset + limit]
 
     return [
         {

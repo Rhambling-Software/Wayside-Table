@@ -76,6 +76,7 @@ export const FUNCTIONS = {
   has: [2, 2],
   concat: [1, null],
   str: [1, 1],
+  without_suffix: [2, 2],
   signed: [1, 1],
   first: [1, 1],
   last: [1, 1],
@@ -842,6 +843,16 @@ const CALLS = {
   },
   str(call, env, loc) {
     return toText(ev(call.args[0], env, loc));
+  },
+  // The text without a closing word it already ends in (case aside), so a
+  // label that adds one ("Sailing" + " Lore") does not say it twice.
+  without_suffix(call, env, loc) {
+    const text = toText(ev(call.args[0], env, loc));
+    const suffix = toText(ev(call.args[1], env, loc));
+    if (suffix && text.toLowerCase().endsWith(suffix.toLowerCase()) && text.length > suffix.length) {
+      return text.slice(0, text.length - suffix.length).trimEnd();
+    }
+    return text;
   },
   // The first/last element of a list (null is an empty list, a non-list a
   // one-element list); null when there is none.

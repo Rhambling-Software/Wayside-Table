@@ -37,7 +37,7 @@
 // ── Lines ────────────────────────────────────────────────────────────────────
 
 /** A marker line: `:::` after only spaces or tabs (`wiki_text.py`'s `MARKER`). */
-const MARKER = /^[ \t]*:::(.*)$/;
+export const MARKER = /^[ \t]*:::(.*)$/;
 /** `\:::`, however many backslashes: how a literal `:::` is written. */
 const ESCAPED = /^([ \t]*)\\(\\*:::.*)$/;
 const HEADING = /^(#{1,6})\s+(.+?)\s*#*$/;
@@ -318,14 +318,17 @@ function parseLinkInner(inner) {
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
 const SAFE_SRC = /^(https?:\/\/|\/api\/campaigns\/[\w-]+\/files\/|\/media\/)/i;
 
-function extractAtoms(src) {
+export function extractAtoms(src) {
   const keep = [];
   const put = (atom) => {
     const ph = String.fromCodePoint(0xe000 + keep.length);
     keep.push(atom);
     return ph;
   };
-  let text = src.replace(/`([^`\n]+)`/g, (m, code) => put({ type: "code", value: code }));
+  // Text a writer typed can itself hold a private-use character; it is kept
+  // as the literal it is, so it can never be mistaken for a placeholder.
+  let text = src.replace(/[\ue000-\uf8ff]/g, (ch) => put({ type: "text", value: ch }));
+  text = text.replace(/`([^`\n]+)`/g, (m, code) => put({ type: "code", value: code }));
   text = text.replace(/(!?)\[\[([^[\]\n]+?)\]\]/g, (m, bang, inner) =>
     put({ type: "link", embed: bang === "!", ...parseLinkInner(inner) }),
   );
@@ -350,7 +353,7 @@ function splitPlaceholders(text, keep) {
   let last = 0;
   for (const m of text.matchAll(/[-]/g)) {
     if (m.index > last) out.push({ type: "text", value: text.slice(last, m.index) });
-    out.push(keep[m[0].codePointAt(0) - 0xe000]);
+    out.push(keep[m[0].codePointAt(0) - 0xe000] ?? { type: "text", value: m[0] });
     last = m.index + 1;
   }
   if (last < text.length) out.push({ type: "text", value: text.slice(last) });
@@ -406,10 +409,49 @@ function parseEmphasis(text) {
   return [{ type: "text", value: text }];
 }
 
-/** `text` (one paragraph, heading, list item or table cell) → inline tokens. */
-export function parseInline(text) {
+/** An atom's text as the writer typed it, for a kind the caller did not allow. */
+function atomSource(atom) {
+  switch (atom.type) {
+    case "text":
+      return atom.value;
+    case "code":
+      return `\`${atom.value}\``;
+    case "footnoteRef":
+      return `[^${atom.label}]`;
+    case "image":
+      return `![${atom.alt}](${atom.src})`;
+    case "weblink":
+      return `[${atom.value}](${atom.href})`;
+    case "link": {
+      const target = atom.section != null ? `${atom.title}#${atom.section}` : atom.title;
+      return `${atom.embed ? "!" : ""}[[${atom.display != null ? `${target}|${atom.display}` : target}]]`;
+    }
+    default:
+      return "";
+  }
+}
+
+/**
+ * `text` (one paragraph, heading, list item or table cell) → inline tokens.
+ *
+ * `{ only: [...] }` is an allow-list of the token types to produce: any other
+ * atom (`code`, `footnoteRef`, `image`, `weblink`, `link`) comes back as the
+ * characters that were typed, as a plain `text` token, and emphasis is not
+ * read at all. For text that is prose and not wiki markup (a recap, a note, a
+ * fact — D296), where only `[[wiki links]]` may become anything but text and
+ * an image or a web address a member typed must never be fetched or followed.
+ */
+export function parseInline(text, { only } = {}) {
   const { text: placeholderText, keep } = extractAtoms(String(text ?? ""));
-  return expandAtoms(parseEmphasis(placeholderText), keep);
+  if (!only) return expandAtoms(parseEmphasis(placeholderText), keep);
+  const allowed = keep.map((atom) => (only.includes(atom.type) ? atom : { type: "text", value: atomSource(atom) }));
+  const out = [];
+  for (const tok of splitPlaceholders(placeholderText, allowed)) {
+    const prev = out[out.length - 1];
+    if (tok.type === "text" && prev?.type === "text") prev.value += tok.value;
+    else out.push({ ...tok });
+  }
+  return out;
 }
 
 /** The label a `:::` block reads (the drawing's `gmBlock`/`forBlock`): the

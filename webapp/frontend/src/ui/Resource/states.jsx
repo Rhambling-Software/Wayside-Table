@@ -8,7 +8,7 @@ function Live() {
 
 export default {
   title: "Resource",
-  blurb: "Current, max and temp, with -5 / -1 / + to change it: hit points, focus, a spell slot.",
+  blurb: "Current, max and temp, with -5 / -1 / +1 / +5 to change it: hit points, focus, a spell slot.",
   states: [
     { name: "Hit points", note: "Press the buttons; they stop at 0 and at the maximum.", render: () => <Live /> },
     {
@@ -18,6 +18,11 @@ export default {
     {
       name: "Focus, with its reset",
       render: () => <Resource label="Focus points" current={1} max={2} steps={[-1, 1]} onChange={() => {}} resetLabel="Refocus: 10 minutes for 1" />,
+    },
+    {
+      name: "With Full HP",
+      note: "Shown below the maximum; sets the current value to it.",
+      render: () => <Resource label="Hit points" current={44} max={68} onChange={() => {}} onFull={() => {}} />,
     },
     {
       name: "At zero",

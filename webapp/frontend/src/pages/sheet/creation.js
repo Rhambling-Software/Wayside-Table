@@ -401,8 +401,13 @@ export function valuesFromContent(field, result, model) {
     }
     if (Array.isArray(f.lore) && f.lore.length && model.spec("lores")) {
       const had = Array.isArray(model.value("lores")) ? model.value("lores") : [];
-      const names = new Set(had.map((r) => String(r?.name ?? "").toLowerCase()));
-      const add = f.lore.filter((n) => !names.has(String(n).toLowerCase())).map((name) => ({ name, rank: 1 }));
+      // A Lore is stored by its subject ("Sailing"): the sheet adds the word.
+      const subject = (n) => String(n ?? "").replace(/\s+lore$/i, "");
+      const names = new Set(had.map((r) => subject(r?.name).toLowerCase()));
+      const add = f.lore
+        .map(subject)
+        .filter((n) => !names.has(n.toLowerCase()))
+        .map((name) => ({ name, rank: 1 }));
       if (add.length) out.lores = [...had, ...add];
     }
   }

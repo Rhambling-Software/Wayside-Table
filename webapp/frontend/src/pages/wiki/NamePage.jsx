@@ -16,6 +16,7 @@ import { useIsGm } from "../../hooks/useCampaignRole.js";
 import { fetchLoreByName, setLoreNameTarget } from "../../api/campaigns.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { WIKI } from "../../vocabulary.js";
+import { plainWikiText } from "../../wiki/plainWikiText.js";
 import "./Editor.css";
 
 export default function NamePage() {
@@ -84,7 +85,7 @@ export default function NamePage() {
             </Link>
             <span className="faint">
               {ENTRY_TYPE_LABELS[p.entry_type] ?? p.entry_type}
-              {p.summary ? ` · ${p.summary}` : ""}
+              {p.summary ? ` · ${plainWikiText(p.summary)}` : ""}
             </span>
             {isGm &&
               (pointed === p.id ? (

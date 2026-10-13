@@ -1,7 +1,7 @@
 /* The sheet page (lane 11 PR 9, #737). From lane9.html's "The sheet (WIKI-19)"
    block, lines 67-115: the drawing's class names, scoped to `.sheet` so they
-   cannot reach a page that has a `.stat` or a `.rows` of its own. The pieces
-   that have a component (`.der`, `.rank`, `.res`, `.track`, `.wiz`) keep their
+   cannot reach a page that has a `.stat` or a `.tbl` of its own. The pieces
+   that have a component (`.der`, `.rank`, `.res`, `.track`) keep their
    own stylesheets; what is here is the page's arrangement of them. */
 
 .charsheet .cs {
@@ -24,26 +24,15 @@
   margin-left: auto;
 }
 
-/* The pages of the sheet: the flow's own pills, as links. */
-.charsheet .cs__pages .wiz li {
-  padding: 0;
-}
-.charsheet .cs__pages .wiz a {
-  color: inherit;
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch);
-  padding: 0.2rem 0.6rem;
-}
-.charsheet .cs__pages .wiz li.is-on a {
-  color: var(--accent-ink);
-  font-weight: 600;
+/* The pages of the sheet are underlined tabs, as an article's Read · Talk ·
+   History are (D293): the kit's `.tabs` and `.sess-tabs`. */
+.charsheet .cs__pages {
+  margin-top: 0;
 }
 
 .charsheet .cs__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(15.625rem, 100%), 1fr));
   gap: var(--sp-3);
   align-items: start;
 }
@@ -80,7 +69,7 @@
 }
 .charsheet .csg__t {
   margin: 0;
-  font-size: var(--step-0);
+  font-size: var(--step-1);
   display: flex;
   justify-content: space-between;
   align-items: baseline;
@@ -97,11 +86,6 @@
 }
 .charsheet .csg p {
   margin: 0;
-}
-
-.charsheet .rem {
-  font-size: var(--step--1);
-  color: var(--ink-faint);
 }
 
 /* A computed figure, once, large; its terms are the Derivation's. */
@@ -160,7 +144,7 @@
   font-size: var(--step--1);
 }
 .charsheet .skl--wide {
-  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(11.875rem, 100%), 1fr));
 }
 .charsheet .skl li {
   display: flex;
@@ -172,34 +156,18 @@
   color: var(--ink-soft);
 }
 
-/* Rows the sheet lists. */
-.charsheet .rows {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--step--1);
-}
-.charsheet .rows th,
-.charsheet .rows td {
-  text-align: left;
-  padding: 0.3rem 0.4rem;
-  border-bottom: 1px solid var(--rule);
-  vertical-align: top;
-}
-.charsheet .rows th {
-  font-weight: 600;
-  color: var(--ink-soft);
-}
-.charsheet .rows td.from {
+/* Rows the sheet lists are the kit's `.tbl`; what is the sheet's own. */
+.charsheet .cs__tbl td.from {
   color: var(--ink-faint);
 }
-.charsheet .rows tr.gone td {
+.charsheet .cs__tbl tr.gone td {
   color: var(--ink-faint);
 }
 /* A figure in a table cell is a figure, not the stat block's headline. */
-.charsheet .rows .der__total {
+.charsheet .cs__tbl .der__total {
   font: 600 var(--step--1) / 1.4 var(--sans);
 }
-.charsheet .rows .der--cell {
+.charsheet .cs__tbl .der--cell {
   gap: 0;
 }
 /* Skill and save ranks are the pips; the word is for a screen reader. */
@@ -268,6 +236,7 @@
     padding: 0;
     max-width: none;
   }
+  body.printing-sheet .charsheet .cs__bar,
   body.printing-sheet .charsheet .cs__acts,
   body.printing-sheet .charsheet .cs__level,
   body.printing-sheet .charsheet .cs__titlerow .save,
@@ -302,6 +271,11 @@
   margin: 0;
   min-width: 0;
 }
+/* The sheet's title row: the name, and "Level 7 is waiting" beside it. What can
+   be done sits on the bar below (`.cs__bar`). */
+.charsheet .cs__titlerow--start {
+  justify-content: flex-start;
+}
 /* A ghost button carries its padding as an indent: a standalone one lines up
    with the text above it. */
 .charsheet .cs__back {
@@ -332,7 +306,8 @@
 /* Editing a sheet (lane 11 PR 10): inputs in the cards' own rhythm. A field is
    a label and its control on one line where there is room and stacked where
    there is not; a locked one keeps its value as text and wears the GM's mark. */
-.charsheet .cs__titlerow .save {
+.charsheet .cs__titlerow .save,
+.charsheet .cs__bar .save {
   margin: 0;
 }
 .charsheet .csf {
@@ -755,10 +730,6 @@
   display: grid;
   gap: var(--sp-3);
   margin-top: var(--sp-3);
-  padding: var(--sp-4);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-2);
-  background: var(--paper-raised);
 }
 .charsheet.sc .sc__done > * {
   margin: 0;
@@ -906,10 +877,10 @@
   min-height: var(--touch);
   text-align: center;
 }
-.charsheet.sc .sc__roll .rows select {
+.charsheet.sc .sc__roll .tbl select {
   min-height: var(--touch);
 }
-.charsheet.sc .sc__roll .rows td {
+.charsheet.sc .sc__roll .tbl td {
   vertical-align: middle;
 }
 
@@ -1130,6 +1101,23 @@
   font-size: var(--step-1);
 }
 .charsheet.lu .lu__abil .btn {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--touch);
+  min-height: var(--touch);
+}
+
+/* A coarse pointer: the sheet's small controls take the kit's target size, as
+   `.btn--sm`, `.chip`, the tabs and the block's buttons do. The resource pips
+   (`.track__box--btn`) and the flag boxes stay 24px on purpose. The
+   rows that hold them (`.cs__condrow`, `.cs__resrow`) already wrap. */
+@media (pointer: coarse) {
+  .charsheet .rank__pip,
+  .charsheet .cs__condbtn,
+  .charsheet .cs__addcond,
+  .charsheet .cs__expended {
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+  .charsheet .cs__temp .cs__num {
+    min-height: var(--touch);
+  }
 }

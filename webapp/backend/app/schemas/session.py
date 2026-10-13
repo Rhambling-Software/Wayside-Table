@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.session import SchedulingMode, SessionStatus
+from app.schemas.visible_link import VisibleLink
 
 #: The old page's two note kinds (before D97). ``/my-notes`` and ``/my-note``
 #: still speak them: ``private`` is a player's "just me and the GM" note or a
@@ -312,6 +313,8 @@ class SessionResponse(BaseModel):
     recording_url: str | None = None
     transcript: str | None = None
     summary: str | None = None
+    # The wiki links in ``summary`` that THIS reader may open (D296, #1135).
+    summary_links: list[VisibleLink] = Field(default_factory=list)
     canonical_names: list[SessionCanonicalName] = Field(default_factory=list)
     transcript_updated_at: datetime | None = None
     # True when this session was transcribed before the recording-clock fix

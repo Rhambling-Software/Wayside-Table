@@ -1,1 +1,0 @@
-- **[webapp] The accessibility statement no longer lists the map's keyboard panning and zooming as a known gap.** The owner decided it no longer describes a gap worth listing (D287); the board, the map markers, status changes and long transcripts stay on the list. (#367)

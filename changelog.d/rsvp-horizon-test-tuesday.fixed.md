@@ -1,1 +1,0 @@
-- A scheduling test no longer fails on Tuesdays: it put a session past the 14-day RSVP horizon on that one weekday.

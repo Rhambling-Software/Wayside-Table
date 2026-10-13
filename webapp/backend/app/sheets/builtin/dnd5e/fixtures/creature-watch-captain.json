@@ -56,9 +56,9 @@
       "bonus_actions": []
     },
     "derivations": {
-      "initiative.bonus": [["Dex 2", 2], ["Prof 2", 2, "proficient"]],
-      "skills.intimidation.total": [["Cha 1", 1], ["Prof 4", 4, "expertise"]],
-      "passive_perception": [["10", 10], ["Wis 1", 1], ["Prof 2", 2, "proficient"]]
+      "initiative.bonus": [["Dex", 2], ["Prof", 2, "proficient"]],
+      "skills.intimidation.total": [["Cha", 1], ["Prof", 4, "expertise"]],
+      "passive_perception": [["10", 10], ["Wis", 1], ["Prof", 2, "proficient"]]
     },
     "absent": ["skills.stealth.total", "skills.arcana.total", "skills.acrobatics.total"],
     "present": ["skills.athletics.total", "skills.athletics.prof", "hp"]

@@ -706,9 +706,23 @@ async def _admin_surfaces_are_seeded(db, counts: dict[str, int]) -> None:
         .all()
     )
     assert any(u.status == "failed" and u.retry_count == 1 for u in admin_usage)
-    assert any(
-        u.asr_cost_usd is not None and u.llm_cost_usd is not None for u in admin_usage
+    # The dollar figure sits on the Tuesday Tide, not the Salt Crown: AI usage
+    # & speed shows the last 30 days only, and the Salt Crown ended months ago.
+    costed = (
+        (
+            await db.execute(
+                select(SessionUsage).where(
+                    SessionUsage.asr_cost_usd.is_not(None),
+                    SessionUsage.llm_cost_usd.is_not(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
     )
+    assert [u.campaign_id for u in costed] == [engine.TUESDAY_ID]
+    assert all(NOW - timedelta(days=30) <= u.started_at <= NOW for u in costed)
+    assert not [u for u in admin_usage if u.asr_cost_usd is not None]
 
     # Never seeded: no instance-wide pack, no admin/owner flip, no fake
     # backup history, no real server configuration written.

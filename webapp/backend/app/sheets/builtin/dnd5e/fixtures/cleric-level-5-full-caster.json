@@ -44,9 +44,9 @@
       "hp.max": 35
     },
     "derivations": {
-      "spellcasting.save_dc": [["8", 8], ["Prof 3", 3], ["Wis 3", 3]],
-      "spellcasting.attack": [["Prof 3", 3], ["Wis 3", 3]],
-      "hp.max": [["8", 8], ["4 × (d8 → 5, 3, 8, 6)", 22], ["Con 1 × 5", 5]]
+      "spellcasting.save_dc": [["8", 8], ["Prof", 3], ["Wis", 3]],
+      "spellcasting.attack": [["Prof", 3], ["Wis", 3]],
+      "hp.max": [["8", 8], ["4 levels", 22, "d8 → 5, 3, 8, 6"], ["Con", 5, "1 × 5"]]
     },
     "absent": ["spell_slots.4", "spell_slots.5", "spell_slots.9", "pact_slots", "pact_slot_level"],
     "present": ["spellcasting.save_dc", "spell_slots.1", "spell_slots.3", "cantrips", "spells"]

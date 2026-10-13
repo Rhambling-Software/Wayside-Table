@@ -378,15 +378,10 @@ async def test_pf2e_feats_the_step_may_take_and_why_not(api, world, db):
     assert {"Fleet", "Toughness", "Cat Fall"} <= set(by_name)
     assert "Gang Up" not in by_name
     assert by_name["Fleet"]["eligible"] is True
-    assert by_name["Wall Jump"] == {
-        **by_name["Wall Jump"],
-        "eligible": False,
-        "why": "Needs master in Athletics.",
-    }
-    # Offered first, the ones that can be taken.
-    assert [o["eligible"] for o in general] == sorted(
-        (o["eligible"] for o in general), reverse=True
-    )
+    # Only what can be taken now is listed (D291, Q167): not Wall Jump, whose
+    # prerequisite is unmet.
+    assert "Wall Jump" not in by_name
+    assert all(o["eligible"] for o in general)
     skill = await _options(api, "priya", world, sheet, step="feat_skill")
     assert {o["fields"]["category"] for o in skill} == {"skill"}
     # A player who can't level has no options to read either.
@@ -417,22 +412,17 @@ async def _class_sheet(api, world, db, *, class_name: str, level: int = 6):
     return sheet, ids
 
 
-async def test_a_class_feat_step_shows_another_classes_feat_unavailable(api, world, db):
-    """D261: the feats carry their class as a trait, not a prerequisite, so a
-    Rogue was offered a Fighter's feat as if they could take it."""
+async def test_a_class_feat_step_omits_another_classes_feat(api, world, db):
+    """D291 (D261 before it): the feats carry their class as a trait, not a
+    prerequisite, so a Rogue was offered a Fighter's feat. Now it isn't listed."""
     sheet, _ids = await _class_sheet(api, world, db, class_name="Rogue")
     out = await _options(api, "dana", world, sheet, category="class")
     by_name = {o["name"]: o for o in out}
-    assert by_name["Sudden Charge"]["eligible"] is False
-    assert by_name["Sudden Charge"]["why"] == "A fighter feat."
-    assert by_name["Reactive Shield"]["why"] == "A fighter feat."
-    assert by_name["Sudden Charge"]["other_class"] is True
+    assert "Sudden Charge" not in by_name
+    assert "Reactive Shield" not in by_name
     # Their own class's, and one that names no class at all, are as before.
     assert by_name["Gang Up"]["eligible"] is True
     assert "why" not in by_name["Gang Up"]
-    # Offered first, the ones that can be taken, then the rest.
-    flags = [o["eligible"] for o in out]
-    assert flags == sorted(flags, reverse=True)
 
     # A Fighter sees it the other way round.
     r = await api(
@@ -447,15 +437,32 @@ async def test_a_class_feat_step_shows_another_classes_feat_unavailable(api, wor
     by_name = {o["name"]: o for o in out}
     assert by_name["Sudden Charge"]["eligible"] is True
     assert "why" not in by_name["Sudden Charge"]
-    assert by_name["Skirmish Strike"] == {
-        **by_name["Skirmish Strike"],
-        "eligible": False,
-        "why": "A rogue feat.",
-    }
+    assert "Skirmish Strike" not in by_name
+    assert "Gang Up" not in by_name
     # Only a class feat step minds: a general slot has no class feats at all,
     # and a skill feat carries no class trait.
     skill = await _options(api, "dana", world, fighter, category="skill")
-    assert {o["why"] for o in skill if not o["eligible"]}.isdisjoint({"A rogue feat."})
+    assert all(o["eligible"] for o in skill)
+
+
+async def test_an_ancestry_feat_step_omits_another_ancestrys_feat(api, world, db):
+    """D291: a human is offered human ancestry feats, not a dwarf's."""
+    sheet, ids = await _class_sheet(api, world, db, class_name="Rogue", level=4)
+    out = await _options(api, "dana", world, sheet, category="ancestry")
+    names = {o["name"] for o in out}
+    assert "Cooperative Nature" in names
+    assert names.isdisjoint({"Dwarven Lore", "Rock Runner", "Elven Lore", "Nimble Elf"})
+    # Still refused at the apply, were it forced through.
+    p = await _preview(
+        api,
+        "dana",
+        world,
+        sheet,
+        choices={"feat_ancestry": {"entry_id": ids["feat/rock-runner"]}},
+    )
+    step = _step(p, "feat_ancestry")
+    assert step["done"] is False
+    assert step["blocking"] == "A dwarf feat."
 
 
 async def test_a_class_feat_chosen_for_another_class_holds_the_step_and_the_apply(
@@ -888,3 +895,60 @@ async def test_5e_improvement_rules_and_a_feat_instead(api, world, db):
     grappler = next(e for e in out["entries"] if e["name"] == "Grappler")
     assert grappler["field"] == "feats"
     assert grappler["fields"] == {"level": 4}
+
+
+async def test_the_options_are_not_crowded_out_by_other_ancestrys_feats(api, world, db):
+    from tests.sheets.test_sheets_creation import flood
+
+    sheet, ids = await _class_sheet(api, world, db, class_name="Rogue", level=4)
+    await flood(db, ids, traits=["dwarf"], category="ancestry")
+    await flood(db, ids, traits=["fighter"], category="class")
+    ancestry = await _options(api, "dana", world, sheet, category="ancestry")
+    assert "Cooperative Nature" in {o["name"] for o in ancestry}
+    klass = await _options(api, "dana", world, sheet, category="class")
+    assert "Gang Up" in {o["name"] for o in klass}
+
+
+async def test_above_level_feats_are_left_out_by_the_query(api, world, db, monkeypatch):
+    """Level is in the query: 120 feats above the character's level, sorting
+    first, do not crowd out a takeable one even when one page is all it reads."""
+    from tests.sheets.test_sheets_creation import flood
+
+    sheet, ids = await _class_sheet(api, world, db, class_name="Rogue", level=4)
+    await flood(db, ids, traits=["general"], category="general", level=20)
+    monkeypatch.setattr(sheet_levelup, "OPTIONS_SCAN", sheet_levelup.OPTIONS_PAGE)
+    out = await _options(api, "dana", world, sheet, category="general")
+    assert "Fleet" in {o["name"] for o in out}
+    assert not [o for o in out if o["name"].startswith("Aaa")]
+
+
+async def test_the_options_scan_stops_at_its_bound(api, world, db, monkeypatch):
+    from app.services import sheet_service
+    from tests.sheets.test_sheets_creation import flood
+
+    sheet, ids = await _class_sheet(api, world, db, class_name="Rogue", level=4)
+    await flood(
+        db,
+        ids,
+        traits=["general"],
+        category="general",
+        n=350,
+        prerequisites=["Level 20"],
+    )
+    calls = []
+    real = sheet_service.picker
+
+    async def counting(*a, **kw):
+        calls.append(kw.get("offset", 0))
+        return await real(*a, **kw)
+
+    monkeypatch.setattr(sheet_service, "picker", counting)
+    monkeypatch.setattr(sheet_levelup, "OPTIONS_PAGE", 100)
+    monkeypatch.setattr(sheet_levelup, "OPTIONS_SCAN", 200)
+    out = await _options(api, "dana", world, sheet, category="general")
+    assert calls == [0, 100]
+    assert not [o for o in out if o["name"].startswith("Aaa")]
+    # A search term reads the ranked candidates once, never page by page.
+    calls.clear()
+    await _options(api, "dana", world, sheet, category="general", q="Aaa")
+    assert calls == [0]

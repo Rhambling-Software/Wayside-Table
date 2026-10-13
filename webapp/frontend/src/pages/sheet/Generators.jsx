@@ -260,7 +260,7 @@ export function PointBuy({ definition, generator, paths, method, model, onScore 
     <div className="sc__buy">
       {method.hint && <p className="muted">{method.hint}</p>}
       <div className="sc__scroll">
-        <table className="rows pbuy">
+        <table className="tbl cs__tbl pbuy">
           <thead>
             <tr>
               <th scope="col">
@@ -363,7 +363,7 @@ export function RollMethod({ campaignId, definition, generator, paths, method, m
       {roll.failed && <InlineError onRetry={roll.error?.status === 409 ? undefined : roll.retry}>{roll.error?.message ?? "The dice were not rolled."}</InlineError>}
       {last && (
         <div className="sc__scroll">
-          <table className="rows">
+          <table className="tbl cs__tbl">
             <thead>
               <tr>
                 <th scope="col">Roll</th>

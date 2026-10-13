@@ -12,6 +12,7 @@ from app.models.shelf_card import (
     SHELF_CARD_KIND_RULE,
     SHELF_CARD_KINDS,
 )
+from app.schemas.visible_link import VisibleLink
 from app.models.shelf_reveal import REVEAL_TARGET_PLAYERS, REVEAL_TARGETS
 
 
@@ -180,6 +181,9 @@ class ColdOpenRecap(BaseModel):
     # the recap — and ``summary`` above is its first 1,200 characters, so on a
     # long recap the ending is exactly the part that was cut.
     closing_paragraphs: list[str] = Field(default_factory=list)
+    # The wiki links in ``summary`` and ``closing_paragraphs`` that THIS reader
+    # may open (#1135, D296). A cut summary arrives as plain words.
+    links: list[VisibleLink] = Field(default_factory=list)
 
 
 class ColdOpenLoop(BaseModel):
@@ -242,5 +246,8 @@ class ShelfCardOut(BaseModel):
     # pinned from (differs from this card's session when it was carried here).
     pinned: bool = False
     pin_origin_session_id: uuid.UUID | None = None
+    # The wiki links in the card's face text (``snapshot.summary``) that the
+    # reader may open (D296). The shelf is a GM's.
+    links: list[VisibleLink] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
