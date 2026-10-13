@@ -72,7 +72,7 @@ export default function Login() {
 
       <h1>{SIGN_IN}</h1>
       <p className="pub__lead">
-        Sign in with your Discord or provider account. Quest Board never sees your password.
+        Sign in with your OAuth provider. Quest Board never sees your password.
       </p>
       <div className="row-wrap">
         {/* The server's, not a route: it leaves for the provider. */}

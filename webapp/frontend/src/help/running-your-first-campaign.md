@@ -72,22 +72,24 @@ everybody sees the same clock, labelled as the campaign's.
 **Invite players**, in the member list on the campaign page, then **New invite
 link**.
 
-Choose how long the link lasts — 1 day, 7 days or 30 days, a week unless you
-say otherwise — and how many times it can be used: once, 5, 10, or unlimited.
-You can label it, like "for Sam", to tell your links apart. Nobody holding the
-link sees the label.
+Choose how long the link lasts. By default, links expire after 7 days, but can
+also be set to 1 day or 30 days. You can also set how many times the link can be
+used: once, 5, 10, or unlimited. You can add labels to tell links apart; the
+labels are not visible to anyone using the link.
 
-You get a link that looks like `https://your-quest-board/join/xxxxxxxxx`. Paste
-it wherever your group talks. Whoever opens it sees the campaign's name, who
-invited them and a button to join, signing in first if they need to and coming
-straight back. They do not need an account before they click it. A player who would rather type can paste the whole link
-under **Join** on Home.
+You get a link that looks like `https://your-quest-board/join/xxxxxxxxx`. You
+can send this to your players; whomever opens it can see the campaign's name,
+who invited them, and a button to join. They do not need a Quest Board account
+before they click it, but they may need an account with your OAuth provider in
+order to sign in. Links can also be pasted into the **Join a campaign** dialogue
+on Home.
 
-Each link in the list shows how long it has left and how many uses are gone. An
-expired or used-up link stops working and says so in the list; anyone who opens
-it is told to ask you for a new one. **Revoke** stops a link immediately: do
-that if one escapes somewhere you did not intend, then make a new one. There is no single permanent link any more: a link pasted into a chat
-once should not stay a way into your campaign's transcripts for ever.
+Each link in the list shows when it will expire and how many uses are left. An
+expired or used-up link stops working and says so in the list; anyone trying to
+use it is told to ask you for a new one. **Revoke** stops a link immediately. If
+a link is posted somewhere you did not intend, revoke it and make a new one.
+There are no permanent links: a link pasted into a chat once should not stay a
+way into your campaign's transcripts forever.
 
 **New members need my approval**, beside the links, changes what a link does.
 With it on, someone who uses a link does not join straight away. They appear in
@@ -168,8 +170,8 @@ planner, and **Quests** for the plot threads you have left open. Nothing any of
 it produces reaches your canon on its own; you review everything, and you decide
 what gets kept.
 
-These tools need an LLM configured on this Quest Board. If there is none, the
-panels say so.
+These tools need an LLM configured for the server or campaign. If an LLM is not
+configured, the page will show an error.
 
 The **Session Reference Shelf** (**Shelf**, from a session) is the live-play
 side of Prep: a board of generated content and pinned wiki entries that stays

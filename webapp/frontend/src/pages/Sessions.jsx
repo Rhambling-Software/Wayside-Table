@@ -191,15 +191,7 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, ser
       <div>
         <div className="slist__title">
           <a {...routed(`/sessions/${session.id}`)}>
-            {name ??
-              (session.number != null ? (
-                <>
-                  {sessionLabel(session)}
-                  <span className="faint slist__untitled"> · no title yet</span>
-                </>
-              ) : (
-                sessionLabel(session)
-              ))}
+            {name ?? sessionLabel(session)}
           </a>
           {/* Which rule put it there (`IS-368`). Not a link: the rule is one
               thing and is managed in one place, above this list. */}

@@ -934,7 +934,8 @@ async def upsert_my_note(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "This note changed elsewhere since you opened it. Reload before saving."
+                "This note was changed somewhere else since you opened it. "
+                "Reload to see the current version before saving."
             ),
         ) from exc
     return _legacy_response(note)

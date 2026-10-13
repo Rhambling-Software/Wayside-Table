@@ -17,17 +17,17 @@ Open it. It shows which campaign you are invited to and who invited you, with a
 button to join. If you are not signed in it asks you to sign in first, then
 brings you straight back to the invite.
 
-Signing in uses your group's identity provider, the same account you use for
-whatever else your host runs. There is no separate Quest Board password.
+Signing in uses your group's OAuth provider. There is no separate Quest Board
+password.
 
 If your GM approves new members, joining sends them a request instead. The page
 says **Request sent**, and the campaign appears on Home once they let
 you in. Until then you cannot see anything in it.
 
-Invite links do not last for ever: your GM sets how long each works and how
-many people can use it, and can withdraw one at any time. If yours says **This
-invite link doesn't work**, it has expired, been used up or been withdrawn. Ask
-your GM for a new one.
+Invite links expire. The GM sets how long each works and how many people can use
+it, and can withdraw one at any time. If yours says **This invite link doesn't
+work**, it has expired, reached the maximum number of uses, or has been
+withdrawn. Ask your GM for a new one.
 
 If a link will not open on your device, choose **Join** on Home and
 paste the whole link, or just the code at the end of it.
@@ -40,11 +40,11 @@ Do this once, if your group uses Discord. In your server, run:
 /link
 ```
 
-The bot sends you a link. Follow it and sign in if it asks.
+The bot sends you a link. Follow it, and sign in if needed.
 
-Until you do, Quest Board cannot tell that the person reacting to a poll in
-Discord is you. Reactions will not count as votes or RSVPs, and `/note` has
-nowhere to put your note.
+Until you do, Quest Board will be unable to register your votes in polls on
+Discord. Reactions will not count as votes or RSVPs, and `/note` has nowhere to
+put your note.
 
 If it goes wrong, the page you land on says why. "Expired" means run `/link`
 again. "Already linked" means that Discord account is attached to a *different*
@@ -54,7 +54,8 @@ Quest Board account — sign in as that one, run `/unlink`, then link again.
 
 ## Say when you can play
 
-Two different questions get asked at different times.
+Quest Board will ask you twice about your availability. The first helps set a
+time for the session, and the second confirms you plan to attend.
 
 **"Which of these times works?"** — when your GM proposes a session with several
 possible times, you get a voting grid on the session page. Click your way
@@ -69,13 +70,15 @@ next to each time. Same vote, either way, as long as you have run `/link`.
 **Are you in?** with Yes, Maybe and No, and the roster of who has answered.
 Maybe is a real answer; use it. Change it whenever your plans change.
 
-Neither is attendance, which your GM records afterwards.
+Neither of these are attendance. Attendance is recorded after a session by your
+GM.
 
 ## Home
 
-**Needs you**, at the top of Home, answers "is anything waiting on me?": a vote
-you have not cast, a session that needs your RSVP, a session running now. Every
-line takes you straight there. When nothing is pending it is not shown.
+**Needs you**, at the top of Home, answers "is anything waiting on me?" These
+may be a vote you have not cast, a session that needs your RSVP, or a session
+running now. Every line takes you straight there. When nothing is pending it is
+not shown.
 
 Below that are your campaigns, each showing a countdown to its next session.
 
@@ -127,8 +130,8 @@ per-campaign setting your GM controls.
 - **Sessions** — the campaign page. Completed sessions carry their recap and
   summary.
 - **Wiki** — the campaign's encyclopedia: NPCs, places, factions, items, and the
-  player characters. Entries link to each other and keep their history. There is a
-  search box.
+  player characters. Entries link to each other and keep their history, and
+  everything is searchable.
 - **Highlights** — the lines the table will not let anyone forget, collected per
   campaign and filterable by who said them.
 - **`/recap <session_id>`** in Discord, for a summary without opening a browser.

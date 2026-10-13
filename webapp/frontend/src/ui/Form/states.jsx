@@ -14,7 +14,7 @@ export default {
           <Field
             label="When, roughly"
             defaultValue="Sat 4 Oct, afternoon"
-            hint="Pencilled in, not fixed: the table can still move it."
+            hint="Pencilled in: the date and time are not yet fixed."
           />
           <FormActions>
             <Button size="lg" variant="primary">

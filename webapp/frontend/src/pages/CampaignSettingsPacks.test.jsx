@@ -319,7 +319,7 @@ describe("Content packs · the load form, in each of its states", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "A web address" }));
     const field = screen.getByLabelText("The address");
     expect(field.closest(".form__row")).toHaveTextContent(
-      "Quest Board fetches it itself, over http or https: a JSON file or a zip, up to 50 MB.",
+      "Quest Board can download a JSON or Zip file from a URL, up to 50 MB.",
     );
   });
 

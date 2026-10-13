@@ -401,7 +401,7 @@ DENIED_UNVERIFIABLE = (
     "unreachable, or no campaign is linked to this server.\n\n"
     "If this server has just been set up, a GM needs to put this server's ID "
     "into the campaign's **Discord Server ID / Guild ID** field in Quest Board. "
-    "Otherwise, try again shortly."
+    "Otherwise, try again in a moment."
 )
 
 

@@ -107,7 +107,7 @@ describe("EmailAnswer", () => {
     expect(await screen.findByRole("heading", { name: "Session 14 has started" })).toBeInTheDocument();
     expect(screen.getByText("Session 14 · The Amberwake Accord")).toBeInTheDocument();
     expect(
-      screen.getByText("This link no longer works. What happened is in Quest Board."),
+      screen.getByText("The session has begun, and this link has expired."),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Session 14" })).toHaveAttribute(
       "href",

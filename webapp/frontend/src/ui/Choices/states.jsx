@@ -59,7 +59,7 @@ export default {
               value: "weekly",
               title: "A weekly campaign",
               description:
-                "The same night every week as a series; a reminder the day before and two hours before.",
+                "The same night every week as a series, with reminders a day before and two hours before.",
             },
             {
               value: "biweekly",

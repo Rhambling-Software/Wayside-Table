@@ -103,7 +103,7 @@ export default function EmailAnswer() {
       <PublicPage head={TITLE}>
         <span className="label">{label}</span>
         <h1>Session {number} has started</h1>
-        <p>This link no longer works. What happened is in Quest Board.</p>
+        <p>The session has begun, and this link has expired.</p>
         <div className="row-wrap">
           <Link className="btn btn--primary" to={sessionPath}>
             Open Session {number}

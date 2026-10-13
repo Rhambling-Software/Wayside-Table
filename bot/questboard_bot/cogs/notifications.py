@@ -234,8 +234,8 @@ CHANNEL_FAILURE_MESSAGES: dict[str, str] = {
         "permission, or pick a channel it can already see."
     ),
     "not_text": (
-        "That ID is not a text channel (a voice channel or category, most "
-        "likely). Notifications need a text channel."
+        "That ID is not a text channel (it's probably a voice channel or "
+        "category). Notifications can only be posted to a text channel."
     ),
     "cannot_send": (
         "The bot can see that channel but can't post in it. Give its role Send "

@@ -148,8 +148,7 @@ function HowLong({ policies }) {
           </Button>
         }
       >
-        These two lines come from the settings, and the page will not guess at them. Ask
-        whoever runs this server.
+        Loading of server retention settings failed. Ask the server administrator.
       </Banner>
     );
   }

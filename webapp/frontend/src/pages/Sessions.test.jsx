@@ -228,7 +228,7 @@ describe("Sessions · a row per status", () => {
     // A session out to a vote has no time yet — it has times.
     const voting = rows().find((r) => r.textContent.includes("Voting"));
     // No title yet, so it goes by its number until it has one (D86).
-    expect(voting).toHaveTextContent("Session 15 · no title yet");
+    expect(voting).toHaveTextContent("Session 15");
     expect(voting).toHaveTextContent("3 times");
 
     expect(await rowFor("A Bell, Slowly Rung")).toHaveTextContent("Pencilled in");

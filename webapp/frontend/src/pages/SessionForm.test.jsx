@@ -170,7 +170,7 @@ describe("the session form · a page of its own", () => {
         <SessionForm />
       </MemoryRouter>,
     );
-    expect(await screen.findByText("The page would not come.")).toBeInTheDocument();
+    expect(await screen.findByText("The page isn’t loading.")).toBeInTheDocument();
 
     campaignsApi.fetchCampaign.mockResolvedValue(CAMPAIGN);
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -185,7 +185,7 @@ describe("the session form · a page of its own", () => {
 
     expect(await screen.findByText("You have strayed from the path")).toBeInTheDocument();
     expect(
-      screen.getByText("Putting a session up is the GM’s job."),
+      screen.getByText("Creating a session is the GM’s job."),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
   });
@@ -214,7 +214,7 @@ describe("the session form · how the time gets picked", () => {
     await user.click(mode("Pencil it in"));
     expect(
       screen.getByText(
-        "A time with a question mark. People answer softly, nobody has to commit, and it goes in nobody’s calendar.",
+        "A time with a question mark. People’s availability may change, and the session won’t be put on the calendar yet.",
       ),
     ).toBeInTheDocument();
   });
@@ -740,7 +740,7 @@ describe("the session form · editing one", () => {
     expect(screen.getByDisplayValue("The Drowned Halls")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The title and what it is about. Moving it is on the session page, because it tells people.",
+        "The title and what it is about. You can move or reschedule it on the session page.",
       ),
     ).toBeInTheDocument();
   });

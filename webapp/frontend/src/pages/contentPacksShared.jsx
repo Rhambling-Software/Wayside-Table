@@ -523,7 +523,7 @@ export function LoadOne({ campaignId = null, systems, onLoaded, whoOptions = CAM
             setUrl(e.target.value);
             setSaid(null);
           }}
-          hint="Quest Board fetches it itself, over http or https: a JSON file or a zip, up to 50 MB. It has to be reachable from the server, not just from your desk."
+          hint="Quest Board can download a JSON or Zip file from a URL, up to 50 MB. The URL must be reachable from the server, not just from your computer."
         />
       )}
 

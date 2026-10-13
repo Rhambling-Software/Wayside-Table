@@ -242,7 +242,7 @@ describe("New campaign · the game", () => {
     renderNew();
 
     expect(
-      await screen.findByText("No game systems are set up, so it is a name only."),
+      await screen.findByText("No game systems are configured. This is for reference only."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Game" })).toBeNull();
   });
@@ -283,7 +283,7 @@ describe("New campaign · a one-shot", () => {
     // The zone it is in, as the session form says it (D17).
     expect(screen.getByText(/America\/Chicago, the campaign’s own clock/)).toBeInTheDocument();
     expect(
-      screen.getByText(/Pencilled in: the table can still move it./),
+      screen.getByText(/Pencilled in: the date and time are not yet fixed./),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create the one-shot" })).toBeInTheDocument();
   });

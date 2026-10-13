@@ -109,7 +109,7 @@ describe("General · what is on the form", () => {
   it("says the zone is the table's, not yours (CA-059, D17)", async () => {
     renderPage();
     expect(
-      await screen.findByText(/It is the table’s zone, not yours\./),
+      await screen.findByText(/Session times are set in this timezone, and are converted to the user’s timezone\./),
     ).toBeInTheDocument();
   });
 

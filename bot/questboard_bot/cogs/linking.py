@@ -60,8 +60,7 @@ CONFLICT_MESSAGE = (
     "This Discord account is **already linked to a different Quest Board "
     "account**, so it could not be linked to this one.\n\n"
     "To move it: sign in to Quest Board as that other account, run `/unlink` "
-    "here in Discord, then run `/link` again.\n\n"
-    "Running `/link` again first gives the same answer."
+    "here in Discord, then run `/link` again."
 )
 
 
@@ -112,7 +111,7 @@ class LinkingCog(commands.Cog, name="Linking"):
                 f"**Link your Quest Board account**\n\n"
                 f"Use this link to connect your Discord account:\n"
                 f"{link_url}\n\n"
-                f"It expires in **10 minutes**; after that, run `/link` again."
+                f"This link expires in **10 minutes**; after that, run `/link` again."
             )
         except discord.Forbidden:
             log.warning(

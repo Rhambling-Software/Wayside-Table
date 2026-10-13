@@ -183,7 +183,7 @@ def too_slow_upload() -> HTTPException:
         status_code=408,
         detail=(
             "The upload was too slow to finish and was stopped. "
-            "Nothing was imported. Try a faster connection."
+            "Nothing was imported. Try again on a faster connection, or try again later."
         ),
     )
 

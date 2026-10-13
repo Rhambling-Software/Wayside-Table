@@ -78,7 +78,7 @@ class ConcernModal(discord.ui.Modal, title="Raise a concern"):
             await interaction.followup.send(
                 user_message_for(
                     exc,
-                    "Could not send that. Try again shortly.",
+                    "Unable to send your concern. Please try again in a moment.",
                 ),
                 ephemeral=True,
             )

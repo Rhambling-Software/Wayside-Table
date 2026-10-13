@@ -379,7 +379,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         if not has_summary and not has_notes and awaiting_approval:
             await interaction.followup.send(
                 "This session's summary is waiting for the GM's approval. "
-                "It will be here once approved.",
+                "It will be available once it's approved.",
                 ephemeral=True,
             )
             return
@@ -476,7 +476,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 user_message_for(
                     exc,
                     "Could not fetch session history. "
-                    "Try again shortly.",
+                    "Try again in a moment.",
                 ),
                 ephemeral=True,
             )
@@ -562,7 +562,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         if link is None:
             await interaction.followup.send(
                 "Your Discord account is not linked to Quest Board, so "
-                "there is nowhere to save it. Run `/link` first.",
+                "there is nowhere to save a note. Run `/link` first.",
                 ephemeral=True,
             )
             return
@@ -595,7 +595,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
                     user_message_for(
                         exc,
                         "Could not fetch the next session. "
-                        "Try again shortly, or give a session ID.",
+                        "Try again shortly, or provide a session ID.",
                     ),
                     ephemeral=True,
                 )
@@ -604,7 +604,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
             if next_session is None:
                 await interaction.followup.send(
                     "No upcoming session for this server. "
-                    "Give a session ID to add a note to a past session.",
+                    "Specify a session ID to add a note to a past session.",
                     ephemeral=True,
                 )
                 return
@@ -629,7 +629,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
             await interaction.followup.send(
                 user_message_for(
                     exc,
-                    "Could not save the note. Try again shortly.",
+                    "Could not save the note. Try again in a moment.",
                 ),
                 ephemeral=True,
             )
@@ -720,9 +720,9 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         if reason == "no_transcripts" or not answer.strip():
             await interaction.followup.send(
-                "No session recordings have been summarised yet, "
+                "No session recordings have been summarised, "
                 "so there is nothing to search.\n"
-                "Record a session with `/record start` and I can answer "
+                "Record a session with `/record start`, and I can answer "
                 "questions about it once it is transcribed.",
                 ephemeral=True,
             )
