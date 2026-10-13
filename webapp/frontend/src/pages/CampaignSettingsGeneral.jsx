@@ -204,7 +204,7 @@ function GameSystem({ campaignId, systems, loading, value, onChange }) {
         label="Game system"
         value={value.freeText}
         onChange={(e) => onChange({ freeText: e.target.value })}
-        hint="The rules registry has no systems on this server yet, so this is plain text for now. It can be linked later."
+        hint="The rules registry has no systems yet, so this is plain text. It can be linked later."
       />
     );
   }
@@ -406,8 +406,8 @@ function Conversion({ campaignId, system }) {
         </Banner>
       ) : items.length === 0 ? (
         <p className="muted qb-set__say">
-          Nothing here is written for another system. An article whose stat blocks come from a
-          different game turns up here to be converted.
+          Nothing here is written for another system. An article with stat blocks from another
+          game appears here to be converted.
         </p>
       ) : (
         <>
@@ -535,8 +535,8 @@ function GeneralForm({ campaignId, campaign }) {
                    session is *set* in, which is a different thing and is the
                    commonest thing to get wrong here. */
                 <>
-                  Session times are set in this zone — “Monday, 8 pm” means a Monday evening here —
-                  and everyone sees them in their own. It is not your timezone, it is the table’s.
+                  Session times are set in this zone (“Monday, 8 pm” means a Monday evening here),
+                  and everyone sees them in their own. It is the table’s zone, not yours.
                 </>
               ) : (
                 <>

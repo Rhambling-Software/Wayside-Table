@@ -472,7 +472,7 @@ function StoryPart({
             </Button>
           }
         >
-          Nothing in it has been lost.
+          Nothing is lost.
         </Banner>
       </Section>
     );
@@ -535,7 +535,7 @@ function StoryPart({
             ? "No story yet. It starts after the first session has been played and summarised."
             : ready
               ? `No story yet. ${count(summarised)} ${one ? "session has" : "sessions have"} been summarised, so it can be written from ${one ? "it" : "them"} now.`
-              : "No story yet. It is written from summarised sessions, and none has been played and summarised yet."}
+              : "No story yet. It is written from summarised sessions, and there are none yet."}
         </p>
         {ready && (
           <div className="row-wrap">
@@ -599,7 +599,7 @@ function StoryPart({
     >
       {nothingNew && !writing && (
         <p className="form__hint qb-story__reason" id={reasonId}>
-          Nothing new to add: every played session is in the story already.
+          Nothing new to add: every played session is in the story.
         </p>
       )}
       {writing === "append" && (
@@ -871,7 +871,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
             </Button>
           }
         >
-          Nothing on it has been lost.
+          Nothing is lost.
         </Banner>
       )}
 

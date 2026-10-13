@@ -135,7 +135,7 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
  */
 export function leadFor({ total, playing, past, alone }) {
   if (alone) {
-    return "Just you so far. Invite the people you play with, or add someone who already has an account.";
+    return "Just you so far. Invite the people you play with, or add someone with an account.";
   }
   const parts = [`${cap(say(total))} ${total === 1 ? "person" : "people"}`];
   if (playing > 0) parts.push(`${say(playing)} of them playing a character`);
@@ -567,7 +567,7 @@ function CharacterForm({ fields, setFields, entries, own, whose, existing, save,
           id={idFor("aka")}
           label="Also heard as"
           value={fields.heard_as}
-          hint={`Other names people use for ${first} at the table, separated by commas. The transcript counts them as ${first}, rather than as somebody new.`}
+          hint={`Other names people use for ${first}, separated by commas. The transcript counts them as ${first}.`}
           onChange={(e) => setFields((p) => ({ ...p, heard_as: e.target.value }))}
         />
         {own ? (
@@ -1159,9 +1159,9 @@ export default function Members() {
                   ))}
               </Select>
               <p className="form__hint qb-mem__flat">
-                Owning it means archiving, deleting and handing it on, and choosing who is GM. It
-                does not change who runs the table: you stay GM unless the new owner changes that.
-                They have a week to accept, and nothing changes until they do.
+                Owning it means archiving, deleting, handing it on and choosing who is GM. You
+                stay GM unless the new owner changes that. They have a week to accept; nothing
+                changes until they do.
               </p>
               {offer.failed && (
                 <InlineError>{plainError(offer.error, "The offer was not made.")}</InlineError>
@@ -1213,7 +1213,7 @@ export default function Members() {
       id: "failure",
       kind: "warn",
       title: failure.said,
-      desc: failure.detail ?? "Nothing has changed, so it is safe to try again.",
+      desc: failure.detail ?? "Nothing has changed; try again.",
       actions: (
         <Button size="sm" variant="ghost" onClick={() => setFailure(null)}>
           Dismiss
@@ -1370,8 +1370,7 @@ export default function Members() {
                   ))}
                 </List>
                 <p className="faint qb-mem__note">
-                  They are not members until you say so, and they cannot see anything in the
-                  campaign meanwhile.
+                  They are not members, and see nothing, until you approve.
                 </p>
               </Section>
             </SectionBoundary>
@@ -1403,9 +1402,8 @@ export default function Members() {
               >
                 {/* An unfinished import is a one-off flow, which D20 exempts. */}
                 <p className="muted qb-mem__wide">
-                  This came in with the campaign file. It is a character and a name, with no account
-                  behind it — attach it to someone and it becomes an ordinary member, keeping the
-                  wiki pages the file said were theirs.
+                  This came in with the campaign file: a character and a name, with no account.
+                  Attach it to someone and it becomes an ordinary member, keeping its wiki pages.
                 </p>
                 <div className="mlist">
                   {data.stubs.map((stub) => (
@@ -1537,8 +1535,7 @@ export default function Members() {
             .filter((m) => m.role === "gm" && m.user_id !== user?.id)
             .map((m) => m.display_name)
             .join(" and ") || "The other GM"}{" "}
-          stays GM and runs the table. You stay the owner, and can make yourself GM again whenever
-          you like.
+          stays GM and runs the table. You stay the owner and can make yourself GM again.
         </p>
         {stepDown.failed && (
           <InlineError>{plainError(stepDown.error, "You are still GM.")}</InlineError>

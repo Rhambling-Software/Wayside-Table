@@ -134,7 +134,7 @@ function PutItAway({ campaign, owner, admin, first, onChanged }) {
         <>
           <p className="muted qb-set__lead">
             Archiving moves the campaign out of everyone’s active list and stops its reminders. Nothing is deleted,
-            everyone keeps their access, and you can bring it back whenever you like.
+            everyone keeps their access, and you can bring it back any time.
           </p>
           <div className="row-wrap qb-set__acts">
             <Button busy={archive.busy} onClick={() => setAsking(true)}>
@@ -156,7 +156,7 @@ function PutItAway({ campaign, owner, admin, first, onChanged }) {
       >
         <p>
           It leaves everyone’s active list, nothing more can be scheduled in it, and its reminders stop. Nothing is
-          deleted, everyone can still read it, and you can bring it back whenever you like.
+          deleted, everyone can still read it, and you can bring it back any time.
         </p>
         {archive.failed && <InlineError>It was not archived. Nothing changed; try again.</InlineError>}
       </Modal>
