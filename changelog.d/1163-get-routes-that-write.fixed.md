@@ -1,1 +1,0 @@
-- **[webapp] Opening a discussion thread no longer marks it read from the GET itself.** A link preview or prefetch could clear someone's unread dot; the page now asks with `POST /api/discussions/{id}/read` once it shows the thread. A test now lists the GET handlers allowed to write, so a new one is a deliberate choice (#1163).

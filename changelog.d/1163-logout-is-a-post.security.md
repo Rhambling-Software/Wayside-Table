@@ -1,1 +1,0 @@
-- **[webapp] Signing out is now a POST, so a link, image or prefetch to `/auth/logout` can no longer log a reader out; the old GET address just sends them home (#1163).**
