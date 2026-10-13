@@ -66,7 +66,10 @@ PRESENCE_TEXT = faces.STATUS_IDLE
 #: ``dm``: it delivers ``notification_dm`` events.
 #: ``record_test``: it runs Test the bot's ``POST /record/test`` (D124, #824),
 #: so page 7a can tell a bot too old for it before anyone presses the button.
-BOT_FEATURES: tuple[str, ...] = ("dm", "record_test")
+#: ``rsvp_nudge``: it posts the ``rsvp_nudge`` event (#1158, D302, D303). The
+#: backend sends it to a bot that lists this, so an older one is never sent a
+#: reminder it would log as an unknown event and drop.
+BOT_FEATURES: tuple[str, ...] = ("dm", "record_test", "rsvp_nudge")
 
 _PLACEHOLDER_DISCORD_TOKENS = {
     "",

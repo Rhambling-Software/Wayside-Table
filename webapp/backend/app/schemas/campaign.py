@@ -219,6 +219,10 @@ class CampaignUpdate(BaseModel):
     vote_notification_mode: str | None = None
     vote_auto_close_hours: int | None = None
     quorum_min_players: int | None = Field(default=None, ge=1)
+    # D303 (#1158): minutes before a confirmed session the automatic "who has
+    # not answered" nudge goes. Null turns it off, so absent leaves it alone
+    # (``exclude_unset``) and an explicit null is a choice.
+    rsvp_nudge_minutes: int | None = Field(default=None, ge=1, le=43200)
     recap_email_enabled: bool | None = None
     journal_entry_enabled: bool | None = None
     players_can_add_loot: bool | None = None
@@ -560,6 +564,8 @@ class CampaignResponse(BaseModel):
     join_requires_approval: bool = False
     timezone: str | None
     reminder_offsets_minutes: list[int] | None
+    # The automatic nudge to people who have not answered (D303); null is off.
+    rsvp_nudge_minutes: int | None = 2880
     # What a new session in this campaign should default to — "vote",
     # "direct", "tentative", or null for no preference (#727). Set by the
     # campaign templates and **read by nothing in the backend yet**: it is

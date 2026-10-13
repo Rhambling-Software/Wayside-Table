@@ -456,6 +456,42 @@ def vote_nudge(extra: dict, poll_url: str | None = None, *, max_mentions: int = 
     return text[:2000]
 
 
+def rsvp_nudge(extra: dict, *, max_mentions: int = 40) -> str:
+    """D302, D303: one line naming only who has not answered "Are you in?".
+
+    Plain text, because a mention inside an embed pings nobody. A linked
+    account is mentioned; one that is not linked is named, with the one thing
+    that fixes it (as the vote nudge does, #392). The time is a Discord
+    timestamp, so each reader sees it in their own zone. The way to answer is
+    the confirmed post's own: the same three reactions, in the same words
+    (``CONFIRMED_FOOTER``), which the bot puts on this message and counts
+    the same way; the session page is the other way.
+    """
+    name = session_name(extra)
+    ids = [str(u) for u in (extra.get("discord_user_ids") or []) if u]
+    unlinked = [str(n) for n in (extra.get("unlinked_names") or []) if n]
+    mentions = " ".join(f"<@{u}>" for u in ids[:max_mentions])
+    if len(ids) > max_mentions:
+        mentions += f" and {len(ids) - max_mentions} more"
+    stamp = epoch(extra.get("confirmed_time"))
+    line = f"Are you in for {name}"
+    line += f", <t:{stamp}:F>?" if stamp is not None else "?"
+    line += f" {CONFIRMED_FOOTER}"
+    target = link_of(extra)
+    if target:
+        line += f" [Session page]({target})"
+    text = f"{mentions} {line}" if mentions else line
+    if unlinked:
+        shown = names_list(unlinked[:10])
+        if len(unlinked) > 10:
+            shown += f" and {len(unlinked) - 10} more"
+        text += (
+            f"\nNot linked yet: {shown}. `/link` connects your account, so "
+            "your reaction counts."
+        )
+    return text[:2000]
+
+
 def cancelled(extra: dict) -> discord.Embed:
     """EX-028: cancelled, by whom, and why when the GM said (D101)."""
     name = session_name(extra)

@@ -7,10 +7,12 @@ Session-scoped:   GET/PATCH/DELETE/POST /api/sessions/{session_id}[/confirm]
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -88,11 +90,13 @@ from app.services import (
     audit_service,
     availability_service,
     calendar_service,
+    campaign_service,
     lore_service,
     loot_service,
     pending_corrections_service,
     post_session_tasks as pst,
     provider_slots,
+    rsvp_nudge_service,
     session_beat_service,
     session_feedback_service,
     session_note_service,
@@ -538,6 +542,58 @@ async def uncancel_session(
         return await session_service.uncancel_session(db, session)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+
+
+class RemindUnansweredResponse(BaseModel):
+    """How many people the reminder went to, how, and when (D302)."""
+
+    reminded: int
+    via: Literal["discord", "email"]
+    at: datetime
+
+
+@router.post(
+    "/sessions/{session_id}/remind-unanswered",
+    response_model=RemindUnansweredResponse,
+)
+async def remind_unanswered(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> RemindUnansweredResponse:
+    """Remind the people who have not answered "Are you in?" (GM only, D302).
+
+    One post in the campaign's channel naming only them, or an email to each
+    where the campaign has no Discord. Once per session per 12 hours, shared
+    with the automatic nudge (D303); a second press inside that is a 409 that
+    says when it can go again. Audited.
+    """
+    campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
+    actor_id = current_user.id
+    campaign_id = session.campaign_id
+    try:
+        result = await rsvp_nudge_service.send_nudge(
+            db, session, campaign, automatic=False
+        )
+    except rsvp_nudge_service.NudgeRefused as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.detail)
+    noun = "person" if result.reminded == 1 else "people"
+    await audit_service.log_event(
+        db,
+        event="session.rsvp_nudged",
+        description=(
+            f"Reminded {result.reminded} {noun} who had not answered session "
+            f"{session_id} ({result.via})"
+        ),
+        actor_id=actor_id,
+        campaign_id=campaign_id,
+        target_type="session",
+        target_id=str(session_id),
+    )
+    return RemindUnansweredResponse(
+        reminded=result.reminded, via=result.via, at=result.at
+    )
 
 
 @router.post(

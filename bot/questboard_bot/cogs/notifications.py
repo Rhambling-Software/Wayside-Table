@@ -14,6 +14,7 @@ Payload shape from Quest Board (all events):
         "event_id": "<UUID>",   # stamped by the backend; used for idempotency
         "event_type": "session_proposed" | "session_confirmed"
                      | "session_reminder" | "session_vote_reminder"
+                     | "rsvp_nudge"
                      | "session_cancelled" | "vote_update",
         "session_id": "<UUID>",
         "campaign_id": "<UUID>",
@@ -73,6 +74,10 @@ extra fields by event_type:
                           open_threads: list[str] (optional, final reminder only)
     session_vote_reminder — title, campaign_name, discord_user_ids,
                           unlinked_names, nonresponder_count
+    rsvp_nudge          — title, campaign_name, confirmed_time: ISO-8601 str,
+                          discord_user_ids, unlinked_names, unanswered_count
+                          (D302, D303: who has not answered "Are you in?"; the
+                          post gets the confirmed post's RSVP reactions)
     session_cancelled   — title: str, campaign_name: str, reason: str | None,
                           cancelled_by: str (optional), confirmed_time (optional)
     session_completed   — title: str, campaign_name: str,
@@ -520,6 +525,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "session_confirmed": self._handle_confirmed,
             "session_reminder": self._handle_reminder,
             "session_vote_reminder": self._handle_vote_reminder,
+            "rsvp_nudge": self._handle_rsvp_nudge,
             "session_cancelled": self._handle_cancelled,
             "session_completed": self._handle_session_completed,
             "session_at_risk": self._handle_session_at_risk,
@@ -1025,6 +1031,46 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "Posted session_vote_reminder (session_id=%s linked=%d unlinked=%d)",
             session_id,
             len(discord_user_ids),
+            len(extra.get("unlinked_names") or []),
+        )
+
+    async def _handle_rsvp_nudge(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """D302, D303: name who has not answered a confirmed session, once.
+
+        Plain text, as the vote nudge is, so the mentions ping. The message is
+        then an RSVP message like the confirmed post: it gets the same three
+        reactions and the same mapping, so a ✅ ❌ or ❔ on it becomes an
+        answer through the voting cog's one attendance path.
+        """
+        message = await channel.send(
+            content=faces.rsvp_nudge(extra),
+            allowed_mentions=discord.AllowedMentions(
+                users=True, roles=False, everyone=False
+            ),
+        )
+        # The mapping first: the post is already out, and a reaction that
+        # cannot be seeded (Add Reactions not granted) must not leave it
+        # unanswerable for people who add the emoji themselves.
+        await self._store_message_map(
+            message.id, session_id, [], map_type="attendance", channel_id=channel.id
+        )
+        for emoji in _ATTENDANCE_EMOJIS:
+            try:
+                await message.add_reaction(emoji)
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                log.warning(
+                    "Could not seed %s on the rsvp_nudge for session %s: %s",
+                    emoji, session_id, exc,
+                )
+                break
+            await asyncio.sleep(0.5)
+        log.info(
+            "Posted rsvp_nudge (session_id=%s message_id=%d linked=%d unlinked=%d)",
+            session_id,
+            message.id,
+            len(extra.get("discord_user_ids") or []),
             len(extra.get("unlinked_names") or []),
         )
 

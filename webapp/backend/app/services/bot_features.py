@@ -1,6 +1,6 @@
 """What the configured bot says it can do (#736, lane 10 §3.7).
 
-The bot's ``GET /identity`` carries a ``features`` list — ``"dm"`` today — and
+The bot's ``GET /identity`` carries a ``features`` list — ``"dm"`` and friends — and
 this is the one place the backend reads it. A new *kind* of work for the bot is
 offered only to a bot that says it handles it:
 
@@ -36,6 +36,11 @@ FEATURE_DM = "dm"
 #: bot answers that with a 404, which ``app.routers.recording_tests`` turns
 #: into a 409; this lets page 7a say so before anyone starts a test.
 FEATURE_RECORD_TEST = "record_test"
+#: The bot posts an ``rsvp_nudge`` event: a line naming who has not answered
+#: "Are you in?", with the answer reactions on it (#1158, D302, D303). An older
+#: bot logs an unknown event type and drops it, which for a message the GM was
+#: told went out is a lie; so it is offered only to a bot that lists this.
+FEATURE_RSVP_NUDGE = "rsvp_nudge"
 
 #: How long a definite answer is trusted before the bot is asked again.
 _FRESH_FOR = 300.0

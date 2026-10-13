@@ -402,6 +402,10 @@ class SessionResponse(BaseModel):
     # /sessions/{id}``, and only while ``at_risk`` is true there; null
     # everywhere else. The shape is This week's ``at_risk``.
     at_risk_detail: SessionAtRisk | None = None
+    # When a nudge to the people who have not answered last went (D302, D303),
+    # by the GM's button or the automatic one. The GM's alone: the button reads
+    # it for its 12-hour limit. Null for everyone else, and until one has gone.
+    rsvp_nudged_at: datetime | None = None
     # Accumulating per-member erasure notes (#118); read-only. Each entry is
     # {note, member_user_id, erased_at}. Null/empty when nothing was erased.
     erasure_notes: list[dict] | None = None
