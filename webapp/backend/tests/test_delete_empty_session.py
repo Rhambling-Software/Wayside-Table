@@ -556,3 +556,13 @@ async def test_search_names_an_untitled_session(db, table, gm_user):
     await db.flush()
     items = await search._sessions(db, table.id, "ferry")
     assert [i.title for i in items] == [f"Session {s.number}"]
+
+
+async def test_zz_debug(db, table, gm_user, gm_client):
+    s = await _session(db, table, gm_user)
+    got = (await gm_client.get(f"/api/sessions/{s.id}")).json()
+    from app.services import session_service as ss
+
+    fresh = await ss.get_session_with_slots(db, s.id)
+    print("DBG", got.get("can_delete"), got.get("my_role"), await session_deletion.not_empty_reason(db, fresh), session_deletion._row_reason(fresh))
+    assert 0
