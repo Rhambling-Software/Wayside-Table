@@ -1310,8 +1310,14 @@ async def update_lore_entry(
     editor_id: uuid.UUID | None = None,
     *,
     keep_old_title: bool = True,
+    made: dict | None = None,
 ) -> LoreEntry:
     """Snapshot current content, then apply a partial update.
+
+    *made*, if given, is filled with ``snapshot_id`` (the version row this save
+    wrote, the page as it was) and ``version_id`` (the page's new version), as
+    this save made them, so a caller never has to look them up after the commit
+    (when a concurrent save could have been the newest).
 
     A version is written whenever body, title, or entry_type changes.
     Only keys present in `updates` are written.
@@ -1392,6 +1398,9 @@ async def update_lore_entry(
             )
         )
         entry.version_id = uuid.uuid4()
+        if made is not None:
+            made["snapshot_id"] = snapshotted_version_id
+            made["version_id"] = entry.version_id
 
     for key, value in updates.items():
         setattr(entry, key, value)

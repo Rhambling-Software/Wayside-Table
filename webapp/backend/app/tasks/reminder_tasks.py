@@ -2535,7 +2535,7 @@ def auto_complete_sessions() -> None:
 async def _auto_complete_sessions_async() -> None:
     from datetime import datetime, timedelta, timezone
 
-    from sqlalchemy import func, or_, select
+    from sqlalchemy import and_, func, or_, select
 
     from app.database import task_session
     from app.models.session import Session, SessionStatus
@@ -2586,7 +2586,15 @@ async def _auto_complete_sessions_async() -> None:
                     select(Session).where(
                         Session.status == SessionStatus.in_progress,
                         or_(
-                            Session.end_time < now,
+                            # An end that is not after the start is no end at
+                            # all (#1159): only the 8 h rule completes it.
+                            and_(
+                                Session.end_time < now,
+                                Session.end_time
+                                > func.coalesce(
+                                    Session.started_at, Session.confirmed_time
+                                ),
+                            ),
                             func.coalesce(Session.started_at, Session.confirmed_time)
                             < now - timedelta(hours=8),
                         ),

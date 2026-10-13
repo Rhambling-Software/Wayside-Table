@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Cookie, Depends, Query, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -445,20 +445,36 @@ async def callback(
     return response
 
 
-@router.get("/logout")
+@router.post("/logout")
 @limiter.limit("10/minute")
 async def logout(
     request: Request,
     qb_session: str | None = Cookie(default=None, alias=_COOKIE_NAME),
-) -> RedirectResponse:
-    """Delete the server-side session and clear the cookie."""
+) -> JSONResponse:
+    """Delete the server-side session and clear the cookie (#1163).
+
+    A POST, because a GET that changes state is one a link, an image or a
+    prefetch can follow. The cookie is SameSite=Lax, so a cross-site POST
+    arrives without it and ends nothing; that is the same protection every
+    other cookie-authenticated write in the app relies on.
+
+    Answers with the page to land on rather than a redirect, so the frontend
+    (which calls this with fetch) navigates there itself.
+    """
     if qb_session:
         await delete_session(qb_session)
     logger.info("logout", extra={"ip": _client_ip(request)})
 
-    response = RedirectResponse(url=f"{settings.app_url}/login", status_code=302)
+    response = JSONResponse({"redirect": f"{settings.app_url}/login"})
     response.delete_cookie(key=_COOKIE_NAME, samesite="lax", secure=_cookie_secure())
     return response
+
+
+@router.get("/logout")
+@limiter.limit("10/minute")
+async def logout_link(request: Request) -> RedirectResponse:
+    """Harmless since #1163: ends nothing, sends an old link or bookmark home."""
+    return RedirectResponse(url=f"{settings.app_url}/", status_code=302)
 
 
 @router.get("/link")

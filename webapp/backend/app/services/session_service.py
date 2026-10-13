@@ -178,6 +178,8 @@ async def create_session(
     vote         → status=proposed, 2–5 slots.
     """
     is_direct = data.scheduling_mode == SchedulingMode.direct
+    if data.scheduling_mode != SchedulingMode.vote and data.proposed_times:
+        check_end_after_start(data.proposed_times[0], data.end_time)
 
     session = Session(
         campaign_id=campaign_id,
@@ -623,6 +625,27 @@ async def clear_answers(db: AsyncSession, session_id: uuid.UUID) -> int:
     return result.rowcount or 0
 
 
+class EndBeforeStartError(ValueError):
+    """An end time at or before the start it belongs to (#1159). The router
+    answers 422 for this one; any other ValueError is a 400."""
+
+
+END_BEFORE_START_MESSAGE = "A session has to end after it starts."
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+def check_end_after_start(start: datetime | None, end: datetime | None) -> None:
+    """Refuse an end that is not after a known start. No start, no end: nothing
+    to compare, so nothing to refuse."""
+    if start is None or end is None:
+        return
+    if _as_utc(end) <= _as_utc(start):
+        raise EndBeforeStartError(END_BEFORE_START_MESSAGE)
+
+
 def _is_pencilled(session: Session) -> bool:
     return (
         session.status == SessionStatus.proposed
@@ -810,6 +833,25 @@ async def update_session_with_plan(
     if session.transcript_trashed_at is not None:
         updates.pop("transcript", None)
 
+    # An end that is not after the start is refused before anything is written
+    # (#1159). The start is the one this same request leaves the session with:
+    # the move's target, the new single slot, or where it stands now. A vote
+    # has no single start, so it is not checked. An end carried across a move
+    # keeps its length and needs no check.
+    if "end_time" in updates and updates["end_time"] is not None:
+        if "reschedule_time" in updates:
+            new_start = updates["reschedule_time"]
+        elif session.confirmed_time is not None:
+            new_start = session.confirmed_time
+        elif updates.get("proposed_times") is not None:
+            slots = updates["proposed_times"]
+            new_start = slots[0] if len(slots) == 1 else None
+        elif _is_pencilled(session):
+            new_start = await _current_time(db, session)
+        else:
+            new_start = None
+        check_end_after_start(new_start, updates["end_time"])
+
     # Handle proposed_times — the slots a vote or a pencilled-in session offers
     if "proposed_times" in updates:
         if session.status == SessionStatus.confirmed:
@@ -825,6 +867,19 @@ async def update_session_with_plan(
             .all()
         )
         wanted = list(proposed_times)
+        if (
+            _is_pencilled(session)
+            and session.end_time is not None
+            and "end_time" not in updates
+            and len(existing) == 1
+            and len(wanted) == 1
+            and not series_service._same_instant(existing[0].proposed_time, wanted[0])
+        ):
+            # Its one time moved, so its end moves with it: left where it was it
+            # would sit before the new start (#1159).
+            updates["end_time"] = session.end_time + (
+                wanted[0] - existing[0].proposed_time
+            )
         kept = False
         for slot in existing:
             match = next(
