@@ -345,10 +345,7 @@ def _unreadable_upload() -> HTTPException:
 def stalled_upload() -> HTTPException:
     return HTTPException(
         status_code=408,
-        detail=(
-            "The upload stopped partway. "
-            "Nothing was imported. Try again."
-        ),
+        detail="The upload stopped partway. Nothing was imported. Try again.",
     )
 
 
