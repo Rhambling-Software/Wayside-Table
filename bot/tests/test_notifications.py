@@ -798,12 +798,15 @@ async def test_the_nudge_names_who_has_not_voted_and_jumps_to_the_poll(
         )
     )
     kwargs = channel.send.call_args.kwargs
-    assert kwargs.get("embed") is None
     content = kwargs["content"]
     assert content.startswith("<@1234> <@5678> Voting on Session 14 is still open.")
     assert "[The poll](https://discord.com/channels/777/5151/4242)" in content
-    assert "Not linked yet: Wes." in content
-    assert "`/link`" in content
+    # The names of people who have not linked are person-written text, so they
+    # ride in the embed with the title, not in the pinging line.
+    assert "Wes" not in content
+    field = kwargs["embed"].fields[0]
+    assert field.name == "Not linked yet" and "Wes" in field.value
+    assert "`/link`" in field.value
 
 
 async def test_a_campaign_url_is_used_when_there_is_no_session_url(

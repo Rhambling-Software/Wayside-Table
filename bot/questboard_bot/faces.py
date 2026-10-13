@@ -484,6 +484,8 @@ def nudge_card(extra: dict, *, what: str) -> discord.Embed:
     display names) is here and not in the pinging line: an embed's mentions
     ping nobody. *what* is "answered" or "voted".
     """
+    title = str(extra.get("title") or "").strip()
+    session_title = title if title and title != "Untitled Session" else None
     unlinked = [str(n) for n in (extra.get("unlinked_names") or []) if n]
     shown = ""
     if unlinked:
@@ -493,7 +495,8 @@ def nudge_card(extra: dict, *, what: str) -> discord.Embed:
         shown += ". `/link` connects your account, so your reaction counts."
     return face(
         "accent",
-        f"Who hasn't {what}{SEP}{session_name(extra)}",
+        f"Who hasn't {what}{SEP}{session_label(extra)}",
+        description=session_title,
         fields=[("Not linked yet", shown, True)],
         footer=_campaign(extra),
     )

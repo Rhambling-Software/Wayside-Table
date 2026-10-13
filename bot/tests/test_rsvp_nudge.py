@@ -60,7 +60,7 @@ def test_the_text_mentions_the_linked_and_the_card_names_the_unlinked():
     )
     assert "!" not in text
     card = faces.nudge_card(_extra(), what="answered")
-    assert "The Amberwake Council" in card.title
+    assert card.description == "The Amberwake Council"
     assert card.fields[0].name == "Not linked yet"
     assert "Ines" in card.fields[0].value and "/link" in card.fields[0].value
     assert card.footer.text == "Westmarch"

@@ -224,8 +224,7 @@ def test_the_nudge_is_a_line_of_mentions_not_an_embed(by_key):
     stamp = int(datetime(2026, 9, 22, 12, 0, tzinfo=timezone.utc).timestamp())
     assert post.content == (
         "<@100000000000000101> <@100000000000000102> Voting on Session 14 closes "
-        f"<t:{stamp}:R>. Which times work? Vote in Quest Board: <{SESSION_URL}>\n"
-        "Not linked yet: Ines. `/link` connects your account, so your reactions count."
+        f"<t:{stamp}:R>. Which times work? Vote in Quest Board: <{SESSION_URL}>"
     )
 
 
