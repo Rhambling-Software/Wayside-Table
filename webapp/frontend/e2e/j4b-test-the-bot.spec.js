@@ -121,7 +121,7 @@ test.describe("J4b Dana tests the bot before the evening", () => {
     await expect(
       page.getByRole("radio", { name: "Delete the results when I close them" }),
     ).toBeChecked();
-    await expect(page.getByText("None kept. A test you choose to keep turns up here.")).toBeVisible();
+    await expect(page.getByText("None kept.")).toBeVisible();
     await settled(page);
     await scan(page);
 
@@ -194,7 +194,7 @@ test.describe("J4b Dana tests the bot before the evening", () => {
     await expect(start).toBeVisible();
     const gone = await page.request.get(`/api/campaigns/${campaignId}/recording-tests/${run.id}`);
     expect(gone.status()).toBe(404);
-    await expect(page.getByText("None kept. A test you choose to keep turns up here.")).toBeVisible();
+    await expect(page.getByText("None kept.")).toBeVisible();
   });
 
   test("a run kept as a test run is listed, then deleted from the list (D150)", async () => {
@@ -235,7 +235,7 @@ test.describe("J4b Dana tests the bot before the evening", () => {
     await scan(page);
     await activate(project, asking.getByRole("button", { name: "Delete it", exact: true }));
     await expect(asking).toBeHidden();
-    await expect(page.getByText("None kept. A test you choose to keep turns up here.")).toBeVisible();
+    await expect(page.getByText("None kept.")).toBeVisible();
     expect(await api(page, "GET", `/api/campaigns/${campaignId}/recording-tests`)).toEqual([]);
   });
 

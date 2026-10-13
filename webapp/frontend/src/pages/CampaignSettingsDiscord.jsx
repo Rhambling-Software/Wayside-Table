@@ -331,15 +331,14 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
             which is also the fallback the moment either call fails. */}
         {!guilds.busy && !linked && !guilds.failed && (
           <p className="form__hint qb-set__discord-link">
-            <Icon name="discussions" /> Link your Discord to choose your server and channels from a
-            list — run <code>/link</code> in any server with the Quest Board bot. Until then, type
-            the IDs below.
+            <Icon name="discussions" /> Link your Discord to pick from a list: run{" "}
+            <code>/link</code> in any server with the Quest Board bot. Until then, type the IDs
+            below.
           </p>
         )}
         {guilds.failed && (
           <InlineError onRetry={guilds.retry}>
-            Could not ask the bot which of your Discord servers to list. Type the IDs below, or try
-            again.
+            Could not get your server list from the bot. Type the IDs below, or try again.
           </InlineError>
         )}
         {linked && guildList.length === 0 && !guilds.busy && (
@@ -416,8 +415,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
           </div>
         ) : showPicker && guildKnown && channels.failed ? (
           <InlineError onRetry={channels.retry}>
-            Could not ask the bot which channels it can see in that server. Type the ID below, or
-            try again.
+            Could not get that server’s channels from the bot. Type the ID below, or try again.
           </InlineError>
         ) : channelsReady ? (
           <PickerSelect
@@ -578,7 +576,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
 
         {test.failed && (
           <InlineError onRetry={test.retry}>
-            That test did not run — the server did not answer. Nothing has been changed.
+            That test did not run: the server did not answer.
           </InlineError>
         )}
         {save.failed && (
