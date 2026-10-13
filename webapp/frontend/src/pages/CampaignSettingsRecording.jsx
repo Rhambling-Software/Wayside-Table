@@ -618,7 +618,7 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
       )}
       {exporting.failed && (
         <InlineError onRetry={exporting.retry}>
-          That export did not start.
+          That export did not start. Nothing has been changed.
         </InlineError>
       )}
     </Modal>

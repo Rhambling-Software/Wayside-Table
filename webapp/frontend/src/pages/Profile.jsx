@@ -859,7 +859,8 @@ function DataSection({ displayName, campaigns }) {
           actions={<Button onClick={close}>Close</Button>}
         >
           <p>
-            An account that owns a campaign cannot be deleted. Hand it on first:
+            An account that owns a campaign cannot be deleted, or the campaign would have
+            no owner. Hand it on first:
           </p>
           <List>
             {blocked.map((c) => (

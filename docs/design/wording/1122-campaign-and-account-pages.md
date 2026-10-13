@@ -39,7 +39,6 @@ unless it was shortened with the promise unchanged; those are marked **(privacy)
 | `Profile.jsx`, Discord not linked | …it sends you a link to finish here. An ID cannot be typed in by hand. | …it sends you a link to finish here. |
 | `Profile.jsx`, calendar hint (email on) | Emailed invites, which update themselves when a session moves, are a row under Notifications. | Emailed invites, which update when a session moves, are under Notifications. |
 | `Profile.jsx`, calendar hint (no email) | This server sends no email, so there are no emailed invites; the link above is the way. | This server sends no email; use the link above. |
-| `Profile.jsx`, cannot delete while owner | An account that owns a campaign cannot be deleted, or the campaign would have no owner. Hand it on first: | An account that owns a campaign cannot be deleted. Hand it on first: |
 | `Notifications.jsx`, settings did not load | Nothing has changed in them. | Nothing has changed. |
 | `ui/Bell/index.jsx`, empty panel | Nothing needs you. / Questions, votes and finished summaries turn up here. | Nothing needs you. |
 | `shell/StatusBanners.jsx`, offline | Nothing here can load or be saved until you’re back. What you see is what was already on screen. | Nothing can load or be saved until you’re back. What you see was already on screen. |
@@ -114,7 +113,6 @@ unless it was shortened with the promise unchanged; those are marked **(privacy)
 | `CampaignSettingsDiscord.jsx`, servers failed | Could not ask the bot which of your Discord servers to list. Type the IDs below, or try again. | Could not get your server list from the bot. Type the IDs below, or try again. |
 | `CampaignSettingsDiscord.jsx`, channels failed | Could not ask the bot which channels it can see in that server. Type the ID below, or try again. | Could not get that server’s channels from the bot. Type the ID below, or try again. |
 | `CampaignSettingsDiscord.jsx`, test failed | That test did not run — the server did not answer. Nothing has been changed. | That test did not run: the server did not answer. |
-| `CampaignSettingsRecording.jsx`, export failed | That export did not start. Nothing has been changed. | That export did not start. |
 | `CampaignSettingsRecording.jsx`, providers back on | What this campaign had set is back in use, as you left it. Nothing had to be set up again. | What this campaign had set is back in use, as you left it. |
 | `CampaignSettingsRecording.jsx`, own providers | …yours — and the bill is yours too. The two halves are separate: your own summariser and the instance’s transcriber is an ordinary way to set this up. | …yours, and the bill is yours too. The two halves are separate: you can use your own summariser with the instance’s transcriber. |
 | `CampaignSettingsRecording.jsx`, settings unreadable | …whatever is configured. Nothing has been lost. | …whatever is configured. |
@@ -143,3 +141,4 @@ kept." line, three assertions). Not run here.
 - **Names of tabs, buttons and sections** (Members & characters, Invites & joining, Recording retention & AI, Content packs, Archive export & delete, Test the bot).
 - **Design reference pages** (`ui/*/states.jsx`) hold the Bell and Menu demos' own copy; not user-facing.
 - Help guides, backend notification text, emails and the bot: out of scope.
+- **Put back at the owner's review:** Profile "…cannot be deleted, or the campaign would have no owner. Hand it on first:" and the Recording export failure "That export did not start. Nothing has been changed."
