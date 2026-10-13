@@ -1180,7 +1180,7 @@ async def test_an_upload_that_trickles_is_ended_though_it_never_stalls(spools, c
     with pytest.raises(HTTPException) as refused:
         await archive_zip.spool_upload(_request(body, length=None), 1024 * MB)
     assert refused.value.status_code == 408
-    assert "too slowly" in refused.value.detail
+    assert "too slow to finish" in refused.value.detail
     assert "Nothing was imported" in refused.value.detail
     # Ended at the second piece (200 seconds in), not when it had all come.
     assert body.taken == 200
