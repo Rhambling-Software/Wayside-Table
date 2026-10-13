@@ -39,7 +39,7 @@ test.describe("J8 pictures in a wiki page", () => {
 
       const title = `The heron stairs (${testInfo.project.name} ${Date.now().toString(36)})`;
       const made = await page.request.post(`/api/campaigns/${campaignId}/lore`, {
-        data: { entry_type: "location", title, body: "Stairs." },
+        data: { entry_type: "geography", title, body: "Stairs." },
       });
       expect(made.ok(), await made.text()).toBe(true);
       const entry = await made.json();
