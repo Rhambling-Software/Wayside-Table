@@ -74,7 +74,8 @@ def test_the_line_has_only_ids_fixed_words_a_time_and_the_link():
 
 def test_the_hostile_text_is_in_the_embed_where_it_pings_nobody():
     card = faces.nudge_card(_hostile(), what="answered")
-    assert "@everyone" in (card.description or "")  # present, and inert there
+    assert "@everyone" not in (card.description or "")  # defused in the embed too
+    assert "everyone" in (card.description or "")
     assert card.fields and "Not linked yet" == card.fields[0].name
 
 
