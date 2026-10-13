@@ -51,9 +51,8 @@ def test_a_link_off_our_host_or_not_http_is_dropped():
 def test_a_title_is_one_line_with_no_heading_quote_or_list():
     out = faces.plain("line one\n# Heading\n> quote\n- item\n-# small\r\nend")
     assert "\n" not in out and "\r" not in out
-    assert faces.plain("# Heading").startswith("​#")
-    assert faces.plain("> quote").startswith("​>")
-    assert faces.plain("-# small").startswith("​-")
+    for lead in ("# Heading", "> quote", "-# small", "- item"):
+        assert faces.plain(lead)[0] not in "#>-+"
 
 
 def test_backticks_and_angle_brackets_are_neutralised():
