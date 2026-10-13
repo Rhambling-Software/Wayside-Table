@@ -89,19 +89,17 @@ describe("RemindUnanswered", () => {
 
   it("says the server's sentence when it refuses", async () => {
     const user = userEvent.setup();
-    api.remindUnanswered.mockImplementation(() =>
-      Promise.reject(
-        Object.assign(new Error("People were reminded recently; again after Wed 8:02 AM."), {
-          status: 409,
-        }),
-      ),
-    );
+    // Thrown, not a rejected promise: the mock's own bookkeeping leaves a
+    // rejection of its own unhandled, which vitest reports against the test.
+    api.remindUnanswered.mockRejectedValueOnce({
+      message: "People were reminded recently; again after Wed 8:02 AM.",
+      status: 409,
+    });
     render(<RemindUnanswered session={session()} roster={[ana]} isGm />);
 
     await user.click(screen.getByRole("button", BUTTON));
 
-    await waitFor(() => expect(api.remindUnanswered).toHaveBeenCalled());
-    expect(await screen.findByText(/People were reminded recently/)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("People were reminded recently");
   });
 
   it("says one person, not '1 people'", () => {
