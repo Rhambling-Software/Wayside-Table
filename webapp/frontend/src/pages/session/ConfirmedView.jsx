@@ -116,7 +116,7 @@ export default function ConfirmedView({
         </Banner>
       )}
 
-      {head(confirmedLead(session, rsvps, now))}
+      {head(confirmedLead(session, rsvps, now, me))}
 
       {isGm && (
         <p className="sess__meta">

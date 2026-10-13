@@ -355,7 +355,7 @@ describe("are you in?", () => {
   it("counts the players at the table, and prints each character with their own pronouns", async () => {
     renderPage();
     const who = await section("Are you in?");
-    expect(await within(who).findByText("4 of 5 have answered")).toBeInTheDocument();
+    expect(await within(who).findByText("4 of 5 players have answered")).toBeInTheDocument();
     const rows = within(who).getAllByRole("listitem");
     const ossian = rows.find((r) => r.textContent.includes("Ossian Vale"));
     // Ossian is he/him; Priya, who plays him, is she/her (IS-231).

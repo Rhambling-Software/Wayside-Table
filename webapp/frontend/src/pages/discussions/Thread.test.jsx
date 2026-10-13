@@ -14,6 +14,7 @@ import { CAMPAIGN, DANA, GMS, MEMBERS, MINE, PRIYA, author, post, thread } from 
 const api = vi.hoisted(() => ({
   user: { id: "u-priya" },
   fetchThread: vi.fn(),
+  markThreadRead: vi.fn().mockResolvedValue(undefined),
   followThread: vi.fn(),
   markAnswer: vi.fn(),
   replyToThread: vi.fn(),
@@ -32,6 +33,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../api/discussions.js", () => ({
   fetchThread: api.fetchThread,
+  markThreadRead: api.markThreadRead,
   followThread: api.followThread,
   markAnswer: api.markAnswer,
   replyToThread: api.replyToThread,
@@ -73,6 +75,57 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe("reading it", () => {
+  it("marks the thread read once when it is shown, and not again on a refetch that changed nothing (#1163)", async () => {
+    renderThread();
+    await screen.findAllByRole("article");
+    expect(api.markThreadRead).toHaveBeenCalledTimes(1);
+    expect(api.markThreadRead).toHaveBeenCalledWith("t1", expect.anything());
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(api.fetchThread).toHaveBeenCalledTimes(2));
+    expect(api.markThreadRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks it again once when a refetch brings a new post into view", async () => {
+    const base = thread();
+    renderThread();
+    await screen.findAllByRole("article");
+    api.fetchThread.mockResolvedValue({
+      ...base,
+      posts: [...base.posts, post({ id: "p-late", author: author(DANA), body: "Arrived while reading." })],
+    });
+    window.dispatchEvent(new Event("focus"));
+    await screen.findByText("Arrived while reading.");
+    await waitFor(() => expect(api.markThreadRead).toHaveBeenCalledTimes(2));
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(api.fetchThread.mock.calls.length).toBeGreaterThanOrEqual(3));
+    expect(api.markThreadRead).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not mark while the tab is hidden, only once it is visible", async () => {
+    let state = "hidden";
+    const spy = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => state);
+    try {
+      renderThread();
+      await screen.findAllByRole("article");
+      expect(api.markThreadRead).not.toHaveBeenCalled();
+      state = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(api.markThreadRead).toHaveBeenCalledTimes(1));
+      // The refetch the same event triggers changes nothing: no second post.
+      await waitFor(() => expect(api.fetchThread).toHaveBeenCalledTimes(2));
+      expect(api.markThreadRead).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("does not mark a thread it could not show", async () => {
+    api.fetchThread.mockRejectedValue(new ApiError("Thread not found", 404));
+    renderThread();
+    await screen.findByText(/not here|not found/i);
+    expect(api.markThreadRead).not.toHaveBeenCalled();
+  });
+
   it("draws the question, then the replies oldest first, each with its person", async () => {
     renderThread();
     expect(await screen.findByRole("heading", { level: 1, name: "Did anyone actually keep the brass split-key?" })).toBeInTheDocument();

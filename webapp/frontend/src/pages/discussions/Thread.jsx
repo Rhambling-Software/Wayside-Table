@@ -28,7 +28,7 @@
  * as one that does not exist — the server's rule, kept on the page.
  */
 
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useParams } from "react-router";
 import {
   AudienceControl,
@@ -52,6 +52,7 @@ import {
   deleteThread,
   editPost,
   fetchThread,
+  markThreadRead,
   followThread,
   hidePost,
   lockThread,
@@ -179,10 +180,37 @@ export default function Thread() {
     if (ids.length) setNewIds((prev) => new Set([...prev, ...ids]));
   }, []);
 
+  /* Marking it read (#1163): once on open, and again only when a refetch
+     brought something new into view (the post count or the latest post
+     changed since the last mark). Never while the tab is hidden: nobody is
+     looking, so it is marked when the tab becomes visible. */
+  const latest = useRef(null);
+  const marked = useRef(null);
+  const syncRead = useCallback(
+    (t) => {
+      if (!t) return;
+      latest.current = t;
+      const sig = `${t.posts.length}:${t.posts.at(-1)?.id ?? ""}`;
+      if (sig === marked.current) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      marked.current = sig;
+      markThreadRead(threadId, t.campaign_id);
+    },
+    [threadId],
+  );
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") syncRead(latest.current);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [syncRead]);
+
   const load = useCallback(async () => {
     try {
       const t = await fetchThread(threadId);
       setThread(t);
+      syncRead(t);
       takeNew(t);
       setLoadError(null);
       return t;
@@ -190,7 +218,7 @@ export default function Thread() {
       setLoadError(e);
       return null;
     }
-  }, [threadId, takeNew]);
+  }, [threadId, takeNew, syncRead]);
 
   useEffect(() => {
     let live = true;
@@ -202,11 +230,16 @@ export default function Thread() {
         setNewIds(new Set(t.posts.filter((p) => p.is_new).map((p) => p.id)));
         setReadThrough(t.read_through ?? null);
         setLoadError(null);
+        // Once per open, after it is shown.
+        marked.current = null;
+        syncRead(t);
       })
       .catch((e) => live && setLoadError(e));
     return () => {
       live = false;
     };
+    // syncRead is keyed on threadId, so this runs once per open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadId]);
   useFocusRefresh(() => {
     if (thread && !deleted) load();

@@ -148,12 +148,24 @@ async def read_discussion(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
-    """The thread and the posts this reader can see, oldest first. Reading it
-    marks it read."""
+    """The thread and the posts this reader can see, oldest first. A read,
+    nothing more: it does not mark the thread read (a prefetch or a link
+    preview must not, #1163); the page asks for that with ``POST .../read``."""
     ctx = await _thread(db, thread_id, user)
-    view = await _view(db, ctx)
+    return await _view(db, ctx)
+
+
+@router.post("/discussions/{thread_id}/read", status_code=status.HTTP_204_NO_CONTENT)
+async def mark_discussion_read(
+    thread_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Mark the thread read for this reader, up to now. Idempotent. A thread
+    this reader cannot see is a 404, as for the GET."""
+    ctx = await _thread(db, thread_id, user)
     await talk.mark_read(db, ctx)
-    return view
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch("/discussions/{thread_id}", response_model=ThreadOut)

@@ -37,6 +37,22 @@ describe("the lead", () => {
     expect(tallyWords(rsvpsFrom({ "u-dana": "yes" }))).toBe("Nobody has answered yet.");
   });
 
+  it("never says nobody has answered beside a GM who has, and says nothing with no players", () => {
+    const gmOnly = rsvpsFrom({ "u-dana": "yes" });
+    // The reader is the GM, who has answered; players have not.
+    expect(tallyWords(gmOnly, "u-dana")).toBe("No players have answered yet.");
+    expect(confirmedLead(confirmedSession(), gmOnly, NOW, "u-dana")).toBe(
+      "Monday, in five days. No players have answered yet.",
+    );
+    // Someone else reading: players exist and none has answered.
+    expect(tallyWords(gmOnly, "u-priya")).toBe("Nobody has answered yet.");
+    // No players at all: no count, no "nobody" line.
+    const alone = gmOnly.filter((r) => r.role === "gm");
+    expect(tallyWords(alone, "u-dana")).toBe("");
+    expect(confirmedLead(confirmedSession(), alone, NOW, "u-dana")).toBe("Monday, in five days.");
+    expect(confirmedLead({ ...confirmedSession(), confirmed_time: null }, alone, NOW)).toBeNull();
+  });
+
   it("waits for the roster before counting it", () => {
     expect(confirmedLead(confirmedSession(), null, NOW)).toBe("Monday, in five days.");
   });

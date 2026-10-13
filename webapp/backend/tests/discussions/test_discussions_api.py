@@ -27,6 +27,11 @@ async def _board(api, who, **params):
     return response.json()
 
 
+async def _read(api, who, tid):
+    response = await api(who, "POST", f"/api/discussions/{tid}/read")
+    assert response.status_code == 204, response.text
+
+
 async def _thread(api, who, tid):
     response = await api(who, "GET", f"/api/discussions/{tid}")
     assert response.status_code == 200, response.text
@@ -225,8 +230,10 @@ async def test_the_board_is_newest_activity_first_with_counts(api):
     assert other["started_by_you"] is False
     assert board["next_cursor"] is None
 
-    # Reading it clears its count.
+    # Opening it (the GET) leaves its count alone; marking it read clears it.
     await _thread(api, "priya", first["id"])
+    assert (await _board(api, "priya"))["threads"][0]["unread"] == 1
+    await _read(api, "priya", first["id"])
     board = await _board(api, "priya")
     assert board["threads"][0]["unread"] == 0
     assert second["id"] == board["threads"][1]["id"]
@@ -364,7 +371,7 @@ async def test_posts_are_oldest_first_with_who_wrote_them(api):
 
 
 async def test_the_page_is_told_which_posts_were_unread_as_it_opened(api):
-    # #1020: reading a thread marks it read, but the answer that opens it still
+    # #1020: marking a thread read moves the position, but the answer that opens it still
     # says which posts were new, so the page can mark them for this visit.
     thread = await api.start(
         "priya",
@@ -381,7 +388,13 @@ async def test_the_page_is_told_which_posts_were_unread_as_it_opened(api):
     assert [p["is_new"] for p in first["posts"]] == [False, True, True]
     assert first["read_through"] is not None
 
-    # Opening it moved her position on: nothing is new the next time...
+    # The GET moved nothing (#1163): she sees the same again.
+    same = await _thread(api, "priya", thread["id"])
+    assert [p["is_new"] for p in same["posts"]] == [False, True, True]
+    assert same["read_through"] == first["read_through"]
+
+    # Marking it read moves her position on: nothing is new the next time...
+    await _read(api, "priya", thread["id"])
     again = await _thread(api, "priya", thread["id"])
     assert [p["is_new"] for p in again["posts"]] == [False, False, False]
     assert again["read_through"] > first["read_through"]
@@ -396,6 +409,34 @@ async def test_the_page_is_told_which_posts_were_unread_as_it_opened(api):
     marcus = await _thread(api, "marcus", thread["id"])
     assert marcus["read_through"] is None
     assert [p["is_new"] for p in marcus["posts"]] == [True, True, True, True]
+
+
+async def test_opening_a_thread_does_not_mark_it_read_but_the_post_does(api):
+    # #1163: a GET must not write, so a prefetch or link preview cannot clear
+    # someone's unread state.
+    thread = await api.start(
+        "priya", kind="question", title="Q", body="?", audience={"kind": "table"}
+    )
+    await api.reply("tomas", thread["id"], "A reply.")
+    counts = f"/api/campaigns/{_cid(api)}/talk-counts"
+
+    async def unread(who):
+        return (await api(who, "GET", counts)).json()["discussions_unread"]
+
+    assert await unread("priya") == 1
+    assert await unread("marcus") == 1
+
+    await _thread(api, "priya", thread["id"])
+    assert await unread("priya") == 1  # the GET changed nothing
+
+    response = await api("priya", "POST", f"/api/discussions/{thread['id']}/read")
+    assert response.status_code == 204 and response.content == b""
+    assert await unread("priya") == 0
+    assert await unread("marcus") == 1  # another member's state is theirs
+
+    # Idempotent.
+    await _read(api, "priya", thread["id"])
+    assert await unread("priya") == 0
 
 
 async def test_a_hidden_post_is_not_new_to_a_player_but_is_to_the_gm(api):
@@ -419,6 +460,7 @@ async def test_a_thread_nobody_may_see_is_a_404_like_one_that_does_not_exist(api
     for who in ("marcus", "kit"):
         for method, url, body in (
             ("GET", f"/api/discussions/{tid}", None),
+            ("POST", f"/api/discussions/{tid}/read", None),
             ("POST", f"/api/discussions/{tid}/posts", {"body": "Hi."}),
             ("PUT", f"/api/discussions/{tid}/follow", {"following": True}),
             ("POST", f"/api/discussions/{tid}/answer", {"post_id": None}),
