@@ -372,6 +372,7 @@ All twelve are recorded here with the rest.
 | D295 | **The read-only line on someone else's sheet (#1121).** A banner said "You can read what the party sees" above a sheet the reader may not change. | **The banner is dropped and nothing replaces it (Q172, owner, 2026-10-11).** The sheet simply has no Edit for that reader; fields are text where they may not edit. Issue #1121. **Owner, 2026-10-11.** | WIKI-19 |
 | D296 | **Wiki links in a recap, a note or a fact (#1135).** They showed as raw `[[…]]` text wherever the text was drawn outside the wiki. | **Real links inside the app, plain words outside it (Q173, owner, 2026-10-12: "I do want links everywhere except Discord and email").** A reader only gets a link to a page they may read: a target they cannot see and a page that does not exist both draw as the plain words, indistinguishable from each other and from ordinary text. The server decides, per viewer, and sends `<field>_links` beside the text (`summary_links`, `body_links`, `links`) holding only visible targets. Drawn with the article's own inline renderer wherever the text is prose; words where a link cannot go (inside a link, button or clickable row: Home's "Last time", the Sessions list, timeline lines, search), anything the server cuts, and everything that leaves the app (Discord, email, the calendar feed, prompts). Issue #1135. **Owner, 2026-10-12.** | SESS-3, CAMP-1, WIKI-3 |
 | D297 | **Pictures in a wiki page (#1138).** A page's text could hold `![](https://any.host/p.png)`, and every reader's browser fetched it from that outside server as the page opened: who read the page, when, from where. | **A page shows pictures from the app's own uploads only (Q174, owner, 2026-10-12).** A picture from an outside address, `//host`, a `data:` address or a path of the app's that is not a picture shows as an ordinary link to it, named by its alt text or the address, and no request is made. One rule in one function for every place a picture is drawn from member text or a stored address: the article, the editor preview, suggestions and drafts, a page's own picture. The editor's picture button uploads. The server stores no outside address as a page's picture and drops one from an import, imported rules text turns a picture into a link, and the Content Security Policy allows images from the app itself only. Issue #1138. **Owner, 2026-10-12.** | WIKI-3, WIKI-7 |
+| D301 | **“Link it” on Wiki health did not link anything (#1157).** It opened the mentioning page’s editor, where the GM had to find the same mention among the editor’s own suggestions and Save. | **“Link it” makes the link, in one press.** The first plain mention of the page in the mentioning page’s text becomes a `[[link]]` (the words keep their capitalisation: `[[Title|the words]]` unless they read exactly as the title), saved as that GM’s ordinary edit (a version in History, Recent changes, the link index). The row becomes one quiet line, “Linked in {page}.”, with an Undo that puts the page back and is refused with a sentence if the page has changed since. A mention that is gone says so and the row goes. A page the whole table cannot see is not named in another page’s text from here (the GM links it in the editor). No “Link all”. Issue #1157. **Owner, 2026-10-13.** | WIKI-16 |
 
 ## Surface index
 
@@ -956,7 +957,7 @@ _Today:_ NavBar user cluster (Profile, Admin, theme, Sign out)
 | SH-024 | "Profile" link in the user cluster | user | `NavBar.jsx:135-137` |  |
 | SH-025 | "Admin" link in the user cluster, instance admins only | admin | `NavBar.jsx:138-142` |  |
 | SH-026 | Theme toggle button (☀/☾ icon, tooltip names the *other* mode) | user | `NavBar.jsx:143-149` |  |
-| SH-027 | "Sign out" link → `/auth/logout` (plain anchor, full page navigation) | user | `NavBar.jsx:150-152` |  |
+| SH-027 | "Sign out" → POST `/auth/logout`, then a full page navigation to the login page (#1163) | user | `NavBar.jsx:150-152` |  |
 | SH-037 | Initial theme follows the OS's `prefers-color-scheme` when the user has never explicitly toggled it (no longer defaults to dark for everyone) | user | `hooks/useTheme.jsx:15-30` | private-browsing: falls back the same way each load since the choice can't persist |
 | SH-038 | Theme toggle applies site-wide instantly and persists the explicit choice (localStorage) so it survives future visits on the same browser | user | `hooks/useTheme.jsx:36-67` |  |
 | SH-039 | Private-browsing edge case: if `localStorage` throws, the toggled theme still applies for the current session, just doesn't persist | user | `hooks/useTheme.jsx:55-59` |  |
@@ -1322,7 +1323,7 @@ _Today:_ `/profile`
 | SH-149 | Delete-account dialog: generic inline error when deletion fails for another reason | user | `Profile.jsx:913-915` |  |
 | SH-150 | Delete-account dialog: Cancel button | user | `Profile.jsx:340-345,917-923` |  |
 | SH-151 | Delete-account dialog: "Delete permanently" button, disabled until the typed name matches exactly; "Deleting…" busy label | user | `Profile.jsx:925-933` |  |
-| SH-152 | Successful account deletion hard-navigates to `/auth/logout`, clearing the session server-side and landing on login | user | `Profile.jsx:347-357` | also: PUB-1 |
+| SH-152 | Successful account deletion POSTs `/auth/logout` then hard-navigates, clearing the session server-side and landing on login | user | `Profile.jsx:347-357` | also: PUB-1 |
 | SH-153 | Connected Accounts panel intro: linking lets the Discord bot identify you | user | `Profile.jsx:684-687` |  |
 | SH-154 | Post-link success banner: "<Platform> account linked successfully!", driven by a `?linked=` query param on return from the bot's linking flow | user | `Profile.jsx:92-94,688-690` |  |
 | SH-155 | Connected accounts loading state | user | `Profile.jsx:692-693` |  |
@@ -3983,7 +3984,7 @@ _Today:_ new (#593)
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-055 | Wiki health: wanted pages (linked but not yet written) | GM | #593 | — |
-| IS-056 | Wiki health: unlinked mentions, in both directions | GM | #593 | — |
+| IS-056 | Wiki health: unlinked mentions, in both directions; Link it makes the link, with an Undo (D301, #1157) | GM | #593 | — |
 | IS-057 | Wiki health: duplicate titles, with a way to tell them apart | GM | #593 | — |
 | IS-058 | Wiki health: orphan pages that nothing links to | GM | #593 | — |
 | IS-059 | Wiki health: stale pages, e.g. "last edited in session 3, appeared in session 12" | GM | #593 | — |
