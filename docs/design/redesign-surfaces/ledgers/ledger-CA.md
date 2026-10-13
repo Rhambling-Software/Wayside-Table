@@ -262,6 +262,7 @@ Scope read:
 | CA-241 | Footnote: attendance/vote participation only counts sessions created after each member joined | member | `CampaignAnalytics.jsx:245-247` | | CAMP-7 |
 | CA-242 | The public, unauthenticated analytics page the share link opens | public | route `/analytics/share/:token` (separate page, out of this file) | this page only manages the link | PUB-4 |
 | CA-243 | Two/three-column responsive layout: single column on phone; two columns ≥lg (info+members left rail, sessions+wiki main column); a third milestones/timeline rail appears ≥xl. Both side rails are `sticky` on desktop. | member | `CampaignDetail.jsx:1668,3340` | phone vs. desktop layout difference | CAMP-1 + CAMP-2 + CAMP-6 |
+| CA-244 | "Nudge people who haven't answered": amount + unit (minutes/hours/days) + Turn off / "+ Turn on the nudge", beside the reminder times (D303) | GM | `CampaignSettingsGeneral.jsx` (`Nudge`) | on at 2 days by default; off sends null | CAMP-9 |
 
 ## Surfaces found
 

@@ -422,9 +422,7 @@ function RecordingsTable() {
     <Section title={<><Icon name="record" /> On disk now</>}>
       {error && <Banner kind="warn" title="It did not go">{error}</Banner>}
       {load.failed ? (
-        <Banner kind="warn" title="The recordings would not load" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
-          Try again in a moment.
-        </Banner>
+        <Banner kind="warn" title="The recordings would not load" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       ) : load.status !== "done" ? (
         <Busy>Loading the recordings…</Busy>
       ) : rows.length === 0 ? (
@@ -475,7 +473,7 @@ export default function AdminRecording() {
     >
       {load.failed ? (
         <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
-          Nothing has changed. Try again in a moment.
+          Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (
         <Busy>Loading the retention settings…</Busy>

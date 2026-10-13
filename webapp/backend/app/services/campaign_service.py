@@ -135,6 +135,7 @@ ONE_SHOT_PRESET: dict[str, Any] = {
 SETTINGS_COPIED_FROM_TEMPLATE: tuple[str, ...] = (
     "timezone",
     "reminder_offsets_minutes",
+    "rsvp_nudge_minutes",
     "recap_in_reminder",
     "default_scheduling_mode",
     "vote_notification_mode",
@@ -285,6 +286,7 @@ async def to_campaign_response(
         join_requires_approval=campaign.join_requires_approval,
         timezone=campaign.timezone,
         reminder_offsets_minutes=campaign.reminder_offsets_minutes,
+        rsvp_nudge_minutes=campaign.rsvp_nudge_minutes,
         # Set by the campaign templates (#727) and read by nothing in the
         # backend; here so the New session form can offer the right default.
         default_scheduling_mode=campaign.default_scheduling_mode,

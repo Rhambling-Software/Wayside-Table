@@ -193,6 +193,29 @@ describe("Sessions · the tabs", () => {
   });
 });
 
+/* ── Two sessions on one day (D299) ───────────────────────────────────────── */
+
+describe("Sessions · also that day", () => {
+  it("marks each of two upcoming sessions with the other, quietly", async () => {
+    const a = s({ id: "s-a", number: 15, confirmed_time: "2030-10-21T01:00:00Z" });
+    const b = s({ id: "s-b", number: 16, confirmed_time: "2030-10-21T01:30:00Z" });
+    setup({ items: [a, b] });
+    const rowA = (await screen.findAllByText(/^Session 15/))[0].closest("li");
+    const rowB = (await screen.findAllByText(/^Session 16/))[0].closest("li");
+    expect(rowA).toHaveTextContent("Also that day: Session 16");
+    expect(rowB).toHaveTextContent("Also that day: Session 15");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("says nothing for sessions on different days", async () => {
+    const a = s({ id: "s-a", number: 15, confirmed_time: "2030-10-07T01:00:00Z" });
+    const b = s({ id: "s-b", number: 16, confirmed_time: "2030-10-21T01:00:00Z" });
+    setup({ items: [a, b] });
+    await screen.findAllByText(/^Session 15/);
+    expect(document.body).not.toHaveTextContent("Also that day");
+  });
+});
+
 /* ── One row per status (CA-144) ──────────────────────────────────────────── */
 
 describe("Sessions · a row per status", () => {

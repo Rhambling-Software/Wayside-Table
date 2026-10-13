@@ -129,9 +129,7 @@ export default function AdminPlans() {
           There is no Plans &amp; entitlements section on a self-hosted server: nobody is billed.
         </p>
       ) : pricing.failed ? (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={pricing.retry}>Try again</Button>}>
-          Try again in a moment.
-        </Banner>
+        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={pricing.retry}>Try again</Button>} />
       ) : pricing.status !== "done" ? (
         <Busy>Loading…</Busy>
       ) : (

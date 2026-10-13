@@ -161,7 +161,7 @@ function StarterPacks({ onLoaded }) {
             {outcome && (
               <Banner kind="quiet" title={outcome.mode === "queued" ? `${outcome.name} is loading in the background` : `${outcome.name} is in`}>
                 {outcome.mode === "queued"
-                  ? "It is big enough to take a few minutes. It shows in the list above as it goes."
+                  ? "It can take a few minutes. It shows in the list above as it goes."
                   : "Ready to look up at every campaign that loads it."}
               </Banner>
             )}

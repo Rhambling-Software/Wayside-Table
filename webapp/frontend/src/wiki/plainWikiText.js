@@ -28,6 +28,7 @@ function restore(atom) {
     case "footnoteRef":
       return `[^${atom.label}]`;
     case "image":
+    case "outsideImage":
       return `![${atom.alt}](${atom.src})`;
     case "weblink":
       return `[${atom.value}](${atom.href})`;

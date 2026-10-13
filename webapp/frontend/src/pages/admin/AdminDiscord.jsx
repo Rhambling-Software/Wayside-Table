@@ -245,7 +245,7 @@ export default function AdminDiscord() {
     >
       {load.failed ? (
         <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
-          Nothing has changed. Try again in a moment.
+          Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (
         <Busy>Loading…</Busy>

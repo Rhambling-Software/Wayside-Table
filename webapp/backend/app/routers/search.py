@@ -62,6 +62,7 @@ from app.services import (
     wiki_text,
 )
 from app.services.audience_service import Roster, load_roster
+from app.services.session_label import display_title
 
 router = APIRouter()
 
@@ -238,7 +239,7 @@ async def _sessions(
             SearchItem(
                 id=session.id,
                 kind="session",
-                title=session.title or "Untitled session",
+                title=display_title(session),
                 session_number=session.number,
                 line=_join(_session_date(session), phrase),
                 href=f"/sessions/{session.id}",
@@ -270,7 +271,7 @@ async def _spoken(db: AsyncSession, campaign_id: uuid.UUID, q: str) -> list[Sear
             SearchItem(
                 id=session.id,
                 kind="session",
-                title=session.title or "Untitled session",
+                title=display_title(session),
                 session_number=session.number,
                 line=_join(
                     _excerpt(segment.text, q),

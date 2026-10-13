@@ -15,6 +15,16 @@ import { countWord, countWordCap } from "../../components/session/words.js";
 export const slotDay = (iso) =>
   new Date(iso).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 
+/** "Tuesday 20 October at 8:00 pm" — a session's place in a sentence, in the reader's zone. */
+export const onDayAt = (iso) => {
+  const d = new Date(iso);
+  const part = (opts) => d.toLocaleDateString(undefined, opts);
+  const time = d
+    .toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    .replace(/\s?(AM|PM)$/, (_, m) => " " + m.toLowerCase());
+  return `${part({ weekday: "long" })} ${part({ day: "numeric" })} ${part({ month: "long" })} at ${time}`;
+};
+
 /** "8:00 PM CDT" — the time of day, in the reader's zone, with its abbreviation. */
 export const slotTime = (iso) =>
   new Date(iso).toLocaleTimeString(undefined, {

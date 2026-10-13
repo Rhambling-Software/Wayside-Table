@@ -606,7 +606,11 @@ export default function SessionForm({ editing = false }) {
           placeholder="Leave it blank and name it afterwards"
           value={title}
           onChange={mark((e) => setTitle(e.target.value))}
-          hint={series ? "Every session it makes is called this." : undefined}
+          hint={
+            series
+              ? "Every session it makes is called this. Without one, each is called by its number, like Session 16."
+              : undefined
+          }
         />
         {campaignId && (
           <TitleIdeas

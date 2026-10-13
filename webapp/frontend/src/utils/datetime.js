@@ -152,8 +152,14 @@ export function sessionDateLabel(instant, timeZone) {
 export function sessionPickerLabel(session, timeZone) {
   if (!session) return "";
   if (session.title) return session.title;
-  if (session.confirmed_time) return sessionDateLabel(session.confirmed_time, timeZone);
-  return "Untitled session";
+  // D300: an untitled session is "Session N", with its date to tell a run of
+  // them apart.
+  const name = session.number != null ? `Session ${session.number}` : null;
+  if (session.confirmed_time) {
+    const date = sessionDateLabel(session.confirmed_time, timeZone);
+    return name ? `${name} · ${date}` : date;
+  }
+  return name ?? "Session";
 }
 
 /** Short zone label for an instant, e.g. "CDT" / "GMT+1". "" if unavailable. */

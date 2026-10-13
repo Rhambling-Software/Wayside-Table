@@ -119,7 +119,7 @@ describe("Front — loading, error and empty", () => {
 
   it("says nothing is written yet, with no group list", async () => {
     setup({ entries: [] });
-    expect(await screen.findByText(/Nothing is written down yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/Nothing written yet/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Browse by group" })).not.toBeInTheDocument();
   });
 

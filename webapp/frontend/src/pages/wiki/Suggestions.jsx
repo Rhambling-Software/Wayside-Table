@@ -266,7 +266,7 @@ export default function Suggestions() {
     return (
       <Doc className="qb qb-wiki sugg" {...head(null)}>
         <Banner kind="warn" title="The suggestions did not load" actions={<Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}>
-          They are all still there. Try again in a moment.
+          They are all still there.
         </Banner>
       </Doc>
     );
@@ -498,7 +498,7 @@ export default function Suggestions() {
 
       {total === 0 ? (
         <p className="muted sugg-empty">
-          Nothing suggested right now. Suggestions arrive after a session’s recording is summarised, and when a player suggests a change.
+          Nothing suggested. Suggestions arrive when a session’s recording is summarised or a player suggests a change.
         </p>
       ) : (
         <>

@@ -134,6 +134,7 @@ from app.services import (
     archive_zip,
     files_archive,
     files_service,
+    image_service,
     import_bounds,
     wiki_text,
 )
@@ -1120,7 +1121,10 @@ async def import_campaign(
             # again from the sheet if the sheet comes in, below.
             stats=sheet_archive.projection_in(e.get("stats")),
             summary=e.get("summary"),
-            image_url=e.get("image_url"),
+            # A bundle's picture comes in as the file it carries (below). An
+            # address it names that this app does not store is dropped: the
+            # browser would fetch it as every reader opens the page (#1138).
+            image_url=image_service.own_picture_url(e.get("image_url")),
             proposed_by_bot=False,
             created_by=importing_user.id,
         )

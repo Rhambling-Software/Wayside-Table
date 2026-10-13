@@ -205,7 +205,7 @@ describe("Planning (PREP-4)", () => {
     renderAt();
     expect(await screen.findByText("You have strayed from the path")).toBeInTheDocument();
     expect(
-      screen.getByText(/it is where a GM gets its sessions, arcs and scenes ready\./),
+      screen.getByText(/Planning is for the GMs of this campaign\./),
     ).toBeInTheDocument();
   });
 

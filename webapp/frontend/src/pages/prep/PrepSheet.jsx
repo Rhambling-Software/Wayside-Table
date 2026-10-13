@@ -201,7 +201,7 @@ function SaveBanners({ state, onRetry, onKeepMine, onTheirs }) {
         }
       >
         {state.retryable
-          ? "Quest Board cannot be reached. What you have written is still here, and it saves as soon as the connection is back."
+          ? "Quest Board cannot be reached. What you have written is still here and saves when the connection is back."
           : `${state.failure ?? "It was refused."} What you have written is still here.`}
       </Banner>
     );
@@ -274,7 +274,7 @@ function Blocked({ campaignId, routed }) {
       <Stop
         label={PREP_LABEL}
         voice="You have strayed from the path"
-        plain="Prep is for the GMs of this campaign: it is where a GM gets each session ready. What the table sees of it arrives on the night."
+        plain="Prep is for the GMs of this campaign. What the table sees of it arrives on the night."
         actions={
           <>
             <Button variant="primary" {...routed(campaignId ? `/campaigns/${campaignId}` : "/dashboard")}>
@@ -889,7 +889,7 @@ function Sheet({ sessionId }) {
               ))
             ) : (
               <p className="muted">
-                Nothing is carried forward. Pin something on a sheet and it rides along from then on.
+                Nothing carried forward. Pin something on a sheet and it rides along.
               </p>
             )}
           </Section>
@@ -899,7 +899,7 @@ function Sheet({ sessionId }) {
               className="field want prep__want"
               rows={2}
               maxLength={2000}
-              placeholder="One line is enough. It steers the plan and the tools."
+              placeholder="One line steers the plan and the tools."
               aria-label="What I want from this session"
               value={values.want}
               onChange={(e) => sheet.edit("want", e.target.value)}

@@ -75,6 +75,10 @@ class Campaign(Base):
     __tablename__ = "campaigns"
     __table_args__ = (
         CheckConstraint(
+            "rsvp_nudge_minutes IS NULL OR rsvp_nudge_minutes > 0",
+            name="ck_campaigns_rsvp_nudge_minutes",
+        ),
+        CheckConstraint(
             "default_scheduling_mode IS NULL OR "
             + _in_list("default_scheduling_mode", DEFAULT_SCHEDULING_MODES),
             name="ck_campaigns_default_scheduling_mode",
@@ -157,6 +161,12 @@ class Campaign(Base):
     transcription_language: Mapped[str | None] = mapped_column(Text, nullable=True)
     reminder_offsets_minutes: Mapped[list[int] | None] = mapped_column(
         JSONB(astext_type=Text()), nullable=True
+    )
+    # How long before a confirmed session the automatic "who hasn't answered"
+    # nudge goes (#1158, D303). NULL is off. 2880 (48 hours) for every
+    # campaign, new or existing, until a GM changes it.
+    rsvp_nudge_minutes: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, default=2880, server_default="2880"
     )
     # ── What the templates set, and what the one-shot preset is (#727, lane 1) ─
     # `is_one_shot` marks a campaign created from the "A one-shot" choice on

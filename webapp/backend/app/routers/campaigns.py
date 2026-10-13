@@ -138,6 +138,7 @@ from app.services.audience_service import (
 )
 from app.services.bot_post_facts import display_name
 from app.services.url_policy_service import is_discord_webhook_url
+from app.services.session_label import display_title
 from app.schemas.campaign_import import (
     ImportJobResponse,
 )
@@ -5858,6 +5859,17 @@ async def update_lore_entry(
     section = updates.pop("section", None)
     rewrite_links = bool(updates.pop("rewrite_links", False))
     updates.pop("name_clash", None)
+    if updates.get("image_url") is not None and not (
+        image_service.is_own_picture_url(updates["image_url"])
+        or image_service.is_legacy_url(updates["image_url"])
+    ):
+        # A picture is an upload (#1138, D297): an address on another server
+        # would be fetched by every reader's browser. A web address is
+        # fetched and stored by the server, at .../image/from-url.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A page's picture is uploaded, or fetched from a web address.",
+        )
     right = None if entry.proposed_by_bot and not is_gm else reader.right(entry)
     if right is None:
         raise _refuse_edit(reader)
@@ -8907,7 +8919,7 @@ async def export_campaign(
                 s.confirmed_time.strftime("%Y-%m-%d") if s.confirmed_time else "undated"
             )
             fname = f"sessions/{date_prefix}_{_safe_filename(s.title or 'untitled')}.md"
-            lines = [f"# {s.title or 'Untitled Session'}"]
+            lines = [f"# {display_title(s)}"]
             if s.confirmed_time:
                 lines.append(
                     f"\n**Date:** {s.confirmed_time.strftime('%Y-%m-%d %H:%M UTC')}"

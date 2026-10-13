@@ -58,6 +58,12 @@
 .sess__said {
   margin-top: var(--sp-3);
 }
+.sess__remind {
+  margin-top: var(--sp-3);
+}
+.sess__remind p {
+  margin: var(--sp-2) 0 0;
+}
 
 /* ── When (pencilled in) ──────────────────────────────────────────────────── */
 .sess__when {

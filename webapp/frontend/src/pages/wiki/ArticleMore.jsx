@@ -31,18 +31,18 @@ const DRAFT_META = {
   rephrase: {
     heading: "Rephrase this article with the LLM",
     description:
-      "The LLM rewrites the page in plainer words. It keeps every fact, link and GM block, and nothing changes until you have read the draft.",
+      "Rewrites the page in plainer words, keeping every fact, link and GM block. You read the draft before anything changes.",
     placeholder: "For example: keep it under 200 words.",
   },
   expand_backstory: {
     heading: "Write a backstory with the LLM",
     description:
-      "Drafts where they came from, out of what the wiki and the sessions already say. You read it before it goes anywhere.",
+      "Drafts where they came from, from what the wiki and sessions already say. You read it first.",
     placeholder: "For example: she grew up in Fogshore, and does not talk about it.",
   },
   generate_statblock: {
     heading: "Write a stat block with the LLM",
-    description: "Drafts stats that fit what the page says they can do. You read them before they are saved.",
+    description: "Drafts stats to fit what the page says. You read them before they are saved.",
     placeholder: "For example: level 3, better at talking than fighting.",
   },
   convert_stats: {

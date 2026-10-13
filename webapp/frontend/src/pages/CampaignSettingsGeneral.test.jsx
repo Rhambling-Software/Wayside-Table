@@ -264,6 +264,50 @@ describe("General · how characters level (IS-461, D204)", () => {
   });
 });
 
+describe("General · the nudge to people who haven’t answered (D303)", () => {
+  it("shows the campaign’s time, like a reminder", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ rsvp_nudge_minutes: 2880 }));
+    renderPage();
+
+    expect(
+      await screen.findByLabelText("Nudge people who haven’t answered · how long before"),
+    ).toHaveValue(2);
+    expect(screen.getByLabelText("Nudge people who haven’t answered · unit")).toHaveValue("days");
+  });
+
+  it("is off when the campaign has none, and says so", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ rsvp_nudge_minutes: null }));
+    renderPage();
+
+    expect(await screen.findByRole("button", { name: "+ Turn on the nudge" })).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Nudge people who haven’t answered · how long before"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("saves the time in minutes, and null once it is turned off", async () => {
+    const user = userEvent.setup();
+    api.fetchCampaign.mockResolvedValue(campaign({ rsvp_nudge_minutes: 2880 }));
+    renderPage();
+
+    const amount = await screen.findByLabelText("Nudge people who haven’t answered · how long before");
+    await user.clear(amount);
+    await user.type(amount, "12");
+    await user.selectOptions(
+      screen.getByLabelText("Nudge people who haven’t answered · unit"),
+      "hours",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateCampaign).toHaveBeenCalledTimes(1));
+    expect(api.updateCampaign.mock.calls[0][1].rsvp_nudge_minutes).toBe(720);
+
+    await user.click(screen.getByRole("button", { name: "Turn off the nudge" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateCampaign).toHaveBeenCalledTimes(2));
+    expect(api.updateCampaign.mock.calls[1][1].rsvp_nudge_minutes).toBeNull();
+  });
+});
+
 describe("General · saving (CA-075)", () => {
   it("sends what the form holds, and nothing the section does not own", async () => {
     const user = userEvent.setup();
@@ -289,6 +333,7 @@ describe("General · saving (CA-075)", () => {
       quorum_min_players: 4,
       vote_auto_close_hours: 48,
       advancement: "xp",
+      rsvp_nudge_minutes: null,
     });
     // Discord, retention and the rest of the campaign are other sections'.
     expect(Object.keys(body)).not.toContain("discord_webhook_url");
