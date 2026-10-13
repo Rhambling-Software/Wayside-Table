@@ -623,7 +623,7 @@ async def remind_unanswered(
             db, session, campaign, automatic=False
         )
     except rsvp_nudge_service.NudgeRefused as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=exc.detail)
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
     noun = "person" if result.reminded == 1 else "people"
     await audit_service.log_event(
         db,

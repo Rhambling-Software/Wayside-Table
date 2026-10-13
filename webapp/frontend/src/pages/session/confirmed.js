@@ -13,15 +13,24 @@ import { countWord, countWordCap, daysAway, weekdayOf } from "./sessionText.js";
 
 export const playersOf = (roster) => (roster ?? []).filter((r) => r.role !== "gm");
 
-/** "Three in, one maybe, one out." — only the answers there are. */
-export function tallyWords(roster) {
-  const t = tallyOf(playersOf(roster));
+/**
+ * "Three in, one maybe, one out." — only the answers there are. With no
+ * player answer yet it says so ("No players" when the reader has answered
+ * themselves, as a GM does), and with no players at all it says nothing.
+ */
+export function tallyWords(roster, me) {
+  const players = playersOf(roster);
+  const t = tallyOf(players);
   const parts = [
     t.yes && `${countWord(t.yes)} in`,
     t.maybe && `${countWord(t.maybe)} maybe`,
     t.no && `${countWord(t.no)} out`,
   ].filter(Boolean);
-  if (!parts.length) return "Nobody has answered yet.";
+  if (!parts.length) {
+    if (!players.length) return "";
+    const mine = (roster ?? []).find((r) => r.user_id === me);
+    return mine?.status ? "No players have answered yet." : "Nobody has answered yet.";
+  }
   const s = parts.join(", ");
   return `${s.charAt(0).toUpperCase()}${s.slice(1)}.`;
 }
@@ -31,12 +40,13 @@ export function tallyWords(roster) {
  * Monday (D17), counted in the reader's own days. The roster half waits for
  * the roster.
  */
-export function confirmedLead(session, roster, now) {
+export function confirmedLead(session, roster, now, me) {
   const at = session.confirmed_time;
-  if (!at) return roster ? tallyWords(roster) : null;
+  const words = roster ? tallyWords(roster, me) : "";
+  if (!at) return roster ? words || null : null;
   const away = daysAway(at, now);
   const when = away ? `${weekdayOf(at)}, ${away}.` : `${weekdayOf(at)}.`;
-  return roster ? `${when} ${tallyWords(roster)}` : when;
+  return words ? `${when} ${words}` : when;
 }
 
 /** "At risk — below the four you set" (the GM) / "…this campaign needs". */

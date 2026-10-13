@@ -17,7 +17,7 @@
  *   line it confirms the answer on: "Saved — you are in. 5 of 6 have
  *   answered."
  * - **The session page** (`layout="table"`) follows its drawing: the
- *   confirmation on its own line, then "At the table · 4 of 5 have answered"
+ *   confirmation on its own line, then "At the table · 4 of 5 players have answered"
  *   over the roster — the players, since the GM who set the time is not who
  *   the question is for (the rule #812 settled for pencilled in).
  */
@@ -62,7 +62,7 @@ export default function AreYouIn({ session, roster, me, onSaved, layout = "inlin
     answer.run(status);
   };
 
-  const count = `${tally.answered} of ${tally.of} have answered`;
+  const count = `${tally.answered} of ${tally.of} ${layout === "table" ? "players " : ""}have answered`;
 
   return (
     <>
@@ -121,7 +121,7 @@ export default function AreYouIn({ session, roster, me, onSaved, layout = "inlin
       {layout === "table" && (
         <div className="spread sess__sofar">
           <span className="label">At the table</span>
-          <span className="faint">{count}</span>
+          {tally.of > 0 && <span className="faint">{count}</span>}
         </div>
       )}
       <Roster roster={roster} />
