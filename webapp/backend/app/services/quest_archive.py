@@ -71,6 +71,7 @@ from app.models.plot_thread import QuestStatus
 from app.models.quest import QuestDetails, QuestObjective
 from app.models.user import User
 from app.services import archive_json as J
+from app.services.session_label import display_title
 
 #: An objective's audiences an import keeps as they are; any other becomes
 #: the GMs'.
@@ -183,7 +184,7 @@ async def export_quests(
             )
         )
     }
-    session_title = {s.id: s.title or "Untitled Session" for s in sessions}
+    session_title = {s.id: display_title(s) for s in sessions}
 
     def audience(objective: QuestObjective) -> dict:
         named = [p.user_id for p in objective.audience_people if p.user_id is not None]

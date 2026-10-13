@@ -56,6 +56,7 @@ vi.mock("../../api/sessions.js", () => ({
   removeTimeslot: vi.fn(),
   confirmSession: vi.fn(),
   cancelSession: vi.fn(),
+  deleteSession: vi.fn(),
   reopenForVoting: vi.fn(),
   updateSession: vi.fn(),
   fetchRsvps: vi.fn(),
@@ -112,6 +113,7 @@ function renderPage(path = "/sessions/s-14") {
         <Route path="/sessions/:id/review" element={<SessionPage tab="review" />} />
         <Route path="/sessions/:id/talk" element={<SessionPage tab="talk" />} />
         <Route path="/dashboard" element={<div>Your campaigns page</div>} />
+        <Route path="/campaigns/:id/sessions" element={<div>The Sessions list</div>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -540,6 +542,69 @@ describe("Manage, for the GM", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Why" }).closest("section")).toHaveTextContent(
       "Three of us are out",
     );
+  });
+
+  it("offers Delete only while the server says nothing has happened on the session (D298)", async () => {
+    renderPage();
+    const menu = await openManage();
+    expect(within(menu).queryByRole("menuitem", { name: /Delete/ })).not.toBeInTheDocument();
+  });
+
+  it("puts Delete last, beside Cancel, when the session is empty", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(
+      confirmedSession({ my_role: "gm", can_delete: true }),
+    );
+    renderPage();
+    const menu = await openManage();
+    const groups = menu.querySelectorAll(".menu__list");
+    expect(groups[groups.length - 1]).toHaveTextContent("Cancel the sessionDelete the session…");
+  });
+
+  it("asks what deleting costs in two short sentences, then goes to the Sessions list", async () => {
+    sessionsApi.deleteSession.mockResolvedValue(null);
+    sessionsApi.fetchSession.mockResolvedValue(
+      confirmedSession({ my_role: "gm", can_delete: true, series_id: "ser-1" }),
+    );
+    renderPage();
+    const menu = await openManage();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Delete the session…" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete Session 14?" });
+    expect(dialog).toHaveTextContent("It is removed for good, and nobody is told.");
+    expect(dialog).toHaveTextContent("The series will not make it again.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete it" }));
+
+    await waitFor(() => expect(sessionsApi.deleteSession).toHaveBeenCalledWith("s-14"));
+    expect(await screen.findByText("The Sessions list")).toBeInTheDocument();
+  });
+
+  it("says nothing about a series for a session that is in none", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(
+      confirmedSession({ my_role: "gm", can_delete: true, series_id: null }),
+    );
+    renderPage();
+    const menu = await openManage();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Delete the session…" }));
+    expect(screen.getByRole("dialog", { name: "Delete Session 14?" })).not.toHaveTextContent(
+      "series",
+    );
+  });
+
+  it("keeps the session and says why when it was refused", async () => {
+    sessionsApi.deleteSession.mockRejectedValue(
+      new ApiError("Something has happened on this session, so it can only be cancelled.", 409),
+    );
+    sessionsApi.fetchSession.mockResolvedValue(
+      confirmedSession({ my_role: "gm", can_delete: true }),
+    );
+    renderPage();
+    const menu = await openManage();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Delete the session…" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete Session 14?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete it" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "it can only be cancelled",
+    );
+    expect(screen.queryByText("The Sessions list")).not.toBeInTheDocument();
   });
 
   it("asks a pencilled-in session's cancel by the reader's weekday", async () => {

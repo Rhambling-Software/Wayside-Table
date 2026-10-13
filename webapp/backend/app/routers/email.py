@@ -41,6 +41,7 @@ from app.models.session_attendance import RsvpStatus
 from app.models.user import User
 from app.services import attendance_service, email_tokens, notification_settings_service
 from app.services.email_tokens import CALENDAR_INVITES_WHAT
+from app.services.session_label import display_title
 
 router = APIRouter()
 
@@ -276,7 +277,7 @@ async def describe_answer(
     return AnswerLookup(
         session_id=session.id,
         session_number=session.number,
-        title=session.title or "Untitled Session",
+        title=display_title(session),
         campaign_name=campaign.name if campaign is not None else "",
         when=(
             reader_time.format_for_reader(session.confirmed_time, user, campaign)

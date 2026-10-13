@@ -48,6 +48,12 @@ export const cancelSession = (sessionId, reason = "") =>
     body: JSON.stringify({ reason: reason.trim() || null }),
   });
 
+// Deleting a session nothing has happened on (D298, #1156): removed for good,
+// nobody told. A session with anything on it is refused (409) and can only be
+// cancelled. `DELETE /api/sessions/:id` still cancels.
+export const deleteSession = (sessionId) =>
+  request(`/api/sessions/${sessionId}/delete`, { method: "POST" });
+
 export const confirmSession = (sessionId, timeSlotId = null) =>
   request(`/api/sessions/${sessionId}/confirm`, {
     method: "POST",

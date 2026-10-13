@@ -371,6 +371,9 @@ All twelve are recorded here with the rest.
 | D294 | **How dense the sheet is (#1121).** The sheet's cards are tighter than the app's, and their titles smaller. | **The sheet stays dense; its group titles take the size the app uses for a heading inside a card (`--step-1`) (Q171, owner, 2026-10-11).** Padding, radius and gaps are unchanged. Issue #1121. **Owner, 2026-10-11.** | WIKI-19 |
 | D295 | **The read-only line on someone else's sheet (#1121).** A banner said "You can read what the party sees" above a sheet the reader may not change. | **The banner is dropped and nothing replaces it (Q172, owner, 2026-10-11).** The sheet simply has no Edit for that reader; fields are text where they may not edit. Issue #1121. **Owner, 2026-10-11.** | WIKI-19 |
 | D296 | **Wiki links in a recap, a note or a fact (#1135).** They showed as raw `[[…]]` text wherever the text was drawn outside the wiki. | **Real links inside the app, plain words outside it (Q173, owner, 2026-10-12: "I do want links everywhere except Discord and email").** A reader only gets a link to a page they may read: a target they cannot see and a page that does not exist both draw as the plain words, indistinguishable from each other and from ordinary text. The server decides, per viewer, and sends `<field>_links` beside the text (`summary_links`, `body_links`, `links`) holding only visible targets. Drawn with the article's own inline renderer wherever the text is prose; words where a link cannot go (inside a link, button or clickable row: Home's "Last time", the Sessions list, timeline lines, search), anything the server cuts, and everything that leaves the app (Discord, email, the calendar feed, prompts). Issue #1135. **Owner, 2026-10-12.** | SESS-3, CAMP-1, WIKI-3 |
+| D298 | **A session nothing has happened on can be deleted (#1156).** `DELETE /sessions/{id}` cancels, which tells the whole table by Discord and email and leaves the session under Cancelled; a recurring series' next occurrence, made by the series and never seen by anyone, could only be removed by editing the database. | **Delete, for an empty session only (owner, 2026-10-13: "I'd like all of those in 4.5.1").** Manage shows "Delete the session…" beside Cancel while the server says `can_delete`: nothing answered, voted, noted, filed (shelf, scenes, prep), recorded, transcribed, summarised or highlighted on it, never started, never cancelled, and **nobody told** (no notification, reminder or warning was ever sent for it). The confirmation says it is removed for good and nobody is told, and, in a series, that the series will not make it again. Deleting tells nobody; the number is not given again (D86); an audit row is kept. A series remembers the date it skipped (`session_series_skips`) so the hourly run does not make it again; the series' end date and "Take it out of the series" are untouched. A session with anything on it is refused (409) and can only be cancelled. `DELETE /sessions/{id}` is unchanged. Issue #1156. **Owner, 2026-10-13.** | SESS-2, SESS-1, CAMP-4 |
+| D299 | **Two sessions of one series on one day (#1156).** Moving a series session onto a day the series already has a session on left two sessions on one evening, with nothing to say so. | **Say so before saving, and show it afterwards (owner, 2026-10-13).** The Move it form names the series' other session on that day ("Session 16 is already on Tuesday 20 October at 8:00 pm.") as a nudge, not a block, with another day, or deleting or cancelling the other, as the way out. The series makes no second session on a day one of its own stands on: whichever session already stands there *is* that day's occurrence, whatever occurrence date it holds. The Sessions list marks two sessions of one campaign on the same day with a quiet "Also that day: Session 16" on each. Issue #1156. **Owner, 2026-10-13.** | SESS-2, CAMP-2, CAMP-4 |
+| D300 | **An untitled session is never blank (#1156).** A series with no title pattern makes sessions with no title, and several places drew them as nothing or as "Untitled Session". | **A session with no title is "Session N" wherever a title is shown (owner, 2026-10-13):** page headings, lists, This week, Home, the bell, the breadcrumb and browser tab, search, the calendar feed, emails and what the bot is sent for Discord posts (content only; no bot API shape changed). One helper a side: `display_title` on the server and `sessionLabel` in the app. A session with a title is unchanged. The series form keeps its title pattern optional and its hint says what sessions are called without one. Issue #1156. **Owner, 2026-10-13.** | SESS-1, SESS-2, CAMP-1, CAMP-2, CAMP-4 |
 | D301 | **“Link it” on Wiki health did not link anything (#1157).** It opened the mentioning page’s editor, where the GM had to find the same mention among the editor’s own suggestions and Save. | **“Link it” makes the link, in one press.** The first plain mention of the page in the mentioning page’s text becomes a `[[link]]` (the words keep their capitalisation: `[[Title|the words]]` unless they read exactly as the title), saved as that GM’s ordinary edit (a version in History, Recent changes, the link index). The row becomes one quiet line, “Linked in {page}.”, with an Undo that puts the page back and is refused with a sentence if the page has changed since. A mention that is gone says so and the row goes. A page the whole table cannot see is not named in another page’s text from here (the GM links it in the editor). No “Link all”. Issue #1157. **Owner, 2026-10-13.** | WIKI-16 |
 
 ## Surface index
@@ -406,9 +409,9 @@ All twelve are recorded here with the rest.
 | [HOME-6](#home-6) | Notification settings | 0 | 0 | 8 | 2 |
 | [HOME-7](#home-7) | Plan & billing | 0 | 0 | 12 | 2 |
 | [CAMP-1](#camp-1) | This week | 7 | 0 | 2 | 14 |
-| [CAMP-2](#camp-2) | Sessions list | 21 | 0 | 0 | 3 |
+| [CAMP-2](#camp-2) | Sessions list | 21 | 0 | 1 | 3 |
 | [CAMP-3](#camp-3) | New / edit session (schedule, propose times, title suggestions) | 19 | 0 | 0 | 9 |
-| [CAMP-4](#camp-4) | Recurring series | 11 | 0 | 1 | 4 |
+| [CAMP-4](#camp-4) | Recurring series | 11 | 0 | 2 | 4 |
 | [CAMP-5](#camp-5) | Highlights (campaign quotes) | 6 | 0 | 0 | 4 |
 | [CAMP-6](#camp-6) | Storyline: the campaign story, milestones, campaign timeline | 21 | 0 | 4 | 10 |
 | [CAMP-7](#camp-7) | Analytics | 11 | 0 | 0 | 0 |
@@ -426,7 +429,7 @@ All twelve are recorded here with the rest.
 | [CAMP-19](#camp-19) | Discussions board | 0 | 0 | 5 | 3 |
 | [CAMP-20](#camp-20) | Discussion thread | 0 | 0 | 9 | 5 |
 | [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 2 | 10 |
-| [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 6 | 16 |
+| [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 8 | 16 |
 | [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 2 | 14 |
 | [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 19 | 17 |
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
@@ -1468,6 +1471,12 @@ _Today:_ CampaignDetail sessions panel, session search
 - **Watch for:** the transcript-search checkbox is the only place transcript search exists, and it swaps in purely by role (GM sees "Include transcripts", a player sees "Summaries only"); "Merge notes" **replaces**, not appends, the target session's existing GM public note (also SESS-7).
 - **Decided (D16, 2026-09-16):** this panel and lane 1's app-bar search (SH-9, #667) were two search boxes inside one campaign, which #593's one-box rule forbids. The page keeps a **filter** — narrowing the list already on screen — and searching the campaign belongs to the app bar. `CA-094`'s GM-only transcript search moves to SH-9 as a switch rather than being lost with the panel; it exists nowhere else in the product. `CA-092`–`CA-098` are therefore re-homed on SH-9 in the rebuild, with only the filter remaining here.
 
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-495 | Two upcoming sessions of one campaign on the same day each carry a quiet line, "Also that day: Session 16", so a duplicate is visible; no banner. An untitled session reads "Session N" in the list and everywhere else a title is shown (D299, D300) | member | #1156 | cancelled and played sessions do not count; a vote with no time has no day |
+
 **Built today** (21)
 
 | Ref | Feature | Who | Where today | States, variants, notes |
@@ -1565,11 +1574,12 @@ _Today:_ SeriesManager
 | CA-155 | Series "Deactivate" with an "Also cancel upcoming sessions" checkbox, two-step confirm | GM | `SeriesManager.jsx:144-165,324-356` | busy "Deactivating…" |
 | SE-024 | GM: Detach from series | GM | `SessionDetail.jsx:1958-1966,1472-1481` | only when `series_id` is set; `confirm("Detach this session from its series? It stays on the calendar but the series will no longer follow or update it.")` · also: SESS-2 |
 
-**Planned** (1)
+**Planned** (2)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-368 | A recurring series is managed from the Sessions list and from any session in it | GM | #659 lanes 1b/2c | — · also: CAMP-2, SESS-2 |
+| IS-496 | The series form's title template stays optional, and its hint says what the sessions are called without one: "Without one, each is called by its number, like Session 16." A session the GM deletes from a series is not made again (D298, D300) | GM | #1156 | — · also: CAMP-3 |
 
 **Also shown or reached here** (4): CA-124 (CAMP-3), CA-131 (CAMP-3), CA-142 (CAMP-3), CA-214 (CAMP-3)
 
@@ -2303,7 +2313,7 @@ _Today:_ SessionDetail: RSVP, Previously on, notes, calendar, reschedule, cancel
 | SE-150 | Add to Calendar panel gate | member | `SessionDetail.jsx:2520` | shown whenever `confirmed_time` is set, with no status check — see Notes (a cancelled session that had a confirmed time keeps this panel) · also: SESS-5, CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
 | SH-007 | Legacy URL redirect: `/sessions/:id/recording` forwards to `/sessions/:id#recording` (kept because it's bookmarked/linked from Discord) | user | `App.jsx:68-71,163` | invisible redirect · also: TABLE-4 |
 
-**Planned** (6)
+**Planned** (8)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2313,6 +2323,8 @@ _Today:_ SessionDetail: RSVP, Previously on, notes, calendar, reschedule, cancel
 | IS-210 | "Flag a concern to the GM" from the session page, anonymous free text | member | #121 | — · also: CAMP-18 |
 | IS-231 | Pronoun shown in the "Are you in?" roster | member | #653 | — · also: CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
 | IS-449 | The session page's recording panel offers Test the bot, opening the section in Settings, only while Start is refused because the start window hasn't opened ("Recording opens at 7:30 PM."); once it opens the offer goes; while a test holds the bot, Start is off and says who started it and how long it has left | GM | #824 lane 10 PR 0 (D149, D123) | before the window opens, in its page and alone; once it has opened; a test running · also: TABLE-4 |
+| IS-493 | "Delete the session…" in Manage, beside Cancel, only while the session is empty: nothing answered, voted, noted, filed or recorded on it, never started, and nobody told about it (the server says so with `can_delete`). A confirmation in two short sentences: "It is removed for good, and nobody is told." and, for a series session, "The series will not make it again." Then the Sessions list; the session's address is the ordinary "not here". A session with anything on it shows only Cancel; if something happens on it between opening the menu and pressing Delete, the server refuses and the sentence is shown in the dialog (D298) | GM | #1156 | confirm dialog: Keep it / Delete it; busy; refused (409) · also: CAMP-2 |
+| IS-494 | In the Move it form, a series session's move onto a day the series also has a session on says so before saving: "Session 16 is already on Tuesday 20 October at 8:00 pm. Pick another day, or delete or cancel that one." A nudge, not a block; the series makes no second session on a day one of its own stands on (D299) | GM | #1156 | none, one or several clashing sessions; a cancelled session does not count |
 
 **Also shown or reached here** (16): CA-146 (CAMP-2), IS-003 (CAMP-1), IS-156 (WIKI-3), IS-267 (TABLE-1), IS-368 (CAMP-4), IS-378 (SESS-1), SE-003 (PREP-1), SE-005 (TABLE-2), SE-011 (CAMP-3), SE-023 (SESS-1), SE-024 (CAMP-4), SE-114 (SESS-1), SE-116 (SESS-1), SE-132 (SESS-7), SH-043 (HOME-1), SH-065 (HOME-1)
 
@@ -5076,12 +5088,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 487 | 487 |
+| IS | 491 | 491 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1756** | **1756** |
+| **Total** | **1760** | **1760** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.
