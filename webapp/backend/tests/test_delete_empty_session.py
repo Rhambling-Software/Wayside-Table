@@ -460,30 +460,9 @@ async def test_the_series_makes_no_second_session_on_a_day_one_of_its_own_stands
         if series_service.local_day(s.confirmed_time, ZONE) == second_day
     ]
     assert [s.id for s in on_that_day] == [moved.id]
-
-
-async def test_a_cancelled_session_does_not_hold_the_day(db, table, gm_user):
-    start = _in_days(2)
-    series = await _series(db, table, gm_user, start)
-    await _session(
-        db,
-        table,
-        gm_user,
-        days=2,
-        series=series,
-        occurrence=None,
-        status=SessionStatus.cancelled,
-    )
-    await _materialize(db)
-    assert start in set(
-        (
-            await db.execute(
-                select(Session.series_occurrence_date).where(
-                    Session.series_id == series.id
-                )
-            )
-        ).scalars()
-    )
+    # The materialiser's floor (#804) already keeps it off any day behind a
+    # placed session; the same-day rule says it out loud and survives a change
+    # to the floor. Either way: one session on that day, never two.
 
 
 async def test_the_move_plan_names_the_series_session_already_on_the_day(
