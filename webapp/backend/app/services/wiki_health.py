@@ -141,21 +141,63 @@ def _blank(m: re.Match) -> str:
     return " " * len(m.group(0))
 
 
-#: Where a name is not a bare mention: a web link's address, a bare address, a
-#: footnote's label, a heading's anchor. Every run is **bounded** (a member
-#: writes this text, and an unmatched opener must not scan to the end of the
-#: line for every opener after it): a construct longer than its bound is not
-#: recognised, so a name inside it counts as a bare mention.
+#: What the page draws as something other than prose, **in the order the
+#: article renderer reads it** (``frontend/src/wiki/wikiText.js``,
+#: ``extractAtoms``): a code span, a ``[[link]]`` or ``![[embed]]``, a footnote
+#: reference, a picture, a web link. A paragraph is read as one run (its lines
+#: joined by a space), so a construct may start on one line and end on the
+#: next; :func:`_bare_text` reads each paragraph the same way. Each atom is
+#: blanked whole, and once an atom is taken the later ones cannot start inside
+#: it, as in the renderer. The server's own reading of a link and of code
+#: (``wiki_links``) is blanked as well, so the two can only ever blank more.
+#:
+#: Every run is **bounded** (a member writes this text, and an unmatched opener
+#: must not scan to the end of the paragraph for every opener after it). A
+#: construct longer than its bound is not recognised, so a name inside it
+#: counts as a bare mention; :func:`link_mention` checks what it writes.
+_PH = ""
+_RENDERER_CODE = re.compile(r"`[^`\n]{1,2000}`")
+_RENDERER_LINK = re.compile(r"!?\[\[[^\[\]\n]{1,300}?\]\]")
+_RENDERER_FOOTNOTE = re.compile(r"\[\^[^\]\s]{1,100}\]")
+_RENDERER_IMAGE = re.compile(r"!\[[^\]\n]{0,200}\]\([^()\s]{1,1000}\)")
+_RENDERER_WEBLINK = re.compile(r"\[[^\]\n]{1,200}\]\([^()\s]{1,1000}\)")
+_ATOMS = (
+    _RENDERER_CODE,
+    _RENDERER_LINK,
+    _RENDERER_FOOTNOTE,
+    _RENDERER_IMAGE,
+    _RENDERER_WEBLINK,
+)
+#: And what the server or a stray piece of a construct leaves behind: a
+#: multi-backtick span, a web link's address whose label was too long, a bare
+#: address, a footnote label, a heading's anchor.
+_CODE = re.compile(r"(?<!`)(`{1,8})(?!`)[^`\n]{0,500}?(?<!`)\1(?!`)")
 _WEB_TARGET = re.compile(r"(?<=\])\([^)\n]{0,200}\)")
 _BARE_URL = re.compile(r"https?://\S{1,500}", re.IGNORECASE)
 _FOOTNOTE_LABEL = re.compile(r"\[\^[^\]\n]{0,100}\]")
 _HEADING_ANCHOR = re.compile(r"\{#[^}\n]{0,100}\}")
-_CODE = re.compile(r"(?<!`)(`{1,8})(?!`)[^`\n]{0,500}?(?<!`)\1(?!`)")
+#: Where a new block starts, so a paragraph ends (the renderer's own tests).
+_BLOCK_START = re.compile(
+    r"^(#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\||-{3,}\s*$|\*{3,}\s*$|\[\^[^\]\s]+\]:)"
+)
 _EOL = re.compile(r"(\r\n|\r|\n)")
-#: A page longer than this is not searched at all, and a line longer than the
-#: second is not searched either (it is no prose): the work stays linear.
+#: A page longer than this is not searched at all, and a paragraph longer than
+#: the second is not searched either (it is no prose): the work stays linear.
 _BODY_SCAN_CAP = 500_000
-_LINE_SCAN_CAP = 10_000
+_PARAGRAPH_SCAN_CAP = 20_000
+
+
+def _blank_atoms(run: str) -> str:
+    """*run* (one paragraph, line breaks already spaces) with every construct
+    that is not prose blanked to spaces, same length."""
+    work = run
+    for pattern in _ATOMS:
+        work = pattern.sub(lambda m: _PH * len(m.group(0)), work)
+    for pattern in (_CODE, _WEB_TARGET, _BARE_URL, _FOOTNOTE_LABEL, _HEADING_ANCHOR):
+        work = pattern.sub(lambda m: _PH * len(m.group(0)), work)
+    return "".join(
+        " " if w == _PH and r != _PH else r for w, r in zip(work, run, strict=True)
+    )
 
 
 def _bare_text(body: str | None) -> str:
@@ -163,32 +205,50 @@ def _bare_text(body: str | None) -> str:
     **the same length** and with the same line breaks, so a position found in
     it is a position in the stored text.
 
-    Blanked: ``:::`` marker lines (text inside a block stays), fenced code,
-    inline code, ``[[links]]`` and ``![[embeds]]``, a web link's address, a
-    bare address, a footnote's ``[^label]`` and a heading's ``{#anchor}``.
-    A page over ``_BODY_SCAN_CAP`` characters, or a line over
-    ``_LINE_SCAN_CAP``, is blanked whole: nothing in it is a mention.
+    Blanked: ``:::`` marker lines (text inside a block stays), fenced code, and
+    in each paragraph the constructs of :data:`_ATOMS` and their leftovers.
+    A page over ``_BODY_SCAN_CAP`` characters, or a paragraph over
+    ``_PARAGRAPH_SCAN_CAP``, is blanked whole: nothing in it is a mention.
     """
     body = body or ""
     if len(body) > _BODY_SCAN_CAP:
         return re.sub(r"[^\r\n]", " ", body)
     parts = _EOL.split(body)
     lines = parts[0::2]
+    breaks = parts[1::2]
     fenced = wiki_text._fenced(lines)
+    out = list(lines)
+    group: list[int] = []
+
+    def flush() -> None:
+        if not group:
+            return
+        run = "".join(
+            lines[i] + (" " * len(breaks[i]) if i < len(breaks) else "")
+            for i in group
+        )
+        if len(run) > _PARAGRAPH_SCAN_CAP:
+            blanked = " " * len(run)
+        else:
+            blanked = _blank_atoms(run)
+        at = 0
+        for i in group:
+            out[i] = blanked[at : at + len(lines[i])]
+            at += len(lines[i]) + (len(breaks[i]) if i < len(breaks) else 0)
+        group.clear()
+
     for i, line in enumerate(lines):
-        if (
-            fenced[i]
-            or len(line) > _LINE_SCAN_CAP
-            or wiki_text.MARKER.match(line)
-        ):
-            lines[i] = " " * len(line)
-            continue
-        line = _CODE.sub(_blank, line)
-        line = wiki_links.LINK.sub(_blank, line)
-        for pattern in (_WEB_TARGET, _BARE_URL, _FOOTNOTE_LABEL, _HEADING_ANCHOR):
-            line = pattern.sub(_blank, line)
-        lines[i] = line
-    parts[0::2] = lines
+        if fenced[i] or wiki_text.MARKER.match(line):
+            flush()
+            out[i] = " " * len(line)
+        elif not line.strip():
+            flush()
+        else:
+            if _BLOCK_START.match(line.strip()):
+                flush()
+            group.append(i)
+    flush()
+    parts[0::2] = out
     return "".join(parts)
 
 
@@ -443,11 +503,11 @@ async def link_mention(
     names = await wiki_links.load_names(db, campaign_id)
     haystack = _bare_text(body)
     mentions = find_mention(haystack, [target.title, *aliases])
-    chosen: tuple[int, int, str] | None = None
+    chosen: tuple[int, int, str, re.Match] | None = None
     for m in mentions:
         written = _link_text(names, target, body[m.start() : m.end()], aliases)
         if written is not None:
-            chosen = (m.start(), m.end(), written)
+            chosen = (m.start(), m.end(), written, m)
             break
     if chosen is None:
         if mentions:
@@ -457,12 +517,24 @@ async def link_mention(
                 "from here. Link it in the editor.",
             )
         raise LinkMentionError(409, MENTION_GONE)
-    start, end, written = chosen
+    start, end, written, found = chosen
+    # The offset is into the stored text: the blanked copy is the same length,
+    # the characters there are the name as written, and the link that results
+    # is read by the server's own parser as exactly one more link. Otherwise
+    # nothing is saved.
+    new_body = body[:start] + written + body[end:]
+    if (
+        len(haystack) != len(body)
+        or haystack[start:end] != body[start:end]
+        or not found.re.fullmatch(body[start:end])
+        or len(wiki_links.parse(new_body)[0]) != len(wiki_links.parse(body)[0]) + 1
+    ):
+        raise LinkMentionError(409, MENTION_GONE)
 
     updated = await lore_service.update_lore_entry(
         db,
         mentioner,
-        {"body": body[:start] + written + body[end:]},
+        {"body": new_body},
         editor_id=editor_id,
     )
     snapshot = await db.scalar(
