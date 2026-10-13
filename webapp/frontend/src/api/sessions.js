@@ -187,6 +187,11 @@ export const setMyRsvp = (sessionId, status) =>
     body: JSON.stringify({ status }),
   });
 
+// Remind who hasn't answered (D302, #1158) — GM-only. The server answers
+// `{ reminded, via, at }`, or a 409 whose `detail` is the sentence to show.
+export const remindUnanswered = (sessionId) =>
+  request(`/api/sessions/${sessionId}/remind-unanswered`, { method: "POST" });
+
 // ── Attendance auto-fill proposals (#114) — GM-only ────────────────────────────
 
 export const fetchAttendanceProposals = (sessionId, options = {}) =>

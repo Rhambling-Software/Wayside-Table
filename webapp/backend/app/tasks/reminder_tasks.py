@@ -2273,6 +2273,97 @@ async def _poll_session_reminders_async() -> None:
 
 
 @celery_app.task(
+    name="app.tasks.reminder_tasks.poll_rsvp_nudges",
+)
+def poll_rsvp_nudges() -> None:
+    """Nudge the people who have not answered, once, a campaign-set time before (D303).
+
+    Runs every minute via Celery Beat. For each confirmed, upcoming session in
+    a campaign whose ``rsvp_nudge_minutes`` is set (NULL is off), it sends the
+    nudge when ``confirmed_time - rsvp_nudge_minutes`` is inside the poll's
+    window. A session confirmed after that moment is never inside it, so it is
+    not nudged late. The once-only marker and the 12-hour limit are claimed
+    in ``rsvp_nudge_service.send_nudge``; this poll does not touch the
+    scheduled reminders.
+    """
+    import asyncio
+
+    asyncio.run(_poll_rsvp_nudges_async())
+
+
+async def _poll_rsvp_nudges_async() -> None:
+    from sqlalchemy import select
+
+    from app.database import task_session
+    from app.models.session import Session, SessionStatus
+    from app.services import rsvp_nudge_service
+
+    now = datetime.now(timezone.utc)
+    # The reminder poller's window: a little ahead for beat drift, five
+    # minutes back to recover from a short outage.
+    window_start = now - timedelta(minutes=5)
+    window_end = now + timedelta(seconds=30)
+
+    async with task_session() as db:
+        # Ids, and each session read by id as its turn comes (#1115).
+        session_ids = [
+            row.id
+            for row in (
+                await db.execute(
+                    select(Session).where(
+                        Session.status == SessionStatus.confirmed,
+                        Session.confirmed_time > now,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        ]
+
+        for session_id in session_ids:
+            session = await db.get(Session, session_id)
+            if session is None or session.confirmed_time is None:
+                continue
+            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
+            if campaign is None or campaign.rsvp_nudge_minutes is None:
+                continue
+            if _archived_so_stays_quiet(campaign, "poll_rsvp_nudges", session.id):
+                continue
+            confirmed_time = (
+                session.confirmed_time.replace(tzinfo=timezone.utc)
+                if session.confirmed_time.tzinfo is None
+                else session.confirmed_time.astimezone(timezone.utc)
+            )
+            eta = confirmed_time - timedelta(minutes=campaign.rsvp_nudge_minutes)
+            if not (window_start <= eta <= window_end):
+                continue
+            try:
+                result = await rsvp_nudge_service.send_nudge(
+                    db, session, campaign, automatic=True, now=now
+                )
+            except rsvp_nudge_service.NudgeRefused as exc:
+                logger.info(
+                    "poll_rsvp_nudges: not sent for session=%s: %s", session_id, exc
+                )
+                continue
+            except Exception as exc:
+                await db.rollback()
+                logger.error(
+                    "poll_rsvp_nudges: failed for session=%s: %s", session_id, exc
+                )
+                continue
+            if result is None:
+                logger.info("poll_rsvp_nudges: already sent session=%s", session_id)
+            else:
+                logger.info(
+                    "poll_rsvp_nudges: reminded %d by %s for session=%s",
+                    result.reminded,
+                    result.via,
+                    session_id,
+                )
+
+
+@celery_app.task(
     name="app.tasks.reminder_tasks.poll_session_at_risk",
 )
 def poll_session_at_risk() -> None:

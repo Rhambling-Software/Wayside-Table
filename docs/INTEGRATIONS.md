@@ -164,6 +164,7 @@ bot is down is delivered when it comes back rather than lost.
 | `session_confirmed` | The GM confirms a time |
 | `session_reminder` | Each configured reminder offset falls due |
 | `session_vote_reminder` | A vote-mode session still has non-responders |
+| `rsvp_nudge` | A GM presses "Remind who hasn't answered", or the campaign's automatic nudge falls due (default 48 hours before). One message naming only the unanswered; ✅ ❌ ❔ on it count as answers. Offered only to a bot whose `/identity` lists `rsvp_nudge` |
 | `session_cancelled` | A session is cancelled |
 | `session_completed` | A session auto-transitions to completed |
 | `session_at_risk` | A confirmed session is likely below quorum, **and no GM of the campaign can be told by DM** (D151) — otherwise it goes only to the GMs |

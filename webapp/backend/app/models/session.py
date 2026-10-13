@@ -204,6 +204,17 @@ class Session(Base):
     vote_reminder_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # The nudge to people who have not answered "Are you in?" (#1158, D302,
+    # D303). ``rsvp_nudged_at`` is when one last went, from the GM's button or
+    # the automatic one: the 12-hour limit's clock. ``rsvp_auto_nudged_for`` is
+    # the confirmed_time the automatic one went out for, its once-only marker;
+    # a session moved to another time differs from it and is nudged again.
+    rsvp_nudged_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    rsvp_auto_nudged_for: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # v2.0 transcription fields — populated by the recording bot; null in v1.0
     recording_url: Mapped[str | None] = mapped_column(Text, nullable=True)

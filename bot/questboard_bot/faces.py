@@ -456,6 +456,74 @@ def vote_nudge(extra: dict, poll_url: str | None = None, *, max_mentions: int = 
     return text[:2000]
 
 
+def rsvp_nudge(extra: dict) -> str:
+    """D302, D303: one plain line asking who has not answered "Are you in?".
+
+    It holds no text a person typed: not the title, not the campaign's name, not
+    a display name, and none of those is read here. It is built from mentions of
+    Discord ids that are all digits, fixed words, the session number as an int,
+    the time as a Discord timestamp (each reader sees their own zone) and the
+    backend's session link when that is plain http(s), wrapped as ``<url>``.
+    A link that is not is left off and the line is still sent. The answer is the
+    confirmed post's own, in the same words: the bot puts the same three
+    reactions on this message and counts them the same way.
+    """
+    ids: list[str] = []
+    for raw in extra.get("discord_user_ids") or []:
+        uid = str(raw)
+        if uid.isascii() and uid.isdigit() and uid not in ids:
+            ids.append(uid)
+    mentions = " ".join(f"<@{u}>" for u in ids[:40])
+    if len(ids) > 40:
+        mentions += f" and {len(ids) - 40} more"
+    number = extra.get("number")
+    if isinstance(number, int) and not isinstance(number, bool) and number > 0:
+        session = f"Session {number}"
+    else:
+        session = "the next session"
+    stamp = when(extra.get("confirmed_time"))
+    # The campaign's own zone, named by its abbreviation, with Discord's local
+    # time beside it for anyone elsewhere. The zone name is resolved, never
+    # printed; anything that does not resolve falls back to the bare Discord
+    # timestamp.
+    unix = epoch(extra.get("confirmed_time"))
+    try:
+        from zoneinfo import ZoneInfo
+
+        local = datetime.fromtimestamp(unix, ZoneInfo(str(extra.get("timezone"))))
+        abbr = local.tzname() or ""
+        if not abbr or abbr[0] in "+-":
+            offset = local.utcoffset()
+            minutes = int(offset.total_seconds() // 60) if offset else 0
+            sign = "+" if minutes >= 0 else "-"
+            hours, mins = divmod(abs(minutes), 60)
+            abbr = f"UTC{sign}{hours}" + (f":{mins:02d}" if mins else "")
+        weekday = (
+            "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
+        )[local.weekday()]
+        month = (
+            "January February March April May June July August September "
+            "October November December"
+        ).split()[local.month - 1]
+        stamp = (
+            f"{weekday} {local.day} {month} at {local.hour % 12 or 12}:"
+            f"{local.minute:02d} {'am' if local.hour < 12 else 'pm'} {abbr} "
+            f"(<t:{unix}:t> your time)"
+        )
+    except Exception:  # noqa: BLE001 - missing, unknown or hostile zone, or no time
+        pass
+    line = f"Are you in for {session}" + (f", {stamp}?" if stamp else "?")
+    line += f" {CONFIRMED_FOOTER}"
+    url = str(extra.get("session_url") or "")
+    if (
+        url.startswith(("https://", "http://"))
+        and len(url) <= 300
+        and not any(c.isspace() or c in "<>" or ord(c) < 32 for c in url)
+    ):
+        line += f" Answer here: <{url}>"
+    return f"{mentions} {line}" if mentions else line
+
+
 def cancelled(extra: dict) -> discord.Embed:
     """EX-028: cancelled, by whom, and why when the GM said (D101)."""
     name = session_name(extra)

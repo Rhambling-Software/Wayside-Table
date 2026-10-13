@@ -29,6 +29,7 @@ import { Banner, Busy, Button, Icon, Section, useAsync } from "../../ui/index.js
 import { fetchRsvps } from "../../api/sessions.js";
 import { fetchCampaignSeries } from "../../api/series.js";
 import AreYouIn from "../../components/session/AreYouIn.jsx";
+import RemindUnanswered from "../../components/session/RemindUnanswered.jsx";
 import NotesPanel from "../../components/session/NotesPanel.jsx";
 import PreviouslyOn from "../../components/session/PreviouslyOn.jsx";
 import { CalendarMenu } from "../../components/session/calendar.jsx";
@@ -195,6 +196,15 @@ export default function ConfirmedView({
             onSaved={reload}
             layout="table"
             saidClass="sess__said"
+          />
+        )}
+        {rsvps != null && (
+          <RemindUnanswered
+            session={session}
+            roster={rsvps}
+            isGm={isGm}
+            className="sess__remind"
+            onSent={onChanged}
           />
         )}
       </Section>
