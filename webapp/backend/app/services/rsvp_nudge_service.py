@@ -67,11 +67,15 @@ DEFAULT_NUDGE_MINUTES = 2880
 
 
 class NudgeRefused(Exception):
-    """A nudge that cannot go, and the one sentence that says why (HTTP 409)."""
+    """A nudge that cannot go, and the one sentence that says why.
 
-    def __init__(self, detail: str) -> None:
+    HTTP 409 by default; 503 when the cause is that the bot did not answer.
+    """
+
+    def __init__(self, detail: str, status_code: int = 409) -> None:
         super().__init__(detail)
         self.detail = detail
+        self.status_code = status_code
 
 
 @dataclass(frozen=True)
@@ -239,12 +243,19 @@ async def send_nudge(
             if link is not None and link.platform_user_id
         ]
         # Nobody to ping: no post at all, and the bot need not be new enough.
-        if linked and not await bot_features.bot_can(
-            db, bot_features.FEATURE_RSVP_NUDGE
-        ):
-            raise NudgeRefused(
-                "The bot needs updating before it can post this reminder."
-            )
+        if linked:
+            features = await bot_features.bot_features(db)
+            if features is None:
+                # Not asked yet, or not answering: that is not "out of date".
+                raise NudgeRefused(
+                    "The bot is not answering. Try again in a minute.",
+                    status_code=503,
+                )
+            if bot_features.FEATURE_RSVP_NUDGE not in features:
+                raise NudgeRefused(
+                    "The bot is an older version and cannot post this yet. "
+                    "Ask whoever runs Quest Board to update it."
+                )
         payload = {
             "event_type": "rsvp_nudge",
             "session_id": str(session_id),

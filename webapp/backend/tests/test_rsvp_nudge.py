@@ -355,7 +355,27 @@ async def test_an_older_bot_is_never_handed_the_event(
     with patch(PUBLISH) as publish:
         resp = await gm_client.post(f"/api/sessions/{session.id}/remind-unanswered")
     assert resp.status_code == 409
-    assert "bot" in resp.json()["detail"]
+    assert resp.json() == {
+        "detail": "The bot is an older version and cannot post this yet. "
+        "Ask whoever runs Quest Board to update it."
+    }
+    publish.assert_not_called()
+    await db.refresh(session)
+    assert session.rsvp_nudged_at is None
+
+
+async def test_a_bot_that_does_not_answer_is_not_called_out_of_date(
+    gm_client: AsyncClient, discord_table: dict, monkeypatch, db: AsyncSession
+):
+    async def _unreachable(_db):
+        return None
+
+    monkeypatch.setattr(bot_features, "bot_features", _unreachable)
+    session = discord_table["session"]
+    with patch(PUBLISH) as publish:
+        resp = await gm_client.post(f"/api/sessions/{session.id}/remind-unanswered")
+    assert resp.status_code == 503
+    assert resp.json() == {"detail": "The bot is not answering. Try again in a minute."}
     publish.assert_not_called()
     await db.refresh(session)
     assert session.rsvp_nudged_at is None
