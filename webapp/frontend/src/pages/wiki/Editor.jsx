@@ -738,7 +738,7 @@ export default function Editor() {
 
       {suggestOnly && (
         <Banner kind="info" title="A GM decides whether it goes in">
-          Yours goes to Suggested wiki updates, and nothing changes until a GM accepts it.
+          In this campaign players suggest. Yours goes to Suggested wiki updates, and nothing changes until a GM accepts it.
         </Banner>
       )}
 

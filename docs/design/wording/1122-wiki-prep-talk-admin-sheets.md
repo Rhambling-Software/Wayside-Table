@@ -18,7 +18,6 @@ Only real changes are listed. File paths are under `webapp/frontend/src/`.
 | `pages/wiki/Draft.jsx`, nothing to convert | That is an answer, not a failure: the page never gives the numbers. Write a stat block from scratch instead. | The page never gives the numbers. Write a stat block from scratch instead. |
 | `pages/wiki/Editor.jsx`, cannot edit this page | In this campaign, who may change a page is set in the wiki's settings. | Who may change a page is set in the wiki's settings. |
 | `pages/wiki/Editor.jsx`, sent to the GM | It waits in Suggested wiki updates, and nothing changes until a GM accepts it. What you wrote is kept with it. | It waits in Suggested wiki updates until a GM accepts it. What you wrote is kept with it. |
-| `pages/wiki/Editor.jsx`, suggest-only banner | In this campaign players suggest. Yours goes to Suggested wiki updates, and nothing changes until a GM accepts it. | Yours goes to Suggested wiki updates, and nothing changes until a GM accepts it. |
 | `pages/wiki/Map.jsx`, upload hint | An image; there is no drawing tool. A big one is cut into tiles so it pans smoothly on a phone. | An image; there is no drawing tool. Big ones are tiled so they pan smoothly on a phone. |
 | `pages/wiki/Map.jsx`, lead (GM) | Everything on it, including what the players can’t see. A place that has its own map opens it. | Everything, including what players can’t see. A place with its own map opens it. |
 | `pages/wiki/Map.jsx`, lead (player) | …A place that has its own map opens it. | …A place with its own map opens it. |
@@ -78,6 +77,7 @@ Only real changes are listed. File paths are under `webapp/frontend/src/`.
 - Table rules & safety (`pages/safety/`): the anonymity promises (“no name is stored, ever”, “Nobody’s name is on these”, “there was never a name on it”) and the lead’s “Everyone can read it”. Left as written.
 - Audience statements: “Just you and the GMs can read it” (handouts), “Only GMs will see it”, “The narrowest, to start… narrowing it later hides what was already said” (new thread), the player-facing Stop lines for Draft, Suggestions and Wiki health (who the page is for), and “You are editing what players can see. Anything the GM keeps private… stays exactly as it is.” (editor).
 - Admin warnings about what an action exposes or deletes: make an administrator, delete an account, the audit log’s “recorded here and nowhere else”, the Campaigns lead (“who and how, never what”), the Discord lead (“nothing here sends a message anywhere”), retention and cap text in Recording & retention, notice-action “All or nothing” line.
+- Editor suggest-only banner (“In this campaign players suggest. Yours goes to Suggested wiki updates…”): the owner kept the first sentence.
 - Recording consent and retention: not touched anywhere.
 - “A character isn’t here… cleared after 30 days untouched”: retention.
 - Licence notices (ORC, CC BY) and the game’s printed reminders on a sheet: verbatim.
