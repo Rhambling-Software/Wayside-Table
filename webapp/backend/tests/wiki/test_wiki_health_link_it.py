@@ -176,7 +176,7 @@ async def test_a_shared_title_with_a_matching_alias_links_through_the_alias(
         "```\ncode\n``` x\nOdile Marsh",
         "     ```\nOdile Marsh\n```",
         "`" + "x " * 1300 + "Odile Marsh`",
-        "[a](" + "u" * 600 + ") Odile Marsh",
+        "[a](" + "u" * 1200 + ") Odile Marsh",
         "!Odile Marsh",
         "\\Odile Marsh",
         "Double ``Odile Marsh`` tick.",

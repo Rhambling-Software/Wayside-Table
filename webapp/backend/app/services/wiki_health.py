@@ -341,7 +341,8 @@ def _bare_text(body: str | None) -> str:
             else:
                 group.append((i, skip))
             continue
-        flush()
+        if quoting or alone:
+            flush()
         quoting = False
         if alone:
             # A heading, a footnote definition and a rule are not prose; a
