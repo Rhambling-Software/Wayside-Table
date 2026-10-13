@@ -308,6 +308,22 @@ PAGE_TITLES = {
         "the GM's own Planning page (require_gm)",
     ),
     ("services/wiki_health.py", "_page_out", "entry"): (1, "Wiki health is GM-only"),
+    ("services/wiki_health.py", "link_mention", "target"): (
+        1,
+        "Link it (D301) is GM-only (require_gm): the link is written with the page's own title",
+    ),
+    ("services/wiki_health.py", "_link_text", "target"): (
+        1,
+        "Link it (D301) is GM-only (require_gm): the link is written with the page's own title",
+    ),
+    ("routers/campaigns.py", "link_wiki_mention", "done.mentioner"): (
+        1,
+        "Link it (D301) is GM-only (require_gm): the link is written with the page's own title",
+    ),
+    ("routers/campaigns.py", "link_wiki_mention", "done.target"): (
+        1,
+        "Link it (D301) is GM-only (require_gm): the link is written with the page's own title",
+    ),
     ("services/wiki_health.py", "_live_pages", "LoreEntry"): (
         1,
         "Wiki health is GM-only",

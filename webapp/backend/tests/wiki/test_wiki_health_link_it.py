@@ -137,7 +137,7 @@ async def test_a_title_two_pages_share_is_not_guessed(
     page = await _page(db, world, "Ledger", "Marsh was there.")
     # Which page "Marsh" means is the GM's to say; nothing here guesses.
     first = await _link(api, world, page, mine)
-    assert first.status_code == 422
+    assert first.status_code == 422, (first.text, await _body(db, page))
     assert "more than one page" in first.json()["detail"]
     assert await _body(db, page) == "Marsh was there."
     assert other.id != mine.id
@@ -173,6 +173,15 @@ async def test_a_shared_title_with_a_matching_alias_links_through_the_alias(
         "Footnote[^Odile Marsh] only.",
         "## Heading {#Odile Marsh}",
         ":::for Odile Marsh\n:::",
+        "Double ``Odile Marsh`` tick.",
+        "A [see Odile Marsh](https://example.org) label.",
+        "A ![Odile Marsh](/media/map.png) picture.",
+        "A [see\nOdile Marsh](https://example.org) label over two lines.",
+        "A [[Odile\nMarsh]] and `code Odile\nMarsh` break.",
+        "Nested `[[x]] Odile Marsh [[y]]` code.",
+        "A [^note] and `Odile Marsh`.",
+        "[^1]: https://example.org/Odile Marsh",
+        "```\n:::gm\nOdile Marsh\n```",
     ],
 )
 async def test_it_skips_what_is_not_a_bare_mention(api, world, db, body):
@@ -182,6 +191,30 @@ async def test_it_skips_what_is_not_a_bare_mention(api, world, db, body):
     r = await _link(api, world, page, odile)
     assert r.status_code == 409
     assert await _body(db, page) == body
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        # An opener that never closes is only text.
+        ("An `Odile Marsh tick.", "An `[[Odile Marsh]] tick."),
+        ("A [bracket Odile Marsh here.", "A [bracket [[Odile Marsh]] here."),
+        ("A [label](javascript) Odile Marsh", "A [label](javascript) [[Odile Marsh]]"),
+        ("**Odile Marsh** bold", "**[[Odile Marsh]]** bold"),
+        ("a\r\n\r\nOdile Marsh\r\n", "a\r\n\r\n[[Odile Marsh]]\r\n"),
+        (":::gm\nX\n:::\nOdile Marsh", ":::gm\nX\n:::\n[[Odile Marsh]]"),
+        ("> quote Odile Marsh", "> quote [[Odile Marsh]]"),
+        ("## Odile Marsh", "## [[Odile Marsh]]"),
+    ],
+)
+async def test_what_the_renderer_draws_as_prose_is_linked(
+    api, world, db, body, expected
+):
+    odile = await _page(db, world, "Odile Marsh")
+    page = await _page(db, world, "Ledger", body)
+    r = await _link(api, world, page, odile)
+    assert r.status_code == 200, r.text
+    assert await _body(db, page) == expected
 
 
 async def test_a_mention_after_a_skipped_one_is_the_one_linked(api, world, db):
@@ -381,7 +414,6 @@ def test_a_page_over_the_cap_is_not_searched():
     big = "Odile Marsh " * 50_000
     assert len(big) > wiki_health._BODY_SCAN_CAP
     assert wiki_health.find_mention(wiki_health._bare_text(big), ["Odile Marsh"]) == []
-    assert wiki_health._bare_text("a\r\nb") == " \r\n "
 
 
 # -- What a player can see afterwards -----------------------------------------
@@ -412,7 +444,7 @@ async def test_a_players_view_after_linking_a_gm_only_page_shows_nothing_of_it(
     )
     assert r.status_code == 200, r.text
     assert (
-        await _body(db, page) == "Beware the [[The Hollow King|hollow king]] tonight."
+        await _body(db, page) == "Beware [[The Hollow King|the hollow king]] tonight."
     )
 
     article = await api("ade", "GET", f"{_camp(world)}/lore/{page.id}")
