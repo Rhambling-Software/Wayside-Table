@@ -25,6 +25,7 @@ const api = vi.hoisted(() => ({
   refreshUser: vi.fn(),
   updateMe: vi.fn(),
   deleteMe: vi.fn(),
+  signOutAndLeave: vi.fn(),
   fetchPlatformLinks: vi.fn(),
   addPlatformLink: vi.fn(),
   removePlatformLink: vi.fn(),
@@ -52,7 +53,11 @@ vi.mock("../hooks/useTheme.jsx", () => ({ ThemeProvider: ({ children }) => child
 vi.mock("../components/AuthGuard.jsx", () => ({ default: ({ children }) => children }));
 vi.mock("../shell/AppFrame.jsx", () => ({ default: () => <Outlet /> }));
 
-vi.mock("../api/auth.js", () => ({ updateMe: api.updateMe, deleteMe: api.deleteMe }));
+vi.mock("../api/auth.js", () => ({
+  updateMe: api.updateMe,
+  deleteMe: api.deleteMe,
+  signOutAndLeave: api.signOutAndLeave,
+}));
 vi.mock("../api/users.js", () => ({
   fetchPlatformLinks: api.fetchPlatformLinks,
   addPlatformLink: api.addPlatformLink,
@@ -549,6 +554,8 @@ describe("Your data and leaving", () => {
     await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
     await user.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
     await waitFor(() => expect(api.deleteMe).toHaveBeenCalledOnce());
+    // The session is ended by a POST (#1163), not by navigating to a GET.
+    await waitFor(() => expect(api.signOutAndLeave).toHaveBeenCalledOnce());
   });
 
   it("sends an owner to hand the campaign on, naming it", async () => {

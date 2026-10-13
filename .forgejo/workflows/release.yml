@@ -14,66 +14,92 @@ jobs:
       - name: Checkout
         uses: https://data.forgejo.org/actions/checkout@v7
 
-      - name: Extract changelog for this version
-        id: changelog
+      # The notes go through files, never a step output, an env value or an
+      # argument: those are limited (about 128 KB per string on Linux) and the
+      # 4.5.0 section is 344 KB, which failed this job with "argument list too
+      # long" (#1154). scripts/changelog.py shapes the body and caps its size.
+      - name: Write the release notes to a file
         env:
           TAG_NAME: ${{ forge.ref_name }}
+          BASE_URL: ${{ forge.server_url }}/${{ forge.repository }}/src/tag/${{ forge.ref_name }}
         run: |
-          python3 - <<'PYEOF'
-          import os
-          import re
-          import subprocess
-          import sys
+          set -euo pipefail
+          python3 scripts/changelog.py release-notes \
+            --tag "$TAG_NAME" --base-url "$BASE_URL" --out release-notes.md
+          wc -c release-notes.md
 
-          version = os.environ["TAG_NAME"].lstrip("v")
+      - name: Create or update the Forgejo release
+        env:
+          TAG_NAME: ${{ forge.ref_name }}
+          API: ${{ forge.server_url }}/api/v1/repos/${{ forge.repository }}
+          TOKEN: ${{ forge.token }}
+        run: |
+          set -euo pipefail
+          case "$TAG_NAME" in
+            *-*) prerelease=true ;;
+            *)   prerelease=false ;;
+          esac
+          jq -n --arg tag "$TAG_NAME" --argjson pre "$prerelease" \
+            --rawfile body release-notes.md \
+            '{tag_name: $tag, name: $tag, body: $body, prerelease: $pre}' \
+            > release-payload.json
 
-          if "-" in version:
-              # A prerelease does not gather the fragments that belong to the
-              # final, so there is no CHANGELOG.md heading for it. Its notes are
-              # the pending fragments, rendered without consuming them (#1043).
-              base = version.split("-", 1)[0]
-              pending = subprocess.run(
-                  ["python3", "scripts/changelog.py", "render"],
-                  check=True,
-                  capture_output=True,
-                  text=True,
-              ).stdout.strip()
-              notes = (
-                  f"Prerelease of {base} for testing on the dev server; "
-                  f"not for production.\n\n{pending}"
-              )
-          else:
-              with open("CHANGELOG.md", encoding="utf-8") as f:
-                  text = f.read()
+          enc_tag="$(jq -rn --arg t "$TAG_NAME" '$t|@uri')"
+          auth="Authorization: token ${TOKEN}"
 
-              pattern = rf"## \[{re.escape(version)}\][^\n]*\n(.*?)(?=\n## \[|\Z)"
-              match = re.search(pattern, text, re.DOTALL)
-              if not match:
-                  print(
-                      f"WARNING: No CHANGELOG entry found for {version}",
-                      file=sys.stderr,
-                  )
-                  notes = "No changelog entry found for this version."
-              else:
-                  notes = match.group(1).strip()
+          # Does a release for this tag already exist (a re-run, or one made by hand)?
+          code="$(curl -sS -o existing.json -w '%{http_code}' -H "$auth" \
+            "$API/releases/tags/$enc_tag")"
+          case "$code" in
+            200)
+              id="$(jq -r '.id' existing.json)"
+              echo "Release $id exists for $TAG_NAME; updating it"
+              method=PATCH
+              url="$API/releases/$id"
+              ;;
+            404)
+              echo "No release for $TAG_NAME; creating it"
+              method=POST
+              url="$API/releases"
+              ;;
+            *)
+              echo "Unexpected HTTP $code looking up the release for $TAG_NAME" >&2
+              cat existing.json >&2
+              exit 1
+              ;;
+          esac
 
-          delimiter = "EOF_NOTES"
-          with open(os.environ["FORGEJO_OUTPUT"], "a", encoding="utf-8") as out:
-              out.write(f"notes<<{delimiter}\n{notes}\n{delimiter}\n")
-          PYEOF
+          code="$(curl -sS -o response.json -w '%{http_code}' -X "$method" \
+            -H "$auth" -H 'Content-Type: application/json' \
+            --data-binary @release-payload.json "$url")"
+          case "$code" in
+            200|201) ;;
+            *)
+              echo "HTTP $code from $method $url" >&2
+              cat response.json >&2
+              exit 1
+              ;;
+          esac
 
-      - name: Prepare release directory
-        run: mkdir -p dist/release
-
-      - name: Create release
-        uses: https://data.forgejo.org/actions/forgejo-release@v2.13.4
-        with:
-          direction: upload
-          release-dir: dist/release
-          title: ${{ forge.ref_name }}
-          release-notes: ${{ steps.changelog.outputs.notes }}
-          prerelease: ${{ contains(forge.ref_name, '-') }}
-          skip-assets: true
+      # A release that did not land must turn this job red, not sit unnoticed.
+      - name: Verify the release exists with its notes
+        env:
+          TAG_NAME: ${{ forge.ref_name }}
+          API: ${{ forge.server_url }}/api/v1/repos/${{ forge.repository }}
+          TOKEN: ${{ forge.token }}
+        run: |
+          set -euo pipefail
+          enc_tag="$(jq -rn --arg t "$TAG_NAME" '$t|@uri')"
+          code="$(curl -sS -o verify.json -w '%{http_code}' \
+            -H "Authorization: token ${TOKEN}" "$API/releases/tags/$enc_tag")"
+          if [ "$code" != 200 ]; then
+            echo "Release for $TAG_NAME not found (HTTP $code)" >&2
+            exit 1
+          fi
+          jq -e --arg t "$TAG_NAME" \
+            '.tag_name == $t and ((.body // "") | length > 0)' verify.json >/dev/null \
+            || { echo "Release for $TAG_NAME has the wrong tag or an empty body" >&2; exit 1; }
+          echo "Release for $TAG_NAME exists; body is $(jq -r '.body | length' verify.json) characters"
 
   images:
     name: Build and push versioned images

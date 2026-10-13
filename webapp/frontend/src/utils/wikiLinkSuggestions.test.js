@@ -109,9 +109,20 @@ describe("wikiLinkSuggestions", () => {
     const body = "Zara Vale traveled to Silver Court.";
     const suggestions = buildLinkSuggestions({ body, entries });
     const single = applySuggestionToBody(body, suggestions[0]);
-    expect(single).toContain("[[Captain Zara]]");
+    expect(single).toContain("[[Captain Zara|Zara Vale]]");
 
     const all = applySuggestionsToBody(body, suggestions);
-    expect(all).toBe("[[Captain Zara]] traveled to [[Silver Court]].");
+    expect(all).toBe("[[Captain Zara|Zara Vale]] traveled to [[Silver Court]].");
+  });
+
+  it("writes [[Title]] for the title as written, [[Title|words]] for any other words", () => {
+    const link = (words, title) => {
+      const body = `Then ${words} spoke.`;
+      const start = body.indexOf(words);
+      return applySuggestionToBody(body, { start, end: start + words.length, entry_title: title });
+    };
+    expect(link("Silver Court", "Silver Court")).toBe("Then [[Silver Court]] spoke.");
+    expect(link("silver court", "Silver Court")).toBe("Then [[Silver Court|silver court]] spoke.");
+    expect(link("the Court", "Silver Court")).toBe("Then [[Silver Court|the Court]] spoke.");
   });
 });

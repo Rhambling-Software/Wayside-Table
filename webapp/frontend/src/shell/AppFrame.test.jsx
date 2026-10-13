@@ -1381,6 +1381,35 @@ describe("the account menu", () => {
     expect(within(menu).getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
   });
 
+  // #1163: signed out means the server said so. Any failure leaves you here,
+  // signed in, and says so; nothing falls back to a GET.
+  it.each([
+    ["rejects", () => vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))],
+    [
+      "is refused (403)",
+      () => vi.fn().mockResolvedValue({ ok: false, status: 403, json: async () => ({ detail: "no" }) }),
+    ],
+    [
+      "fails (500)",
+      () => vi.fn().mockResolvedValue({ ok: false, status: 500, json: async () => ({ detail: "boom" }) }),
+    ],
+  ])("keeps you signed in and says so when the sign-out request %s", async (_name, makeFetch) => {
+    const user = userEvent.setup();
+    const fetchMock = makeFetch();
+    vi.stubGlobal("fetch", fetchMock);
+    renderAt("/dashboard");
+
+    await user.click(await screen.findByRole("button", { name: "Your account" }));
+    await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("You are still signed in. Try again.");
+    const calls = fetchMock.mock.calls.filter(([url]) => String(url).includes("/auth/logout"));
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1].method).toBe("POST");
+    // Still the signed-in frame: the account control is there.
+    expect(screen.getByRole("button", { name: "Your account" })).toBeInTheDocument();
+  });
+
   it("offers Admin to nobody else", async () => {
     const user = userEvent.setup();
     renderAt("/dashboard");

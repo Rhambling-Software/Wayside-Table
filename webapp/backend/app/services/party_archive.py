@@ -124,7 +124,8 @@ async def export_parties(
         for m in (
             await db.scalars(
                 select(PartyMember)
-                .where(PartyMember.party_id.in_(list(party_key)))
+                .join(Party, Party.id == PartyMember.party_id)
+                .where(Party.campaign_id == campaign_id)
                 .order_by(PartyMember.joined_at, PartyMember.id)
             )
         ).all():
