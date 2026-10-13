@@ -224,8 +224,7 @@ def _bare_text(body: str | None) -> str:
         if not group:
             return
         run = "".join(
-            lines[i] + (" " * len(breaks[i]) if i < len(breaks) else "")
-            for i in group
+            lines[i] + (" " * len(breaks[i]) if i < len(breaks) else "") for i in group
         )
         if len(run) > _PARAGRAPH_SCAN_CAP:
             blanked = " " * len(run)

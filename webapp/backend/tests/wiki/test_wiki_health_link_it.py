@@ -56,9 +56,7 @@ async def _listed(api, world, mentioner, target) -> bool:
     )
 
 
-async def test_it_links_the_first_mention_only_and_nothing_else_changes(
-    api, world, db
-):
+async def test_it_links_the_first_mention_only_and_nothing_else_changes(api, world, db):
     odile = await _page(db, world, "Odile Marsh", "A surveyor.")
     body = "Intro line.\r\n\r\nOdile Marsh came.  Odile Marsh left.\r\nEnd\n"
     page = await _page(db, world, "Ledger", body)
@@ -93,9 +91,7 @@ async def test_capitalisation_of_the_text_is_kept(api, world, db, body, expected
     assert await _body(db, page) == expected
 
 
-async def test_an_alias_links_to_the_title_with_the_alias_as_its_text(
-    api, world, db
-):
+async def test_an_alias_links_to_the_title_with_the_alias_as_its_text(api, world, db):
     odile = await _page(db, world, "Odile Marsh")
     db.add(LoreEntryAlias(lore_entry_id=odile.id, alias="the Surveyor"))
     await db.commit()
@@ -112,9 +108,7 @@ async def test_the_earliest_of_title_and_alias_wins(api, world, db):
     await db.commit()
     page = await _page(db, world, "Ledger", "Marsh spoke; Odile Marsh nodded.")
     await _link(api, world, page, odile)
-    assert (
-        await _body(db, page) == "[[Odile Marsh|Marsh]] spoke; Odile Marsh nodded."
-    )
+    assert await _body(db, page) == "[[Odile Marsh|Marsh]] spoke; Odile Marsh nodded."
 
 
 async def test_a_qualified_title_is_written_in_full(api, world, db):
@@ -227,7 +221,9 @@ async def test_a_mention_after_a_skipped_one_is_the_one_linked(api, world, db):
     r = await _link(api, world, page, odile)
     assert r.status_code == 200, r.text
     assert (await _body(db, page)).endswith("then [[Odile Marsh]] at last.")
-    assert (await _body(db, page)).startswith("`Odile Marsh` and [a](https://x.org/Odile Marsh) and")
+    assert (await _body(db, page)).startswith(
+        "`Odile Marsh` and [a](https://x.org/Odile Marsh) and"
+    )
 
 
 async def test_a_mention_inside_a_gm_block_is_linked_and_stays_in_it(api, world, db):
@@ -288,7 +284,9 @@ async def test_undo_puts_back_the_version_before_and_is_refused_after_a_change(
         json={"text": "[[Odile Marsh]] came, and more."},
     )
     assert patched.status_code == 200, patched.text
-    refused = await api("dana", "POST", url, params={"if_version_id": out["version_id"]})
+    refused = await api(
+        "dana", "POST", url, params={"if_version_id": out["version_id"]}
+    )
     assert refused.status_code == 409
     assert "changed since" in refused.json()["detail"]
     assert await _body(db, page) == "[[Odile Marsh]] came, and more."
@@ -317,7 +315,9 @@ async def test_a_mention_that_is_gone_is_a_409_and_changes_nothing(api, world, d
     versions = (
         (
             await db.execute(
-                select(LoreEntryVersion).where(LoreEntryVersion.lore_entry_id == page.id)
+                select(LoreEntryVersion).where(
+                    LoreEntryVersion.lore_entry_id == page.id
+                )
             )
         )
         .scalars()
@@ -349,11 +349,13 @@ async def test_pages_from_another_campaign_are_refused(api, world, db):
     odile = await _page(db, world, "Odile Marsh")
     here = await _page(db, world, "Ledger", "Odile Marsh came.")
     elsewhere = await _page(
-        db, world, "Elsewhere ledger", "Odile Marsh came.", campaign=world.other_campaign
+        db,
+        world,
+        "Elsewhere ledger",
+        "Odile Marsh came.",
+        campaign=world.other_campaign,
     )
-    other_odile = await _page(
-        db, world, "Odile Marsh", campaign=world.other_campaign
-    )
+    other_odile = await _page(db, world, "Odile Marsh", campaign=world.other_campaign)
     # The mentioning page is another campaign's.
     r = await _link(api, world, elsewhere, odile)
     assert r.status_code == 404
@@ -458,7 +460,9 @@ async def test_a_page_the_table_cannot_see_is_not_named_in_the_text(api, world, 
     versions = (
         (
             await db.execute(
-                select(LoreEntryVersion).where(LoreEntryVersion.lore_entry_id == page.id)
+                select(LoreEntryVersion).where(
+                    LoreEntryVersion.lore_entry_id == page.id
+                )
             )
         )
         .scalars()
