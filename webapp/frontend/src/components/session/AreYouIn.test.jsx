@@ -29,7 +29,14 @@ it("counts everybody inline, as This week does", () => {
 it("counts the players over the roster, as the session page does", () => {
   render(<AreYouIn session={confirmed} roster={ROSTER} me="u-priya" layout="table" />);
   expect(screen.getByText("At the table")).toBeInTheDocument();
-  expect(screen.getByText("1 of 2 have answered")).toBeInTheDocument();
+  expect(screen.getByText("1 of 2 players have answered")).toBeInTheDocument();
+});
+
+it("says nothing of a count when there are no players", () => {
+  const gm = ROSTER.filter((r) => r.role === "gm");
+  render(<AreYouIn session={confirmed} roster={gm} me={gm[0].user_id} layout="table" />);
+  expect(screen.getByText("At the table")).toBeInTheDocument();
+  expect(screen.queryByText(/have answered/)).not.toBeInTheDocument();
 });
 
 it("says what was saved, in words, and asks the page to read the roster again", async () => {
