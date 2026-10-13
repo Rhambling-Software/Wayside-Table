@@ -37,7 +37,6 @@ from app.models.lore_entry import (
     LoreLink,
     LoreSessionAppearance,
 )
-from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import Session
 from app.services import wiki_audience, wiki_links, wiki_text
 
@@ -289,9 +288,7 @@ def _bare_text(body: str | None) -> str:
         if not group:
             return
         run = "".join(lines[i][skip:] + " " * gap(i) for i, skip in group)
-        blanked = (
-            None if len(run) > _PARAGRAPH_SCAN_CAP else _blank_atoms(run)
-        )
+        blanked = None if len(run) > _PARAGRAPH_SCAN_CAP else _blank_atoms(run)
         if blanked is None:
             blanked = " " * len(run)
         at = 0
@@ -606,9 +603,7 @@ async def link_mention(
         # The link writes the page's name into this page's text, which anyone
         # who may edit or read it as source sees; a page the whole table may
         # not know of keeps its name out of it. (A GM links it by hand.)
-        raise LinkMentionError(
-            422, "Not shared with everyone. Link it in the editor."
-        )
+        raise LinkMentionError(422, "Not shared with everyone. Link it in the editor.")
     # Held until this request ends: the text read below is the text saved over.
     await db.execute(
         select(LoreEntry.version_id).where(LoreEntry.id == from_id).with_for_update()

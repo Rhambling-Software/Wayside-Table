@@ -540,9 +540,7 @@ async def test_an_unusable_occurrence_does_not_hide_a_good_one(api, world, db):
     assert (await _body(db, page)).endswith("then [[Odile Marsh]].")
 
 
-async def test_a_line_after_a_heading_list_or_quote_is_read_on_its_own(
-    api, world, db
-):
+async def test_a_line_after_a_heading_list_or_quote_is_read_on_its_own(api, world, db):
     odile = await _page(db, world, "Odile Marsh")
     for body, expected in [
         ("# A `\nOdile Marsh `", "# A `\n[[Odile Marsh]] `"),
