@@ -100,6 +100,10 @@ PAGE_TEXT_RAW = {
     ("services/wiki_health.py", "_unlinked_mentions", "mentioner"): (
         "Wiki health is GM-only: a GM reads every block"
     ),
+    ("services/wiki_health.py", "link_mention", "mentioner"): (
+        "Wiki health's Link it (D301, require_gm): a GM editing the page, like "
+        "the editor; the stored text is edited whole, one span replaced"
+    ),
     ("services/planning_service.py", "planning_view", "entry"): (
         "the GM's own Planning page (require_gm): the top ':::gm' block is "
         "the old notes box (lane 8 PR 4)"

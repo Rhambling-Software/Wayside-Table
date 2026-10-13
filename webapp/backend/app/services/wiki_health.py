@@ -10,6 +10,9 @@ than the cap has bigger problems than this page can show at once.
 * **Unlinked mentions** — a page's title or alias appearing as plain text in
   another page's visible body, with no ``[[link]]`` already there. Read both
   ways: ``A mentions B`` and ``B mentions A`` are two different findings.
+  :func:`link_mention` (``POST ...lore/{id}/link-mention``, D301) makes the
+  link a row's "Link it" stands for, using the very same matcher
+  (:func:`find_mention` over :func:`_bare_text`) so the two cannot disagree.
 * **Possible duplicates** — two pages whose titles (or a title and an alias)
   are the same once normalised, or close enough (:func:`difflib.SequenceMatcher`)
   to be worth a look.
@@ -34,6 +37,7 @@ from app.models.lore_entry import (
     LoreLink,
     LoreSessionAppearance,
 )
+from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import Session
 from app.services import wiki_links, wiki_text
 
@@ -133,12 +137,64 @@ async def _orphans(
     return [_page_out(p) for p in pages if p.id not in linked][:_LIST_CAP]
 
 
+def _blank(m: re.Match) -> str:
+    return " " * len(m.group(0))
+
+
+#: Where a name is not a bare mention: a web link's address, a bare address, a
+#: footnote's label, a heading's anchor.
+_WEB_TARGET = re.compile(r"(?<=\])\([^)\n]*\)")
+_BARE_URL = re.compile(r"https?://\S+", re.IGNORECASE)
+_FOOTNOTE_LABEL = re.compile(r"\[\^[^\]\n]*\]")
+_HEADING_ANCHOR = re.compile(r"\{#[^}\n]*\}")
+_EOL = re.compile(r"(\r\n|\r|\n)")
+
+
+def _bare_text(body: str | None) -> str:
+    """*body* with everything that is not a bare mention blanked to spaces,
+    **the same length** and with the same line breaks, so a position found in
+    it is a position in the stored text.
+
+    Blanked: ``:::`` marker lines (text inside a block stays), fenced code,
+    inline code, ``[[links]]`` and ``![[embeds]]``, a web link's address, a
+    bare address, a footnote's ``[^label]`` and a heading's ``{#anchor}``.
+    """
+    parts = _EOL.split(body or "")
+    lines = parts[0::2]
+    fenced = wiki_text._fenced(lines)
+    for i, line in enumerate(lines):
+        if fenced[i] or wiki_text.MARKER.match(line):
+            lines[i] = " " * len(line)
+            continue
+        line = wiki_links.INLINE_CODE.sub(_blank, line)
+        line = wiki_links.LINK.sub(_blank, line)
+        for pattern in (_WEB_TARGET, _BARE_URL, _FOOTNOTE_LABEL, _HEADING_ANCHOR):
+            line = pattern.sub(_blank, line)
+        lines[i] = line
+    parts[0::2] = lines
+    return "".join(parts)
+
+
+def _matches(text: str, name: str):
+    """Each place *name* appears as its own word(s) in *text*, ignoring case."""
+    if not name.strip():
+        return iter(())
+    pattern = r"(?<!\w)" + re.escape(name.strip()) + r"(?!\w)"
+    return re.finditer(pattern, text, re.IGNORECASE)
+
+
 def _mentions(text: str, name: str) -> bool:
     """Whether *name* appears as its own word(s) in *text*, ignoring case."""
-    if not name.strip():
-        return False
-    pattern = r"(?<!\w)" + re.escape(name.strip()) + r"(?!\w)"
-    return re.search(pattern, text, re.IGNORECASE) is not None
+    return next(_matches(text, name), None) is not None
+
+
+def find_mention(text: str, names: list[str]) -> list[re.Match]:
+    """Every bare mention of any of *names* in *text* (already
+    :func:`_bare_text`), first place first, the longer name first where two
+    start together."""
+    found = [m for name in names for m in _matches(text, name)]
+    found.sort(key=lambda m: (m.start(), -(m.end() - m.start())))
+    return found
 
 
 async def _unlinked_mentions(
@@ -170,9 +226,10 @@ async def _unlinked_mentions(
 
     out: list[dict] = []
     for mentioner in pages:
-        # The visible body, with existing [[links]] removed so a name spelled
-        # inside one isn't also flagged as a bare mention of the same page.
-        haystack = wiki_links.LINK.sub(" ", wiki_text.strip_markers(mentioner.body))
+        # The body with everything that is not a bare mention blanked (an
+        # existing [[link]], code, a marker line, an address), so a name
+        # spelled there isn't flagged; :func:`link_mention` reads it the same.
+        haystack = _bare_text(mentioner.body)
         for target in pages:
             if target.id == mentioner.id:
                 continue
@@ -266,3 +323,127 @@ async def report(db: AsyncSession, campaign_id: uuid.UUID) -> HealthReport:
 
 
 __all__ = ["HealthReport", "report"]
+
+
+# -- "Link it" (D301) ---------------------------------------------------------
+
+
+class LinkMentionError(Exception):
+    """Why a mention was not linked; ``status`` is the HTTP answer."""
+
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+MENTION_GONE = "That mention is gone; the page has changed."
+_NOT_IN_A_LINK = re.compile(r"[\[\]|#\n\r]")
+
+
+@dataclass
+class LinkedMention:
+    mentioner: LoreEntry
+    target: LoreEntry
+    written: str
+    version_id: uuid.UUID
+    """The page's version now (its ``version_id``)."""
+    undo_version_id: uuid.UUID
+    """The snapshot of the page as it was: ``.../versions/{id}/restore``."""
+
+
+def _link_text(
+    names: wiki_links.NameIndex, target: LoreEntry, matched: str, aliases: list[str]
+) -> str | None:
+    """The link to write for *matched*, in the form that reaches *target*:
+    its title, else (a title two pages share) an alias that is only its own.
+    ``[[Title]]`` when *matched* reads exactly as that; else
+    ``[[Title|matched]]``, so the sentence keeps its own words."""
+    for name in [target.title, *aliases]:
+        if _NOT_IN_A_LINK.search(name) or _NOT_IN_A_LINK.search(matched):
+            continue
+        if names.resolve(wiki_links.key(name)) != target.id:
+            continue
+        return f"[[{name}]]" if name == matched else f"[[{name}|{matched}]]"
+    return None
+
+
+async def link_mention(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    from_id: uuid.UUID,
+    to_id: uuid.UUID,
+    *,
+    editor_id: uuid.UUID,
+) -> LinkedMention:
+    """Link the first bare mention of *to_id* in *from_id*'s text, as that
+    editor's ordinary edit (:func:`lore_service.update_lore_entry`: version,
+    link index, Recent changes, summary). GM-only; the caller checks that."""
+    from app.services import lore_service
+
+    if from_id == to_id:
+        raise LinkMentionError(404, "Lore entry not found")
+    await db.execute(
+        select(LoreEntry.id).where(LoreEntry.id == from_id).with_for_update()
+    )
+    mentioner = await lore_service.get_lore_entry(db, from_id, campaign_id, fresh=True)
+    target = await lore_service.get_lore_entry(db, to_id, campaign_id)
+    if (
+        mentioner is None
+        or target is None
+        or mentioner.proposed_by_bot
+        or target.proposed_by_bot
+    ):
+        raise LinkMentionError(404, "Lore entry not found")
+
+    already = await db.scalar(
+        select(LoreLink.id)
+        .where(
+            LoreLink.from_entry_id == mentioner.id,
+            LoreLink.to_entry_id == target.id,
+        )
+        .limit(1)
+    )
+    if already is not None:
+        raise LinkMentionError(409, MENTION_GONE)
+
+    body = mentioner.body or ""
+    aliases = [a.alias for a in target.aliases]
+    names = await wiki_links.load_names(db, campaign_id)
+    haystack = _bare_text(body)
+    mentions = find_mention(haystack, [target.title, *aliases])
+    chosen: tuple[int, int, str] | None = None
+    for m in mentions:
+        written = _link_text(names, target, body[m.start() : m.end()], aliases)
+        if written is not None:
+            chosen = (m.start(), m.end(), written)
+            break
+    if chosen is None:
+        if mentions:
+            raise LinkMentionError(
+                422,
+                "That name means more than one page, so it can't be linked "
+                "from here. Link it in the editor.",
+            )
+        raise LinkMentionError(409, MENTION_GONE)
+    start, end, written = chosen
+
+    updated = await lore_service.update_lore_entry(
+        db,
+        mentioner,
+        {"body": body[:start] + written + body[end:]},
+        editor_id=editor_id,
+    )
+    snapshot = await db.scalar(
+        select(LoreEntryVersion.id)
+        .where(LoreEntryVersion.lore_entry_id == mentioner.id)
+        .order_by(LoreEntryVersion.created_at.desc())
+        .limit(1)
+    )
+    return LinkedMention(
+        mentioner=updated,
+        target=target,
+        written=written,
+        version_id=updated.version_id,
+        undo_version_id=snapshot,
+    )
