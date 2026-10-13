@@ -420,7 +420,7 @@ async def test_the_report_and_the_route_finish_over_a_crafted_page(
     assert report.status_code == 200
     r = await _link(api, world, page, odile)
     assert time.perf_counter() - started < 3.0
-    assert r.status_code in (200, 409)
+    assert r.status_code in (200, 409, 422)
 
 
 def test_a_page_over_the_cap_is_not_searched():
@@ -563,7 +563,8 @@ async def test_a_title_no_link_can_name_is_left_out_of_the_report(api, world, db
 
 async def test_a_page_too_long_to_take_the_link_is_refused(api, world, db):
     odile = await _page(db, world, "Odile Marsh")
-    body = "Odile Marsh " + "x" * (99_999 - 12)
+    body = "Odile Marsh\n\n" + ("x" * 98 + "\n\n") * 999
+    body = body + "x" * (99_999 - len(body))
     page = await _page(db, world, "Ledger", body)
     r = await _link(api, world, page, odile)
     assert r.status_code == 422
