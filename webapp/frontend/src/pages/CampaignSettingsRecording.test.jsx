@@ -1088,7 +1088,7 @@ describe("Recording · switched off instance-wide (D25, IS-314, AD-075, #777)", 
 
     expect(await screen.findByText("Per-campaign providers are on again")).toBeInTheDocument();
     expect(
-      screen.getByText(/back in use, as you left it\. Nothing had to be set up again\./),
+      screen.getByText(/back in use, as you left it\./),
     ).toBeInTheDocument();
   });
 
@@ -1327,7 +1327,7 @@ describe("Recording · saving the models (CA-090, CA-091)", () => {
 
     const said = await screen.findByText(/This campaign’s AI settings could not be read just now/);
     expect(said).toHaveTextContent(/Anything set here is kept/);
-    expect(said).toHaveTextContent(/Nothing has been lost/);
+    expect(said).toHaveTextContent(/the address, the model and the key are untouched/);
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });

@@ -373,7 +373,7 @@ describe("Storyline · no story yet, three ways (WK-022, WK-023, WK-024)", () =>
 
     expect(
       await screen.findByText(
-        "No story yet. It is written from summarised sessions, and none has been played and summarised yet.",
+        "No story yet. It is written from summarised sessions, and there are none yet.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Write it from the recaps" })).toBeNull();
@@ -410,7 +410,7 @@ describe("Storyline · it would not load (WK-028)", () => {
     renderPage();
 
     const banner = await screen.findByText("The storyline could not be loaded");
-    expect(banner.closest(".banner")).toHaveTextContent("Nothing in it has been lost.");
+    expect(banner.closest(".banner")).toHaveTextContent("Nothing is lost.");
     expect(screen.queryByText(/No story yet/)).toBeNull();
     // An error in one half never takes the other with it.
     expect(await screen.findByText("The split key turns up")).toBeInTheDocument();
@@ -534,7 +534,7 @@ describe("Storyline · adding to it (WK-014, WK-015, WK-018)", () => {
     // On the page, under the head, not in a tooltip (WK-014) — and named by
     // the button, so the two are joined.
     const reason = screen.getByText(
-      "Nothing new to add: every played session is in the story already.",
+      "Nothing new to add: every played session is in the story.",
     );
     expect(add).toHaveAttribute("aria-describedby", reason.id);
   });
@@ -654,7 +654,7 @@ describe("Storyline · the timeline, empty and unwell (CA-189)", () => {
     renderPage();
 
     const banner = (await screen.findByText("The timeline could not be loaded")).closest(".banner");
-    expect(banner).toHaveTextContent("Nothing on it has been lost.");
+    expect(banner).toHaveTextContent("Nothing is lost.");
     expect(screen.getByRole("heading", { name: /Chapter 1/ })).toBeInTheDocument();
 
     await user.click(within(banner).getByRole("button", { name: "Try again" }));

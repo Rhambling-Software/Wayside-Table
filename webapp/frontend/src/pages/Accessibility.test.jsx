@@ -69,8 +69,8 @@ describe("Accessibility", () => {
   it("says the list is kept honest rather than complete", () => {
     renderPage();
 
-    expect(screen.getByText(/This list is kept honest as the rebuild lands/)).toHaveTextContent(
-      "if the rebuild breaks something, it is added",
+    expect(screen.getByText(/This list is kept current/)).toHaveTextContent(
+      "fixed items go, new problems are added",
     );
   });
 

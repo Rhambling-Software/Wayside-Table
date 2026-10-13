@@ -76,7 +76,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     asGm();
     renderIndex();
     expect(
-      await screen.findByText("Eight sections. Each says whose it is, so nobody has to find out by clicking."),
+      await screen.findByText("Eight sections. Each says whose it is."),
     ).toBeInTheDocument();
   });
 
@@ -98,7 +98,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
 
     expect(await screen.findByText("The GM keeps this one behind the screen.")).toBeInTheDocument();
     expect(
-      screen.getByText(/What a member reads of it — the name, the game and what it is about — is on This week\./),
+      screen.getByText(/Members read the name, the game and what it is about on This week\./),
     ).toBeInTheDocument();
     expect(screen.queryByText("General")).toBeNull();
     expect(screen.getByRole("link", { name: "Back to the campaign" })).toHaveAttribute(

@@ -338,7 +338,7 @@ describe("Invites · making one (CA-223)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Make the link" }));
     expect(
-      await screen.findByText("The link was not made, and nothing has changed."),
+      await screen.findByText("The link was not made."),
     ).toBeInTheDocument();
   });
 });
@@ -351,7 +351,7 @@ describe("Invites · who may join (CA-218, CA-032)", () => {
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(
       screen.getByText(
-        "They wait in the member list until you say yes, and see nothing in the campaign meanwhile.",
+        "They wait in the member list, seeing nothing, until you say yes.",
       ),
     ).toBeInTheDocument();
   });
@@ -365,7 +365,7 @@ describe("Invites · who may join (CA-218, CA-032)", () => {
     await user.click(toggle);
     await waitFor(() => expect(api.setJoinApproval).toHaveBeenCalledWith(CAMPAIGN, false));
     expect(
-      await screen.findByText("That was not saved, so joining still works the way it did."),
+      await screen.findByText("That was not saved; joining works as before."),
     ).toBeInTheDocument();
     expect(toggle).toHaveAttribute("aria-checked", "true");
   });

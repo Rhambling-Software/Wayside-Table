@@ -210,7 +210,7 @@ describe("You", () => {
 
     const section = document.getElementById("p-you");
     expect(within(section).getByText(/Signed in as/)).toHaveTextContent(
-      "Signed in as Dana Whitlock, the name your sign-in gives.",
+      "Signed in as Dana Whitlock.",
     );
     expect(within(section).getByLabelText("Display name")).toHaveAttribute(
       "placeholder",
@@ -493,7 +493,7 @@ describe("Calendar", () => {
     await open();
     expect(
       await within(document.getElementById("p-cal")).findByText(
-        /are a row under Notifications/,
+        /are under Notifications/,
       ),
     ).toBeInTheDocument();
 

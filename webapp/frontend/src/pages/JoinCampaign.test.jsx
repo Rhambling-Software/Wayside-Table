@@ -188,7 +188,7 @@ describe("JoinCampaign", () => {
       await screen.findByRole("heading", { name: "This invitation has run its course." }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/used up, withdrawn, run out, or the campaign may be gone/),
+      screen.getByText(/used up, withdrawn, expired, or its campaign gone/),
     ).toBeInTheDocument();
     // The sentence that is the point of the state: why one line covers five
     // reasons.
@@ -211,7 +211,7 @@ describe("JoinCampaign", () => {
     );
     // The provider's, not a route: the frame must not swallow the click.
     expect(link).toHaveAttribute("rel", "external");
-    expect(screen.getByText("You will come straight back here afterwards.")).toBeInTheDocument();
+    expect(screen.getByText("You will come straight back here.")).toBeInTheDocument();
   });
 
   it("offers Join to a signed-in visitor who is not a member (SH-083)", async () => {
@@ -309,7 +309,7 @@ describe("JoinCampaign", () => {
     await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
     expect(await screen.findByText("Dana has been asked")).toBeInTheDocument();
-    expect(screen.getByText(/lets its GM approve who joins/)).toBeInTheDocument();
+    expect(screen.getByText(/Its GM approves who joins/)).toBeInTheDocument();
     // Not a member yet, so there is no campaign to send them to.
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Join the campaign" })).not.toBeInTheDocument();

@@ -109,7 +109,7 @@ describe("General · what is on the form", () => {
   it("says the zone is the table's, not yours (CA-059, D17)", async () => {
     renderPage();
     expect(
-      await screen.findByText(/It is not your timezone, it is the table’s\./),
+      await screen.findByText(/It is the table’s zone, not yours\./),
     ).toBeInTheDocument();
   });
 
@@ -168,7 +168,7 @@ describe("General · the game, in each of its states (CA-052, CA-216, CA-217)", 
 
     expect(
       await screen.findByText(
-        "The rules registry has no systems on this server yet, so this is plain text for now. It can be linked later.",
+        "The rules registry has no systems yet, so this is plain text. It can be linked later.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Game system")).toHaveValue("Pathfinder 2e");

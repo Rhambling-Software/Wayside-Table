@@ -185,7 +185,7 @@ describe("the session form · a page of its own", () => {
 
     expect(await screen.findByText("You have strayed from the path")).toBeInTheDocument();
     expect(
-      screen.getByText("Putting a session up is the GM’s: it is how the table is told when to come."),
+      screen.getByText("Putting a session up is the GM’s job."),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
   });
@@ -214,7 +214,7 @@ describe("the session form · how the time gets picked", () => {
     await user.click(mode("Pencil it in"));
     expect(
       screen.getByText(
-        "A time with a question mark on it. People can give a soft answer, nobody is asked to commit, and it goes in nobody’s calendar.",
+        "A time with a question mark. People answer softly, nobody has to commit, and it goes in nobody’s calendar.",
       ),
     ).toBeInTheDocument();
   });
@@ -316,7 +316,7 @@ describe("the session form · the times", () => {
     expect(await screen.findByText("2 unavailable — Ade, Ines")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The warnings come from the standing availability people set on their profile. They are a nudge, not a block.",
+        "Warnings come from the availability people set on their profile. They are a nudge, not a block.",
       ),
     ).toBeInTheDocument();
   });
@@ -488,7 +488,7 @@ describe("the session form · creating one", () => {
 
     expect(
       await screen.findByText(
-        /The session was not created — the server did not answer\. Nothing was saved, so it is safe to try again\./,
+        /The session was not created — the server did not answer\. Nothing was saved; try again\./,
       ),
     ).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
@@ -682,7 +682,7 @@ describe("the session form · making a series", () => {
 
     expect(
       await screen.findByText(
-        /The series was not made — the server did not answer\. Nothing was saved, so it is safe to try again\./,
+        /The series was not made — the server did not answer\. Nothing was saved; try again\./,
       ),
     ).toBeInTheDocument();
   });
@@ -740,7 +740,7 @@ describe("the session form · editing one", () => {
     expect(screen.getByDisplayValue("The Drowned Halls")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The title and what it is about. Moving it has its own control on the session page, because moving it tells people.",
+        "The title and what it is about. Moving it is on the session page, because it tells people.",
       ),
     ).toBeInTheDocument();
   });
@@ -796,7 +796,7 @@ describe("the session form · editing one", () => {
 
     expect(
       await screen.findByText(
-        /The session was not saved — the server did not answer\. Nothing was saved, so it is safe to try again\./,
+        /The session was not saved — the server did not answer\. Nothing was saved; try again\./,
       ),
     ).toBeInTheDocument();
   });
