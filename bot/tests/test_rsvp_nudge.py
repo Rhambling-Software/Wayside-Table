@@ -215,3 +215,54 @@ async def test_the_vote_reminder_pings_only_the_ids_it_mentions(bot, channel):
     allowed = channel.send.call_args.kwargs["allowed_mentions"]
     assert allowed.everyone is False and allowed.roles is False
     assert [u.id for u in allowed.users] == [101, 102]
+
+
+# ── The time carries the campaign's zone (owner, #1158) ──────────────────────
+
+
+def _at(iso: str, tz) -> str:
+    return faces.rsvp_nudge(_extra(confirmed_time=iso, timezone=tz))
+
+
+def test_the_campaigns_zone_is_named_by_its_abbreviation_with_local_time_beside():
+    iso = "2026-10-14T01:00:00+00:00"  # 8:00 pm on Tuesday 13 October in Chicago
+    unix = int(datetime(2026, 10, 14, 1, 0, tzinfo=timezone.utc).timestamp())
+    text = _at(iso, "America/Chicago")
+    assert (
+        f"Are you in for Session 14, Tuesday 13 October at 8:00 pm CDT "
+        f"(<t:{unix}:t> your time)? React"
+    ) in text
+    assert "America" not in text and "Chicago" not in text
+
+
+def test_the_same_zone_reads_cst_in_december():
+    text = _at("2026-12-15T02:00:00+00:00", "America/Chicago")
+    assert "Monday 14 December at 8:00 pm CST (" in text
+
+
+def test_morning_and_noon_use_the_twelve_hour_clock():
+    assert "at 12:05 am UTC (" in _at("2026-10-13T00:05:00+00:00", "UTC")
+    assert "at 12:30 pm UTC (" in _at("2026-10-13T12:30:00+00:00", "UTC")
+
+
+def test_a_zone_with_only_a_numeric_abbreviation_reads_utc_plus_hours():
+    assert "at 11:00 pm UTC+3 (" in _at("2026-10-13T20:00:00+00:00", "Europe/Istanbul")
+    assert "UTC+5:45 (" in _at("2026-10-13T20:00:00+00:00", "Asia/Kathmandu")
+
+
+def test_a_missing_unknown_or_hostile_zone_falls_back_and_is_never_printed():
+    unix = int(datetime(2026, 9, 22, 19, 0, tzinfo=timezone.utc).timestamp())
+    for bad in (
+        None,
+        "",
+        "Mars/Olympus",
+        "../../etc/passwd",
+        "<@&456> @everyone [x](http://evil)",
+        "America/Chicago\n# heading",
+        123,
+    ):
+        text = faces.rsvp_nudge(_extra(timezone=bad))
+        assert f"Session 14, <t:{unix}:F>? React" in text, bad
+        assert "your time" not in text
+        assert "evil" not in text and "passwd" not in text and "Mars" not in text
+        assert "everyone" not in text and "heading" not in text

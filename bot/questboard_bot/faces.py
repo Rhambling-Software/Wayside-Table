@@ -482,6 +482,36 @@ def rsvp_nudge(extra: dict) -> str:
     else:
         session = "the next session"
     stamp = when(extra.get("confirmed_time"))
+    # The campaign's own zone, named by its abbreviation, with Discord's local
+    # time beside it for anyone elsewhere. The zone name is resolved, never
+    # printed; anything that does not resolve falls back to the bare Discord
+    # timestamp.
+    unix = epoch(extra.get("confirmed_time"))
+    try:
+        from zoneinfo import ZoneInfo
+
+        local = datetime.fromtimestamp(unix, ZoneInfo(str(extra.get("timezone"))))
+        abbr = local.tzname() or ""
+        if not abbr or abbr[0] in "+-":
+            offset = local.utcoffset()
+            minutes = int(offset.total_seconds() // 60) if offset else 0
+            sign = "+" if minutes >= 0 else "-"
+            hours, mins = divmod(abs(minutes), 60)
+            abbr = f"UTC{sign}{hours}" + (f":{mins:02d}" if mins else "")
+        weekday = (
+            "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
+        )[local.weekday()]
+        month = (
+            "January February March April May June July August September "
+            "October November December"
+        ).split()[local.month - 1]
+        stamp = (
+            f"{weekday} {local.day} {month} at {local.hour % 12 or 12}:"
+            f"{local.minute:02d} {'am' if local.hour < 12 else 'pm'} {abbr} "
+            f"(<t:{unix}:t> your time)"
+        )
+    except Exception:  # noqa: BLE001 - missing, unknown or hostile zone, or no time
+        pass
     line = f"Are you in for {session}" + (f", {stamp}?" if stamp else "?")
     line += f" {CONFIRMED_FOOTER}"
     url = str(extra.get("session_url") or "")
