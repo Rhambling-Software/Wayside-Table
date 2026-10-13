@@ -13,8 +13,10 @@ means nothing is sent, and nothing is claimed.
 
 **Where it goes.** A campaign with a Discord channel gets one post there naming
 only those people (``rsvp_nudge``, to a bot that says it can, see
-``bot_features``): a mention for a linked account, a name for one that is not.
-A campaign with no Discord at all gets the same by email, as a
+``bot_features``): a mention for each linked account. Somebody with no linked
+account is counted in that line and is reminded in Quest Board instead, by a
+``session_reminder`` notification in their bell; when nobody is linked nothing
+is posted at all. A campaign with no Discord at all gets the same by email, as a
 ``session_reminder`` notification to each unanswered member who has an address
 and has not turned Sessions email off. That kind is the one the session emails
 already carry the "I'm in / Maybe / I can't" buttons on.
@@ -266,7 +268,16 @@ async def send_nudge(
         }
         if not linked:
             payload = {}
-        recipients: list[uuid.UUID] = []
+        # Whoever cannot be pinged is reminded in Quest Board instead, so the
+        # line's "have not linked Discord" is followed by something that
+        # reaches them. A mute already left the audience, and in-app is not a
+        # channel a person can turn off (NotificationChannel), so there is no
+        # ``wants`` test here; their email and DM settings apply to the row as
+        # they do to any notification.
+        linked_ids = {u.id for u, _ in linked}
+        recipients: list[uuid.UUID] = [
+            u.id for u, _ in people if u.id not in linked_ids
+        ]
         reminded, via = len(people), ("discord" if linked else "app")
     else:
         if notification_settings_service.campaign_has_discord_channel(campaign):
@@ -325,10 +336,13 @@ async def send_nudge(
     await db.refresh(session, _MARKERS)
 
     try:
-        if to_discord:
-            if payload:
-                await off_loop(publish_bot_event, payload)
-        else:
+        if to_discord and payload:
+            await off_loop(publish_bot_event, payload)
+        if recipients:
+            # In the bell for the people who cannot be pinged: it is the only
+            # place they would see it. ``in_bell=False`` is for the rows that
+            # exist to go by email beside a channel the person already sees
+            # (a campaign with no Discord, where the email is the reminder).
             rows = await notification_service.notify(
                 db,
                 kind=NotificationKind.session_reminder,
@@ -336,11 +350,18 @@ async def send_nudge(
                 subject_id=session_id,
                 recipients=recipients,
                 campaign_id=campaign_id,
-                in_bell=False,
+                in_bell=to_discord,
             )
-            if not rows:
+            if rows:
+                await db.commit()
+            elif not payload:
                 raise RuntimeError("no notification could be written")
-            await db.commit()
+            else:
+                # The post is out; do not hand the claim back and post twice.
+                logger.warning(
+                    "rsvp nudge for session %s: post sent, in-app rows were not",
+                    session_id,
+                )
     except Exception:
         logger.exception("rsvp nudge for session %s could not be sent", session_id)
         await _restore(

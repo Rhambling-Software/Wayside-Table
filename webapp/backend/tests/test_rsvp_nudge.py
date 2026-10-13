@@ -33,6 +33,13 @@ PUBLISH = "app.services.rsvp_nudge_service.publish_bot_event"
 QUEUE = "app.services.notification_service._queue_deliveries"
 
 
+@pytest.fixture(autouse=True)
+def _no_delivery_queue():
+    """A nudge writes in-app rows for the unlinked; nothing is really queued."""
+    with patch(QUEUE, lambda _ids: None):
+        yield
+
+
 @pytest.fixture
 def bot_can_nudge(monkeypatch):
     """A bot whose ``/identity`` lists ``rsvp_nudge``."""
@@ -400,6 +407,81 @@ async def test_every_unanswered_player_unlinked_posts_nothing_but_claims_it(
     publish.assert_not_called()
     await db.refresh(session)
     assert session.rsvp_nudged_at is not None
+    # ...and all three are reminded in Quest Board, in the bell.
+    rows = await _rows(db, session)
+    assert {r.user_id for r in rows} == {
+        people["ana"].id,
+        people["bea"].id,
+        people["dev"].id,
+    }
+    assert all(r.kind == "session_reminder" and r.in_bell is True for r in rows)
+
+
+async def _rows(db: AsyncSession, session: Session) -> list[Notification]:
+    return list(
+        (
+            await db.execute(
+                select(Notification).where(Notification.subject_id == session.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+async def test_mixed_table_pings_the_linked_and_reminds_the_unlinked_in_the_app(
+    gm_client: AsyncClient, discord_table: dict, bot_can_nudge, db: AsyncSession
+):
+    session = discord_table["session"]
+    people = discord_table["people"]
+    with patch(PUBLISH) as publish:
+        resp = await gm_client.post(f"/api/sessions/{session.id}/remind-unanswered")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["via"] == "discord"
+    assert resp.json()["reminded"] == 3  # two pinged, one in the app
+    publish.assert_called_once()
+    assert publish.call_args.args[0]["extra"]["unlinked_count"] == 1
+    # Only the unlinked one has a row; the pinged get no extra in-app one.
+    rows = await _rows(db, session)
+    assert [r.user_id for r in rows] == [people["dev"].id]
+    assert rows[0].kind == "session_reminder" and rows[0].in_bell is True
+
+
+async def test_an_unlinked_player_who_muted_the_campaign_is_not_counted(
+    gm_client: AsyncClient, discord_table: dict, bot_can_nudge, db: AsyncSession
+):
+    session = discord_table["session"]
+    people = discord_table["people"]
+    db.add(CampaignMute(user_id=people["dev"].id, campaign_id=discord_table["campaign"].id))
+    await db.flush()
+    with patch(PUBLISH) as publish:
+        resp = await gm_client.post(f"/api/sessions/{session.id}/remind-unanswered")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["reminded"] == 2
+    assert publish.call_args.args[0]["extra"]["unlinked_count"] == 0
+    assert await _rows(db, session) == []
+
+
+async def test_nobody_left_to_remind_is_refused_and_claims_nothing(
+    gm_client: AsyncClient, discord_table: dict, bot_can_nudge, db: AsyncSession
+):
+    session = discord_table["session"]
+    people = discord_table["people"]
+    await _answer(db, session, people["ana"], RsvpStatus.yes)
+    await _answer(db, session, people["bea"], RsvpStatus.yes)
+    db.add(CampaignMute(user_id=people["dev"].id, campaign_id=discord_table["campaign"].id))
+    await db.flush()
+    with patch(PUBLISH) as publish:
+        resp = await gm_client.post(f"/api/sessions/{session.id}/remind-unanswered")
+
+    assert resp.status_code == 409
+    assert "nobody to remind" in resp.json()["detail"]
+    publish.assert_not_called()
+    await db.refresh(session)
+    assert session.rsvp_nudged_at is None
+    assert await _rows(db, session) == []
 
 
 async def test_the_automatic_nudge_with_nobody_linked_posts_nothing_and_goes_once(

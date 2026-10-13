@@ -6,8 +6,10 @@
   payload gains `gm.rsvp_nudged_at` and `gm.unanswered_players`, for GMs only.
   A campaign's export now carries `rsvp_nudge_minutes` and an import reads it:
   "off" stays off, and a file made before this imports with the default 48
-  hours. The export schema version stays 20. When every unanswered player has
-  not linked Discord, nothing is posted there and the button says "None of
+  hours. The export schema version stays 20. A player who has not linked Discord
+  is reminded in Quest Board instead (a session reminder in their bell).
+When every unanswered player has not linked Discord, nothing
+  is posted there and the button says "None of
   them has linked Discord, so they were reminded in Quest Board." (the
   response's `via` is then `app`). No migration.
 - **[bot] The nudge says how many people it could not ping.** When some
