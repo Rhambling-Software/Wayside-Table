@@ -177,15 +177,19 @@ async def count_unanswered(
     return len(await audience(db, session_id, campaign))
 
 
-async def _restore(db: AsyncSession, session_id: uuid.UUID, **previous) -> None:
+_MARKERS = ["rsvp_nudged_at", "rsvp_auto_nudged_for"]
+
+
+async def _restore(db: AsyncSession, session: Session, **previous) -> None:
     """Put the markers a failed send had claimed back as they were."""
     await db.execute(
         update(Session)
-        .where(Session.id == session_id)
+        .where(Session.id == session.id)
         .values(**previous)
         .execution_options(synchronize_session=False)
     )
     await db.commit()
+    await db.refresh(session, _MARKERS)
 
 
 async def send_nudge(
@@ -305,13 +309,19 @@ async def send_nudge(
         .execution_options(synchronize_session=False)
     )
     if claimed.first() is None:
+        await db.refresh(session, _MARKERS)
         if automatic:
             return None
+        again = next_allowed_at(session)
+        if again is None:
+            raise NudgeRefused("Someone else has just sent this reminder.")
+        zone = reader_time.reader_zone(None, campaign)
         raise NudgeRefused(
-            "People were reminded a moment ago; you can remind them again in "
-            "12 hours."
+            "People were reminded recently; you can remind them again after "
+            f"{reader_time.format_in_zone(again, zone)}."
         )
     await db.commit()
+    await db.refresh(session, _MARKERS)
 
     try:
         if to_discord:
@@ -333,7 +343,7 @@ async def send_nudge(
         logger.exception("rsvp nudge for session %s could not be sent", session_id)
         await _restore(
             db,
-            session_id,
+            session,
             rsvp_nudged_at=previous_nudged,
             **({"rsvp_auto_nudged_for": previous_auto} if automatic else {}),
         )
