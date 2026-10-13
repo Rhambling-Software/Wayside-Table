@@ -87,10 +87,12 @@ describe("RemindUnanswered", () => {
 
   it("says the server's sentence when it refuses", async () => {
     const user = userEvent.setup();
-    api.remindUnanswered.mockRejectedValue(
-      Object.assign(new Error("People were reminded recently; again after Wed 8:02 AM."), {
-        status: 409,
-      }),
+    api.remindUnanswered.mockImplementation(() =>
+      Promise.reject(
+        Object.assign(new Error("People were reminded recently; again after Wed 8:02 AM."), {
+          status: 409,
+        }),
+      ),
     );
     render(<RemindUnanswered session={session()} roster={[ana]} isGm />);
 
@@ -107,7 +109,7 @@ describe("RemindUnanswered", () => {
   it("reads the limit as twelve hours after the last", () => {
     const now = Date.parse("2026-10-13T20:00:00Z");
     expect(nextAllowed(null, now)).toBeNull();
-    expect(nextAllowed("2026-10-13T09:00:00Z", now)).toBeNull();
+    expect(nextAllowed("2026-10-13T07:00:00Z", now)).toBeNull();
     expect(nextAllowed("2026-10-13T10:00:00Z", now)?.toISOString()).toBe(
       "2026-10-13T22:00:00.000Z",
     );
