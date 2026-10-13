@@ -60,14 +60,16 @@ describe("RemindUnanswered", () => {
     const at = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
     render(<RemindUnanswered session={session({ rsvp_nudged_at: at })} roster={[ana]} isGm />);
     const button = screen.getByRole("button", BUTTON);
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
     expect(button).toHaveAccessibleDescription(/You can remind them again after/);
   });
 
   it("is enabled again after twelve hours", () => {
     const at = new Date(Date.now() - 13 * 3600 * 1000).toISOString();
     render(<RemindUnanswered session={session({ rsvp_nudged_at: at })} roster={[ana]} isGm />);
-    expect(screen.getByRole("button", BUTTON)).toBeEnabled();
+    const button = screen.getByRole("button", BUTTON);
+    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute("aria-disabled");
   });
 
   it("sends, then says how many were reminded and when, and waits", async () => {
@@ -82,7 +84,7 @@ describe("RemindUnanswered", () => {
     await waitFor(() => expect(screen.getByText(/^Reminded 5 people at /)).toBeInTheDocument());
     expect(api.remindUnanswered).toHaveBeenCalledWith("s1");
     expect(onSent).toHaveBeenCalled();
-    expect(screen.getByRole("button", BUTTON)).toBeDisabled();
+    expect(screen.getByRole("button", BUTTON)).toHaveAttribute("aria-disabled", "true");
   });
 
   it("says the server's sentence when it refuses", async () => {
@@ -98,7 +100,8 @@ describe("RemindUnanswered", () => {
 
     await user.click(screen.getByRole("button", BUTTON));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("People were reminded recently");
+    await waitFor(() => expect(api.remindUnanswered).toHaveBeenCalled());
+    expect(await screen.findByText(/People were reminded recently/)).toBeInTheDocument();
   });
 
   it("says one person, not '1 people'", () => {

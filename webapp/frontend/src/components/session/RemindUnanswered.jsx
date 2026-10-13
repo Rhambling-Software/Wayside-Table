@@ -45,7 +45,6 @@ export default function RemindUnanswered({ session, roster, isGm, className, onS
   if (unanswered === 0) return null;
 
   const again = nextAllowed(sentAt ?? session.rsvp_nudged_at);
-  const reasonId = `remind-why-${session.id}`;
 
   const send = async () => {
     setBusy(true);
@@ -65,19 +64,13 @@ export default function RemindUnanswered({ session, roster, isGm, className, onS
   return (
     <div className={className}>
       <Button
+        busy={busy}
         onClick={send}
-        disabled={busy || again != null}
-        aria-describedby={again ? reasonId : undefined}
+        why={again ? `You can remind them again after ${dayAndClock(again)}.` : undefined}
       >
         <Icon name="vote" /> {busy ? "Reminding…" : "Remind who hasn’t answered"}
       </Button>
-      {again && (
-        <p className="faint" id={reasonId}>
-          {said ? `${said} ` : "People were reminded recently. "}
-          You can remind them again after {dayAndClock(again)}.
-        </p>
-      )}
-      {!again && said && <p className="faint">{said}</p>}
+      {said && <p className="faint">{said}</p>}
       {failure && (
         <p className="faint" role="alert">
           {failure}
