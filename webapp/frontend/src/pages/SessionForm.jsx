@@ -98,7 +98,7 @@ const MODE_HINT = {
   vote: "Two to five options. Everyone picks what works, and the vote stays open until you confirm one.",
   direct: "Confirmed straight away. Everyone is asked whether they are in.",
   tentative:
-    "A time with a question mark. People answer softly, nobody has to commit, and it goes in nobody’s calendar.",
+    "A time with a question mark. People’s availability may change, and the session won’t be put on the calendar yet.",
 };
 
 const CADENCES = [
@@ -482,8 +482,8 @@ export default function SessionForm({ editing = false }) {
       <Doc className="qb qb-sform" label={SESSIONS}>
         <Stop
           label={SESSIONS}
-          voice="The page would not come."
-          plain="Nothing has changed. It may just be the moment — try again."
+          voice="The page isn’t loading."
+          plain="Nothing has changed. Try again in a moment."
           said={(session.error ?? campaign.error ?? mine.error)?.message}
           actions={
             <>
@@ -514,7 +514,7 @@ export default function SessionForm({ editing = false }) {
         <Stop
           label={SESSIONS}
           voice="You have strayed from the path"
-          plain="Putting a session up is the GM’s job."
+          plain="Creating a session is the GM’s job."
           actions={
             <>
               <Button variant="primary" {...routed(`/campaigns/${campaignId}/sessions`)}>
@@ -589,7 +589,7 @@ export default function SessionForm({ editing = false }) {
       }
       lead={
         editing
-          ? "The title and what it is about. Moving it is on the session page, because it tells people."
+          ? "The title and what it is about. You can move or reschedule it on the session page."
           : "Pick a time yourself, or put two to five up and let the table choose."
       }
     >

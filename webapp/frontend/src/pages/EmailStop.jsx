@@ -133,8 +133,7 @@ export default function EmailStop() {
       </div>
       {stop.failed && (
         <InlineError onRetry={onStop}>
-          That didn&rsquo;t go through: the server did not answer. Nothing has changed
-          — try again.
+          That didn&rsquo;t go through. Nothing has changed; try again.
         </InlineError>
       )}
     </PublicPage>

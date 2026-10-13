@@ -102,7 +102,7 @@ describe("AdminImport", () => {
 
   it("says what the server said when the file is over the limit", async () => {
     const detail =
-      "This file is larger than the 1,024 MB this server takes in an import. An administrator can raise that in Admin, under Import a campaign.";
+      "This file is larger than the 1,024 MB limit on imports. An administrator can raise it in Admin → Import a campaign.";
     api.importCampaign.mockRejectedValue(new ApiError(detail, 413, { detail }));
     const user = userEvent.setup();
     renderPage();

@@ -50,19 +50,17 @@ _POLL_INTERVAL_SECONDS = 30
 _FALLBACK_DELETE_AFTER = 120
 
 LINKED_MESSAGE = (
-    "✅ Your Discord account is now linked to Quest Board! "
-    "Your emoji reactions on session messages will be recorded as votes."
+    "✅ Your Discord account is linked to Quest Board. "
+    "Your reactions on session messages now count as votes."
 )
 EXPIRED_MESSAGE = (
-    "The Quest Board link expired before it was used. "
-    "Run `/link` again whenever you're ready."
+    "The link expired before it was used. Run `/link` again."
 )
 CONFLICT_MESSAGE = (
     "This Discord account is **already linked to a different Quest Board "
     "account**, so it could not be linked to this one.\n\n"
     "To move it: sign in to Quest Board as that other account, run `/unlink` "
-    "here in Discord, then run `/link` again.\n\n"
-    "Running `/link` again without doing that will give the same answer."
+    "here in Discord, then run `/link` again."
 )
 
 
@@ -111,18 +109,16 @@ class LinkingCog(commands.Cog, name="Linking"):
         try:
             await user.send(
                 f"**Link your Quest Board account**\n\n"
-                f"Click the link below to connect your Discord account:\n"
+                f"Use this link to connect your Discord account:\n"
                 f"{link_url}\n\n"
-                f"This link expires in **10 minutes**. "
-                f"If it expires, run `/link` again."
+                f"This link expires in **10 minutes**; after that, run `/link` again."
             )
         except discord.Forbidden:
             log.warning(
                 "Cannot DM user %s — they have DMs disabled.", user.id
             )
             await interaction.followup.send(
-                "I couldn't send you a DM. Please enable DMs from server members "
-                "and try again.",
+                "I couldn't DM you. Allow DMs from server members and try again.",
                 ephemeral=True,
             )
             return

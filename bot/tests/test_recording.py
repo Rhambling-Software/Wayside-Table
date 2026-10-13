@@ -1794,7 +1794,7 @@ async def test_the_retry_advice_points_at_the_session_page_not_a_console(
     assert "console" not in message
     # Nothing on the session page can send audio Quest Board never received;
     # the bot sends it again itself at its next start (#399), and says so.
-    assert "I will send it again by myself the next time I start" in message
+    assert "I will send it again the next time I start" in message
 
 
 # ── The announcement comes first (#839) ───────────────────────────────────────

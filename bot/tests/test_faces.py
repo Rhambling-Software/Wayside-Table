@@ -91,8 +91,7 @@ DESCRIPTIONS = {
         "2 expected, and the campaign needs 3. The GM decides whether it goes ahead."
     ),
     "connected": (
-        "Dana Whitlock sent this test. Posts for The Amberwake Accord will arrive in "
-        "this channel."
+        "Dana Whitlock sent this test. Posts for The Amberwake Accord will arrive here."
     ),
     "recording": (
         f"Dana Whitlock has started recording in {WHERE}. Each voice is kept as its "
@@ -207,7 +206,7 @@ def test_a_session_played_without_the_bot_promises_nothing():
 def test_a_handout_says_why_nothing_is_attached_and_still_links_last():
     """#896: the one thing the handler adds to a handout's face is why the
     file is missing — and the link stays the last line even then."""
-    note = "This file is too large to attach here — read it in Quest Board."
+    note = "This file is too large to attach. Read it in Quest Board."
     embed = faces.handout({"title": "A torn letter", "url": SESSION_URL}, note=note)
     assert embed.title == "📎 A torn letter"
     assert embed.description.startswith(note)

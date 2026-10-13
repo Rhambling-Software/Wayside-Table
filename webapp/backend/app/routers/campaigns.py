@@ -1971,8 +1971,8 @@ async def campaign_discord_guilds(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=(
-                "The running bot is older than this Quest Board and has no "
-                "server picker. Upgrade the bot image, or type the server ID."
+                "The bot is older than this Quest Board instance, and has no server "
+                "picker. Upgrade it, or manually specify the server ID."
             ),
         )
     if resp.status_code != 200:
@@ -10763,9 +10763,8 @@ async def _require_campaign_side_override(db: AsyncSession, campaign_id, side: s
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
-                "This campaign has no endpoint of its own to test on that side "
-                "— it is using the instance default. An admin tests that one "
-                "from Admin → Bot Settings."
+                "This campaign has no endpoint of its own, and it uses the "
+                "instance default. An admin can test the endpoint in Admin → Bot Settings."
             ),
         )
     return row

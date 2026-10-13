@@ -604,8 +604,7 @@ function GeneralForm({ campaignId, campaign }) {
                    session is *set* in, which is a different thing and is the
                    commonest thing to get wrong here. */
                 <>
-                  Session times are set in this zone (“Monday, 8 pm” means a Monday evening here),
-                  and everyone sees them in their own. It is the table’s zone, not yours.
+                  Session times are set in this timezone, and are converted to the user’s timezone.
                 </>
               ) : (
                 <>

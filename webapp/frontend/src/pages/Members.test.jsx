@@ -965,7 +965,7 @@ describe("Members · waiting for you to approve (CA-032)", () => {
     expect(screen.getByText("Used an invite link · yesterday")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "They are not members, and see nothing, until you approve.",
+        "They are not yet approved to view the campaign.",
       ),
     ).toBeInTheDocument();
   });

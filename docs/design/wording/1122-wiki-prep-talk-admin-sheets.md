@@ -1,5 +1,7 @@
 # Wording pass, part 2b: wiki, Prep and Planning, Talking, sheets, Admin (#1122)
 
+Final wording as decided by the owner on the review page, 13 Oct 2026.
+
 Follows `1122-busiest-pages.md` and uses its rules: cut filler and restated
 context, keep the consequence in a confirmation (D12), keep names of things
 as other pages and Help use them, no explanatory callouts on frequent pages
@@ -18,7 +20,7 @@ Only real changes are listed. File paths are under `webapp/frontend/src/`.
 | `pages/wiki/Draft.jsx`, nothing to convert | That is an answer, not a failure: the page never gives the numbers. Write a stat block from scratch instead. | The page never gives the numbers. Write a stat block from scratch instead. |
 | `pages/wiki/Editor.jsx`, cannot edit this page | In this campaign, who may change a page is set in the wiki's settings. | Who may change a page is set in the wiki's settings. |
 | `pages/wiki/Editor.jsx`, sent to the GM | It waits in Suggested wiki updates, and nothing changes until a GM accepts it. What you wrote is kept with it. | It waits in Suggested wiki updates until a GM accepts it. What you wrote is kept with it. |
-| `pages/wiki/Map.jsx`, upload hint | An image; there is no drawing tool. A big one is cut into tiles so it pans smoothly on a phone. | An image; there is no drawing tool. Big ones are tiled so they pan smoothly on a phone. |
+| `pages/wiki/Map.jsx`, upload hint | An image; there is no drawing tool. A big one is cut into tiles so it pans smoothly on a phone. | An image; there is no drawing tool. Large images are tiled so they pan smoothly on a phone. |
 | `pages/wiki/Map.jsx`, lead (GM) | Everything on it, including what the players can’t see. A place that has its own map opens it. | Everything, including what players can’t see. A place with its own map opens it. |
 | `pages/wiki/Map.jsx`, lead (player) | …A place that has its own map opens it. | …A place with its own map opens it. |
 | `pages/wiki/Suggestions.jsx`, empty | Nothing suggested right now. Suggestions arrive after a session’s recording is summarised, and when a player suggests a change. | Nothing suggested. Suggestions arrive when a session’s recording is summarised or a player suggests a change. |

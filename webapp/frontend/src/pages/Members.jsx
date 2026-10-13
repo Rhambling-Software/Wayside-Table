@@ -1370,7 +1370,7 @@ export default function Members() {
                   ))}
                 </List>
                 <p className="faint qb-mem__note">
-                  They are not members, and see nothing, until you approve.
+                  They are not yet approved to view the campaign.
                 </p>
               </Section>
             </SectionBoundary>

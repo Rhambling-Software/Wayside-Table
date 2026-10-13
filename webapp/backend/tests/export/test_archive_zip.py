@@ -769,8 +769,8 @@ async def test_the_route_refuses_one_byte_more_with_a_413_in_words(api, limit, s
 async def test_the_default_limit_is_a_gigabyte_and_said_in_megabytes(db):
     assert await settings_service.get_campaign_import_limit_bytes(db) == 1024 * MB
     assert archive_zip.too_large(1024 * MB).detail == (
-        "This file is larger than the 1,024 MB this server takes in an import. "
-        "An administrator can raise that in Admin, under Import a campaign."
+        "This file is larger than the 1,024 MB limit on imports. "
+        "An administrator can raise it in Admin → Import a campaign."
     )
 
 
@@ -1180,7 +1180,7 @@ async def test_an_upload_that_trickles_is_ended_though_it_never_stalls(spools, c
     with pytest.raises(HTTPException) as refused:
         await archive_zip.spool_upload(_request(body, length=None), 1024 * MB)
     assert refused.value.status_code == 408
-    assert "too slowly" in refused.value.detail
+    assert "too slow to finish" in refused.value.detail
     assert "Nothing was imported" in refused.value.detail
     # Ended at the second piece (200 seconds in), not when it had all come.
     assert body.taken == 200

@@ -224,9 +224,9 @@ class ChannelFailure(NamedTuple):
 
 CHANNEL_FAILURE_MESSAGES: dict[str, str] = {
     "invalid_id": (
-        "That notification channel ID isn't a Discord channel ID — it must be "
-        "digits only. Turn on Developer Mode in Discord, then right-click the "
-        "channel and choose Copy Channel ID."
+        "That isn't a Discord channel ID: it must be digits only. Turn on "
+        "Developer Mode in Discord, then right-click the channel and choose "
+        "Copy Channel ID."
     ),
     "not_found": (
         "Discord has no channel with that ID. It may have been deleted, the ID "
@@ -237,8 +237,8 @@ CHANNEL_FAILURE_MESSAGES: dict[str, str] = {
         "permission, or pick a channel it can already see."
     ),
     "not_text": (
-        "That ID points at something that isn't a text channel — a voice "
-        "channel or a category, most likely. Notifications need a text channel."
+        "That ID is not a text channel (it's probably a voice channel or "
+        "category). Notifications can only be posted to a text channel."
     ),
     "cannot_send": (
         "The bot can see that channel but can't post in it. Give its role Send "
@@ -1304,7 +1304,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             discord_file = self._handout_discord_file(data, filename)
             if discord_file is None:
                 note = (
-                    "This file is too large to attach here — read it in "
+                    "This file is too large to attach. Read it in "
                     "Quest Board."
                 )
         else:

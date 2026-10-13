@@ -372,7 +372,7 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
                 # which nothing reads.
                 action = (
                     "Add this session to your calendar with the attached invite. "
-                    "Answer in Quest Board."
+                    "RSVP in Quest Board."
                 )
             # HTML-escape the GM-controlled campaign name and session title
             # before interpolating them into the email body (they are free text).

@@ -103,7 +103,7 @@ export default function EmailAnswer() {
       <PublicPage head={TITLE}>
         <span className="label">{label}</span>
         <h1>Session {number} has started</h1>
-        <p>So this link doesn’t work any more. What happened is in Quest Board.</p>
+        <p>The session has begun, and this link has expired.</p>
         <div className="row-wrap">
           <Link className="btn btn--primary" to={sessionPath}>
             Open Session {number}
@@ -169,8 +169,7 @@ export default function EmailAnswer() {
 
       {confirm.failed && (
         <p className="form__err" role="alert">
-          That didn&rsquo;t go through: Quest Board didn&rsquo;t answer. Nothing has
-          changed; try again.
+          That didn&rsquo;t go through. Nothing has changed; try again.
         </p>
       )}
 

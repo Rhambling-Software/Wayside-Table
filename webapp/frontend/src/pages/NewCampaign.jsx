@@ -77,7 +77,7 @@ const TEMPLATES = [
     value: "weekly",
     title: "A weekly campaign",
     description:
-      "The same night every week as a series, with reminders a day and two hours before.",
+      "The same night every week as a series, with reminders a day before and two hours before.",
   },
   {
     value: "biweekly_vote",
@@ -123,7 +123,7 @@ function GameSystemPicker({ systems, loading, systemId, onSystemId, freeText, on
         placeholder="Which game? Type it"
         value={freeText}
         onChange={(e) => onFreeText(e.target.value)}
-        hint="No game systems are set up, so it is a name only."
+        hint="No game systems are configured. This is for reference only."
       />
     );
   }
@@ -191,7 +191,7 @@ function OneShotWhen({ value, onChange, zone }) {
           {zone}, the campaign’s own clock
           {instant ? ` · ${formatSessionTime(instant, zone)}` : ""}.
           <br />
-          Pencilled in: the table can still move it.
+          Pencilled in: the date and time are not yet fixed.
         </>
       }
     />

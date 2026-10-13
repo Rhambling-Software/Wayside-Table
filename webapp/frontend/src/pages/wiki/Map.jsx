@@ -316,7 +316,7 @@ function AddMapForm({ campaignId, world, current, onDone, onCancel }) {
         accept="image/png,image/jpeg,image/webp"
         onChange={(e) => setFile(e.target.files?.[0] ?? null)}
       />
-      <p className="faint qmap__hint">An image; there is no drawing tool. Big ones are tiled so they pan smoothly on a phone.</p>
+      <p className="faint qmap__hint">An image; there is no drawing tool. Large images are tiled so they pan smoothly on a phone.</p>
       {save.failed && (
         <InlineError onRetry={save.retry}>The map didn&rsquo;t upload. {save.error?.message}</InlineError>
       )}

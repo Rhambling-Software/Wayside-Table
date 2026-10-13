@@ -179,8 +179,7 @@ function Share({ campaignId, token, setToken }) {
       {!url ? (
         <>
           <p className="muted qb-an__share">
-            No link yet. Anyone with a link can see this page without signing in: the whole
-            table, more than a player sees in Quest Board.
+            No link yet. Anyone with a link can see this page without signing in.
           </p>
           <Button busy={make.busy} onClick={() => make.run()}>
             {make.busy ? "Making it…" : "Make a link"}
@@ -192,8 +191,7 @@ function Share({ campaignId, token, setToken }) {
       ) : (
         <>
           <p className="muted qb-an__share">
-            Anyone with this link can see this page without signing in: the whole table, more
-            than a player sees in Quest Board.
+            Anyone with this link can see this page without signing in.
           </p>
           <div className="row-wrap qb-an__link">
             <input className="field" readOnly value={url} aria-label="The share link" />

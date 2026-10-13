@@ -96,7 +96,7 @@ async def test_handle_test_posts_embed(cog, channel):
 
 async def test_the_test_says_who_sent_it_and_for_which_campaign(cog, channel):
     """EX-036: "Dana sent this test. Posts for The Amberwake Accord will arrive
-    in this channel." — from the campaign's settings, with no link."""
+    here." — from the campaign's settings, with no link."""
     await cog.on_bot_notify(
         _base_payload(
             "test", {"sent_by": "Dana", "campaign_name": "The Amberwake Accord"}
@@ -104,7 +104,7 @@ async def test_the_test_says_who_sent_it_and_for_which_campaign(cog, channel):
     )
     embed = channel.send.call_args.kwargs["embed"]
     assert embed.description == (
-        "Dana sent this test. Posts for The Amberwake Accord will arrive in this channel."
+        "Dana sent this test. Posts for The Amberwake Accord will arrive here."
     )
     assert faces.link_in(embed) is None
 
