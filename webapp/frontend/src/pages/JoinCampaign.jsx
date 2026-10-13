@@ -63,7 +63,7 @@ const AN_INVITATION = "An invitation";
 /** D65's stop for every dead link there is. One sentence, five reasons. */
 export const DEAD_INVITE_VOICE = "This invitation has run its course.";
 export const DEAD_INVITE_TEXT =
-  "It may be used up, withdrawn, expired, or its campaign gone. " +
+  "It may be used up, withdrawn, run out, or its campaign gone. " +
   "Ask whoever sent it for another.";
 /** Why it says no more than that (D65's second half). */
 const DEAD_INVITE_WHY =

@@ -18,7 +18,7 @@ unless it was shortened with the promise unchanged; those are marked **(privacy)
 | `Login.jsx`, signed-out banner | Your session ran out. Sign in again and you will come back to where you were. | Your session ran out. Sign in again to pick up where you were. |
 | `AuthError.jsx`, no reason given | Something went wrong on the way in, and we were not told what. Try again; if it keeps happening, tell whoever runs this server. | Sign-in failed and we were not told why. Try again; if it keeps happening, tell whoever runs this server. |
 | `NotFound.jsx`, plain line | The link may be old, or mistyped. Nothing has gone wrong. | The link may be old or mistyped. |
-| `JoinCampaign.jsx`, dead invitation | It may have been used up, withdrawn, run out, or the campaign may be gone. Ask whoever sent it for another. | It may be used up, withdrawn, expired, or its campaign gone. Ask whoever sent it for another. |
+| `JoinCampaign.jsx`, dead invitation | It may have been used up, withdrawn, run out, or the campaign may be gone. Ask whoever sent it for another. | It may be used up, withdrawn, run out, or its campaign gone. Ask whoever sent it for another. |
 | `JoinCampaign.jsx`, why it says no more | It says no more than that on purpose: otherwise anyone could try codes and learn which ones are real. | It says no more, so nobody can try codes to learn which ones are real. |
 | `JoinCampaign.jsx`, asked-to-join banner | This campaign lets its GM approve who joins. You will hear when they have. | Its GM approves who joins. You will hear when they do. |
 | `JoinCampaign.jsx`, signed out | You will come straight back here afterwards. | You will come straight back here. |

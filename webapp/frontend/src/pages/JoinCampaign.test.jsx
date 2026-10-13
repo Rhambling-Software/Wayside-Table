@@ -188,7 +188,7 @@ describe("JoinCampaign", () => {
       await screen.findByRole("heading", { name: "This invitation has run its course." }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/used up, withdrawn, expired, or its campaign gone/),
+      screen.getByText(/used up, withdrawn, run out, or its campaign gone/),
     ).toBeInTheDocument();
     // The sentence that is the point of the state: why one line covers five
     // reasons.
