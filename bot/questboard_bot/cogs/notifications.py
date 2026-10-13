@@ -1023,8 +1023,17 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         ]
         await channel.send(
             content=faces.vote_nudge(extra, poll_url),
+            # Exactly the ids the line mentions (vote_nudge names the first 40),
+            # and only if they are all digits: a <@id> typed into a title or a
+            # name is then text and pings nobody.
             allowed_mentions=discord.AllowedMentions(
-                users=True, roles=False, everyone=False
+                everyone=False,
+                roles=False,
+                users=[
+                    discord.Object(id=int(u))
+                    for u in discord_user_ids[:40]
+                    if u.isascii() and u.isdigit()
+                ],
             ),
         )
         log.info(

@@ -193,3 +193,25 @@ async def test_an_event_type_this_bot_does_not_know_is_ignored(bot, channel):
     await cog.on_bot_notify(payload)
 
     channel.send.assert_not_called()
+
+
+async def test_the_vote_reminder_pings_only_the_ids_it_mentions(bot, channel):
+    """allowed_mentions was users=True: any <@id> typed into a title or a name
+    would ping. It is now the exact ids, and only digits."""
+    cog = NotificationsCog(bot)
+    cog._resolve_channel = AsyncMock(return_value=(channel, None))
+    payload = _payload(
+        {
+            "number": 14,
+            "title": "<@999> @everyone <@&456>",
+            "discord_user_ids": ["101", "<@&456>", "102"],
+            "unlinked_names": ["<@888>"],
+            "nonresponder_count": 4,
+        }
+    )
+    payload["event_type"] = "session_vote_reminder"
+    await cog.on_bot_notify(payload)
+
+    allowed = channel.send.call_args.kwargs["allowed_mentions"]
+    assert allowed.everyone is False and allowed.roles is False
+    assert [u.id for u in allowed.users] == [101, 102]
