@@ -797,7 +797,13 @@ function DataSection({ displayName, campaigns }) {
       // will find it, and the page says the account is gone rather than
       // offering a sign-in button with no explanation.
       rememberSignInReason(DELETED);
-      await signOutAndLeave();
+      // The account is gone, so its session is dead whatever happens next;
+      // if the sign-out request itself fails the login page is still right.
+      try {
+        await signOutAndLeave();
+      } catch {
+        window.location.assign("/login");
+      }
     } catch (error) {
       if (error?.status === 409 && error.body?.campaigns?.length) {
         setBlocked(error.body.campaigns);

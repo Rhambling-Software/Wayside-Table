@@ -53,10 +53,16 @@ describe("auth API client", () => {
       expect(assign).toHaveBeenCalledWith("https://qb.example/login");
     });
 
-    it("still goes to the login page when the request fails", async () => {
-      request.mockRejectedValue(new Error("offline"));
-      await signOutAndLeave();
-      expect(assign).toHaveBeenCalledWith("/login");
+    it.each([
+      ["rejects (offline)", new Error("offline")],
+      ["is refused (403)", Object.assign(new Error("Forbidden"), { status: 403 })],
+      ["fails (500)", Object.assign(new Error("Failed to sign out"), { status: 500 })],
+    ])("rejects and does not navigate when the request %s", async (_name, error) => {
+      request.mockRejectedValue(error);
+      await expect(signOutAndLeave()).rejects.toBe(error);
+      expect(assign).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request.mock.calls[0][1].method).toBe("POST");
     });
   });
 

@@ -797,7 +797,17 @@ export default function AppFrame() {
 
   // A POST, then a real navigation, not a route: the server ends the session
   // and says where you land (#1163; a GET could be followed by any link).
-  const signOut = useCallback(() => signOutAndLeave(), []);
+  // Only a success leaves the page; a failure keeps you here, signed in, and
+  // says so rather than looking signed out over a live session.
+  const [signOutFailed, setSignOutFailed] = useState(false);
+  const signOut = useCallback(async () => {
+    setSignOutFailed(false);
+    try {
+      await signOutAndLeave();
+    } catch {
+      setSignOutFailed(true);
+    }
+  }, []);
 
   const meta = contents.metaLines?.length ? (
     contents.metaLines.map((line, i) => (
@@ -917,6 +927,15 @@ export default function AppFrame() {
           <Outlet />
         </div>
       </Book>
+
+      {signOutFailed && (
+        <p
+          role="alert"
+          className="qb fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md bg-red-700 px-4 py-2 text-sm text-white shadow-lg"
+        >
+          You are still signed in. Try again.
+        </p>
+      )}
 
       <ContentsSheet
         className="qb"

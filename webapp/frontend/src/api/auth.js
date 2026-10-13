@@ -48,19 +48,17 @@ export const logout = () =>
   });
 
 /**
- * Sign out and leave with a full page load, as the old anchor did. If the
- * request cannot be made the browser still goes to the login page, which is
- * where an unauthenticated visitor ends up anyway.
+ * Sign out and leave with a full page load, as the old anchor did.
+ *
+ * Signed out means the server said so: the page is left only after a success
+ * response. Any failure (offline, 403, 5xx) rejects and leaves the caller
+ * where it was, still signed in, so the caller can say so. Never swallow it
+ * here: on a shared computer a screen that looks signed out over a live
+ * session is worse than an error. And never fall back to a GET.
  */
 export async function signOutAndLeave() {
-  let to = "/login";
-  try {
-    const body = await logout();
-    if (body?.redirect) to = body.redirect;
-  } catch {
-    // fall through to the login page
-  }
-  window.location.assign(to);
+  const body = await logout();
+  window.location.assign(body?.redirect || "/login");
 }
 
 /**
