@@ -163,7 +163,7 @@ export function NamesDrawer({ reopen }) {
       {state.status === "failed" &&
         (state.notReady ? (
           <Banner kind="quiet" title="Names not ready">
-            Ready-made names are not available right now. A feel still works; the first one takes a little longer.
+            Ready-made names are not available. A feel still works; the first one takes a little longer.
           </Banner>
         ) : (
           <Banner

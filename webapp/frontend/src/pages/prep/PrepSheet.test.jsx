@@ -195,7 +195,7 @@ describe("the sheet", () => {
     );
     expect(screen.getByRole("textbox", { name: "Beat 2" })).toHaveValue("Sallow Reach ferry");
     // Nothing carried, nothing kept: each says so rather than standing empty.
-    expect(screen.getByText(/Nothing is carried forward/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing carried forward/)).toBeInTheDocument();
     expect(screen.getByText("Nothing drafted yet.")).toBeInTheDocument();
   });
 
@@ -233,7 +233,7 @@ describe("the sheet", () => {
     // The plain line under it, whole (#1020).
     expect(
       screen.getByText(
-        "Prep is for the GMs of this campaign: it is where a GM gets each session ready. What the table sees of it arrives on the night.",
+        "Prep is for the GMs of this campaign. What the table sees of it arrives on the night.",
       ),
     ).toBeInTheDocument();
     await waitFor(() =>
@@ -336,7 +336,7 @@ describe("the plan (D38)", () => {
     );
     renderAt();
     expect(
-      await screen.findByText("Still drafting after a minute. It will appear here when it is done."),
+      await screen.findByText("Still drafting after a minute. It will appear here."),
     ).toBeInTheDocument();
   });
 

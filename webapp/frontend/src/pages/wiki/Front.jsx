@@ -352,8 +352,8 @@ export default function Front() {
       <Doc className="qb qb-wiki" label={WIKI} title={WIKI} lead={lead}>
         <p className="muted">
           {gm
-            ? "Nothing is written down yet. Pages appear here as you write them, and as you approve what each recording suggests."
-            : "Nothing is written down yet. Pages appear here as the GMs write them and as the story goes."}
+            ? "Nothing written yet. Pages appear as you write them and as you approve what recordings suggest."
+            : "Nothing written yet. Pages appear here as the GMs write them."}
         </p>
         {gm && (
           <div className="row-wrap" style={{ marginTop: "var(--sp-4)" }}>

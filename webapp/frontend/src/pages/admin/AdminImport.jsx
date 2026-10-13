@@ -95,7 +95,7 @@ export default function AdminImport() {
   return (
     <AdminDoc
       section="Import a campaign"
-      lead="A Quest Board export, brought in as a new campaign. It is the same as New campaign → Import a file on Home, here for doing it on someone else's behalf."
+      lead="A Quest Board export, brought in as a new campaign. Same as New campaign → Import a file on Home, but on someone else's behalf."
     >
       <Section first>
         <Form onSubmit={() => file && !runImport.busy && runImport.run(file)}>

@@ -364,9 +364,7 @@ export default function AdminNotices() {
         </div>
 
         {list.failed ? (
-          <Banner kind="warn" title="The notices would not load" actions={<Button size="sm" onClick={list.retry}>Try again</Button>}>
-            Try again in a moment.
-          </Banner>
+          <Banner kind="warn" title="The notices would not load" actions={<Button size="sm" onClick={list.retry}>Try again</Button>} />
         ) : list.status !== "done" ? (
           <Busy>Loading…</Busy>
         ) : shown.length === 0 ? (

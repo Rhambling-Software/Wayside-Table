@@ -177,8 +177,7 @@ function MakeOursDialog({ entry, campaignId, onClose }) {
     >
       <Field label="Its name here" value={title} maxLength={300} onChange={(e) => setTitle(e.target.value)} />
       <p style={{ margin: 0 }}>
-        A new page in the wiki, for the GMs until you share it, starting from this entry. It keeps a link back to the rules
-        entry.
+        A new wiki page from this entry, for the GMs until you share it. It links back to the rules entry.
       </p>
       {error && <InlineError>{error}</InlineError>}
     </Modal>
@@ -352,7 +351,7 @@ export default function Rules() {
       className="qb qb-wiki"
       label={`The wiki · ${RULES_AND_BESTIARY}`}
       title={RULES_AND_BESTIARY}
-      lead="The game system’s rules and creatures, from its content pack, and this table’s house rules."
+      lead="The game system’s rules and creatures, and this table’s house rules."
       meta={
         gm ? (
           <Link className="btn btn--ghost btn--sm" to={`/campaigns/${campaignId}/wiki/new`}>

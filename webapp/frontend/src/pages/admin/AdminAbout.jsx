@@ -90,9 +90,9 @@ function AboutForm({ about, ownerName }) {
           placeholder="for a few groups of friends"
           hint={
             <>
-              Optional, and one line. It finishes the sentence on the front door: “
+              Optional, one line. It finishes the front door sentence: “
               <b>{form.server_name || "Quest Board"}</b> is run by {form.operator_name || "you"}
-              <span className="faint">, …</span>”. Left empty, the sentence simply ends after who runs it.
+              <span className="faint">, …</span>”. Left empty, it ends after who runs it.
             </>
           }
         />
@@ -113,7 +113,7 @@ function AboutForm({ about, ownerName }) {
       <Section title={<><Icon name="lock" /> The privacy policy</>}>
         <p className="muted" style={{ marginTop: 0, maxWidth: "64ch" }}>
           Every server starts from the same text: what is kept, for how long, who can see it, and how to have
-          it removed. What you write here goes above it, in your own voice.
+          it removed. What you write goes above it.
         </p>
         <Textarea
           label="In your words"
@@ -164,11 +164,11 @@ export default function AdminAbout() {
   return (
     <AdminDoc
       section="About this server"
-      lead="What the public pages say about this server, and where its administrator's guide is. The retention lines on the privacy page are not here: they follow Recording & retention."
+      lead="What the public pages say about this server, and where its administrator's guide is. The privacy page's retention lines follow Recording & retention."
     >
       {load.failed ? (
         <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
-          Nothing has changed. Try again in a moment.
+          Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (
         <Busy>Loading…</Busy>

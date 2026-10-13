@@ -115,9 +115,7 @@ export default function AdminCampaigns() {
       lead="Every campaign on this server, whether you are in it or not. What is in each is its members' business: this is who and how, never what."
     >
       {load.failed ? (
-        <Banner kind="warn" title="The campaigns would not load" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
-          Try again in a moment.
-        </Banner>
+        <Banner kind="warn" title="The campaigns would not load" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       ) : load.status !== "done" ? (
         <Busy>Loading every campaign…</Busy>
       ) : load.result.length === 0 ? (

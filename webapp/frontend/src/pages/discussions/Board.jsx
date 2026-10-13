@@ -29,7 +29,7 @@ import "./Discussions.css";
 
 /** T12(a)'s sentence (D176): the drawing's lead, said only while there is nothing. */
 export const BOARD_LEAD =
-  "Questions for the table, rumours about quests, and anything worth keeping out of the Discord scroll. Threads about one article or one session are here too, and on its Talk tab.";
+  "Questions for the table, rumours about quests, and anything worth keeping out of the Discord scroll.";
 
 export default function Board() {
   const { id: campaignId } = useParams();

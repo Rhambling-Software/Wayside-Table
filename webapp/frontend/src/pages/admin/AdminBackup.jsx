@@ -49,9 +49,7 @@ function LastRuns({ logs, load }) {
   return (
     <Section title={<><Icon name="recap" /> The last runs</>}>
       {load.failed ? (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
-          Try again in a moment.
-        </Banner>
+        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       ) : load.status !== "done" ? (
         <Busy>Loading…</Busy>
       ) : logs.length === 0 ? (
@@ -238,7 +236,7 @@ export default function AdminBackup() {
     >
       {load.failed ? (
         <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
-          Nothing has changed. Try again in a moment.
+          Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (
         <Busy>Loading backup settings…</Busy>

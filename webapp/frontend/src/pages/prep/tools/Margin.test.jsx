@@ -398,7 +398,7 @@ describe("Names (IS-343)", () => {
     renderAt();
     const drawer = await openDrawer("Names");
     await userEvent.click(within(drawer).getByRole("button", { name: "Get names" }));
-    expect(await within(drawer).findByText(/Ready-made names are not available right now/)).toBeInTheDocument();
+    expect(await within(drawer).findByText(/Ready-made names are not available/)).toBeInTheDocument();
   });
 });
 

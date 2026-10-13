@@ -369,7 +369,7 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     await user.click(screen.getByRole("radio", { name: /Deception/ }));
     await user.click(await screen.findByRole("button", { name: "Next: what changes" }));
     await user.click(await screen.findByRole("button", { name: "Reach level 7" }));
-    expect(await screen.findByText(/Nothing was changed: open the sheet again, then level up\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Nothing was changed\. Open the sheet again, then level up\./)).toBeInTheDocument();
   });
 });
 

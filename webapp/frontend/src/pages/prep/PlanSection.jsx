@@ -32,7 +32,7 @@ export const LATE_AFTER = 60_000;
 function Drafting({ since }) {
   const now = useSeconds() * 1000;
   const late = now - Date.parse(since) > LATE_AFTER;
-  if (late) return <Busy>Still drafting after a minute. It will appear here when it is done.</Busy>;
+  if (late) return <Busy>Still drafting after a minute. It will appear here.</Busy>;
   return (
     <Busy since={Date.parse(since)} usually="usually under a minute">
       Drafting from the sheet above
