@@ -16,6 +16,12 @@ it("lasts until the session's end when it has one", () => {
   );
 });
 
+it("ignores an end that is not after the start", () => {
+  const stale = session({ end_time: "2026-09-02T03:30:00Z" });
+  expect(eventEnd(stale, 180).toISOString()).toBe("2026-09-22T04:00:00.000Z");
+  expect(eventEnd(session({ end_time: START }), 180).toISOString()).toBe("2026-09-22T04:00:00.000Z");
+});
+
 it("lasts as the series plans when there is no end, and four hours as the last resort", () => {
   expect(eventEnd(session(), 180).toISOString()).toBe("2026-09-22T04:00:00.000Z");
   expect(eventEnd(session()).toISOString()).toBe("2026-09-22T05:00:00.000Z");
