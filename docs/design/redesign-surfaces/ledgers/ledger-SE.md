@@ -176,6 +176,7 @@ Scope read: every line of every file below.
 | SE-155 | Keyboard: Escape cancels an in-progress event rewrite | GM | `SessionDetail.jsx:906-908` | | SESS-4 |
 | SE-156 | Keyboard: Escape cancels the open story-kind picker | GM | `SessionDetail.jsx:1003-1005` | | SESS-4 |
 | SE-157 | Recording panel has no lifecycle gate at all | GM | `RecordingPanel.jsx:207` | renders (and Start/Stop remain live) on a session of *any* status, including completed and cancelled — see Notes | TABLE-4 + SESS-5 |
+| SE-158 | GM: "Remind who hasn't answered" button under "Are you in?" (D302) | GM | `RemindUnanswered.jsx`; mounted `ConfirmedView.jsx` | shown only while someone besides the GM is unanswered; disabled with the reason inside 12 hours of the last nudge; busy "Reminding…"; after sending "Reminded 5 people at 8:02 pm." in the reader's zone; the server's 409 sentence shown on a refusal | SESS-2 |
 
 ## Surfaces found
 

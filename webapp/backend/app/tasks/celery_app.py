@@ -164,6 +164,12 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.poll_session_reminders",
             "schedule": 60.0,  # every minute
         },
+        "poll-rsvp-nudges": {
+            # Nudge the people who have not answered "Are you in?", once, a
+            # campaign-set time before a confirmed session (#1158, D303).
+            "task": "app.tasks.reminder_tasks.poll_rsvp_nudges",
+            "schedule": 60.0,  # every minute, as the reminders are
+        },
         "auto-complete-sessions": {
             "task": "app.tasks.reminder_tasks.auto_complete_sessions",
             "schedule": 300.0,  # every 5 minutes

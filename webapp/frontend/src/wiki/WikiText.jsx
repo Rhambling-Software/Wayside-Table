@@ -91,6 +91,14 @@ export function InlineTokens({ tokens, resolveLink, footnoteIndex }) {
             {tok.value}
           </a>
         );
+      case "outsideImage":
+        // A picture from an outside address (#1138, D297): a link a reader
+        // may follow, never a request made as the page opens.
+        return (
+          <a key={key} className="wtx-link wtx-link--web" href={tok.href} target="_blank" rel="noopener noreferrer">
+            {tok.alt || tok.src}
+          </a>
+        );
       case "image":
         return <img key={key} className="wtx-img" src={tok.src} alt={tok.alt} loading="lazy" />;
       default:

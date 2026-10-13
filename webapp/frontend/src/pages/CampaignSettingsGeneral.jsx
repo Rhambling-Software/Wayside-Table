@@ -74,6 +74,16 @@ const remindersToMinutes = (rows) =>
     .filter((n) => Number.isFinite(n) && n > 0)
     .sort((a, b) => b - a);
 
+/** The automatic nudge (D303): null is off, 2880 (two days) is what a campaign starts with. */
+const NUDGE_OFF_SEED = { value: "2", unit: "days" };
+const seedNudge = (minutes) =>
+  minutes == null ? { on: false, ...NUDGE_OFF_SEED } : { on: true, ...minutesToReminder(minutes) };
+const nudgeToMinutes = (n) => {
+  if (!n.on) return null;
+  const minutes = Math.round(Number(n.value) * UNIT_MINUTES[n.unit]);
+  return Number.isFinite(minutes) && minutes > 0 ? minutes : null;
+};
+
 /** The form's own shape, from the campaign the page was handed. */
 function seed(campaign) {
   return {
@@ -86,6 +96,7 @@ function seed(campaign) {
     description: campaign.description ?? "",
     timezone: campaign.timezone ?? "",
     reminders: (campaign.reminder_offsets_minutes ?? []).map(minutesToReminder),
+    nudge: seedNudge(campaign.rsvp_nudge_minutes),
     quorum: campaign.quorum_min_players == null ? "" : String(campaign.quorum_min_players),
     voteHours: campaign.vote_auto_close_hours == null ? "" : String(campaign.vote_auto_close_hours),
     advancement: campaign.advancement === "milestone" ? "milestone" : "xp",
@@ -360,6 +371,63 @@ function Reminders({ rows, onChange }) {
   );
 }
 
+/* ── Nudge people who haven't answered (D303) ─────────────────────────────── */
+
+const NUDGE_LABEL = "Nudge people who haven’t answered";
+
+function Nudge({ value, onChange }) {
+  const set = (patch) => onChange({ ...value, ...patch });
+  return (
+    <div className="form__row">
+      <span className="form__lab">{NUDGE_LABEL}</span>
+      {value.on ? (
+        <div className="slots">
+          <div className="slot">
+            <input
+              className="field slot__amount"
+              type="number"
+              min="1"
+              inputMode="numeric"
+              aria-label={`${NUDGE_LABEL} · how long before`}
+              value={value.value}
+              onChange={(e) => set({ value: e.target.value })}
+            />
+            <select
+              className="field slot__unit"
+              aria-label={`${NUDGE_LABEL} · unit`}
+              value={value.unit}
+              onChange={(e) => set({ unit: e.target.value })}
+            >
+              {UNITS.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Turn off the nudge"
+              onClick={() => set({ on: false })}
+            >
+              Turn off
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button variant="ghost" size="sm" className="qb-set__add" onClick={() => set({ on: true })}>
+          + Turn on the nudge
+        </Button>
+      )}
+      <p className="form__hint">
+        {value.on
+          ? "Once before a confirmed session, naming only who hasn’t answered."
+          : "Off. Nobody is nudged unless you press Remind on the session."}
+      </p>
+    </div>
+  );
+}
+
 /* ── Written for another system (CA-099, CA-100, CA-101) ──────────────────── */
 
 function Conversion({ campaignId, system }) {
@@ -487,6 +555,7 @@ function GeneralForm({ campaignId, campaign }) {
       description: form.description.trim() || null,
       timezone: form.timezone || null,
       reminder_offsets_minutes: minutes.length > 0 ? minutes : null,
+      rsvp_nudge_minutes: nudgeToMinutes(form.nudge),
       quorum_min_players: quorum > 0 ? quorum : null,
       vote_auto_close_hours: hours > 0 ? hours : null,
       advancement: form.advancement,
@@ -556,6 +625,8 @@ function GeneralForm({ campaignId, campaign }) {
           </Select>
 
           <Reminders rows={form.reminders} onChange={(reminders) => set({ reminders })} />
+
+          <Nudge value={form.nudge} onChange={(nudge) => set({ nudge })} />
 
           <FormTwo>
             <Field

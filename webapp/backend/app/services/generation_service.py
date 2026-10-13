@@ -52,6 +52,7 @@ from app.services.llm_service import (
 )
 from app.services.llm_service import truncate as llm_truncate
 from app.services.llm_service import truncate_keeping_ends as llm_truncate_keeping_ends
+from app.services.session_label import display_title
 
 # Defaults for the context builders — how much campaign material to fold into a
 # prompt before it gets unwieldy for a local model. Tuned conservatively; a tool
@@ -215,7 +216,7 @@ async def recent_sessions_context(
         return ""
     lines = []
     for position, session in enumerate(sessions):
-        title = session.title or "Untitled session"
+        title = display_title(session)
         # sessions is ordered newest-first, so position 0 is the session the
         # group just played — the one a prep sheet is actually reasoning from.
         if position == 0:

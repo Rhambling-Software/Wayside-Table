@@ -59,6 +59,7 @@ from app.models.plot_thread import PlotThread as PlotThread  # noqa: F401
 from app.models.session_series import (
     SessionSeries as SessionSeries,
     SeriesCadence as SeriesCadence,
+    SessionSeriesSkip as SessionSeriesSkip,
 )  # noqa: F401
 from app.models.user_availability import (
     UserWeeklyAvailability as UserWeeklyAvailability,

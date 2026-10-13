@@ -315,8 +315,9 @@ function parseLinkInner(inner) {
  * `**` are adjacent in one continuous string again, which they are not if
  * atoms are cut out of it only after emphasis has already looked for them.
  */
-const SAFE_HREF = /^(https?:\/\/|mailto:)/i;
-const SAFE_SRC = /^(https?:\/\/|\/api\/campaigns\/[\w-]+\/files\/|\/media\/)/i;
+import { isOwnPicture, outsidePictureHref } from "./ownPicture.js";
+
+const SAFE_HREF =/^(https?:\/\/|mailto:)/i;
 
 export function extractAtoms(src) {
   const keep = [];
@@ -333,13 +334,16 @@ export function extractAtoms(src) {
     put({ type: "link", embed: bang === "!", ...parseLinkInner(inner) }),
   );
   text = text.replace(/\[\^([^\]\s]+)\]/g, (m, label) => put({ type: "footnoteRef", label }));
-  // A picture and a web link (the editor's ▣ and ↗, lane 8 PR P3). Only an
-  // address that is safe to hand the browser becomes one — a web address,
-  // or a picture this server serves (a page's private files route, or the
-  // public media alias); anything else (`javascript:`, `data:`) stays text.
-  text = text.replace(/!\[([^\]\n]*)\]\(([^()\s]+)\)/g, (m, alt, src) =>
-    SAFE_SRC.test(src) ? put({ type: "image", alt, src }) : m,
-  );
+  // A picture and a web link (the editor's ▣ and ↗, lane 8 PR P3). A picture
+  // is drawn only when this app stores it (`ownPicture.js`, #1138, D297); one
+  // from an outside address is a link to it, so no request is made as the
+  // page opens; anything else (`javascript:`, `data:`, a path of ours that is
+  // not a picture) stays the characters typed.
+  text = text.replace(/!\[([^\]\n]*)\]\(([^()\s]+)\)/g, (m, alt, src) => {
+    if (isOwnPicture(src)) return put({ type: "image", alt, src });
+    const href = outsidePictureHref(src);
+    return href ? put({ type: "outsideImage", alt, src, href }) : m;
+  });
   text = text.replace(/\[([^\]\n]+)\]\(([^()\s]+)\)/g, (m, label, href) =>
     SAFE_HREF.test(href) ? put({ type: "weblink", href, value: label }) : m,
   );
@@ -419,6 +423,7 @@ function atomSource(atom) {
     case "footnoteRef":
       return `[^${atom.label}]`;
     case "image":
+    case "outsideImage":
       return `![${atom.alt}](${atom.src})`;
     case "weblink":
       return `[${atom.value}](${atom.href})`;

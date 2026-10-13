@@ -14,6 +14,7 @@ Payload shape from Quest Board (all events):
         "event_id": "<UUID>",   # stamped by the backend; used for idempotency
         "event_type": "session_proposed" | "session_confirmed"
                      | "session_reminder" | "session_vote_reminder"
+                     | "rsvp_nudge"
                      | "session_cancelled" | "vote_update",
         "session_id": "<UUID>",
         "campaign_id": "<UUID>",
@@ -73,6 +74,10 @@ extra fields by event_type:
                           open_threads: list[str] (optional, final reminder only)
     session_vote_reminder — title, campaign_name, discord_user_ids,
                           unlinked_names, nonresponder_count
+    rsvp_nudge          — confirmed_time: ISO-8601 str, discord_user_ids,
+                          unanswered_count (D302, D303: who has not answered
+                          "Are you in?"; the post gets the confirmed post's
+                          RSVP reactions; no title or name is read)
     session_cancelled   — title: str, campaign_name: str, reason: str | None,
                           cancelled_by: str (optional), confirmed_time (optional)
     session_completed   — title: str, campaign_name: str,
@@ -520,6 +525,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "session_confirmed": self._handle_confirmed,
             "session_reminder": self._handle_reminder,
             "session_vote_reminder": self._handle_vote_reminder,
+            "rsvp_nudge": self._handle_rsvp_nudge,
             "session_cancelled": self._handle_cancelled,
             "session_completed": self._handle_session_completed,
             "session_at_risk": self._handle_session_at_risk,
@@ -1017,8 +1023,17 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         ]
         await channel.send(
             content=faces.vote_nudge(extra, poll_url),
+            # Exactly the ids the line mentions (vote_nudge names the first 40),
+            # and only if they are all digits: a <@id> typed into a title or a
+            # name is then text and pings nobody.
             allowed_mentions=discord.AllowedMentions(
-                users=True, roles=False, everyone=False
+                everyone=False,
+                roles=False,
+                users=[
+                    discord.Object(id=int(u))
+                    for u in discord_user_ids[:40]
+                    if u.isascii() and u.isdigit()
+                ],
             ),
         )
         log.info(
@@ -1026,6 +1041,51 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             session_id,
             len(discord_user_ids),
             len(extra.get("unlinked_names") or []),
+        )
+
+    async def _handle_rsvp_nudge(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """D302, D303: one line asking the unanswered, once, with the RSVP reactions.
+
+        The line holds no text a person typed (``faces.rsvp_nudge``). It pings
+        only the exact ids it names. It is then an RSVP message like the
+        confirmed post: the same three reactions and the same mapping, so a
+        ✅ ❌ or ❔ on it becomes an answer through the voting cog's one
+        attendance path.
+        """
+        ids: list[int] = []
+        for raw in extra.get("discord_user_ids") or []:
+            uid = str(raw)
+            if uid.isascii() and uid.isdigit() and int(uid) not in ids:
+                ids.append(int(uid))
+        message = await channel.send(
+            content=faces.rsvp_nudge(extra),
+            allowed_mentions=discord.AllowedMentions(
+                everyone=False,
+                roles=False,
+                users=[discord.Object(id=i) for i in ids[:40]],
+            ),
+        )
+        # The mapping first: the post is out, and a reaction that cannot be
+        # seeded (Add Reactions not granted) must not leave it unanswerable
+        # for people who add the emoji themselves.
+        await self._store_message_map(
+            message.id, session_id, [], map_type="attendance", channel_id=channel.id
+        )
+        for emoji in _ATTENDANCE_EMOJIS:
+            try:
+                await message.add_reaction(emoji)
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                log.warning(
+                    "Could not seed %s on the rsvp_nudge for session %s: %s",
+                    emoji, session_id, exc,
+                )
+                break
+            await asyncio.sleep(0.5)
+        log.info(
+            "Posted rsvp_nudge (session_id=%s message_id=%d ids=%d)",
+            session_id, message.id, len(ids),
         )
 
     async def _handle_cancelled(

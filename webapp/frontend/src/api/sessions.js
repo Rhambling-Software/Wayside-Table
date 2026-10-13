@@ -48,6 +48,12 @@ export const cancelSession = (sessionId, reason = "") =>
     body: JSON.stringify({ reason: reason.trim() || null }),
   });
 
+// Deleting a session nothing has happened on (D298, #1156): removed for good,
+// nobody told. A session with anything on it is refused (409) and can only be
+// cancelled. `DELETE /api/sessions/:id` still cancels.
+export const deleteSession = (sessionId) =>
+  request(`/api/sessions/${sessionId}/delete`, { method: "POST" });
+
 export const confirmSession = (sessionId, timeSlotId = null) =>
   request(`/api/sessions/${sessionId}/confirm`, {
     method: "POST",
@@ -180,6 +186,11 @@ export const setMyRsvp = (sessionId, status) =>
     method: "PUT",
     body: JSON.stringify({ status }),
   });
+
+// Remind who hasn't answered (D302, #1158) — GM-only. The server answers
+// `{ reminded, via, at }`, or a 409 whose `detail` is the sentence to show.
+export const remindUnanswered = (sessionId) =>
+  request(`/api/sessions/${sessionId}/remind-unanswered`, { method: "POST" });
 
 // ── Attendance auto-fill proposals (#114) — GM-only ────────────────────────────
 

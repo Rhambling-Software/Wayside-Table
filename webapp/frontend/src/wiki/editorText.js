@@ -47,7 +47,6 @@ const WRAP = {
   strike: ["~~", "~~", "struck text"],
   link: ["[[", "]]", "Page title"],
   url: ["[", "](https://)", "link text"],
-  img: ["![", "](https://)", "what it shows"],
 };
 
 /** Put at the start of the caret's line. */

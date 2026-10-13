@@ -48,8 +48,9 @@ describe("parseInline · the allow-list mode", () => {
     expect(toks).toEqual([{ type: "text", value: "[[T|t]] ![x](https://evil.example/p.png)" }]);
   });
 
-  it("is not the default: the article still reads images and web links", () => {
-    expect(parseInline("![x](https://example.org/p.png)")[0].type).toBe("image");
+  it("is not the default: the article still reads pictures and web links, an outside picture as a link", () => {
+    expect(parseInline("![x](/api/campaigns/c-1/files/f-1)")[0].type).toBe("image");
+    expect(parseInline("![x](https://example.org/p.png)")[0].type).toBe("outsideImage");
   });
 });
 
