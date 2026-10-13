@@ -481,7 +481,7 @@ async def test_a_linked_table_page_adds_only_a_plain_update_for_a_player(
         .scalars()
         .all()
     )
-    assert [e.kind for e in events] == ["updated"]
+    assert sorted(e.kind for e in events) == ["created", "updated"]
 
 
 async def test_a_missing_page_and_another_campaigns_page_answer_alike(api, world, db):

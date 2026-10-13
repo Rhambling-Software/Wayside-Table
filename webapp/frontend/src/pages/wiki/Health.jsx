@@ -241,7 +241,11 @@ export default function Health() {
     const key = mentionKey(u);
     if (linking.has(key)) return;
     mark(setLinking, key, true);
-    setLinkError(({ [key]: _gone, ...rest }) => rest);
+    setLinkError((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
     try {
       const done = await linkWikiMention(campaignId, u.from.id, u.to.id);
       setLines((prev) => ({

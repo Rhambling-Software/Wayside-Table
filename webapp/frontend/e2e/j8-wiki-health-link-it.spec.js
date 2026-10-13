@@ -67,7 +67,7 @@ test.describe("J8 — Link it on Wiki health (#1157)", () => {
     await dana.context?.close();
   });
 
-  test("Link it links the mention in one press, and Undo puts the page back", async ({}, testInfo) => {
+  test("Link it links the mention in one press, and Undo puts the page back", async (_fixtures, testInfo) => {
     const project = testInfo.project.name;
     const { page } = dana;
     await page.goto(`/campaigns/${campaignId}/wiki/health`);
@@ -92,7 +92,7 @@ test.describe("J8 — Link it on Wiki health (#1157)", () => {
     await expect(page.getByRole("button", { name: `Link it: ${targetTitle} in ${mentionerTitle}` })).toHaveCount(0);
   });
 
-  test("Undo from the line puts the page back", async ({}, testInfo) => {
+  test("Undo from the line puts the page back", async (_fixtures, testInfo) => {
     const project = testInfo.project.name;
     const { page } = dana;
     // The first test linked it; make a new mention to undo.
