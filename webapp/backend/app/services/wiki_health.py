@@ -39,7 +39,7 @@ from app.models.lore_entry import (
 )
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import Session
-from app.services import wiki_links, wiki_text
+from app.services import wiki_audience, wiki_links, wiki_text
 
 #: Above this many live pages, a duplicate scan (O(n^2) over titles) is
 #: skipped rather than made to pay for itself with a slow request; the GM
@@ -475,6 +475,18 @@ async def link_mention(
         or target.proposed_by_bot
     ):
         raise LinkMentionError(404, "Lore entry not found")
+    if wiki_audience.is_unidentified(target) or not wiki_audience.can_see_page(
+        wiki_text.TABLE_VIEWER, target
+    ):
+        # The link writes the page's name into this page's text, which anyone
+        # who may edit or read it as source sees; a page the whole table may
+        # not know of keeps its name out of it. (A GM can still link it by
+        # hand in the editor.)
+        raise LinkMentionError(
+            422,
+            "That page isn't shared with everyone, so its name can't be "
+            "written into this one from here. Link it in the editor.",
+        )
 
     already = await db.scalar(
         select(LoreLink.id)

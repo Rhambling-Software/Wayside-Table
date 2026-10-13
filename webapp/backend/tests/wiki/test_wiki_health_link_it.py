@@ -127,7 +127,7 @@ async def test_a_qualified_title_is_written_in_full(api, world, db):
     assert row.to_entry_id == town.id
 
 
-async def test_a_title_two_pages_share_is_not_guessed(
+async def test_a_title_two_pages_share_is_linked_by_the_name_only_this_one_has(
     api, world, db
 ):
     mine = await _page(db, world, "Marsh", "")
@@ -137,9 +137,9 @@ async def test_a_title_two_pages_share_is_not_guessed(
     page = await _page(db, world, "Ledger", "Marsh was there.")
     # Which page "Marsh" means is the GM's to say; nothing here guesses.
     first = await _link(api, world, page, mine)
-    assert first.status_code == 422, (first.text, await _body(db, page))
-    assert "more than one page" in first.json()["detail"]
-    assert await _body(db, page) == "Marsh was there."
+    # The title is shared, so the link goes through the name only this page has.
+    assert first.status_code == 200, first.text
+    assert await _body(db, page) == "[[Old Marsh|Marsh]] was there."
     assert other.id != mine.id
 
 
@@ -419,9 +419,7 @@ def test_a_page_over_the_cap_is_not_searched():
 # -- What a player can see afterwards -----------------------------------------
 
 
-async def test_a_players_view_after_linking_a_gm_only_page_shows_nothing_of_it(
-    api, world, db
-):
+async def test_a_page_the_table_cannot_see_is_not_named_in_the_text(api, world, db):
     secret = await api(
         "dana",
         "POST",
@@ -436,30 +434,48 @@ async def test_a_players_view_after_linking_a_gm_only_page_shows_nothing_of_it(
     assert secret.status_code == 201, secret.text
     secret_id = secret.json()["id"]
     page = await _page(db, world, "Ledger", "Beware the hollow king tonight.")
+    before = await _body(db, page)
     r = await api(
         "dana",
         "POST",
         f"{_camp(world)}/lore/{page.id}/link-mention",
         json={"to": secret_id},
     )
-    assert r.status_code == 200, r.text
-    assert (
-        await _body(db, page) == "Beware [[The Hollow King|the hollow king]] tonight."
+    assert r.status_code == 422, r.text
+    assert "Hollow King" not in r.text
+    assert await _body(db, page) == before
+
+    # Nothing of it reaches a player: not the page, not History, not Recent
+    # changes (the page was not edited, so there is nothing to show).
+    for url in (
+        f"{_camp(world)}/lore/{page.id}",
+        f"{_camp(world)}/wiki/recent",
+        f"{_camp(world)}/lore/{page.id}/versions",
+    ):
+        seen = await api("ade", "GET", url)
+        assert "Hollow King" not in seen.text
+        assert secret_id not in seen.text
+    versions = (
+        (
+            await db.execute(
+                select(LoreEntryVersion).where(LoreEntryVersion.lore_entry_id == page.id)
+            )
+        )
+        .scalars()
+        .all()
     )
+    assert versions == []
 
-    article = await api("ade", "GET", f"{_camp(world)}/lore/{page.id}")
-    assert article.status_code == 200
-    seen = [
-        article.text,
-        (await api("ade", "GET", f"{_camp(world)}/wiki/recent")).text,
-        (await api("ade", "GET", f"{_camp(world)}/lore/{page.id}/versions")).text,
-    ]
-    for text in seen:
-        assert "Hollow King" not in text
-        assert secret_id not in text
-    # The words stay, as plain words.
-    assert "hollow king" in article.text
 
+async def test_a_linked_table_page_adds_only_a_plain_update_for_a_player(
+    api, world, db
+):
+    odile = await _page(db, world, "Odile Marsh")
+    page = await _page(db, world, "Ledger", "Odile Marsh came.")
+    assert (await _link(api, world, page, odile)).status_code == 200
+    recent = await api("ade", "GET", f"{_camp(world)}/wiki/recent")
+    assert recent.status_code == 200
+    assert "Linked" not in recent.text
     events = (
         (await db.execute(select(WikiEvent).where(WikiEvent.lore_entry_id == page.id)))
         .scalars()
