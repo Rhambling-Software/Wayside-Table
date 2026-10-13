@@ -202,7 +202,7 @@ export default function AdminIndex() {
   };
 
   return (
-    <AdminDoc index lead="Everything about this server rather than any one campaign. Only its administrators see it.">
+    <AdminDoc index lead="About this server, not any one campaign. Only its administrators see it.">
       {owner.status === "done" && owner.result.open_offer && (
         <OwnerOffer offer={owner.result.open_offer} ownerName={owner.result.owner_name} onResolved={reload} />
       )}

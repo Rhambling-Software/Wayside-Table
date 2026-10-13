@@ -614,7 +614,7 @@ export default function Editor() {
     return (
       <Doc className="qb qb-wiki ed" before={back(displayTitle(entry))} label={WIKI} title="You can read this page, not change it">
         <p className="muted">
-          In this campaign, who may change a page is set in the wiki's settings. Ask a GM, or say what should change in
+          Who may change a page is set in the wiki's settings. Ask a GM, or say what should change in
           the page's Talk tab.
         </p>
         <div className="row-wrap">
@@ -630,7 +630,7 @@ export default function Editor() {
     return (
       <Doc className="qb qb-wiki ed" before={back(isNew ? WIKI : displayTitle(entry))} label={WIKI} title="Sent to the GM">
         <p className="muted">
-          It waits in Suggested wiki updates, and nothing changes until a GM accepts it. What you wrote is kept with it.
+          It waits in Suggested wiki updates until a GM accepts it. What you wrote is kept with it.
         </p>
         <div className="row-wrap">
           <Link className="btn btn--primary" to={backTo}>
@@ -738,7 +738,7 @@ export default function Editor() {
 
       {suggestOnly && (
         <Banner kind="info" title="A GM decides whether it goes in">
-          In this campaign players suggest. Yours goes to Suggested wiki updates, and nothing changes until a GM accepts it.
+          Yours goes to Suggested wiki updates, and nothing changes until a GM accepts it.
         </Banner>
       )}
 

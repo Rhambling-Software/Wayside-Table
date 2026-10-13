@@ -76,9 +76,7 @@ function Queue() {
   return (
     <Section first title={<><Icon name="live" /> Right now</>}>
       {load.failed ? (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
-          Try again in a moment.
-        </Banner>
+        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       ) : load.status !== "done" ? (
         <Busy>Loading…</Busy>
       ) : rows.length === 0 ? (
@@ -130,9 +128,7 @@ function Secrets() {
   if (load.failed) {
     return (
       <Section title={<><Icon name="lock" /> Secrets this server can read</>}>
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
-          Try again in a moment.
-        </Banner>
+        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       </Section>
     );
   }

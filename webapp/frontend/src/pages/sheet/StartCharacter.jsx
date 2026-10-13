@@ -617,9 +617,7 @@ function StartCharacterPage() {
         ) : finished ? (
           <p className="muted">This character is already finished. Its sheet is on its page.</p>
         ) : (
-          <Banner kind="warn" title="The character would not load" actions={<Button onClick={load.retry}>Try again</Button>}>
-            Try again in a moment.
-          </Banner>
+          <Banner kind="warn" title="The character would not load" actions={<Button onClick={load.retry}>Try again</Button>} />
         )}
         <Link className="btn btn--ghost btn--sm" to={members}>
           Back to {MEMBERS}

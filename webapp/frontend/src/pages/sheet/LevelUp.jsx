@@ -510,7 +510,7 @@ export default function LevelUp() {
           <p className="muted">{error?.message ?? CANT_LEVEL}</p>
         ) : (
           <Banner kind="warn" title="The level would not load" actions={<Button onClick={() => (load.failed ? load.retry() : ask())}>Try again</Button>}>
-            The sheet is as it was. Try again in a moment.
+            The sheet is as it was.
           </Banner>
         )}
         <Link className="btn btn--ghost btn--sm" to={sheetUrl}>
@@ -614,7 +614,7 @@ export default function LevelUp() {
       {apply.failed && (
         <InlineError id="lu-apply-err" onRetry={apply.error?.status === 409 ? undefined : apply.retry}>
           {apply.error?.status === 409
-            ? "This sheet changed somewhere else since you opened it. Nothing was changed: open the sheet again, then level up."
+            ? "This sheet changed elsewhere since you opened it. Nothing was changed. Open the sheet again, then level up."
             : (apply.error?.message ?? "The level was not reached.")}
         </InlineError>
       )}

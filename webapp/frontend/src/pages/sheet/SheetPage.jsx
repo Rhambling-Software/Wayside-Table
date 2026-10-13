@@ -576,7 +576,7 @@ export default function SheetPage() {
     return (
       <Doc className={shell} label={WIKI}>
         <Banner kind="warn" title={SHEET_WOULD_NOT_LOAD} actions={<Button onClick={entryLoad.retry}>Try again</Button>}>
-          The page is still here. Try again in a moment.
+          The page is still here.
         </Banner>
       </Doc>
     );
@@ -648,7 +648,7 @@ export default function SheetPage() {
     return (
       <Doc className={shell} label={label} title={title}>
         <Banner kind="warn" title={SHEET_WOULD_NOT_LOAD} actions={<Button onClick={sheetLoad.retry}>Try again</Button>}>
-          The page is still here. Try again in a moment.
+          The page is still here.
         </Banner>
         <Link className="btn btn--ghost btn--sm cs__back" to={pageUrl}>
           {OPEN_THE_PAGE}

@@ -271,7 +271,7 @@ function DraftStatus({ draft, kind, stalled, pollError, tooSoon, busy, onCheck, 
             </Button>
           }
         >
-          That is an answer, not a failure: the page never gives the numbers. Write a stat block from scratch instead.
+          The page never gives the numbers. Write a stat block from scratch instead.
         </Banner>
       );
     }
