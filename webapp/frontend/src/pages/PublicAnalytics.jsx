@@ -167,8 +167,8 @@ function HowOften({ a }) {
       </p>
       {played < 2 && (
         <p className="pub__small">
-          <Icon name="warning" /> Two played sessions are needed before an average means
-          anything. This campaign has {played === 1 ? "one" : "none"}.
+          <Icon name="warning" /> An average needs two played sessions. This campaign has{" "}
+          {played === 1 ? "one" : "none"}.
         </p>
       )}
     </>
@@ -249,8 +249,7 @@ export default function PublicAnalytics() {
         <WhoWasThere members={members} />
       )}
       <p className="pub__small">
-        Counted only from sessions made after each person joined, so nobody starts at
-        nothing.
+        Counted only from sessions made after each person joined.
       </p>
     </PublicPage>
   );

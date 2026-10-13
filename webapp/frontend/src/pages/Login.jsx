@@ -61,7 +61,7 @@ export default function Login() {
     <PublicPage head={SIGN_IN}>
       {reason === EXPIRED && (
         <Banner kind="quiet" icon="clock" title="You were signed out">
-          Your session ran out. Sign in again and you will come back to where you were.
+          Your session ran out. Sign in again to pick up where you were.
         </Banner>
       )}
       {reason === DELETED && (
@@ -72,8 +72,7 @@ export default function Login() {
 
       <h1>{SIGN_IN}</h1>
       <p className="pub__lead">
-        Signing in happens with the account you use for Discord or your provider; Quest Board
-        never sees your password.
+        Sign in with your Discord or provider account. Quest Board never sees your password.
       </p>
       <div className="row-wrap">
         {/* The server's, not a route: it leaves for the provider. */}

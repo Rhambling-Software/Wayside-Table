@@ -42,7 +42,7 @@ import {
 import "./TitleIdeas.css";
 
 /** Where they come from. No session number: the product has none (#760). */
-export const IDEAS_HINT = "From the last session’s recap. Pick one to use it.";
+export const IDEAS_HINT = "From the last session’s recap.";
 
 export default function TitleIdeas({ campaignId, isGm, onSelect }) {
   const auto = useId();
@@ -145,8 +145,7 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
 
       {ask.failed ? (
         <p className="form__err qb-ideas__said">
-          <Icon name="warning" /> The model did not answer, so these are still the ideas you
-          had.
+          <Icon name="warning" /> The model did not answer; these are the earlier ideas.
         </p>
       ) : (
         ideas.length > 0 && <p className="form__hint qb-ideas__said">{IDEAS_HINT}</p>

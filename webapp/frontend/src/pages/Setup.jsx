@@ -569,8 +569,7 @@ function RetentionStep({ foot, registerSave }) {
   return (
     <>
       <p className="pub__lead">
-        Every campaign starts from these. The consequence of each is beside it, because this
-        is the one page in setting up a server that is about audio of real people.
+        Every campaign starts from these. The consequence of each is beside it.
       </p>
 
       {policy.busy && <Busy>Reading what this server keeps…</Busy>}

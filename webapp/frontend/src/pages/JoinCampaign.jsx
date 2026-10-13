@@ -63,12 +63,11 @@ const AN_INVITATION = "An invitation";
 /** D65's stop for every dead link there is. One sentence, five reasons. */
 export const DEAD_INVITE_VOICE = "This invitation has run its course.";
 export const DEAD_INVITE_TEXT =
-  "It may have been used up, withdrawn, run out, or the campaign may be gone. " +
+  "It may be used up, withdrawn, expired, or its campaign gone. " +
   "Ask whoever sent it for another.";
 /** Why it says no more than that (D65's second half). */
 const DEAD_INVITE_WHY =
-  "It says no more than that on purpose: otherwise anyone could try codes and learn " +
-  "which ones are real.";
+  "It says no more, so nobody can try codes to learn which ones are real.";
 
 /** IS-196, and only where the campaign actually records. */
 const RECORDS_TEXT =
@@ -220,7 +219,7 @@ export default function JoinCampaign() {
             </Button>
           }
         >
-          This campaign lets its GM approve who joins. You will hear when they have.
+          Its GM approves who joins. You will hear when they do.
         </Banner>
       </PublicPage>
     );
@@ -284,7 +283,7 @@ export default function JoinCampaign() {
                   Sign in to join
                 </Button>
               </div>
-              <p className="pub__small">You will come straight back here afterwards.</p>
+              <p className="pub__small">You will come straight back here.</p>
             </>
           )}
         </>

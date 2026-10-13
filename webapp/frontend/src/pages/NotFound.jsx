@@ -35,7 +35,7 @@ import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { FRONT_DOOR, HELP, HOME, pageTitle } from "../vocabulary.js";
 
 export const LOST_VOICE = "There is no such place on the map.";
-export const LOST_TEXT = "The link may be old, or mistyped. Nothing has gone wrong.";
+export const LOST_TEXT = "The link may be old or mistyped.";
 const NOT_FOUND = "Not found";
 
 export default function NotFound() {

@@ -148,8 +148,8 @@ function HowLong({ policies }) {
           </Button>
         }
       >
-        These two lines are read from the settings rather than typed, so rather than guess
-        at them the page says nothing. Ask whoever runs this server.
+        These two lines come from the settings, and the page will not guess at them. Ask
+        whoever runs this server.
       </Banner>
     );
   }
@@ -169,8 +169,7 @@ function HowLong({ policies }) {
   if (lines.length === 0) {
     return (
       <p className="pub__small">
-        This server is set to something this page does not know how to describe. Ask whoever
-        runs it.
+        This server is set to something this page cannot describe. Ask whoever runs it.
       </p>
     );
   }
@@ -249,8 +248,8 @@ export default function Privacy() {
       <span className="label">{PRIVACY}</span>
       <h1>What this server keeps, and who can see it</h1>
       <p className="pub__lead">
-        Quest Board records people. That is the point of it, so this page says exactly what
-        is kept on this server, for how long, and who can see it.
+        Quest Board records people, so this page says exactly what this server keeps, for how
+        long, and who can see it.
       </p>
 
       {site?.privacy_words && (

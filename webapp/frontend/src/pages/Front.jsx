@@ -52,11 +52,11 @@ const STEPS = [
   ],
   [
     "Play",
-    "Press record when you start. Everyone’s voice is kept on its own track, so the transcript knows who said what.",
+    "Press record. Each voice gets its own track, so the transcript knows who said what.",
   ],
   [
     "Keep",
-    "The next morning there is a summary, the full transcript for the GM, and a wiki that fills itself in: names, places, loose ends.",
+    "Next morning: a summary, the full transcript for the GM, and a wiki that fills itself in with names, places and loose ends.",
   ],
 ];
 

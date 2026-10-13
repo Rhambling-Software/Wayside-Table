@@ -285,7 +285,7 @@ export function NotificationsSection({ state }) {
           </Button>
         }
       >
-        Nothing has changed in them.
+        Nothing has changed.
       </Banner>
     );
   }
