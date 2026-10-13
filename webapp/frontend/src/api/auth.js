@@ -35,6 +35,35 @@ export const updateMe = (data) =>
   });
 
 /**
+ * End the session (#1163). A POST: a GET that signs you out is one any link,
+ * image or prefetch can follow. The server drops the session, clears the
+ * cookie and answers `{ redirect }`, the page to land on.
+ */
+export const logout = () =>
+  request("/auth/logout", {
+    method: "POST",
+    handleUnauthorized: false,
+    cache: false,
+    errorMessage: "Failed to sign out",
+  });
+
+/**
+ * Sign out and leave with a full page load, as the old anchor did. If the
+ * request cannot be made the browser still goes to the login page, which is
+ * where an unauthenticated visitor ends up anyway.
+ */
+export async function signOutAndLeave() {
+  let to = "/login";
+  try {
+    const body = await logout();
+    if (body?.redirect) to = body.redirect;
+  } catch {
+    // fall through to the login page
+  }
+  window.location.assign(to);
+}
+
+/**
  * Admin: list all users.
  */
 export const fetchAdminUsers = () =>

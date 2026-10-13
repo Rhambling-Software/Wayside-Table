@@ -62,6 +62,7 @@ import { StatusBanners } from "./StatusBanners.jsx";
 import { changesAttention, fetchAttention } from "../api/users.js";
 import { fetchMeta } from "../api/meta.js";
 import { fetchMyPlan } from "../api/plan.js";
+import { signOutAndLeave } from "../api/auth.js";
 import { changesTalk, fetchTalkCounts, onTalkRead } from "../api/discussions.js";
 import { changesSafetyWaiting } from "../api/safety.js";
 import { searchCampaign } from "../api/search.js";
@@ -794,9 +795,9 @@ export default function AppFrame() {
 
   const theme = useMemo(() => ({ value: mode, onChange: setMode }), [mode, setMode]);
 
-  // A real navigation, not a route: the server ends the session and decides
-  // where you land, exactly as today's anchor does.
-  const signOut = useCallback(() => window.location.assign("/auth/logout"), []);
+  // A POST, then a real navigation, not a route: the server ends the session
+  // and says where you land (#1163; a GET could be followed by any link).
+  const signOut = useCallback(() => signOutAndLeave(), []);
 
   const meta = contents.metaLines?.length ? (
     contents.metaLines.map((line, i) => (

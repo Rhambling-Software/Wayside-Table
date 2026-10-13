@@ -52,7 +52,7 @@ import {
   useLeaveGuard,
 } from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
-import { deleteMe, updateMe } from "../api/auth.js";
+import { deleteMe, signOutAndLeave, updateMe } from "../api/auth.js";
 import { addPlatformLink, fetchPlatformLinks, removePlatformLink } from "../api/users.js";
 import { exportCampaign, fetchCampaigns } from "../api/campaigns.js";
 import {
@@ -797,7 +797,7 @@ function DataSection({ displayName, campaigns }) {
       // will find it, and the page says the account is gone rather than
       // offering a sign-in button with no explanation.
       rememberSignInReason(DELETED);
-      window.location.href = "/auth/logout";
+      await signOutAndLeave();
     } catch (error) {
       if (error?.status === 409 && error.body?.campaigns?.length) {
         setBlocked(error.body.campaigns);

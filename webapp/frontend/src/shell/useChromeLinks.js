@@ -17,8 +17,8 @@
  * What it deliberately leaves alone:
  *
  *   - anything inside the Book's `<main>`. That is the page, and the pages have
- *     their own `<Link>`s — and their own genuinely native links (`/auth/logout`
- *     ends the session on the server and must be a real navigation).
+ *     their own `<Link>`s — and their own genuinely native links (a full-page navigation such as the sign-out one,
+ *     which POSTs `/auth/logout` and then loads the login page).
  *   - a click someone has already handled (`defaultPrevented`).
  *   - a modified click, a middle click, `target`, `download`, another origin,
  *     and `rel="external"`. All of those mean "not an in-app navigation", and
