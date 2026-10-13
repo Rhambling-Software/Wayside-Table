@@ -259,17 +259,20 @@ async def test_delete_happy_path_tells_nobody(
 
 
 async def test_can_delete_is_on_the_gm_read_and_follows_the_same_answer(
-    db, table, gm_user, player_user, gm_client, player_client
+    db, table, gm_user, player_user, gm_client
 ):
     s = await _session(db, table, gm_user)
-    assert (await gm_client.get(f"/api/sessions/{s.id}")).json()["can_delete"] is True
-    # A player is never offered it.
-    assert (await player_client.get(f"/api/sessions/{s.id}")).json()[
-        "can_delete"
-    ] is False
+    got = (await gm_client.get(f"/api/sessions/{s.id}")).json()
+    assert got["can_delete"] is True
     await _add_note(db, s, gm_user, player_user)
     await db.flush()
     assert (await gm_client.get(f"/api/sessions/{s.id}")).json()["can_delete"] is False
+
+
+async def test_a_player_is_never_offered_delete(db, table, gm_user, player_client):
+    s = await _session(db, table, gm_user)
+    got = (await player_client.get(f"/api/sessions/{s.id}")).json()
+    assert got["can_delete"] is False
 
 
 async def test_a_session_that_is_not_empty_is_refused_in_one_sentence(
@@ -557,12 +560,3 @@ async def test_search_names_an_untitled_session(db, table, gm_user):
     items = await search._sessions(db, table.id, "ferry")
     assert [i.title for i in items] == [f"Session {s.number}"]
 
-
-async def test_zz_debug(db, table, gm_user, gm_client):
-    s = await _session(db, table, gm_user)
-    got = (await gm_client.get(f"/api/sessions/{s.id}")).json()
-    from app.services import session_service as ss
-
-    fresh = await ss.get_session_with_slots(db, s.id)
-    print("DBG", got.get("can_delete"), got.get("my_role"), await session_deletion.not_empty_reason(db, fresh), session_deletion._row_reason(fresh))
-    assert 0

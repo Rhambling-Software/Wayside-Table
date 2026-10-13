@@ -66,7 +66,7 @@ import OnTheMap from "./OnTheMap.jsx";
 import { displayTitle } from "../../wiki/PreviewCard.jsx";
 import { GROUP_ICON, groupOfType } from "../../wiki/entryGroups.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
-import { OPEN_THE_SHEET, WIKI } from "../../vocabulary.js";
+import { OPEN_THE_SHEET, WIKI, sessionLabel } from "../../vocabulary.js";
 import { ArticleMore, DeletedBanner } from "./ArticleMore.jsx";
 import { ArticleHandout } from "./ArticleHandout.jsx";
 import "./Article.css";
@@ -210,7 +210,7 @@ function Appearances({ sessions }) {
         {sessions.map((s) => (
           <li key={s.id}>
             <Link className="linkish" to={`/sessions/${s.id}`}>
-              {s.canonical_name ?? s.title ?? "Untitled session"}
+              {s.canonical_name ?? s.title ?? sessionLabel(s)}
             </Link>
           </li>
         ))}
