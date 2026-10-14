@@ -76,6 +76,15 @@ import { WIKI } from "../../vocabulary.js";
 import { draftKind, draftWords, nothingToConvert, sureWord } from "./draftWords.js";
 import "./Draft.css";
 
+// The draft is the table's view: the server leaves GM-only blocks out of it
+// and puts each back where it was on approve (#1195). Said beside the draft
+// when the page has any, so the GM doesn't take them for dropped.
+export const GM_TEXT_KEPT = "Your GM-only text isn't shown here. It stays on the page when you approve.";
+const GM_BLOCK = /^:::[ \t]*gm\b/m;
+export function hasGmText(text) {
+  return GM_BLOCK.test(text ?? "");
+}
+
 const POLL_INTERVAL_MS = 2000;
 const AUTOSAVE_DEBOUNCE_MS = 1000;
 /** How long the page watches before it says it has stopped (#395). */
@@ -887,6 +896,7 @@ export default function Draft() {
           {kind === "suggestion" ? `${whose} change` : "The draft"}
           {isFailed && <span className="faint"> · cannot be edited while it has failed</span>}
         </h2>
+        {kind !== "suggestion" && hasGmText(entry?.text) && <p className="muted">{GM_TEXT_KEPT}</p>}
         <Field label="Name" value={form.title} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} />
         {HAS_PRONOUNS.has(entryType) && (
           <Field label="Pronouns" value={form.pronouns} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, pronouns: e.target.value }))} />
