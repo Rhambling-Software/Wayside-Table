@@ -11,7 +11,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import Draft, { POLL_TIMEOUT_MS } from "./Draft.jsx";
+import Draft, { GM_TEXT_KEPT, POLL_TIMEOUT_MS, hasGmText } from "./Draft.jsx";
 
 const api = vi.hoisted(() => ({
   fetchCampaigns: vi.fn(),
@@ -169,6 +169,30 @@ describe("a player's suggestion (IS-054)", () => {
 });
 
 describe("a draft, ready", () => {
+  // #1195: the draft leaves GM-only text out, and says so, so the GM does not
+  // take it for dropped.
+  it("says the GM-only text is kept when the page has some", async () => {
+    renderAt();
+    expect(await screen.findByText(GM_TEXT_KEPT)).toBeInTheDocument();
+  });
+
+  it("says nothing about GM-only text when the page has none", async () => {
+    api.fetchLoreEntry.mockResolvedValue(article({ ...ENTRY, text: TABLE_TEXT }));
+    renderAt();
+    expect(await screen.findByLabelText("The text")).toBeInTheDocument();
+    expect(screen.queryByText(GM_TEXT_KEPT)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [":::gm\nA secret.\n:::", true],
+    ["Open text.\n\n:::gm\nA secret.\n:::", true],
+    ["Open text that mentions :::gm in passing.", false],
+    ["", false],
+    [null, false],
+  ])("hasGmText(%j) is %s", (text, expected) => {
+    expect(hasGmText(text)).toBe(expected);
+  });
+
   it("shows the page as the GM reads it beside the draft, and approving replaces it", async () => {
     renderAt();
     expect(await screen.findByRole("heading", { level: 1, name: "Odile Marsh, rephrased" })).toBeInTheDocument();
