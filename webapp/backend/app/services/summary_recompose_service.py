@@ -525,6 +525,9 @@ async def _compose(
         schema_degraded=bool(source.schema_degraded),
         capability_gaps=source.capability_gaps,
         windows_failed=source.windows_failed,
+        # The same transcript windows the source read (#1187).
+        windows_read=source.windows_read,
+        prompt_truncated=source.prompt_truncated,
         beats_collapsed=source.beats_collapsed,
         # hallucination_drops / name_snaps / vocabulary_style stay None: this
         # run did not transcribe, and None is "not measured on this run".

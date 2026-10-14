@@ -3,7 +3,7 @@
  *
  * The head and its lead, the GM's tabs and a player's none (D27), is it ready
  * (the nine states are `read.test.js`'s; here, that the page draws them and
- * what goes with each), the summary, the limited setup, "Does this look
+ * what goes with each), the summary, the parts note, "Does this look
  * right?" (D96), the event log's filters and "… and N more", what was shown,
  * highlights (and their absence for a player with none approved, SE-113),
  * Loot & XP, who was there (attendance, not RSVPs), the notes, and what is
@@ -26,6 +26,7 @@ import * as highlightsApi from "../../api/highlights.js";
 import * as lootApi from "../../api/loot.js";
 import { ApiError } from "../../api/client.js";
 import { FIRST } from "./EventLog.jsx";
+import { PARTS_BODY, PARTS_TITLE, TRUNCATED_WARNING } from "./ReadView.jsx";
 import { HOSTILE, expectInert } from "../../wiki/inert.js";
 import {
   ATTENDANCE,
@@ -316,20 +317,40 @@ describe("what happened", () => {
     expect(within(what).queryByText(/once it is approved/)).not.toBeInTheDocument();
   });
 
-  it("says, quietly and for everyone, when it was summarised with a limited setup", async () => {
-    withSession({
-      summary_limits: [
-        "Speaker names were not available",
-        "The model could only read part of the session at a time",
-      ],
-    });
+  it("says, quietly and for everyone, when it was summarised in parts", async () => {
+    withSession({ summary_note: { truncated: false, parts: 4 } });
     renderPage();
     const what = await section("What happened");
-    const note = within(what).getByText("Summarised with a limited setup").closest(".banner");
-    expect(note).toHaveTextContent(
-      "Speaker names were not available. The model could only read part of the session at a time. An admin can see the detail under Bot settings.",
-    );
+    const note = within(what).getByText(PARTS_TITLE).closest(".banner");
+    expect(note).toHaveTextContent(PARTS_BODY);
     expect(note).toHaveAttribute("role", "status");
+    expect(note.querySelector("svg, .icon")).toBeNull();
+  });
+
+  it("says it the same way for an older run with no window count", async () => {
+    withSession({ summary_note: { truncated: false, parts: null } });
+    renderPage();
+    const what = await section("What happened");
+    expect(within(what).getByText(PARTS_TITLE)).toBeInTheDocument();
+  });
+
+  it("warns plainly when the start of the transcript was cut off", async () => {
+    withSession({ summary_note: { truncated: true, parts: 4 } });
+    renderPage();
+    const what = await section("What happened");
+    const note = within(what).getByText(TRUNCATED_WARNING).closest(".banner");
+    expect(note).toHaveClass("banner--warn");
+    expect(note).toHaveAttribute("role", "alert");
+    expect(within(what).queryByText(PARTS_TITLE)).not.toBeInTheDocument();
+  });
+
+  it("says nothing about the summary's setup when nothing applied", async () => {
+    withSession({ summary_note: null });
+    renderPage();
+    const what = await section("What happened");
+    expect(within(what).queryByText(PARTS_TITLE)).not.toBeInTheDocument();
+    expect(within(what).queryByText(TRUNCATED_WARNING)).not.toBeInTheDocument();
+    expect(within(what).queryByText(/limited setup/)).not.toBeInTheDocument();
   });
 
   it("says, for everyone, what was erased from it — naming nobody (#118)", async () => {

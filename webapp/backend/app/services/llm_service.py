@@ -655,8 +655,12 @@ def _warn_if_prompt_truncated(
     consumed_tokens,
     provider: str,
     prompt_caching: bool = False,
-) -> None:
+) -> bool:
     """Log when a provider reports consuming far fewer prompt tokens than sent.
+
+    Returns True when the warning fired, so the run can record that truncation
+    was detected on it (#1187). False means "not detected", which includes the
+    providers that cannot be checked.
 
     Deliberately a warning rather than a hard failure. Providers that cache a
     prompt prefix legitimately report only the newly evaluated tokens, so a low
@@ -673,13 +677,13 @@ def _warn_if_prompt_truncated(
         # A low count here means "cache hit" at least as often as "truncated",
         # and a warning that cries wolf on every second request trains an
         # operator to ignore the one that matters.
-        return
+        return False
     try:
         consumed = int(consumed_tokens)
     except (TypeError, ValueError):
-        return
+        return False
     if consumed <= 0:
-        return
+        return False
 
     estimated = estimate_tokens(prompt)
     if estimated and consumed < _PROMPT_CONSUMED_MIN_RATIO * estimated:
@@ -692,6 +696,8 @@ def _warn_if_prompt_truncated(
             consumed,
             estimated,
         )
+        return True
+    return False
 
 
 def _check_usage(
@@ -732,7 +738,7 @@ def _check_usage(
         provider=provider.capabilities.name,
         completion_tokens=usage.completion_tokens,
     )
-    _warn_if_prompt_truncated(
+    prompt_truncated = _warn_if_prompt_truncated(
         prompt=prompt,
         consumed_tokens=usage.prompt_tokens,
         provider=provider.capabilities.name,
@@ -748,6 +754,7 @@ def _check_usage(
         checked,
         provider=provider.capabilities.name,
         model=(target.model if target is not None else "") or "",
+        prompt_truncated=prompt_truncated,
     )
     return checked
 

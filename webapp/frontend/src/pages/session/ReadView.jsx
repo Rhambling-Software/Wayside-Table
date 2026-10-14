@@ -9,7 +9,8 @@
  * its sweep (`ShelfLeft`, IS-476). Then:
  *
  * - **What happened**: is it ready (nine states, `read.js`), the summary, the
- *   quiet "Summarised with a limited setup" when it was, **Does this look
+ *   quiet "Summarised in parts" when it was (or a plain warning when the start of
+ *   the transcript was cut off, #1187), **Does this look
  *   right?** for a player while the GM has not approved it (D96), and every
  *   moment the recording heard, folded.
  * - **Shown at the table**, **Highlights**, **Loot & XP** — each only when
@@ -109,9 +110,14 @@ export const leadFor = (session, members, data) =>
     data.attendance.status === "done" ? attendanceRoster(members, data.attendance.result) : null,
   );
 
-/** "Speaker names were not available. …" — each limit as a sentence. */
-const limitsText = (limits) =>
-  limits.map((t) => (/[.!?]$/.test(t) ? t : `${t}.`)).join(" ");
+/**
+ * The summary-note wording, one constant each so a wording change is one line
+ * (#1187; provisional, the owner chooses the final words).
+ */
+export const PARTS_TITLE = "Summarised in parts";
+export const PARTS_BODY = "Expected with this AI setup. An admin can see why under Bot settings.";
+export const TRUNCATED_WARNING =
+  "The start of this session's transcript was cut off before the AI read it, so the summary may miss early events or name people wrongly. An admin can fix this under Bot settings.";
 
 function Summary({ text, links }) {
   const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
@@ -142,7 +148,7 @@ export default function ReadView({
   const state = transcriptState(session, { isGm, members, now });
   const working = stillWorking(session);
   const summary = (session.summary ?? "").trim();
-  const limits = session.summary_limits ?? [];
+  const note = session.summary_note ?? null;
   const asking = !isGm && Boolean(summary) && !session.content_approved_at && !working;
   // The shelf is the GM's, and nobody else may read it.
   const shelf = useRead(fetchShelf, isGm ? session.id : null);
@@ -189,15 +195,16 @@ export default function ReadView({
           <p className="muted sess-read__none">No summary yet.</p>
         )}
 
-        {limits.length > 0 && summary && (
-          <Banner
-            kind="quiet"
-            icon="lock"
-            className="sess-read__limits"
-            title="Summarised with a limited setup"
-          >
-            {limitsText(limits)} An admin can see the detail under Bot settings.
-          </Banner>
+        {note && summary && (
+          note.truncated ? (
+            <Banner kind="warn" className="sess-read__limits">
+              {TRUNCATED_WARNING}
+            </Banner>
+          ) : (
+            <Banner kind="quiet" icon={false} className="sess-read__limits" title={PARTS_TITLE}>
+              {PARTS_BODY}
+            </Banner>
+          )
         )}
 
         <ErasureNotes notes={session.erasure_notes} />

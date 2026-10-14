@@ -3693,6 +3693,7 @@ def process_audio(
                 # ── Usage telemetry: the LLM phase (#357) ────────────────────
                 # Everything under this scope is counted — beat extraction, the
                 # critic, every chunk of prose — without any of them knowing.
+                truncations_before = usage_meter.prompt_truncations
                 with meter_scope(usage_meter):
                     summary = await summarise(
                         transcript,
@@ -3711,6 +3712,11 @@ def process_audio(
                         pronoun_notes=pronoun_notes,
                     )
                 # ─────────────────────────────────────────────────────────────
+                # Did any summarisation call report reading far less than was
+                # sent? Logged before; kept on the run now (#1187).
+                summarisation_record.prompt_truncated = (
+                    usage_meter.prompt_truncations > truncations_before
+                )
 
                 # The events the summary was built from, kept (#332, #333).
                 # They used to live for the length of this task and then not
@@ -7956,6 +7962,12 @@ async def _persist_summarisation_run(
                 # the style in force today says nothing about the transcript a
                 # re-summarisation is reading.
                 vocabulary_style=record.vocabulary_style,
+                # How many windows the transcript was read in, and whether a
+                # truncated prompt was detected (#1187). What the session page
+                # says about the summary comes from these, not from the
+                # capability gaps, which describe what could have gone wrong.
+                windows_read=record.windows_read,
+                prompt_truncated=record.prompt_truncated,
             )
             db.add(run)
             await db.flush()

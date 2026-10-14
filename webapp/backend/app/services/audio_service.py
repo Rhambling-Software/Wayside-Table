@@ -3928,6 +3928,7 @@ def _prose_fallback(record: "SummarisationRecord | None") -> None:
     """
     if record is not None:
         record.windows_failed = None
+        record.windows_read = None
     return None
 
 
@@ -3968,6 +3969,8 @@ async def _summarise_from_beats(
         len(windows),
         context_tokens,
     )
+    if record is not None:
+        record.windows_read = len(windows)
 
     def _note_schema_not_enforced() -> None:
         if record is not None:
@@ -4401,6 +4404,8 @@ async def _summarise_chunked(
     windows = split_transcript_windows(transcript, window_budget)
     if not windows:
         return ""
+    if record is not None:
+        record.windows_read = len(windows)
 
     log.info(
         "Transcript exceeds the prompt budget — summarising in %d window(s) of "
@@ -4615,6 +4620,15 @@ class SummarisationRecord:
     same as one that sent a hundred names. The count is in the worker log; this
     column answers "which mechanism", which is the axis the switch moves.
     """
+
+    windows_read: int | None = None
+    """How many windows the transcript was read in (#1187): 1 when it went in
+    whole, more when it was chunked. ``None`` is "not measured"."""
+
+    prompt_truncated: bool | None = None
+    """Truncation of the prompt's start was detected on this run (#1187): a
+    provider reported consuming far fewer prompt tokens than were sent.
+    ``None`` is "not measured"; False is "checked, not detected"."""
 
     truncated: bool = False
     """The model ran out of output budget somewhere in this run (#338).
@@ -4851,6 +4865,8 @@ async def summarise(
         # Fallback: prose. Worse — chronology and attribution go back to being
         # trusted rather than checked — but a provider that cannot hold a JSON
         # shape should still get a summary. The beats path logs why it declined.
+        if record is not None:
+            record.windows_read = 1
         if window and not fits_in_context(prompt, window):
             summary = await _summarise_chunked(
                 transcript,

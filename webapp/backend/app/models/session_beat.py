@@ -225,6 +225,23 @@ class SummarisationRun(Base):
     which is the convention ``hallucination_drops`` set.
     """
 
+    windows_read: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    """How many windows the transcript was read in for this summary (#1187).
+
+    1 when it went in whole. The session page says "Summarised in parts" only
+    when this is above 1. NULL means "not measured": every run made before this
+    column existed.
+    """
+
+    prompt_truncated: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    """The start of the prompt was detected as cut off on this run (#1187).
+
+    The check that logs "the prompt may have been truncated": a provider
+    reported consuming far fewer prompt tokens than were sent. NULL means "not
+    measured" (older runs); False is "checked, not detected". Not the same as
+    ``truncated``, which is the *output* cap.
+    """
+
     name_snaps: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     """Which character names the transcript had to be corrected to, and how
     often, as ``{canonical name: count}`` (#579).
