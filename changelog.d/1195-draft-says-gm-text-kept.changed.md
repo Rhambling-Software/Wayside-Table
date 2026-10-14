@@ -1,1 +1,0 @@
-- **[webapp] A wiki draft says your GM-only text is kept** (#1195). The draft shows the page as the table reads it and puts every GM-only block back where it was on approve, but never said so, so a GM-only note looked dropped. When the page has GM-only text, the draft now says: "Your GM-only text isn't shown here. It stays on the page when you approve."
