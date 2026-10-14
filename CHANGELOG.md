@@ -10,6 +10,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.5.3] — 2026-10-14
+
+A wiki fix: merging a session's page into an existing one merges again, and a
+draft says the page's GM-only text is kept. Tried on the dev server as
+`4.5.3-rc1`.
+
+**Upgrading from 4.5.2**
+
+- **No database migration, and `BOT_CONTRACT_VERSION` is unchanged (2).** Pull
+  the new images and `docker compose up -d`.
+
+**Changed**
+
+- **[webapp] A wiki draft says your GM-only text is kept** (#1195). The draft shows the page as the table reads it and puts every GM-only block back where it was on approve, but never said so, so a GM-only note looked dropped. When the page has GM-only text, the draft now says: "Your GM-only text isn't shown here. It stays on the page when you approve."
+
+**Fixed**
+
+- **[webapp] Merging a session's page into an existing wiki page merges again, or says it couldn't** (#1195). The merge capped the AI's reply at 2,048 tokens, which a model that thinks before answering could spend entirely, and the empty answer fell back to pasting the new paragraph under the page while the draft read as merged. The reply is uncapped now, like every other wiki rewrite, and a merge draft whose AI call fails is marked failed with the page untouched, so it can be started over.
+
 ## [4.5.2] — 2026-10-14
 
 Richer session events, session titles in bot posts, and a calmer note when a
