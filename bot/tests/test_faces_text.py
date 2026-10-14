@@ -98,6 +98,7 @@ ROWS: dict[str, Row] = {
     "session_heading": _helper(
         "the number and the session's title, for an EMBED TITLE only (#1184, rule 5); tested below"
     ),
+    "title_after": _helper("the session's title after a numbered question, for an EMBED TITLE only (#1184)"),
     "recording_label": _helper("session_heading for a recording post's title"),
     "recording_number": _helper("a recording label cut back to the number, for a description"),
     # ── names of people (rule 2) ─────────────────────────────────────────────
@@ -652,3 +653,23 @@ def test_notification_dm_is_unchanged_by_a_title():
     assert _full(faces.notification_dm({**base, "title": TITLE})) == _full(
         faces.notification_dm(base)
     )
+
+
+def test_the_poll_keeps_its_question_on_the_number_and_puts_the_title_after():
+    extra = _extra(number=14, title=TITLE, campaign_name="Amberwake")
+    assert faces.poll(extra, [("🇦", AT)]).title == (
+        f"When should Session 14 be? · {TITLE} · Amberwake"
+    )
+    assert faces.closed_poll(_poll_embed(), extra).title == (
+        f"Closed: When should Session 14 be? · {TITLE} · Amberwake"
+    )
+    bare = _extra(number=14, campaign_name="Amberwake")
+    assert faces.poll(bare, [("🇦", AT)]).title == "When should Session 14 be? · Amberwake"
+
+
+def test_a_long_poll_title_is_cut_never_the_question_or_campaign():
+    extra = _extra(number=14, title="w" * 400, campaign_name="Amberwake")
+    for embed in (faces.poll(extra, [("🇦", AT)]), faces.closed_poll(_poll_embed(), extra)):
+        assert len(embed.title) == 256
+        assert "When should Session 14 be? · w" in embed.title
+        assert embed.title.endswith("… · Amberwake")

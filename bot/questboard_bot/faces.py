@@ -140,15 +140,27 @@ def session_heading(extra: dict, *, reserve: int = 0) -> str:
     if not (isinstance(number, int) and not isinstance(number, bool) and number > 0):
         return session_name(extra)
     base = f"Session {number}"
+    return base + title_after(extra, reserve + len(base))
+
+
+def title_after(extra: dict, reserve: int = 0) -> str:
+    """" · Smudged Maps" to put after text that already names the session by
+    number, or "" (no number, no real title, or no room). *reserve* is every
+    other character of the embed title. For a title whose question must stay on
+    the number ("When should Session 14 be? · Smudged Maps · Campaign").
+    """
+    number = extra.get("number")
+    if not (isinstance(number, int) and not isinstance(number, bool) and number > 0):
+        return ""
     title = one_line(extra.get("title"))
-    if not title or title in ("Untitled Session", base):
-        return base
-    room = _TITLE_MAX - reserve - len(base) - len(SEP)
+    if not title or title in ("Untitled Session", f"Session {number}"):
+        return ""
+    room = _TITLE_MAX - reserve - len(SEP)
     if room < 2:
-        return base
+        return ""
     if len(title) > room:
         title = title[: room - 1].rstrip() + "…"
-    return f"{base}{SEP}{title}"
+    return f"{SEP}{title}"
 
 
 _NAME_KEEP = frozenset("'-. ")
@@ -452,8 +464,8 @@ def poll(
     """
     campaign = _campaign(extra)
     tail = f"{SEP}{campaign}" if campaign else ""
-    name = session_heading(extra, reserve=len("When should  be?") + len(tail))
-    title = f"When should {name} be?{tail}"
+    question = f"When should {session_name(extra)} be?"
+    title = question + title_after(extra, len(question) + len(tail)) + tail
     description = "Vote for every time that works."
     closes = epoch(extra.get("closes_at"))
     if closes is not None:
@@ -490,8 +502,8 @@ def closed_poll(embed: discord.Embed, extra: dict) -> discord.Embed:
     name = session_name(extra)
     campaign = _campaign(extra)
     tail = f"{SEP}{campaign}" if campaign else ""
-    heading = session_heading(extra, reserve=len("Closed: When should  be?") + len(tail))
-    title = f"Closed: When should {heading} be?{tail}"
+    question = f"Closed: When should {name} be?"
+    title = question + title_after(extra, len(question) + len(tail)) + tail
     decided = when(extra.get("confirmed_time"), zone=extra.get("timezone"))
     description = (
         f"Voting has closed: {name} is **{decided}**."

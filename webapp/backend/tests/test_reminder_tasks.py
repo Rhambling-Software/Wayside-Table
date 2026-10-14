@@ -271,6 +271,8 @@ async def test_vote_nonresponder_reminder_mentions_only_nonvoting_linked_players
     assert extra["unlinked_names"] == ["No Discord"]
     assert extra["nonresponder_count"] == 2
     assert str(session.id) in extra["session_url"]
+    # The reminder pings, so it carries no person-written title (#1184).
+    assert "title" not in extra
     assert session.vote_reminder_sent_at is not None
 
 

@@ -34,9 +34,9 @@ T = "The Amberwake Council"
 
 #: key → (tone, title, [field names], footer or None)
 GOLDEN = {
-    "proposed": ("accent", f"When should Session 14 · {T} be? · {C}", ["🇦", "🇧", "🇨"], faces.POLL_FOOTER),
+    "proposed": ("accent", f"When should Session 14 be? · {T} · {C}", ["🇦", "🇧", "🇨"], faces.POLL_FOOTER),
     "time-added": ("accent", f"A time was added · Session 14 · {T}", [], C),
-    "poll-closed": ("muted", f"Closed: When should Session 14 · {T} be? · {C}", ["🇦", "🇧", "🇨"], None),
+    "poll-closed": ("muted", f"Closed: When should Session 14 be? · {T} · {C}", ["🇦", "🇧", "🇨"], None),
     "confirmed": ("good", f"On: Session 14 · {T} · {C}", ["When", "Where"], faces.CONFIRMED_FOOTER),
     "confirmed-no-voice": ("good", f"On: Session 14 · {T} · {C}", ["When"], faces.CONFIRMED_FOOTER),
     "reminder": ("accent", f"In an hour: Session 14 · {T}", ["When", "Where", "Who's in"], C),

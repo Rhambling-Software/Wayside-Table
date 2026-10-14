@@ -2846,7 +2846,13 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
             "guild_id": campaign.guild_id,
             "channel_id": campaign.notification_channel_id,
             "extra": {
-                **session_facts(session, campaign),
+                # No title: the vote reminder pings, so its line holds no
+                # person-written text (#1166 rule 1, #1184).
+                **{
+                    k: v
+                    for k, v in session_facts(session, campaign).items()
+                    if k != "title"
+                },
                 "campaign_name": campaign.name,
                 "discord_user_ids": discord_user_ids,
                 "unlinked_names": unlinked_names,
