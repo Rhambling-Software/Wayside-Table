@@ -200,11 +200,11 @@ showed escaping does not converge. Instead:
 
 | Where it lands | Rule |
 |---|---|
-| A plain-text post that pings (the vote reminder, the RSVP nudge) | No person-written text at all. The session is named by number ("Session 14", or "the next session"), never by title; people who have not linked Discord are counted ("2 others have not linked Discord"), never named. |
+| A plain-text post that pings (the vote reminder, the RSVP nudge) | No person-written text at all. The session is named by number ("Session 14", or "the next session"), never by title (D304); people who have not linked Discord are counted ("2 others have not linked Discord"), never named. |
 | A person's name in a description or field (who is in, added by, cancelled by, a speaker) | Passed through `faces.plain_name`, an allow-list: letters, digits, spaces and `' - .`, at most 40 characters, "Someone" when nothing is left. |
 | GM-written prose in a description or field (the approved summary, the recap excerpt, a cancel reason, handout and reveal text, thread titles, a campaign name or session title in a sentence) | **Trusted.** It is the GM's own post to their own channel and keeps its markdown. Only two guards: Discord's length limits, and collapsing to one line where the post expects one. |
 | The "Open in Quest Board" link | Built only from a URL that is http or https, has no whitespace or `<>()[]`, and (when `QUESTBOARD_PUBLIC_URL` is set) is on that host; otherwise the field is left off. The URL is never encoded or patched. |
-| An embed title or footer | Plain text in Discord; person-written text may stay there unchanged. |
+| An embed title or footer | Plain text in Discord; person-written text may stay there unchanged. This includes the session's own title: a post that names a session in its embed title reads "Session 14 · Smudged Maps and Soft Beds" (D304, #1184), cut with an ellipsis to keep the whole title within Discord's 256 characters. A description or field still names it by number only. |
 
 `bot/tests/test_faces_text.py` lists every function in `faces.py` against these
 rules; a new post without a row fails it.

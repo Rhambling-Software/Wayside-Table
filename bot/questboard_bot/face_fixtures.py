@@ -90,7 +90,7 @@ def specimens(
         return Post(faces.closed_poll(faces.poll(extra, slots), extra))
 
     def label(extra: dict) -> str:
-        return faces.session_name(extra)
+        return faces.recording_label(extra.get("number"), extra.get("title"))
 
     return [
         # ── A session, from proposed to played ──────────────────────────────

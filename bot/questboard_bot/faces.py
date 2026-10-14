@@ -43,7 +43,11 @@ markdown here: it does not converge, so the rules are structural instead.
 4. **The link field** is built only from a URL that passes ``safe_url``, the
    one validator the nudge shares; otherwise the field is left off.
 5. **Titles and footers** are plain text in Discord, so person-written text
-   may stay in them unchanged.
+   may stay in them unchanged. That includes the session's own title (#1184,
+   D304): an embed title that names a session reads "Session 14 · Smudged
+   Maps" (``session_heading``), cut so the whole title fits Discord's 256.
+   A description or field still says "Session 14" (``session_name``), and
+   rule 1's two lines never carry the title.
 
 ``tests/test_faces_text.py`` lists every public function here against these
 rules; a new face without a row fails it.
@@ -109,6 +113,42 @@ def session_name(extra: dict) -> str:
     if title and title != "Untitled Session":
         return title
     return "the session"
+
+
+#: Discord's limit on an embed's title.
+_TITLE_MAX = 256
+
+
+def session_heading(extra: dict, *, reserve: int = 0) -> str:
+    """"Session 14 · Smudged Maps and Soft Beds" for an embed title (#1184, D304).
+
+    The number and, when the session has a real title, the title after it. The
+    title is GM-written text and sits only in an embed title, which Discord
+    draws as plain text (rule 5); a description or field keeps ``session_name``
+    (the number), and so do the two pinging lines.
+
+    *reserve* is how many characters of the embed title the face spends on
+    everything else ("In an hour: ", the campaign's name). The session's title
+    is cut with an ellipsis to fit what is left of Discord's 256, so the kind and
+    the number are never the part that goes.
+
+    A title that is the backend's placeholder ("Untitled Session", or
+    "Session 14" from a backend that sent its fallback name) is no title. With no
+    number there is nothing to put a title after: it is ``session_name`` exactly.
+    """
+    number = extra.get("number")
+    if not (isinstance(number, int) and not isinstance(number, bool) and number > 0):
+        return session_name(extra)
+    base = f"Session {number}"
+    title = one_line(extra.get("title"))
+    if not title or title in ("Untitled Session", base):
+        return base
+    room = _TITLE_MAX - reserve - len(base) - len(SEP)
+    if room < 2:
+        return base
+    if len(title) > room:
+        title = title[: room - 1].rstrip() + "…"
+    return f"{base}{SEP}{title}"
 
 
 _NAME_KEEP = frozenset("'-. ")
@@ -410,11 +450,10 @@ def poll(
     when the times could not be fetched: the poll still goes up, saying how
     many there are, because the reactions still work.
     """
-    name = session_name(extra)
     campaign = _campaign(extra)
-    title = f"When should {name} be?"
-    if campaign:
-        title += f"{SEP}{campaign}"
+    tail = f"{SEP}{campaign}" if campaign else ""
+    name = session_heading(extra, reserve=len("When should  be?") + len(tail))
+    title = f"When should {name} be?{tail}"
     description = "Vote for every time that works."
     closes = epoch(extra.get("closes_at"))
     if closes is not None:
@@ -450,9 +489,9 @@ def closed_poll(embed: discord.Embed, extra: dict) -> discord.Embed:
     """
     name = session_name(extra)
     campaign = _campaign(extra)
-    title = f"Closed: When should {name} be?"
-    if campaign:
-        title += f"{SEP}{campaign}"
+    tail = f"{SEP}{campaign}" if campaign else ""
+    heading = session_heading(extra, reserve=len("Closed: When should  be?") + len(tail))
+    title = f"Closed: When should {heading} be?{tail}"
     decided = when(extra.get("confirmed_time"), zone=extra.get("timezone"))
     description = (
         f"Voting has closed: {name} is **{decided}**."
@@ -483,13 +522,13 @@ def time_added(extra: dict, emoji: str, slot_time) -> discord.Embed:
     will see it, because an edited message two days up the channel is read by
     nobody.
     """
-    name = session_name(extra)
     stamp = when(slot_time, zone=extra.get("timezone")) or "a new time"
     who = plain_name(extra["added_by"]) if str(extra.get("added_by") or "").strip() else ""
     lead = f"{who} added" if who else "Added:"
     return face(
         "accent",
-        f"A time was added{SEP}{name}",
+        f"A time was added{SEP}"
+        + session_heading(extra, reserve=len(f"A time was added{SEP}")),
         description=f"{lead} **{emoji} {stamp}**. Votes already cast still count.",
         url=link_of(extra),
         footer=_campaign(extra),
@@ -501,11 +540,9 @@ CONFIRMED_FOOTER = "React ✅ if you are in, ❌ if you are not, ❔ if you migh
 
 def confirmed(extra: dict) -> discord.Embed:
     """EX-022: the session is on."""
-    name = session_name(extra)
     campaign = _campaign(extra)
-    title = f"On: {name}"
-    if campaign:
-        title += f"{SEP}{campaign}"
+    tail = f"{SEP}{campaign}" if campaign else ""
+    title = f"On: {session_heading(extra, reserve=len('On: ') + len(tail))}{tail}"
     return face(
         "good",
         title,
@@ -552,12 +589,12 @@ def reminder(extra: dict) -> discord.Embed:
     and the open threads (#110); both are the campaign's opt-in and both have
     been cleared for the table (D96), so they ride along as wide fields.
     """
-    name = session_name(extra)
+    lead = f"{reminder_lead(extra.get('hours_until'))}: "
     recap = str(extra.get("recap_excerpt") or "").strip()
     threads = [one_line(t) for t in (extra.get("open_threads") or []) if t]
     return face(
         "accent",
-        f"{reminder_lead(extra.get('hours_until'))}: {name}",
+        lead + session_heading(extra, reserve=len(lead)),
         fields=[
             (
                 "When",
@@ -692,7 +729,7 @@ def cancelled(extra: dict) -> discord.Embed:
     sentence += f": “{reason}”" if reason else "."
     return face(
         "muted",
-        f"Cancelled: {name}",
+        "Cancelled: " + session_heading(extra, reserve=len("Cancelled: ")),
         description=sentence,
         url=link_of(extra),
         footer=_campaign(extra),
@@ -707,7 +744,6 @@ def played(extra: dict, summary_status: str | None = None) -> discord.Embed:
     summary when there is no recording and none is waiting: a session played
     without the bot has nothing to follow.
     """
-    name = session_name(extra)
     length = duration_phrase(extra.get("duration_s"))
     parts = []
     if length:
@@ -718,7 +754,7 @@ def played(extra: dict, summary_status: str | None = None) -> discord.Embed:
         parts.append("The summary follows once the GM has approved it.")
     return face(
         "accent",
-        f"Played: {name}",
+        "Played: " + session_heading(extra, reserve=len("Played: ")),
         description=" ".join(parts) or None,
         url=link_of(extra),
         footer=_campaign(extra),
@@ -727,7 +763,6 @@ def played(extra: dict, summary_status: str | None = None) -> discord.Embed:
 
 def at_risk(extra: dict) -> discord.Embed:
     """EX-030: short-handed. In a channel only when no GM can be told by DM (D151)."""
-    name = session_name(extra)
     likely = extra.get("likely_attendance")
     quorum = extra.get("quorum")
     if likely is not None and quorum is not None:
@@ -739,7 +774,7 @@ def at_risk(extra: dict) -> discord.Embed:
         description = "Fewer are expected than the campaign needs. The GM decides whether it goes ahead."
     return face(
         "warn",
-        f"Short-handed: {name}",
+        "Short-handed: " + session_heading(extra, reserve=len("Short-handed: ")),
         description=description,
         fields=[
             ("When", when(extra.get("confirmed_time"), zone=extra.get("timezone"))),
@@ -768,7 +803,8 @@ def audio_going(extra: dict) -> discord.Embed:
     description += " A GM can put it back from the session."
     return face(
         "warn",
-        f"Audio about to go{SEP}{name}",
+        f"Audio about to go{SEP}"
+        + session_heading(extra, reserve=len(f"Audio about to go{SEP}")),
         description=description,
         url=link_of(extra),
         footer=_campaign(extra),
@@ -809,7 +845,6 @@ def handout(extra: dict, *, note: str | None = None) -> discord.Embed:
 
 def approved(extra: dict) -> discord.Embed:
     """EX-035: the summary, approved — the only summary post since D96."""
-    name = session_name(extra)
     who = str(extra.get("approved_by") or "").strip()
     quote = extra.get("top_quote")
     quote_line = None
@@ -822,7 +857,7 @@ def approved(extra: dict) -> discord.Embed:
         footer = f"{footer}{SEP}{campaign}"
     return face(
         "good",
-        f"The summary{SEP}{name}",
+        f"The summary{SEP}" + session_heading(extra, reserve=len(f"The summary{SEP}")),
         description=str(extra.get("summary") or "").strip() or None,
         fields=[("Quote of the session", quote_line, True)],
         url=link_of(extra),
@@ -845,7 +880,6 @@ def connected(extra: dict) -> discord.Embed:
 
 def vote_counts(extra: dict, slots: list[tuple[str, object, int, int]]) -> discord.Embed:
     """EX-037: the count so far. *slots* are ``(emoji, time, yes, maybe)``."""
-    name = session_name(extra)
     fields = []
     for emoji, t, yes, maybe in slots:
         value = f"{when(t, zone=extra.get('timezone')) or 'A time'}{SEP}**{yes}**"
@@ -854,7 +888,7 @@ def vote_counts(extra: dict, slots: list[tuple[str, object, int, int]]) -> disco
         fields.append((emoji, value))
     return face(
         "accent",
-        f"Votes so far{SEP}{name}",
+        f"Votes so far{SEP}" + session_heading(extra, reserve=len(f"Votes so far{SEP}")),
         fields=fields,
         footer=_campaign(extra),
     )
@@ -909,9 +943,23 @@ def welcome(guild_id: int) -> discord.Embed:
 # ── Recording (EX-010, EX-013 to EX-015, IS-448) ──────────────────────────────
 
 
+#: What a recording post's title spends before the session: its longest kind.
+_RECORDING_KIND_MAX = len(f"Recording kept, not yet sent{SEP}")
+
+
 def recording_label(number, title: str | None) -> str:
-    """The session's name for a recording post, from what the bot fetched."""
-    return session_name({"number": number, "title": title})
+    """The session's name for a recording post's title, from what the bot
+    fetched: "Session 14 · Smudged Maps" (#1184), cut to leave room for the
+    longest kind. A description that quotes it uses ``recording_number`` instead.
+    """
+    return session_heading(
+        {"number": number, "title": title}, reserve=_RECORDING_KIND_MAX
+    )
+
+
+def recording_number(label: str) -> str:
+    """*label* without its title: "Session 14" for "Session 14 · Smudged Maps"."""
+    return label.partition(SEP)[0] if label.startswith("Session ") else label
 
 
 def recording_started(label: str, voice_mention: str, who: str | None = None) -> discord.Embed:
@@ -994,7 +1042,7 @@ def not_sent_again(label: str, url: str | None = None) -> discord.Embed:
         "muted",
         f"Not sent again{SEP}{label}",
         description=(
-            f"{_cap(label)} already has a transcript, so this recording was kept but "
+            f"{_cap(recording_number(label))} already has a transcript, so this recording was kept but "
             "not sent. A GM can use it from the session's page."
         ),
         url=url or None,

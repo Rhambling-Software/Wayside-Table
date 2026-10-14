@@ -263,7 +263,11 @@ async def send_nudge(
             "guild_id": campaign.guild_id,
             "channel_id": campaign.notification_channel_id,
             "extra": {
-                **session_facts(session, campaign),
+                **{
+                    k: v
+                    for k, v in session_facts(session, campaign).items()
+                    if k != "title"
+                },
                 "confirmed_time": when_iso(confirmed),
                 "discord_user_ids": [link.platform_user_id for _, link in linked],
                 # No title, campaign name or display name: the bot's line holds

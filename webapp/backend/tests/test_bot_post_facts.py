@@ -43,6 +43,22 @@ def test_session_facts_are_the_number_and_the_voice_channel():
     }
 
 
+def test_the_sessions_own_title_travels_stripped():
+    campaign = SimpleNamespace(voice_channel_id=None)
+    facts = session_facts(
+        SimpleNamespace(number=14, title="  Smudged Maps and Soft Beds \n"), campaign
+    )
+    assert facts["title"] == "Smudged Maps and Soft Beds"
+
+
+def test_a_session_with_no_title_sends_none_never_a_placeholder():
+    campaign = SimpleNamespace(voice_channel_id=None)
+    for title in (None, "", "   \n"):
+        facts = session_facts(SimpleNamespace(number=14, title=title), campaign)
+        assert "title" not in facts
+    assert "title" not in session_facts(SimpleNamespace(number=14), campaign)
+
+
 def test_no_voice_channel_means_no_where_rather_than_a_wrong_one():
     """IS-456: a blank or non-snowflake channel is left out entirely."""
     for voice in (None, "", "  ", "the-accord"):
@@ -254,7 +270,9 @@ async def test_a_reminder_says_where_and_who_is_in(
 def test_the_tasks_splat_the_facts_under_their_own_keys():
     """A task queued before lane 10 has no post_extra and still runs; one
     queued after carries the facts, and they never override the task's own
-    keys."""
+    keys. The task's own title argument is the display name ("Session 14" for
+    an untitled session) and is never sent as the bot's ``title`` (#1184): the
+    real title comes only from ``session_facts``."""
     from app.tasks import reminder_tasks
 
     published: list[dict] = []
@@ -267,7 +285,11 @@ def test_the_tasks_splat_the_facts_under_their_own_keys():
             "777",
             "999",
             reason="Ill.",
-            post_extra={"number": 14, "cancelled_by": "Dana", "title": "wrong"},
+            post_extra={
+                "number": 14,
+                "cancelled_by": "Dana",
+                "title": "Smudged Maps",
+            },
         )
         reminder_tasks.send_session_cancelled.run(
             str(uuid.uuid4()),
@@ -281,8 +303,9 @@ def test_the_tasks_splat_the_facts_under_their_own_keys():
     first, second = (p["extra"] for p in published)
     assert first["number"] == 14
     assert first["cancelled_by"] == "Dana"
-    assert first["title"] == "The Amberwake Council"
+    assert first["title"] == "Smudged Maps"
     assert "number" not in second
+    assert "title" not in second
 
 
 async def test_a_proposed_vote_says_when_it_closes(

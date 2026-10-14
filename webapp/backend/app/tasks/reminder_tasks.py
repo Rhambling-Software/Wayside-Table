@@ -530,7 +530,6 @@ def send_session_confirmed(
                         "extra": {
                             **(post_extra or {}),
                             "confirmed_time": confirmed_time_iso,
-                            "title": title,
                             "campaign_name": campaign_name,
                             **session_url_extra(session_id),
                         },
@@ -1770,7 +1769,6 @@ def send_vote_notification(
                         **(post_extra or {}),
                         "mode": mode,
                         "voter_name": voter_name,
-                        "title": title,
                         "campaign_name": campaign_name,
                         **session_url_extra(session_id),
                     },
@@ -1931,7 +1929,6 @@ def send_session_completed(
                 "channel_id": notification_channel_id,
                 "extra": {
                     **(post_extra or {}),
-                    "title": session_title,
                     "campaign_name": campaign_name,
                     "attended": attended or [],
                     "absent": absent or [],
@@ -2209,7 +2206,6 @@ async def _poll_session_reminders_async() -> None:
                                         **post_facts,
                                         "confirmed_time": confirmed_iso,
                                         "hours_until": hours_until,
-                                        "title": title,
                                         "campaign_name": campaign.name,
                                         **recap,
                                         **session_url_extra(session_id_str),
@@ -2493,7 +2489,6 @@ async def _poll_session_at_risk_async() -> None:
                             "channel_id": campaign.notification_channel_id or "",
                             "extra": {
                                 **session_facts(session, campaign),
-                                "title": display_title(session),
                                 "campaign_name": campaign.name,
                                 "confirmed_time": confirmed_time.isoformat(),
                                 "likely_attendance": likely_attendance,
@@ -2708,7 +2703,6 @@ def send_session_proposed(
         "extra": {
             **(post_extra or {}),
             "slot_ids": slot_ids,
-            "title": session_title,
             "campaign_name": campaign_name,
             **session_url_extra(session_id),
         },
@@ -2853,7 +2847,6 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
             "channel_id": campaign.notification_channel_id,
             "extra": {
                 **session_facts(session, campaign),
-                "title": display_title(session),
                 "campaign_name": campaign.name,
                 "discord_user_ids": discord_user_ids,
                 "unlinked_names": unlinked_names,
@@ -5003,7 +4996,6 @@ async def _warn_before_audio_deletion_async(
                             "channel_id": campaign.notification_channel_id,
                             "extra": {
                                 **session_facts(session, campaign),
-                                "title": display_title(session),
                                 "campaign_name": campaign.name,
                                 "deletion_at": deletion_at.isoformat(),
                                 # The failed case is the one where this audio is
@@ -6154,7 +6146,6 @@ def send_session_cancelled(
                     "channel_id": notification_channel_id,
                     "extra": {
                         **(post_extra or {}),
-                        "title": session_title,
                         "campaign_name": campaign_name,
                         "reason": reason or None,
                         **session_url_extra(session_id),
