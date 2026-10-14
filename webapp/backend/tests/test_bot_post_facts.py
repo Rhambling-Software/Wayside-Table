@@ -46,9 +46,9 @@ def test_session_facts_are_the_number_and_the_voice_channel():
 def test_the_sessions_own_title_travels_stripped():
     campaign = SimpleNamespace(voice_channel_id=None)
     facts = session_facts(
-        SimpleNamespace(number=14, title="  Smudged Maps and Soft Beds \n"), campaign
+        SimpleNamespace(number=14, title="  The Lantern Market at Dusk \n"), campaign
     )
-    assert facts["title"] == "Smudged Maps and Soft Beds"
+    assert facts["title"] == "The Lantern Market at Dusk"
 
 
 def test_a_session_with_no_title_sends_none_never_a_placeholder():
@@ -288,7 +288,7 @@ def test_the_tasks_splat_the_facts_under_their_own_keys():
             post_extra={
                 "number": 14,
                 "cancelled_by": "Dana",
-                "title": "Smudged Maps",
+                "title": "The Lantern Market",
             },
         )
         reminder_tasks.send_session_cancelled.run(
@@ -303,7 +303,7 @@ def test_the_tasks_splat_the_facts_under_their_own_keys():
     first, second = (p["extra"] for p in published)
     assert first["number"] == 14
     assert first["cancelled_by"] == "Dana"
-    assert first["title"] == "Smudged Maps"
+    assert first["title"] == "The Lantern Market"
     assert "number" not in second
     assert "title" not in second
 

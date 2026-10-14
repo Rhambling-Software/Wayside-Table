@@ -554,7 +554,7 @@ def test_a_closed_poll_keeps_the_zoned_lines_of_the_poll_it_closes():
 
 # ── the session's title in an embed title (#1184, D304) ─────────────────────
 
-TITLE = "Smudged Maps and Soft Beds"
+TITLE = "The Lantern Market at Dusk"
 
 
 def test_the_heading_is_the_number_then_the_title():
