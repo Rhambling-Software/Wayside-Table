@@ -1,0 +1,1 @@
+- **[webapp] A session event citing a moment inside a long transcript line, or its end, is no longer rejected** (#1189): the citation resolves to that line and the event keeps it, recorded as a repair.

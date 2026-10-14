@@ -20,6 +20,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
+from evals.detail import render_detail_report
 from evals.fixtures import load_fixtures
 from evals.providers import LiveProvider, ProviderError
 from evals.runner import (
@@ -100,6 +101,13 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "A single run of a sampled pipeline is not a measurement — use this "
         "before claiming a change helped (#423)",
     )
+    parser.add_argument(
+        "--detail",
+        action="store_true",
+        help="Also print how specific the verified beats are: words per beat, "
+        "and names found in the cited lines, elsewhere, or nowhere (#1189). "
+        "A report only; no threshold reads it",
+    )
     parser.add_argument("--fail-under-coverage", type=float, default=None)
     parser.add_argument("--fail-under-attribution", type=float, default=None)
     parser.add_argument(
@@ -168,6 +176,9 @@ def main(argv: list[str] | None = None) -> int:
         if repeat > 1:
             print(f"\n--- run {attempt + 1} of {repeat} ---")
         print(render_report(run))
+        if args.detail:
+            print()
+            print(render_detail_report(run))
 
     if repeat > 1:
         print()

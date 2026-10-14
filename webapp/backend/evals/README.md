@@ -121,6 +121,21 @@ drops. See `scoring.py` for the exact implementation; this is the summary.
   mean rather than averaged in as clean passes, or the aggregate would rise as
   fixtures *without* the check were added.
 
+### Beat detail — a report, not a metric (#1189)
+
+`--detail` prints a second table: how specific the **verified story beats** are,
+which none of the five metrics can see ("Kira made a deal." and "Kira paid Old
+Brannoc ten silver for the map." score the same). Per fixture: mean words per
+beat, and the capitalised names in beat summaries sorted by where their words
+appear — in the beat's own cited lines, elsewhere in the transcript or the
+speaker legend, or **nowhere the model could have read them** (invented). The
+same numbers go into `--record` lines as `detail_*` fields. See `detail.py`.
+
+It is deliberately not thresholdable: capitalisation is a crude proxy for "a
+name", and a gate on it would tune prompts to the proxy. Read it next to
+precision when a prompt asks for more detail — more words are only better if
+the invented column stays where it was.
+
 ## What the stub provider actually scores
 
 `StubProvider` returns a fixture's canned `stub_beats` verbatim — no
