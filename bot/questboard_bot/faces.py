@@ -44,8 +44,8 @@ markdown here: it does not converge, so the rules are structural instead.
    one validator the nudge shares; otherwise the field is left off.
 5. **Titles and footers** are plain text in Discord, so person-written text
    may stay in them unchanged. That includes the session's own title (#1184,
-   D304): an embed title that names a session reads "Session 14 · Smudged
-   Maps" (``session_heading``), cut so the whole title fits Discord's 256.
+   D304): an embed title that names a session reads "Session 14 · The
+   Lantern Market" (``session_heading``), cut so the whole title fits Discord's 256.
    A description or field still says "Session 14" (``session_name``), and
    rule 1's two lines never carry the title.
 
@@ -120,7 +120,7 @@ _TITLE_MAX = 256
 
 
 def session_heading(extra: dict, *, reserve: int = 0) -> str:
-    """"Session 14 · Smudged Maps and Soft Beds" for an embed title (#1184, D304).
+    """"Session 14 · The Lantern Market at Dusk" for an embed title (#1184, D304).
 
     The number and, when the session has a real title, the title after it. The
     title is GM-written text and sits only in an embed title, which Discord
@@ -144,10 +144,10 @@ def session_heading(extra: dict, *, reserve: int = 0) -> str:
 
 
 def title_after(extra: dict, reserve: int = 0) -> str:
-    """" · Smudged Maps" to put after text that already names the session by
+    """" · The Lantern Market" to put after text that already names the session by
     number, or "" (no number, no real title, or no room). *reserve* is every
     other character of the embed title. For a title whose question must stay on
-    the number ("When should Session 14 be? · Smudged Maps · Campaign").
+    the number ("When should Session 14 be? · The Lantern Market · Campaign").
     """
     number = extra.get("number")
     if not (isinstance(number, int) and not isinstance(number, bool) and number > 0):
@@ -961,7 +961,7 @@ _RECORDING_KIND_MAX = len(f"Recording kept, not yet sent{SEP}")
 
 def recording_label(number, title: str | None) -> str:
     """The session's name for a recording post's title, from what the bot
-    fetched: "Session 14 · Smudged Maps" (#1184), cut to leave room for the
+    fetched: "Session 14 · The Lantern Market" (#1184), cut to leave room for the
     longest kind. A description that quotes it uses ``recording_number`` instead.
     """
     return session_heading(
@@ -970,7 +970,7 @@ def recording_label(number, title: str | None) -> str:
 
 
 def recording_number(label: str) -> str:
-    """*label* without its title: "Session 14" for "Session 14 · Smudged Maps"."""
+    """*label* without its title: "Session 14" for "Session 14 · The Lantern Market"."""
     return label.partition(SEP)[0] if label.startswith("Session ") else label
 
 

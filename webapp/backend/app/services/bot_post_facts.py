@@ -28,8 +28,8 @@ def session_facts(session, campaign) -> dict:
     means no Where line on the post, rather than a wrong one (IS-456).
     """
     facts: dict = {}
-    # The session's own title, for the embed title ("Session 14 · Smudged
-    # Maps", #1184). Only the stored title, stripped: a session with none
+    # The session's own title, for the embed title ("Session 14 · The
+    # Lantern Market", #1184). Only the stored title, stripped: a session with none
     # sends none, so the bot can trust that a ``title`` here is the real one
     # and never has to tell a placeholder ("Untitled Session", "Session 14")
     # from a name. Nothing else may put a placeholder under this key.
