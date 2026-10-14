@@ -277,9 +277,7 @@ async def test_latent_gaps_never_reach_the_page(gm_client, db, ready_audio_sessi
     )
     assert note is None
 
-    body = (
-        await gm_client.get(f"/api/sessions/{ready_audio_session.id}")
-    ).json()
+    body = (await gm_client.get(f"/api/sessions/{ready_audio_session.id}")).json()
     assert "summary_limits" not in body
     assert "loses its beginning" not in str(body["summary_note"])
 

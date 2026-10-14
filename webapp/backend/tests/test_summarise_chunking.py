@@ -588,7 +588,9 @@ async def test_a_beat_list_is_never_described_as_a_transcript(monkeypatch):
 
 def _ok_payload(prompt_tokens: int) -> dict:
     return {
-        "choices": [{"message": {"content": "The party won."}, "finish_reason": "stop"}],
+        "choices": [
+            {"message": {"content": "The party won."}, "finish_reason": "stop"}
+        ],
         "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": 5},
     }
 
