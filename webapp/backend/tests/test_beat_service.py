@@ -637,8 +637,12 @@ def credit_inside_span(monkeypatch):
     monkeypatch.setattr(beat_service, "CREDIT_ACTOR_INSIDE_CITED_SPAN", True)
 
 
-def test_span_credit_is_off_by_default():
-    assert beat_service.CREDIT_ACTOR_INSIDE_CITED_SPAN is False
+def test_span_credit_is_on_by_default():
+    assert beat_service.CREDIT_ACTOR_INSIDE_CITED_SPAN is True
+
+
+def test_with_span_credit_off_the_actor_must_speak_a_cited_line(monkeypatch):
+    monkeypatch.setattr(beat_service, "CREDIT_ACTOR_INSIDE_CITED_SPAN", False)
     [result] = validate_beats([_ooze_beat()], OOZE, OOZE_IDENTITIES)
     assert result.problems == ("'Astrid' did not speak any cited line",)
     assert result.repairs == ()
@@ -2107,6 +2111,27 @@ def test_the_rule_that_gm_lines_are_narration_is_still_there():
     assert any('"narrated": true' in rule for rule in rules)
 
 
+def test_the_extractor_is_asked_for_specific_beats_from_the_cited_lines():
+    """#1189: "<one sentence, plain past tense>" was honoured minimally, and the
+    event log read as bare verbs. The shape line asks for who, what and the
+    outcome; one rule asks for names, and ties every name to the cited lines,
+    because validation checks citations and actors, not each noun."""
+    shape, _, _ = beat_service.EXTRACT_SYSTEM_PROMPT.partition("Rules:\n")
+    assert "one sentence, plain past tense>" not in shape
+    assert "who did what" in shape
+
+    [detail_rule] = [rule for rule in _extract_rules() if "specific" in rule]
+    assert "cited lines" in detail_rule
+    assert "rather than guess" in detail_rule
+    # The example is placeholders, so there are no nouns in it to copy, and has
+    # one actor, so there is no two-person shape to copy either.
+    assert "<character>" in detail_rule
+    assert "<NPC>" not in detail_rule
+    # Whoever an action was done to stays out of 'actors', or the validator
+    # rejects the beat for an actor who never spoke a cited line.
+    assert "not added to 'actors'" in detail_rule
+
+
 async def test_the_extraction_call_carries_the_prompt_that_holds_the_rules(monkeypatch):
     """The rule reaching the provider is a separate failure from it existing.
 
@@ -2127,3 +2152,334 @@ async def test_the_extraction_call_carries_the_prompt_that_holds_the_rules(monke
 
     assert seen["system_prompt"] is beat_service.EXTRACT_SYSTEM_PROMPT
     assert seen["json_schema"] is beat_service.EXTRACT_SCHEMA
+
+
+# ── A cited stamp inside a range line (#1189) ────────────────────────────────
+#
+# A range line ``[start-end]`` was being spoken for the whole range, but the index
+# keys it by its start, and the model often cites its end or a moment inside it.
+# Measured on a real session: a GM line [00:16:41-00:17:03] cited at 00:17:03,
+# where a player's "Ok." starts, read as "'GM' did not speak any cited line"; and
+# 00:53:24, inside a GM line [00:53:03-00:53:26], read as "not in the transcript".
+
+RANGE_TRANSCRIPT = "\n".join(
+    [
+        "[00:16:30] Kira: What does the captain say?",
+        "[00:16:41-00:17:03] GM: Captain Vell says the bridge is out and the Watch "
+        "will not help you.",
+        "[00:17:03] Bryn: Ok.",
+        "[00:17:10] Kira: Then we go round by the ford.",
+        "[00:53:03-00:53:26] GM: A troll guards the ford and demands a toll.",
+        "[00:53:30] Bryn: I pay it.",
+        "[00:54:00-00:54:20] Bryn: I keep talking while the troll counts the coins.",
+        "[00:54:05] GM: The troll lets you pass.",
+    ]
+)
+
+
+def _range_beat(**overrides):
+    base = {
+        "t_start": "00:53:24",
+        "t_end": "00:53:24",
+        "actors": [GM_LABEL],
+        "type": "reveal",
+        "summary": "A troll demanded a toll at the ford",
+        "evidence": ["00:53:24"],
+    }
+    base.update(overrides)
+    return base
+
+
+def test_transcript_lines_carry_a_range_lines_end():
+    lines = beat_service.transcript_lines(RANGE_TRANSCRIPT)
+    assert (lines[1].seconds, lines[1].end) == (1001, 1023)
+    assert lines[0].end is None and lines[0].last_second == lines[0].seconds
+    # A range that runs backwards spans nothing.
+    [backwards] = beat_service.transcript_lines("[00:00:40-00:00:25] GM: hm.")
+    assert backwards.end is None
+
+
+def test_a_stamp_inside_a_gm_range_grounds_the_gm_and_cites_its_start():
+    [result] = validate_beats([_range_beat()], RANGE_TRANSCRIPT, IDENTITIES)
+
+    assert result.ok, result.problems
+    assert result.beat.evidence == (parse_timestamp("00:53:03"),)
+    assert result.repairs == (
+        "cited 00:53:24 inside the GM line 00:53:03-00:53:26; cited its start",
+    )
+    # 00:53:24 is a moment the line covers, so the beat's own range is
+    # consistent and is not moved.
+    assert result.beat.t_start == parse_timestamp("00:53:24")
+    assert result.beat.narrated
+
+
+def test_a_beat_placed_elsewhere_re_anchors_to_the_range_lines_start():
+    [result] = validate_beats(
+        [_range_beat(t_start="00:10:00", t_end="00:10:00")],
+        RANGE_TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert result.ok, result.problems
+    assert result.beat.t_start == parse_timestamp("00:53:03")
+    assert any("re-anchored" in r for r in result.repairs)
+
+
+def test_the_event_log_jumps_to_the_start_of_the_resolved_line():
+    validations = validate_beats([_range_beat()], RANGE_TRANSCRIPT, IDENTITIES)
+    [entry] = beat_service.render_event_log(validations)
+    assert entry.timestamp == "00:53:03"
+
+
+def test_an_end_stamp_on_a_players_line_grounds_the_gm_and_keeps_the_player():
+    [result] = validate_beats(
+        [
+            _range_beat(
+                t_start="00:17:03",
+                t_end="00:17:03",
+                summary="Captain Vell said the bridge was out",
+                evidence=["00:17:03"],
+            )
+        ],
+        RANGE_TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert result.ok, result.problems
+    # Both lines: the player's line the stamp starts, and the GM's it ends.
+    assert set(result.beat.evidence) == {
+        parse_timestamp("00:17:03"),
+        parse_timestamp("00:16:41"),
+    }
+    assert result.repairs == (
+        "cited 00:17:03 inside the GM line 00:16:41-00:17:03; cited its start as well",
+    )
+    # The stamp names Bryn's line, so it is not the GM narrating alone.
+    assert not result.beat.narrated
+
+
+def test_an_overlapping_range_is_not_added_when_the_cited_line_grounds_the_actor():
+    # Overlap is what a range means, so a stamp starting one line inside another
+    # is common; the other line is only cited when it grounds someone.
+    [result] = validate_beats(
+        [
+            _range_beat(
+                t_start="00:17:03",
+                t_end="00:17:03",
+                actors=["Bryn"],
+                summary="Bryn agreed",
+                evidence=["00:17:03"],
+            )
+        ],
+        RANGE_TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert result.ok, result.problems
+    assert result.beat.evidence == (parse_timestamp("00:17:03"),)
+    assert result.repairs == ()
+
+
+def test_a_stamp_inside_a_players_range_credited_to_the_gm_is_still_rejected():
+    # 00:54:10 is inside Bryn's range and starts no line: it resolves to Bryn,
+    # and the GM's 00:54:05 line is a different line that it does not name.
+    [result] = validate_beats(
+        [
+            _range_beat(
+                t_start="00:54:10",
+                t_end="00:54:10",
+                summary="The troll let the party pass",
+                evidence=["00:54:10"],
+            )
+        ],
+        RANGE_TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert not result.ok
+    assert result.problems == ("'GM' did not speak any cited line",)
+
+
+def test_a_gm_start_inside_a_players_range_stays_narrated_for_an_npc():
+    # The GM's 00:54:05 line starts inside Bryn's range. The stamp names the GM's
+    # line, so the beat is still narrated and the troll, named there, grounds.
+    [result] = validate_beats(
+        [
+            _range_beat(
+                t_start="00:54:05",
+                t_end="00:54:05",
+                actors=["troll"],
+                summary="The troll let the party pass",
+                evidence=["00:54:05"],
+            )
+        ],
+        RANGE_TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert result.ok, result.problems
+    assert result.beat.narrated
+    assert result.beat.evidence == (parse_timestamp("00:54:05"),)
+
+
+def test_a_stamp_in_no_line_is_still_not_in_the_transcript():
+    [result] = validate_beats(
+        [_range_beat(t_start="00:40:00", t_end="00:40:00", evidence=["00:40:00"])],
+        RANGE_TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert not result.ok
+    assert "cites 00:40:00, which is not in the transcript" in result.problems
+
+
+# ── The GM's neighbouring line (#1189) ────────────────────────────────────────
+
+LOOKBACK_TRANSCRIPT = "\n".join(
+    [
+        "[00:47:50] Bryn: Anything in the paper?",
+        "[00:47:58] GM: The paper says the Plyope Circus is in town for a week.",
+        "[00:47:59] Kira: The circus!",
+        "[00:48:01] Bryn: I'll buy the tickets.",
+        "[00:48:20] GM: The ticket seller asks for two silver.",
+        "[00:48:22] Bryn: Fine.",
+        "[00:48:23] Kira: Too much!",
+        "[00:49:00] GM: Night falls over the camp.",
+        "[00:49:10] Kira: We sleep.",
+        "[00:50:00-00:50:20] GM: A stranger tells a long tale about the circus owner.",
+        "[00:50:24] Kira: Who is he?",
+        "[00:51:00] Kira: Can we follow him?",
+        "[00:51:03] GM: He slips into the crowd by the big top.",
+        "[00:52:00] Bryn: Wait for me.",
+        "[00:52:01] Kira: Hurry.",
+        "[00:52:03] GM: The crowd closes behind you.",
+        "[00:53:00] Bryn: We look around.",
+        "[00:53:20] GM: Lanterns light the midway.",
+    ]
+)
+
+
+def _lookback_beat(stamp: str, actors=(GM_LABEL,), summary="The GM revealed news"):
+    return {
+        "t_start": stamp,
+        "t_end": stamp,
+        "actors": list(actors),
+        "type": "reveal",
+        "summary": summary,
+        "evidence": [stamp],
+    }
+
+
+@pytest.fixture
+def lookback_on(monkeypatch):
+    monkeypatch.setattr(beat_service, "GM_NEIGHBOUR_SECONDS", 5)
+
+
+def test_the_gm_neighbour_check_is_on_at_five_seconds():
+    assert beat_service.GM_NEIGHBOUR_SECONDS == 5
+
+
+def test_with_the_check_off_a_gm_beat_citing_the_players_reply_is_rejected(
+    monkeypatch,
+):
+    monkeypatch.setattr(beat_service, "GM_NEIGHBOUR_SECONDS", 0)
+    [result] = validate_beats(
+        [_lookback_beat("00:47:59")], LOOKBACK_TRANSCRIPT, IDENTITIES
+    )
+    assert not result.ok
+    assert result.problems == ("'GM' did not speak any cited line",)
+    assert result.beat.evidence == (parse_timestamp("00:47:59"),)
+
+
+def test_the_look_back_credits_the_gm_line_a_second_before(lookback_on):
+    [result] = validate_beats(
+        [_lookback_beat("00:47:59")], LOOKBACK_TRANSCRIPT, IDENTITIES
+    )
+    assert result.ok, result.problems
+    assert set(result.beat.evidence) == {
+        parse_timestamp("00:47:58"),
+        parse_timestamp("00:47:59"),
+    }
+    assert result.repairs == (
+        "credited GM from their line at 00:47:58, just before the cited Kira line "
+        "at 00:47:59",
+    )
+
+
+def test_the_look_back_measures_from_a_gm_ranges_end(lookback_on):
+    # The GM's line ran to 00:50:20; Kira's question four seconds later.
+    [result] = validate_beats(
+        [_lookback_beat("00:50:24")], LOOKBACK_TRANSCRIPT, IDENTITIES
+    )
+    assert result.ok, result.problems
+    assert parse_timestamp("00:50:00") in result.beat.evidence
+
+
+def test_the_look_back_never_helps_a_player(lookback_on):
+    # Kira spoke two seconds before Bryn's cited line; a player is never credited
+    # from the line before, which would credit them with someone else's words.
+    [result] = validate_beats(
+        [_lookback_beat("00:48:01", actors=["Kira"], summary="Kira bought tickets")],
+        LOOKBACK_TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert not result.ok
+    assert result.problems == ("'Kira' did not speak any cited line",)
+
+
+def test_the_look_back_refuses_when_someone_else_spoke_in_between(lookback_on):
+    # GM 00:48:20, Bryn 00:48:22, cited Kira 00:48:23: Bryn is in between.
+    [result] = validate_beats(
+        [_lookback_beat("00:48:23")], LOOKBACK_TRANSCRIPT, IDENTITIES
+    )
+    assert not result.ok
+    assert result.problems == ("'GM' did not speak any cited line",)
+
+
+def test_the_look_back_refuses_a_gm_line_outside_the_window(lookback_on):
+    # GM 00:49:00, cited Kira 00:49:10: ten seconds, outside five.
+    [result] = validate_beats(
+        [_lookback_beat("00:49:10")], LOOKBACK_TRANSCRIPT, IDENTITIES
+    )
+    assert not result.ok
+    assert result.problems == ("'GM' did not speak any cited line",)
+
+
+def test_the_look_forward_credits_the_gm_line_just_after(lookback_on):
+    # Kira 00:51:00 (her line before is hers too, not the GM's); GM 00:51:03.
+    [result] = validate_beats(
+        [_lookback_beat("00:51:00")], LOOKBACK_TRANSCRIPT, IDENTITIES
+    )
+    assert result.ok, result.problems
+    assert set(result.beat.evidence) == {
+        parse_timestamp("00:51:00"),
+        parse_timestamp("00:51:03"),
+    }
+    assert result.repairs == (
+        "credited GM from their line at 00:51:03, just after the cited Kira line "
+        "at 00:51:00",
+    )
+
+
+def test_the_look_forward_refuses_when_someone_else_spoke_in_between(lookback_on):
+    # Cited Bryn 00:52:00, Kira 00:52:01, GM 00:52:03: Kira is in between.
+    [result] = validate_beats(
+        [_lookback_beat("00:52:00")], LOOKBACK_TRANSCRIPT, IDENTITIES
+    )
+    assert not result.ok
+    assert result.problems == ("'GM' did not speak any cited line",)
+
+
+def test_the_look_forward_refuses_a_gm_line_outside_the_window(lookback_on):
+    # Cited Bryn 00:53:00, GM 00:53:20: twenty seconds, outside five.
+    [result] = validate_beats(
+        [_lookback_beat("00:53:00")], LOOKBACK_TRANSCRIPT, IDENTITIES
+    )
+    assert not result.ok
+    assert result.problems == ("'GM' did not speak any cited line",)
+
+
+def test_the_look_forward_never_helps_a_player(lookback_on):
+    # Bryn's cited line is followed by Kira's a second later; a player is never
+    # credited from a neighbouring line.
+    [result] = validate_beats(
+        [_lookback_beat("00:52:00", actors=["Kira"], summary="Kira hurried them")],
+        LOOKBACK_TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert not result.ok
+    assert result.problems == ("'Kira' did not speak any cited line",)
