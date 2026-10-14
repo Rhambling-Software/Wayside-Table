@@ -167,7 +167,7 @@ export const playedSession = (o = {}) =>
     audio_retention_days: null,
     processing_wait: null,
     pre_timeline_fix: false,
-    summary_limits: [],
+    summary_note: null,
     my_feedback: null,
     post_session_tasks: null,
     lore_generation_status: null,

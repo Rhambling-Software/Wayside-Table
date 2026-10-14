@@ -267,7 +267,7 @@ async def get_session(
     response.at_risk_detail = at_risk_detail
     # After the session (SESS-3): what the summary was written without, which
     # every member reads, and the window behind a deleted recording.
-    response.summary_limits = await session_service.summary_limits(db, session)
+    response.summary_note = await session_service.summary_note(db, session)
     response.summary_links = [
         VisibleLink(**row)
         for row in await wiki_links.visible_links_for_user(

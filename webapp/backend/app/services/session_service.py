@@ -458,33 +458,56 @@ def post_session_tasks_for(tasks: dict | None, is_gm: bool) -> dict | None:
     }
 
 
-async def summary_limits(db: AsyncSession, session: Session) -> list[str]:
-    """What the configured providers could not do when this summary was written.
+async def summary_note(db: AsyncSession, session: Session) -> dict | None:
+    """What actually applied to the latest summary (#1187), or None.
 
-    The titles of the latest summarisation run's ``capability_gaps`` (#358),
-    for the page's "Summarised with a limited setup" (SESS-3, #730), which
-    every member reads. The consequences stay on the GM-only run detail.
+    Read from the latest summarisation run, for the note every member sees:
 
-    Empty when there is no summary to qualify, no recorded run, or a run that
-    recorded no gaps (or never recorded them at all: ``NULL`` is "not known",
-    and the page says nothing it does not know).
+    * ``truncated``: truncation of the prompt was detected on this run.
+    * ``parts``: how many windows the transcript was read in, when above one.
+      A run that did not record the count (made before it was) counts as read
+      in parts only when its stored ``capability_gaps`` include
+      ``llm_window_needs_chunking``, and then ``parts`` is None.
+
+    The other capability gaps (front-truncation not detected, schema not
+    enforced, provider guessed, and so on) are latent risks, not events on this
+    summary. They stay on Admin -> Bot settings and the GM-only run detail, and
+    never reach this page. None when there is no summary, no run, or nothing
+    applied.
     """
     if not session.summary:
-        return []
+        return None
     from app.models.session_beat import SummarisationRun
+    from app.services.capability_service import GAP_WINDOW_NEEDS_CHUNKING
 
-    gaps = await db.scalar(
-        select(SummarisationRun.capability_gaps)
-        .where(SummarisationRun.session_id == session.id)
-        .order_by(SummarisationRun.created_at.desc())
-        .limit(1)
-    )
-    titles: list[str] = []
-    for gap in gaps or []:
-        title = gap.get("title") if isinstance(gap, dict) else None
-        if title and title not in titles:
-            titles.append(title)
-    return titles
+    row = (
+        await db.execute(
+            select(
+                SummarisationRun.windows_read,
+                SummarisationRun.prompt_truncated,
+                SummarisationRun.capability_gaps,
+            )
+            .where(SummarisationRun.session_id == session.id)
+            .order_by(SummarisationRun.created_at.desc())
+            .limit(1)
+        )
+    ).first()
+    if row is None:
+        return None
+    windows_read, prompt_truncated, gaps = row
+    truncated = bool(prompt_truncated)
+    if windows_read is not None:
+        chunked = windows_read > 1
+        parts = windows_read if chunked else None
+    else:
+        chunked = any(
+            isinstance(gap, dict) and gap.get("code") == GAP_WINDOW_NEEDS_CHUNKING
+            for gap in gaps or []
+        )
+        parts = None
+    if not truncated and not chunked:
+        return None
+    return {"truncated": truncated, "parts": parts}
 
 
 async def deleted_recording_window(db: AsyncSession, session: Session) -> int | None:

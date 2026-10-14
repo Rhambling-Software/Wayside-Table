@@ -296,6 +296,19 @@ class SessionCanonicalName(BaseModel):
     updated_at: datetime | None = None
 
 
+class SummaryNote(BaseModel):
+    """What applied to the latest summary that a member should know (#1187).
+
+    ``truncated``: the start of the transcript was detected as cut off before
+    the AI read it. ``parts``: how many windows the transcript was read in, or
+    null for an older run that did not record it but is known to have needed
+    chunking.
+    """
+
+    truncated: bool = False
+    parts: int | None = None
+
+
 class SessionResponse(BaseModel):
     """Full session detail including time slots."""
 
@@ -470,12 +483,10 @@ class SessionResponse(BaseModel):
     # approval's trash, not the window, removed it), so the sentence is never
     # a false one.
     audio_retention_days: int | None = None
-    # "Summarised with a limited setup", for every member: the titles of what
-    # the configured providers could not do when the latest summary was
-    # written (the run's ``capability_gaps``). Titles only — the consequences
-    # stay on the GM-only run detail and in Admin → Bot settings. Empty when
-    # there is no summary, no recorded run, or nothing was missing.
-    summary_limits: list[str] = Field(default_factory=list)
+    # What applied to THIS summary, for every member (#1187): null when
+    # nothing worth a note did. Renamed from ``summary_limits``, which was a
+    # list of every capability gap's title, because the type changed too.
+    summary_note: "SummaryNote | None" = None
     # Three for the GM's Review tab (SESS-4, #730), filled only by ``GET
     # /sessions/{id}`` and only for a GM; null for anyone else. Approving is
     # one act with several consequences (D95), and its question names each in

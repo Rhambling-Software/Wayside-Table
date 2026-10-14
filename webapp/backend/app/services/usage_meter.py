@@ -93,9 +93,26 @@ class UsageMeter:
     transports hand back an empty string, and this is how those are recognised.
     """
 
-    def record(self, usage: Usage, *, provider: str = "", model: str = "") -> None:
+    prompt_truncations: int = 0
+    """How many calls reported far fewer prompt tokens than were sent (#1187).
+
+    The same check that logs "the prompt may have been truncated"; a count so a
+    caller can tell whether it fired inside one phase by comparing before and
+    after.
+    """
+
+    def record(
+        self,
+        usage: Usage,
+        *,
+        provider: str = "",
+        model: str = "",
+        prompt_truncated: bool = False,
+    ) -> None:
         """Add one provider response to the totals."""
         self.calls += 1
+        if prompt_truncated:
+            self.prompt_truncations += 1
         self.prompt_tokens += _as_int(usage.prompt_tokens)
         self.completion_tokens += _as_int(usage.completion_tokens)
         self.cached_tokens += _as_int(getattr(usage, "cached_tokens", None))
@@ -156,7 +173,13 @@ def current_meter() -> UsageMeter | None:
     return _current_meter.get()
 
 
-def record_llm_call(usage: Usage, *, provider: str = "", model: str = "") -> None:
+def record_llm_call(
+    usage: Usage,
+    *,
+    provider: str = "",
+    model: str = "",
+    prompt_truncated: bool = False,
+) -> None:
     """Add one call to the active meter; do nothing when there is not one.
 
     Called from ``llm_service._check_usage``, which every transport already goes
@@ -167,6 +190,8 @@ def record_llm_call(usage: Usage, *, provider: str = "", model: str = "") -> Non
     if meter is None:
         return
     try:
-        meter.record(usage, provider=provider, model=model)
+        meter.record(
+            usage, provider=provider, model=model, prompt_truncated=prompt_truncated
+        )
     except Exception as exc:  # noqa: BLE001 — telemetry must not fail a summary
         log.warning("Could not record LLM usage for cost telemetry: %s", exc)

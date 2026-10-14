@@ -8,8 +8,8 @@ been giving away:
   good, which the terminal ``approved`` state never said.
 - ``audio_retention_days`` — "…after the 90 days this campaign keeps
   recordings": only when that is the true reason the recording went.
-- ``summary_limits`` — "Summarised with a limited setup", for every member:
-  the titles of what the providers could not do, never the detail.
+- ``summary_note`` — "Summarised in parts" or the truncation warning, for every
+  member (#1187): only what applied to this summary, never a latent gap.
 - **D28** — the post-session checklist is the GM's: a player reads whether
   each task ran, not why one failed, and not why the wiki suggestions failed.
   The transcription failure stays, because the page tells a player that.
@@ -187,69 +187,130 @@ async def test_no_window_while_the_recording_is_still_there(
     assert body["audio_retention_days"] is None
 
 
-# ── Summarised with a limited setup ──────────────────────────────────────────
+# ── Summarised in parts / truncated ──────────────────────────────────────────
 
 
-async def test_every_member_reads_what_the_summary_was_written_without(
-    player_client, db, campaign, player_user, ready_audio_session
+_CHUNKING_GAP = {
+    "code": "llm_window_needs_chunking",
+    "severity": "info",
+    "title": "A typical session is summarised in 3 passes, not one",
+}
+_LATENT_GAP = {
+    "code": "llm_front_truncates",
+    "severity": "low",
+    "title": "An over-long prompt loses its beginning rather than failing",
+}
+
+
+async def _note(client, db, session, **run):
+    db.add(SummarisationRun(session_id=session.id, **run))
+    await db.flush()
+    return (await client.get(f"/api/sessions/{session.id}")).json()["summary_note"]
+
+
+async def test_note_says_parts_when_the_run_read_in_several_windows(
+    player_client, db, ready_audio_session
 ):
-    await _join(db, campaign, player_user)
-    db.add(
-        SummarisationRun(
-            session_id=ready_audio_session.id,
-            capability_gaps=[
-                {"code": "old", "severity": "info", "title": "An older run"}
-            ],
-        )
+    note = await _note(
+        player_client,
+        db,
+        ready_audio_session,
+        windows_read=4,
+        prompt_truncated=False,
+        capability_gaps=[_CHUNKING_GAP, _LATENT_GAP],
     )
-    await db.flush()
-    db.add(
-        SummarisationRun(
-            session_id=ready_audio_session.id,
-            capability_gaps=[
-                {
-                    "code": "no_json_mode",
-                    "severity": "warning",
-                    "title": "The model is not held to the format Quest Board asks for",
-                    "consequence": "A paragraph only an admin needs.",
-                },
-                {
-                    "code": "no_hotwords",
-                    "severity": "info",
-                    "title": "Campaign names cannot be given to the transcriber",
-                    "consequence": "Another paragraph.",
-                },
-            ],
-        )
+
+    assert note == {"truncated": False, "parts": 4}
+
+
+async def test_note_is_silent_when_the_run_read_in_one_window(
+    player_client, db, ready_audio_session
+):
+    # Even though the configuration could have needed chunking.
+    note = await _note(
+        player_client,
+        db,
+        ready_audio_session,
+        windows_read=1,
+        prompt_truncated=False,
+        capability_gaps=[_CHUNKING_GAP],
     )
+
+    assert note is None
+
+
+async def test_note_says_truncated_when_it_was_detected(
+    player_client, db, ready_audio_session
+):
+    note = await _note(
+        player_client,
+        db,
+        ready_audio_session,
+        windows_read=4,
+        prompt_truncated=True,
+    )
+
+    assert note == {"truncated": True, "parts": 4}
+
+
+async def test_old_run_without_a_window_count_falls_back_to_the_chunking_gap(
+    player_client, db, ready_audio_session
+):
+    note = await _note(
+        player_client,
+        db,
+        ready_audio_session,
+        capability_gaps=[_CHUNKING_GAP, _LATENT_GAP],
+    )
+
+    assert note == {"truncated": False, "parts": None}
+
+
+async def test_latent_gaps_never_reach_the_page(player_client, db, ready_audio_session):
+    note = await _note(
+        player_client,
+        db,
+        ready_audio_session,
+        windows_read=1,
+        prompt_truncated=False,
+        capability_gaps=[_LATENT_GAP, {"code": "no_json_mode", "title": "x"}],
+    )
+    assert note is None
+
+    body = (
+        await player_client.get(f"/api/sessions/{ready_audio_session.id}")
+    ).json()
+    assert "summary_limits" not in body
+    assert "loses its beginning" not in str(body["summary_note"])
+
+
+async def test_note_uses_the_latest_run(player_client, db, ready_audio_session):
+    db.add(SummarisationRun(session_id=ready_audio_session.id, windows_read=5))
     await db.flush()
 
-    body = (await player_client.get(f"/api/sessions/{ready_audio_session.id}")).json()
+    note = await _note(
+        player_client, db, ready_audio_session, windows_read=1, prompt_truncated=False
+    )
 
-    # The latest run's, titles only.
-    assert body["summary_limits"] == [
-        "The model is not held to the format Quest Board asks for",
-        "Campaign names cannot be given to the transcriber",
-    ]
+    assert note is None
 
 
-async def test_no_limits_without_a_summary_to_qualify(
+async def test_no_note_without_a_summary_to_qualify(
     gm_client, db, failed_audio_session
 ):
     db.add(
         SummarisationRun(
-            session_id=failed_audio_session.id,
-            capability_gaps=[{"title": "The model is not held to the format"}],
+            session_id=failed_audio_session.id, windows_read=4, prompt_truncated=True
         )
     )
     await db.flush()
 
     body = (await gm_client.get(f"/api/sessions/{failed_audio_session.id}")).json()
 
-    assert body["summary_limits"] == []
+    assert body["summary_note"] is None
 
 
-async def test_no_limits_when_the_run_never_recorded_them(
+async def test_no_note_when_the_run_recorded_nothing(
     gm_client, db, ready_audio_session
 ):
     db.add(SummarisationRun(session_id=ready_audio_session.id, capability_gaps=None))
@@ -257,7 +318,7 @@ async def test_no_limits_when_the_run_never_recorded_them(
 
     body = (await gm_client.get(f"/api/sessions/{ready_audio_session.id}")).json()
 
-    assert body["summary_limits"] == []
+    assert body["summary_note"] is None
 
 
 async def test_only_the_page_read_carries_the_new_facts(gm_client, ready_audio_session):
@@ -267,5 +328,5 @@ async def test_only_the_page_read_carries_the_new_facts(gm_client, ready_audio_s
     )
 
     assert r.status_code == 200
-    assert r.json()["summary_limits"] == []
+    assert r.json()["summary_note"] is None
     assert r.json()["audio_retention_days"] is None
