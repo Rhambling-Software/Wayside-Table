@@ -209,10 +209,10 @@ async def _note(client, db, session, **run):
 
 
 async def test_note_says_parts_when_the_run_read_in_several_windows(
-    player_client, db, ready_audio_session
+    gm_client, db, ready_audio_session
 ):
     note = await _note(
-        player_client,
+        gm_client,
         db,
         ready_audio_session,
         windows_read=4,
@@ -224,11 +224,11 @@ async def test_note_says_parts_when_the_run_read_in_several_windows(
 
 
 async def test_note_is_silent_when_the_run_read_in_one_window(
-    player_client, db, ready_audio_session
+    gm_client, db, ready_audio_session
 ):
     # Even though the configuration could have needed chunking.
     note = await _note(
-        player_client,
+        gm_client,
         db,
         ready_audio_session,
         windows_read=1,
@@ -240,10 +240,10 @@ async def test_note_is_silent_when_the_run_read_in_one_window(
 
 
 async def test_note_says_truncated_when_it_was_detected(
-    player_client, db, ready_audio_session
+    gm_client, db, ready_audio_session
 ):
     note = await _note(
-        player_client,
+        gm_client,
         db,
         ready_audio_session,
         windows_read=4,
@@ -254,10 +254,10 @@ async def test_note_says_truncated_when_it_was_detected(
 
 
 async def test_old_run_without_a_window_count_falls_back_to_the_chunking_gap(
-    player_client, db, ready_audio_session
+    gm_client, db, ready_audio_session
 ):
     note = await _note(
-        player_client,
+        gm_client,
         db,
         ready_audio_session,
         capability_gaps=[_CHUNKING_GAP, _LATENT_GAP],
@@ -266,9 +266,9 @@ async def test_old_run_without_a_window_count_falls_back_to_the_chunking_gap(
     assert note == {"truncated": False, "parts": None}
 
 
-async def test_latent_gaps_never_reach_the_page(player_client, db, ready_audio_session):
+async def test_latent_gaps_never_reach_the_page(gm_client, db, ready_audio_session):
     note = await _note(
-        player_client,
+        gm_client,
         db,
         ready_audio_session,
         windows_read=1,
@@ -278,18 +278,18 @@ async def test_latent_gaps_never_reach_the_page(player_client, db, ready_audio_s
     assert note is None
 
     body = (
-        await player_client.get(f"/api/sessions/{ready_audio_session.id}")
+        await gm_client.get(f"/api/sessions/{ready_audio_session.id}")
     ).json()
     assert "summary_limits" not in body
     assert "loses its beginning" not in str(body["summary_note"])
 
 
-async def test_note_uses_the_latest_run(player_client, db, ready_audio_session):
+async def test_note_uses_the_latest_run(gm_client, db, ready_audio_session):
     db.add(SummarisationRun(session_id=ready_audio_session.id, windows_read=5))
     await db.flush()
 
     note = await _note(
-        player_client, db, ready_audio_session, windows_read=1, prompt_truncated=False
+        gm_client, db, ready_audio_session, windows_read=1, prompt_truncated=False
     )
 
     assert note is None
