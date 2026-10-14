@@ -581,3 +581,89 @@ async def test_a_beat_list_is_never_described_as_a_transcript(monkeypatch):
     assert seen, "the fixture must actually dispatch"
     assert audio_service._WINDOW_SYSTEM_PROMPT not in seen
     assert all(p is beat_service.CONDENSE_BEATS_SYSTEM_PROMPT for p in seen)
+
+
+# ── What the session page says about a summary (#1187) ───────────────────────
+
+
+def _ok_payload(prompt_tokens: int) -> dict:
+    return {
+        "choices": [{"message": {"content": "The party won."}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": 5},
+    }
+
+
+async def test_a_whole_transcript_is_one_window_on_the_record(monkeypatch):
+    import httpx
+
+    record = audio_service.SummarisationRecord()
+    monkeypatch.setattr(httpx.AsyncClient, "post", _truncated_post(_ok_payload(30)))
+
+    await audio_service.summarise(
+        _SHORT_TRANSCRIPT,
+        "Campaign",
+        None,
+        _target(_LLAMACPP, model="qwen3.5", context_tokens=32768),
+        record=record,
+    )
+
+    assert record.windows_read == 1
+
+
+async def test_a_chunked_prose_summary_records_its_window_count(monkeypatch):
+    import httpx
+
+    record = audio_service.SummarisationRecord()
+    monkeypatch.setattr(httpx.AsyncClient, "post", _truncated_post(_ok_payload(300)))
+    transcript = "\n".join(
+        f"[00:{i // 60:02d}:{i % 60:02d}] Kira: " + "a long line of talk " * 30
+        for i in range(120)
+    )
+
+    await audio_service.summarise(
+        transcript,
+        "Campaign",
+        None,
+        _target(_LLAMACPP, model="small", context_tokens=2048),
+        record=record,
+    )
+
+    assert record.windows_read is not None and record.windows_read > 1
+
+
+async def test_a_call_that_reports_reading_far_less_is_counted_on_the_meter(
+    monkeypatch,
+):
+    import httpx
+
+    from app.services.usage_meter import UsageMeter, meter_scope
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _truncated_post(_ok_payload(2)))
+    meter = UsageMeter()
+    with meter_scope(meter):
+        await audio_service.summarise(
+            "[00:00:05] Kira: " + "I check the rune for a disarm sequence. " * 200,
+            "Campaign",
+            None,
+            _target(_LLAMACPP, model="qwen3.5", context_tokens=32768),
+        )
+
+    assert meter.prompt_truncations >= 1
+
+
+async def test_a_call_that_read_everything_is_not_counted(monkeypatch):
+    import httpx
+
+    from app.services.usage_meter import UsageMeter, meter_scope
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _truncated_post(_ok_payload(5000)))
+    meter = UsageMeter()
+    with meter_scope(meter):
+        await audio_service.summarise(
+            _SHORT_TRANSCRIPT,
+            "Campaign",
+            None,
+            _target(_LLAMACPP, model="qwen3.5", context_tokens=32768),
+        )
+
+    assert meter.prompt_truncations == 0
