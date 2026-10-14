@@ -5750,12 +5750,17 @@ async def merge_lore_entry_body(
     target: LLMConfig,
     *,
     pronouns: str | None = None,
+    fallback_append: bool = True,
 ) -> str:
     """Merge new session-extracted content into an existing wiki entry body.
 
     Calls the LLM to incorporate genuinely new information, skip duplicates,
     and produce a coherent result in the same voice as the existing entry.
-    Falls back to a simple append if the LLM call fails.
+
+    If the call fails or returns nothing, *fallback_append* decides: True
+    returns a plain append (the direct proposal approval, #287, which logs
+    it); False raises RuntimeError, for the draft a GM reviews, where an
+    append presented as a merge is the bug of #1195.
 
     *pronouns* are the page's own, when it gives any (#999).
     """
@@ -5772,16 +5777,23 @@ async def merge_lore_entry_body(
             target,
             system_prompt=_LORE_MERGE_SYSTEM_PROMPT,
             json_mode=False,
-            max_tokens=2048,
+            # Uncapped, like every other wiki rewrite here (#1195). A cap of
+            # 2048 let a thinking model spend all of it before answering, and
+            # the empty answer became a silent append.
+            max_tokens=None,
         )
         merged = merged.strip()
         if merged:
             return merged
     except Exception:
+        if not fallback_append:
+            raise
         log.warning(
             "merge_lore_entry_body LLM call failed for %r; falling back to append",
             entry_title,
         )
+    if not fallback_append:
+        raise RuntimeError("The AI returned no merged text.")
     # Fallback: plain append.
     return existing_body + "\n\n" + new_content
 

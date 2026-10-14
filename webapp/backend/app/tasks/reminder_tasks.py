@@ -6884,6 +6884,9 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 prompt_title,
                 llm_cfg,
                 pronouns=prompt_pronouns,
+                # A draft the GM reviews is a merge or a failure, never an
+                # append that looks like one (#1195).
+                fallback_append=False,
             )
             draft.current_body = _draft_merge(draft, merged)
         else:

@@ -478,6 +478,96 @@ async def test_worker_merge_uses_proposal_body(
     assert draft.current_body == "Existing body. Owner: Mira."
 
 
+# ── #1195: a merge draft is a merge or a failure, never a silent append ──────
+
+_MERGE_CFG = LLMConfig(
+    endpoint_url="http://fake",
+    api_key="",
+    model="",
+    context_tokens=128_000,
+    provider="",
+)
+
+
+async def test_the_merge_asks_for_an_uncapped_reply():
+    """A cap let a thinking model spend it all before answering (#1195)."""
+    from app.services import audio_service
+
+    model = AsyncMock(return_value="Merged.")
+    with patch.object(audio_service, "generate_structured_text", new=model):
+        out = await audio_service.merge_lore_entry_body(
+            "Old.", "New.", "Tavern", _MERGE_CFG
+        )
+    assert out == "Merged."
+    assert model.await_args.kwargs["max_tokens"] is None
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [AsyncMock(return_value="  "), AsyncMock(side_effect=RuntimeError("empty"))],
+)
+async def test_the_direct_approval_still_falls_back_to_an_append(reply):
+    from app.services import audio_service
+
+    with patch.object(audio_service, "generate_structured_text", new=reply):
+        out = await audio_service.merge_lore_entry_body(
+            "Old.", "New.", "Tavern", _MERGE_CFG
+        )
+    assert out == "Old.\n\nNew."
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [AsyncMock(return_value="  "), AsyncMock(side_effect=RuntimeError("empty"))],
+)
+async def test_without_the_fallback_a_failed_merge_raises(reply):
+    from app.services import audio_service
+
+    with patch.object(audio_service, "generate_structured_text", new=reply):
+        with pytest.raises(RuntimeError):
+            await audio_service.merge_lore_entry_body(
+                "Old.", "New.", "Tavern", _MERGE_CFG, fallback_append=False
+            )
+
+
+async def test_a_merge_draft_whose_model_returns_nothing_fails_unchanged(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """The draft fails with its seed untouched, so the GM can start it over,
+    rather than reading an append as a merge (#1195)."""
+    from app.services import audio_service, draft_service
+    from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+
+    target = await _make_entry(db, campaign, title="Tavern", body="Existing body.")
+    proposal = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.settlement,
+        title="Tavern",
+        body="The owner's name is Mira.",
+        proposed_by_bot=True,
+        proposed_for_entry_id=target.id,
+    )
+    db.add(proposal)
+    await db.flush()
+    with patch("app.services.draft_service._enqueue_llm_task"):
+        draft = await draft_service.start_merge_draft(
+            db, target, proposal, requested_by=gm_user.id
+        )
+
+    with patch(
+        "app.services.settings_service.get_llm_config",
+        new=AsyncMock(return_value=_MERGE_CFG),
+    ), patch.object(
+        audio_service, "generate_structured_text", new=AsyncMock(return_value="")
+    ):
+        await run_lore_entry_draft_generation(db, draft.id)
+
+    await db.refresh(draft)
+    assert draft.status == LoreDraftStatus.failed
+    assert draft.last_error
+    assert draft.current_body == "Existing body."
+
+
 async def test_worker_records_failure_on_llm_error(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):
