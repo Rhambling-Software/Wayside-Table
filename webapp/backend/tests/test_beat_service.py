@@ -575,6 +575,260 @@ def test_a_character_whose_player_did_not_speak_the_cited_line_is_rejected():
     assert any("did not speak" in p for p in results[0].problems), results[0].problems
 
 
+# ── Crediting an actor from inside the cited exchange (#1189) ────────────────
+#
+# Default off. The shape it exists for: a richer-beat prompt makes the model
+# cite the GM's set-up and outcome lines and not the player's own line between
+# them. The transcript is the eval fixtures' ooze fight, bystander included.
+
+OOZE = "\n".join(
+    [
+        "[00:00:40] Astrid: I keep my axe ready. This place reeks of rot.",
+        "[00:01:05] GM: A gelatinous ooze rises from a cracked sarcophagus.",
+        "[00:01:22] Astrid: I swing hard, aiming for the seam where it's thinnest!",
+        "[00:01:24] GM: Roll it.",
+        "[00:01:40] Astrid: Natural twenty! I follow it with another swing.",
+        "[00:01:58] GM: The ooze splits apart and collapses into harmless slime.",
+        "[00:02:05] Fenwick: Nice work! That ooze never stood a chance.",
+    ]
+)
+
+OOZE_IDENTITIES = [
+    SpeakerIdentity(owner_id="1", label=GM_LABEL, role="gm", display_name="Nix"),
+    SpeakerIdentity(
+        owner_id="2",
+        label="Astrid",
+        role="player",
+        display_name="astrid",
+        character_name="Astrid",
+    ),
+    SpeakerIdentity(
+        owner_id="3",
+        label="Fenwick",
+        role="player",
+        display_name="fen",
+        character_name="Fenwick",
+    ),
+    SpeakerIdentity(
+        owner_id="4",
+        label="Belric",
+        role="player",
+        display_name="bel",
+        character_name="Belric",
+    ),
+]
+
+
+def _ooze_beat(**overrides):
+    base = {
+        "t_start": "00:01:05",
+        "t_end": "00:01:58",
+        "actors": ["Astrid"],
+        "type": "combat",
+        "summary": "Astrid split the ooze with two swings of her axe.",
+        "evidence": ["00:01:05", "00:01:58"],
+    }
+    base.update(overrides)
+    return base
+
+
+@pytest.fixture
+def credit_inside_span(monkeypatch):
+    monkeypatch.setattr(beat_service, "CREDIT_ACTOR_INSIDE_CITED_SPAN", True)
+
+
+def test_span_credit_is_off_by_default():
+    assert beat_service.CREDIT_ACTOR_INSIDE_CITED_SPAN is False
+    [result] = validate_beats([_ooze_beat()], OOZE, OOZE_IDENTITIES)
+    assert result.problems == ("'Astrid' did not speak any cited line",)
+    assert result.repairs == ()
+
+
+def test_an_actor_between_the_cited_gm_lines_is_credited_and_cited(
+    credit_inside_span,
+):
+    [result] = validate_beats([_ooze_beat()], OOZE, OOZE_IDENTITIES)
+
+    assert result.ok, result.problems
+    # Both of her lines inside the exchange, appended after the model's own.
+    assert result.beat.evidence == (65, 118, 82, 100)
+    assert result.repairs == (
+        "credited 'Astrid' from 00:01:22, 00:01:40 inside the cited exchange, "
+        "and cited it",
+    )
+    # She acted on-mic; the GM did not merely describe it.
+    assert result.beat.narrated is False
+    # Credited lines lie inside the span, so the range is untouched.
+    assert (result.beat.t_start, result.beat.t_end) == (65, 118)
+
+
+def test_every_actor_of_a_shared_beat_is_credited_from_the_span(credit_inside_span):
+    transcript = "\n".join(
+        [
+            "[00:12:50] Belric: Let's count what we found and split it fairly.",
+            "[00:13:10] Fenwick: All told it's sixty silver. Twenty each.",
+            "[00:13:25] Astrid: Works for me.",
+            "[00:13:40] Belric: Agreed, twenty silver each.",
+        ]
+    )
+    [result] = validate_beats(
+        [
+            _ooze_beat(
+                t_start="00:12:50",
+                t_end="00:13:40",
+                actors=["Belric", "Fenwick", "Astrid"],
+                summary="The party split sixty silver, twenty each.",
+                evidence=["00:12:50", "00:13:40"],
+            )
+        ],
+        transcript,
+        OOZE_IDENTITIES,
+    )
+    assert result.ok, result.problems
+    assert sorted(result.beat.evidence) == [770, 790, 805, 820]
+
+
+def test_the_bystander_just_after_the_exchange_is_not_credited(credit_inside_span):
+    # The misattributed_actor fixture's trap: Fenwick's reaction is the line
+    # straight after the cited outcome. A window around the citations would
+    # credit him with Astrid's kill; the span does not reach him.
+    [result] = validate_beats(
+        [_ooze_beat(actors=["Fenwick"], summary="Fenwick split the ooze.")],
+        OOZE,
+        OOZE_IDENTITIES,
+    )
+    assert result.problems == ("'Fenwick' did not speak any cited line",)
+    assert result.repairs == ()
+    assert result.beat.evidence == (65, 118)
+
+
+def test_a_bystander_speaking_inside_the_span_blocks_the_credit(credit_inside_span):
+    # Fenwick's line now lies inside the cited span. Astrid did speak there too,
+    # but so did someone the beat does not name, so the exchange is not hers
+    # alone with the GM and nothing is credited.
+    [result] = validate_beats(
+        [_ooze_beat(t_end="00:02:05", evidence=["00:01:05", "00:01:24", "00:02:05"])],
+        OOZE,
+        OOZE_IDENTITIES,
+    )
+    assert any("'Astrid' did not speak" in p for p in result.problems)
+
+
+def test_the_original_misattribution_case_stays_rejected(credit_inside_span):
+    # Bryn's aside lies between Kira's two cited lines: inside the span, but
+    # Kira spoke there and is not an actor of the beat.
+    [result] = validate_beats(
+        [_beat(actors=["Bryn"], evidence=["00:00:25", "00:01:05"])],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert any("did not speak any cited line" in p for p in result.problems)
+
+
+def test_an_actor_who_never_spoke_is_not_credited(credit_inside_span):
+    [result] = validate_beats(
+        [_ooze_beat(actors=["Belric"], summary="Belric split the ooze.")],
+        OOZE,
+        OOZE_IDENTITIES,
+    )
+    assert result.problems == ("'Belric' did not speak any cited line",)
+
+
+def test_a_single_citation_has_no_span_to_credit_from(credit_inside_span):
+    [result] = validate_beats(
+        [_ooze_beat(t_start="00:01:58", evidence=["00:01:58"])],
+        OOZE,
+        OOZE_IDENTITIES,
+    )
+    assert result.problems == ("'Astrid' did not speak any cited line",)
+
+
+def test_a_span_wider_than_the_cap_is_not_credited(credit_inside_span, monkeypatch):
+    monkeypatch.setattr(beat_service, "CITED_SPAN_MAX_SECONDS", 52)  # span is 53 s
+    [result] = validate_beats([_ooze_beat()], OOZE, OOZE_IDENTITIES)
+    assert result.problems == ("'Astrid' did not speak any cited line",)
+
+
+def test_a_span_with_an_invented_citation_is_not_credited(credit_inside_span):
+    [result] = validate_beats(
+        [_ooze_beat(evidence=["00:01:05", "00:01:58", "00:01:50"])],
+        OOZE,
+        OOZE_IDENTITIES,
+    )
+    assert any("not in the transcript" in p for p in result.problems)
+    assert any("'Astrid' did not speak" in p for p in result.problems)
+
+
+def test_a_character_is_credited_through_its_players_label(credit_inside_span):
+    transcript = (
+        "[00:00:20] GM: The cat flap rattles.\n"
+        "[00:00:25] ash (Kira): Whiskers darts under the table.\n"
+        "[00:00:30] GM: Whiskers comes back with a key.\n"
+    )
+    [result] = validate_beats(
+        [
+            _beat(
+                t_start="00:00:20",
+                t_end="00:00:30",
+                actors=["Whiskers"],
+                summary="Whiskers fetched the key from under the table.",
+                evidence=["00:00:20", "00:00:30"],
+            )
+        ],
+        transcript,
+        MULTI_IDENTITIES,
+    )
+    # The GM names Whiskers in a cited line, so this passed as narrated already;
+    # the span credit must not be what decides it, and adds nothing.
+    assert result.ok, result.problems
+    assert result.repairs == ()
+
+
+def test_a_gm_narrated_action_is_unchanged_by_span_credit(credit_inside_span):
+    [result] = validate_beats(
+        [
+            _beat(
+                t_start="00:03:15",
+                t_end="00:03:15",
+                actors=["Kira"],
+                evidence=["00:03:15"],
+                narrated=True,
+                summary="Kira spotted a second trap",
+            )
+        ],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert result.ok, result.problems
+    assert result.beat.narrated
+    assert result.repairs == ()
+
+
+def test_a_character_whose_player_spoke_inside_the_span_is_credited(
+    credit_inside_span,
+):
+    transcript = (
+        "[00:00:20] GM: The cat flap rattles.\n"
+        "[00:00:25] ash (Kira): Whiskers darts under the table.\n"
+        "[00:00:30] GM: Something comes back with a key.\n"
+    )
+    [result] = validate_beats(
+        [
+            _beat(
+                t_start="00:00:20",
+                t_end="00:00:30",
+                actors=["Whiskers"],
+                summary="Whiskers fetched the key from under the table.",
+                evidence=["00:00:20", "00:00:30"],
+            )
+        ],
+        transcript,
+        MULTI_IDENTITIES,
+    )
+    assert result.ok, result.problems
+    assert 25 in result.beat.evidence
+
+
 # ── Did compose keep what it was given? (#423) ───────────────────────────────
 
 

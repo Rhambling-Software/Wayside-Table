@@ -297,6 +297,83 @@ def _coerce_beat(raw: dict, transcript_seconds: int) -> tuple[Beat | None, tuple
     )
 
 
+# Off: an actor must have spoken a cited line, as since #332. Measured, not yet
+# shipped (#1189).
+#
+# Asked for how an action turned out, the model folds the GM's set-up and
+# outcome into the player's beat and cites those two GM lines rather than the
+# player's own line between them: "Astrid split the ooze" citing the GM's
+# 00:01:05 (the ooze rises) and 00:01:58 (it collapses), while Astrid's swing at
+# 00:01:22 goes uncited. The actor is right and the exchange is right; only the
+# citation missed her line, and the beat was rejected for it.
+#
+# On, such an actor is credited from their own line inside the cited exchange,
+# and the beat is made to cite it. All four conditions, or the beat is rejected
+# exactly as before:
+#
+# 1. the beat cites at least two distinct lines, every one of them real, so the
+#    exchange has two ends and both are in the transcript;
+# 2. those ends are at most CITED_SPAN_MAX_SECONDS apart;
+# 3. the actor (by label, or a character they play) spoke a line between them;
+# 4. *nobody else* spoke between them: every line in the span is the GM's or one
+#    of this beat's own actors'.
+#
+# Condition 4 is the one that keeps misattribution shut. Without it, a player
+# who merely reacted inside the exchange could be credited with it, and that is
+# precisely the bystander of the `misattributed_actor` fixture (Fenwick's "Nice
+# work!") and of test_an_actor_who_never_spoke_a_cited_line_is_flagged (Bryn's
+# aside between Kira's two lines). With it, the only people a span can credit
+# are people the beat already names, alone in the exchange with the GM.
+#
+# Deliberately *not* a window around the citations: the line just after a cited
+# GM outcome is where a bystander's reaction sits (Fenwick, 00:02:05, straight
+# after the ooze collapses at 00:01:58), so "the line before or after" would
+# credit exactly the wrong person. A beat citing one line has no span and is
+# never rescued.
+CREDIT_ACTOR_INSIDE_CITED_SPAN = False
+CITED_SPAN_MAX_SECONDS = 120
+
+
+def _credit_from_cited_span(
+    actor: str,
+    beat: Beat,
+    lines: list[TranscriptLine],
+    index: dict[int, list[TranscriptLine]],
+    gm_labels: set[str],
+    alias_to_labels: dict[str, set[str]],
+) -> tuple[int, ...]:
+    """The stamps of *actor*'s own lines inside the beat's cited span, or ().
+
+    () means the actor cannot be credited this way: see
+    ``CREDIT_ACTOR_INSIDE_CITED_SPAN`` for the four conditions. Pure lookup; the
+    caller decides what to do with the stamps.
+    """
+    stamps = sorted(set(beat.evidence))
+    if len(stamps) < 2 or any(stamp not in index for stamp in stamps):
+        return ()
+    low, high = stamps[0], stamps[-1]
+    if high - low > CITED_SPAN_MAX_SECONDS:
+        return ()
+
+    def labels_for(name: str) -> set[str]:
+        return {name} | alias_to_labels.get(name.casefold(), set())
+
+    actor_labels = labels_for(actor)
+    beat_labels: set[str] = set()
+    for name in beat.actors:
+        beat_labels |= labels_for(name)
+
+    inside = [line for line in lines if low <= line.seconds <= high]
+    if any(
+        line.speaker not in gm_labels and line.speaker not in beat_labels
+        for line in inside
+    ):
+        return ()
+    return tuple(
+        sorted({line.seconds for line in inside if line.speaker in actor_labels})
+    )
+
+
 def validate_beats(
     raw_beats: list,
     transcript: str,
@@ -329,6 +406,7 @@ def validate_beats(
     guarantee: it does not depend on the model getting anything right.
     """
     index = build_transcript_index(transcript)
+    lines = transcript_lines(transcript) if CREDIT_ACTOR_INSIDE_CITED_SPAN else []
     transcript_seconds = max(index) if index else 0
     known_labels = {ident.label for ident in identities}
     gm_labels = {ident.label for ident in identities if ident.is_gm} or {GM_LABEL}
@@ -378,6 +456,9 @@ def validate_beats(
             bool(cited_speakers) and cited_speakers <= gm_labels
         )
 
+        # Stamps credited from inside the cited span (CREDIT_ACTOR_INSIDE_CITED_
+        # SPAN). Always empty while the switch is off.
+        added_evidence: list[int] = []
         for actor in beat.actors:
             if actor in cited_speakers:
                 continue
@@ -396,6 +477,23 @@ def validate_beats(
                 or actor in gm_labels
                 or actor.casefold() in alias_to_labels
             ):
+                credited = (
+                    _credit_from_cited_span(
+                        actor, beat, lines, index, gm_labels, alias_to_labels
+                    )
+                    if CREDIT_ACTOR_INSIDE_CITED_SPAN
+                    else ()
+                )
+                if credited:
+                    # A repair, not a pass in silence (#333): the GM sees which
+                    # line the credit rests on, and the beat now cites it.
+                    added_evidence.extend(credited)
+                    applied.append(
+                        f"credited {actor!r} from "
+                        + ", ".join(format_timestamp(s) for s in credited)
+                        + " inside the cited exchange, and cited it"
+                    )
+                    continue
                 problems.append(f"{actor!r} did not speak any cited line")
             else:
                 # An actor who is not a recorded speaker at all — an NPC, or a
@@ -409,6 +507,26 @@ def validate_beats(
                     )
                 ):
                     problems.append(f"{actor!r} is not named in any cited line")
+
+        if added_evidence:
+            beat = Beat(
+                **{
+                    **beat.__dict__,
+                    "evidence": beat.evidence
+                    + tuple(
+                        stamp
+                        for stamp in dict.fromkeys(added_evidence)
+                        if stamp not in beat.evidence
+                    ),
+                }
+            )
+            # A player's own line is now cited, so the beat is no longer one the
+            # GM only described — unless the model said it was. Every credited
+            # line lies inside the span, so the range check below is unaffected.
+            cited_speakers = {
+                line.speaker for stamp in beat.evidence for line in index.get(stamp, [])
+            }
+            narrated = beat.narrated or cited_speakers <= gm_labels
 
         # Check 3's third clause, which was never implemented: the range has to
         # be *consistent with the evidence* (#333).
