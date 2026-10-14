@@ -2277,9 +2277,13 @@ def test_an_overlapping_range_is_not_added_when_the_cited_line_grounds_the_actor
     assert result.repairs == ()
 
 
-def test_a_stamp_inside_a_players_range_credited_to_the_gm_is_still_rejected():
+def test_a_stamp_inside_a_players_range_credited_to_the_gm_is_still_rejected(
+    monkeypatch,
+):
     # 00:54:10 is inside Bryn's range and starts no line: it resolves to Bryn,
     # and the GM's 00:54:05 line is a different line that it does not name.
+    # The GM's neighbouring line is a separate check, off here.
+    monkeypatch.setattr(beat_service, "GM_NEIGHBOUR_SECONDS", 0)
     [result] = validate_beats(
         [
             _range_beat(
@@ -2294,6 +2298,29 @@ def test_a_stamp_inside_a_players_range_credited_to_the_gm_is_still_rejected():
     )
     assert not result.ok
     assert result.problems == ("'GM' did not speak any cited line",)
+
+
+def test_the_gm_line_starting_inside_the_cited_players_range_is_its_neighbour():
+    # With the neighbouring-line check on, the GM's 00:54:05 line is the next
+    # line after Bryn's cited range, with nobody in between, so it grounds the GM.
+    [result] = validate_beats(
+        [
+            _range_beat(
+                t_start="00:54:10",
+                t_end="00:54:10",
+                summary="The troll let the party pass",
+                evidence=["00:54:10"],
+            )
+        ],
+        RANGE_TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert result.ok, result.problems
+    assert parse_timestamp("00:54:05") in result.beat.evidence
+    assert (
+        "credited GM from their line at 00:54:05, just after the cited Bryn line "
+        "at 00:54:00"
+    ) in result.repairs
 
 
 def test_a_gm_start_inside_a_players_range_stays_narrated_for_an_npc():
