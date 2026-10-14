@@ -1,1 +1,0 @@
-- **[webapp] The note under a session summary now says only what happened to that summary (#1187).** "Summarised in parts" appears when the transcript really was read in several parts, with no lock and no list of possible limits; a plain warning appears if the start of the transcript was detected as cut off. Everything else stays on Admin → Bot settings.

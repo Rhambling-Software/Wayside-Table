@@ -16,31 +16,31 @@
 
 services:
   migrate:
-    image: git.rhoving.com/rbrooks/quest-board-backend:4.5.2-rc1
+    image: git.rhoving.com/rbrooks/quest-board-backend:4.5.2
     build: !reset null
     pull_policy: missing
 
   backend:
-    image: git.rhoving.com/rbrooks/quest-board-backend:4.5.2-rc1
+    image: git.rhoving.com/rbrooks/quest-board-backend:4.5.2
     build: !reset null
     pull_policy: missing
 
   worker:
-    image: git.rhoving.com/rbrooks/quest-board-backend:4.5.2-rc1
+    image: git.rhoving.com/rbrooks/quest-board-backend:4.5.2
     build: !reset null
     pull_policy: missing
 
   beat:
-    image: git.rhoving.com/rbrooks/quest-board-backend:4.5.2-rc1
+    image: git.rhoving.com/rbrooks/quest-board-backend:4.5.2
     build: !reset null
     pull_policy: missing
 
   frontend:
-    image: git.rhoving.com/rbrooks/quest-board-frontend:4.5.2-rc1
+    image: git.rhoving.com/rbrooks/quest-board-frontend:4.5.2
     build: !reset null
     pull_policy: missing
 
   bot:
-    image: git.rhoving.com/rbrooks/quest-board-bot:4.5.2-rc1
+    image: git.rhoving.com/rbrooks/quest-board-bot:4.5.2
     build: !reset null
     pull_policy: missing
