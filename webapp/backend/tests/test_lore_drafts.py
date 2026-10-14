@@ -502,7 +502,10 @@ async def test_the_merge_asks_for_an_uncapped_reply():
     assert model.await_args.kwargs["max_tokens"] is None
 
 
-@pytest.mark.parametrize("reply", [AsyncMock(return_value="  "), AsyncMock(side_effect=RuntimeError("empty"))])
+@pytest.mark.parametrize(
+    "reply",
+    [AsyncMock(return_value="  "), AsyncMock(side_effect=RuntimeError("empty"))],
+)
 async def test_the_direct_approval_still_falls_back_to_an_append(reply):
     from app.services import audio_service
 
@@ -513,7 +516,10 @@ async def test_the_direct_approval_still_falls_back_to_an_append(reply):
     assert out == "Old.\n\nNew."
 
 
-@pytest.mark.parametrize("reply", [AsyncMock(return_value="  "), AsyncMock(side_effect=RuntimeError("empty"))])
+@pytest.mark.parametrize(
+    "reply",
+    [AsyncMock(return_value="  "), AsyncMock(side_effect=RuntimeError("empty"))],
+)
 async def test_without_the_fallback_a_failed_merge_raises(reply):
     from app.services import audio_service
 
