@@ -23,6 +23,7 @@ from app.services.speaker_service import format_legend
 from app.services.usage_meter import UsageMeter, meter_scope
 
 from evals import scoring
+from evals.detail import DetailResult, score_detail
 from evals.fixtures import Fixture
 from evals.providers import EvalProvider, NoStubBeatsError, StubProvider
 
@@ -91,6 +92,15 @@ class FixtureRunResult:
     Free to compute — `score_coverage` is pure code and the rendering already
     exists — so it is always measured rather than hidden behind a flag.
     """
+
+    detail: DetailResult | None = None
+    """How specific the verified beats are, and how much of it is invented
+    (#1189). Reported with ``--detail`` and recorded, never thresholded: see
+    ``detail.py``."""
+
+    validations: tuple = ()
+    """The validated beats themselves, for a caller comparing two runs' wording
+    (#1189). Not recorded: a history line is numbers, not transcript text."""
 
 
 def _build_header(fixture: Fixture) -> str:
@@ -208,6 +218,8 @@ async def run_fixture(
         beat_validation=scoring.score_beat_validation(validations),
         precision=scoring.score_precision(fixture.forbidden, summary),
         coverage_in_beats=scoring.score_coverage(fixture.events, rendered),
+        detail=score_detail(validations, transcript, header),
+        validations=tuple(validations),
     )
 
 
@@ -434,6 +446,17 @@ def to_history_records(
                     if r.wall_seconds and r.completion_tokens
                     else None
                 ),
+                # How specific the verified beats are (#1189): words, and names
+                # sorted by whether the model could have read them.
+                "detail_beats": r.detail.beats if r.detail else None,
+                "detail_words_per_beat": round(r.detail.words_per_beat, 2)
+                if r.detail and r.detail.words_per_beat is not None
+                else None,
+                "detail_names_cited": r.detail.names_cited if r.detail else None,
+                "detail_names_elsewhere": r.detail.names_elsewhere
+                if r.detail
+                else None,
+                "detail_names_invented": r.detail.names_invented if r.detail else None,
             }
         )
     return records
