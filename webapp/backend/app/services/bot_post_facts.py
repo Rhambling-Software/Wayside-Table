@@ -22,12 +22,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 
 def session_facts(session, campaign) -> dict:
-    """``{"number": 14, "voice_channel_id": "…"}`` to splat into ``extra``.
+    """``{"number": 14, "title": "…", "voice_channel_id": "…"}`` for ``extra``.
 
     A key is left out when there is nothing true to say: no voice channel set
     means no Where line on the post, rather than a wrong one (IS-456).
     """
     facts: dict = {}
+    # The session's own title, for the embed title ("Session 14 · Smudged
+    # Maps", #1184). Only the stored title, stripped: a session with none
+    # sends none, so the bot can trust that a ``title`` here is the real one
+    # and never has to tell a placeholder ("Untitled Session", "Session 14")
+    # from a name. Nothing else may put a placeholder under this key.
+    title = str(getattr(session, "title", None) or "").strip()
+    if title:
+        facts["title"] = title
     number = getattr(session, "number", None)
     if isinstance(number, int) and not isinstance(number, bool) and number > 0:
         facts["number"] = number

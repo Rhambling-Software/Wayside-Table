@@ -136,7 +136,7 @@ async def test_a_cancellation_says_who_and_why(cog, channel):
         )
     )
     embed = channel.send.call_args.kwargs["embed"]
-    assert embed.title == "Cancelled: Session 14"
+    assert embed.title == "Cancelled: Session 14 · Dragon Fight"
     assert embed.description.startswith("Dana cancelled Session 14")
     assert "“Half of us are ill. Next week instead.”" in embed.description
     assert faces.tone_of(embed) == "muted"
@@ -375,7 +375,7 @@ async def test_a_reminder_says_where_and_who_is_in(cog, channel):
         )
     )
     embed = channel.send.call_args.kwargs["embed"]
-    assert embed.title == "In an hour: Session 14"
+    assert embed.title == "In an hour: Session 14 · Weekly Game"
     fields = {f.name: f.value for f in embed.fields}
     assert fields["Where"] == "<#123456789012345678>"
     assert fields["Who's in"] == "Priya, Marcus, Tomás · Ines maybe"
@@ -445,7 +445,7 @@ async def test_played_says_how_long_and_drops_the_register(
         )
     )
     embed = channel.send.call_args.kwargs["embed"]
-    assert embed.title == "Played: Session 14"
+    assert embed.title == "Played: Session 14 · Big Fight"
     assert embed.description == (
         "3 hours 40 minutes. The summary follows once the GM has approved it."
     )
@@ -547,7 +547,7 @@ async def test_the_approved_post_carries_the_summary_and_who_approved_it(cog, ch
         )
     )
     embed = channel.send.call_args.kwargs["embed"]
-    assert embed.title == "The summary · Session 14"
+    assert embed.title == "The summary · Session 14 · The Amberwake Accord"
     assert embed.description == "Ossian Vale signed the accord."
     assert embed.footer.text.startswith("Approved by Dana.")
     assert faces.tone_of(embed) == "good"

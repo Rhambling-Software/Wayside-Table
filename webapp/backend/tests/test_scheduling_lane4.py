@@ -941,7 +941,9 @@ async def test_the_bot_event_carries_the_reason():
     event = publish.call_args.args[0]
     assert event["event_type"] == "session_cancelled"
     assert event["extra"]["reason"] == "Three of us are out and I have no voice"
-    assert event["extra"]["title"] == "A Civil Matter"
+    # The title the bot shows comes from the session facts, never from the
+    # task's display name (#1184), so a task given none sends none.
+    assert "title" not in event["extra"]
     assert (
         invites.call_args.kwargs["reason"] == "Three of us are out and I have no voice"
     )

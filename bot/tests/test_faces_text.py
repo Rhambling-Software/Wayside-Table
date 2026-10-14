@@ -95,7 +95,12 @@ ROWS: dict[str, Row] = {
     "face": _helper("the shape; its link goes through safe_url, tested below"),
     "tone_of": _helper("reads a colour"),
     "link_in": _helper("reads the link field"),
-    "recording_label": _helper("a title or number; callers put it in a title"),
+    "session_heading": _helper(
+        "the number and the session's title, for an EMBED TITLE only (#1184, rule 5); tested below"
+    ),
+    "title_after": _helper("the session's title after a numbered question, for an EMBED TITLE only (#1184)"),
+    "recording_label": _helper("session_heading for a recording post's title"),
+    "recording_number": _helper("a recording label cut back to the number, for a description"),
     # ── names of people (rule 2) ─────────────────────────────────────────────
     "names_list": Row(lambda n, p, t: faces.names_list([n, n]), n="description"),
     "who_is_in": Row(
@@ -127,6 +132,7 @@ ROWS: dict[str, Row] = {
     "poll": Row(
         lambda n, p, t: faces.poll(_extra(title=t, campaign_name=t), [("🇦", AT)]),
         t="title",
+        why="the session's title lands in the embed title, after the number (#1184)",
     ),
     "closed_poll": Row(
         lambda n, p, t: faces.closed_poll(
@@ -135,6 +141,7 @@ ROWS: dict[str, Row] = {
         p="description",
         t="title",
         p_oneline=False,
+        why="the session's title lands in the embed title, after the number (#1184)",
     ),
     "time_added": Row(
         lambda n, p, t: faces.time_added(
@@ -142,9 +149,11 @@ ROWS: dict[str, Row] = {
         ),
         n="description",
         t="title",
+        why="the session's title lands in the embed title, after the number (#1184)",
     ),
     "confirmed": Row(
-        lambda n, p, t: faces.confirmed(_extra(title=t, campaign_name=t)), t="title"
+        lambda n, p, t: faces.confirmed(_extra(title=t, campaign_name=t)), t="title",
+        why="the session's title lands in the embed title, after the number (#1184)",
     ),
     "reminder": Row(
         lambda n, p, t: faces.reminder(
@@ -160,6 +169,7 @@ ROWS: dict[str, Row] = {
         p="field",
         t="title",
         p_oneline=False,
+        why="the session's title lands in the embed title, after the number (#1184)",
     ),
     "cancelled": Row(
         lambda n, p, t: faces.cancelled(
@@ -169,18 +179,22 @@ ROWS: dict[str, Row] = {
         p="description",
         t="title",
         p_oneline=True,
+        why="the session's title lands in the embed title, after the number (#1184)",
     ),
     "played": Row(
         lambda n, p, t: faces.played(_extra(title=t, campaign_name=t), "approved"),
         t="title",
+        why="the session's title lands in the embed title, after the number (#1184)",
     ),
     "at_risk": Row(
-        lambda n, p, t: faces.at_risk(_extra(title=t, campaign_name=t)), t="title"
+        lambda n, p, t: faces.at_risk(_extra(title=t, campaign_name=t)), t="title",
+        why="the session's title lands in the embed title, after the number (#1184)",
     ),
     "audio_going": Row(
         lambda n, p, t: faces.audio_going(_extra(title=p, campaign_name=t, deletion_at=AT)),
         p="description",
         t="title",
+        why="the session's title lands in the embed title, after the number (#1184)",
     ),
     "revealed": Row(
         lambda n, p, t: faces.revealed(_extra(title=t, campaign_name=t, player_text=p)),
@@ -203,6 +217,7 @@ ROWS: dict[str, Row] = {
         n="field",
         p="description",
         t="title",
+        why="the session's title lands in the embed title, after the number (#1184)",
     ),
     "connected": Row(
         lambda n, p, t: faces.connected(_extra(sent_by=n, campaign_name=p)),
@@ -214,6 +229,7 @@ ROWS: dict[str, Row] = {
             _extra(title=t, campaign_name=t), [("🇦", AT, 2, 1)]
         ),
         t="title",
+        why="the session's title lands in the embed title, after the number (#1184)",
     ),
     "notification_dm": Row(
         lambda n, p, t: faces.notification_dm(_extra(line=t, campaign_name=t, when=AT)),
@@ -224,6 +240,7 @@ ROWS: dict[str, Row] = {
         lambda n, p, t: faces.recording_started(t, "<#1>", n),
         n="description",
         t="title",
+        why="the session's title lands in the embed title, after the number (#1184)",
     ),
     "test_started": Row(
         lambda n, p, t: faces.test_started(n, t, "<#1>", 30),
@@ -233,17 +250,18 @@ ROWS: dict[str, Row] = {
     "test_finished": Row(
         lambda n, p, t: faces.test_finished(n, t), n="description", t="title"
     ),
-    "limit_reached": Row(lambda n, p, t: faces.limit_reached(t, 4), t="title"),
-    "recording_saved": Row(lambda n, p, t: faces.recording_saved(t, 3, 600), t="title"),
-    "nothing_recorded": Row(lambda n, p, t: faces.nothing_recorded(t), t="title"),
+    "limit_reached": Row(lambda n, p, t: faces.limit_reached(t, 4), t="title", why="the session's title lands in the embed title, after the number (#1184)"),
+    "recording_saved": Row(lambda n, p, t: faces.recording_saved(t, 3, 600), t="title", why="the session's title lands in the embed title, after the number (#1184)"),
+    "nothing_recorded": Row(lambda n, p, t: faces.nothing_recorded(t), t="title", why="the session's title lands in the embed title, after the number (#1184)"),
     "not_sent_again": Row(
-        lambda n, p, t: faces.not_sent_again(p, URL), p="description", t="title"
+        lambda n, p, t: faces.not_sent_again(p, URL), p="description", t="title",
+        why="the session's title lands in the embed title, after the number (#1184)",
     ),
-    "kept_not_sent": Row(lambda n, p, t: faces.kept_not_sent(t), t="title"),
-    "recording_problem": Row(lambda n, p, t: faces.recording_problem(t, "Try again."), t="title"),
-    "recovered": Row(lambda n, p, t: faces.recovered(t), t="title"),
-    "recovered_not_sent": Row(lambda n, p, t: faces.recovered_not_sent(t), t="title"),
-    "nothing_to_recover": Row(lambda n, p, t: faces.nothing_to_recover(t), t="title"),
+    "kept_not_sent": Row(lambda n, p, t: faces.kept_not_sent(t), t="title", why="the session's title lands in the embed title, after the number (#1184)"),
+    "recording_problem": Row(lambda n, p, t: faces.recording_problem(t, "Try again."), t="title", why="the session's title lands in the embed title, after the number (#1184)"),
+    "recovered": Row(lambda n, p, t: faces.recovered(t), t="title", why="the session's title lands in the embed title, after the number (#1184)"),
+    "recovered_not_sent": Row(lambda n, p, t: faces.recovered_not_sent(t), t="title", why="the session's title lands in the embed title, after the number (#1184)"),
+    "nothing_to_recover": Row(lambda n, p, t: faces.nothing_to_recover(t), t="title", why="the session's title lands in the embed title, after the number (#1184)"),
 }
 
 
@@ -532,3 +550,126 @@ def test_a_closed_poll_keeps_the_zoned_lines_of_the_poll_it_closes():
     extra = _extra(number=14)
     closed = faces.closed_poll(faces.poll(extra, [("🇦", AT)]), extra)
     assert BERLIN in [f.value for f in closed.fields]
+
+
+# ── the session's title in an embed title (#1184, D304) ─────────────────────
+
+TITLE = "Smudged Maps and Soft Beds"
+
+
+def test_the_heading_is_the_number_then_the_title():
+    assert faces.session_heading({"number": 14, "title": TITLE}) == (
+        f"Session 14 · {TITLE}"
+    )
+
+
+def test_a_reminder_title_reads_as_the_owner_asked():
+    embed = faces.reminder(_extra(number=14, title=TITLE, hours_until=1))
+    assert embed.title == f"In an hour: Session 14 · {TITLE}"
+
+
+@pytest.mark.parametrize(
+    "title", [None, "", "   ", "Untitled Session", "Session 14", "\n \t"]
+)
+def test_no_title_or_a_placeholder_leaves_just_the_number(title):
+    assert faces.session_heading({"number": 14, "title": title}) == "Session 14"
+    assert faces.session_heading({"number": 14}) == "Session 14"
+
+
+@pytest.mark.parametrize("extra", [{}, {"title": TITLE}, {"title": "Untitled Session"}])
+def test_with_no_number_the_heading_is_exactly_the_session_name(extra):
+    assert faces.session_heading(extra) == faces.session_name(extra)
+
+
+def test_a_multi_line_title_is_one_line():
+    got = faces.session_heading({"number": 14, "title": "Maps\n\nand   Beds\r\n> q"})
+    assert got == "Session 14 · Maps and Beds > q"
+
+
+def test_a_long_title_is_cut_so_the_whole_embed_title_fits():
+    embed = faces.reminder(_extra(number=14, title="w" * 400, hours_until=1))
+    assert embed.title.startswith("In an hour: Session 14 · w")
+    assert embed.title.endswith("…")
+    assert len(embed.title) == 256
+
+
+@pytest.mark.parametrize("campaign", ["Amberwake", "c" * 120, "c" * 400])
+def test_a_long_title_and_a_campaign_name_still_fit_and_keep_kind_and_number(campaign):
+    extra = _extra(number=14, title="w" * 400, campaign_name=campaign)
+    for embed in (faces.confirmed(extra), faces.poll(extra, [("🇦", AT)])):
+        assert len(embed.title) <= 256
+        assert "Session 14" in embed.title
+    assert faces.confirmed(extra).title.startswith("On: Session 14")
+
+
+def test_the_label_for_a_recording_post_leaves_room_for_the_longest_kind():
+    label = faces.recording_label(14, "w" * 400)
+    assert label.startswith("Session 14 · w")
+    for embed in (
+        faces.kept_not_sent(label),
+        faces.recovered_not_sent(label),
+        faces.recording_saved(label, 3, 600),
+    ):
+        assert len(embed.title) <= 256 and "…" in embed.title
+        assert embed.title.count("Session 14") == 1
+
+
+def test_a_description_that_quotes_the_recording_stays_on_the_number():
+    label = faces.recording_label(14, TITLE)
+    embed = faces.not_sent_again(label, URL)
+    assert embed.title == f"Not sent again · Session 14 · {TITLE}"
+    assert embed.description.startswith("Session 14 already has a transcript")
+
+
+def test_descriptions_and_fields_keep_the_number_only():
+    extra = _extra(number=14, title=TITLE, deletion_at=AT, hours_until=1)
+    for embed in (
+        faces.cancelled(extra),
+        faces.closed_poll(_poll_embed(), extra),
+        faces.audio_going(extra),
+    ):
+        assert TITLE not in _body(embed)
+        assert TITLE in embed.title
+
+
+@pytest.mark.parametrize("hostile", HOSTILE)
+def test_the_two_pinging_lines_are_byte_identical_with_and_without_a_title(hostile):
+    base = {
+        "number": 14,
+        "discord_user_ids": ["101"],
+        "unlinked_names": ["Ines"],
+        "unlinked_count": 2,
+        "session_url": URL,
+        "timezone": "Europe/Berlin",
+        "confirmed_time": AT,
+    }
+    titled = {**base, "title": hostile, "campaign_name": hostile}
+    assert faces.vote_nudge(titled) == faces.vote_nudge(base)
+    assert faces.rsvp_nudge(titled) == faces.rsvp_nudge(base)
+
+
+def test_notification_dm_is_unchanged_by_a_title():
+    base = _extra(line="Dana replied", when=AT, number=14)
+    assert _full(faces.notification_dm({**base, "title": TITLE})) == _full(
+        faces.notification_dm(base)
+    )
+
+
+def test_the_poll_keeps_its_question_on_the_number_and_puts_the_title_after():
+    extra = _extra(number=14, title=TITLE, campaign_name="Amberwake")
+    assert faces.poll(extra, [("🇦", AT)]).title == (
+        f"When should Session 14 be? · {TITLE} · Amberwake"
+    )
+    assert faces.closed_poll(_poll_embed(), extra).title == (
+        f"Closed: When should Session 14 be? · {TITLE} · Amberwake"
+    )
+    bare = _extra(number=14, campaign_name="Amberwake")
+    assert faces.poll(bare, [("🇦", AT)]).title == "When should Session 14 be? · Amberwake"
+
+
+def test_a_long_poll_title_is_cut_never_the_question_or_campaign():
+    extra = _extra(number=14, title="w" * 400, campaign_name="Amberwake")
+    for embed in (faces.poll(extra, [("🇦", AT)]), faces.closed_poll(_poll_embed(), extra)):
+        assert len(embed.title) == 256
+        assert "When should Session 14 be? · w" in embed.title
+        assert embed.title.endswith("… · Amberwake")

@@ -173,7 +173,7 @@ async def test_record_start_success(cog, bot, member_in_voice, mock_voice_client
     embed = member_in_voice.channel.send.call_args.kwargs.get("embed")
     assert embed is not None
     # EX-010, in the one shape: who, and the voice channel as a mention.
-    assert embed.title == "● Recording · Session 14"
+    assert embed.title == "● Recording · Session 14 · The Sunken Tower"
     assert embed.description == (
         "Dana has started recording in <#5550001>. Each voice is kept as its own track."
     )

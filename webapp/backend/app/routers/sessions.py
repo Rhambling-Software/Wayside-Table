@@ -107,7 +107,6 @@ from app.services import (
     transcript_qa_service,
     wiki_links,
 )
-from app.services.session_label import display_title
 from app.schemas.loot import GoldResponse, LootResponse, XpResponse
 from app.schemas.visible_link import VisibleLink
 from app.schemas.highlight import (
@@ -1492,7 +1491,6 @@ async def approve_session_content(
 
     # Snapshot fields needed for the bot notify before commit clears lazy state.
     summary_msg_id = session.summary_discord_message_id
-    session_title = display_title(session)
     session_summary = session.summary
     campaign_id = session.campaign_id
     # "The summary · Session 14", "Approved by Dana." (lane 10, EX-035).
@@ -1615,7 +1613,6 @@ async def approve_session_content(
                     "extra": {
                         # Additive (lane 10): number and approved_by.
                         **post_facts,
-                        "title": session_title,
                         "campaign_name": campaign.name,
                         "summary": wiki_links.plain_text(session_summary),
                         "summary_discord_message_id": summary_msg_id,

@@ -30,45 +30,46 @@ SESSION_AT = int(datetime(2026, 9, 24, 19, 0, tzinfo=timezone.utc).timestamp())
 WHERE = f"<#{VOICE_CHANNEL_ID}>"
 LINK = f"[Open in Quest Board]({SESSION_URL})"
 C = CAMPAIGN
+T = "The Amberwake Council"
 
 #: key → (tone, title, [field names], footer or None)
 GOLDEN = {
-    "proposed": ("accent", f"When should Session 14 be? · {C}", ["🇦", "🇧", "🇨"], faces.POLL_FOOTER),
-    "time-added": ("accent", "A time was added · Session 14", [], C),
-    "poll-closed": ("muted", f"Closed: When should Session 14 be? · {C}", ["🇦", "🇧", "🇨"], None),
-    "confirmed": ("good", f"On: Session 14 · {C}", ["When", "Where"], faces.CONFIRMED_FOOTER),
-    "confirmed-no-voice": ("good", f"On: Session 14 · {C}", ["When"], faces.CONFIRMED_FOOTER),
-    "reminder": ("accent", "In an hour: Session 14", ["When", "Where", "Who's in"], C),
+    "proposed": ("accent", f"When should Session 14 be? · {T} · {C}", ["🇦", "🇧", "🇨"], faces.POLL_FOOTER),
+    "time-added": ("accent", f"A time was added · Session 14 · {T}", [], C),
+    "poll-closed": ("muted", f"Closed: When should Session 14 be? · {T} · {C}", ["🇦", "🇧", "🇨"], None),
+    "confirmed": ("good", f"On: Session 14 · {T} · {C}", ["When", "Where"], faces.CONFIRMED_FOOTER),
+    "confirmed-no-voice": ("good", f"On: Session 14 · {T} · {C}", ["When"], faces.CONFIRMED_FOOTER),
+    "reminder": ("accent", f"In an hour: Session 14 · {T}", ["When", "Where", "Who's in"], C),
     "reminder-last-time": (
-        "accent", "Tomorrow: Session 14",
+        "accent", f"Tomorrow: Session 14 · {T}",
         ["When", "Where", "Who's in", "Last time", "Open threads"], C,
     ),
-    "cancelled": ("muted", "Cancelled: Session 14", [], C),
-    "played": ("accent", "Played: Session 14", [], C),
-    "short-handed": ("warn", "Short-handed: Session 14", ["When", "Where"], C),
-    "audio-going": ("warn", "Audio about to go · Session 6", [], C),
+    "cancelled": ("muted", f"Cancelled: Session 14 · {T}", [], C),
+    "played": ("accent", f"Played: Session 14 · {T}", [], C),
+    "short-handed": ("warn", f"Short-handed: Session 14 · {T}", ["When", "Where"], C),
+    "audio-going": ("warn", f"Audio about to go · Session 6 · {T}", [], C),
     "revealed": ("reveal", "Revealed: Odile Marsh", [], C),
     "handout": ("reveal", "📎 A torn letter", [], C),
-    "approved": ("good", "The summary · Session 14", [], f"Approved by Dana Whitlock. · {C}"),
-    "votes-so-far": ("accent", "Votes so far · Session 14", ["🇦", "🇧", "🇨"], C),
+    "approved": ("good", f"The summary · Session 14 · {T}", [], f"Approved by Dana Whitlock. · {C}"),
+    "votes-so-far": ("accent", f"Votes so far · Session 14 · {T}", ["🇦", "🇧", "🇨"], C),
     "connected": ("good", "Quest Board is connected", [], None),
     "welcome": (
         "accent", "Quest Board is here", ["This server's ID"],
         "Everyone runs /link so their reactions count. New commands can take up to "
         "an hour to appear in Discord.",
     ),
-    "recording": ("live", "● Recording · Session 14", [], None),
+    "recording": ("live", f"● Recording · Session 14 · {T}", [], None),
     "test-started": ("live", f"● Recording a test · {C}", [], None),
     "test-finished": ("muted", f"Test finished · {C}", [], None),
-    "saved": ("good", "Recording saved · Session 14", [], None),
-    "limit": ("warn", "Recording stopped · Session 14", [], None),
-    "nothing-recorded": ("muted", "Nothing recorded · Session 14", [], None),
-    "not-sent-again": ("muted", "Not sent again · Session 13", [], None),
-    "kept-not-sent": ("warn", "Recording kept, not yet sent · Session 14", [], None),
-    "recording-problem": ("live", "Recording problem · Session 14", [], None),
-    "recovered": ("good", "Recovered · Session 14", [], None),
-    "recovered-not-sent": ("warn", "Recovered, not yet sent · Session 14", [], None),
-    "nothing-to-recover": ("muted", "Nothing to recover · Session 14", [], None),
+    "saved": ("good", f"Recording saved · Session 14 · {T}", [], None),
+    "limit": ("warn", f"Recording stopped · Session 14 · {T}", [], None),
+    "nothing-recorded": ("muted", f"Nothing recorded · Session 14 · {T}", [], None),
+    "not-sent-again": ("muted", f"Not sent again · Session 13 · {T}", [], None),
+    "kept-not-sent": ("warn", f"Recording kept, not yet sent · Session 14 · {T}", [], None),
+    "recording-problem": ("live", f"Recording problem · Session 14 · {T}", [], None),
+    "recovered": ("good", f"Recovered · Session 14 · {T}", [], None),
+    "recovered-not-sent": ("warn", f"Recovered, not yet sent · Session 14 · {T}", [], None),
+    "nothing-to-recover": ("muted", f"Nothing to recover · Session 14 · {T}", [], None),
     "dm": ("accent", f"Session 14 is on · {C}", ["When", "Where"], faces.DM_FOOTER),
 }
 
@@ -284,7 +285,7 @@ async def test_the_preview_posts_each_face_under_its_row_and_pings_nobody(by_key
 
     first, second = channel.send.await_args_list
     assert first.kwargs["content"] == heading(by_key["confirmed"])
-    assert first.kwargs["embed"].title == f"On: Session 14 · {C}"
+    assert first.kwargs["embed"].title == f"On: Session 14 · {T} · {C}"
     assert first.kwargs["allowed_mentions"].users is False
     assert second.kwargs["embed"] is None
     assert second.kwargs["content"].startswith(heading(by_key["nudge"]) + "\n<@")
