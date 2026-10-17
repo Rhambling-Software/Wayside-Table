@@ -2551,18 +2551,22 @@ async def _close_line_of_the_night_votes_async() -> int:
     closed = 0
     async with task_session() as db:
         rows = (
-            await db.execute(
-                select(Session)
-                .join(Campaign, Campaign.id == Session.campaign_id)
-                .where(
-                    Campaign.line_of_the_night_mode == "vote",
-                    Campaign.deleted_at.is_(None),
-                    Session.content_approved_at.is_not(None),
-                    Session.content_approved_at <= now - lotn.VOTE_WINDOW,
-                    Session.line_vote_closed_at.is_(None),
+            (
+                await db.execute(
+                    select(Session)
+                    .join(Campaign, Campaign.id == Session.campaign_id)
+                    .where(
+                        Campaign.line_of_the_night_mode == "vote",
+                        Campaign.deleted_at.is_(None),
+                        Session.content_approved_at.is_not(None),
+                        Session.content_approved_at <= now - lotn.VOTE_WINDOW,
+                        Session.line_vote_closed_at.is_(None),
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for session in rows:
             await lotn.finalise(db, session, closed_at=lotn.closes_at(session))
             closed += 1

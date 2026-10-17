@@ -90,7 +90,9 @@ async def _session(db, campaign, gm, *, approved_ago: timedelta | None = None):
     return s
 
 
-async def _highlight(db, session, text="A line.", approved=True, kind=HighlightKind.quote):
+async def _highlight(
+    db, session, text="A line.", approved=True, kind=HighlightKind.quote
+):
     h = SessionHighlight(
         session_id=session.id,
         campaign_id=session.campaign_id,
@@ -155,7 +157,9 @@ async def test_only_an_approved_highlight_can_be_chosen(acting, db, campaign, gm
     assert "detail" in r.json()
 
 
-async def test_a_highlight_of_another_session_is_not_found(acting, db, campaign, gm_user):
+async def test_a_highlight_of_another_session_is_not_found(
+    acting, db, campaign, gm_user
+):
     s = await _session(db, campaign, gm_user)
     other = await _session(db, campaign, gm_user)
     h = await _highlight(db, other)
@@ -163,11 +167,17 @@ async def test_a_highlight_of_another_session_is_not_found(acting, db, campaign,
     assert r.status_code == 404
 
 
-async def test_a_player_cannot_pick_or_close(acting, db, campaign_with_player, gm_user, player_user):
-    s = await _session(db, campaign_with_player, gm_user, approved_ago=timedelta(hours=1))
+async def test_a_player_cannot_pick_or_close(
+    acting, db, campaign_with_player, gm_user, player_user
+):
+    s = await _session(
+        db, campaign_with_player, gm_user, approved_ago=timedelta(hours=1)
+    )
     h = await _highlight(db, s)
     client = acting(player_user)
-    assert (await client.put(_url(s), json={"highlight_id": str(h.id)})).status_code == 403
+    assert (
+        await client.put(_url(s), json={"highlight_id": str(h.id)})
+    ).status_code == 403
     assert (await client.post(_url(s, "/close"))).status_code == 403
     r = await client.get(_url(s))
     assert r.status_code == 200 and r.json()["can_pick"] is False
@@ -179,11 +189,17 @@ async def test_a_non_member_sees_nothing(acting, db, campaign, gm_user):
     stranger = await _user(db, "stranger", None)
     client = acting(stranger)
     assert (await client.get(_url(s))).status_code == 403
-    assert (await client.put(_url(s, "/vote"), json={"highlight_id": str(h.id)})).status_code == 403
+    assert (
+        await client.put(_url(s, "/vote"), json={"highlight_id": str(h.id)})
+    ).status_code == 403
 
 
-async def test_players_see_the_gms_pick(acting, db, campaign_with_player, gm_user, player_user):
-    s = await _session(db, campaign_with_player, gm_user, approved_ago=timedelta(hours=1))
+async def test_players_see_the_gms_pick(
+    acting, db, campaign_with_player, gm_user, player_user
+):
+    s = await _session(
+        db, campaign_with_player, gm_user, approved_ago=timedelta(hours=1)
+    )
     h = await _highlight(db, s)
     s.best_highlight_id = h.id
     await db.flush()
@@ -191,16 +207,22 @@ async def test_players_see_the_gms_pick(acting, db, campaign_with_player, gm_use
     assert r.json()["best_highlight_id"] == str(h.id)
     assert r.json()["can_vote"] is False
     # Nobody can vote in the GM's mode.
-    r = await acting(player_user).put(_url(s, "/vote"), json={"highlight_id": str(h.id)})
+    r = await acting(player_user).put(
+        _url(s, "/vote"), json={"highlight_id": str(h.id)}
+    )
     assert r.status_code == 409
 
 
-async def test_deleting_the_chosen_highlight_clears_the_line(acting, db, campaign, gm_user):
+async def test_deleting_the_chosen_highlight_clears_the_line(
+    acting, db, campaign, gm_user
+):
     s = await _session(db, campaign, gm_user, approved_ago=timedelta(hours=1))
     h = await _highlight(db, s)
     client = acting(gm_user)
     await client.put(_url(s), json={"highlight_id": str(h.id)})
-    assert (await client.delete(f"/api/sessions/{s.id}/highlights/{h.id}")).status_code == 204
+    assert (
+        await client.delete(f"/api/sessions/{s.id}/highlights/{h.id}")
+    ).status_code == 204
     await db.refresh(s)
     assert s.best_highlight_id is None
 
@@ -221,13 +243,17 @@ async def test_voting_is_not_open_before_the_summary_is_approved(
     assert r.status_code == 409
 
 
-async def test_approving_opens_voting_for_three_days(acting, db, vote_campaign, gm_user, monkeypatch):
+async def test_approving_opens_voting_for_three_days(
+    acting, db, vote_campaign, gm_user, monkeypatch
+):
     s = await _session(db, vote_campaign, gm_user)
     await _highlight(db, s)
     client = acting(gm_user)
     # The approval route does the rest of approving; keep it away from the
     # network and the worker.
-    monkeypatch.setattr("app.routers.sessions.enqueue", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(
+        "app.routers.sessions.enqueue", lambda *a, **k: None, raising=False
+    )
     r = await client.post(f"/api/sessions/{s.id}/approve")
     assert r.status_code == 200, r.text
     r = await client.get(_url(s))
@@ -261,17 +287,25 @@ async def test_every_member_votes_once_gm_included_and_can_change(
     assert len((await db.execute(select(LineOfTheNightVote))).scalars().all()) == 1
 
 
-async def test_only_approved_highlights_can_be_voted_on(acting, db, vote_campaign, gm_user):
+async def test_only_approved_highlights_can_be_voted_on(
+    acting, db, vote_campaign, gm_user
+):
     s = await _session(db, vote_campaign, gm_user, approved_ago=timedelta(hours=1))
     draft = await _highlight(db, s, approved=False)
-    r = await acting(gm_user).put(_url(s, "/vote"), json={"highlight_id": str(draft.id)})
+    r = await acting(gm_user).put(
+        _url(s, "/vote"), json={"highlight_id": str(draft.id)}
+    )
     assert r.status_code == 409
 
 
 async def test_counts_and_winner_are_hidden_while_open(
     acting, db, vote_campaign, gm_user, player_user
 ):
-    db.add(CampaignMember(campaign_id=vote_campaign.id, user_id=player_user.id, role=MemberRole.player))
+    db.add(
+        CampaignMember(
+            campaign_id=vote_campaign.id, user_id=player_user.id, role=MemberRole.player
+        )
+    )
     s = await _session(db, vote_campaign, gm_user, approved_ago=timedelta(hours=1))
     a = await _highlight(db, s)
     await acting(player_user).put(_url(s, "/vote"), json={"highlight_id": str(a.id)})
@@ -283,16 +317,26 @@ async def test_counts_and_winner_are_hidden_while_open(
         assert not any(h["is_best"] for h in listed)
 
 
-async def test_the_window_ends_three_days_after_approval(acting, db, vote_campaign, gm_user):
-    inside = await _session(db, vote_campaign, gm_user, approved_ago=timedelta(days=2, hours=23))
-    outside = await _session(db, vote_campaign, gm_user, approved_ago=timedelta(days=3, minutes=1))
+async def test_the_window_ends_three_days_after_approval(
+    acting, db, vote_campaign, gm_user
+):
+    inside = await _session(
+        db, vote_campaign, gm_user, approved_ago=timedelta(days=2, hours=23)
+    )
+    outside = await _session(
+        db, vote_campaign, gm_user, approved_ago=timedelta(days=3, minutes=1)
+    )
     h_in = await _highlight(db, inside)
     h_out = await _highlight(db, outside)
     client = acting(gm_user)
     assert (await client.get(_url(inside))).json()["state"] == "open"
     assert (await client.get(_url(outside))).json()["state"] == "closed"
-    assert (await client.put(_url(inside, "/vote"), json={"highlight_id": str(h_in.id)})).status_code == 200
-    assert (await client.put(_url(outside, "/vote"), json={"highlight_id": str(h_out.id)})).status_code == 409
+    assert (
+        await client.put(_url(inside, "/vote"), json={"highlight_id": str(h_in.id)})
+    ).status_code == 200
+    assert (
+        await client.put(_url(outside, "/vote"), json={"highlight_id": str(h_out.id)})
+    ).status_code == 409
 
 
 async def test_most_votes_wins_once_closed_and_counts_show(
@@ -328,7 +372,9 @@ async def test_most_votes_wins_once_closed_and_counts_show(
     assert (await acting(gm_user).post(_url(s, "/close"))).status_code == 409
 
 
-async def test_a_tie_falls_to_the_gm_who_can_then_pick(acting, db, vote_campaign, gm_user):
+async def test_a_tie_falls_to_the_gm_who_can_then_pick(
+    acting, db, vote_campaign, gm_user
+):
     p1 = await _user(db, "p1", vote_campaign)
     s = await _session(db, vote_campaign, gm_user, approved_ago=timedelta(hours=1))
     a = await _highlight(db, s, "A.")
@@ -378,7 +424,9 @@ async def test_the_sweep_closes_ended_votes_and_is_idempotent(
     open_ = await _session(db, vote_campaign, gm_user, approved_ago=timedelta(days=1))
     a = await _highlight(db, ended)
     await _highlight(db, open_)
-    db.add(LineOfTheNightVote(session_id=ended.id, highlight_id=a.id, voter_id=gm_user.id))
+    db.add(
+        LineOfTheNightVote(session_id=ended.id, highlight_id=a.id, voter_id=gm_user.id)
+    )
     await db.flush()
 
     class _Ctx:
@@ -420,17 +468,22 @@ async def test_withdrawing_the_approval_reopens_voting_next_time(
 
 async def test_the_gm_sets_the_mode_and_a_bad_one_is_refused(acting, campaign, gm_user):
     client = acting(gm_user)
-    r = await client.patch(f"/api/campaigns/{campaign.id}", json={"line_of_the_night_mode": "vote"})
+    r = await client.patch(
+        f"/api/campaigns/{campaign.id}", json={"line_of_the_night_mode": "vote"}
+    )
     assert r.status_code == 200, r.text
     assert r.json()["line_of_the_night_mode"] == "vote"
     for bad in ("table", None):
-        r = await client.patch(f"/api/campaigns/{campaign.id}", json={"line_of_the_night_mode": bad})
+        r = await client.patch(
+            f"/api/campaigns/{campaign.id}", json={"line_of_the_night_mode": bad}
+        )
         assert r.status_code == 422
 
 
 async def test_a_player_cannot_set_the_mode(acting, campaign_with_player, player_user):
     r = await acting(player_user).patch(
-        f"/api/campaigns/{campaign_with_player.id}", json={"line_of_the_night_mode": "vote"}
+        f"/api/campaigns/{campaign_with_player.id}",
+        json={"line_of_the_night_mode": "vote"},
     )
     assert r.status_code == 403
 
@@ -438,7 +491,9 @@ async def test_a_player_cannot_set_the_mode(acting, campaign_with_player, player
 # ── The quote board ─────────────────────────────────────────────────────────────
 
 
-async def test_the_quote_board_marks_the_line_and_can_filter_to_it(acting, db, campaign, gm_user):
+async def test_the_quote_board_marks_the_line_and_can_filter_to_it(
+    acting, db, campaign, gm_user
+):
     s = await _session(db, campaign, gm_user, approved_ago=timedelta(hours=1))
     a = await _highlight(db, s, "A.")
     await _highlight(db, s, "B.")
@@ -447,7 +502,9 @@ async def test_the_quote_board_marks_the_line_and_can_filter_to_it(acting, db, c
     client = acting(gm_user)
     board = (await client.get(f"/api/campaigns/{campaign.id}/highlights")).json()
     assert {h["text"]: h["is_best"] for h in board} == {"A.": True, "B.": False}
-    only = (await client.get(f"/api/campaigns/{campaign.id}/highlights?best_only=true")).json()
+    only = (
+        await client.get(f"/api/campaigns/{campaign.id}/highlights?best_only=true")
+    ).json()
     assert [h["text"] for h in only] == ["A."]
 
 
@@ -489,7 +546,9 @@ async def test_export_carries_the_line_and_the_setting_and_import_restores_them(
     assert best.text == "Said at the table." and best.campaign_id == new_id
 
 
-async def test_import_accepts_a_file_without_the_line_or_the_setting(acting, db, campaign, gm_user):
+async def test_import_accepts_a_file_without_the_line_or_the_setting(
+    acting, db, campaign, gm_user
+):
     await _session(db, campaign, gm_user)
     client = acting(gm_user)
     resp = await client.get(f"/api/campaigns/{campaign.id}/export")
