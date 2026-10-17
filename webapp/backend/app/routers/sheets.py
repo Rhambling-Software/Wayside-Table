@@ -137,9 +137,8 @@ async def admin_definitions(
     """Each definition — built in, from a pack, or generated — with its
     status, the pack it came from, how many sheets are made on it and its
     fixtures' verdict. Newest version first within a system and kind."""
-    await defs.ensure_builtin(db)
+    # The built-in rows are written at startup (#1178), not by this read.
     rows = await pack_sheets.admin_list(db)
-    await db.commit()
     return _json(rows)
 
 
@@ -157,7 +156,6 @@ async def campaign_definitions(
     campaign = await db.get(Campaign, campaign_id)
     character = await defs.for_campaign(db, campaign, "character")
     creature = await defs.for_campaign(db, campaign, "creature")
-    await db.commit()
     return _json(
         {
             "character": defs.summary(character, character.version),
@@ -218,7 +216,6 @@ async def editable_sheets(
     a record of ``kind`` — a rules result's "Add to a sheet ▾" menu. Each
     names those lists (``fields: [{path, label}]``); adding is route #6."""
     rows = await sheet_service.editable_sheets(db, campaign_id, user, kind=kind)
-    await db.commit()
     return _json(rows)
 
 

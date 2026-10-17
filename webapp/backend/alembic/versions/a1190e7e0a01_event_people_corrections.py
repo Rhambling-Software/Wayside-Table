@@ -15,7 +15,7 @@ Existing rows read NULL, which is what they meant: nothing was changed.
 **Downgrade** drops both columns; nothing else refers to them.
 
 Revision ID: a1190e7e0a01
-Revises: f1187a1b2c3d
+Revises: a1191b0e5701
 Create Date: 2026-10-17
 
 """
@@ -24,7 +24,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "a1190e7e0a01"
-down_revision = "f1187a1b2c3d"
+down_revision = "a1191b0e5701"
 branch_labels = None
 depends_on = None
 

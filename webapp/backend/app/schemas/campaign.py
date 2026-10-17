@@ -228,6 +228,8 @@ class CampaignUpdate(BaseModel):
     players_can_add_loot: bool | None = None
     highlights_max_quotes: int | None = Field(default=None, ge=0, le=20)
     highlights_in_discord: bool | None = None
+    # Who picks the line of the night (#1191); null is refused.
+    line_of_the_night_mode: Literal["gm", "vote"] | None = None
     attendance_autofill: AttendanceAutofillMode | None = None
     narrative_style: str | None = Field(default=None, max_length=200)
     transcription_language: str | None = Field(default=None, max_length=20)
@@ -255,6 +257,13 @@ class CampaignUpdate(BaseModel):
                 "Say how many minutes before the start a recording may begin "
                 f"(0 to {RECORDING_START_WINDOW_MAX_MINUTES})."
             )
+        return v
+
+    @field_validator("line_of_the_night_mode")
+    @classmethod
+    def validate_line_of_the_night_mode(cls, v: str | None) -> str:
+        if v is None:
+            raise ValueError("Say whether the GM or the table picks the line.")
         return v
 
     @field_validator("advancement")
@@ -583,6 +592,7 @@ class CampaignResponse(BaseModel):
     highlights_max_quotes: int = 5
     transcription_language: str | None = None
     highlights_in_discord: bool = True
+    line_of_the_night_mode: str = "gm"
     attendance_autofill: AttendanceAutofillMode = AttendanceAutofillMode.propose
     narrative_style: str | None
     # D204: "xp" (from the campaign's XP ledger) or "milestone" (IS-461).

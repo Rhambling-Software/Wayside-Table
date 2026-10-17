@@ -36,6 +36,14 @@ export const sendStarWish = (sessionId, { star, wish, signed = false } = {}) =>
     body: JSON.stringify({ star: star || null, wish: wish || null, signed }),
   });
 
+/**
+ * Every star and wish a session was given, for the GM who ran it. A line
+ * carries `signed_by` only where its author signed it; the server leaves the
+ * name out of the rest, so nothing here has to hide it. Players get a 403.
+ */
+export const fetchSessionFeedback = (sessionId, options = {}) =>
+  request(`/api/sessions/${sessionId}/feedback`, options);
+
 /** "Not this time." Idempotent, and never refused — saying no is not an error. */
 export const dismissStarWish = (sessionId) =>
   request(`/api/sessions/${sessionId}/feedback/dismiss`, { method: "POST" });

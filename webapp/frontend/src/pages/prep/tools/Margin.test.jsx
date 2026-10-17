@@ -58,7 +58,7 @@ vi.mock("../../../api/planning.js", () => ({
   fetchQuestPages: vi.fn(),
   createArc: vi.fn(),
   createQuestPage: vi.fn(),
-  getCachedNameOptions: vi.fn(),
+  makeReadyNames: vi.fn(),
   saveCanonicalName: vi.fn(),
   triggerNamePrefetch: vi.fn(() => Promise.resolve({})),
 }));
@@ -377,7 +377,7 @@ describe("NPCs", () => {
 
 describe("Names (IS-343)", () => {
   it("serves a ready-made set as a run for this sheet, and inserts it", async () => {
-    planningApi.getCachedNameOptions.mockResolvedValue({
+    planningApi.makeReadyNames.mockResolvedValue({
       options: [{ name: "Wenna Stroud", description: "Keeps a tally stick." }],
       cached: true,
       result_id: "run-names",
@@ -386,7 +386,7 @@ describe("Names (IS-343)", () => {
     const drawer = await openDrawer("Names");
     expect(planningApi.triggerNamePrefetch).toHaveBeenCalledWith("c-1");
     await userEvent.click(within(drawer).getByRole("button", { name: "Get names" }));
-    expect(planningApi.getCachedNameOptions).toHaveBeenCalledWith("c-1", "npc", "s-14");
+    expect(planningApi.makeReadyNames).toHaveBeenCalledWith("c-1", "npc", "s-14");
     expect(await within(drawer).findByText("Wenna Stroud")).toBeInTheDocument();
     expect(within(drawer).getByText("Ready-made")).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole("button", { name: "Insert into sheet" }));
@@ -394,7 +394,7 @@ describe("Names (IS-343)", () => {
   });
 
   it("says ready-made names are not available when there is no model (PR-112)", async () => {
-    planningApi.getCachedNameOptions.mockRejectedValue(new ApiError("LLM endpoint not configured.", 503));
+    planningApi.makeReadyNames.mockRejectedValue(new ApiError("LLM endpoint not configured.", 503));
     renderAt();
     const drawer = await openDrawer("Names");
     await userEvent.click(within(drawer).getByRole("button", { name: "Get names" }));

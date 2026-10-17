@@ -756,6 +756,31 @@ async def test_reading_a_stale_offer_resolves_it_as_expired(
     assert (offer.outcome, offer.resolved_at is not None) == ("expired", True)
 
 
+async def test_the_offer_get_reads_a_stale_offer_as_gone_without_writing(
+    gm_client: AsyncClient, db, campaign_with_player, player_user
+):
+    """#1178: the GET treats a stale offer as expired in memory; the Beat task
+    resolves it."""
+    past = datetime.now(timezone.utc) - timedelta(days=8)
+    offer = await _offer(
+        db, campaign_with_player, player_user, created_at=past, expires_at=past
+    )
+
+    resp = await gm_client.get(
+        f"/api/campaigns/{campaign_with_player.id}/ownership/offer"
+    )
+
+    assert resp.status_code == 200
+    assert resp.json() is None
+    await db.refresh(offer)
+    assert offer.resolved_at is None, "a GET must not resolve the offer"
+
+    assert await ownership_service.expire_due_offers(db) == 1
+    await db.refresh(offer)
+    assert offer.outcome == "expired"
+    assert await ownership_service.expire_due_offers(db) == 0, "idempotent"
+
+
 async def test_a_second_open_offer_is_refused(
     gm_client: AsyncClient, db, campaign_with_player, player_user
 ):

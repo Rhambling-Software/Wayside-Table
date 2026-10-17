@@ -333,6 +333,7 @@ describe("General · saving (CA-075)", () => {
       quorum_min_players: 4,
       vote_auto_close_hours: 48,
       advancement: "xp",
+      line_of_the_night_mode: "gm",
       rsvp_nudge_minutes: null,
     });
     // Discord, retention and the rest of the campaign are other sections'.
@@ -450,5 +451,32 @@ describe("General · written for another system (CA-099, CA-100, CA-101)", () =>
     release();
     expect(await screen.findByText("The draft")).toBeInTheDocument();
     expect(api.startLoreDraft).toHaveBeenCalledWith(CAMPAIGN, "e1", { mode: "convert_stats" });
+  });
+});
+
+describe("General · the line of the night (#1191)", () => {
+  it("is the GM's until the GM lets the table vote", async () => {
+    renderPage();
+    expect(await screen.findByRole("radio", { name: /Chosen by the GM/ })).toBeChecked();
+    expect(screen.getByRole("group", { name: "Line of the night" })).toBeInTheDocument();
+  });
+
+  it("sends the vote mode on Save", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("radio", { name: /Voted by the table/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.updateCampaign).toHaveBeenCalledWith(
+        CAMPAIGN,
+        expect.objectContaining({ line_of_the_night_mode: "vote" }),
+      ),
+    );
+  });
+
+  it("opens on the vote for a campaign that uses it", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ line_of_the_night_mode: "vote" }));
+    renderPage();
+    expect(await screen.findByRole("radio", { name: /Voted by the table/ })).toBeChecked();
   });
 });

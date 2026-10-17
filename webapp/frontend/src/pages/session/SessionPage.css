@@ -1253,3 +1253,27 @@ p.sess-hl__drafts {
 .sess-hl__opt {
   font-weight: 400;
 }
+
+/* The line of the night (#1191): a small label on the one line that won, and
+   the controls that choose or vote for it. 24px at least on every pointer. */
+.hl__best,
+.hl__vote {
+  min-height: 24px;
+}
+.hl__acts {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.hl__votes {
+  font-weight: 400;
+}
+.sess-hl .quote cite .hl__best {
+  margin-left: var(--sp-2);
+}
+p.sess-hl__voting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin: 0 0 var(--sp-3);
+}

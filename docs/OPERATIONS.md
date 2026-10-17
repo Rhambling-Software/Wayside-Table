@@ -1158,52 +1158,87 @@ and `APP_VERSION`, `BOT_EXPECTED_APP_VERSION` and the image tags set to
 ### Building the starter packs
 
 Admin → Content packs lists the **starter packs** — the Pathfinder 2e core
-(ORC) and the D&D 5e SRD 5.2.1 (CC-BY-4.0) — from `STARTERS` in
-`webapp/backend/app/routers/content_packs.py`. It is empty until a release
-publishes them (owner answer L1): nothing is bundled in the image, and the
-repository commits only the scripts and a ~60-entry mechanics-only sample per
-system (`webapp/backend/tests/fixtures/packs/`, for tests, the journeys and the
-demo). The starters carry the character content the sheets read — classes,
+(ORC) and the D&D 5e SRD 5.2.1 (CC-BY-4.0) — from `starters()` in
+`webapp/backend/app/routers/content_packs.py`. Nothing is bundled in the image
+(owner answer L1): each release serves them as assets on its own release page.
+The repository commits only the scripts and a ~60-entry mechanics-only sample
+per system (`webapp/backend/tests/fixtures/packs/`, for tests, the journeys and
+the demo). The starters carry the character content the sheets read — classes,
 ancestries/species, heritages, backgrounds, feats and equipment (D203) — with
 each record's structured `fields` filled by the same adapters an admin's own
 import goes through.
 
 When a release should ship (or refresh) them:
 
-1. **Pin the upstreams.** Pathfinder: a tag or commit of
-   [foundryvtt/pf2e](https://github.com/foundryvtt/pf2e) (its compendia are at
-   `packs/pf2e/<pack>`). 5e: the date you crawl the
+1. **Pin the upstreams.** Pathfinder: the latest `pf2e-X.Y.Z` tag of
+   [foundryvtt/pf2e](https://github.com/foundryvtt/pf2e) (not `sf2e-*`; its
+   compendia are at `packs/pf2e/<pack>`). 5e: the date you crawl the
    [Open5e API](https://api.open5e.com/v2/), or a saved copy of its pages.
 
-2. **Build**, from the repo root, in the backend's environment (the scripts
-   import the adapters; `make` is not needed):
+2. **Build** on a host with network access that is not production (the dev
+   host), in the backend image (`--target backend-dev`) with the repo mounted.
+   The scripts import the adapters, which read `app.config`, so the container
+   needs the settings variables set to any dummy value (`SECRET_KEY`,
+   `DATABASE_URL`, `DATABASE_MIGRATE_URL`, `OIDC_DISCOVERY_URL`,
+   `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`), and the output
+   directory must be writable by the image's unprivileged user (`chmod a+rwx`).
 
    ```bash
+   git clone --depth 1 --branch <pf2e-tag> https://github.com/foundryvtt/pf2e.git pf2e
    python scripts/content/build_pf2e_starter.py \
-       --source ~/src/pf2e --pin <tag-or-sha> --out dist/pf2e-orc.qbpack
+       --source pf2e --pin <pf2e-tag> --out dist/pf2e/pf2e-orc.qbpack
    python scripts/content/build_5e_starter.py \
        --source https://api.open5e.com/v2/ --pin <yyyy-mm-dd> \
-       --out dist/open5e-srd.qbpack
+       --out dist/open5e/open5e-srd.qbpack
    ```
 
-   Each writes the `.qbpack` and a `SOURCES.md` beside it. **Read
-   `SOURCES.md` before publishing**: the Pathfinder build keeps only ORC
+   Give each its own output directory: both scripts write `SOURCES.md` beside
+   the pack, so a shared one would be overwritten by the second build. Run each
+   with `--dry-run` first to see the counts (the Pathfinder build needs the
+   clone, about 600 MB; the 5e build crawls the API).
+
+   **Read `SOURCES.md` before publishing**: the Pathfinder build keeps only ORC
    records, only the Player Core books' character options, and strips setting
    prose (ancestry, heritage, background and class descriptions always; any
    other description that names a term in `RESERVED_TERMS`); the 5e build keeps
    only the `srd-2024` document. The "Withheld" table says how many records
-   each rule removed — a sudden jump means upstream changed shape. `--dry-run`
-   prints the counts without writing.
+   each rule removed — a sudden jump means upstream changed shape. Keep the
+   reviewed copies in `docs/content-packs/<version>/`. The `.qbpack` files are
+   never committed. A pack must stay under the 50 MiB fetch cap and the
+   20,000-record limit.
 
 3. **Import each into a dev instance** (Admin → Content packs → upload) and
-   check that it reports no warnings and that a PF2e and a 5e sheet can add a
-   weapon and an armour from it with the numbers you expect.
+   check that a PF2e and a 5e sheet can add a weapon and an armour from it with
+   the numbers you expect. A pack over 2 MiB is imported by the worker, not
+   in the request. Note any warnings the import reports in the release notes.
 
-4. **Publish** both `.qbpack` files as assets on the release, then add one
-   entry per pack to `STARTERS` — `key`, `name`, `system_key`, `licence` (the
-   manifest's `licence` object), the asset's `url`, and a one-line
-   `description` — in the release PR. The ORC Notice and the CC-BY
-   attribution travel inside each pack's manifest; do not shorten them.
+4. **Publish** both `.qbpack` files as assets on **every release that should
+   offer them**, named exactly `pf2e-orc.qbpack` and `open5e-srd.qbpack`. There
+   is nothing to add to the code at release time: the fetch address is built
+   from the running `APP_VERSION` (`starter_url()`), as
+   `<forge>/rbrooks/Quest-Board/releases/download/v<APP_VERSION>/<file>`, so a
+   release candidate fetches from its own release and the final from its own.
+   A release without the assets makes the fetch fail with a not-found error
+   instead of offering the wrong pack, so upload them to the rc **and** to the
+   final tag (the same files, when the pins are unchanged). The release has to
+   exist first (the tag's `release.yml` run creates it). Upload with the
+   Forgejo API, once per file:
+
+   ```bash
+   REL=$(curl -s -H "Authorization: token $FORGEJO_ACCESS_TOKEN" \
+     "$FORGEJO_URL/api/v1/repos/rbrooks/Quest-Board/releases/tags/v<version>" | jq .id)
+   curl -s -H "Authorization: token $FORGEJO_ACCESS_TOKEN" \
+     -F "attachment=@pf2e-orc.qbpack" \
+     "$FORGEJO_URL/api/v1/repos/rbrooks/Quest-Board/releases/$REL/assets?name=pf2e-orc.qbpack"
+   ```
+
+   The instance fetches anonymously, so the repository must be public. The ORC
+   Notice and the CC-BY attribution travel inside each pack's manifest; do not
+   shorten them. The licence objects in `starters()` are only the preview shown
+   before the fetch.
+
+5. **Tell the owner** to fetch both starters from Admin → Content packs once
+   the release is deployed (a line in the release notes).
 
 ---
 

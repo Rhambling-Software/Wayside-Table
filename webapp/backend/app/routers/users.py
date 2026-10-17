@@ -708,10 +708,9 @@ class ServerOwnerResponse(BaseModel):
 
 async def _server_owner_response(db: AsyncSession) -> ServerOwnerResponse:
     owner = await ownership_service.get_server_owner(db)
-    offer = await ownership_service.get_open_server_offer(db)
-    # A lazy expiry above may have just resolved a stale offer; this is a GET,
-    # so committing that is harmless and is what makes the resolution stick.
-    await db.commit()
+    # A stale offer reads as gone without being resolved: this is a GET, and
+    # the Beat task ``expire_ownership_offers`` does the resolving (#1178).
+    offer = await ownership_service.get_open_server_offer(db, expire=False)
     return ServerOwnerResponse(
         owner_id=owner.id if owner else None,
         owner_name=owner.effective_display_name if owner else None,

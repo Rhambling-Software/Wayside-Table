@@ -646,7 +646,8 @@ jobs:
   #     images that do not build — and it keeps this job's failures about
   #     journeys rather than about Dockerfiles.
   journeys:
-    name: End-to-end journeys (${{ matrix.project }})
+    # No `(${{ matrix.project }})` here: Forgejo appends the matrix value itself (#1203).
+    name: End-to-end journeys
     runs-on: ubuntu-latest
     needs: [docker, journeys_plan]
     # Which projects, and whether at all: see `journeys_plan` above (#1173).
@@ -704,7 +705,7 @@ jobs:
       # `@playwright/test` in webapp/frontend/package.json — the image ships the
       # browsers that version expects.
       - name: Pull the Playwright image
-        run: docker pull mcr.microsoft.com/playwright:v1.63.0-noble
+        run: docker pull mcr.microsoft.com/playwright:v1.64.1-noble
 
       # Stack up from nothing with the e2e overlay, the fiction seeded through
       # the product's own API, every journey in all three projects, then

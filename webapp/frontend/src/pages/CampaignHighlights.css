@@ -63,3 +63,21 @@
   font-style: normal;
   margin-top: var(--sp-1);
 }
+
+/* Lines of the night: the filter beside Said by, and the label on a winner. */
+.qb-hl__said {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.qb-hl__best-only,
+.qb-hl .hl__best {
+  min-height: 24px;
+}
+.qb-hl .quote cite .hl__best {
+  margin-left: var(--sp-2);
+}
+.qb-hl .hl__votes {
+  font-weight: 400;
+}

@@ -342,9 +342,27 @@ describe("This week · who is coming", () => {
   it("counts the answers rather than being told the tally", async () => {
     renderPage();
 
-    // 5 of 6 have answered; Tomás has not.
-    expect(await screen.findByText("5 of 6 have answered.")).toBeInTheDocument();
+    // 4 of 5 players have answered; Tomás has not.
+    expect(await screen.findByText("4 of 5 players have answered.")).toBeInTheDocument();
     expect(doc().querySelector(".doc__meta")).toHaveTextContent("3 in · 1 maybe · 1 out");
+  });
+
+  it("counts the players only: the GM's own answer is not one of them (#1202)", async () => {
+    campaignsApi.fetchThisWeek.mockResolvedValue(
+      week({ roster: ROSTER.map((r) => (r.role === "gm" ? r : { ...r, status: null })) }),
+    );
+    renderPage();
+
+    expect(await screen.findByText("No players have answered yet.")).toBeInTheDocument();
+    expect(screen.queryByText(/of \d+ players have answered/)).not.toBeInTheDocument();
+  });
+
+  it("prints no count at a table with no players (#1202)", async () => {
+    campaignsApi.fetchThisWeek.mockResolvedValue(week({ roster: [ROSTER[0]] }));
+    renderPage();
+
+    await screen.findAllByText(/Are you in\?/);
+    expect(screen.queryByText(/have answered/)).not.toBeInTheDocument();
   });
 
   it("draws a character's pronouns for a player and a person's for the GM (IS-231)", async () => {
@@ -555,7 +573,7 @@ describe("This week · at risk", () => {
   it("is absent when the campaign has set no quorum", async () => {
     renderPage();
 
-    await screen.findByText("5 of 6 have answered.");
+    await screen.findByText("4 of 5 players have answered.");
     expect(screen.queryByText(/At risk/)).not.toBeInTheDocument();
   });
 });
@@ -582,7 +600,7 @@ describe("This week · previously on", () => {
     expect(screen.getByText("The rest of this page is fine.")).toBeInTheDocument();
     // No Hide on a failure: hiding an error is not hiding the recap.
     expect(screen.queryByRole("button", { name: "Hide this" })).not.toBeInTheDocument();
-    expect(screen.getByText("5 of 6 have answered.")).toBeInTheDocument();
+    expect(screen.getByText("4 of 5 players have answered.")).toBeInTheDocument();
   });
 
   it("is not there at all when there is nothing to recap", async () => {
@@ -593,7 +611,7 @@ describe("This week · previously on", () => {
     });
     renderPage();
 
-    await screen.findByText("5 of 6 have answered.");
+    await screen.findByText("4 of 5 players have answered.");
     expect(screen.queryByRole("heading", { name: /Previously on/ })).not.toBeInTheDocument();
   });
 
@@ -674,7 +692,7 @@ describe("This week · the doing", () => {
     campaignsApi.fetchThisWeek.mockResolvedValue(week({ gm: null }));
     renderPage();
 
-    await screen.findByText("5 of 6 have answered.");
+    await screen.findByText("4 of 5 players have answered.");
     expect(screen.queryByText("Prep sheet in progress")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Name it" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Change the time" })).not.toBeInTheDocument();
@@ -920,7 +938,7 @@ describe("This week · when it will not load", () => {
 
     campaignsApi.fetchThisWeek.mockResolvedValue(week());
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("5 of 6 have answered.")).toBeInTheDocument();
+    expect(await screen.findByText("4 of 5 players have answered.")).toBeInTheDocument();
   });
 
   it("says what it is doing while it does it", async () => {

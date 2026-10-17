@@ -10,9 +10,13 @@ accepts, nothing about the campaign changes. There is one code path for
 self-hosted and hosted instances — hosted only adds a check at acceptance
 (see ``accept_offer``).
 
-**Expiry is lazy.** An offer past ``expires_at`` is resolved as ``expired``
-whenever it is read or acted on, by ``_expire_if_due``. Every function here that
-reads an open offer goes through ``get_open_offer`` so none can skip that step.
+**Expiry is lazy for writes, and in memory for reads.** An offer past
+``expires_at`` is resolved as ``expired`` whenever it is acted on, by
+``_expire_if_due``. Every function here that reads an open offer goes through
+``get_open_offer`` so none can skip that step. A *read* (a GET, #1178) passes
+``expire=False``: a stale offer is treated as gone, in memory, and nothing is
+written. The resolution itself, and the owner's notification, happen in
+``expire_due_offers``, which a Beat task runs every few minutes.
 
 Nothing here commits. Each route commits once, after its audit entry, so a
 change and its record land together or not at all.
@@ -118,6 +122,7 @@ async def get_open_offer(
     campaign_id: uuid.UUID,
     *,
     lock: bool = False,
+    expire: bool = True,
 ) -> CampaignOwnershipOffer | None:
     """The campaign's open offer, or None — treating a stale one as expired.
 
@@ -128,7 +133,9 @@ async def get_open_offer(
     with ``resolved_at`` still NULL, and the lock would guard a stale read.
 
     An offer found past its expiry is resolved as ``expired`` here and None is
-    returned; the caller must commit for that resolution to stick.
+    returned; the caller must commit for that resolution to stick. With
+    ``expire=False`` (a read-only caller) the stale offer is not resolved:
+    None is returned and nothing is written.
     """
     stmt = select(CampaignOwnershipOffer).where(
         CampaignOwnershipOffer.campaign_id == campaign_id,
@@ -137,7 +144,11 @@ async def get_open_offer(
     if lock:
         stmt = stmt.with_for_update().execution_options(populate_existing=True)
     offer = await db.scalar(stmt)
-    if offer is None or await _expire_if_due(db, offer):
+    if offer is None:
+        return None
+    if not expire:
+        return None if offer.expires_at <= _utcnow() else offer
+    if await _expire_if_due(db, offer):
         return None
     return offer
 
@@ -567,20 +578,56 @@ async def _expire_server_offer_if_due(
 
 
 async def get_open_server_offer(
-    db: AsyncSession, *, lock: bool = False
+    db: AsyncSession, *, lock: bool = False, expire: bool = True
 ) -> ServerOwnershipOffer | None:
     """The one open offer to hand on the server, or None — treating a stale
     one as expired. See ``get_open_offer`` above for the ``lock`` semantics;
-    the caller must commit for a lazy expiry resolved here to stick."""
+    the caller must commit for a lazy expiry resolved here to stick. With
+    ``expire=False`` a stale offer is treated as gone without being resolved."""
     stmt = select(ServerOwnershipOffer).where(
         ServerOwnershipOffer.resolved_at.is_(None)
     )
     if lock:
         stmt = stmt.with_for_update().execution_options(populate_existing=True)
     offer = await db.scalar(stmt)
-    if offer is None or await _expire_server_offer_if_due(db, offer):
+    if offer is None:
+        return None
+    if not expire:
+        return None if offer.expires_at <= _utcnow() else offer
+    if await _expire_server_offer_if_due(db, offer):
         return None
     return offer
+
+
+async def expire_due_offers(db: AsyncSession) -> int:
+    """Resolve every open campaign and server offer past its expiry (#1178).
+
+    What a GET used to do on read. Idempotent: a resolved offer is no longer
+    open. Commits once at the end; returns how many it resolved.
+    """
+    now = _utcnow()
+    n = 0
+    campaign_offers = await db.scalars(
+        select(CampaignOwnershipOffer).where(
+            CampaignOwnershipOffer.resolved_at.is_(None),
+            CampaignOwnershipOffer.expires_at <= now,
+        )
+    )
+    for offer in list(campaign_offers):
+        if await _expire_if_due(db, offer):
+            n += 1
+    server_offers = await db.scalars(
+        select(ServerOwnershipOffer).where(
+            ServerOwnershipOffer.resolved_at.is_(None),
+            ServerOwnershipOffer.expires_at <= now,
+        )
+    )
+    for offer in list(server_offers):
+        if await _expire_server_offer_if_due(db, offer):
+            n += 1
+    if n:
+        await db.commit()
+    return n
 
 
 async def create_server_offer(

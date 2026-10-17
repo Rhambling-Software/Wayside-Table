@@ -20,10 +20,22 @@ const confirmed = { id: "s-14", status: "confirmed" };
 
 beforeEach(() => vi.clearAllMocks());
 
-it("counts everybody inline, as This week does", () => {
+it("counts the players inline too, as This week does (#1202)", () => {
   render(<AreYouIn session={confirmed} roster={ROSTER} me="u-priya" />);
   expect(screen.getByText(/Nobody has heard from you yet\./)).toBeInTheDocument();
-  expect(screen.getByText("2 of 3 have answered.")).toBeInTheDocument();
+  expect(screen.getByText("1 of 2 players have answered.")).toBeInTheDocument();
+});
+
+it("says no player has answered when only the GM has, inline (#1202)", () => {
+  const gmOnly = ROSTER.map((r) => (r.role === "gm" ? r : { ...r, status: null }));
+  render(<AreYouIn session={confirmed} roster={gmOnly} me="u-dana" />);
+  expect(screen.getByText("No players have answered yet.")).toBeInTheDocument();
+});
+
+it("says nothing of a count inline when there are no players (#1202)", () => {
+  const gm = ROSTER.filter((r) => r.role === "gm");
+  render(<AreYouIn session={confirmed} roster={gm} me="u-dana" />);
+  expect(screen.queryByText(/answered/)).not.toBeInTheDocument();
 });
 
 it("counts the players over the roster, as the session page does", () => {
