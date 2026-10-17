@@ -156,6 +156,9 @@ ROWS_BUILT: dict[str, tuple[tuple[str, int], ...] | str] = {
     "SessionAttendance": (("sessions", 1),),
     "SessionSummaryVersion": (("sessions", 1),),
     "SessionNote": (("sessions", 2),),
+    # A session's line of the night (#1191), made again as a highlight: at
+    # most one for each session.
+    "SessionHighlight": (("sessions", 1),),
     "SessionNoteVersion": (("sessions", 2),),
     "Milestone": (("milestones", 1),),
     # A page, live or in the bin, and what hangs off it.
