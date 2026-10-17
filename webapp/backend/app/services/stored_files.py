@@ -343,7 +343,9 @@ async def gather(db: AsyncSession, campaign_id: uuid.UUID) -> list[StoredFile]:
                 entry_deleted=deleted,
                 in_use=not deleted,
                 reason="page_deleted" if deleted else None,
-                used_on=[] if deleted else [{"id": str(entry.id), "title": entry.title}],
+                used_on=[]
+                if deleted
+                else [{"id": str(entry.id), "title": entry.title}],
             )
         )
 
@@ -355,7 +357,8 @@ async def gather(db: AsyncSession, campaign_id: uuid.UUID) -> list[StoredFile]:
                 campaign_id=campaign_id,
                 content="image",
                 relative=m.image_path,
-                bytes=m.bytes or _size_of(files_service.absolute_path(campaign_id, m.image_path)),
+                bytes=m.bytes
+                or _size_of(files_service.absolute_path(campaign_id, m.image_path)),
                 added_by_id=m.created_by,
                 added_by_name=names.get(m.created_by),
                 added_at=m.created_at,
@@ -403,9 +406,7 @@ def _used_on(entry: LoreEntry, cited: dict[uuid.UUID, str]) -> list[dict]:
     return [{"id": str(i), "title": t} for i, t in list(pages.items())[:_USED_ON_CAP]]
 
 
-async def resolve(
-    db: AsyncSession, campaign_id: uuid.UUID, fid: str
-) -> StoredFile:
+async def resolve(db: AsyncSession, campaign_id: uuid.UUID, fid: str) -> StoredFile:
     """One stored file of *campaign_id*, found by its id alone (no scan of the
     campaign's text), or :class:`StoredFileError` 404."""
     source, key = parse_file_id(fid)
@@ -554,9 +555,7 @@ def describe(f: StoredFile, *, with_content_links: bool, base: str) -> dict:
             else None
         )
         out["is_handout"] = f.is_handout
-        out["map"] = (
-            {"id": str(f.map_id), "name": f.map_name} if f.map_id else None
-        )
+        out["map"] = {"id": str(f.map_id), "name": f.map_name} if f.map_id else None
         out["used_on"] = f.used_on
         if f.can_thumbnail:
             preview = {"kind": "image", "thumbnail_url": f"{base}/{f.fid}/thumbnail"}
@@ -617,9 +616,7 @@ def _picture_thumbnail(source: Path, dest: Path) -> None:
             _save_jpeg(img, dest)
 
 
-def _map_thumbnail(
-    tile_dir: Path, width: int, height: int, dest: Path
-) -> None:
+def _map_thumbnail(tile_dir: Path, width: int, height: int, dest: Path) -> None:
     """A map's thumbnail from its tiles (zoom 0, 256 px each), each shrunk as it
     is read, so the original is never opened and the canvas is thumbnail-sized."""
     from PIL import Image

@@ -89,7 +89,9 @@ def wire(monkeypatch):
 
 
 def _ok(body: bytes, ctype="image/png"):
-    return lambda request: httpx.Response(200, content=body, headers={"content-type": ctype})
+    return lambda request: httpx.Response(
+        200, content=body, headers={"content-type": ctype}
+    )
 
 
 @pytest.mark.parametrize(
@@ -158,7 +160,9 @@ async def test_a_redirect_to_a_private_address_is_refused_and_not_followed(wire)
 
     def handler(request):
         if request.url.host == "pics.test":
-            return httpx.Response(302, headers={"location": "https://inside.test/x.png"})
+            return httpx.Response(
+                302, headers={"location": "https://inside.test/x.png"}
+            )
         raise AssertionError("the private host must never be asked")
 
     wire["handler"] = handler
@@ -207,7 +211,10 @@ async def test_a_redirect_loop_ends(wire):
 @pytest.mark.parametrize(
     ("body", "ctype"),
     [
-        (b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', "image/svg+xml"),
+        (
+            b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+            "image/svg+xml",
+        ),
         (b"<!doctype html><html><body>no</body></html>", "text/html"),
         (b"%PDF-1.4 not a picture", "application/pdf"),
         (b"GIF", "image/gif"),
@@ -311,7 +318,9 @@ async def _bring(api, world, who, page_id, url="https://pics.test/a.png"):
     )
 
 
-async def test_a_player_who_may_edit_the_page_brings_a_picture_in(api, world, db, fetch):
+async def test_a_player_who_may_edit_the_page_brings_a_picture_in(
+    api, world, db, fetch
+):
     mine = await _page(api, world, "priya", "Tamsin Reed")
     r = await _bring(api, world, "priya", mine["id"])
     assert r.status_code == 201, r.text
@@ -343,7 +352,9 @@ async def test_a_page_she_may_not_edit_fetches_nothing(api, world, fetch):
 
 
 async def test_under_suggest_a_player_fetches_nothing(api, world, fetch):
-    r = await api("dana", "PATCH", f"{_camp(world)}/wiki/settings", json={"edit_mode": "suggest"})
+    r = await api(
+        "dana", "PATCH", f"{_camp(world)}/wiki/settings", json={"edit_mode": "suggest"}
+    )
     assert r.status_code == 200
     page = await _page(api, world, "dana", "Odile Marsh")
     r = await _bring(api, world, "priya", page["id"])
@@ -358,8 +369,12 @@ async def test_a_non_member_cannot_bring_a_picture_in(api, world, fetch):
     assert fetch.calls == []
 
 
-async def test_a_refused_picture_is_a_422_in_words_and_stores_nothing(api, world, db, fetch):
-    fetch.failing["https://pics.test/bad.svg"] = "Unsupported image type: image/svg+xml. Allowed: JPEG, PNG, WebP, GIF."
+async def test_a_refused_picture_is_a_422_in_words_and_stores_nothing(
+    api, world, db, fetch
+):
+    fetch.failing["https://pics.test/bad.svg"] = (
+        "Unsupported image type: image/svg+xml. Allowed: JPEG, PNG, WebP, GIF."
+    )
     page = await _page(api, world, "dana", "Odile Marsh")
     r = await _bring(api, world, "dana", page["id"], "https://pics.test/bad.svg")
     assert r.status_code == 422
@@ -367,7 +382,9 @@ async def test_a_refused_picture_is_a_422_in_words_and_stores_nothing(api, world
     assert (await db.scalars(select(LoreAttachment))).all() == []
 
 
-async def test_svg_and_html_are_refused_end_to_end_by_the_real_fetcher(api, world, db, wire):
+async def test_svg_and_html_are_refused_end_to_end_by_the_real_fetcher(
+    api, world, db, wire
+):
     page = await _page(api, world, "dana", "Odile Marsh")
     for body, ctype in (
         (b"<svg xmlns='http://www.w3.org/2000/svg'/>", "image/svg+xml"),
@@ -418,7 +435,9 @@ async def test_a_person_is_limited_in_how_many_pictures_she_can_have_fetched(
     assert len(fetch.calls) == 2
 
 
-async def test_a_campaign_is_limited_over_all_its_members(api, world, fetch, monkeypatch):
+async def test_a_campaign_is_limited_over_all_its_members(
+    api, world, fetch, monkeypatch
+):
     monkeypatch.setattr(media_limits, "FETCHES_PER_CAMPAIGN", 2)
     a = await _page(api, world, "priya", "Tamsin Reed")
     b = await _page(api, world, "marcus", "Odile Marsh")
@@ -433,11 +452,17 @@ async def test_a_failed_fetch_still_counts(api, world, fetch, monkeypatch):
     fetch.failing["https://pics.test/bad"] = "The site refused: it answered 404."
     page = await _page(api, world, "dana", "Odile Marsh")
     for _ in range(2):
-        assert (await _bring(api, world, "dana", page["id"], "https://pics.test/bad")).status_code == 422
-    assert (await _bring(api, world, "dana", page["id"], "https://pics.test/bad")).status_code == 429
+        assert (
+            await _bring(api, world, "dana", page["id"], "https://pics.test/bad")
+        ).status_code == 422
+    assert (
+        await _bring(api, world, "dana", page["id"], "https://pics.test/bad")
+    ).status_code == 429
 
 
-async def test_the_limit_is_keyed_to_the_person_and_the_campaign(api, world, fetch, fake_redis):
+async def test_the_limit_is_keyed_to_the_person_and_the_campaign(
+    api, world, fetch, fake_redis
+):
     page = await _page(api, world, "priya", "Tamsin Reed")
     await _bring(api, world, "priya", page["id"])
     keys = sorted(fake_redis.values)
@@ -468,7 +493,9 @@ async def test_the_gms_page_picture_from_a_web_address_is_limited_too(
 ):
     monkeypatch.setattr(media_limits, "FETCHES_PER_USER", 1)
     url = f"{_camp(world)}/lore/{world.article.id}/image/from-url"
-    assert (await api("dana", "POST", url, json={"url": "https://pics.test/a.png"})).status_code in (200, 422)
+    assert (
+        await api("dana", "POST", url, json={"url": "https://pics.test/a.png"})
+    ).status_code in (200, 422)
     r = await api("dana", "POST", url, json={"url": "https://pics.test/a.png"})
     assert r.status_code == 429
 
@@ -477,7 +504,12 @@ async def test_the_gms_page_picture_from_a_web_address_is_limited_too(
 
 
 async def _gm_only(api, world):
-    r = await api("dana", "PATCH", f"{_camp(world)}/wiki/settings", json={"media_add_mode": "gm_only"})
+    r = await api(
+        "dana",
+        "PATCH",
+        f"{_camp(world)}/wiki/settings",
+        json={"media_add_mode": "gm_only"},
+    )
     assert r.status_code == 200, r.text
     assert r.json()["media_add_mode"] == "gm_only"
 
@@ -488,16 +520,28 @@ async def test_the_setting_defaults_to_everyone_who_can_edit(api, world):
 
 
 async def test_only_a_gm_changes_the_setting(api, world):
-    r = await api("priya", "PATCH", f"{_camp(world)}/wiki/settings", json={"media_add_mode": "gm_only"})
+    r = await api(
+        "priya",
+        "PATCH",
+        f"{_camp(world)}/wiki/settings",
+        json={"media_add_mode": "gm_only"},
+    )
     assert r.status_code == 403
-    r = await api("dana", "PATCH", f"{_camp(world)}/wiki/settings", json={"media_add_mode": "nobody"})
+    r = await api(
+        "dana",
+        "PATCH",
+        f"{_camp(world)}/wiki/settings",
+        json={"media_add_mode": "nobody"},
+    )
     assert r.status_code == 422
 
 
 async def test_changing_the_setting_is_audited(api, world, db):
     await _gm_only(api, world)
     rows = (
-        await db.scalars(select(AuditLog).where(AuditLog.event == "campaign.media_add_mode_changed"))
+        await db.scalars(
+            select(AuditLog).where(AuditLog.event == "campaign.media_add_mode_changed")
+        )
     ).all()
     assert len(rows) == 1 and rows[0].campaign_id == world.campaign.id
 
@@ -523,7 +567,9 @@ async def test_gm_only_stops_a_player_on_every_route_that_stores_a_picture(
     assert ok.status_code in (200, 201), ok.text
 
 
-async def test_gm_only_leaves_the_gms_page_picture_from_a_web_address_alone(api, world, fetch):
+async def test_gm_only_leaves_the_gms_page_picture_from_a_web_address_alone(
+    api, world, fetch
+):
     await _gm_only(api, world)
     r = await api(
         "dana",
@@ -549,7 +595,12 @@ async def test_a_map_image_upload_is_still_a_gms(api, world, db, png):
     atlas = Atlas(campaign_id=world.campaign.id, name="Coast", audience_kind="table")
     db.add(atlas)
     await db.flush()
-    m = Map(campaign_id=world.campaign.id, atlas_id=atlas.id, name="Halls", audience_kind="table")
+    m = Map(
+        campaign_id=world.campaign.id,
+        atlas_id=atlas.id,
+        name="Halls",
+        audience_kind="table",
+    )
     db.add(m)
     await db.flush()
     r = await api(
@@ -580,9 +631,13 @@ async def test_a_page_picture_from_a_web_address_keeps_its_address_and_who_set_i
     assert world.article.image_added_by_id == world.id("dana")
 
 
-async def test_an_uploaded_page_picture_clears_a_stale_address(api, world, db, fetch, png):
+async def test_an_uploaded_page_picture_clears_a_stale_address(
+    api, world, db, fetch, png
+):
     url = f"{_camp(world)}/lore/{world.article.id}/image"
-    await api("dana", "POST", url + "/from-url", json={"url": "https://pics.test/a.png"})
+    await api(
+        "dana", "POST", url + "/from-url", json={"url": "https://pics.test/a.png"}
+    )
     r = await api("dana", "POST", url, files={"file": ("p.png", png, "image/png")})
     assert r.status_code == 200
     await db.refresh(world.article)
@@ -618,14 +673,23 @@ async def test_a_gm_of_another_campaign_cannot_list_this_ones(api, world, png):
     await _attach(api, world, "dana", page["id"], png)
     r = await api("kit", "GET", _files(world))
     assert r.status_code == 403
-    mine = await api("kit", "GET", f"/api/campaigns/{world.other_campaign.id}/stored-files")
+    mine = await api(
+        "kit", "GET", f"/api/campaigns/{world.other_campaign.id}/stored-files"
+    )
     assert mine.status_code == 200
     assert mine.json()["items"] == [] and mine.json()["total_bytes"] == 0
 
 
-async def test_a_gm_sees_a_file_on_a_gm_only_page_and_a_player_sees_no_list(api, world, db, png):
+async def test_a_gm_sees_a_file_on_a_gm_only_page_and_a_player_sees_no_list(
+    api, world, db, png
+):
     page = await _page(api, world, "dana", "Odile Marsh")
-    await api("dana", "PATCH", f"{_camp(world)}/lore/{page['id']}", json={"audience": {"kind": "gm"}})
+    await api(
+        "dana",
+        "PATCH",
+        f"{_camp(world)}/lore/{page['id']}",
+        json={"audience": {"kind": "gm"}},
+    )
     made = await _attach(api, world, "dana", page["id"], png)
     r = await api("joss", "GET", _files(world))
     assert r.status_code == 200
@@ -634,7 +698,9 @@ async def test_a_gm_sees_a_file_on_a_gm_only_page_and_a_player_sees_no_list(api,
     assert (await api("priya", "GET", _files(world))).status_code == 403
 
 
-async def test_the_list_says_page_who_when_size_source_and_use(api, world, db, fetch, png):
+async def test_the_list_says_page_who_when_size_source_and_use(
+    api, world, db, fetch, png
+):
     page = await _page(api, world, "dana", "Odile Marsh")
     uploaded = await _attach(api, world, "dana", page["id"], png)
     mine = await _page(api, world, "priya", "Tamsin Reed")
@@ -685,9 +751,13 @@ async def test_a_picture_the_text_no_longer_points_at_is_an_orphan(api, world, p
     assert out["orphans"] == []
 
 
-async def test_a_pdf_on_a_page_is_in_use_and_a_file_on_a_deleted_page_is_not(api, world, db, png):
+async def test_a_pdf_on_a_page_is_in_use_and_a_file_on_a_deleted_page_is_not(
+    api, world, db, png
+):
     page = await _page(api, world, "dana", "Odile Marsh")
-    pdf = await _attach(api, world, "dana", page["id"], _MINIMAL_PDF, "l.pdf", "application/pdf")
+    pdf = await _attach(
+        api, world, "dana", page["id"], _MINIMAL_PDF, "l.pdf", "application/pdf"
+    )
     gone = await _page(api, world, "dana", "A torn page")
     pic = await _attach(api, world, "dana", gone["id"], png)
     entry = await db.get(LoreEntry, uuid.UUID(gone["id"]))
@@ -699,7 +769,9 @@ async def test_a_pdf_on_a_page_is_in_use_and_a_file_on_a_deleted_page_is_not(api
     assert orphan["reason"] == "page_deleted"
 
 
-async def test_a_file_on_disk_that_no_row_names_is_an_orphan_and_can_be_cleared(api, world, media_root):
+async def test_a_file_on_disk_that_no_row_names_is_an_orphan_and_can_be_cleared(
+    api, world, media_root
+):
     stray = files_dir(world) / f"{uuid.uuid4()}.png"
     stray.parent.mkdir(parents=True, exist_ok=True)
     stray.write_bytes(_png())
@@ -717,12 +789,26 @@ def files_dir(world):
 
     from app.config import settings
 
-    return Path(settings.media_root) / "private" / "campaigns" / str(world.campaign.id) / "files"
+    return (
+        Path(settings.media_root)
+        / "private"
+        / "campaigns"
+        / str(world.campaign.id)
+        / "files"
+    )
 
 
 @pytest.mark.parametrize(
     "fid",
-    ["d-../../etc/passwd", "d-..%2F..%2Fx.png", "d-" + "a" * 36 + ".exe", "x-1", "a-nope", "p-", "m-zz"],
+    [
+        "d-../../etc/passwd",
+        "d-..%2F..%2Fx.png",
+        "d-" + "a" * 36 + ".exe",
+        "x-1",
+        "a-nope",
+        "p-",
+        "m-zz",
+    ],
 )
 async def test_a_made_up_file_id_names_nothing(api, world, fid):
     for suffix in ("", "/thumbnail", "/content", "/text-preview"):
@@ -733,7 +819,9 @@ async def test_a_made_up_file_id_names_nothing(api, world, fid):
 # -- previews ----------------------------------------------------------------------
 
 
-async def test_a_thumbnail_is_made_once_and_served_through_the_private_route(api, world, media_root):
+async def test_a_thumbnail_is_made_once_and_served_through_the_private_route(
+    api, world, media_root
+):
     page = await _page(api, world, "dana", "Odile Marsh")
     big = await _attach(api, world, "dana", page["id"], _png((900, 600)))
     url = f"{_files(world)}/a-{big['id']}/thumbnail"
@@ -758,8 +846,12 @@ async def test_a_thumbnail_is_for_a_gm_only(api, world, png):
     page = await _page(api, world, "dana", "Odile Marsh")
     pic = await _attach(api, world, "dana", page["id"], png)
     for who in ("priya", "kit"):
-        assert (await api(who, "GET", f"{_files(world)}/a-{pic['id']}/thumbnail")).status_code == 403
-        assert (await api(who, "GET", f"{_files(world)}/a-{pic['id']}/content")).status_code == 403
+        assert (
+            await api(who, "GET", f"{_files(world)}/a-{pic['id']}/thumbnail")
+        ).status_code == 403
+        assert (
+            await api(who, "GET", f"{_files(world)}/a-{pic['id']}/content")
+        ).status_code == 403
 
 
 async def test_a_file_of_another_campaign_is_not_found(api, world, db, png):
@@ -774,16 +866,26 @@ async def test_a_file_of_another_campaign_is_not_found(api, world, db, png):
     page = await _page(api, world, "dana", "Odile Marsh")
     pic = await _attach(api, world, "dana", page["id"], png)
     # Kit's own campaign does not know Dana's file by id.
-    r = await api("kit", "GET", f"/api/campaigns/{world.other_campaign.id}/stored-files/a-{pic['id']}/thumbnail")
+    r = await api(
+        "kit",
+        "GET",
+        f"/api/campaigns/{world.other_campaign.id}/stored-files/a-{pic['id']}/thumbnail",
+    )
     assert r.status_code == 404
 
 
 async def test_a_pdf_has_no_thumbnail_but_says_what_it_is(api, world):
     page = await _page(api, world, "dana", "Odile Marsh")
-    pdf = await _attach(api, world, "dana", page["id"], _MINIMAL_PDF, "l.pdf", "application/pdf")
-    assert (await api("dana", "GET", f"{_files(world)}/a-{pdf['id']}/thumbnail")).status_code == 404
+    pdf = await _attach(
+        api, world, "dana", page["id"], _MINIMAL_PDF, "l.pdf", "application/pdf"
+    )
+    assert (
+        await api("dana", "GET", f"{_files(world)}/a-{pdf['id']}/thumbnail")
+    ).status_code == 404
     item = next(
-        f for f in (await api("dana", "GET", _files(world))).json()["items"] if f["id"] == f"a-{pdf['id']}"
+        f
+        for f in (await api("dana", "GET", _files(world))).json()["items"]
+        if f["id"] == f"a-{pdf['id']}"
     )
     assert item["preview"] == {"kind": "pdf", "pages": 1}
     full = await api("dana", "GET", f"{_files(world)}/a-{pdf['id']}/content")
@@ -794,12 +896,18 @@ async def test_a_pdf_has_no_thumbnail_but_says_what_it_is(api, world):
 async def test_a_text_file_previews_its_first_lines(api, world):
     page = await _page(api, world, "dana", "Odile Marsh")
     text = "\n".join(f"line {i}" for i in range(30)) + "\n"
-    note = await _attach(api, world, "dana", page["id"], text.encode(), "n.txt", "text/plain")
+    note = await _attach(
+        api, world, "dana", page["id"], text.encode(), "n.txt", "text/plain"
+    )
     r = await api("dana", "GET", f"{_files(world)}/a-{note['id']}/text-preview")
     assert r.status_code == 200
-    assert r.json()["lines"] == [f"line {i}" for i in range(stored_files.TEXT_PREVIEW_LINES)]
+    assert r.json()["lines"] == [
+        f"line {i}" for i in range(stored_files.TEXT_PREVIEW_LINES)
+    ]
     pic = await _attach(api, world, "dana", page["id"], _png())
-    assert (await api("dana", "GET", f"{_files(world)}/a-{pic['id']}/text-preview")).status_code == 404
+    assert (
+        await api("dana", "GET", f"{_files(world)}/a-{pic['id']}/text-preview")
+    ).status_code == 404
 
 
 async def test_a_pages_own_picture_is_listed_and_previewed(api, world, db, png):
@@ -820,17 +928,32 @@ async def test_a_pages_own_picture_is_listed_and_previewed(api, world, db, png):
     assert "/lore/" in full.headers["x-accel-redirect"]
 
 
-async def test_a_map_is_previewed_from_its_tiles_and_never_its_original(api, world, db, media_root):
+async def test_a_map_is_previewed_from_its_tiles_and_never_its_original(
+    api, world, db, media_root
+):
     from app.tasks.map_tiles import cut_tiles
 
     atlas = Atlas(campaign_id=world.campaign.id, name="Coast", audience_kind="table")
     db.add(atlas)
     await db.flush()
-    m = Map(campaign_id=world.campaign.id, atlas_id=atlas.id, name="Halls", audience_kind="table")
+    m = Map(
+        campaign_id=world.campaign.id,
+        atlas_id=atlas.id,
+        name="Halls",
+        audience_kind="table",
+    )
     db.add(m)
     await db.flush()
-    relative, width, height, size = files_service.save_map_image(_png((700, 520)), world.campaign.id, m.id)
-    m.image_path, m.width, m.height, m.bytes, m.tiles_status = relative, width, height, size, "ready"
+    relative, width, height, size = files_service.save_map_image(
+        _png((700, 520)), world.campaign.id, m.id
+    )
+    m.image_path, m.width, m.height, m.bytes, m.tiles_status = (
+        relative,
+        width,
+        height,
+        size,
+        "ready",
+    )
     m.created_by = world.id("dana")
     tiles = files_service.map_tile_dir(world.campaign.id, m.id) / "0"
     with Image.open(files_service.absolute_path(world.campaign.id, relative)) as src:
@@ -857,10 +980,18 @@ async def test_a_map_is_previewed_from_its_tiles_and_never_its_original(api, wor
     assert str(original) not in opened
     from pathlib import Path
 
-    made = Path(media_root) / "private" / r.headers["x-accel-redirect"].removeprefix("/internal-files/")
+    made = (
+        Path(media_root)
+        / "private"
+        / r.headers["x-accel-redirect"].removeprefix("/internal-files/")
+    )
     with Image.open(made) as img:
         assert max(img.size) == stored_files.THUMB_SIDE
-    item = next(f for f in (await api("dana", "GET", _files(world))).json()["items"] if f["source"] == "map")
+    item = next(
+        f
+        for f in (await api("dana", "GET", _files(world))).json()["items"]
+        if f["source"] == "map"
+    )
     assert item["map"] == {"id": str(m.id), "name": "Halls"} and item["bytes"] == size
 
 
@@ -868,31 +999,51 @@ async def test_a_map_still_being_cut_has_no_thumbnail(api, world, db, media_root
     atlas = Atlas(campaign_id=world.campaign.id, name="Coast", audience_kind="table")
     db.add(atlas)
     await db.flush()
-    relative, width, height, size = files_service.save_map_image(_png((300, 200)), world.campaign.id, uuid.uuid4())
+    relative, width, height, size = files_service.save_map_image(
+        _png((300, 200)), world.campaign.id, uuid.uuid4()
+    )
     m = Map(
-        campaign_id=world.campaign.id, atlas_id=atlas.id, name="Halls", audience_kind="table",
-        image_path=relative, width=width, height=height, bytes=size, tiles_status="cutting",
+        campaign_id=world.campaign.id,
+        atlas_id=atlas.id,
+        name="Halls",
+        audience_kind="table",
+        image_path=relative,
+        width=width,
+        height=height,
+        bytes=size,
+        tiles_status="cutting",
     )
     db.add(m)
     await db.flush()
-    assert (await api("dana", "GET", f"{_files(world)}/m-{m.id}/thumbnail")).status_code == 404
+    assert (
+        await api("dana", "GET", f"{_files(world)}/m-{m.id}/thumbnail")
+    ).status_code == 404
 
 
 # -- removing ----------------------------------------------------------------------
 
 
-async def test_removing_a_picture_the_text_uses_asks_first_and_shows_the_text(api, world, db, png):
+async def test_removing_a_picture_the_text_uses_asks_first_and_shows_the_text(
+    api, world, db, png
+):
     page = await _page(api, world, "dana", "Odile Marsh")
     pic = await _attach(api, world, "dana", page["id"], png)
     ref = f"/api/campaigns/{world.campaign.id}/files/{pic['id']}"
-    await api("dana", "PATCH", f"{_camp(world)}/lore/{page['id']}", json={"body": f"Intro\n![map]({ref})\nEnd"})
+    await api(
+        "dana",
+        "PATCH",
+        f"{_camp(world)}/lore/{page['id']}",
+        json={"body": f"Intro\n![map]({ref})\nEnd"},
+    )
     url = f"{_files(world)}/a-{pic['id']}"
     stored_dir = files_dir(world)
     r = await api("dana", "DELETE", url)
     assert r.status_code == 409
     body = r.json()
     assert isinstance(body["detail"], str)
-    assert body["excerpts"] == [{"id": page["id"], "title": "Odile Marsh", "lines": [f"![map]({ref})"]}]
+    assert body["excerpts"] == [
+        {"id": page["id"], "title": "Odile Marsh", "lines": [f"![map]({ref})"]}
+    ]
     assert await db.get(LoreAttachment, uuid.UUID(pic["id"])) is not None
     detail = (await api("dana", "GET", url)).json()
     assert detail["excerpts"][0]["lines"] == [f"![map]({ref})"]
@@ -904,12 +1055,16 @@ async def test_removing_a_picture_the_text_uses_asks_first_and_shows_the_text(ap
     assert not list(stored_dir.glob("*.png"))
 
 
-async def test_removing_an_orphan_needs_no_confirmation_and_is_audited(api, world, db, png):
+async def test_removing_an_orphan_needs_no_confirmation_and_is_audited(
+    api, world, db, png
+):
     page = await _page(api, world, "dana", "Odile Marsh")
     pic = await _attach(api, world, "dana", page["id"], png)
     r = await api("dana", "DELETE", f"{_files(world)}/a-{pic['id']}")
     assert r.status_code == 204
-    row = (await db.scalars(select(AuditLog).where(AuditLog.event == "files.removed"))).one()
+    row = (
+        await db.scalars(select(AuditLog).where(AuditLog.event == "files.removed"))
+    ).one()
     assert row.campaign_id == world.campaign.id and row.actor_id == world.id("dana")
 
 
@@ -924,8 +1079,15 @@ async def test_removing_takes_its_thumbnail_too(api, world, png, media_root):
 
 
 async def test_removing_a_page_picture_clears_the_page(api, world, db, png):
-    await api("dana", "POST", f"{_camp(world)}/lore/{world.article.id}/image", files={"file": ("p.png", png, "image/png")})
-    r = await api("dana", "DELETE", f"{_files(world)}/p-{world.article.id}?confirm=true")
+    await api(
+        "dana",
+        "POST",
+        f"{_camp(world)}/lore/{world.article.id}/image",
+        files={"file": ("p.png", png, "image/png")},
+    )
+    r = await api(
+        "dana", "DELETE", f"{_files(world)}/p-{world.article.id}?confirm=true"
+    )
     assert r.status_code == 204
     await db.refresh(world.article)
     assert world.article.image_url is None and world.article.image_added_by_id is None
@@ -936,10 +1098,20 @@ async def test_removing_a_maps_image_leaves_the_map(api, world, db, media_root):
     db.add(atlas)
     await db.flush()
     mid = uuid.uuid4()
-    relative, width, height, size = files_service.save_map_image(_png((300, 200)), world.campaign.id, mid)
+    relative, width, height, size = files_service.save_map_image(
+        _png((300, 200)), world.campaign.id, mid
+    )
     m = Map(
-        id=mid, campaign_id=world.campaign.id, atlas_id=atlas.id, name="Halls", audience_kind="table",
-        image_path=relative, width=width, height=height, bytes=size, tiles_status="ready",
+        id=mid,
+        campaign_id=world.campaign.id,
+        atlas_id=atlas.id,
+        name="Halls",
+        audience_kind="table",
+        image_path=relative,
+        width=width,
+        height=height,
+        bytes=size,
+        tiles_status="ready",
     )
     db.add(m)
     await db.flush()
@@ -953,15 +1125,21 @@ async def test_removing_a_maps_image_leaves_the_map(api, world, db, media_root):
 async def test_a_player_cannot_remove_a_file(api, world, png):
     page = await _page(api, world, "dana", "Odile Marsh")
     pic = await _attach(api, world, "dana", page["id"], png)
-    assert (await api("priya", "DELETE", f"{_files(world)}/a-{pic['id']}")).status_code == 403
-    assert (await api("kit", "DELETE", f"{_files(world)}/a-{pic['id']}")).status_code == 403
+    assert (
+        await api("priya", "DELETE", f"{_files(world)}/a-{pic['id']}")
+    ).status_code == 403
+    assert (
+        await api("kit", "DELETE", f"{_files(world)}/a-{pic['id']}")
+    ).status_code == 403
 
 
 async def test_filters_and_sorts(api, world, fetch, png):
     page = await _page(api, world, "dana", "Odile Marsh")
     small = await _attach(api, world, "dana", page["id"], _png((10, 10)))
     big = await _attach(api, world, "dana", page["id"], _png((600, 600), (1, 2, 3)))
-    pdf = await _attach(api, world, "dana", page["id"], _MINIMAL_PDF, "l.pdf", "application/pdf")
+    pdf = await _attach(
+        api, world, "dana", page["id"], _MINIMAL_PDF, "l.pdf", "application/pdf"
+    )
     brought = (await _bring(api, world, "dana", page["id"])).json()
 
     def ids(out):
@@ -980,7 +1158,9 @@ async def test_filters_and_sorts(api, world, fetch, png):
     assert f"a-{brought['id']}" not in ids(up) and f"a-{small['id']}" in ids(up)
     unused = (await api("dana", "GET", _files(world) + "?unused=true")).json()
     assert unused["items"] == [] and f"a-{pdf['id']}" not in ids(unused)
-    by_who = (await api("dana", "GET", _files(world) + f"?added_by={world.id('dana')}")).json()
+    by_who = (
+        await api("dana", "GET", _files(world) + f"?added_by={world.id('dana')}")
+    ).json()
     assert len(ids(by_who)) == 4
     by_page = (await api("dana", "GET", _files(world) + f"?page={page['id']}")).json()
     assert len(ids(by_page)) == 4
@@ -1130,7 +1310,9 @@ async def test_an_open_address_is_only_that_admins(api, world, db, png, admin):
     out = (await api("admin", "POST", url, json={"mode": "open"})).json()
     assert (await api("admin2", "GET", out["content_url"])).status_code == 404
     assert (await api("dana", "GET", out["content_url"])).status_code == 403
-    assert (await api("admin", "GET", "/api/admin/files/opened/nope")).status_code == 404
+    assert (
+        await api("admin", "GET", "/api/admin/files/opened/nope")
+    ).status_code == 404
 
 
 async def test_opening_a_file_that_is_not_there_is_not_audited(api, world, db, admin):
@@ -1179,7 +1361,9 @@ async def test_the_row_lists_pages_whose_text_links_an_outside_picture(api, worl
     )
     own = f"![own](/api/campaigns/{world.campaign.id}/files/{uuid.uuid4()})"
     await _page(api, world, "dana", "Clean", own)
-    await _page(api, world, "dana", "In code", f"`![x]({OUT})`\n```\n![y]({OUT})\n```\n")
+    await _page(
+        api, world, "dana", "In code", f"`![x]({OUT})`\n```\n![y]({OUT})\n```\n"
+    )
     out = (await _health(api, world)).json()["outside_pictures"]
     assert [r["id"] for r in out] == [page["id"]]
     assert out[0]["count"] == 2
@@ -1218,7 +1402,9 @@ async def test_bring_it_in_rewrites_the_text_as_the_gms_own_edit(api, world, db,
     assert {b["from"] for b in out["brought_in"]} == {OUT, OUT2}
     assert fetch.calls == [OUT, OUT2]  # one fetch each, however often it appears
     attachments = (
-        await db.scalars(select(LoreAttachment).where(LoreAttachment.lore_entry_id == pid))
+        await db.scalars(
+            select(LoreAttachment).where(LoreAttachment.lore_entry_id == pid)
+        )
     ).all()
     assert {a.source_url for a in attachments} == {OUT, OUT2}
     assert all(a.created_by == world.id("dana") for a in attachments)
@@ -1229,7 +1415,9 @@ async def test_bring_it_in_rewrites_the_text_as_the_gms_own_edit(api, world, db,
     assert out["version_id"] and out["undo_version_id"]
     assert (await _health(api, world)).json()["outside_pictures"] == []
     audit = (
-        await db.scalars(select(AuditLog).where(AuditLog.event == "lore.pictures_brought_in"))
+        await db.scalars(
+            select(AuditLog).where(AuditLog.event == "lore.pictures_brought_in")
+        )
     ).one()
     assert audit.context["count"] == 2
 
@@ -1261,7 +1449,9 @@ async def test_a_picture_that_cannot_be_fetched_stays_a_link_and_is_told(
     assert r.status_code == 200
     out = r.json()
     assert [b["from"] for b in out["brought_in"]] == [OUT]
-    assert out["failed"] == [{"url": OUT2, "detail": "The site refused: it answered 404."}]
+    assert out["failed"] == [
+        {"url": OUT2, "detail": "The site refused: it answered 404."}
+    ]
     assert out["remaining"] == 1
     new = await _body_of(db, page["id"])
     assert OUT2 in new and OUT not in new
@@ -1317,7 +1507,9 @@ async def test_the_rate_limit_stops_a_bulk_bring_in_and_leaves_nothing_behind(
     assert OUT in new and OUT2 in new
 
 
-async def test_a_gm_only_campaign_still_lets_the_gm_bring_pictures_in(api, world, fetch):
+async def test_a_gm_only_campaign_still_lets_the_gm_bring_pictures_in(
+    api, world, fetch
+):
     await _gm_only(api, world)
     page = await _with_pictures(api, world, f"![a]({OUT})")
     assert (await _bring_page(api, world, page["id"])).status_code == 200

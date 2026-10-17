@@ -129,7 +129,9 @@ async def list_campaign_files(
             and (content is None or f.content == content)
             and (added_by is None or f.added_by_id == added_by)
             and (page is None or f.entry_id == page)
-            and (origin is None or (f.source_url is not None) == (origin == "downloaded"))
+            and (
+                origin is None or (f.source_url is not None) == (origin == "downloaded")
+            )
             and (not handout or f.is_handout)
             and (not unused or not f.in_use)
         )
@@ -219,9 +221,7 @@ async def campaign_file_content(
     return _serve(_content_relative(f))
 
 
-@router.delete(
-    "/campaigns/{campaign_id}/stored-files/{file_id}", response_model=None
-)
+@router.delete("/campaigns/{campaign_id}/stored-files/{file_id}", response_model=None)
 async def remove_campaign_file(
     campaign_id: uuid.UUID,
     file_id: str,
@@ -301,11 +301,7 @@ async def list_all_files(
             item = stored_files.describe(f, with_content_links=False, base="")
             item["campaign"] = {"id": str(cid), "name": name}
             rows.append(item)
-    key = (
-        (lambda r: r["bytes"])
-        if sort == "size"
-        else (lambda r: r["added_at"] or "")
-    )
+    key = (lambda r: r["bytes"]) if sort == "size" else (lambda r: r["added_at"] or "")
     rows.sort(key=key, reverse=(order == "desc"))
     return {
         "items": rows[offset : offset + limit],

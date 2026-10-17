@@ -2093,9 +2093,7 @@ async def fetch_remote_image(url: str) -> bytes:
     except TimeoutError:
         raise ImageError("The site took too long to answer.") from None
     except httpx.HTTPError:
-        raise ImageError(
-            "The address could not be reached from this server."
-        ) from None
+        raise ImageError("The address could not be reached from this server.") from None
     except Exception as exc:  # noqa: BLE001 - told plainly, never with a path
         log.info("Image download failed: %s", type(exc).__name__)
         raise ImageError("The address could not be reached from this server.") from None
