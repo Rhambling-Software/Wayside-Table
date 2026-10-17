@@ -2062,7 +2062,8 @@ async def fetch_remote_image(url: str) -> bytes:
                 for _hop in range(_URL_IMPORT_MAX_REDIRECTS + 1):
                     hostname = await _check_fetchable_url(current)
                     async with client.stream(
-                        "GET", current,
+                        "GET",
+                        current,
                         headers={"Accept": "image/*", "Accept-Encoding": "identity"},
                     ) as resp:
                         if resp.status_code in _REDIRECT_STATUSES:

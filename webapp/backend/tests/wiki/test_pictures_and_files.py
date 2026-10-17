@@ -54,6 +54,26 @@ def _addresses(table: dict[str, str]):
     return fake
 
 
+class _Wire(httpx.AsyncByteStream):
+    """A body that is read as it arrives, as a real connection's is; a
+    ``Response(content=...)`` is read when built and cannot be streamed."""
+
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    async def __aiter__(self):
+        for i in range(0, len(self._body), 65536):
+            yield self._body[i : i + 65536]
+
+
+def _streamed(resp: httpx.Response) -> httpx.Response:
+    if resp.headers.get("content-encoding") or not resp.is_stream_consumed:
+        return resp
+    return httpx.Response(
+        resp.status_code, headers=resp.headers, stream=_Wire(resp.content)
+    )
+
+
 def _png(size=(40, 30), colour=(200, 30, 30)) -> bytes:
     out = io.BytesIO()
     Image.new("RGB", size, colour).save(out, "PNG")
@@ -78,7 +98,7 @@ def wire(monkeypatch):
 
     def handler(request: httpx.Request) -> httpx.Response:
         state["requests"].append(str(request.url))
-        return state["handler"](request)
+        return _streamed(state["handler"](request))
 
     monkeypatch.setattr(
         image_service,
@@ -1548,7 +1568,7 @@ async def test_a_compressed_answer_is_refused_and_never_decoded(wire):
         seen["accept_encoding"] = request.headers.get("accept-encoding")
         return httpx.Response(
             200,
-            content=body,
+            stream=_Wire(body),
             headers={"content-type": "image/png", "content-encoding": "gzip"},
         )
 
@@ -1602,9 +1622,7 @@ async def test_the_real_transport_connects_to_the_checked_address(monkeypatch):
 
     monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect_tcp)
     transport = image_service._guarded_transport()
-    assert isinstance(
-        transport._pool._network_backend, image_service._GuardedBackend
-    )
+    assert isinstance(transport._pool._network_backend, image_service._GuardedBackend)
     async with httpx.AsyncClient(transport=transport, trust_env=False) as client:
         with pytest.raises(Exception):
             await client.get("https://pics.test/a.png")
