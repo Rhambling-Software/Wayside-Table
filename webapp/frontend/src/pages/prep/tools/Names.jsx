@@ -12,7 +12,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Banner, Busy, Button } from "../../../ui/index.js";
-import { getCachedNameOptions, saveCanonicalName, triggerNamePrefetch } from "../../../api/planning.js";
+import { makeReadyNames, saveCanonicalName, triggerNamePrefetch } from "../../../api/planning.js";
 import { generateNameOptions } from "../../../api/sessions.js";
 import { createLoreEntry } from "../../../api/campaigns.js";
 import { generateWorkbenchTool } from "../../../api/workbench.js";
@@ -118,7 +118,7 @@ export function NamesDrawer({ reopen }) {
     try {
       const r = custom
         ? await makeNames(campaignId, sessionId, { category: kind, prompt: custom, count: 4 })
-        : await getCachedNameOptions(campaignId, kind, sessionId);
+        : await makeReadyNames(campaignId, kind, sessionId);
       setSet({ options: r.options ?? [], runId: r.result_id ?? null, cached: Boolean(r.cached) });
       setState({ status: "done", since: null, error: null, notReady: false });
     } catch (e) {

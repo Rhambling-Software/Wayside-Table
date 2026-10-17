@@ -9145,11 +9145,41 @@ async def _run_session_or_404(
 async def get_cached_name_options(
     campaign_id: uuid.UUID,
     category: str,
+    _user: User = Depends(require_gm),
+) -> dict:
+    """The ready-made name set that exists for a category, if any (GM only).
+
+    A pure read (#1178): it neither generates nor records a run. A cold cache
+    answers ``options: []`` and ``cached: false``; ``result_id`` is always null
+    because nothing was recorded. The drawer uses the POST below, which records
+    the set it serves so it can be inserted into a sheet.
+    """
+    import json
+
+    from app import redis_pool
+
+    if category not in _PLANNING_CATEGORIES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unknown category: {category}",
+        )
+    cache_key = _NAME_CACHE_KEY.format(campaign_id=campaign_id, category=category)
+    async with redis_pool.adhoc_client() as r:
+        cached = await r.get(cache_key)
+    if not cached:
+        return {"options": [], "cached": False, "result_id": None}
+    return {"options": json.loads(cached), "cached": True, "result_id": None}
+
+
+@router.post("/{campaign_id}/planning/names/{category}")
+async def make_name_options(
+    campaign_id: uuid.UUID,
+    category: str,
     session_id: uuid.UUID | None = Query(default=None),
     user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Return cached name options for a category, generating synchronously if the cache is cold (GM only).
+    """Serve name options for a category, generating synchronously if the cache is cold (GM only).
 
     Either way the set served is a ``names`` run (#693, lane 6): a cached set
     is recorded with no tokens spent, so it can be inserted into a sheet,

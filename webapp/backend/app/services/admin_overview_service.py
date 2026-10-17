@@ -251,9 +251,9 @@ async def get_overview(db: AsyncSession) -> OverviewCounts:
 
     smtp = await settings_service.get_smtp_config(db)
 
-    from app.services.settings_service import audit_encrypted_settings
+    from app.services.settings_service import read_encrypted_settings_audit
 
-    secrets_audit = await audit_encrypted_settings(db, reencrypt=False)
+    secrets_audit = await read_encrypted_settings_audit(db)
     # #879 item 2: a campaign's own key that this SECRET_KEY can no longer
     # read is exactly the same failure as an instance secret being unreadable
     # — the dashboard banner should say so either way.

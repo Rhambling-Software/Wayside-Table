@@ -81,7 +81,7 @@ async def test_cached_names_leave_a_run_for_the_session(
 ):
     session = await _session(db, campaign, gm_user)
     with patch("redis.asyncio.from_url", return_value=_Cached()):
-        resp = await gm_client.get(
+        resp = await gm_client.post(
             f"/api/campaigns/{campaign.id}/planning/names/settlement",
             params={"session_id": str(session.id)},
         )
@@ -107,7 +107,7 @@ async def test_a_session_of_another_campaign_is_refused(
     await db.flush()
     elsewhere = await _session(db, other, gm_user)
     with patch("redis.asyncio.from_url", return_value=_Cached()):
-        resp = await gm_client.get(
+        resp = await gm_client.post(
             f"/api/campaigns/{campaign.id}/planning/names/settlement",
             params={"session_id": str(elsewhere.id)},
         )
@@ -179,3 +179,19 @@ async def test_a_cold_draw_leaves_the_batch_and_the_one_it_served(
     served = runs[uuid.UUID(body["result_id"])]
     assert served.output["npcs"] == [body["item"]]
     assert len(runs) == 2  # the batch (with its tokens), and the one served
+
+
+async def test_the_names_get_is_a_pure_read(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
+):
+    """#1178: a GET shows the cached set and leaves no run behind."""
+    with patch("redis.asyncio.from_url", return_value=_Cached()):
+        resp = await gm_client.get(
+            f"/api/campaigns/{campaign.id}/planning/names/settlement"
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["cached"] is True
+    assert body["result_id"] is None
+    assert body["options"][0]["name"] == "Blackwake"
+    assert await _runs(db, campaign) == []

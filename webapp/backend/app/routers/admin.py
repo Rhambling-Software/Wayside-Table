@@ -403,9 +403,9 @@ async def get_secrets_health(
     Read-only: this never re-encrypts. The startup audit owns that, so hitting
     this endpoint cannot change data.
     """
-    from app.services.settings_service import audit_encrypted_settings
+    from app.services.settings_service import read_encrypted_settings_audit
 
-    audit = await audit_encrypted_settings(db, reencrypt=False)
+    audit = await read_encrypted_settings_audit(db)
     return {
         "encrypted": audit.encrypted,
         "plaintext": audit.reencrypted,
