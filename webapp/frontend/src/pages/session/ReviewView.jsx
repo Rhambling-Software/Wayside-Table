@@ -343,6 +343,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
 
       <Section id="events" title={<><Icon name="events" /> {THE_EVENTS}</>}>
         <ReviewEvents
+          sessionId={id}
           log={log}
           run={run}
           pending={pending}

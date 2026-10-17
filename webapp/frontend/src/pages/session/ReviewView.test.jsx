@@ -52,6 +52,7 @@ vi.mock("../../api/sessions.js", () => ({
   fetchAttendance: vi.fn(),
   fetchSessionEventLog: vi.fn(),
   fetchPendingCorrections: vi.fn(),
+  fetchEventPeople: vi.fn(),
   discardPendingCorrections: vi.fn(),
   fetchSummaryVersions: vi.fn(),
   putBackSummaryVersion: vi.fn(),
@@ -138,6 +139,13 @@ beforeEach(() => {
   sessionsApi.fetchAttendance.mockResolvedValue(ATTENDANCE);
   sessionsApi.fetchSessionEventLog.mockResolvedValue({ run_id: "run-2", created_at: null, events: GM_EVENTS });
   sessionsApi.fetchPendingCorrections.mockResolvedValue(NO_PENDING);
+  sessionsApi.fetchEventPeople.mockImplementation(async (_s, q) => ({
+    people: [
+      { name: "Wren Halloway", kind: "character", detail: "played by Dana" },
+      { name: "Ossian Vale", kind: "character", detail: "played by Sam" },
+      { name: "Mara Voss", kind: "npc", detail: "NPC page" },
+    ].filter((p) => p.name.toLowerCase().includes(String(q).toLowerCase())),
+  }));
   sessionsApi.fetchSummaryVersions.mockResolvedValue(VERSIONS);
   sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue({ status: null, stale: false });
   sessionsApi.fetchSpeakerStats.mockResolvedValue(SPEAKERS);
@@ -850,6 +858,108 @@ describe("the events", () => {
     expect(within(row).getByText("Reworded")).toBeInTheDocument();
     const was = within(row).getByText("Corrected by you").closest("details");
     expect(was).toHaveTextContent("Roped to Wren, tried the ledge and fell in.");
+  });
+
+  describe("who was involved (#1190)", () => {
+    const openReword = async () => {
+      const events = await section("The events it was built from");
+      await userEvent.click(await within(events).findByRole("button", { name: "Reword the event at 0:38:12" }));
+      return events;
+    };
+    const rowOf = async (events) =>
+      (await within(events).findByText("Roped to Wren, tried the ledge and fell in.")).closest("li");
+    const comboOf = (events) => within(events).getByRole("combobox", { name: "Add someone to the event at 0:38:12" });
+
+    it("shows the event's people as chips, each removable by name, and sends none when they are left alone", async () => {
+      renderReview();
+      const events = await openReword();
+      expect(within(events).getByRole("list", { name: "People in the event at 0:38:12" })).toHaveTextContent("Ossian Vale");
+      expect(within(events).getByRole("button", { name: "Remove Ossian Vale" })).toBeInTheDocument();
+      const box = within(events).getByRole("textbox", { name: "The event at 0:38:12, reworded" });
+      await userEvent.type(box, " Twice.");
+      await userEvent.click(within(events).getByRole("button", { name: "Save the correction" }));
+      const items = sessionsApi.savePendingCorrections.mock.calls.at(-1)[2];
+      expect(items).toEqual([{ action: "rewrite", summary: "Roped to Wren, tried the ledge and fell in. Twice." }]);
+      expect(items[0]).not.toHaveProperty("actors");
+    });
+
+    it("adds someone from the list with Enter, with who plays them, and saves it with the reword", async () => {
+      renderReview();
+      const events = await openReword();
+      const combo = comboOf(events);
+      await userEvent.type(combo, "wr");
+      const option = await within(events).findByRole("option", { name: /Wren Halloway/ });
+      expect(option).toHaveTextContent("played by Dana");
+      expect(combo).toHaveAttribute("aria-activedescendant", option.id);
+      await userEvent.keyboard("{Enter}");
+      expect(within(events).getByRole("button", { name: "Remove Wren Halloway" })).toBeInTheDocument();
+      expect(combo).toHaveValue("");
+      await userEvent.click(within(events).getByRole("button", { name: "Save the correction" }));
+
+      expect(sessionsApi.savePendingCorrections).toHaveBeenLastCalledWith("s-13", "b-00:38:12", [
+        { action: "rewrite", summary: "Roped to Wren, tried the ledge and fell in.", actors: ["Ossian Vale", "Wren Halloway"] },
+      ]);
+      const row = await rowOf(events);
+      expect(within(row).getByText("People changed")).toBeInTheDocument();
+      expect(row).toHaveTextContent("Ossian Vale, Wren Halloway");
+      // What the model said stays behind the same fold a reworded summary does.
+      expect(within(row).getByText("Corrected by you").closest("details")).toHaveTextContent("People were: Ossian Vale");
+    });
+
+    it("offers a name nothing matches as a free name, and Enter adds it", async () => {
+      renderReview();
+      const events = await openReword();
+      await userEvent.type(comboOf(events), "Hob");
+      expect(await within(events).findByRole("option", { name: "Add “Hob”" })).toBeInTheDocument();
+      await userEvent.keyboard("{Enter}");
+      await userEvent.click(within(events).getByRole("button", { name: "Save the correction" }));
+      expect(sessionsApi.savePendingCorrections.mock.calls.at(-1)[2][0].actors).toEqual(["Ossian Vale", "Hob"]);
+    });
+
+    it("allows nobody: the box says so plainly, and [] is saved and shown", async () => {
+      renderReview();
+      const events = await openReword();
+      await userEvent.click(within(events).getByRole("button", { name: "Remove Ossian Vale" }));
+      expect(within(events).getByText("No one in particular")).toBeInTheDocument();
+      // Focus went to the combobox, not off the page.
+      expect(comboOf(events)).toHaveFocus();
+      await userEvent.click(within(events).getByRole("button", { name: "Save the correction" }));
+      expect(sessionsApi.savePendingCorrections).toHaveBeenLastCalledWith("s-13", "b-00:38:12", [
+        { action: "rewrite", summary: "Roped to Wren, tried the ledge and fell in.", actors: [] },
+      ]);
+      const row = await rowOf(events);
+      expect(row).toHaveTextContent("No one in particular");
+      expect(within(row).getByText("People were: Ossian Vale")).toBeInTheDocument();
+    });
+
+    it("closes the list with Escape first, and cancels the reword with the next", async () => {
+      renderReview();
+      const events = await openReword();
+      const combo = comboOf(events);
+      await userEvent.type(combo, "wr");
+      await within(events).findByRole("option", { name: /Wren Halloway/ });
+      await userEvent.keyboard("{Escape}");
+      expect(combo).toHaveAttribute("aria-expanded", "false");
+      expect(within(events).getByRole("textbox")).toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
+      expect(within(events).queryByRole("textbox")).not.toBeInTheDocument();
+      expect(sessionsApi.savePendingCorrections).not.toHaveBeenCalled();
+    });
+
+    it("shows the GM the people the model named, on an event whose people they already changed", async () => {
+      sessionsApi.fetchSessionEventLog.mockResolvedValue({
+        run_id: "run-2",
+        created_at: null,
+        events: GM_EVENTS.map((e) =>
+          e.beat_id === "b-00:38:12" ? { ...e, actors: ["Wren Halloway"], original_actors: ["Ossian Vale"] } : e,
+        ),
+      });
+      renderReview();
+      const events = await section("The events it was built from");
+      const row = await rowOf(events);
+      expect(row).toHaveTextContent("Wren Halloway");
+      expect(within(row).getByText("Corrected by you").closest("details")).toHaveTextContent("People were: Ossian Vale");
+    });
   });
 
   it("cancels a rewording with Escape, saving nothing (SE-155)", async () => {

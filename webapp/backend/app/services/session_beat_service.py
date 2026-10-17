@@ -231,6 +231,11 @@ def event_log(
                     beat.gm_original_summary if is_gm and rewritten else None
                 ),
                 original_kind=beat.gm_original_kind if is_gm else None,
+                original_actors=(
+                    list(beat.gm_original_actors)
+                    if is_gm and beat.gm_original_actors is not None
+                    else None
+                ),
                 emphasised=bool(beat.gm_emphasised) if is_gm else None,
             )
         )
@@ -327,8 +332,8 @@ def to_response(
         # is how a GM comes to be sent to one timestamp by the anchor and a
         # different one by the log row beside it.
         anchors=[
-            BeatAnchor(timestamp=timestamp, summary=summary)
-            for timestamp, summary in beat_service.render_summary_anchors(
+            BeatAnchor(timestamp=timestamp, summary=summary, actors=list(actors))
+            for timestamp, summary, actors in beat_service.render_summary_anchors_with_people(
                 _as_validations(beats)
             )
         ],
@@ -353,6 +358,11 @@ def to_response(
                 gm_action=beat.gm_action,
                 gm_original_summary=beat.gm_original_summary,
                 gm_original_kind=beat.gm_original_kind,
+                gm_original_actors=(
+                    None
+                    if beat.gm_original_actors is None
+                    else list(beat.gm_original_actors)
+                ),
                 gm_emphasised=bool(beat.gm_emphasised),
             )
             for beat in beats

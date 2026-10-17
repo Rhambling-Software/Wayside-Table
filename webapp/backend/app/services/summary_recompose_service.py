@@ -61,7 +61,11 @@ from app.models.session_beat import (
 from app.models.session_pending_correction import SessionPendingCorrection
 from app.models.session_summary_version import SOURCE_REWRITE
 from app.models.text_version import SOURCE_PUT_BACK
-from app.schemas.session_beat import MAX_REWRITE_CHARS
+from app.schemas.session_beat import (
+    MAX_ACTOR_CHARS,
+    MAX_EVENT_ACTORS,
+    MAX_REWRITE_CHARS,
+)
 from app.services import beat_service, session_beat_service, summary_versions
 
 log = logging.getLogger(__name__)
@@ -105,20 +109,26 @@ class Correction:
     action: str
     summary: str | None = None
     kind: str | None = None
+    actors: tuple[str, ...] | None = None
+    """Who was involved, on a rewrite (#1190). None leaves the people alone;
+    an empty tuple is the event with nobody."""
 
     @classmethod
     def from_payload(cls, raw) -> "Correction":
         """From a request model or from the task's JSON arguments.
 
-        A payload queued before #607 has no ``kind``; it reads as None, which is
-        what every action it could have carried expects.
+        A payload queued before #607 has no ``kind``, and one queued before #1190
+        no ``actors``; both read as None, which is what every action it could
+        have carried expects.
         """
         get = raw.get if isinstance(raw, dict) else lambda key: getattr(raw, key, None)
+        actors = get("actors")
         return cls(
             beat_id=uuid.UUID(str(get("beat_id"))),
             action=get("action"),
             summary=get("summary"),
             kind=get("kind"),
+            actors=None if actors is None else tuple(actors),
         )
 
     def as_payload(self) -> dict:
@@ -128,6 +138,7 @@ class Correction:
             "action": self.action,
             "summary": self.summary,
             "kind": self.kind,
+            "actors": None if self.actors is None else list(self.actors),
         }
 
 
@@ -201,6 +212,40 @@ def _model_kind(beat: SessionBeat) -> str:
     return beat.gm_original_kind or beat.kind
 
 
+def _model_actors(beat: SessionBeat) -> list[str]:
+    """Who the model said was involved — on a copy of a copy, the first model's."""
+    if beat.gm_original_actors is not None:
+        return list(beat.gm_original_actors)
+    return list(beat.actors or [])
+
+
+def clean_actors(raw) -> tuple[str, ...]:
+    """*raw* as the people an event is stored with (#1190).
+
+    Names trimmed, blanks and repeats (ignoring case) dropped, the first
+    spelling kept, order kept. Raises :class:`CorrectionError` for a name too
+    long or more people than one event holds. Pure; an empty list is allowed.
+    """
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for name in raw or ():
+        name = " ".join(str(name).split())
+        if not name or name.casefold() in seen:
+            continue
+        if len(name) > MAX_ACTOR_CHARS:
+            raise CorrectionError(
+                f"A name on an event is at most {MAX_ACTOR_CHARS} characters."
+            )
+        seen.add(name.casefold())
+        cleaned.append(name)
+    if len(cleaned) > MAX_EVENT_ACTORS:
+        raise CorrectionError(
+            f"An event names at most {MAX_EVENT_ACTORS} people; this one has "
+            f"{len(cleaned)}."
+        )
+    return tuple(cleaned)
+
+
 def _describe_kind(kind: str) -> str:
     return "a table note" if kind == beat_service.TABLE_ADMIN else f"'{kind}'"
 
@@ -214,6 +259,11 @@ def _check_entry(correction: Correction, beat: SessionBeat) -> None:
         raise CorrectionError(
             f"Only a rewrite takes replacement text; {action} does not."
         )
+    if correction.actors is not None and action != ACTION_REWRITE:
+        raise CorrectionError(
+            f"Only a reword sets who was involved; {action} does not. Reword the "
+            "event to change its people."
+        )
     if correction.kind is not None and action != ACTION_RELABEL:
         raise CorrectionError(
             f"Only a relabel takes a kind; {action} does not. Send a separate "
@@ -224,6 +274,7 @@ def _check_entry(correction: Correction, beat: SessionBeat) -> None:
         if beat.gm_action == GM_ACTION_STRUCK:
             raise CorrectionError("That event is already struck.")
     elif action == ACTION_REWRITE:
+        clean_actors(correction.actors)
         text = (correction.summary or "").strip()
         if not text:
             raise CorrectionError("A corrected event needs its corrected text.")
@@ -345,6 +396,8 @@ def apply_corrections(
         summary = beat.summary
         kind = beat.kind
         gm_original_kind = beat.gm_original_kind
+        gm_original_actors = beat.gm_original_actors
+        people = list(beat.actors or [])
         emphasised = bool(beat.gm_emphasised)
 
         if ACTION_STRIKE in actions:
@@ -355,6 +408,17 @@ def apply_corrections(
             gm_original = _model_wording(beat)
             gm_action = GM_ACTION_REWRITTEN
             summary = actions[ACTION_REWRITE].summary.strip()
+            if actions[ACTION_REWRITE].actors is not None:
+                # The GM's people (#1190). Set back to what the model said is no
+                # change at all, as a relabel back to the model's kind is not.
+                model_people = _model_actors(beat)
+                people = list(clean_actors(actions[ACTION_REWRITE].actors))
+                gm_original_actors = (
+                    None
+                    if [p.casefold() for p in people]
+                    == [p.casefold() for p in model_people]
+                    else model_people
+                )
         if ACTION_RELABEL in actions:
             model_kind = _model_kind(beat)
             kind = actions[ACTION_RELABEL].kind
@@ -381,7 +445,7 @@ def apply_corrections(
             SessionBeat(
                 t_start=beat.t_start,
                 t_end=beat.t_end,
-                actors=list(beat.actors or []),
+                actors=people,
                 kind=kind,
                 summary=summary,
                 evidence_seconds=list(beat.evidence_seconds or []),
@@ -395,6 +459,9 @@ def apply_corrections(
                 gm_action=gm_action,
                 gm_original_summary=gm_original,
                 gm_original_kind=gm_original_kind,
+                gm_original_actors=(
+                    None if gm_original_actors is None else list(gm_original_actors)
+                ),
                 gm_emphasised=emphasised,
             )
         )
