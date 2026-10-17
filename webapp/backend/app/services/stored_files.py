@@ -218,28 +218,30 @@ async def _references(
 ) -> dict[str, dict[uuid.UUID, str]]:
     """``{attachment id: {page id: page title}}`` for every live page whose text
     points at one of this campaign's stored files."""
-    rows = (
-        await db.execute(
-            select(
-                LoreEntry.id,
-                LoreEntry.title,
-                LoreEntry.body,
-                LoreEntry.gm_notes,
-                LoreEntry.player_private_notes,
-                LoreEntry.summary,
-            ).where(
-                LoreEntry.campaign_id == campaign_id,
-                LoreEntry.deleted_at.is_(None),
+    pages = (
+        (
+            await db.execute(
+                select(LoreEntry).where(
+                    LoreEntry.campaign_id == campaign_id,
+                    LoreEntry.deleted_at.is_(None),
+                )
             )
         )
-    ).all()
+        .scalars()
+        .all()
+    )
     found: dict[str, dict[uuid.UUID, str]] = {}
-    for row in rows:
-        for text in (row.body, row.gm_notes, row.player_private_notes, row.summary):
+    for page in pages:
+        for text in (
+            page.body,
+            page.gm_notes,
+            page.player_private_notes,
+            page.summary,
+        ):
             for cid, aid in _ATTACHMENT_REF.findall(text or ""):
                 if cid.lower() != str(campaign_id):
                     continue
-                found.setdefault(aid.lower(), {})[row.id] = row.title
+                found.setdefault(aid.lower(), {})[page.id] = page.title
     return found
 
 
@@ -764,21 +766,19 @@ async def excerpts(db: AsyncSession, f: StoredFile) -> list[dict]:
         return [{"id": u["id"], "title": u["title"], "lines": []} for u in f.used_on]
     needle = str(parse_file_id(f.fid)[1])
     ids = [uuid.UUID(u["id"]) for u in f.used_on]
-    rows = (
-        await db.execute(
-            select(LoreEntry.id, LoreEntry.title, LoreEntry.body).where(
-                LoreEntry.id.in_(ids)
-            )
-        )
-    ).all()
+    pages = (
+        (await db.execute(select(LoreEntry).where(LoreEntry.id.in_(ids))))
+        .scalars()
+        .all()
+    )
     out = []
-    for row in rows:
+    for page in pages:
         lines = [
             line.strip()[:300]
-            for line in (row.body or "").splitlines()
+            for line in (page.body or "").splitlines()
             if needle in line.lower()
         ][:3]
-        out.append({"id": str(row.id), "title": row.title, "lines": lines})
+        out.append({"id": str(page.id), "title": page.title, "lines": lines})
     return out
 
 
