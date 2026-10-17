@@ -74,6 +74,16 @@ export const ADMIN_SECTIONS = [
     built: true,
   },
   {
+    id: "files",
+    label: "Files",
+    icon: "handouts",
+    summary: "Every picture and file stored on this server, by size. Looking inside one is recorded.",
+    oldTabs: [],
+    // #1181: the list only; previewing or opening another campaign's file is a
+    // deliberate act and goes in the audit log (Q181).
+    built: true,
+  },
+  {
     id: "backup",
     label: "Backup",
     icon: "lock",

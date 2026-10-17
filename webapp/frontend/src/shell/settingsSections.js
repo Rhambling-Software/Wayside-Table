@@ -86,6 +86,16 @@ export const SETTINGS_SECTIONS = [
     built: true,
   },
   {
+    id: "files",
+    label: "Files",
+    icon: "handouts",
+    summary: "Every picture, map and file stored for the campaign, and what is using it.",
+    who: "GM",
+    // #1181: the one place that lists what a campaign has stored. GMs see
+    // everything in their own campaign, previews included; nobody else does.
+    built: true,
+  },
+  {
     id: "packs",
     label: "Content packs",
     icon: "rules",

@@ -9,6 +9,7 @@ const PAGES = [
   "users",
   "campaigns",
   "recording",
+  "files",
   "packs",
   "notices",
   "ai",

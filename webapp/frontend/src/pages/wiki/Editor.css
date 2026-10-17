@@ -200,6 +200,47 @@
   border-bottom: 1px solid var(--rule);
 }
 
+/* Bring it in (#1181): the pictures on other sites, and the picture button's panel. */
+.ed-bring {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  font-size: var(--step--1);
+  background: var(--paper-sunk);
+  border-bottom: 1px solid var(--rule);
+}
+.ed-bring p {
+  margin: 0;
+}
+.ed-bring__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-1);
+}
+.ed-bring__list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+  justify-content: space-between;
+}
+.ed-bring__what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ed-bring__form {
+  display: grid;
+  gap: var(--sp-2);
+}
+.ed-bring--panel {
+  justify-items: start;
+}
+.ed-bring__err {
+  margin: var(--sp-2) var(--sp-4);
+}
+
 .ed-pane__panes {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

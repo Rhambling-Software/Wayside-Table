@@ -99,6 +99,7 @@ const AdminAbout = lazy(() => import("./pages/admin/AdminAbout.jsx"));
 const AdminUsers = lazy(() => import("./pages/admin/AdminUsers.jsx"));
 const AdminCampaigns = lazy(() => import("./pages/admin/AdminCampaigns.jsx"));
 const AdminRecording = lazy(() => import("./pages/admin/AdminRecording.jsx"));
+const AdminFiles = lazy(() => import("./pages/admin/AdminFiles.jsx"));
 const AdminBackup = lazy(() => import("./pages/admin/AdminBackup.jsx"));
 const AdminPacks = lazy(() => import("./pages/admin/AdminPacks.jsx"));
 const AdminNotices = lazy(() => import("./pages/admin/AdminNotices.jsx"));
@@ -128,6 +129,7 @@ const CampaignSettingsPacks = lazy(() => import("./pages/CampaignSettingsPacks.j
 const CampaignSettingsArchive = lazy(() => import("./pages/CampaignSettingsArchive.jsx"));
 // Settings → Wiki (CAMP-14, lane 8 PR P3): who may edit, the templates, reputation.
 const CampaignSettingsWiki = lazy(() => import("./pages/CampaignSettingsWiki.jsx"));
+const CampaignSettingsFiles = lazy(() => import("./pages/CampaignSettingsFiles.jsx"));
 // The editor and a new page (WIKI-7, WIKI-8, lane 8 PR P3, #734), replacing
 // `WikiArticle.jsx`'s edit form and `WikiNewEntry.jsx` (both deleted); and
 // D72's page for a name two pages share.
@@ -459,6 +461,7 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/settings/packs" element={<CampaignSettingsPacks />} />
       <Route path="/campaigns/:id/settings/archive" element={<CampaignSettingsArchive />} />
       <Route path="/campaigns/:id/settings/wiki" element={<CampaignSettingsWiki />} />
+      <Route path="/campaigns/:id/settings/files" element={<CampaignSettingsFiles />} />
       {/* D47 split the old `/wiki` page in two: the story and the timeline are
           Storyline, at an address of their own. `/wiki` is unchanged — it is
           in people's history and in the Contents. Lane 8 PR P1 rebuilds the
@@ -506,6 +509,7 @@ export const routes = createRoutesFromElements(
       <Route path="/admin/users" element={<AdminUsers />} />
       <Route path="/admin/campaigns" element={<AdminCampaigns />} />
       <Route path="/admin/recording" element={<AdminRecording />} />
+      <Route path="/admin/files" element={<AdminFiles />} />
       <Route path="/admin/backup" element={<AdminBackup />} />
       <Route path="/admin/packs" element={<AdminPacks />} />
       <Route path="/admin/notices" element={<AdminNotices />} />

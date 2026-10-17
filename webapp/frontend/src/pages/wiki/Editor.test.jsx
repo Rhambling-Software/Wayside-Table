@@ -491,3 +491,50 @@ describe("Editor — a new page (WIKI-8)", () => {
     expect(api.createLoreEntry.mock.calls[0][1]).not.toHaveProperty("audience");
   });
 });
+
+describe("Editor — who can add pictures and files, and Bring it in (#1181)", () => {
+  const PICTURE_BUTTON = { name: "Add a picture · or paste one" };
+
+  it("offers a player the picture button and Bring it in where everyone who can edit may add pictures", async () => {
+    setup({ who: "player", entry: { text: "A wren.\n\n![wren](https://example.com/wren.png)" } });
+    await source();
+    expect(screen.getByRole("button", PICTURE_BUTTON)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Pictures on other sites" })).toBeInTheDocument();
+    expect(screen.getByText("Bringing a picture in copies it to this server.")).toBeInTheDocument();
+  });
+
+  it("takes every picture control away from a player where only the GMs add pictures", async () => {
+    setup({
+      who: "player",
+      settings: { media_add_mode: "gm_only" },
+      entry: { text: "A wren.\n\n![wren](https://example.com/wren.png)", image_url: "/api/campaigns/campaign-1/files/f1" },
+    });
+    await source();
+    await waitFor(() => expect(screen.queryByRole("button", PICTURE_BUTTON)).not.toBeInTheDocument());
+    expect(screen.queryByRole("group", { name: "Pictures on other sites" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Choose a picture")).not.toBeInTheDocument();
+    expect(screen.queryByText("Change it")).not.toBeInTheDocument();
+  });
+
+  it("keeps them for a GM whatever the setting says", async () => {
+    setup({ who: "gm", settings: { media_add_mode: "gm_only" }, entry: { text: "![wren](https://example.com/wren.png)" } });
+    await source();
+    expect(screen.getByRole("button", PICTURE_BUTTON)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Pictures on other sites" })).toBeInTheDocument();
+  });
+
+  it("offers no fetch to a player whose edit would only be a suggestion", async () => {
+    setup({
+      who: "player",
+      entry: { edit_as: "suggest", can_edit: false, text: "![wren](https://example.com/wren.png)" },
+    });
+    await source();
+    expect(screen.queryByRole("group", { name: "Pictures on other sites" })).not.toBeInTheDocument();
+  });
+
+  it("offers no fetch on a page that is not made yet", async () => {
+    setup({ who: "gm", path: "/campaigns/campaign-1/wiki/new?title=Wren" });
+    await source();
+    expect(screen.queryByRole("group", { name: "Pictures on other sites" })).not.toBeInTheDocument();
+  });
+});

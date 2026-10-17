@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   startLoreMerge: vi.fn(),
   linkWikiMention: vi.fn(),
   restoreLoreVersion: vi.fn(),
+  bringPicturesIn: vi.fn(),
 }));
 vi.mock("../../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
 
@@ -26,6 +27,7 @@ const REPORT = {
   possible_duplicates: [{ a: page("e-odile", "Odile Marsh"), b: page("e-surveyor", "Surveyor Marsh"), exact: false }],
   orphans: [page("e-garrow", "Garrow")],
   stale: [{ ...page("e-halls", "The Drowned Halls", "geography"), appeared_in_session: 12 }],
+  outside_pictures: [],
 };
 
 function renderIt() {
@@ -224,5 +226,119 @@ describe("Link it (D301)", () => {
     await userEvent.click(await screen.findByRole("button", LINK_IT));
     expect(await screen.findByText("That page is gone.")).toBeInTheDocument();
     expect(screen.queryByText(/Try again/)).not.toBeInTheDocument();
+  });
+});
+
+const OUTSIDE = {
+  ...page("e-heron", "The Heron Stairs", "geography"),
+  count: 2,
+  pictures: [
+    { url: "https://a.example/1.png", host: "a.example" },
+    { url: "https://b.example/2.png", host: "b.example" },
+  ],
+};
+const BRING_IT = { name: "Bring it in: 2 pictures on The Heron Stairs" };
+const brought = {
+  page: { id: "e-heron", title: "The Heron Stairs" },
+  brought_in: [{ from: "https://a.example/1.png" }, { from: "https://b.example/2.png" }],
+  failed: [],
+  remaining: 0,
+  version_id: "v-2",
+  undo_version_id: "v-1",
+};
+
+describe("Pictures still on other sites (#1181)", () => {
+  it("lists a page with its pictures' hosts and a Bring it in button", async () => {
+    api.fetchWikiHealth.mockResolvedValue({ ...REPORT, outside_pictures: [OUTSIDE] });
+    renderIt();
+    const section = (await screen.findByRole("heading", { name: /Pictures still on other sites/ })).closest("section");
+    expect(within(section).getByText("1", { selector: ".health__n" })).toBeInTheDocument();
+    expect(within(section).getByText(/2 pictures on a\.example, b\.example/)).toBeInTheDocument();
+    expect(within(section).getByRole("button", BRING_IT)).toBeInTheDocument();
+  });
+
+  it("says 1 picture, not 1 pictures", async () => {
+    const one = { ...OUTSIDE, count: 1, pictures: [OUTSIDE.pictures[0]] };
+    api.fetchWikiHealth.mockResolvedValue({ ...REPORT, outside_pictures: [one] });
+    renderIt();
+    expect(await screen.findByRole("button", { name: "Bring it in: 1 picture on The Heron Stairs" })).toBeInTheDocument();
+    expect(screen.getByText(/1 picture on a\.example/)).toBeInTheDocument();
+  });
+
+  it("has no section row when nothing is on another site", async () => {
+    renderIt();
+    await screen.findByRole("heading", { name: /Wanted pages/ });
+    expect(screen.getByRole("heading", { name: /Pictures still on other sites/ }).closest("section")).not.toHaveTextContent("Bring it in");
+  });
+
+  it("brings the page's pictures in with one press and leaves a quiet line with an Undo", async () => {
+    api.fetchWikiHealth.mockResolvedValue({ ...REPORT, outside_pictures: [OUTSIDE] });
+    api.bringPicturesIn.mockResolvedValue(brought);
+    renderIt();
+    const section = (await screen.findByRole("heading", { name: /Pictures still on other sites/ })).closest("section");
+    await userEvent.click(within(section).getByRole("button", BRING_IT));
+    await waitFor(() => expect(api.bringPicturesIn).toHaveBeenCalledWith("c1", "e-heron"));
+    const line = await within(section).findByRole("status");
+    expect(line).toHaveTextContent("Brought in 2 pictures on The Heron Stairs.");
+    expect(within(section).getByText("0", { selector: ".health__n" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo: pictures brought in on The Heron Stairs" })).toHaveFocus();
+  });
+
+  it("says what is left and what could not be fetched, in the server's words", async () => {
+    api.fetchWikiHealth.mockResolvedValue({ ...REPORT, outside_pictures: [OUTSIDE] });
+    api.bringPicturesIn.mockResolvedValue({
+      ...brought,
+      brought_in: [brought.brought_in[0]],
+      failed: [{ url: "https://b.example/2.png", detail: "That site would not give the picture." }],
+      remaining: 1,
+    });
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", BRING_IT));
+    const line = await screen.findByText(/Brought in 1 picture on/);
+    expect(line).toHaveTextContent("One is still on other sites.");
+    expect(line).toHaveTextContent("One could not be brought in: That site would not give the picture.");
+  });
+
+  it("puts the page back with Undo, only if it is still at the version it made", async () => {
+    api.fetchWikiHealth.mockResolvedValue({ ...REPORT, outside_pictures: [OUTSIDE] });
+    api.bringPicturesIn.mockResolvedValue(brought);
+    api.restoreLoreVersion.mockResolvedValue({});
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", BRING_IT));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo: pictures brought in on The Heron Stairs" }));
+    await waitFor(() =>
+      expect(api.restoreLoreVersion).toHaveBeenCalledWith("c1", "e-heron", "v-1", { ifVersionId: "v-2" }),
+    );
+    expect(await screen.findByText("Put back.")).toBeInTheDocument();
+  });
+
+  it("refuses an Undo once the page has changed, with a sentence", async () => {
+    api.fetchWikiHealth.mockResolvedValue({ ...REPORT, outside_pictures: [OUTSIDE] });
+    api.bringPicturesIn.mockResolvedValue(brought);
+    api.restoreLoreVersion.mockRejectedValue(Object.assign(new Error("changed"), { status: 409 }));
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", BRING_IT));
+    await userEvent.click(await screen.findByRole("button", { name: /^Undo/ }));
+    expect(await screen.findByText("The Heron Stairs has changed since. See its History.")).toBeInTheDocument();
+  });
+
+  it("keeps the row and gives the server's reason when nothing could be fetched (422)", async () => {
+    api.fetchWikiHealth.mockResolvedValue({ ...REPORT, outside_pictures: [OUTSIDE] });
+    api.bringPicturesIn.mockRejectedValue(Object.assign(new Error("That address can't be reached from here."), { status: 422 }));
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", BRING_IT));
+    expect(await screen.findByText("That address can't be reached from here.")).toBeInTheDocument();
+    expect(screen.getByRole("button", BRING_IT)).toBeEnabled();
+  });
+
+  it("says the pictures are gone on a 409", async () => {
+    api.fetchWikiHealth.mockResolvedValue({ ...REPORT, outside_pictures: [OUTSIDE] });
+    api.bringPicturesIn.mockRejectedValue(
+      Object.assign(new Error("That picture is gone; the page has changed."), { status: 409 }),
+    );
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", BRING_IT));
+    expect(await screen.findByText("That picture is gone; the page has changed.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", BRING_IT)).not.toBeInTheDocument();
   });
 });

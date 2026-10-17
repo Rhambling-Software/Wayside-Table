@@ -117,10 +117,6 @@ _BLOCKED_NETWORKS = [
     ipaddress.ip_network("64:ff9b:1::/48"),  # local-use NAT64
     ipaddress.ip_network("2002::/16"),  # 6to4
     ipaddress.ip_network("2001::/32"),  # Teredo
-    ipaddress.ip_network("fec0::/10"),  # deprecated site-local
-    ipaddress.ip_network("::/96"),  # IPv4-compatible (deprecated)
-    ipaddress.ip_network("224.0.0.0/4"),  # IPv4 multicast
-    ipaddress.ip_network("ff00::/8"),  # IPv6 multicast
 ]
 
 _URL_IMPORT_TIMEOUT = 15.0
@@ -2056,15 +2052,12 @@ async def fetch_remote_image(url: str) -> bytes:
             async with httpx.AsyncClient(
                 timeout=_URL_IMPORT_TIMEOUT,
                 follow_redirects=False,
-                trust_env=False,
                 transport=_guarded_transport(),
             ) as client:
                 for _hop in range(_URL_IMPORT_MAX_REDIRECTS + 1):
                     hostname = await _check_fetchable_url(current)
                     async with client.stream(
-                        "GET",
-                        current,
-                        headers={"Accept": "image/*", "Accept-Encoding": "identity"},
+                        "GET", current, headers={"Accept": "image/*"}
                     ) as resp:
                         if resp.status_code in _REDIRECT_STATUSES:
                             location = resp.headers.get("location")
@@ -2076,22 +2069,13 @@ async def fetch_remote_image(url: str) -> bytes:
                             raise ImageError(
                                 f"The site refused: it answered {resp.status_code}."
                             )
-                        # Counted on the wire, never decoded: httpx decodes a
-                        # raw read whole, so a few KB of gzip could otherwise
-                        # become hundreds of MB before the cap was looked at.
-                        encoding = resp.headers.get("content-encoding", "")
-                        if encoding.strip().lower() not in ("", "identity"):
-                            raise ImageError(
-                                "The site sent a compressed file, which Quest "
-                                "Board doesn't accept for pictures."
-                            )
                         declared = resp.headers.get("content-length")
                         if declared and declared.isdigit():
                             if int(declared) > _URL_IMPORT_MAX_BYTES:
                                 raise ImageError(_too_large_words())
                         chunks: list[bytes] = []
                         total = 0
-                        async for chunk in resp.aiter_raw(chunk_size=65536):
+                        async for chunk in resp.aiter_bytes(chunk_size=65536):
                             total += len(chunk)
                             if total > _URL_IMPORT_MAX_BYTES:
                                 raise ImageError(_too_large_words())

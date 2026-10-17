@@ -580,8 +580,10 @@ export const fetchWikiHealth = (campaignId, options = {}) =>
   request(`${BASE}/${campaignId}/wiki/health`, options);
 
 /**
- * Settings → Wiki (CAMP-14, lane 8 PR 2a): who may edit, and the campaign's
- * reputation levels. `{edit_mode, reputation_levels: [{id, position, name}],
+ * Settings → Wiki (CAMP-14, lane 8 PR 2a): who may edit, who may add pictures
+ * and files (`media_add_mode`: "editors" or "gm_only", #1181), and the
+ * campaign's reputation levels. `{edit_mode, media_add_mode,
+ * reputation_levels: [{id, position, name}],
  * reputation_levels_are_default, viewer_may_create}`.
  */
 export const fetchWikiSettings = (campaignId, options = {}) =>
@@ -741,6 +743,33 @@ export const importLoreImageFromUrl = (campaignId, entryId, url) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/image/from-url`, {
     method: "POST",
     body: JSON.stringify({ url }),
+  });
+
+/**
+ * Bring a picture in from a web address (#1181): the server downloads it
+ * once and stores it as a picture on this page. Answers 201 with the
+ * attachment and `url`, the stored address to write into the text in place
+ * of the outside one. 422 is a refused fetch (the plain reason is the
+ * message), 429 the fetch limit, 503 the limiter being down, 403 where only
+ * the GMs may add pictures. Only https addresses are fetched.
+ */
+export const bringPictureIn = (campaignId, entryId, url) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/attachments/from-url`, {
+    method: "POST",
+    body: JSON.stringify({ url }),
+  });
+
+/**
+ * Wiki health's "Bring it in" (#1181, GM only): download the page's outside
+ * pictures (one, when `url` is given) and rewrite its text to the stored
+ * copies as the GM's own edit. Answers `{page, brought_in, failed, remaining,
+ * version_id, undo_version_id}`; Undo is `restoreLoreVersion(…,
+ * undo_version_id, {ifVersionId: version_id})`, as for "Link it".
+ */
+export const bringPicturesIn = (campaignId, entryId, url = null) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/bring-pictures-in`, {
+    method: "POST",
+    body: JSON.stringify(url ? { url } : {}),
   });
 
 export const deleteLoreImage = (campaignId, entryId) =>

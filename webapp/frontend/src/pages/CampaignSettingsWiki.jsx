@@ -2,11 +2,14 @@
  * Settings → Wiki (CAMP-14, lane 8 PR P3, #734; the drawing is
  * `lane2b.html:762-801`, and the templates `lane6c.html`'s `templateDoc`).
  *
- * Three things, each saved on its own:
+ * Four things, each saved on its own:
  * - **Who may edit** (IS-053, #593): four answers rather than a toggle,
  *   because "players suggest, I decide" is a different shape from more or
  *   less permission. Each says what it means for a player. The server
  *   enforces it on every write the editor makes (lane 8 PR 2a).
+ * - **Who can add pictures and files** (#1181): everyone who can edit the
+ *   page (the default), or only the GMs. The server asks it on every upload
+ *   and on bringing a picture in; the editor hides what it would refuse.
  * - **What a new page starts with** (IS-046): each kind's starting text,
  *   per campaign, with Quest Board's own to go back to. GM blocks in it are
  *   checked like any page's, and a player starting a page gets it without
@@ -72,6 +75,19 @@ const EDIT_MODES = [
   },
 ];
 
+const MEDIA_MODES = [
+  {
+    value: "editors",
+    title: "Everyone who can edit",
+    description: "Anyone who may change a page may add a picture or a file to it.",
+  },
+  {
+    value: "gm_only",
+    title: "GMs only",
+    description: "Only the GMs add pictures and files. Players can still read them.",
+  },
+];
+
 let seq = 0;
 const localKey = () => `new-${++seq}`;
 
@@ -106,6 +122,58 @@ function WhoMayEdit({ campaignId, initial, onDirty }) {
     <Section first>
       <Form onSubmit={save}>
         <Choices legend="Who may edit" name="wiki-edit-mode" options={EDIT_MODES} value={mode} onChange={setMode} />
+        {error && <InlineError>{error}</InlineError>}
+        <FormActions>
+          <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
+            Save
+          </Button>
+          <Button type="button" disabled={!dirty} onClick={() => setMode(saved)}>
+            Cancel
+          </Button>
+          {done && !dirty && <span className="faint">Saved.</span>}
+        </FormActions>
+      </Form>
+    </Section>
+  );
+}
+
+/* ── Who can add pictures and files (#1181) ──────────────────────────────── */
+
+function WhoCanAdd({ campaignId, initial, onDirty }) {
+  const [saved, setSaved] = useState(initial);
+  const [mode, setMode] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState(false);
+  const dirty = mode !== saved;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    setDone(false);
+    try {
+      const out = await updateWikiSettings(campaignId, { media_add_mode: mode });
+      setSaved(out.media_add_mode);
+      setMode(out.media_add_mode);
+      setDone(true);
+    } catch (err) {
+      setError(err.message ?? "That didn't save.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section title="Pictures and files">
+      <Form onSubmit={save}>
+        <Choices
+          legend="Who can add pictures and files"
+          name="wiki-media-mode"
+          options={MEDIA_MODES}
+          value={mode}
+          onChange={setMode}
+        />
         {error && <InlineError>{error}</InlineError>}
         <FormActions>
           <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
@@ -363,6 +431,7 @@ function WikiSettings({ campaignId }) {
   const [dirty, setDirty] = useState({});
   const mark = useCallback((part) => (value) => setDirty((d) => (d[part] === value ? d : { ...d, [part]: value })), []);
   const [onMode] = useState(() => mark("mode"));
+  const [onMedia] = useState(() => mark("media"));
   const [onTpl] = useState(() => mark("tpl"));
   const [onRep] = useState(() => mark("rep"));
   useLeaveGuard(Object.values(dirty).some(Boolean), SECTION.label);
@@ -379,6 +448,7 @@ function WikiSettings({ campaignId }) {
   return (
     <>
       <WhoMayEdit campaignId={campaignId} initial={settings.edit_mode} onDirty={onMode} />
+      <WhoCanAdd campaignId={campaignId} initial={settings.media_add_mode ?? "editors"} onDirty={onMedia} />
       <Templates campaignId={campaignId} initial={templates} onDirty={onTpl} />
       <Reputation campaignId={campaignId} initial={settings} onDirty={onRep} />
     </>
