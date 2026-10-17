@@ -1086,6 +1086,7 @@ button.evx__cite {
 /* Who was involved, in the Reword box (#1190): chips with a remove button each,
    then the Add someone box and its list. */
 .evp {
+  position: relative;
   display: grid;
   gap: var(--sp-2);
   margin-top: var(--sp-2);
@@ -1129,6 +1130,12 @@ button.evx__cite {
   max-width: 24rem;
 }
 .evp__list {
+  /* Over what is under it, so closing it never moves the Save button a pointer
+     is already on. */
+  position: absolute;
+  inset-inline: 0;
+  z-index: 5;
+  box-sizing: border-box;
   list-style: none;
   margin: 0;
   padding: 0;

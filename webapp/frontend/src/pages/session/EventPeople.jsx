@@ -84,6 +84,7 @@ export default function EventPeople({ sessionId, at, value, onChange, onEscape }
     if (!clean || has(value, clean) || value.length >= ACTORS_MAX) return;
     onChange([...value, clean]);
     setQuery("");
+    setOpen(false);
     setSaid(`${clean} added`);
     input.current?.focus();
   };
