@@ -35,7 +35,7 @@
  * finding) and the bars are drawn against them.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import {
   Banner,
@@ -81,11 +81,14 @@ import {
   addPartyMember,
   approveDowntime,
   createParty,
+  deleteDowntime,
   fetchDowntime,
   fetchParties,
   fetchReputation,
   leavePartyMember,
   logDowntime,
+  restoreDowntime,
+  updateDowntime,
 } from "../../api/parties.js";
 import { fetchQuestPages } from "../../api/planning.js";
 import { PARTY, WIKI } from "../../vocabulary.js";
@@ -899,17 +902,96 @@ function DowntimeForm({ campaignId, loggable, activities, sessions, onDone, onCa
   );
 }
 
+/** A GM edits any entry and can approve it in the same step; a player edits their own while it waits. */
+function DowntimeEditForm({ campaignId, entry, sessions, gm, onDone, onCancel }) {
+  const [activity, setActivity] = useState(entry.activity ?? "");
+  const [days, setDays] = useState(entry.days ?? 0);
+  const [session, setSession] = useState(entry.session_id ?? "");
+  const [note, setNote] = useState(entry.note ?? "");
+  const [approve, setApprove] = useState(false);
+  const approveRef = useRef(false);
+  const save = useAsync(async () => {
+    await updateDowntime(campaignId, entry.id, {
+      activity: activity.trim(),
+      days: Number(days) || 0,
+      session_id: session || null,
+      note: note.trim() || null,
+    });
+    if (approveRef.current) await approveDowntime(campaignId, entry.id);
+    onDone();
+  });
+  const canApprove = gm && entry.status === "pending";
+  const submit = (withApproval) => {
+    approveRef.current = withApproval;
+    setApprove(withApproval);
+    return activity.trim();
+  };
+  return (
+    <Form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (submit(false)) save.run();
+      }}
+    >
+      <Field label="What they did" required value={activity} onChange={(e) => setActivity(e.target.value)} />
+      <Field label="Days" type="number" min={0} value={days} onChange={(e) => setDays(e.target.value)} />
+      <SessionSelect sessions={sessions} value={session} onChange={setSession} label="After" />
+      <Textarea label="Notes" value={note} onChange={(e) => setNote(e.target.value)} />
+      {save.failed && <InlineError onRetry={save.retry}>It did not save. {save.error?.message}</InlineError>}
+      <FormActions>
+        <Button type="submit" variant="primary" busy={save.busy && !approve} why={!activity.trim() ? "Say what they did." : undefined}>
+          Save
+        </Button>
+        {canApprove && (
+          <Button
+            busy={save.busy && approve}
+            why={!activity.trim() ? "Say what they did." : undefined}
+            onClick={() => {
+              if (submit(true)) save.run();
+            }}
+          >
+            Save and approve
+          </Button>
+        )}
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </FormActions>
+    </Form>
+  );
+}
+
+/** The latest session the group has played, by its number, else by its date. */
+function latestPlayed(sessions) {
+  const played = sessions.filter((s) => s.status === "completed");
+  const at = (s) => Date.parse(s.end_time || s.confirmed_time || "") || 0;
+  return played.sort((a, b) => (b.number ?? 0) - (a.number ?? 0) || at(b) - at(a))[0] ?? null;
+}
+
 function Downtime({ campaignId, data, failed, retry, partyCharacterIds, loggable, gm, sessions, reload }) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
   const [approving, setApproving] = useState(null);
   const [error, setError] = useState(null);
+  const { removed, error: removeError, drop, undo } = useRemoval(
+    (id) => deleteDowntime(campaignId, id),
+    (id) => restoreDowntime(campaignId, id),
+    reload,
+  );
   const entries = (data?.entries ?? []).filter((e) => !e.character || partyCharacterIds.has(e.character.id));
-  const days = new Map();
-  for (const e of entries) {
-    if (!e.character) continue;
-    const k = e.character.id;
-    days.set(k, { name: e.character.name, days: (days.get(k)?.days ?? 0) + e.days });
-  }
+  // What the server will accept: a GM changes any entry; a player only their
+  // own character's, and only while it waits for a GM.
+  const own = new Set(loggable.map((c) => c.id));
+  const canChange = (e) => gm || (e.status === "pending" && e.character != null && own.has(e.character.id));
+  // Days since the latest played session, per character: the server's totals
+  // for that gap, approved days with the ones still waiting kept apart.
+  const latest = latestPlayed(sessions);
+  const since = (data?.totals ?? [])
+    .filter((t) => latest && t.session_id === latest.id && partyCharacterIds.has(t.character_id))
+    .map((t) => {
+      const who = entries.find((e) => e.character?.id === t.character_id)?.character;
+      return { id: t.character_id, name: who?.name ?? "Someone", days: t.days, pending: t.pending_days ?? 0 };
+    });
   const approve = async (e) => {
     setApproving(e.id);
     setError(null);
@@ -943,9 +1025,10 @@ function Downtime({ campaignId, data, failed, retry, partyCharacterIds, loggable
         <p className="muted">Nothing logged yet.</p>
       ) : (
         <>
-          {days.size > 0 && (
+          {since.length > 0 && (
             <p className="faint pty-each">
-              Days spent: {[...days.values()].map((d) => `${d.name} ${d.days}`).join(" · ")}
+              Days since {sessionName(latest)}:{" "}
+              {since.map((d) => `${d.name} ${d.days}${d.pending > 0 ? ` (+${d.pending} waiting)` : ""}`).join(" · ")}
             </p>
           )}
           <List>
@@ -973,13 +1056,29 @@ function Downtime({ campaignId, data, failed, retry, partyCharacterIds, loggable
                   ) : (
                     <Chip>Approved</Chip>
                   )}
+                  {canChange(e) && (
+                    <>
+                      <Button size="sm" variant="ghost" onClick={() => setEditing(e)} aria-label={`Edit ${e.character?.name ?? "this"}: ${e.activity}`}>
+                        Edit
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => drop(e.id, `${e.character?.name ?? "Downtime"}: ${e.activity}`)}
+                        aria-label={`Remove ${e.character?.name ?? "this"}: ${e.activity}`}
+                      >
+                        Remove
+                      </Button>
+                    </>
+                  )}
                 </span>
               </li>
             ))}
           </List>
         </>
       )}
-      {error && <InlineError>It did not save. {error}</InlineError>}
+      <Removed items={removed} onUndo={undo} />
+      {(error || removeError) && <InlineError>It did not save. {error || removeError}</InlineError>}
       <Modal open={open} onClose={() => setOpen(false)} title="Logging downtime">
         {open && (
           <DowntimeForm
@@ -992,6 +1091,21 @@ function Downtime({ campaignId, data, failed, retry, partyCharacterIds, loggable
               await reload();
             }}
             onCancel={() => setOpen(false)}
+          />
+        )}
+      </Modal>
+      <Modal open={Boolean(editing)} onClose={() => setEditing(null)} title="Changing downtime">
+        {editing && (
+          <DowntimeEditForm
+            campaignId={campaignId}
+            entry={editing}
+            sessions={sessions}
+            gm={gm}
+            onDone={async () => {
+              setEditing(null);
+              await reload();
+            }}
+            onCancel={() => setEditing(null)}
           />
         )}
       </Modal>

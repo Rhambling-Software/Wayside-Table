@@ -194,6 +194,32 @@ async def test_revealing_it_to_the_table_opens_it_for_everyone(api, world, db):
     assert row.subject_id == entry.id
 
 
+async def test_revealing_it_to_the_whole_table_publishes_exactly_one_bot_event(
+    api, world, db
+):
+    """One post to the channel, however many players the table has (#123)."""
+    entry = await _handout(db, world, audience_kind="gm")
+    world.campaign.guild_id = "guild-1"
+    world.campaign.notification_channel_id = "chan-1"
+    await db.commit()
+
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
+    ) as mock_publish:
+        response = await api(
+            "dana",
+            "POST",
+            f"/api/campaigns/{world.campaign.id}/lore/{entry.id}/reveals",
+            json={"audience": {"kind": "table"}, "discord": True},
+        )
+    assert response.status_code == 201, response.text
+    mock_publish.assert_awaited_once()
+    payload = mock_publish.await_args.args[0]
+    assert payload["event_type"] == "handout_shown"
+    assert payload["channel_id"] == "chan-1"
+    assert payload["extra"]["to"] == "channel"
+
+
 async def test_revoking_it_closes_it_again(api, world, db):
     entry = await _handout(db, world, audience_kind="gm")
     attachment = await _attachment(db, entry)

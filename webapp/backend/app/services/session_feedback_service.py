@@ -38,11 +38,12 @@ anyway has gone out of their way to.
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session, SessionStatus
+from app.models.session_attendance import SessionAttendance
 from app.models.session_feedback import SessionFeedback
 from app.models.user import User
 from app.schemas.session_feedback import (
@@ -69,6 +70,34 @@ class AlreadyAnswered(Exception):
 def _held_at():
     """SQL for when the session happened — see the module docstring."""
     return func.coalesce(Session.end_time, Session.confirmed_time)
+
+
+def _was_asked(session_id, user_id):
+    """SQL: the attendance rule for who is asked (#122).
+
+    When the GM has marked anybody as attended, only those people are asked.
+    An RSVP row alone (``attended`` false) is not a record of attendance, so
+    "recorded" means at least one row marked attended. With none, everybody is
+    asked, as before.
+    """
+    marked = (
+        select(SessionAttendance.id)
+        .where(
+            SessionAttendance.session_id == session_id,
+            SessionAttendance.attended.is_(True),
+        )
+        .exists()
+    )
+    present = (
+        select(SessionAttendance.id)
+        .where(
+            SessionAttendance.session_id == session_id,
+            SessionAttendance.user_id == user_id,
+            SessionAttendance.attended.is_(True),
+        )
+        .exists()
+    )
+    return or_(~marked, present)
 
 
 def held_at(session: Session) -> datetime | None:
@@ -141,6 +170,7 @@ async def get_prompts(db: AsyncSession, user_id: uuid.UUID) -> list[StarWishProm
                 when.is_not(None),
                 when >= cutoff,
                 ~answered,
+                _was_asked(Session.id, user_id),
             )
             .order_by(Campaign.id, when.desc(), Session.id)
         )
@@ -214,6 +244,7 @@ async def notify_asked(db: AsyncSession, session: Session) -> list:
             CampaignMember.campaign_id == campaign.id,
             CampaignMember.role != MemberRole.gm,
             CampaignMember.user_id.not_in(answered),
+            _was_asked(session.id, CampaignMember.user_id),
         )
     )
     return await notification_service.notify_campaign(
