@@ -320,7 +320,10 @@ export default function EditorPane({
         onChange(current.slice(0, at) + md + current.slice(at));
         select(at + md.length);
       } else {
-        onChange(bringIntoText(current, url, stored));
+        const next = bringIntoText(current, url, stored);
+        // Read again at once by the next picture of a "bring them all in".
+        valueRef.current = next;
+        onChange(next);
       }
       setBring({ busy: null, error: null });
       return true;

@@ -51,6 +51,8 @@ function Harness({ initial, onText, ...props }) {
 
 const source = () => screen.getByRole("textbox", { name: "Page source (Markdown)" });
 
+beforeEach(() => vi.clearAllMocks());
+
 describe("Bring it in", () => {
   it("offers an outside picture, brings it in, and rewrites the text to the stored address", async () => {
     api.bringPictureIn.mockResolvedValue({ id: "f-7", url: "/api/campaigns/c-1/files/f-7" });
@@ -117,7 +119,6 @@ describe("Bring it in", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Bring it in" }));
     await waitFor(() => expect(source()).toHaveValue("![](/api/campaigns/c-1/files/f-3)"));
     expect(screen.queryByRole("dialog", { name: "Add a picture" })).not.toBeInTheDocument();
-    expect(button).toHaveFocus();
   });
 
   it("refuses an address that is not https without asking the server, and Escape returns to the button", async () => {

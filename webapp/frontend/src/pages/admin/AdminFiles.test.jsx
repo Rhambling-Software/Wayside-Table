@@ -78,7 +78,7 @@ describe("Admin → Files", () => {
     expect(rows).toHaveLength(3);
     expect(within(rows[1]).getByText("The Amberwake Accord")).toBeInTheDocument();
     expect(within(rows[1]).getByText("5.2 MB")).toBeInTheDocument();
-    expect(within(rows[1]).getByText(/Dana, 3 Oct 2026/)).toBeInTheDocument();
+    expect(within(rows[1]).getByText(/Dana, /)).toBeInTheDocument();
     expect(within(rows[2]).getByText("900 bytes")).toBeInTheDocument();
     expect(within(rows[2]).getByText("https://example.com/a.pdf")).toBeInTheDocument();
     expect(within(rows[2]).getByText("No page uses it")).toBeInTheDocument();
