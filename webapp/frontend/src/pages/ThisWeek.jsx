@@ -74,7 +74,7 @@ import { SafetyAside } from "./safety/SafetyAside.jsx";
 import { gmNamesOf } from "./safety/words.js";
 import PreviouslyOn from "../components/session/PreviouslyOn.jsx";
 import { CalendarPanel } from "../components/session/calendar.jsx";
-import { nameOf, tallyOf } from "../components/session/roster.js";
+import { nameOf, playersOf, tallyOf } from "../components/session/roster.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import {
   acceptOwnershipOffer,
@@ -176,14 +176,16 @@ function Hero({ session, timezone, isGm, live, routed }) {
 /**
  * What is outstanding, as rows with somewhere to go.
  *
- * "Still deciding" counts the maybes *and* the silent, because both are
+ * "Still deciding" counts players only, the same rule as the counter over
+ * "Are you in?" (#1202): the GM who set the time is not who it is asked of. It
+ * counts the maybes *and* the silent, because both are
  * answers the table has not got yet; the sub-line names them while there are
  * few enough to name. The GM's two rows — the session has no title, and the
  * prep sheet is part-written — are the `gm` block, which is absent for
  * everybody else rather than empty.
  */
 function StillNeeded({ session, roster, gm, routed }) {
-  const undecided = roster.filter((r) => r.status == null || r.status === "maybe");
+  const undecided = playersOf(roster).filter((r) => r.status == null || r.status === "maybe");
   const rows = [];
 
   if (undecided.length > 0) {

@@ -394,6 +394,48 @@ describe("This week · who is coming", () => {
     expect(row).toHaveTextContent("Bastian Crowe has not answered");
     expect(row).toHaveTextContent("Nix Tallow said maybe");
   });
+
+  it("does not count the GM among those still deciding (GM only unanswered)", async () => {
+    campaignsApi.fetchThisWeek.mockResolvedValue(
+      week({
+        roster: ROSTER.map((r) =>
+          r.role === "gm" ? { ...r, status: null } : { ...r, status: "yes" },
+        ),
+      }),
+    );
+    renderPage();
+
+    await screen.findByText("5 of 5 players have answered.");
+    expect(screen.queryByText(/still deciding/)).not.toBeInTheDocument();
+  });
+
+  it("counts players only when the GM and players are both undecided", async () => {
+    campaignsApi.fetchThisWeek.mockResolvedValue(
+      week({
+        roster: ROSTER.map((r) =>
+          r.role === "gm"
+            ? { ...r, status: null }
+            : r.user_id === ROSTER.find((x) => x.role !== "gm").user_id
+              ? { ...r, status: "maybe" }
+              : { ...r, status: "yes" },
+        ),
+      }),
+    );
+    renderPage();
+
+    const row = (await screen.findByText("1 still deciding")).closest("li");
+    expect(row).not.toHaveTextContent(ROSTER.find((r) => r.role === "gm").display_name);
+  });
+
+  it("has no still-deciding row at a table with no players", async () => {
+    campaignsApi.fetchThisWeek.mockResolvedValue(
+      week({ roster: [{ ...ROSTER[0], status: null }] }),
+    );
+    renderPage();
+
+    await screen.findAllByText(/Are you in\?/);
+    expect(screen.queryByText(/still deciding/)).not.toBeInTheDocument();
+  });
 });
 
 /* ── Remind who hasn't answered (D302, SE-159) ────────────────────────────── */

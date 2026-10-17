@@ -488,6 +488,60 @@ async def test_a_player_cannot_set_the_mode(acting, campaign_with_player, player
     assert r.status_code == 403
 
 
+async def test_switching_to_vote_leaves_an_approved_session_with_the_gms_pick(
+    acting, db, campaign, gm_user
+):
+    old = await _session(db, campaign, gm_user, approved_ago=timedelta(hours=1))
+    a = await _highlight(db, old, "Picked.")
+    await _highlight(db, old, "Other.")
+    old.best_highlight_id = a.id
+    unapproved = await _session(db, campaign, gm_user)
+    await db.flush()
+    client = acting(gm_user)
+
+    r = await client.patch(
+        f"/api/campaigns/{campaign.id}", json={"line_of_the_night_mode": "vote"}
+    )
+    assert r.status_code == 200, r.text
+
+    body = (await client.get(_url(old))).json()
+    assert body["state"] == "gm" and body["can_vote"] is False
+    assert body["best_highlight_id"] == str(a.id)
+    assert body["closes_at"] is None and body["can_pick"] is True
+    # A session not yet approved at the switch is voted on once it is.
+    assert (await client.get(_url(unapproved))).json()["state"] == "waiting"
+    assert (
+        await client.post(f"/api/sessions/{unapproved.id}/approve")
+    ).status_code in (
+        200,
+        204,
+    )
+    assert (await client.get(_url(unapproved))).json()["state"] == "open"
+
+
+async def test_switching_back_to_gm_keeps_the_votes_already_cast(
+    acting, db, vote_campaign, gm_user
+):
+    s = await _session(db, vote_campaign, gm_user, approved_ago=timedelta(hours=1))
+    a = await _highlight(db, s)
+    db.add(LineOfTheNightVote(session_id=s.id, highlight_id=a.id, voter_id=gm_user.id))
+    await db.flush()
+    client = acting(gm_user)
+    assert (await client.get(_url(s))).json()["state"] == "open"
+
+    for mode in ("gm", "vote"):
+        r = await client.patch(
+            f"/api/campaigns/{vote_campaign.id}", json={"line_of_the_night_mode": mode}
+        )
+        assert r.status_code == 200, r.text
+    votes = (
+        await db.scalars(
+            select(LineOfTheNightVote).where(LineOfTheNightVote.session_id == s.id)
+        )
+    ).all()
+    assert len(votes) == 1
+
+
 # ── The quote board ─────────────────────────────────────────────────────────────
 
 

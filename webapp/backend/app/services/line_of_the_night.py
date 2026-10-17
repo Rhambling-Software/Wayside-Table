@@ -22,7 +22,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
@@ -57,6 +57,11 @@ def state_of(campaign: Campaign, session: Session, now: datetime | None = None) 
     if session.content_approved_at is None:
         return STATE_WAITING
     if session.line_vote_closed_at is not None:
+        if _utc(session.line_vote_closed_at) <= _utc(session.content_approved_at):
+            # Closed at the moment of approval or before: the campaign was
+            # switched to voting after this summary was approved, so the vote
+            # never opened and the GM's pick stands.
+            return STATE_GM
         return STATE_CLOSED
     end = closes_at(session)
     if end is not None and now >= end:
@@ -110,6 +115,25 @@ def hidden_while_voting(
 ) -> bool:
     """True while a vote is yet to close: no winner is shown to anyone."""
     return state_of(campaign, session, now) in (STATE_WAITING, STATE_OPEN)
+
+
+async def close_unopened_votes(db: AsyncSession, campaign_id: uuid.UUID) -> None:
+    """Keep already-approved sessions out of a vote the campaign has just switched to.
+
+    A session's mode is the one in force when its summary was approved. Stamping
+    ``line_vote_closed_at`` with the approval time marks the vote as never
+    opened (see :func:`state_of`), so the GM's pick stays and no vote shows.
+    Votes already cast are never touched. Does not commit.
+    """
+    await db.execute(
+        update(Session)
+        .where(
+            Session.campaign_id == campaign_id,
+            Session.content_approved_at.is_not(None),
+            Session.line_vote_closed_at.is_(None),
+        )
+        .values(line_vote_closed_at=Session.content_approved_at)
+    )
 
 
 async def finalise(
