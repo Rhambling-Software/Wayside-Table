@@ -355,6 +355,12 @@ class LoreAttachment(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # The web address a picture was brought in from and when (#1181); NULL for
+    # an upload. Shown to GMs and admins only, never to a player.
+    source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     __table_args__ = (
         CheckConstraint(ATTACHMENT_KIND_CHECK_SQL, name="ck_lore_attachments_kind"),
@@ -618,6 +624,19 @@ class LoreEntry(Base):
     )
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Where the page's own picture came from, and who set it when (#1181).
+    image_source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    image_fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    image_added_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    image_added_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     proposed_by_bot: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )

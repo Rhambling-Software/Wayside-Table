@@ -290,6 +290,13 @@ export default function Privacy() {
           The people who run this server see accounts and settings, and nothing inside a
           campaign they are not in.
         </li>
+        {/* #1181, Q181: an administrator sees the list of a campaign's stored
+            files and not the files; looking inside one is a recorded act. */}
+        <li>
+          They can also see the list of the files a campaign has stored: how big each is,
+          who added it and where it came from. Opening or previewing one of those files is
+          a separate step, and it is written to the audit log.
+        </li>
         {/* What goes to a model (#999). Stated because it is true of every
             server and because the service may not be this server: an
             administrator, or a GM for their own campaign, can point Quest

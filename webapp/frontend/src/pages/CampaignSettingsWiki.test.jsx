@@ -23,15 +23,16 @@ vi.mock("../api/campaigns.js", async (importOriginal) => ({ ...(await importOrig
 const LEVELS = ["Revered", "Admired", "Liked", "Ignored", "Disliked", "Hated", "Hunted"];
 const SETTINGS = {
   edit_mode: "own_pages",
+  media_add_mode: "editors",
   reputation_levels: LEVELS.map((name, i) => ({ id: null, position: i + 1, name })),
   reputation_levels_are_default: true,
   viewer_may_create: "edit",
 };
 
-function renderPage({ role = "gm" } = {}) {
+function renderPage({ role = "gm", settings = SETTINGS } = {}) {
   api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: role }]);
   api.fetchCampaign.mockResolvedValue({ id: "c1", name: "The Amberwake Accord", is_owner: role === "gm" });
-  api.fetchWikiSettings.mockResolvedValue(SETTINGS);
+  api.fetchWikiSettings.mockResolvedValue(settings);
   api.fetchWikiTemplates.mockResolvedValue([
     { entry_type: "npc", text: "## Appearance\n\n## Wants\n\n:::gm\n## Secrets\n\n:::", is_default: true },
     { entry_type: "settlement", text: "## Who lives there", is_default: false },
@@ -58,6 +59,28 @@ describe("Settings → Wiki", () => {
     await userEvent.click(within(group).getByRole("radio", { name: /Players suggest/ }));
     await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
     await waitFor(() => expect(api.updateWikiSettings).toHaveBeenCalledWith("c1", { edit_mode: "suggest" }));
+  });
+
+  it("sets who can add pictures and files, and sends only that", async () => {
+    api.updateWikiSettings.mockResolvedValue({ ...SETTINGS, media_add_mode: "gm_only" });
+    renderPage();
+    const group = await screen.findByRole("group", { name: "Who can add pictures and files" });
+    expect(within(group).getByRole("radio", { name: /Everyone who can edit/ })).toBeChecked();
+    expect(within(group).getAllByRole("radio")).toHaveLength(2);
+    const section = group.closest("section");
+    expect(within(section).getByRole("button", { name: "Save" })).toBeDisabled();
+
+    await userEvent.click(within(group).getByRole("radio", { name: /GMs only/ }));
+    await userEvent.click(within(section).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateWikiSettings).toHaveBeenCalledWith("c1", { media_add_mode: "gm_only" }));
+    expect(await within(section).findByText("Saved.")).toBeInTheDocument();
+    expect(within(group).getByRole("radio", { name: /GMs only/ })).toBeChecked();
+  });
+
+  it("shows a campaign that already limits pictures to the GMs as saved", async () => {
+    renderPage({ settings: { ...SETTINGS, media_add_mode: "gm_only" } });
+    const group = await screen.findByRole("group", { name: "Who can add pictures and files" });
+    expect(within(group).getByRole("radio", { name: /GMs only/ })).toBeChecked();
   });
 
   it("changes what a new page of one kind starts with, and nothing else", async () => {

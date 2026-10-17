@@ -254,6 +254,22 @@ export default function Editor() {
   const [restore, setRestore] = useState(null);
   const [rewriteLinks, setRewriteLinks] = useState(true);
   const [upload, setUpload] = useState(null);
+  // "Who can add pictures and files" (#1181). Read on its own so a player who
+  // may not add one is not offered the controls the server would refuse.
+  const [mediaMode, setMediaMode] = useState("editors");
+  useEffect(() => {
+    let live = true;
+    try {
+      Promise.resolve(fetchWikiSettings(campaignId))
+        .then((s) => live && setMediaMode(s?.media_add_mode ?? "editors"))
+        .catch(() => {});
+    } catch {
+      /* the default stands: the server asks the question again on every upload */
+    }
+    return () => {
+      live = false;
+    };
+  }, [campaignId]);
   const [suggested, setSuggested] = useState(false);
   // The id of the page just made. The form is no longer unsaved once it is
   // set, and the move to the new page happens in an effect after that render,
@@ -642,6 +658,10 @@ export default function Editor() {
   }
 
   const suggestOnly = isNew ? mayCreate === "suggest" : entry.edit_as === "suggest";
+  const mayAddPictures = isGm || mediaMode !== "gm_only";
+  // A suggestion carries no fetch (it is a suggestion, not an edit), and a page
+  // not yet made has nowhere to keep the picture.
+  const canBringIn = mayAddPictures && !suggestOnly && !isNew && Boolean(entryId);
   const title = isNew ? draft.title.trim() || "A new page" : displayTitle(entry);
   const pageAudience = draft.audience ?? TABLE;
   // A player reads an unidentified item under the party's name; renaming it
@@ -858,6 +878,8 @@ export default function Editor() {
         wantedHref={wantedHref}
         onSave={() => (isNew ? create() : save())}
         onUploadState={setUpload}
+        mayAddPictures={mayAddPictures}
+        canBringIn={canBringIn}
       />
 
       {upload && (
@@ -930,6 +952,7 @@ export default function Editor() {
               campaignId={campaignId}
               entry={entry}
               isGm={isGm}
+              mayAdd={mayAddPictures}
               onChanged={(url) => setEntry((e) => ({ ...e, image_url: url }))}
             />
           )}

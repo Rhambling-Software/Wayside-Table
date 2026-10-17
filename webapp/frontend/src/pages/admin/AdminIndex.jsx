@@ -29,7 +29,7 @@ import { AdminDoc } from "./AdminDoc.jsx";
 const GROUPS = [
   ["This server", ["about", "plans"]],
   ["People and campaigns", ["users", "campaigns"]],
-  ["Keeping things", ["recording", "backup", "import"]],
+  ["Keeping things", ["recording", "files", "backup", "import"]],
   ["Content", ["packs", "notices"]],
   ["AI and delivery", ["ai", "usage", "discord", "email"]],
   ["Watching it", ["health", "audit"]],

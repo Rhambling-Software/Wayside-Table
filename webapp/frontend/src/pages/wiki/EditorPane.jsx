@@ -20,15 +20,23 @@
  * - **Pasting** (IS-044, IS-045): a picture uploads to the page's private
  *   files and lands as `![…](…)` where it was pasted; a document's HTML
  *   comes across as Markdown, with an Undo.
+ * - **Bring it in** (#1181): a picture written as an outside address stays a
+ *   link until someone who may edit the page brings it in. The server fetches
+ *   it once and stores it, and the text is rewritten to the stored address.
+ *   Offered for each outside address found in the text, and from the picture
+ *   button (a file, or an address). Not offered where it would be refused: to
+ *   a player whose edit is only a suggestion, where only the GMs may add
+ *   pictures, or on a page not yet made.
  * - **The preview** renders through `WikiText`, which never filters: the
  *   text in this pane is already only what the writer may read.
  */
 
-import { useEffect, useId, useRef, useState } from "react";
-import { AudienceMenu, Button, Icon, Segmented, useOnClickOutside } from "../../ui/index.js";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { AudienceMenu, Button, Field, Icon, Segmented, useOnClickOutside } from "../../ui/index.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
 import { acInsert, acItems, acQuery, applyTool, htmlToMarkdown, markerFor } from "../../wiki/editorText.js";
-import { loreFileUrl, uploadLoreAttachment } from "../../api/campaigns.js";
+import { bringPictureIn, loreFileUrl, uploadLoreAttachment } from "../../api/campaigns.js";
+import { bringIntoText, hostOf, outsidePictures } from "../../wiki/outsidePictures.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 
 const TOOLS = [
@@ -45,6 +53,20 @@ const TOOLS = [
   ["table", "⊞", "Table"],
   ["img", "▣", "Add a picture · or paste one"],
 ];
+
+const BRING_HINT = "Bringing a picture in copies it to this server.";
+const ONLY_GMS = "Only the GMs of this campaign can add pictures and files.";
+
+/** "heron.png · example.com": enough to tell two pictures apart. */
+function shortName(url) {
+  let name = "";
+  try {
+    name = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() ?? "");
+  } catch {
+    /* an address that does not parse is named by itself */
+  }
+  return name ? `${name} · ${hostOf(url)}` : hostOf(url);
+}
 
 const SHORTCUTS = { b: "bold", i: "italic", k: "link" };
 
@@ -151,8 +173,14 @@ export default function EditorPane({
   wantedHref,
   onSave,
   onUploadState,
+  mayAddPictures = true,
+  canBringIn = false,
 }) {
   const ta = useRef(null);
+  const valueRef = useRef(value);
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
   const [layout, setLayout] = useState(phone ? "write" : "split");
   const [caret, setCaret] = useState(null);
   const [acActive, setAcActive] = useState(0);
@@ -261,6 +289,79 @@ export default function EditorPane({
     }
   };
 
+  /* Bring it in (#1181) */
+  const outside = useMemo(
+    () => (canBringIn ? [...new Set(outsidePictures(value).map((p) => p.url))] : []),
+    [canBringIn, value],
+  );
+  const [bring, setBring] = useState({ busy: null, error: null });
+  const [pictureOpen, setPictureOpen] = useState(false);
+  const [address, setAddress] = useState("");
+  const pictureBtn = useRef(null);
+  const chooseBtn = useRef(null);
+
+  const why = (err) => {
+    if (err?.status === 429) {
+      return err.message || "A lot of pictures were brought in just now. Try again in a few minutes.";
+    }
+    return err?.message || "That picture was not brought in.";
+  };
+
+  /** One address; `insertAt` puts a new picture in the text where it was asked for. */
+  const bringOne = async (url, insertAt = null) => {
+    setBring({ busy: url, error: null });
+    try {
+      const att = await bringPictureIn(campaignId, entryId, url);
+      const stored = att.url ?? loreFileUrl(campaignId, att.id);
+      const current = valueRef.current;
+      if (insertAt != null) {
+        const at = Math.min(insertAt, current.length);
+        const md = `![](${stored})`;
+        onChange(current.slice(0, at) + md + current.slice(at));
+        select(at + md.length);
+      } else {
+        const next = bringIntoText(current, url, stored);
+        // Read again at once by the next picture of a "bring them all in".
+        valueRef.current = next;
+        onChange(next);
+      }
+      setBring({ busy: null, error: null });
+      return true;
+    } catch (err) {
+      setBring({ busy: null, error: { url, message: why(err) } });
+      return false;
+    }
+  };
+
+  const bringAll = async () => {
+    for (const url of outside) {
+      if (!(await bringOne(url))) return;
+    }
+  };
+
+  const closePicture = (back = true) => {
+    setPictureOpen(false);
+    if (back) pictureBtn.current?.focus();
+  };
+
+  useEffect(() => {
+    if (pictureOpen) chooseBtn.current?.focus();
+  }, [pictureOpen]);
+
+  const submitAddress = async (e) => {
+    e.preventDefault();
+    const url = address.trim();
+    if (!url) return;
+    if (!/^https:\/\//i.test(url)) {
+      setBring({ busy: null, error: { url, message: "Only addresses that start with https:// can be brought in." } });
+      return;
+    }
+    if (await bringOne(url, pickerAt.current.start)) {
+      setAddress("");
+      closePicture();
+    }
+  };
+
   /* Pasting */
   const onPaste = async (e) => {
     const el = e.currentTarget;
@@ -272,6 +373,10 @@ export default function EditorPane({
       .find(Boolean);
     if (file) {
       e.preventDefault();
+      if (!mayAddPictures) {
+        onUploadState?.({ state: "failed", name: file.name, message: ONLY_GMS });
+        return;
+      }
       uploadPicture(file, start, end);
       return;
     }
@@ -308,13 +413,16 @@ export default function EditorPane({
       )}
       <div className="ed-pane__bar">
         <div className="ed-tools" role="toolbar" aria-label="Formatting">
-          {TOOLS.map(([k, glyph, label]) => (
+          {TOOLS.filter(([k]) => k !== "img" || mayAddPictures).map(([k, glyph, label]) => (
             <button
               key={k}
               type="button"
+              ref={k === "img" ? pictureBtn : undefined}
               className={`ed-tool ed-tool--${k}`}
               aria-label={label}
               title={label}
+              aria-haspopup={k === "img" && canBringIn ? "dialog" : undefined}
+              aria-expanded={k === "img" && canBringIn ? pictureOpen : undefined}
               onClick={() => {
                 if (k !== "img") return tool(k);
                 const el = ta.current;
@@ -322,6 +430,11 @@ export default function EditorPane({
                   start: el ? el.selectionStart : value.length,
                   end: el ? el.selectionEnd : value.length,
                 };
+                if (canBringIn) {
+                  setBring((b) => ({ ...b, error: null }));
+                  setPictureOpen((o) => !o);
+                  return;
+                }
                 pickerRef.current?.click();
               }}
             >
@@ -357,6 +470,84 @@ export default function EditorPane({
         </div>
         <Segmented className="ed-pane__tabs" label="Show" value={shown} options={layoutOptions} onChange={setLayout} />
       </div>
+      {pictureOpen && canBringIn && (
+        <div
+          className="ed-bring ed-bring--panel"
+          role="dialog"
+          aria-label="Add a picture"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              closePicture();
+            }
+          }}
+        >
+          <Button
+            ref={chooseBtn}
+            size="sm"
+            onClick={() => {
+              closePicture(false);
+              pickerRef.current?.click();
+            }}
+          >
+            Choose a file
+          </Button>
+          <form className="ed-bring__form" onSubmit={submitAddress}>
+            <Field
+              label="Or a web address"
+              type="url"
+              inputMode="url"
+              placeholder="https://"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              hint={BRING_HINT}
+            />
+            <Button type="submit" size="sm" busy={bring.busy != null} disabled={!address.trim()}>
+              Bring it in
+            </Button>
+          </form>
+          <Button size="sm" variant="ghost" onClick={() => closePicture()}>
+            Close
+          </Button>
+        </div>
+      )}
+      {outside.length > 0 && (
+        <div className="ed-bring" role="group" aria-label="Pictures on other sites">
+          <p className="ed-bring__t">
+            {outside.length === 1 ? "A picture here is on another site." : `${outside.length} pictures here are on other sites.`}
+          </p>
+          <ul className="ed-bring__list">
+            {outside.map((url) => (
+              <li key={url}>
+                <span className="ed-bring__what" title={url}>
+                  {shortName(url)}
+                </span>
+                <Button
+                  size="sm"
+                  busy={bring.busy === url}
+                  disabled={bring.busy != null && bring.busy !== url}
+                  onClick={() => bringOne(url)}
+                  aria-label={`Bring in ${shortName(url)}`}
+                >
+                  Bring it in
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {outside.length > 1 && (
+            <Button size="sm" disabled={bring.busy != null} onClick={bringAll}>
+              Bring them all in
+            </Button>
+          )}
+          <p className="faint ed-bring__hint">{BRING_HINT}</p>
+        </div>
+      )}
+      {bring.error && (
+        <p className="form__err ed-bring__err" role="alert">
+          <Icon name="warning" /> {bring.error.message}
+        </p>
+      )}
       {pasted && (
         <div className="ed-pane__pasted" role="status">
           <span>

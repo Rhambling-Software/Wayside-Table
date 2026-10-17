@@ -18,6 +18,7 @@ anything a player wrote elsewhere.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -62,8 +63,11 @@ async def add_attachment(
     data: bytes,
     *,
     created_by: uuid.UUID | None,
+    source_url: str | None = None,
+    fetched_at: datetime | None = None,
 ) -> LoreAttachment:
-    """Validate and store *data* as a new attachment on *entry*."""
+    """Validate and store *data* as a new attachment on *entry*. *source_url*
+    and *fetched_at* are set when it was brought in from a web address (#1181)."""
     # Off the event loop: an image attachment is decoded, which blocks (#1078).
     kind, path, size, pages = await image_service.run_off_loop(
         files_service.save_attachment, data, entry.campaign_id
@@ -75,6 +79,8 @@ async def add_attachment(
         bytes=size,
         pages=pages,
         created_by=created_by,
+        source_url=source_url,
+        fetched_at=fetched_at,
     )
     db.add(attachment)
     await db.flush()

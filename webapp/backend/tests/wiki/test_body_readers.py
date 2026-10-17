@@ -104,6 +104,22 @@ PAGE_TEXT_RAW = {
         "Wiki health's Link it (D301, require_gm): a GM editing the page, like "
         "the editor; the stored text is edited whole, one span replaced"
     ),
+    ("services/wiki_health.py", "_outside_picture_pages", "page"): (
+        "Wiki health is GM-only: the pictures a page's text links, found in "
+        "the stored text (#1181)"
+    ),
+    ("services/wiki_health.py", "bring_pictures_in", "page"): (
+        "Wiki health's Bring it in (#1181, require_gm): a GM editing the page, "
+        "like Link it; the stored text is edited whole, addresses replaced"
+    ),
+    ("services/stored_files.py", "_references", "page"): (
+        "the Files page (#1181, require_gm): finds which stored files a page's "
+        "text points at, to say whether one is still used; the text is not shown"
+    ),
+    ("services/stored_files.py", "excerpts", "page"): (
+        "the Files page (#1181, require_gm): the lines that point at a file "
+        "about to be removed, for the GM who would break them"
+    ),
     ("services/planning_service.py", "planning_view", "entry"): (
         "the GM's own Planning page (require_gm): the top ':::gm' block is "
         "the old notes box (lane 8 PR 4)"

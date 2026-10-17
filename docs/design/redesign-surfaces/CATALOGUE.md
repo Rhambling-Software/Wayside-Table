@@ -432,6 +432,7 @@ All twelve are recorded here with the rest.
 | [CAMP-18](#camp-18) | Table rules & safety | 0 | 0 | 5 | 2 |
 | [CAMP-19](#camp-19) | Discussions board | 0 | 0 | 5 | 3 |
 | [CAMP-20](#camp-20) | Discussion thread | 0 | 0 | 9 | 5 |
+| [CAMP-22](#camp-22) | Settings: Files | 0 | 0 | 1 | 0 |
 | [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 2 | 10 |
 | [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 8 | 16 |
 | [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 2 | 14 |
@@ -482,6 +483,7 @@ All twelve are recorded here with the rest.
 | [ADMIN-13](#admin-13) | Content notices & takedowns | 0 | 6 | 0 | 1 |
 | [ADMIN-14](#admin-14) | Instance health | 0 | 2 | 0 | 0 |
 | [ADMIN-15](#admin-15) | About this server | 0 | 0 | 3 | 4 |
+| [ADMIN-16](#admin-16) | Files | 0 | 0 | 1 | 0 |
 | [EXT-1](#ext-1) | Discord: slash commands and their replies | 13 | 0 | 2 | 2 |
 | [EXT-2](#ext-2) | Discord: channel posts and embeds | 20 | 0 | 2 | 2 |
 | [EXT-3](#ext-3) | Discord: voting | 3 | 0 | 0 | 5 |
@@ -1813,7 +1815,7 @@ _Today:_ CampaignDetail edit form
 | IS-215 | Campaign setting: feedback attribution, attributed vs anonymous | GM/owner | #122 | — |
 | IS-310 | Each settings section has its own address — listed under Settings in the Contents, reachable from the index, and linkable on its own — so Back works and one section can be sent to someone. It also makes SH-036's unsaved-changes prompt fire, which only triggers on a change of *pathname*: nine sections as tabs of one page would silently lose an edit (open question: a Contents sub-list, a back bar, or both) | GM/owner | #656 `IS-199` stops at "labelled sections"; #659 lane 2b scoping | sub-list in the Contents / back bar / both; phone, where there is no rail at all · also: SH-3 |
 | IS-461 | "Levels by XP" or "by milestone" in Settings → General: an XP campaign takes each character's XP from the campaign's XP ledger and offers Level up when it reaches the threshold; a milestone campaign has no XP and the GM says when (D204) | GM | lane 11 PR 0 (D204); built in lane 11 PR 16 | by XP; by milestone; changed after characters have XP · also: WIKI-19 |
-| IS-497 | "Line of the night" in Settings → General: "Chosen by the GM" (the default) or "Voted by the table" (#1191) | GM | `CampaignSettingsGeneral.jsx` | GM; table vote |
+| IS-515 | "Line of the night" in Settings → General: "Chosen by the GM" (the default) or "Voted by the table" (#1191) | GM | `CampaignSettingsGeneral.jsx` | GM; table vote |
 
 **Also shown or reached here** (4): CA-011 (CAMP-1), CA-062 (CAMP-3), CA-063 (CAMP-3), IS-355 (CAMP-1)
 
@@ -1989,11 +1991,12 @@ _Today:_ new (#593, #126)
 - **Opens:** nothing defined yet.
 - **Watch for:** the calendar-definition item is flagged speculative — most of what it would cover is already handled by #593's `world_date` field, so don't over-build it.
 
-**Planned** (2)
+**Planned** (3)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-053 | Campaign setting: wiki edit permissions — GM only / players edit own pages (default, today's behaviour) / players edit everything / players suggest edits for GM approval | GM/owner | #593 | four-option setting |
+| IS-516 | "Pictures and files" in Settings → Wiki: "Who can add pictures and files", two answers, each saying what it means: "Everyone who can edit" (the default) and "GMs only". Saved on its own; the server asks it on every upload and on bringing a picture in, and the editor hides what it would refuse (IS-517) (#1181) | GM/owner | #1181 | everyone who can edit; GMs only; saved; not saved |
 | IS-227 | Optional full calendar definition per campaign (months, weekdays, year epoch label) (speculative — most of #126 is already covered by #593's `world_date`) | GM | #126 | — |
 
 **Also shown or reached here** (2): IS-046 (WIKI-7), IS-088 (WIKI-3)
@@ -2203,6 +2206,26 @@ _Today:_ new (#654)
 **Also shown or reached here** (5): IS-106 (WIKI-13), IS-126 (WIKI-7), IS-140 (CAMP-19), IS-141 (CAMP-19), IS-155 (WIKI-13)
 
 ## SESS — one session, through its lifecycle
+
+<a id="camp-22"></a>
+### CAMP-22 · Settings: Files
+
+_Today:_ new (#1181)
+
+- **Who:** GMs of the campaign. A player and a non-member are refused; the section is absent for them.
+- **Devices:** phone and desktop. At 390 px the grid is one column and the table scrolls sideways inside its own region.
+- **Reached from:** Campaign Contents → Settings → Files.
+- **In Design A:** not drawn; built from the owner's decisions on #1181 (13 Oct 2026).
+- **States to mock:** a campaign with nothing stored; the grid with a picture, a map image, a text file (its first lines), a PDF (an icon and its page count) and a downloaded picture (its source address); the same as a table; files nothing uses, listed apart; filters with nothing matching; the viewer with zoom; the Remove dialog for a file in use (the lines of text that would break) and for a file nothing uses.
+- **Opens:** a viewer with zoom for pictures and maps; a PDF or text file in a new tab through its authenticated address; the Remove dialog.
+- **Watch for:** the server draws no first page of a PDF, so the list shows an icon and a page count and nothing is rendered in the browser; a thumbnail is named by the page it is on; "1 file", "1 page", never "1 files".
+- **Decided (owner, 13 and 17 Oct 2026, #1181):** a GM sees everything in their own campaign, previews included, whatever page it is on and whoever it is shown to; nothing here is shown to players. Orphans are listed apart so they can be cleared. The source address is shown to GMs and admins only.
+
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-520 | Settings → Files: the campaign's storage at the top ("9.0 MB stored, in 5 files", of it "2.0 MB not used by any page"), then every stored picture, map image, handout and attachment with its page, who added it and when, its size, the address it was downloaded from, and where it is used. A grid (a thumbnail for a picture or map, the first lines of a text file, a PDF icon with its page count) or a table. Filters: kind, where, uploaded or downloaded, added by, page, not used, handouts only; sorted newest, oldest, largest or smallest. "In use" and "Not used by any page" are separate lists. "Open" shows a picture in a viewer with zoom (Zoom out, Fit, Zoom in), and a PDF or text file in a new tab. "Remove" on a file in use shows the lines of text that would break and asks; on a file nothing uses it asks plainly (#1181) | GM | #1181 | empty; grid; table; orphans; filtered to nothing; viewer; remove in use / not in use / failed / cancelled; load failed |
 
 <a id="sess-1"></a>
 ### SESS-1 · Session: proposed (voting on a time)
@@ -3590,7 +3613,7 @@ _Today:_ `/campaigns/:id/wiki/:entryId/edit`
 | WK-117 | Stat block: version-mismatch state (schema has moved on since these stats were saved) | GM | `components/StatBlockEditor.jsx:250-253,320-342` | read-only with "Update to v{n}" to re-open the editor prefilled against the current schema |
 | WK-118 | Stat block: schema has no section for this entry type but stats exist anyway | GM | `components/StatBlockEditor.jsx:344-366` | read-only projection + Delete, rather than a blank/broken form |
 
-**Planned** (21)
+**Planned** (23)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -3615,6 +3638,8 @@ _Today:_ `/campaigns/:id/wiki/:entryId/edit`
 | IS-127 | GM block generalises into a visibility block: any block can target any chosen audience, picked from a menu | editor | #593 comment | — |
 | IS-129 | Editor shows each block's audience at a glance | editor | #593 comment | — |
 | IS-399 | Two pages that would share a name each carry their kind after it — "Kettlebridge (town)", "Kettlebridge (boat)" — and the bare name becomes a disambiguation page listing them, so a saved link still lands somewhere useful | GM, member | #659 owner review 2026-09-21 (D72) | making the second page (the first is renamed, and says so); the disambiguation page; a link to the bare name · also: WIKI-3 |
+| IS-517 | "Bring it in" in the editor: a picture written as an outside address (`![alt](https://…)`, or a bare picture address on its own line) is offered above the text, "A picture here is on another site." with "Bring it in" naming it ("wren.png · example.com"), "Bring them all in" when there are several, and the line "Bringing a picture in copies it to this server." The server downloads it once, stores it as the page's file, and the text is rewritten to the stored address. The picture button also opens a small panel, "Choose a file" or "Or a web address" with "Bring it in", which puts the stored picture in at the caret. A refusal shows the server's plain reason (422), or that too many were brought in just now (429). Only https addresses are offered. Not offered to a player whose edit would only be a suggestion, where only the GMs add pictures, or on a page not made yet (#1181) | member who may edit | #1181 | one picture; several; bare address; refused (422); limit (429); not https; panel open, Escape; hidden for a suggester |
+| IS-518 | Where Settings → Wiki limits pictures and files to the GMs, a player's editor has no picture button, no "Choose a picture" or "Change it" on the page's own picture, no Bring it in, and a pasted picture says "Only the GMs of this campaign can add pictures and files." (#1181) | player | #1181 | GMs only; everyone who can edit |
 
 **Also shown or reached here** (22): IS-026 (WIKI-3), IS-042 (WIKI-3), IS-148 (CAMP-20), IS-415 (WIKI-19), IS-441 (SESS-7), WK-019 (CAMP-6), WK-020 (CAMP-6), WK-040 (WIKI-3), WK-042 (WIKI-6), WK-119 (WIKI-3), WK-120 (WIKI-3), WK-121 (WIKI-3), WK-122 (WIKI-3), WK-123 (WIKI-3), WK-124 (WIKI-3), WK-125 (WIKI-3), WK-126 (WIKI-3), WK-127 (WIKI-3), WK-128 (WIKI-3), WK-129 (WIKI-3), WK-130 (WIKI-3), WK-131 (WIKI-3)
 
@@ -4004,7 +4029,7 @@ _Today:_ new (#593)
 - **States to mock:** nothing built yet — mock the five categories as distinct sections: wanted pages (linked but unwritten), unlinked mentions (both directions), duplicate titles, orphan pages, and stale pages (e.g. "last edited session 3, appeared session 12").
 - **Opens:** an article to fix a listed problem; a merge-duplicates flow that keeps both names as aliases and repoints links (WIKI-6).
 
-**Planned** (6)
+**Planned** (7)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -4014,6 +4039,7 @@ _Today:_ new (#593)
 | IS-058 | Wiki health: orphan pages that nothing links to | GM | #593 | — |
 | IS-059 | Wiki health: stale pages, e.g. "last edited in session 3, appeared in session 12" | GM | #593 | — |
 | IS-060 | Merge duplicate articles: keep both names as aliases, repoint their links | GM | #593 | — · also: WIKI-6 |
+| IS-519 | Wiki health: "Pictures still on other sites", the pages whose text links a picture on another site, each with the sites it is on ("The Heron Stairs · 2 pictures on a.example, b.example") and a "Bring it in" button. One press downloads the page's outside pictures once, stores them as the page's files and rewrites the text to the stored copies as the GM's own edit. The row becomes one quiet line, "Brought in 2 pictures on The Heron Stairs.", with what is still outside and what could not be fetched (in the server's words), and an Undo that puts the page back, refused with a sentence if the page changed since (the pattern of IS-056's Link it). A page whose pictures are gone says so and the row goes. A refusal (422) or the fetch limit (429) keeps the row and says why (#1181) | GM | #1181 | one picture ("1 picture"); several; some failed; all failed; Undo; Undo refused (409); page gone (404); fetch limit |
 
 <a id="wiki-17"></a>
 ### WIKI-17 · Recent changes
@@ -4655,6 +4681,26 @@ _Today:_ new (D63)
 | IS-438 | The server's own line about itself, on the front door: one sentence its administrator writes, read after the server's name and who runs it - "Amberwake is run by Dana, for a few groups of friends". Separate from the privacy policy's own words (IS-387), and shown to anyone signed out | admin | #728 lane 2 build: the drawing's front door carries the clause and nothing stored it, so every server would have shown Amberwake's | written; not written, and the sentence simply ends after who runs it · also: PUB-11 |
 
 **Also shown or reached here** (4): IS-385 (PUB-11), IS-387 (PUB-12), IS-388 (PUB-12), IS-397 (ADMIN-1)
+
+<a id="admin-16"></a>
+### ADMIN-16 · Files
+
+_Today:_ new (#1181, Q181)
+
+- **Who:** instance admins.
+- **Devices:** desktop mostly; the table scrolls sideways at 390 px.
+- **Reached from:** Admin's index, "Keeping things".
+- **In Design A:** not drawn; decided by the owner on 17 Oct 2026 (Q181 (a)).
+- **States to mock:** the list with the notice at its top; filtered by campaign; unused only; downloaded only; a row after Preview (the thumbnail, or a text file's lines, and "Recorded in the audit log."); after Open (a picture in the viewer, a PDF as a link); a PDF's preview, which has none; a failed open, saying nothing was recorded; more than a page of files.
+- **Opens:** a picture at full size in the viewer; a PDF or text file in a new tab by a short-lived address.
+- **Watch for:** the list shows the campaign, size, who added it and the source address, and no page title and no picture. An administrator is not a member of these campaigns; looking inside is a separate button that makes the server write the audit log.
+- **Decided (owner, Q181 (a), 17 Oct 2026):** by default the list only; opening or previewing another campaign's file is a deliberate act and is written to the audit log. The page says so, and the Privacy page's "who can see what" states it.
+
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-521 | Admin → Files: the server's stored files across campaigns, largest first, as a table of campaign, kind, size, who added it, the address it was downloaded from and whether anything uses it, under the server's notice that looking inside is recorded. "Preview" and "Open" are buttons on each row; each calls the server, which writes the audit log, and the row then shows the result with "Recorded in the audit log." and how long the address works. Filters: campaign, uploaded or downloaded, not used; sorted by size or date; a hundred at a time (#1181) | admin | #1181, Q181 | list; filtered; previewed; opened; PDF; failed; empty; more |
 
 ## EXT — outside the web app (listed so nothing is forgotten)
 

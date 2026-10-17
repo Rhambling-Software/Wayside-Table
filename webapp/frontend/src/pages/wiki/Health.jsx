@@ -15,6 +15,11 @@
  *                 becomes one quiet line, "Linked in {page}." with an Undo
  *                 (the page's History put-back, refused if the page changed
  *                 since); a mention that is gone says so and the row goes.
+ *   Pictures      Bring it in (#1181) - `POST /lore/:id/bring-pictures-in`
+ *   still on      downloads the page's outside pictures once and rewrites its
+ *   other sites   text to the stored copies, as the GM's own edit. The row
+ *                 becomes the same quiet line with an Undo as Link it's, and
+ *                 says if any picture could not be fetched and why.
  *   Duplicates    Merge (IS-060) — `POST /lore/:a/merge {from: b}` starts a
  *                 merge draft on the page that stays, which opens here next;
  *                 or Keep both
@@ -34,7 +39,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { Banner, Busy, Button, Doc, Icon, InlineError, Stop, useAsync } from "../../ui/index.js";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
-import { fetchLoreTrash, fetchWikiHealth, linkWikiMention, restoreLoreVersion, startLoreMerge } from "../../api/campaigns.js";
+import {
+  bringPicturesIn,
+  fetchLoreTrash,
+  fetchWikiHealth,
+  linkWikiMention,
+  restoreLoreVersion,
+  startLoreMerge,
+} from "../../api/campaigns.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { WIKI } from "../../vocabulary.js";
 import "./Suggestions.css";
@@ -100,7 +112,7 @@ const mentionKey = (u) => `${u.from.id}>${u.to.id}`;
 
 /** The quiet line that replaces a row. Focus goes to its Undo (the Link it
  * button it replaces is gone), or to the line itself when it has none. */
-function MentionLine({ line, from, undoing, onUndo, children }) {
+function MentionLine({ line, from, undoing, onUndo, undoLabel, children }) {
   const ref = useRef(null);
   const hasUndo = Boolean(line.undo);
   // On arrival, and again when the Undo goes (it was the focused thing).
@@ -114,7 +126,7 @@ function MentionLine({ line, from, undoing, onUndo, children }) {
       </span>
       {line.undo && (
         <span className="health__acts">
-          <Button ref={ref} size="sm" busy={undoing} onClick={onUndo} aria-label={`Undo: linked in ${from.title}`}>
+          <Button ref={ref} size="sm" busy={undoing} onClick={onUndo} aria-label={undoLabel ?? `Undo: linked in ${from.title}`}>
             Undo
           </Button>
         </span>
@@ -161,6 +173,12 @@ export default function Health() {
   const [undoing, setUndoing] = useState(() => new Set());
   const [lines, setLines] = useState({});
   const [linkError, setLinkError] = useState({});
+  // Bring it in, the same way: which pages are mid-press, what became of the
+  // ones pressed, and any page's own error.
+  const [bringing, setBringing] = useState(() => new Set());
+  const [bringUndoing, setBringUndoing] = useState(() => new Set());
+  const [brought, setBrought] = useState({});
+  const [bringError, setBringError] = useState({});
   // The report read again after a change (so the counts and Orphans are
   // right), kept apart from `health` because reloading that would draw the
   // page's spinner over the line the GM is reading.
@@ -225,9 +243,15 @@ export default function Health() {
     if (!reported.some((u) => mentionKey(u) === key)) unlinked.splice(Math.min(line.at ?? 0, unlinked.length), 0, line.u);
   }
   const orphans = h.orphans ?? [];
+  const reportedPictures = h.outside_pictures ?? [];
+  // As with Link it: a page Bring it in was pressed on stays as its line.
+  const outsidePages = [...reportedPictures];
+  for (const [id, line] of Object.entries(brought)) {
+    if (!reportedPictures.some((p) => p.id === id)) outsidePages.splice(Math.min(line.at ?? 0, outsidePages.length), 0, line.p);
+  }
   const duplicates = (h.possible_duplicates ?? []).filter((d) => !keptNow.has(pairKey(d.a.id, d.b.id)));
   const stale = h.stale ?? [];
-  const clean = !wanted.length && !unlinked.length && !orphans.length && !duplicates.length && !stale.length;
+  const clean = !wanted.length && !unlinked.length && !outsidePages.length && !orphans.length && !duplicates.length && !stale.length;
 
   const page = (p) => (
     <Link className="linkish" to={at(`/wiki/${p.id}`)}>
@@ -316,6 +340,70 @@ export default function Health() {
     }
   };
 
+  const bringIn = async (p) => {
+    if (bringing.has(p.id)) return;
+    mark(setBringing, p.id, true);
+    setBringError((prev) => {
+      const next = { ...prev };
+      delete next[p.id];
+      return next;
+    });
+    const at = Math.max(0, outsidePages.findIndex((x) => x.id === p.id));
+    try {
+      const done = await bringPicturesIn(campaignId, p.id);
+      setBrought((prev) => ({
+        ...prev,
+        [p.id]: {
+          p,
+          at,
+          done,
+          undo: { versionId: done.undo_version_id, pageVersionId: done.version_id },
+        },
+      }));
+    } catch (e) {
+      if (e?.status === 409 || e?.status === 404) {
+        setBrought((prev) => ({
+          ...prev,
+          [p.id]: { p, at, text: e.status === 404 ? "That page is gone." : e.message || "Those pictures are gone; the page has changed." },
+        }));
+      } else {
+        setBringError((prev) => ({
+          ...prev,
+          [p.id]: [422, 429, 503].includes(e?.status) && e.message ? e.message : "Not brought in. Try again.",
+        }));
+      }
+    } finally {
+      mark(setBringing, p.id, false);
+      reread();
+    }
+  };
+
+  const undoBring = async (p) => {
+    const line = brought[p.id];
+    if (!line?.undo || bringUndoing.has(p.id)) return;
+    mark(setBringUndoing, p.id, true);
+    try {
+      await restoreLoreVersion(campaignId, p.id, line.undo.versionId, { ifVersionId: line.undo.pageVersionId });
+      setBrought((prev) => ({ ...prev, [p.id]: { ...line, done: null, text: "Put back.", undo: null } }));
+    } catch (e) {
+      const text =
+        e?.status === 409
+          ? `${p.title} has changed since. See its History.`
+          : e?.status === 404
+            ? "That page is gone."
+            : "Not put back. Try again.";
+      setBrought((prev) => ({
+        ...prev,
+        [p.id]: { ...line, done: null, text, undo: e?.status === 409 || e?.status === 404 ? null : line.undo },
+      }));
+    } finally {
+      mark(setBringUndoing, p.id, false);
+      reread();
+    }
+  };
+
+  const pictures = (n) => `${n} ${n === 1 ? "picture" : "pictures"}`;
+
   const trashCount = trash.status === "done" ? (trash.result ?? []).length : null;
 
   return (
@@ -377,6 +465,68 @@ export default function Health() {
                     </Button>
                   </span>
                   {linkError[key] && <InlineError>{linkError[key]}</InlineError>}
+                </li>
+              );
+            }}
+          />
+          <HealthSection
+            title="Pictures still on other sites"
+            why="Readers see a link, not the picture. Bringing one in copies it to this server."
+            rows={outsidePages}
+            count={outsidePages.filter((p) => !brought[p.id]).length}
+            render={(p) => {
+              const line = brought[p.id];
+              if (line) {
+                const done = line.done;
+                return (
+                  <li key={p.id}>
+                    <MentionLine
+                      line={line}
+                      from={p}
+                      undoing={bringUndoing.has(p.id)}
+                      onUndo={() => undoBring(p)}
+                      undoLabel={`Undo: pictures brought in on ${p.title}`}
+                    >
+                      {done ? (
+                        <>
+                          Brought in {pictures(done.brought_in.length)} on {page(p)}.
+                          {done.remaining > 0 && (
+                            <> {done.remaining === 1 ? "One is" : `${done.remaining} are`} still on other sites.</>
+                          )}
+                          {done.failed.length > 0 && (
+                            <span className="faint">
+                              {" "}
+                              {done.failed.length === 1 ? "One" : done.failed.length} could not be brought in:{" "}
+                              {done.failed[0].detail}
+                            </span>
+                          )}
+                        </>
+                      ) : null}
+                    </MentionLine>
+                  </li>
+                );
+              }
+              const hosts = [...new Set((p.pictures ?? []).map((x) => x.host))];
+              return (
+                <li key={p.id}>
+                  <span className="health__what">
+                    {page(p)}{" "}
+                    <span className="faint">
+                      · {pictures(p.count)} on {hosts.join(", ")}
+                      {p.count > (p.pictures ?? []).length ? " and more" : ""}
+                    </span>
+                  </span>
+                  <span className="health__acts">
+                    <Button
+                      size="sm"
+                      onClick={() => bringIn(p)}
+                      busy={bringing.has(p.id)}
+                      aria-label={`Bring it in: ${pictures(p.count)} on ${p.title}`}
+                    >
+                      Bring it in
+                    </Button>
+                  </span>
+                  {bringError[p.id] && <InlineError>{bringError[p.id]}</InlineError>}
                 </li>
               );
             }}

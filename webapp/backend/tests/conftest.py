@@ -914,3 +914,45 @@ async def bot_api_key_setting(db: AsyncSession) -> str:
     db.add(setting)
     await db.flush()
     return TEST_BOT_KEY
+
+
+class FakeRedis:
+    """The few Redis calls the picture-fetch limit and the admin's open tokens
+    make (#1181), in memory. Expiry is recorded, not run."""
+
+    def __init__(self) -> None:
+        self.values: dict[str, bytes | int] = {}
+        self.ttls: dict[str, int] = {}
+
+    async def incrby(self, key, amount=1):
+        self.values[key] = int(self.values.get(key, 0)) + amount
+        return self.values[key]
+
+    async def expire(self, key, seconds):
+        self.ttls[key] = seconds
+        return True
+
+    async def ttl(self, key):
+        return self.ttls.get(key, -1)
+
+    async def setex(self, key, seconds, value):
+        self.values[key] = value.encode() if isinstance(value, str) else value
+        self.ttls[key] = seconds
+        return True
+
+    async def get(self, key):
+        return self.values.get(key)
+
+
+@pytest.fixture(autouse=True)
+def fake_redis(monkeypatch) -> FakeRedis:
+    """Stand in for Redis in the picture-fetch limit and the admin's open
+    tokens, so no test needs a server (a test that wants Redis down patches
+    ``client`` itself)."""
+    from types import SimpleNamespace
+
+    fake = FakeRedis()
+    pool = SimpleNamespace(client=lambda: fake)
+    monkeypatch.setattr("app.services.media_limits.redis_pool", pool)
+    monkeypatch.setattr("app.routers.stored_files.redis_pool", pool)
+    return fake

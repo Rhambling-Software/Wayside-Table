@@ -48,6 +48,12 @@ RECORDING_START_WINDOW_MAX_MINUTES = 1440
 WIKI_EDIT_MODES: tuple[str, ...] = ("gm_only", "own_pages", "everyone", "suggest")
 WIKI_EDIT_MODE_DEFAULT = "own_pages"
 
+#: Who may add pictures and files to a campaign (#1181): everyone who may edit
+#: the page they go on, or only the GMs. Applies to an upload and to a picture
+#: brought in from a web address alike. TEXT + CHECK; a test compares this with
+#: the migration's CHECK.
+MEDIA_ADD_MODES: tuple[str, ...] = ("editors", "gm_only")
+
 #: How characters level (D204, lane 11): by the XP ledger or by milestone
 #: (Settings → General, lane 11 PR 16). TEXT + CHECK; a test compares this
 #: with the migration's CHECK.
@@ -95,6 +101,10 @@ class Campaign(Base):
         CheckConstraint(
             _in_list("wiki_edit_mode", WIKI_EDIT_MODES),
             name="ck_campaigns_wiki_edit_mode",
+        ),
+        CheckConstraint(
+            _in_list("media_add_mode", MEDIA_ADD_MODES),
+            name="ck_campaigns_media_add_mode",
         ),
         CheckConstraint(
             _in_list("advancement", ADVANCEMENT_MODES),
@@ -222,6 +232,11 @@ class Campaign(Base):
         nullable=False,
         default=WIKI_EDIT_MODE_DEFAULT,
         server_default=WIKI_EDIT_MODE_DEFAULT,
+    )
+    # Who may add pictures and files, uploaded or brought in from a web address
+    # (#1181); see MEDIA_ADD_MODES. Enforced on every route that stores one.
+    media_add_mode: Mapped[str] = mapped_column(
+        Text, nullable=False, default="editors", server_default="editors"
     )
     narrative_style: Mapped[str | None] = mapped_column(Text, nullable=True)
     # How characters level (D204, lane 11); see ADVANCEMENT_MODES.

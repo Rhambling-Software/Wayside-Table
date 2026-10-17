@@ -1,0 +1,205 @@
+/* Settings → Files and Admin → Files (#1181): the grid, the table's small
+   preview, the viewer. Tokens only; one column at a phone's width. */
+
+.files__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  align-items: end;
+  margin: 0 0 var(--sp-4);
+}
+
+.files__filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-4);
+}
+
+.files__checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  margin: 0 0 var(--sp-4);
+}
+
+.files__total {
+  margin: 0 0 var(--sp-4);
+}
+.files__total b {
+  font-size: var(--step-1);
+}
+
+.files__grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--sp-3);
+}
+@media (max-width: 30rem) {
+  .files__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.files__card {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.files__thumb {
+  display: grid;
+  place-items: center;
+  height: 10rem;
+  background: var(--paper-sunk);
+  overflow: hidden;
+}
+
+.files__img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.files__icon {
+  display: grid;
+  gap: var(--sp-1);
+  justify-items: center;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+.files__icon svg {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.files__lines {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font: 0.75rem / 1.5 var(--mono, monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  text-align: left;
+}
+
+.files__nopreview {
+  margin: 0;
+  padding: var(--sp-2);
+}
+
+.files__body {
+  display: grid;
+  gap: var(--sp-1);
+  align-content: start;
+  padding: var(--sp-3);
+  min-width: 0;
+}
+
+.files__name {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.files__meta {
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.files__from {
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.files__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding-top: var(--sp-2);
+}
+
+.files__tiny {
+  width: 3rem;
+  height: 3rem;
+  display: grid;
+  place-items: center;
+  background: var(--paper-sunk);
+  border-radius: var(--r-2);
+  overflow: hidden;
+}
+.files__tiny .files__img {
+  width: 3rem;
+  height: 3rem;
+}
+
+.files__more {
+  display: flex;
+  justify-content: center;
+  margin: var(--sp-4) 0 0;
+}
+
+.files__orphans {
+  margin-top: var(--sp-5);
+}
+
+.files__excerpts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+  max-height: 40vh;
+  overflow: auto;
+}
+.files__excerpts blockquote {
+  margin: var(--sp-1) 0 0;
+  padding-left: var(--sp-3);
+  border-left: 2px solid var(--rule-strong);
+  font-size: var(--step--1);
+  overflow-wrap: anywhere;
+}
+
+.files__result {
+  display: grid;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+  font-size: var(--step--1);
+  min-width: 0;
+}
+.files__result .files__img {
+  max-width: 12rem;
+  max-height: 9rem;
+}
+
+/* The viewer: wide, and its picture scrolls inside a box. */
+.modal.fileview {
+  max-width: min(60rem, calc(100vw - 2 * var(--sp-3)));
+}
+.fileview__box {
+  max-height: 65vh;
+  overflow: auto;
+  background: var(--paper-sunk);
+  border-radius: var(--r-2);
+}
+.fileview__img {
+  display: block;
+  max-width: none;
+  height: auto;
+}

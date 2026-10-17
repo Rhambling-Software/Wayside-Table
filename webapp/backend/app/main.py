@@ -59,6 +59,7 @@ from app.routers import (
     setup,
     sheets,
     shelf,
+    stored_files,
     timeslots,
     users,
     votes,
@@ -246,6 +247,8 @@ app.include_router(timeslots.router, prefix="/api", tags=["timeslots"])
 app.include_router(votes.router, prefix="/api", tags=["votes"])
 app.include_router(bot.router, prefix="/api", tags=["bot"])
 app.include_router(admin.router, prefix="/api", tags=["admin"])
+# The Files pages (#1181): Campaign → Settings → Files and Admin → Files.
+app.include_router(stored_files.router, prefix="/api", tags=["files"])
 # First-run setup's own state (#728, PUB-8) — admin-only, mounted beside
 # `admin` because every one of its endpoints is admin-gated too.
 app.include_router(setup.router, prefix="/api", tags=["setup"])

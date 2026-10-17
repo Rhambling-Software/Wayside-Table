@@ -191,7 +191,7 @@ export function LinkSuggestions({ text, entries, entryId, onChange }) {
 
 /* ── The page's picture (D234) ──────────────────────────────────────────── */
 
-export function PagePicture({ campaignId, entry, isGm, onChanged }) {
+export function PagePicture({ campaignId, entry, isGm, mayAdd = true, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [url, setUrl] = useState("");
@@ -217,20 +217,24 @@ export function PagePicture({ campaignId, entry, isGm, onChanged }) {
         <p className="muted">No picture yet.</p>
       )}
       <div className="row-wrap">
-        <label className="btn btn--sm ed-picture__choose">
-          <Icon name="add" /> {entry.image_url ? "Change it" : "Choose a picture"}
-          <input
-            type="file"
-            accept="image/*"
-            className="sr-only"
-            disabled={busy}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (file) run(() => uploadLoreImage(campaignId, entry.id, file));
-            }}
-          />
-        </label>
+        {/* Where only the GMs add pictures and files (#1181), the choosing is
+            theirs; taking the picture away is not adding one. */}
+        {mayAdd && (
+          <label className="btn btn--sm ed-picture__choose">
+            <Icon name="add" /> {entry.image_url ? "Change it" : "Choose a picture"}
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              disabled={busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) run(() => uploadLoreImage(campaignId, entry.id, file));
+              }}
+            />
+          </label>
+        )}
         {entry.image_url && (
           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => run(() => deleteLoreImage(campaignId, entry.id))}>
             Remove it

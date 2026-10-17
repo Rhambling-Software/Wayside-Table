@@ -5,7 +5,9 @@ Security model:
 - Images re-encoded through Pillow — neutralises polyglot/embedded-script files.
 - EXIF metadata stripped before save, after the orientation it asks for has
   been applied to the pixels (#1079).
-- URL import: https-only, SSRF IP blocklist (RFC 1918 + loopback + link-local).
+- URL import: https-only, public addresses only (checked per redirect hop and at
+  the connection), size cap, deadline, content sniffed. One fetcher
+  (:func:`fetch_remote_image`) serves every bring-it-in route (#1181).
 - Files stored under a campaign-scoped path; no user-controlled filename in path.
 - Stored privately and served only through the page's authorised route (#894).
 - Max upload size enforced before reading body.
@@ -108,6 +110,17 @@ _BLOCKED_NETWORKS = [
     ipaddress.ip_network("::1/128"),
     ipaddress.ip_network("fc00::/7"),
     ipaddress.ip_network("fe80::/10"),
+    # Transition prefixes that carry an IPv4 address inside them. No picture
+    # host needs one, and Python calls 64:ff9b::/96 global, so they are
+    # blocked outright (and their embedded IPv4 address is checked as well).
+    ipaddress.ip_network("64:ff9b::/96"),  # NAT64
+    ipaddress.ip_network("64:ff9b:1::/48"),  # local-use NAT64
+    ipaddress.ip_network("2002::/16"),  # 6to4
+    ipaddress.ip_network("2001::/32"),  # Teredo
+    ipaddress.ip_network("fec0::/10"),  # deprecated site-local
+    ipaddress.ip_network("::/96"),  # IPv4-compatible (deprecated)
+    ipaddress.ip_network("224.0.0.0/4"),  # IPv4 multicast
+    ipaddress.ip_network("ff00::/8"),  # IPv6 multicast
 ]
 
 _URL_IMPORT_TIMEOUT = 15.0
@@ -119,11 +132,30 @@ class ImageError(ValueError):
 
 
 def _is_blocked_ip(ip_str: str) -> bool:
+    """Whether *ip_str* is anything but a public address (#1181).
+
+    The listed ranges, and then anything Python does not call global
+    (``0.0.0.0/8``, carrier-grade NAT ``100.64.0.0/10``, documentation and
+    benchmarking ranges, multicast, reserved), so a range nobody thought to
+    list is refused rather than allowed. An IPv4 address written as an IPv6
+    one (``::ffff:10.0.0.1``) is judged as the IPv4 address it is. A scope id
+    (``fe80::1%eth0``) is dropped first; an address that does not parse is
+    blocked."""
     try:
-        addr = ipaddress.ip_address(ip_str)
+        addr = ipaddress.ip_address(ip_str.split("%", 1)[0])
     except ValueError:
         return True
-    return any(addr in net for net in _BLOCKED_NETWORKS)
+    if addr.version == 6:
+        embedded = [addr.ipv4_mapped, addr.sixtofour]
+        if addr.teredo is not None:
+            embedded.append(addr.teredo[1])
+        if addr in ipaddress.ip_network("64:ff9b::/96"):
+            embedded.append(ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF))
+        if any(v4 is not None and _is_blocked_ip(str(v4)) for v4 in embedded):
+            return True
+    if any(addr in net for net in _BLOCKED_NETWORKS):
+        return True
+    return not addr.is_global
 
 
 def _resolve_and_check(hostname: str) -> None:
@@ -1922,49 +1954,181 @@ def restore_exported_image(
     return _validate_and_save(data, campaign_id, entry_id)
 
 
+#: How many redirects a download follows; each hop is checked from scratch.
+_URL_IMPORT_MAX_REDIRECTS = 5
+#: The whole download, redirects included, may take this long.
+_URL_IMPORT_DEADLINE = 30.0
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+
+
+async def _check_fetchable_url(url: str) -> str:
+    """The host of *url* if the server may fetch it, else :class:`ImageError`:
+    https, a host, no credentials, and every address the host resolves to a
+    public one. Run for the address given and again for every redirect."""
+    from urllib.parse import urlparse
+
+    try:
+        parsed = urlparse(url)
+        hostname = parsed.hostname
+        parsed.port  # noqa: B018 - raises ValueError on a bad port
+    except ValueError:
+        raise ImageError("Invalid URL.") from None
+    if parsed.scheme != "https":
+        raise ImageError("Only https:// URLs are supported for image import.")
+    if not hostname:
+        raise ImageError("Invalid URL.")
+    if parsed.username or parsed.password:
+        raise ImageError("Invalid URL.")
+    # getaddrinfo blocks: off the event loop.
+    await asyncio.to_thread(_resolve_and_check, hostname)
+    return hostname
+
+
+class _GuardedBackend:
+    """An httpcore network backend that connects only to public addresses.
+
+    The check before a request resolves the name once; the connection resolves
+    it again, and a hostile DNS server can answer differently the second time
+    (DNS rebinding). This resolves the name itself, refuses any answer that is
+    not public, and connects to the address it checked, so the address that was
+    checked is the address that is connected to. TLS still names the host, so
+    certificates are checked as always."""
+
+    def __init__(self) -> None:
+        import httpcore
+
+        self._inner = httpcore.AnyIOBackend()
+
+    async def connect_tcp(
+        self, host, port, timeout=None, local_address=None, socket_options=None
+    ):
+        results = await asyncio.to_thread(
+            socket.getaddrinfo, host, port, 0, socket.SOCK_STREAM
+        )
+        addresses = [sockaddr[0] for *_rest, sockaddr in results]
+        if not addresses or any(_is_blocked_ip(ip) for ip in addresses):
+            raise ImageError("URL resolves to a private or reserved address")
+        return await self._inner.connect_tcp(
+            addresses[0],
+            port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+
+    async def connect_unix_socket(self, *args, **kwargs):
+        raise ImageError("Invalid URL.")
+
+    async def sleep(self, seconds: float) -> None:
+        await self._inner.sleep(seconds)
+
+
+def _guarded_transport() -> httpx.AsyncHTTPTransport:
+    """An httpx transport whose connections go through :class:`_GuardedBackend`."""
+    import httpcore
+
+    transport = httpx.AsyncHTTPTransport()
+    transport._pool = httpcore.AsyncConnectionPool(
+        ssl_context=httpx.create_ssl_context(),
+        network_backend=_GuardedBackend(),
+        http1=True,
+        http2=False,
+    )
+    return transport
+
+
+async def fetch_remote_image(url: str) -> bytes:
+    """Download a picture from a web address a person gave: the one fetcher
+    behind a page's picture and a picture brought into a page's text (#1181).
+
+    https only, public addresses only (checked before each request, at the
+    connection, and after it), every redirect checked again from scratch, at
+    most :data:`_URL_IMPORT_MAX_REDIRECTS` of them, a size cap read as it
+    arrives, a deadline, and the bytes sniffed: only JPEG, PNG, WebP and GIF
+    are returned, never SVG or HTML. The caller still re-encodes them
+    (:func:`validate_and_reencode`), which strips metadata. Raises
+    :class:`ImageError`, in words that are safe to show."""
+    from urllib.parse import urljoin
+
+    current = (url or "").strip()
+    try:
+        async with asyncio.timeout(_URL_IMPORT_DEADLINE):
+            async with httpx.AsyncClient(
+                timeout=_URL_IMPORT_TIMEOUT,
+                follow_redirects=False,
+                trust_env=False,
+                transport=_guarded_transport(),
+            ) as client:
+                for _hop in range(_URL_IMPORT_MAX_REDIRECTS + 1):
+                    hostname = await _check_fetchable_url(current)
+                    async with client.stream(
+                        "GET",
+                        current,
+                        headers={"Accept": "image/*", "Accept-Encoding": "identity"},
+                    ) as resp:
+                        if resp.status_code in _REDIRECT_STATUSES:
+                            location = resp.headers.get("location")
+                            if not location:
+                                raise ImageError("The site sent a broken redirect.")
+                            current = urljoin(current, location)
+                            continue
+                        if resp.status_code != 200:
+                            raise ImageError(
+                                f"The site refused: it answered {resp.status_code}."
+                            )
+                        # Counted on the wire, never decoded: httpx decodes a
+                        # raw read whole, so a few KB of gzip could otherwise
+                        # become hundreds of MB before the cap was looked at.
+                        encoding = resp.headers.get("content-encoding", "")
+                        if encoding.strip().lower() not in ("", "identity"):
+                            raise ImageError(
+                                "The site sent a compressed file, which Quest "
+                                "Board doesn't accept for pictures."
+                            )
+                        declared = resp.headers.get("content-length")
+                        if declared and declared.isdigit():
+                            if int(declared) > _URL_IMPORT_MAX_BYTES:
+                                raise ImageError(_too_large_words())
+                        chunks: list[bytes] = []
+                        total = 0
+                        async for chunk in resp.aiter_raw(chunk_size=65536):
+                            total += len(chunk)
+                            if total > _URL_IMPORT_MAX_BYTES:
+                                raise ImageError(_too_large_words())
+                            chunks.append(chunk)
+                    # Re-resolve after the fetch to guard against DNS rebinding.
+                    await asyncio.to_thread(_resolve_and_check, hostname)
+                    data = b"".join(chunks)
+                    if not data:
+                        raise ImageError("The address returned nothing.")
+                    allowed_image_type(data)
+                    return data
+                raise ImageError("The address redirected too many times.")
+    except ImageError:
+        raise
+    except TimeoutError:
+        raise ImageError("The site took too long to answer.") from None
+    except httpx.HTTPError:
+        raise ImageError("The address could not be reached from this server.") from None
+    except Exception as exc:  # noqa: BLE001 - told plainly, never with a path
+        log.info("Image download failed: %s", type(exc).__name__)
+        raise ImageError("The address could not be reached from this server.") from None
+
+
+def _too_large_words() -> str:
+    return (
+        "The picture is larger than the "
+        f"{_URL_IMPORT_MAX_BYTES // (1024 * 1024)} MB limit."
+    )
+
+
 async def import_image_from_url(
     url: str,
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
 ) -> str:
     """Fetch a remote image, validate it, persist it. Returns the public URL."""
-    from urllib.parse import urlparse
-
-    parsed = urlparse(url)
-    if parsed.scheme != "https":
-        raise ImageError("Only https:// URLs are supported for image import.")
-    if not parsed.hostname:
-        raise ImageError("Invalid URL.")
-
-    # Check before connecting (guards against obvious private addresses).
-    _resolve_and_check(parsed.hostname)
-
-    try:
-        async with httpx.AsyncClient(
-            timeout=_URL_IMPORT_TIMEOUT, follow_redirects=True
-        ) as client:
-            async with client.stream("GET", url) as resp:
-                if resp.status_code != 200:
-                    raise ImageError(f"Remote server returned {resp.status_code}.")
-                chunks = []
-                total = 0
-                async for chunk in resp.aiter_bytes(chunk_size=65536):
-                    total += len(chunk)
-                    if total > _URL_IMPORT_MAX_BYTES:
-                        raise ImageError(
-                            f"Remote image exceeds maximum size of "
-                            f"{_URL_IMPORT_MAX_BYTES // (1024 * 1024)} MB."
-                        )
-                    chunks.append(chunk)
-                data = b"".join(chunks)
-    except ImageError:
-        raise
-    except Exception as exc:
-        raise ImageError(f"Failed to fetch image: {exc}") from exc
-
-    # Re-resolve after fetch to guard against DNS rebinding.
-    _resolve_and_check(parsed.hostname)
-
+    data = await fetch_remote_image(url)
     # The decode is off the event loop, like the upload route's (#1078).
     return await run_off_loop(_validate_and_save, data, campaign_id, entry_id)
 
