@@ -137,11 +137,14 @@ jobs:
           for comp in backend frontend bot; do
             image="${REGISTRY}/quest-board-${comp}"
             tags=(-t "${image}:${version}")
-            [ -n "$publish_latest" ] && tags+=(-t "${image}:latest")
+            if [ -n "$publish_latest" ]; then tags+=(-t "${image}:latest"); fi
 
             echo "Building ${comp}-prod -> ${image}:${version}"
             docker build --target "${comp}-prod" "${tags[@]}" .
 
             docker push "${image}:${version}"
-            [ -n "$publish_latest" ] && docker push "${image}:latest"
+            # An `if`, not `[ … ] && …`: for a prerelease the test is false, and as
+            # the loop's last command that made the step exit 1 after every image
+            # had been pushed (v4.6.0-rc1).
+            if [ -n "$publish_latest" ]; then docker push "${image}:latest"; fi
           done
