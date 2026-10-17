@@ -108,7 +108,7 @@ async def get_attention_items(
     # Independent of campaign membership — an administrator with no campaigns
     # of their own can still be the server's owner-to-be — so this is checked
     # before the membership short-circuit below.
-    offer = await ownership_service.get_open_server_offer(db)
+    offer = await ownership_service.get_open_server_offer(db, expire=False)
     if offer is not None and offer.to_user_id == user_id:
         items.append(
             AttentionItem(

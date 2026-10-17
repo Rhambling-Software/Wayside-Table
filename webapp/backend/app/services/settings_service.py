@@ -695,6 +695,35 @@ class EncryptedSettingsAudit:
         return bool(self.undecryptable) or self.campaign_keys_undecryptable > 0
 
 
+async def upgrade_plaintext_settings(db: AsyncSession) -> list[str]:
+    """Rewrite every plaintext _ENCRYPTED_KEYS row through ``encrypt_setting``
+    and commit (#428). Idempotent: an already-encrypted row is left alone.
+
+    This is the only write in the secrets audit. It runs at startup and never
+    from a GET (#1178); ``read_encrypted_settings_audit`` only reports.
+    Returns the keys it upgraded. Each one is logged, because a credential that
+    was readable in every backup taken until now should be rotated.
+    """
+    result = await db.execute(
+        select(AppSetting).where(AppSetting.key.in_(sorted(_ENCRYPTED_KEYS)))
+    )
+    upgraded: list[str] = []
+    for row in result.scalars().all():
+        if row.value is None or is_encrypted(row.value):
+            continue
+        row.value = encrypt_setting(row.value)
+        upgraded.append(row.key)
+        log.warning(
+            "Setting %r was stored in PLAINTEXT and has been re-encrypted. "
+            "It was readable in the database and in every backup taken "
+            "until now — rotate this credential.",
+            row.key,
+        )
+    if upgraded:
+        await db.commit()
+    return upgraded
+
+
 async def audit_encrypted_settings(
     db: AsyncSession, *, reencrypt: bool = True
 ) -> EncryptedSettingsAudit:
@@ -722,7 +751,8 @@ async def audit_encrypted_settings(
     rotated, and the operator needs to know which ones to rotate.
 
     *reencrypt=False* makes this a pure read, for callers that only want to
-    report (a health endpoint, a test).
+    report (a test). A route should call ``read_encrypted_settings_audit``
+    instead, so the scan in test_get_routes_do_not_write sees no write (#1178).
 
     **#879 item 2, campaigns' own keys.** `campaign_ai_settings.llm_api_key`/
     `asr_api_key` are always written already-encrypted (`encrypt_secret`, on
@@ -733,33 +763,33 @@ async def audit_encrypted_settings(
     "Campaigns' own keys (N)" line means something instead of always reading
     zero.
     """
+    upgraded = await upgrade_plaintext_settings(db) if reencrypt else []
+    audit = await read_encrypted_settings_audit(db)
+    if upgraded:
+        audit.encrypted = [k for k in audit.encrypted if k not in upgraded]
+        audit.reencrypted = upgraded
+    return audit
+
+
+async def read_encrypted_settings_audit(db: AsyncSession) -> EncryptedSettingsAudit:
+    """The report half of ``audit_encrypted_settings``: writes nothing.
+
+    A plaintext row is listed in ``reencrypted`` (it is what a startup would
+    upgrade); an undecryptable one in ``undecryptable``.
+    """
     result = await db.execute(
         select(AppSetting).where(AppSetting.key.in_(sorted(_ENCRYPTED_KEYS)))
     )
     rows = list(result.scalars().all())
 
     audit = EncryptedSettingsAudit(encrypted=[], reencrypted=[], undecryptable=[])
-    changed = False
 
     for row in rows:
         if row.value is None:
             continue
 
         if not is_encrypted(row.value):
-            # Plaintext. The value is readable as-is, so it can be re-encrypted
-            # without needing the old key.
-            if reencrypt:
-                row.value = encrypt_setting(row.value)
-                changed = True
-                audit.reencrypted.append(row.key)
-                log.warning(
-                    "Setting %r was stored in PLAINTEXT and has been re-encrypted. "
-                    "It was readable in the database and in every backup taken "
-                    "until now — rotate this credential.",
-                    row.key,
-                )
-            else:
-                audit.reencrypted.append(row.key)
+            audit.reencrypted.append(row.key)
             continue
 
         try:
@@ -768,9 +798,6 @@ async def audit_encrypted_settings(
             audit.undecryptable.append(row.key)
             continue
         audit.encrypted.append(row.key)
-
-    if changed:
-        await db.commit()
 
     from app.crypto import decrypt_secret
     from app.models.campaign_ai_settings import CampaignAiSettings

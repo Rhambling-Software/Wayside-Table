@@ -233,6 +233,30 @@ async def test_an_expired_offer_cannot_be_accepted(admin_user: User, db: AsyncSe
     assert offer.outcome == "expired"
 
 
+async def test_a_stale_server_offer_reads_as_gone_and_the_task_resolves_it(
+    admin_user: User, db: AsyncSession
+):
+    """#1178: reads do not resolve a stale offer; expire_due_offers does."""
+    admin_user.is_server_owner = True
+    recipient = await _make_admin(db)
+    offer = ServerOwnershipOffer(
+        from_user_id=admin_user.id,
+        to_user_id=recipient.id,
+        created_at=datetime.now(timezone.utc) - timedelta(days=8),
+        expires_at=datetime.now(timezone.utc) - timedelta(days=1),
+    )
+    db.add(offer)
+    await db.flush()
+
+    assert await ownership_service.get_open_server_offer(db, expire=False) is None
+    await db.refresh(offer)
+    assert offer.resolved_at is None
+
+    assert await ownership_service.expire_due_offers(db) == 1
+    await db.refresh(offer)
+    assert offer.outcome == "expired"
+
+
 # ── D56: who a GM can find by name ──────────────────────────────────────────
 
 

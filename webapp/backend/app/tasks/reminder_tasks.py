@@ -6112,6 +6112,29 @@ async def _prune_generation_results_async() -> None:
         )
 
 
+@celery_app.task(name="app.tasks.reminder_tasks.expire_ownership_offers")
+def expire_ownership_offers() -> None:
+    """Resolve ownership offers (campaign and server) past their expiry (#1178).
+
+    Runs every five minutes via Celery Beat. Reads no longer do this, so it is
+    what records the expiry and notifies the offering owner. Idempotent.
+    """
+    import asyncio
+
+    asyncio.run(_expire_ownership_offers_async())
+
+
+async def _expire_ownership_offers_async() -> int:
+    from app.database import task_session
+    from app.services import ownership_service
+
+    async with task_session() as db:
+        n = await ownership_service.expire_due_offers(db)
+    if n:
+        logger.info("expire_ownership_offers: resolved %d stale offer(s)", n)
+    return n
+
+
 @celery_app.task(
     bind=True,
     max_retries=3,
