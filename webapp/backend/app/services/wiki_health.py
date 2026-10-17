@@ -28,6 +28,7 @@ import re
 import uuid
 from dataclasses import dataclass, field
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -59,6 +60,7 @@ class HealthReport:
     possible_duplicates: list[dict] = field(default_factory=list)
     orphans: list[dict] = field(default_factory=list)
     stale: list[dict] = field(default_factory=list)
+    outside_pictures: list[dict] = field(default_factory=list)
 
 
 def _page_out(entry: LoreEntry) -> dict:
@@ -521,10 +523,11 @@ async def report(db: AsyncSession, campaign_id: uuid.UUID) -> HealthReport:
         possible_duplicates=await _possible_duplicates(pages),
         orphans=await _orphans(db, campaign_id, pages),
         stale=await _stale(db, campaign_id, pages),
+        outside_pictures=_outside_picture_pages(pages),
     )
 
 
-__all__ = ["HealthReport", "report"]
+__all__ = ["HealthReport", "report", "bring_pictures_in"]
 
 
 # -- "Link it" (D301) ---------------------------------------------------------
@@ -675,6 +678,188 @@ async def link_mention(
         mentioner=updated,
         target=target,
         written=written,
+        version_id=made["version_id"],
+        undo_version_id=made["snapshot_id"],
+    )
+
+
+# -- "Pictures still on other sites" (#1181) ----------------------------------
+
+#: A picture in the page's text whose address is on another site. The same
+#: shape the renderer reads as a picture (``_RENDERER_IMAGE``), with the
+#: address captured. The page draws only pictures stored here (#1138); one of
+#: these is shown as a link until it is brought in.
+_OUTSIDE_IMAGE = re.compile(r"!\[([^\]\n]{0,200})\]\(([^()\s]{1,1000})\)")
+_OUTSIDE_ADDRESS = re.compile(r"https?://", re.IGNORECASE)
+#: How many pictures one press of "Bring it in" fetches at most.
+BRING_IN_CAP = 10
+PICTURE_GONE = "That picture is gone; the page has changed."
+
+
+def outside_pictures(body: str | None) -> list[tuple[int, int, str]]:
+    """``(start, end, address)`` of every picture in *body* whose address is on
+    another site, in order; *start* and *end* are the address's own positions
+    in *body*. Pictures inside fenced code or an inline code span are text,
+    not pictures, and are not found."""
+    body = body or ""
+    if len(body) > _BODY_SCAN_CAP:
+        return []
+    parts = _EOL.split(body)
+    lines = parts[0::2]
+    breaks = parts[1::2]
+    fenced = _fenced_either(lines)
+    masked_lines = [
+        " " * len(line) if inside else _RENDERER_CODE.sub(_blank, line)
+        for line, inside in zip(lines, fenced, strict=True)
+    ]
+    masked = "".join(
+        line + (breaks[i] if i < len(breaks) else "")
+        for i, line in enumerate(masked_lines)
+    )
+    return [
+        (m.start(2), m.end(2), m.group(2))
+        for m in _OUTSIDE_IMAGE.finditer(masked)
+        if _OUTSIDE_ADDRESS.match(m.group(2))
+    ]
+
+
+def _host(address: str) -> str:
+    from urllib.parse import urlsplit
+
+    try:
+        return urlsplit(address).hostname or ""
+    except ValueError:
+        return ""
+
+
+def _outside_picture_pages(pages: list[LoreEntry]) -> list[dict]:
+    out = []
+    for page in pages:
+        found = outside_pictures(page.body)
+        if not found:
+            continue
+        addresses = list(dict.fromkeys(a for _s, _e, a in found))
+        out.append(
+            {
+                **_page_out(page),
+                "count": len(addresses),
+                "pictures": [
+                    {"url": a, "host": _host(a)} for a in addresses[:BRING_IN_CAP]
+                ],
+            }
+        )
+    return out[:_LIST_CAP]
+
+
+@dataclass
+class BroughtIn:
+    page: LoreEntry
+    brought_in: list[dict]
+    failed: list[dict]
+    remaining: int
+    version_id: uuid.UUID
+    undo_version_id: uuid.UUID
+
+
+async def bring_pictures_in(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    *,
+    editor_id: uuid.UUID,
+    url: str | None = None,
+) -> BroughtIn:
+    """Bring the page's outside pictures in (all, at most :data:`BRING_IN_CAP`,
+    or just *url*): each is downloaded once and stored as the page's
+    attachment, and the page's text is rewritten to the stored address as
+    *editor_id*'s ordinary edit (a version, the link index, Recent changes), so
+    it shows in History and can be undone. GM-only; the caller checks that.
+
+    A picture that cannot be fetched stays a link and is listed in ``failed``
+    with the reason. Nothing is saved when none could be brought in, or when
+    the page changed while the pictures were downloading (409); a picture
+    stored for text that is no longer there is taken back."""
+    from app.services import lore_service, picture_import
+
+    page = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if page is None or page.proposed_by_bot:
+        raise LinkMentionError(404, "Lore entry not found")
+    addresses = list(dict.fromkeys(a for _s, _e, a in outside_pictures(page.body)))
+    if url is not None:
+        if url not in addresses:
+            raise LinkMentionError(409, PICTURE_GONE)
+        addresses = [url]
+    if not addresses:
+        raise LinkMentionError(409, PICTURE_GONE)
+
+    stored: dict[str, object] = {}
+    failed: list[dict] = []
+    for address in addresses[:BRING_IN_CAP]:
+        try:
+            stored[address] = await picture_import.fetch_and_attach(
+                db, page, address, editor_id
+            )
+        except picture_import.BringInError as exc:
+            failed.append({"url": address, "detail": exc.detail})
+        except HTTPException:
+            # Over the fetch limit (or the counter is down): what was stored
+            # for this press is taken back, and the refusal is the answer.
+            for name in list(stored):
+                await picture_import.discard(db, campaign_id, stored[name])
+            raise
+    if not stored:
+        # Every one failed: the first reason is the answer (the rate limit's
+        # own refusal has already propagated).
+        raise LinkMentionError(422, failed[0]["detail"])
+
+    async def take_back(names: list[str]) -> None:
+        for name in names:
+            await picture_import.discard(db, campaign_id, stored[name])
+
+    # Held until this request ends: the text read below is the text saved over.
+    await db.execute(
+        select(LoreEntry.version_id).where(LoreEntry.id == entry_id).with_for_update()
+    )
+    page = await lore_service.get_lore_entry(db, entry_id, campaign_id, fresh=True)
+    if page is None:
+        await take_back(list(stored))
+        raise LinkMentionError(404, "Lore entry not found")
+    body = page.body or ""
+    new_body = body
+    used: set[str] = set()
+    for start, end, address in reversed(outside_pictures(body)):
+        att = stored.get(address)
+        if att is None:
+            continue
+        stored_address = f"/api/campaigns/{campaign_id}/files/{att.id}"
+        new_body = new_body[:start] + stored_address + new_body[end:]
+        used.add(address)
+    await take_back([a for a in stored if a not in used])
+    if not used:
+        raise LinkMentionError(409, PICTURE_GONE)
+    if len(new_body) > MAX_BODY:
+        await take_back(list(used))
+        raise LinkMentionError(422, "The page is too long to bring these in.")
+
+    made: dict = {}
+    updated = await lore_service.update_lore_entry(
+        db, page, {"body": new_body}, editor_id=editor_id, made=made
+    )
+    failed = [f for f in failed if f["url"] not in used]
+    left = len({a for _s, _e, a in outside_pictures(new_body)})
+    return BroughtIn(
+        page=updated,
+        brought_in=[
+            {
+                "from": address,
+                "to": f"/api/campaigns/{campaign_id}/files/{stored[address].id}",
+                "attachment_id": str(stored[address].id),
+            }
+            for address in addresses
+            if address in used
+        ],
+        failed=failed,
+        remaining=left,
         version_id=made["version_id"],
         undo_version_id=made["snapshot_id"],
     )

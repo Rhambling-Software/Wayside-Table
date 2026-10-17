@@ -99,10 +99,12 @@ from app.services import (
     invite_service,
     lore_service,
     loot_service,
+    media_limits,
     milestone_service,
     notification_service,
     notification_settings_service,
     npc_service,
+    picture_import,
     ownership_service,
     planning_service,
     prep_service,
@@ -4733,6 +4735,9 @@ class WikiSettingsUpdate(BaseModel):
     null goes back to Pathfinder's seven."""
 
     edit_mode: Literal["gm_only", "own_pages", "everyone", "suggest"] | None = None
+    #: "Who can add pictures and files" (#1181): ``editors`` (everyone who can
+    #: edit the page, the default) or ``gm_only``.
+    media_add_mode: Literal["editors", "gm_only"] | None = None
     reputation_levels: list[ReputationLevelIn] | None = None
 
 
@@ -4746,6 +4751,7 @@ async def _wiki_settings_out(
     levels = await wiki_settings_service.reputation_levels(db, campaign_id)
     return {
         "edit_mode": reader.edit_mode,
+        "media_add_mode": await media_limits.media_add_mode(db, campaign_id),
         "reputation_levels": [
             {"id": level.id, "position": level.position, "name": level.name}
             for level in levels
@@ -4799,6 +4805,24 @@ async def update_wiki_settings(
                 target_type="campaign",
                 target_id=str(campaign_id),
                 context={"from": before, "to": data.edit_mode},
+            )
+    if "media_add_mode" in fields and data.media_add_mode is not None:
+        campaign = await db.get(Campaign, campaign_id)
+        if campaign.media_add_mode != data.media_add_mode:
+            before = campaign.media_add_mode
+            campaign.media_add_mode = data.media_add_mode
+            await audit_service.log_event(
+                db,
+                event="campaign.media_add_mode_changed",
+                description=(
+                    "Who can add pictures and files changed from "
+                    f"{before} to {data.media_add_mode}"
+                ),
+                actor_id=current_user.id,
+                campaign_id=campaign_id,
+                target_type="campaign",
+                target_id=str(campaign_id),
+                context={"from": before, "to": data.media_add_mode},
             )
     if "reputation_levels" in fields:
         if data.reputation_levels is None:
@@ -4917,6 +4941,63 @@ async def link_wiki_mention(
     }
 
 
+class BringPicturesIn(BaseModel):
+    #: One picture's address; omitted, every outside picture on the page
+    #: (at most ten) is brought in.
+    url: str | None = Field(default=None, max_length=2000)
+
+
+@router.post("/{campaign_id}/lore/{entry_id}/bring-pictures-in")
+async def bring_wiki_pictures_in(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    data: BringPicturesIn,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Wiki health's "Bring it in" for "Pictures still on other sites" (#1181):
+    download the page's outside pictures once, store them as the page's files,
+    and rewrite the text to the stored addresses as this GM's ordinary edit
+    (shown in History; ``undo_version_id`` puts it back, as for "Link it").
+
+    ``failed`` lists any picture that could not be fetched, with the reason; it
+    stays a link. 409 when the pictures are no longer in the text, 422 when
+    none could be brought in (the reason), 429 over the fetch limit (30 a
+    person, 60 a campaign, in ten minutes). Nothing changes on an error."""
+    try:
+        done = await wiki_health.bring_pictures_in(
+            db, campaign_id, entry_id, editor_id=current_user.id, url=data.url
+        )
+    except wiki_health.LinkMentionError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+    from app.services import audit_service
+
+    await audit_service.log_event(
+        db,
+        event="lore.pictures_brought_in",
+        description="Pictures were brought in from Wiki health",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="lore_entry",
+        target_id=str(entry_id),
+        context={
+            "count": len(done.brought_in),
+            "failed": len(done.failed),
+            "version_id": str(done.version_id),
+            "undo_version_id": str(done.undo_version_id),
+        },
+    )
+    await db.commit()
+    return {
+        "page": {"id": str(done.page.id), "title": done.page.title},
+        "brought_in": done.brought_in,
+        "failed": done.failed,
+        "remaining": done.remaining,
+        "version_id": str(done.version_id),
+        "undo_version_id": str(done.undo_version_id),
+    }
+
+
 @router.get("/{campaign_id}/wiki/health")
 async def get_wiki_health(
     campaign_id: uuid.UUID,
@@ -4931,6 +5012,8 @@ async def get_wiki_health(
         "possible_duplicates": report.possible_duplicates,
         "orphans": report.orphans,
         "stale": report.stale,
+        # Pages whose text links a picture on another site (#1181).
+        "outside_pictures": report.outside_pictures,
     }
 
 
@@ -6432,6 +6515,7 @@ async def upload_lore_image(
     from app.services.image_service import ImageError, save_uploaded_image
 
     entry = await _picture_page(db, campaign_id, entry_id, current_user)
+    await media_limits.require_may_add(db, campaign_id, current_user.id)
 
     from app.config import settings
 
@@ -6449,6 +6533,7 @@ async def upload_lore_image(
         )
 
     entry.image_url = image_url
+    _note_page_picture(entry, current_user.id)
     await db.commit()
     return {"image_url": image_url}
 
@@ -6488,6 +6573,18 @@ async def download_lore_image(
     return resp
 
 
+def _note_page_picture(
+    entry: LoreEntry, user_id: uuid.UUID, source_url: str | None = None
+) -> None:
+    """Record who set a page's picture and when, and (for one brought in from
+    a web address) where from and when it was fetched (#1181)."""
+    now = datetime.now(timezone.utc)
+    entry.image_added_by_id = user_id
+    entry.image_added_at = now
+    entry.image_source_url = source_url
+    entry.image_fetched_at = now if source_url else None
+
+
 class _ImageFromUrlRequest(BaseModel):
     url: str
 
@@ -6500,7 +6597,7 @@ async def import_lore_image_from_url(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     body: _ImageFromUrlRequest,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Fetch a remote image by URL and store it for a lore entry (GM only,
@@ -6520,6 +6617,7 @@ async def import_lore_image_from_url(
             status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found."
         )
 
+    await media_limits.charge_fetch(campaign_id, current_user.id)
     try:
         image_url = await import_image_from_url(body.url, campaign_id, entry_id)
     except ImageError as exc:
@@ -6528,6 +6626,7 @@ async def import_lore_image_from_url(
         )
 
     entry.image_url = image_url
+    _note_page_picture(entry, current_user.id, body.url.strip())
     await db.commit()
     return {"image_url": image_url}
 
@@ -6550,6 +6649,10 @@ async def delete_lore_image(
 
     delete_image(campaign_id, entry_id)
     entry.image_url = None
+    entry.image_source_url = None
+    entry.image_fetched_at = None
+    entry.image_added_by_id = None
+    entry.image_added_at = None
     await db.commit()
 
 
@@ -6604,6 +6707,7 @@ async def upload_lore_attachment(
     from app.config import settings
 
     entry = await _picture_page(db, campaign_id, entry_id, current_user)
+    await media_limits.require_may_add(db, campaign_id, current_user.id)
     try:
         data = await files_service.read_upload(file, settings.media_max_upload_bytes)
         attachment = await handout_service.add_attachment(
@@ -6615,6 +6719,58 @@ async def upload_lore_attachment(
         )
     await db.commit()
     return _attachment_response(attachment)
+
+
+class PictureFromUrlRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=2000)
+
+
+class BroughtInPicture(AttachmentResponse):
+    #: The stored address to write into the page's text instead of the outside
+    #: one: ``/api/campaigns/{cid}/files/{id}``.
+    url: str
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/attachments/from-url",
+    response_model=BroughtInPicture,
+    status_code=status.HTTP_201_CREATED,
+)
+async def bring_picture_in_from_url(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    body: PictureFromUrlRequest,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> BroughtInPicture:
+    """Bring a picture in from a web address (#1181): the server downloads it
+    once and stores it as a picture attached to this page; the editor then
+    writes ``url`` into the text in place of the outside address.
+
+    Anyone who may edit the page directly may (the same rule as uploading a
+    picture to it), and the campaign's "Who can add pictures and files" is
+    asked as for any upload. A suggestion fetches nothing: this runs only when
+    someone who may edit asks, so accepting a suggestion is where its outside
+    pictures can be brought in (Wiki health lists them).
+
+    The fetch is the page-picture fetcher: https, public addresses only, every
+    redirect checked, size-capped, sniffed as JPEG, PNG, WebP or GIF (never
+    SVG or HTML), re-encoded with metadata stripped. At most 30 a person and
+    60 a campaign in ten minutes (429). The address and the time are kept on
+    the file, for GMs and admins."""
+    entry = await _picture_page(db, campaign_id, entry_id, current_user)
+    await media_limits.require_may_add(db, campaign_id, current_user.id)
+    try:
+        attachment = await picture_import.fetch_and_attach(
+            db, entry, body.url, current_user.id
+        )
+    except picture_import.BringInError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+    await db.commit()
+    out = _attachment_response(attachment)
+    return BroughtInPicture(
+        **out.model_dump(), url=f"/api/campaigns/{campaign_id}/files/{attachment.id}"
+    )
 
 
 @router.get(
