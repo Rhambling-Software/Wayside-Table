@@ -664,6 +664,7 @@ def everything() -> dict:
                 {"visibility": "gm", "content": "g"},
             ],
             "attendance": [{"member_key": "m0", "attended": True}],
+            "line_of_the_night": {"kind": "quote", "text": "A line", "speaker": "Wren"},
         }
         for i in range(3)
     ]
