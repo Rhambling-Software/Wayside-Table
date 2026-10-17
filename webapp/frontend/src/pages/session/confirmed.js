@@ -8,10 +8,10 @@
  * drawing's lead adds up to five at a table of six.
  */
 
-import { tallyOf } from "../../components/session/roster.js";
+import { NO_PLAYERS_ANSWERED, playersOf, tallyOf } from "../../components/session/roster.js";
 import { countWord, countWordCap, daysAway, weekdayOf } from "./sessionText.js";
 
-export const playersOf = (roster) => (roster ?? []).filter((r) => r.role !== "gm");
+export { playersOf };
 
 /**
  * "Three in, one maybe, one out." — only the answers there are. With no
@@ -29,7 +29,7 @@ export function tallyWords(roster, me) {
   if (!parts.length) {
     if (!players.length) return "";
     const mine = (roster ?? []).find((r) => r.user_id === me);
-    return mine?.status ? "No players have answered yet." : "Nobody has answered yet.";
+    return mine?.status ? `${NO_PLAYERS_ANSWERED}.` : "Nobody has answered yet.";
   }
   const s = parts.join(", ");
   return `${s.charAt(0).toUpperCase()}${s.slice(1)}.`;

@@ -29,6 +29,25 @@ export function tallyOf(roster) {
   return { yes: count("yes"), maybe: count("maybe"), no: count("no"), answered, of: roster.length };
 }
 
+/** The rows that are players: the GM who set the time is not who the question is for (#812). */
+export const playersOf = (roster) => (roster ?? []).filter((r) => r.role !== "gm");
+
+/** Said when no player has answered, whether or not the GM has (#1175, #1202). */
+export const NO_PLAYERS_ANSWERED = "No players have answered yet";
+
+/**
+ * The counter over "Are you in?" — the one line both This week and the session
+ * page print, so they cannot count differently. Players only: "4 of 5 players
+ * have answered", "No players have answered yet" when only the GM has, and ""
+ * (print nothing) when there are no players. No full stop; the caller adds it.
+ */
+export function answeredLine(roster) {
+  const t = tallyOf(playersOf(roster));
+  if (!t.of) return "";
+  if (!t.answered) return NO_PLAYERS_ANSWERED;
+  return `${t.answered} of ${t.of} players have answered`;
+}
+
 /** The GM's row first — they run the table — then everybody else, as given. */
 export const rosterOrder = (roster) => [
   ...roster.filter((r) => r.role === "gm"),
