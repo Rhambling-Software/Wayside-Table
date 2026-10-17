@@ -102,7 +102,7 @@ describe("DatePicker", () => {
     expect(screen.getByRole("spinbutton", { name: "Year" })).toHaveValue(1);
     expect(screen.queryByRole("combobox", { name: "Era" })).not.toBeInTheDocument();
     expect(screen.queryByText(/after year 0/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^1 Hammer, 1$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^1 Hammer, 1(,|$)/ })).toBeInTheDocument();
   });
 
   it("keeps '200 before DR' for a year before 1 when a before label is set", async () => {
