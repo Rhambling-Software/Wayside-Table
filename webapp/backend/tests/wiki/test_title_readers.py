@@ -309,7 +309,7 @@ PAGE_TITLES = {
     ),
     # The Files pages (#1181): the GM reads every page by its own name.
     ("services/stored_files.py", "gather", "entry"): (
-        2,
+        3,
         "the Files page is GM-only (require_gm): a GM reads every page",
     ),
     ("services/stored_files.py", "resolve", "entry"): (
