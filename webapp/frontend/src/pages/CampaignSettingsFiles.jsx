@@ -43,7 +43,7 @@ import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
 import { settingsSection } from "../shell/settingsSections.js";
 import { fetchCampaignFile, fetchCampaignFiles, removeCampaignFile } from "../api/storedFiles.js";
 import { fileSize } from "../utils/fileSize.js";
-import { PictureViewer, Preview, fileName, kindWord, when, whyUnused } from "./filesShared.jsx";
+import { PictureViewer, Preview, fileName, fileTitle, kindWord, when, whyUnused } from "./filesShared.jsx";
 import "./filesShared.css";
 
 const SECTION = settingsSection("files");
@@ -82,7 +82,7 @@ const files = (n) => `${n} ${n === 1 ? "file" : "files"}`;
 /* ── One file's buttons ──────────────────────────────────────────────────── */
 
 function FileActions({ f, onView, onRemove }) {
-  const name = fileName(f);
+  const name = fileTitle(f);
   const isPicture = f.preview?.kind === "image";
   return (
     <div className="files__acts">
@@ -125,7 +125,9 @@ function Card({ f, onView, onRemove }) {
         <Preview f={f} />
       </div>
       <div className="files__body">
-        <p className="files__name">{fileName(f)}</p>
+        <p className="files__name">
+          {fileName(f)} <span className="files__sub">· {fileSize(f.bytes)}, {when(f.added_at)}</span>
+        </p>
         <p className="files__meta">
           {fileSize(f.bytes)} · {who(f)}
         </p>
@@ -155,13 +157,13 @@ function Grid({ rows, onView, onRemove }) {
 
 function FileTable({ rows, onView, onRemove, caption }) {
   const columns = [
-    { key: "preview", label: "Preview" },
-    { key: "file", label: "File" },
+    { key: "preview", label: "Preview", bare: true },
+    { key: "file", label: "File", bare: true },
     { key: "size", label: "Size", align: "right" },
     { key: "added", label: "Added" },
     { key: "from", label: "Downloaded from" },
     { key: "used", label: "Used" },
-    { key: "acts", label: "Actions" },
+    { key: "acts", label: "Actions", bare: true },
   ];
   const data = rows.map((f) => ({
     id: f.id,
@@ -170,14 +172,18 @@ function FileTable({ rows, onView, onRemove, caption }) {
         <Preview f={f} />
       </span>
     ),
-    file: fileName(f),
+    file: (
+      <>
+        {fileName(f)} <span className="files__sub">· {fileSize(f.bytes)}, {when(f.added_at)}</span>
+      </>
+    ),
     size: fileSize(f.bytes),
     added: who(f),
     from: f.source_url ? <span className="files__from">{f.source_url}</span> : <span className="faint">Uploaded</span>,
     used: <UsedOn f={f} />,
     acts: <FileActions f={f} onView={onView} onRemove={onRemove} />,
   }));
-  return <Table label={caption} columns={columns} rows={data} rowKey={(r) => r.id} />;
+  return <Table label={caption} columns={columns} rows={data} stack rowKey={(r) => r.id} />;
 }
 
 function List({ rows, view, onView, onRemove, caption }) {
@@ -443,7 +449,7 @@ function Files({ campaignId }) {
       <PictureViewer
         open={Boolean(viewing)}
         onClose={() => setViewing(null)}
-        title={viewing ? fileName(viewing) : "Picture"}
+        title={viewing ? fileTitle(viewing) : "Picture"}
         src={viewing?.view_url}
         alt={viewing ? (viewing.map?.name ?? viewing.page?.title ?? kindWord(viewing)) : ""}
       />

@@ -186,7 +186,7 @@ export function StartFromThisDialog({ open, onClose, campaign, mode }) {
   );
 
   return (
-    <Modal open={open} onClose={onClose} title={title} actions={actions} className="qb-start">
+    <Modal open={open} onClose={onClose} title={title} actions={actions} stickyFoot className="qb-start">
       {!setup && !loadFailed && <Busy>Loading the choices…</Busy>}
       {loadFailed && <InlineError>The choices could not be loaded. Close this and try again.</InlineError>}
       {setup && (

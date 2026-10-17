@@ -96,6 +96,22 @@ describe("DatePicker", () => {
     expect(screen.getByRole("button", { name: /^1 Hammer, 1 before DR/ })).toBeInTheDocument();
   });
 
+  it("shows just the year number when the calendar's era has no label", () => {
+    const bare = { ...HARPTOS, era: { label: "", before_label: "" } };
+    render(<DatePicker definition={bare} initial={day(1, 0, 1)} onChange={() => {}} />);
+    expect(screen.getByRole("spinbutton", { name: "Year" })).toHaveValue(1);
+    expect(screen.queryByRole("combobox", { name: "Era" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/after year 0/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^1 Hammer, 1$/ })).toBeInTheDocument();
+  });
+
+  it("keeps '200 before DR' for a year before 1 when a before label is set", async () => {
+    render(<DatePicker definition={HARPTOS} initial={day(-200, 0, 1)} onChange={() => {}} />);
+    expect(screen.getByRole("spinbutton", { name: "Year" })).toHaveValue(200);
+    expect(screen.getByRole("option", { name: "before DR" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^1 Hammer, 200 before DR/ })).toBeInTheDocument();
+  });
+
   it("says the moons' phases as text, for the day in focus", async () => {
     render(<DatePicker definition={HARPTOS} initial={day(1, 0, 15)} onChange={() => {}} />);
     expect(screen.getByRole("button", { name: /^15 Hammer, 1 DR.*Selûne full/ })).toBeInTheDocument();

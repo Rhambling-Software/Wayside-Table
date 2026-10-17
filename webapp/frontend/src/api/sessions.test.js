@@ -12,6 +12,7 @@ import {
   dismissAttendanceProposals,
   fetchAttendanceProposals,
   fetchAuditLog,
+  fetchLatestSummarisationRun,
   fetchRetentionPolicy,
   updateRetentionPolicy,
 } from "./sessions.js";
@@ -159,5 +160,20 @@ describe("sessions API client — retention policy (#119)", () => {
         transcript_months: 6,
       }),
     });
+  });
+});
+
+describe("fetchLatestSummarisationRun", () => {
+  it("answers null when the session has no run (a 404), without an error", async () => {
+    request.mockRejectedValue(Object.assign(new Error("No summarisation run"), { status: 404 }));
+    await expect(fetchLatestSummarisationRun("s1")).resolves.toBeNull();
+    expect(request).toHaveBeenCalledWith("/api/sessions/s1/summarisation-runs/latest");
+  });
+
+  it("passes the run through, and still rejects any other failure", async () => {
+    request.mockResolvedValueOnce({ id: "run-1" });
+    await expect(fetchLatestSummarisationRun("s1")).resolves.toEqual({ id: "run-1" });
+    request.mockRejectedValueOnce(Object.assign(new Error("boom"), { status: 500 }));
+    await expect(fetchLatestSummarisationRun("s1")).rejects.toThrow("boom");
   });
 });

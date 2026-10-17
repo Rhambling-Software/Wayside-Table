@@ -247,10 +247,14 @@ export const restoreTranscript = (sessionId) =>
   request(`/api/sessions/${sessionId}/transcript/restore`, { method: "POST" });
 
 // The run behind the current summary (#332, #358) — GM-only, and 404s for a
-// session summarised before runs were recorded. Callers treat a rejection as
-// "no record", never as an error worth showing.
+// session summarised before runs were recorded, or one with no run yet. That
+// 404 is an answer, not a failure: it resolves to `null` ("no run"), so no
+// caller treats it as an error. Any other failure still rejects.
 export const fetchLatestSummarisationRun = (sessionId) =>
-  request(`/api/sessions/${sessionId}/summarisation-runs/latest`);
+  request(`/api/sessions/${sessionId}/summarisation-runs/latest`).catch((err) => {
+    if (err?.status === 404) return null;
+    throw err;
+  });
 
 // Everything that happened, timestamped (#568). Member-readable, exactly like
 // the summary it sits under — and it answers 200 with an empty list for a

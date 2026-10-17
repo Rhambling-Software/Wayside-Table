@@ -192,8 +192,9 @@ export function moonMark(defn, date) {
 export function eraWords(defn) {
   const era = defn.era || {};
   return {
-    after: era.label || "after year 0",
-    before: era.before_label || "before year 1",
+    // An empty label stays empty: a calendar with no era shows the bare year.
+    after: era.label || "",
+    before: era.before_label || (era.label ? "before year 1" : ""),
   };
 }
 

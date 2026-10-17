@@ -203,3 +203,9 @@
   max-width: none;
   height: auto;
 }
+
+.files__sub {
+  font-weight: 400;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}

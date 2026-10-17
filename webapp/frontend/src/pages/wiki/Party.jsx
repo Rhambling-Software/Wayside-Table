@@ -552,6 +552,7 @@ function Ledger({ campaignId, party, rows, failed, retry, characters, sessions, 
                   </span>
                 ),
               }))}
+              stack
               rowKey={(r) => r.id}
             />
           </>
@@ -1031,7 +1032,7 @@ function Downtime({ campaignId, data, failed, retry, partyCharacterIds, loggable
               {since.map((d) => `${d.name} ${d.days}${d.pending > 0 ? ` (+${d.pending} waiting)` : ""}`).join(" · ")}
             </p>
           )}
-          <List>
+          <List className="pty-dt">
             {entries.map((e) => (
               <li key={e.id}>
                 <div className="list__main">

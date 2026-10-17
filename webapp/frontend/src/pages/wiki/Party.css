@@ -198,3 +198,20 @@
   list-style: none;
   font-size: var(--step--1);
 }
+
+/* Downtime on a phone: the entry's text takes the whole row, and its status
+   and buttons go on a line of their own under it. */
+@media (max-width: 640px) {
+  .pty-dt > li {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .pty-dt .list__main {
+    flex: 1 0 100%;
+  }
+  .pty-dt .list__end {
+    margin-left: 0;
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+}
