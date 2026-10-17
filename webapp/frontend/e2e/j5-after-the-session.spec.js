@@ -246,11 +246,19 @@ test.describe("J5 after the session", () => {
     await expect(box).toBeFocused();
     await box.fill(REWORDING);
     await expect(page.getByText(`${REWORDING.length} of 500`)).toBeVisible();
+    // Someone is added to the event from the keyboard, as a name (#1190).
+    const people = page.getByRole("combobox", { name: /^Add someone to the event at / });
+    await people.focus();
+    await page.keyboard.type("Hob");
+    await expect(page.getByRole("option", { name: /Hob/ }).first()).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("button", { name: /^Remove Hob/ })).toBeVisible();
     // The editor, open, is scanned as it is.
     await scan(page);
     await activate(project, page.getByRole("button", { name: "Save the correction" }));
     const rewordedNow = eventRow(events, REWORDING);
     await expect(rewordedNow).toContainText("Reworded");
+    await expect(rewordedNow).toContainText("Hob");
 
     // ── Saved as they were made ──────────────────────────────────────────
     const banner = page.getByText("Two changes waiting to be applied");
