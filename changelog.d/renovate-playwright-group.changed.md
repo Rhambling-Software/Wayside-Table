@@ -1,0 +1,1 @@
+- **[repo] Renovate moves the Playwright image and `@playwright/test` together**, in one PR, so a bump can no longer leave the journeys on an image without the browsers its version needs.
