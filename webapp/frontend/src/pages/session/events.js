@@ -35,7 +35,11 @@ export function byBeat(set) {
   for (const c of set?.corrections ?? []) {
     const mine = (out[c.beat_id] ??= {});
     if (c.action === "strike") mine.strike = true;
-    else if (c.action === "rewrite") mine.rewrite = c.summary ?? "";
+    else if (c.action === "rewrite") {
+      mine.rewrite = c.summary ?? "";
+      // Null is "left as they were"; a list, even an empty one, is a choice (#1190).
+      if (Array.isArray(c.actors)) mine.actors = c.actors;
+    }
     else if (c.action === "relabel") mine.relabel = c.kind;
     else if (c.action === "emphasise") mine.emphasis = true;
     else if (c.action === "unemphasise") mine.emphasis = false;
@@ -48,7 +52,14 @@ export function itemsFor(pending) {
   if (!pending) return [];
   if (pending.strike) return [{ action: "strike" }];
   const items = [];
-  if (pending.rewrite != null) items.push({ action: "rewrite", summary: pending.rewrite });
+  if (pending.rewrite != null) {
+    // `actors` left out means unchanged; `[]` means nobody (#1190).
+    items.push({
+      action: "rewrite",
+      summary: pending.rewrite,
+      ...(Array.isArray(pending.actors) ? { actors: pending.actors } : {}),
+    });
+  }
   if (pending.relabel) items.push({ action: "relabel", kind: pending.relabel });
   if (pending.emphasis === true) items.push({ action: "emphasise" });
   if (pending.emphasis === false) items.push({ action: "unemphasise" });
@@ -61,6 +72,20 @@ export function withChange(pending, change) {
   for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
   return next;
 }
+
+/* ── People (#1190) ───────────────────────────────────────────────────────── */
+
+/** MAX_EVENT_ACTORS and MAX_ACTOR_CHARS in `schemas/session_beat.py`. */
+export const ACTORS_MAX = 12;
+export const ACTOR_MAX_CHARS = 100;
+/** What a row says of an event with nobody on it, once a GM chose that. */
+export const NO_ONE = "No one in particular";
+
+export const sameNames = (a, b) =>
+  a.length === b.length && a.every((n, i) => n.toLowerCase() === (b[i] ?? "").toLowerCase());
+
+/** A list of names as one line; the empty list as the plain words. */
+export const namesLine = (names) => (names.length ? names.join(", ") : NO_ONE);
 
 /* ── The rows ─────────────────────────────────────────────────────────────── */
 
@@ -88,6 +113,7 @@ export function eventRows(log, run) {
     t: e.timestamp,
     seconds: secondsOf(e.timestamp),
     who: e.actors?.length ? e.actors.join(", ") : null,
+    actors: e.actors ?? [],
     what: e.summary,
     kind: e.kind,
     failed: null,
@@ -106,6 +132,7 @@ export function eventRows(log, run) {
         t,
         seconds: Number.isFinite(beat.t_start) ? beat.t_start : secondsOf(t),
         who: beat.actors?.length ? beat.actors.join(", ") : null,
+        actors: beat.actors ?? [],
         what: beat.summary,
         kind: beat.kind,
         failed: (beat.problems ?? []).join(" ") || "It did not match the transcript.",
@@ -149,11 +176,19 @@ const KIND_NAME = (kind) => (kind === TABLE_ADMIN ? "a table note" : kind);
  * the tag in the drawing's words and what its Undo is called for a screen
  * reader.
  */
-export function tagsFor(pending) {
+export function tagsFor(pending, what) {
   if (!pending) return [];
   if (pending.strike) return [{ key: "strike", word: "Struck", undo: "the strike" }];
   const tags = [];
-  if (pending.rewrite != null) tags.push({ key: "rewrite", word: "Reworded", undo: "the rewording" });
+  if (pending.rewrite != null) {
+    // Only the people changed: said so, the way a reword is (#1190).
+    const peopleOnly = what != null && pending.rewrite === what && Array.isArray(pending.actors);
+    tags.push(
+      peopleOnly
+        ? { key: "rewrite", word: "People changed", undo: "the change of people" }
+        : { key: "rewrite", word: "Reworded", undo: "the rewording" },
+    );
+  }
   if (pending.relabel) {
     tags.push({
       key: "relabel",
