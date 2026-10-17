@@ -107,6 +107,7 @@ from app.services import (
     summary_recompose_service,
     transcript_qa_service,
     wiki_links,
+    world_calendar_service,
 )
 from app.schemas.loot import GoldResponse, LootResponse, XpResponse
 from app.schemas.visible_link import VisibleLink
@@ -162,7 +163,12 @@ async def list_sessions(
     slots = await session_service.count_time_slots(
         db, [s.id for s in sessions if s.scheduling_mode == SchedulingMode.vote]
     )
-    return [SessionListItem.from_session(s, slots.get(s.id, 0)) for s in sessions]
+    items = [SessionListItem.from_session(s, slots.get(s.id, 0)) for s in sessions]
+    # The second line of a played session's row: where it was in the story (#126).
+    ranges = await world_calendar_service.list_ranges(db, campaign_id, sessions)
+    for item in items:
+        item.world_range = ranges.get(item.id)
+    return items
 
 
 @router.post(
@@ -268,6 +274,9 @@ async def get_session(
     ).one()
     response.campaign_timezone = where.timezone
     response.my_role = role.value if role is not None else None
+    await world_calendar_service.fill_session_response(
+        db, response, session, is_gm=is_gm
+    )
     response.at_risk_detail = at_risk_detail
     # After the session (SESS-3): what the summary was written without, which
     # every member reads, and the window behind a deleted recording.
@@ -355,6 +364,9 @@ async def update_session(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     response = await session_service.build_session_response(updated, is_gm=True)
+    await world_calendar_service.fill_session_response(
+        db, response, updated, is_gm=True
+    )
     response.summary_links = [
         VisibleLink(**row)
         for row in await wiki_links.visible_links_for_user(
@@ -1508,6 +1520,12 @@ async def approve_session_content(
     approver = display_name(current_user)
     if approver:
         post_facts["approved_by"] = approver
+    # "In the story: 3–5 Mirtul, 1492 DR" (#126, Q186 a). Additive: left out
+    # when the session has no dates, and an older bot ignores the key. The
+    # text is the GM's own calendar's names; the bot treats it as such.
+    story = await world_calendar_service.range_label(db, session)
+    if story:
+        post_facts["world_range"] = story
 
     await db.commit()
 

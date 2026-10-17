@@ -229,7 +229,7 @@ async def test_a_schema_20_file_has_no_pack_or_record_id_in_a_sheet(api, world, 
     seeded = await _seed(api, world, db)
     content, _archive, data = await _export(api, world)
 
-    assert data["schema_version"] == "20"
+    assert data["schema_version"] == "21"
     written = _file_page(data, "Ossian Vale")["sheet"]
     wanted = {
         "pack": {

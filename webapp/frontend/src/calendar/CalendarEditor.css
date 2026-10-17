@@ -1,0 +1,103 @@
+/* The calendar editor (#126). Tokens only; layout inside a page is the page's. */
+.calx__cols {
+  display: grid;
+  gap: var(--sp-5);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+@media (min-width: 64rem) {
+  .calx__cols {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+  .calx__side {
+    position: sticky;
+    top: var(--sp-4);
+  }
+}
+.calx__list {
+  list-style: none;
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+}
+.calx__row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.calx__row > .form__row {
+  flex: 1 1 10rem;
+}
+.calx__extra {
+  display: grid;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-3);
+  border-bottom: 1px solid var(--rule);
+}
+.calx__n {
+  width: 1.5rem;
+  text-align: end;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+.calx__name {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.calx__num {
+  width: 5.5rem;
+  flex: 0 0 auto;
+}
+.calx__unit {
+  color: var(--ink-soft);
+}
+.calx__skip {
+  width: auto;
+}
+.calx__rules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.calx__rule {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.calx__days {
+  list-style: none;
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+}
+.calx__refusal {
+  display: grid;
+  gap: var(--sp-2);
+}
+.calx__refuse {
+  margin: 0;
+  padding-inline-start: var(--sp-5);
+}
+
+/* Settings → Calendar: starting from nothing. */
+.calstart {
+  display: grid;
+  gap: var(--sp-5);
+}
+.calstart__how {
+  display: grid;
+  gap: var(--sp-3);
+}
+.calstart__file {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: end;
+  flex-wrap: wrap;
+}

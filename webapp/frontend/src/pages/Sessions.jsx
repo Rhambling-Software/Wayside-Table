@@ -208,6 +208,12 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, ser
           )}
         </div>
         {line}
+        {/* #126: where it fell in the story, on a session that has dates. */}
+        {session.world_range && (
+          <span className="slist__line faint slist__story">
+            <Icon name="storyline" /> In the story: {session.world_range}
+          </span>
+        )}
         {/* D299: quiet. Two sessions of one campaign on one day; no banner. */}
         {also?.length > 0 && (
           <span className="slist__line faint">Also that day: {also.join(", ")}</span>

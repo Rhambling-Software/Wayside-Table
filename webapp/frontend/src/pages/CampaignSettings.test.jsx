@@ -76,7 +76,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     asGm();
     renderIndex();
     expect(
-      await screen.findByText("Nine sections. Each says whose it is."),
+      await screen.findByText("Ten sections. Each says whose it is."),
     ).toBeInTheDocument();
   });
 
@@ -89,7 +89,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     expect(screen.queryByText("Ownership")).toBeNull();
     // Archive, export & delete stays: its export is any GM's.
     expect(screen.getByText("Archive, export & delete")).toBeInTheDocument();
-    expect(screen.getByText(/Eight sections\./)).toBeInTheDocument();
+    expect(screen.getByText(/Nine sections\./)).toBeInTheDocument();
   });
 
   it("gives a plain player no sections and says whose it is", async () => {
@@ -264,6 +264,7 @@ describe("Settings · the Contents opens into it (IS-310)", () => {
       "Recording, retention & AI",
       "Wiki",
       "Files",
+      "Calendar",
       "Content packs",
       "Archive, export & delete",
     ]);

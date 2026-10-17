@@ -33,6 +33,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Milestones](#milestones)
 - [Lore Entries](#lore-entries)
 - [Recording](#recording)
+- [The in-world calendar](#the-in-world-calendar)
 - [Calendar](#calendar)
 - [Admin](#admin)
 - [Content Packs](#content-packs)
@@ -5941,6 +5942,45 @@ Stop early; what was captured is still transcribed.
 
 **`204`.** Closes the results of an unkept run, or deletes a kept one, with any audio.
 Irreversible.
+
+---
+
+## The in-world calendar
+
+A campaign's calendar for dating its story (#126; design `docs/design/in-world-calendar.md`). Not the iCal feed below: that is real-world time. One calendar per campaign at most; **every member reads it, only a GM writes it**. The definition format (months, festival and leap days, week, moons, era, how a date reads) is validated by `app/schemas/world_calendar.py`.
+
+A **date** is `{"y", "m", "d", "precision": "day" | "month" | "year", "about": bool}`: `m` is an index into the definition's `months` list (festival and leap days have an index of their own), year 1 follows year -1 (there is no year 0). On a wiki timeline event it also carries `"sort"`, the number of days since day zero, which the server works out and sends back.
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| `GET` | `/api/calendar-presets` | signed in | `[{key, name, description, definition}]`: four generic presets, no setting's names |
+| `GET` | `/api/campaigns/{id}/calendar` | member | the calendar `{id, campaign_id, name, definition, revision, source, updated_at, today}`, or `null` for none. `today` is `{label, date, moons, session_number}` or `null` |
+| `PUT` | `/api/campaigns/{id}/calendar` | GM | `{definition, source?: preset key \| "custom", expected_revision?}`: create or replace |
+| `POST` | `/api/campaigns/{id}/calendar/check` | GM | `{definition}` → `{can_save, invalid: [{kind, label, date, reason, session_id, entry_id}], moved, in_use}`: what saving would refuse, and how many stored dates would move in the sort order. Writes nothing |
+| `DELETE` | `/api/campaigns/{id}/calendar` | GM | `204`; `409` while any session or wiki event is dated |
+| `POST` | `/api/campaigns/{id}/calendar/copy-from/{other_id}` | GM of both | copies the other campaign's calendar (`source: "copied"`); `404` for a campaign the caller does not GM, or one with no calendar |
+| `GET` | `/api/campaigns/{id}/calendar/file` | member | the calendar as a JSON download `{format: "questboard-calendar", version: 1, definition}` |
+| `PUT` | `/api/campaigns/{id}/calendar/file` | GM | the same document back (`source: "file"`), under the same checks as `PUT .../calendar` |
+
+**A change is checked against every stored date (C6).** Renaming, retiming a moon, changing the era or adding entries is always allowed: stored dates follow their entry (matched by the entry's `id`, not its position), their sort numbers are recomputed in the same save, and a session's `updated_at` is left alone. Removing a month, festival day or leap day a date falls on, or shortening a month below a day in use, is refused with `409` and `{"detail": "...", "blocked_by": [{kind: "session" | "timeline", label, date, reason, session_id, entry_id}]}`. A stale `expected_revision` is a `409` with a `detail` only.
+
+### Sessions' dates
+
+`PATCH /api/sessions/{id}` (GM only) takes `world_start` (a day-precision date, or `null` to clear every date of the session), `world_span_amount` (1 or more), `world_span_unit` (`"hours"` | `"days"`) and `world_past_midnight`. A start with no span means one day. **Days count the start day** (2 days from the 3rd ends on the 4th). **Under 24 hours stays on the start day**; `world_past_midnight` moves the end to the next day, and each full 24 hours adds a day. A cancelled session cannot carry dates (and cancelling one clears them); a campaign with no calendar, or a date the calendar does not have, is a `400`.
+
+The session response (`GET`/`PATCH /api/sessions/{id}`) gains `world_start`, `world_span_amount`, `world_span_unit`, `world_past_midnight`, `world_end` (a day date), `world_range` (`"3–5 Mirtul, 1492 DR"`), `world_moons` (`[{name, phase, fraction}]` on the start day), `world_calendar` (whether the campaign has one) and, for a GM on an undated session, `world_default_start` (the day the previous dated session ended, by session number, or `null`). Every other response that carries a session has the four stored fields only. `GET /api/campaigns/{id}/sessions` items gain `world_range`. `GET /api/campaigns/{id}` gains `world_today` (as `today` above): the end of the latest dated played session.
+
+### Wiki timeline events
+
+An event in a wiki entry's `timeline_events` (`PATCH .../lore/{entry_id}`) may carry **one of**: `world_date` (a date as above, at any precision; `422` if the campaign has no calendar or the calendar does not have the date), or `named_age` `{label, sort}`: a label of at most 60 characters of plain text (control characters are removed, whitespace collapses) placed by hand at `sort` on the same number line. `GET /api/campaigns/{id}/timeline` lines gain `world_label`, `world_sort`, `world_end_sort` (sessions: the last day), and `world_age` (true for a named age). All are `null`/`false` for an undated line. Sessions and events on the same day share a `world_sort`.
+
+### Discord
+
+The `session_summary_approved` bot event's `extra` gains `world_range` (the formatted range) when the session has dates; the bot posts it as "In the story". Additive: no `BOT_CONTRACT_VERSION` change.
+
+### Export
+
+`schema_version` is `"21"`. The file carries `world_calendar` (`{name, source, definition}` or `null`), a session's `world_start`, `world_span_amount`, `world_span_unit` and `world_past_midnight`, and a timeline event's `world_date` (without `sort`) and `named_age`. No sort number travels: an import works them out from the calendar it carries. A file from schema 20 or older imports with no calendar and no dates. A calendar that is not valid, or a date the file's own calendar does not have, refuses the import with a `422`.
 
 ---
 

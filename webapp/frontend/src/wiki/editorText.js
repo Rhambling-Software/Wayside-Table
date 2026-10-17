@@ -268,6 +268,13 @@ export function rowsOnWire(rows, required) {
     .map((r) => {
       const out = {};
       for (const [k, v] of Object.entries(r)) if (!k.startsWith("_")) out[k] = v;
+      // A date comes back from the server with its sort number; the server works
+      // that out itself and refuses a date that carries one (#126).
+      if (out.world_date) {
+        const date = { ...out.world_date };
+        delete date.sort;
+        out.world_date = date;
+      }
       return out;
     });
 }
@@ -320,6 +327,8 @@ export function incompleteRows(facts, events) {
   }
   for (const e of rowsOnWire(events, EVENT_KEYS)) {
     if (!String(e.title ?? "").trim()) bad.push("event");
+    // A named age needs its name and a place in the order (#126).
+    else if (e.named_age && (!String(e.named_age.label ?? "").trim() || e.named_age.sort == null)) bad.push("event");
   }
   return bad;
 }

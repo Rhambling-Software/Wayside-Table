@@ -80,6 +80,7 @@ import {
   savePayload,
 } from "../../wiki/editorText.js";
 import { OPEN_THE_SHEET, WIKI } from "../../vocabulary.js";
+import { WorldCell, useWorldContext } from "../../wiki/TimelineWorld.jsx";
 import EditorPane from "./EditorPane.jsx";
 import { LinkSuggestions, OwnerManager, PagePicture, RelationshipManager, RowsEditor } from "./EditorParts.jsx";
 import "./Editor.css";
@@ -224,6 +225,8 @@ export default function Editor() {
   const me = user?.id ?? null;
   const { gm: isGm, known: gmKnown } = useIsGm(campaignId);
   const roster = useRoster(campaignId, me);
+  // The campaign's calendar and its dated lines, for the timeline's "In the world" (#126).
+  const world = useWorldContext(campaignId);
   const phone = usePhone();
   const isNew = !entryId;
   const sectionParam = search.get("section");
@@ -923,6 +926,17 @@ export default function Editor() {
             columns={EVENT_COLUMNS}
             roster={roster}
             isGm={isGm}
+            extra={(row, update) => (
+              <WorldCell
+                row={row}
+                rows={draft.timelineEvents}
+                onChange={update}
+                context={world}
+                entryId={entryId}
+                isGm={isGm}
+                campaignId={campaignId}
+              />
+            )}
           />
           <LinkSuggestions text={draft.text} entries={entries} entryId={entryId} onChange={(text) => set({ text })} />
         </>

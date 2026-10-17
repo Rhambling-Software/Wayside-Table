@@ -39,6 +39,7 @@ from app.models.wiki_settings import (
     ReputationLevel as ReputationLevel,
     WikiTemplate as WikiTemplate,
 )  # noqa: F401
+from app.models.world_calendar import WorldCalendar as WorldCalendar  # noqa: F401
 from app.models.lore_entry_version import LoreEntryVersion as LoreEntryVersion  # noqa: F401
 from app.models.lore_entry_draft import (
     LoreEntryDraft as LoreEntryDraft,

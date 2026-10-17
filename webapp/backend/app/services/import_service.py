@@ -195,6 +195,7 @@ SUPPORTED_SCHEMA_VERSIONS = {
     "18",
     "19",
     "20",
+    "21",
 }
 
 #: The first version whose ``wiki_bin`` an import reads (#1009). An older
@@ -220,6 +221,12 @@ RULE_LINKS_SINCE = 19
 #: and hold no id of a pack or a record. An older file's sheets hold the old
 #: server's ids, which are dropped, and a ``rule_ref`` in one is not read.
 SHEET_LINKS_SINCE = 20
+
+#: The first version whose file carries the campaign's in-world calendar and
+#: the dates against it (#126): ``world_calendar``, a session's ``world_*``
+#: fields and a timeline event's ``world_date`` and ``named_age``. An older
+#: file has none of them, and a key of that name in one is not read.
+WORLD_CALENDAR_SINCE = 21
 
 #: The label the upgrade gave the old ``sessions.session_notes`` text when it
 #: shared a note with others (migration ``e9a0b1c2d3f4``).
@@ -502,6 +509,72 @@ HOLD_TO_THE_COUNT = False
 class BuiltMoreThanCounted(RuntimeError):
     """An import built rows its count did not allow: a list the builder
     iterates that ``import_bounds`` does not count (#1105)."""
+
+
+def _world_calendar_of(data: dict, schema_version: str) -> dict | None:
+    """The calendar a v21 file carries, validated, or None (#126).
+
+    A calendar that is not a calendar refuses the import, like any other part
+    of the file that cannot be read.
+    """
+    if int(schema_version) < WORLD_CALENDAR_SINCE:
+        return None
+    raw = data.get("world_calendar")
+    if raw is None:
+        return None
+    from app.models.world_calendar import SOURCE_FILE
+    from app.services import world_calendar as engine
+    from app.services import world_calendar_service
+
+    if not isinstance(raw, dict):
+        raise ImportError("The calendar in this file is not a calendar.")
+    try:
+        definition = world_calendar_service.validate_definition(raw.get("definition"))
+    except ValueError as exc:
+        first = str(exc).splitlines()[0] if str(exc) else "it could not be read"
+        raise ImportError(f"The calendar in this file is not valid: {first}") from exc
+    source = raw.get("source")
+    if source not in (*world_calendar_service.SOURCES, *engine.PRESET_KEYS):
+        source = SOURCE_FILE
+    return {"definition": definition, "source": source}
+
+
+def _event_world_of(defn: dict | None, event: dict, carries: bool) -> dict:
+    """A timeline event's ``world_date`` and ``named_age`` as stored (#126).
+
+    The date is checked against the file's calendar and given its sort number
+    (the file carries none). A date that does not fit refuses the import; a
+    named age that is not one, or a date in a file with no calendar, is left
+    out.
+    """
+    out: dict = {}
+    if not carries:
+        return out
+    wd = event.get("world_date")
+    if isinstance(wd, dict) and defn is not None:
+        from app.services import world_calendar_service
+
+        try:
+            out["world_date"] = world_calendar_service.event_date(defn, wd)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ImportError(
+                f"The in-world date of the event '{event.get('title')}' does "
+                f"not fit the calendar in this file: {exc}"
+            ) from exc
+    age = event.get("named_age")
+    if isinstance(age, dict):
+        from app.services import world_calendar_service
+
+        try:
+            sort = float(age["sort"])
+            if sort == sort and abs(sort) <= 1e12:
+                out["named_age"] = {
+                    "label": world_calendar_service.age_label(age.get("label")),
+                    "sort": sort,
+                }
+        except (ValueError, TypeError, KeyError):
+            pass
+    return out
 
 
 def _held_to_its_count(build):
@@ -866,6 +939,24 @@ async def import_campaign(
     )
     db.add(main_party)
 
+    # ── The in-world calendar (v21, #126) ─────────────────────────────────────
+    world_plan = _world_calendar_of(data, schema_version)
+    world_defn = world_plan["definition"] if world_plan else None
+    if world_plan is not None:
+        from app.models.world_calendar import WorldCalendar
+
+        db.add(
+            WorldCalendar(
+                id=uuid.uuid4(),
+                campaign_id=campaign.id,
+                name=world_defn.get("name") or "",
+                definition=world_defn,
+                revision=1,
+                source=world_plan["source"],
+                updated_by_id=importing_user.id,
+            )
+        )
+
     # ── Member stubs ──────────────────────────────────────────────────────────
     stub_by_key: dict[str, UnlinkedMember] = {}
     stub_character_lore_key: dict[str, str] = {}
@@ -954,6 +1045,28 @@ async def import_campaign(
             # Absent before #798; a failed run then falls back to updated_at.
             audio_received_at=_parse_dt(s.get("audio_received_at")),
         )
+        if world_defn is not None and s.get("world_start") is not None:
+            # A cancelled session carries no dates; any other must fit the
+            # calendar the file brought.
+            from app.services import world_calendar_service
+
+            if sess_status != SessionStatus.cancelled:
+                try:
+                    world_calendar_service.apply_session_dates(
+                        session,
+                        world_defn,
+                        {
+                            "world_start": s.get("world_start"),
+                            "world_span_amount": s.get("world_span_amount"),
+                            "world_span_unit": s.get("world_span_unit"),
+                            "world_past_midnight": bool(s.get("world_past_midnight")),
+                        },
+                    )
+                except (ValueError, TypeError, KeyError, AttributeError) as exc:
+                    raise ImportError(
+                        f"The in-story dates of session {key} do not fit the "
+                        f"calendar in this file: {exc}"
+                    ) from exc
         db.add(session)
         session_by_key[key] = session
         for legacy_ref in (s.get("id"), s.get("session_id")):
@@ -1454,6 +1567,11 @@ async def import_campaign(
             )
             entry.timeline_events.append(
                 {
+                    **_event_world_of(
+                        world_defn,
+                        event,
+                        int(schema_version) >= WORLD_CALENDAR_SINCE,
+                    ),
                     "id": event.get("id") or str(uuid.uuid4()),
                     "title": str(title_text).strip(),
                     "details": str(event.get("details")).strip()

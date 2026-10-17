@@ -695,6 +695,16 @@ def everything() -> dict:
     ]
     data["npcs"] = [{"key": "n0", "name": "An NPC", "session_appearances": ["s0"]}]
     data["storyline"] = {"body": "So far."}
+    # The in-world calendar (v21, #126): one row, whatever the file holds.
+    data["schema_version"] = "21"
+    data["world_calendar"] = {
+        "name": "Counted",
+        "source": "custom",
+        "definition": {
+            "name": "Counted",
+            "months": [{"id": "m1", "name": "One", "days": 30}],
+        },
+    }
     data["loot_entries"] = [{"name": "Rope"}]
     data["xp_awards"] = [{"amount": 10}]
     data["gold_entries"] = [{"amount": "2"}]

@@ -6,6 +6,7 @@ parameterised paths (/{campaign_id}) so FastAPI matches them first.
 
 import asyncio
 import logging
+import math
 import re
 import uuid
 import zipfile
@@ -81,7 +82,9 @@ from app.schemas.campaign import (
 )
 from datetime import datetime, timedelta, timezone
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.schemas.world_calendar import WorldDate
 from app.schemas.planning import ArcOrderBody
 from app.schemas.session import CampaignNoteEntry, SessionListItem
 from app.schemas.visible_link import VisibleLink
@@ -425,6 +428,27 @@ class LoreSidebarFieldInput(BaseModel):
         return v
 
 
+class NamedAgeInput(BaseModel):
+    """An age with no year ("the Age of Ash"), placed in order by hand (Q187 b).
+
+    ``label`` is short plain text, never Markdown. ``sort`` is its position on
+    the sort-number line the dated items use: the client picks it halfway
+    between the neighbours it was placed between (``named_age_between``).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(max_length=200)
+    sort: float
+
+    @field_validator("sort")
+    @classmethod
+    def validate_sort(cls, v: float) -> float:
+        if not math.isfinite(v) or abs(v) > 1e12:
+            raise ValueError("sort must be a finite number")
+        return v
+
+
 class LoreTimelineEventInput(BaseModel):
     id: str | None = Field(default=None, max_length=100)
     title: str = Field(max_length=120)
@@ -436,6 +460,17 @@ class LoreTimelineEventInput(BaseModel):
     milestone_id: uuid.UUID | None = None
     start_session_id: uuid.UUID | None = None
     end_session_id: uuid.UUID | None = None
+    # When it happened in the world (#126, C10): a date of the campaign's
+    # calendar, at day, month or year precision, or a named age with no year.
+    # At most one of the two.
+    world_date: WorldDate | None = None
+    named_age: NamedAgeInput | None = None
+
+    @model_validator(mode="after")
+    def validate_world(self) -> "LoreTimelineEventInput":
+        if self.world_date is not None and self.named_age is not None:
+            raise ValueError("an event has a date or a named age, not both")
+        return self
 
     @field_validator("title")
     @classmethod
@@ -1262,8 +1297,40 @@ async def _normalise_timeline_events(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Timeline events can only reference milestones in this campaign",
             )
+    # In-world dates (#126, C10): checked against the campaign's calendar and
+    # stored with their sort number. A named age is plain text with a position.
+    from app.services import world_calendar_service
+    from app.services.world_calendar import CalendarError
+
+    world_defn = None
+    if any(event.world_date is not None for event in events):
+        world_defn = await world_calendar_service.get_definition(db, campaign_id)
+        if world_defn is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="This campaign has no calendar yet. Set one up before dating an event.",
+            )
+    world_fields: list[dict] = []
+    for event in events:
+        extra: dict = {}
+        try:
+            if event.world_date is not None:
+                extra["world_date"] = world_calendar_service.event_date(
+                    world_defn, event.world_date.model_dump()
+                )
+            if event.named_age is not None:
+                extra["named_age"] = {
+                    "label": world_calendar_service.age_label(event.named_age.label),
+                    "sort": event.named_age.sort,
+                }
+        except (CalendarError, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            )
+        world_fields.append(extra)
     return [
         {
+            **world_fields[position],
             "id": event.id or str(uuid.uuid4()),
             "title": event.title.strip(),
             "details": event.details.strip()
@@ -1287,7 +1354,7 @@ async def _normalise_timeline_events(
                 else {}
             ),
         }
-        for event in events
+        for position, event in enumerate(events)
     ]
 
 
@@ -1637,7 +1704,11 @@ async def get_campaign(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
-    return await campaign_service.to_campaign_response(db, campaign, current_user)
+    out = await campaign_service.to_campaign_response(db, campaign, current_user)
+    from app.services import world_calendar_service
+
+    out.world_today = await world_calendar_service.today(db, campaign_id)
+    return out
 
 
 @router.patch("/{campaign_id}", response_model=CampaignResponse)
@@ -8099,7 +8170,16 @@ async def regenerate_session_title_suggestions(
 # kept each carry ``rule_ref`` where the two ids were, in the same words as
 # 19's. Not additive: an older Quest Board would store a row with no ids and
 # no link and say nothing, where this one links it. See ``sheet_archive``.
-EXPORT_SCHEMA_VERSION = "20"
+#
+# 21 (#126): the in-world calendar. ``world_calendar`` (name, source and the
+# definition) at the top level; on each session ``world_start``,
+# ``world_span_amount``, ``world_span_unit`` and ``world_past_midnight``; on
+# each wiki timeline event ``world_date`` and ``named_age``. No sort number
+# travels: an import works them out from the calendar it carries. Not
+# additive: an older Quest Board would import the campaign with no calendar and
+# no dates and say nothing, so the version says the file carries them and an
+# older one refuses it.
+EXPORT_SCHEMA_VERSION = "21"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -8590,6 +8670,11 @@ async def export_campaign(
         else None
     )
 
+    # The in-world calendar (v21, #126), written as the GM keeps it.
+    from app.services import world_calendar_service
+
+    world_cal = await world_calendar_service.get_calendar(db, campaign_id)
+
     # ── Build data.json ───────────────────────────────────────────────────────
 
     data: dict = {
@@ -8657,12 +8742,26 @@ async def export_campaign(
             }
             for member, user_obj in members_rows
         ],
+        "world_calendar": (
+            {
+                "name": world_cal.name,
+                "source": world_cal.source,
+                "definition": world_cal.definition,
+            }
+            if world_cal is not None
+            else None
+        ),
         "sessions": [
             {
                 "key": session_key[s.id],
                 # "Session 14" (#760). Kept on import when it is free, so a
                 # restored campaign cites its sessions the way the old one did.
                 "number": s.number,
+                # In the story (v21, #126). Sort numbers are not exported.
+                "world_start": s.world_start,
+                "world_span_amount": s.world_span_amount,
+                "world_span_unit": s.world_span_unit,
+                "world_past_midnight": bool(s.world_past_midnight),
                 "title": s.title,
                 "description": s.description,
                 "scheduling_mode": s.scheduling_mode.value,
@@ -8809,6 +8908,15 @@ async def export_campaign(
                             uuid.UUID(event["end_session_id"])
                         )
                         if event.get("end_session_id")
+                        else None,
+                        # v21 (#126): when it happened in the world.
+                        "world_date": {
+                            k: v for k, v in event["world_date"].items() if k != "sort"
+                        }
+                        if isinstance(event.get("world_date"), dict)
+                        else None,
+                        "named_age": event.get("named_age")
+                        if isinstance(event.get("named_age"), dict)
                         else None,
                     }
                     for event in (e.timeline_events or [])

@@ -471,6 +471,7 @@ describe("Manage, for the GM", () => {
     expect(groups).toHaveLength(2);
     expect(within(groups[0]).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
       "Edit the title and description",
+      "Set up the calendar",
       "Mark as played",
       "Take it out of the series",
     ]);

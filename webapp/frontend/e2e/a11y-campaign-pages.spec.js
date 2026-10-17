@@ -25,6 +25,7 @@ test.describe("A11y campaign, session and profile pages (#367)", () => {
       `/campaigns/${id}/settings/archive`,
       `/campaigns/${id}/settings/wiki`,
       `/campaigns/${id}/settings/files`,
+      `/campaigns/${id}/settings/calendar`,
       `/sessions/${upcoming.id}/edit`,
       "/profile/plan",
     ];

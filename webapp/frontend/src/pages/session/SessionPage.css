@@ -1277,3 +1277,37 @@ p.sess-hl__voting {
   gap: var(--sp-2) var(--sp-3);
   margin: 0 0 var(--sp-3);
 }
+
+/* ── In the story (#126) ──────────────────────────────────────────────────── */
+.sess__story {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0 0;
+  color: var(--ink-soft);
+}
+.story__range {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* The review's quiet row (#126). */
+.rstory {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  margin: var(--sp-3) 0 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--paper-sunk);
+}
+.rstory__q {
+  flex: 1 1 14rem;
+}
+.rstory__acts {
+  display: inline-flex;
+  gap: var(--sp-2);
+}

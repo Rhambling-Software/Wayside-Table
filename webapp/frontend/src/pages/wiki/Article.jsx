@@ -59,6 +59,8 @@ import {
 } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
 import { fetchReferenceEntry } from "../../api/contentPacks.js";
+import { fetchCalendar } from "../../api/worldCalendar.js";
+import { worldText } from "../../wiki/TimelineWorld.jsx";
 import { WikiText } from "../../wiki/WikiText.jsx";
 import { RecapText } from "../../wiki/RecapText.jsx";
 import { Picture } from "../../wiki/Picture.jsx";
@@ -237,7 +239,21 @@ function MentionedIn({ campaignId, mentionedIn }) {
   );
 }
 
-function Timeline({ events }) {
+/** An event's place in the world: its date, or its age in italics (#126). */
+function WorldWhen({ definition, event }) {
+  const w = worldText(definition, event);
+  if (!w) return null;
+  return <div className="list__sub tl__when">{w.age ? <em>{w.text}</em> : w.text}</div>;
+}
+
+function Timeline({ campaignId, events }) {
+  const dated = Boolean(events?.some((e) => e.world_date));
+  const cal = useAsync(() => fetchCalendar(campaignId));
+  const { run: loadCal } = cal;
+  useEffect(() => {
+    if (dated) loadCal();
+  }, [dated, loadCal, campaignId]);
+  const definition = cal.status === "done" ? (cal.result?.definition ?? null) : null;
   if (!events?.length) return null;
   return (
     <Section title="Timeline">
@@ -246,6 +262,7 @@ function Timeline({ events }) {
           <li key={e.id}>
             <div className="list__main">
               <div className="list__title">{e.title}</div>
+              <WorldWhen definition={definition} event={e} />
               {e.details && <div className="list__sub">{e.details}</div>}
             </div>
           </li>
@@ -565,7 +582,7 @@ export default function Article() {
           <Relationships campaignId={campaignId} entryId={entry.id} relationships={relationships} />
           <Appearances sessions={appearances} />
           <MentionedIn campaignId={campaignId} mentionedIn={mentioned_in} />
-          <Timeline events={entry.timeline_events} />
+          <Timeline campaignId={campaignId} events={entry.timeline_events} />
         </div>
         <Margin campaignId={campaignId} entry={entry} isGm={isGm} links={links} />
       </div>

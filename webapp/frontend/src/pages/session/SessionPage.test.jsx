@@ -36,6 +36,8 @@ import * as highlightsApi from "../../api/highlights.js";
 import * as lootApi from "../../api/loot.js";
 import * as discussionsApi from "../../api/discussions.js";
 import * as safetyApi from "../../api/safety.js";
+import * as calendarApi from "../../api/worldCalendar.js";
+import { HARPTOS } from "../../calendar/testCalendars.js";
 
 process.env.TZ = "America/Chicago";
 
@@ -77,6 +79,8 @@ vi.mock("../../api/sessions.js", () => ({
   fetchCharacterPins: vi.fn(async () => []),
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
+/* The in-world calendar (#126): read when the GM opens "In the story". */
+vi.mock("../../api/worldCalendar.js", () => ({ fetchCalendar: vi.fn() }));
 vi.mock("../../api/availability.js", () => ({ fetchCampaignAvailability: vi.fn() }));
 vi.mock("../../api/shelf.js", () => ({
   fetchShelf: vi.fn(),
@@ -116,6 +120,7 @@ function renderPage(path = "/sessions/s-14") {
         <Route path="/sessions/:id/review" element={<SessionPage tab="review" />} />
         <Route path="/sessions/:id/talk" element={<SessionPage tab="talk" />} />
         <Route path="/dashboard" element={<div>Your campaigns page</div>} />
+        <Route path="/campaigns/:id/settings/calendar" element={<div>The calendar settings</div>} />
         <Route path="/campaigns/:id/sessions" element={<div>The Sessions list</div>} />
       </Routes>
     </MemoryRouter>,
@@ -459,6 +464,56 @@ async function openManage() {
   return screen.getByRole("menu", { name: "Manage" });
 }
 
+describe("In the story (#126)", () => {
+  const dated = {
+    world_calendar: true,
+    world_range: "3–5 Mirtul, 1492 DR",
+    world_moons: [{ name: "Selûne", phase: "full", fraction: 0.5 }],
+  };
+
+  it("says under the head where the session was in the story, to every member", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(voteSession(dated));
+    renderPage();
+    const line = await screen.findByText(/In the story:/);
+    expect(line).toHaveTextContent("In the story: 3–5 Mirtul, 1492 DR · Selûne full");
+    // A player has no way to change it.
+    expect(screen.queryByRole("button", { name: "Change when it was in the story" })).not.toBeInTheDocument();
+  });
+
+  it("says nothing when the session has no dates", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(voteSession({ world_calendar: true, world_range: null }));
+    renderPage();
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByText(/In the story:/)).not.toBeInTheDocument();
+  });
+
+  it("gives the GM 'In the story…' in Manage when the campaign has a calendar, and opens it", async () => {
+    asGm();
+    calendarApi.fetchCalendar.mockResolvedValue({ definition: HARPTOS, revision: 1, today: null });
+    sessionsApi.fetchSession.mockResolvedValue(voteSession({ my_role: "gm", world_calendar: true }));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /Manage/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "In the story…" }));
+    expect(await screen.findByRole("dialog", { name: "In the story" })).toBeInTheDocument();
+  });
+
+  it("gives the GM a Change beside the dates", async () => {
+    asGm();
+    sessionsApi.fetchSession.mockResolvedValue(voteSession({ ...dated, my_role: "gm" }));
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Change when it was in the story" })).toBeInTheDocument();
+  });
+
+  it("points the GM at the calendar's settings when there is none", async () => {
+    asGm();
+    sessionsApi.fetchSession.mockResolvedValue(voteSession({ my_role: "gm", world_calendar: false }));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /Manage/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Set up the calendar" }));
+    expect(await screen.findByText("The calendar settings")).toBeInTheDocument();
+  });
+});
+
 describe("Manage, for the GM", () => {
   beforeEach(() => {
     asGm();
@@ -471,6 +526,7 @@ describe("Manage, for the GM", () => {
     const items = within(menu).getAllByRole("menuitem").map((i) => i.textContent);
     expect(items).toEqual([
       "Edit the title and description",
+      "Set up the calendar",
       "Start the vote again",
       "Cancel the session",
     ]);
@@ -484,7 +540,7 @@ describe("Manage, for the GM", () => {
     renderPage();
     const menu = await openManage();
     const groups = menu.querySelectorAll(".menu__list");
-    expect(groups[0]).toHaveTextContent("Edit the title and descriptionLet the table vote instead");
+    expect(groups[0]).toHaveTextContent("Edit the title and descriptionSet up the calendarLet the table vote instead");
     expect(groups[1]).toHaveTextContent("Cancel the session");
   });
 

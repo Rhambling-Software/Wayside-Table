@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.models.session import SchedulingMode, SessionStatus
 from app.schemas.visible_link import VisibleLink
+from app.schemas.world_calendar import WorldDate
 
 #: The old page's two note kinds (before D97). ``/my-notes`` and ``/my-note``
 #: still speak them: ``private`` is a player's "just me and the GM" note or a
@@ -85,6 +86,15 @@ class SessionUpdate(BaseModel):
     # editing the same summary, or a GM editing while process_audio finishes,
     # previously resolved to whoever committed last.
     expected_updated_at: datetime | None = None
+    # In the story (#126, C7, Q184 a). GM only, like the rest of this update;
+    # checked against the campaign's calendar. ``world_start: null`` clears all
+    # of a session's dates. A start with no span means one day; a span alone
+    # changes the span of the start the session already has.
+    world_start: WorldDate | None = None
+    world_span_amount: int | None = Field(default=None, ge=1, le=100000)
+    world_span_unit: Literal["hours", "days"] | None = None
+    # "Ran past midnight": moves the end of an under-24-hour session to the next day.
+    world_past_midnight: bool | None = None
 
 
 class ConfirmRequest(BaseModel):
@@ -235,6 +245,9 @@ class SessionListItem(BaseModel):
     # The summary's first sentence (D91) — the same cut Home's card shows.
     # Null when there is no summary yet.
     recap_line: str | None = None
+    # The in-story range ("3–5 Mirtul, 1492 DR") of a dated session, worked
+    # out from the campaign's calendar (#126). Null with no dates or no calendar.
+    world_range: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -507,6 +520,25 @@ class SessionResponse(BaseModel):
     # ``post_session_tasks`` has no ``recap_email`` entry yet — once it does,
     # that record is the truth and this goes back to null.
     recap_email_forecast: RecapEmailForecast | None = None
+    # In the story (#126, C7 to C9). The dates are on every response that
+    # builds a session; the rest are worked out from the campaign's calendar
+    # and filled only by ``GET /sessions/{id}`` and ``PATCH /sessions/{id}``.
+    world_start: dict | None = None
+    world_span_amount: int | None = None
+    world_span_unit: Literal["hours", "days"] | None = None
+    world_past_midnight: bool = False
+    # The last day of the range, as a day date.
+    world_end: dict | None = None
+    # "3–5 Mirtul, 1492 DR", as the calendar reads it.
+    world_range: str | None = None
+    # Each moon's phase on the start day: [{name, phase, fraction}].
+    world_moons: list[dict] = Field(default_factory=list)
+    # Whether the campaign has a calendar at all (so the page knows whether to
+    # offer the row, or "Set up the calendar" to a GM).
+    world_calendar: bool = False
+    # For a GM, on a session with no dates: the day the previous dated session
+    # ended (by session number), to prefill the picker (Q185). Null otherwise.
+    world_default_start: dict | None = None
 
     model_config = {"from_attributes": True}
 

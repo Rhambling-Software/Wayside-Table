@@ -1,0 +1,127 @@
+{
+  "name": "Twelve months, five festival days and a leap day",
+  "months": [
+    {
+      "id": "month-1",
+      "name": "Month 1",
+      "days": 30
+    },
+    {
+      "id": "festival-1",
+      "name": "Festival 1",
+      "days": 1,
+      "kind": "festival",
+      "outside_week": true
+    },
+    {
+      "id": "month-2",
+      "name": "Month 2",
+      "days": 30
+    },
+    {
+      "id": "month-3",
+      "name": "Month 3",
+      "days": 30
+    },
+    {
+      "id": "month-4",
+      "name": "Month 4",
+      "days": 30
+    },
+    {
+      "id": "festival-2",
+      "name": "Festival 2",
+      "days": 1,
+      "kind": "festival",
+      "outside_week": true
+    },
+    {
+      "id": "month-5",
+      "name": "Month 5",
+      "days": 30
+    },
+    {
+      "id": "month-6",
+      "name": "Month 6",
+      "days": 30
+    },
+    {
+      "id": "month-7",
+      "name": "Month 7",
+      "days": 30
+    },
+    {
+      "id": "festival-3",
+      "name": "Festival 3",
+      "days": 1,
+      "kind": "festival",
+      "outside_week": true
+    },
+    {
+      "id": "leap-day",
+      "name": "Leap Day",
+      "days": 1,
+      "kind": "leap",
+      "rules": [
+        {
+          "every": 4,
+          "offset": 0,
+          "skip": false
+        }
+      ],
+      "outside_week": true
+    },
+    {
+      "id": "month-8",
+      "name": "Month 8",
+      "days": 30
+    },
+    {
+      "id": "month-9",
+      "name": "Month 9",
+      "days": 30
+    },
+    {
+      "id": "festival-4",
+      "name": "Festival 4",
+      "days": 1,
+      "kind": "festival",
+      "outside_week": true
+    },
+    {
+      "id": "month-10",
+      "name": "Month 10",
+      "days": 30
+    },
+    {
+      "id": "month-11",
+      "name": "Month 11",
+      "days": 30
+    },
+    {
+      "id": "festival-5",
+      "name": "Festival 5",
+      "days": 1,
+      "kind": "festival",
+      "outside_week": true
+    },
+    {
+      "id": "month-12",
+      "name": "Month 12",
+      "days": 30
+    }
+  ],
+  "week": {
+    "length": 10,
+    "names": null,
+    "offset": 0
+  },
+  "moons": [],
+  "era": {
+    "label": "",
+    "before_label": "before"
+  },
+  "format": {
+    "order": "dmy"
+  }
+}

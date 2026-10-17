@@ -66,6 +66,7 @@ import ReviewEvents from "./ReviewEvents.jsx";
 import ReviewFeedback from "./ReviewFeedback.jsx";
 import ReviewHighlights from "./ReviewHighlights.jsx";
 import ReviewRecording from "./ReviewRecording.jsx";
+import ReviewStory from "./ReviewStory.jsx";
 import ReviewSummary from "./ReviewSummary.jsx";
 import ReviewWho from "./ReviewWho.jsx";
 import StillToDo from "./StillToDo.jsx";
@@ -305,6 +306,8 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
           setAsking("discard");
         }}
       />
+
+      <ReviewStory session={session} onSaved={onChanged} />
 
       <Section first id="todo" title={<><Icon name="prep" /> {STILL_TO_DO}</>}>
         <StillToDo session={session} shelf={shelf.value} routed={routed} onChanged={onChanged} />

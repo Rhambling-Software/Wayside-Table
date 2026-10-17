@@ -153,6 +153,15 @@ PAGE_TITLES = {
         "is named by the players' name for it: a GM's approval, and the "
         "title is the one the page already has",
     ),
+    ("services/world_calendar_service.py", "collect_uses", "LoreEntry"): (
+        1,
+        "load_only: the page that uses a date, named in the C6 refusal list",
+    ),
+    ("services/world_calendar_service.py", "collect_uses", "entry"): (
+        2,
+        "names the page that uses a date, for the C6 refusal list: shown to "
+        "GMs only (the calendar's routes are GM routes)",
+    ),
     ("services/prep_service.py", "_wiki_names", "LoreEntry"): (
         1,
         "the GM's plan: a name to a page id",

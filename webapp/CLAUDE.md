@@ -120,7 +120,7 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 ### Current migration chain (in order)
 
 > Authoritative source: `alembic history` (run it in the backend container).
-> **Current head: `a1181f11e5a1`** (where a stored picture came from and who may add pictures and files, #1181; revises `a1190e7e0a01`, who was involved in a reworded event, #1190).
+> **Current head: `a126ca1e0d01`** (the in-world calendar, #126: `world_calendars` and the `sessions.world_*` columns; revises `a1181f11e5a1`, #1181).
 > Keep this list in sync when adding migrations, or at least update the head.
 
 1. `e3a8f2c1d9b4` — initial schema

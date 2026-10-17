@@ -18,6 +18,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Computed,
@@ -119,6 +120,13 @@ class Session(Base):
         ),
         # A session's number is its campaign's to give, once (#760, D86).
         UniqueConstraint("campaign_id", "number", name="uq_sessions_campaign_number"),
+        CheckConstraint(
+            "world_span_unit IS NULL OR world_span_unit IN ('hours', 'days')",
+            name="ck_sessions_world_span_unit",
+        ),
+        # The in-world order the Storyline sorts by (#126, C11).
+        Index("ix_sessions_world_start_sort", "world_start_sort"),
+        Index("ix_sessions_world_end_sort", "world_end_sort"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -164,6 +172,24 @@ class Session(Base):
     started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # ── In the story (#126, design C4, C7, C14) ─────────────────────────────────
+    # The day the session started in the campaign's world calendar, as the GM
+    # picked it ({y, m, d, precision: "day", about: false}), how much time it
+    # covered, and whether it ran past midnight (Q184 a). ``world_start_sort``
+    # and ``world_end_sort`` are derived from the calendar and kept beside
+    # them for ordering; every write of the calendar or of these recomputes
+    # them (``app.services.world_calendar_service``). All NULL for a session
+    # with no dates, and always NULL for a cancelled one.
+    world_start: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    world_span_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    world_span_unit: Mapped[str | None] = mapped_column(Text, nullable=True)
+    world_past_midnight: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    world_start_sort: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    world_end_sort: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     # The table note's text (D97), read-only. Every reader that knew the old
     # column — the session response, the bot's recap, the export — gets the
     # note anyone at the table can edit, without a query of its own. The column

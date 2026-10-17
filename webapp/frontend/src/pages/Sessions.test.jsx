@@ -277,6 +277,21 @@ describe("Sessions · a row per status", () => {
     expect(await rowFor("Kettlebridge")).toHaveTextContent("No recap yet");
   });
 
+  it("gives a dated session a second line saying where it fell in the story (#126)", async () => {
+    const user = userEvent.setup();
+    setup({
+      items: [
+        { ...PLAYED, world_range: "3–5 Mirtul, 1492 DR" },
+        s({ id: "s-12", title: "Kettlebridge", status: "completed" }),
+      ],
+    });
+
+    await user.click(await screen.findByRole("tab", { name: /Completed/ }));
+
+    expect(await rowFor("The Drowned Halls")).toHaveTextContent("In the story: 3–5 Mirtul, 1492 DR");
+    expect(await rowFor("Kettlebridge")).not.toHaveTextContent("In the story");
+  });
+
   it("reads a cancelled row as cancelled, and not only by its ruling", async () => {
     const user = userEvent.setup();
     setup();

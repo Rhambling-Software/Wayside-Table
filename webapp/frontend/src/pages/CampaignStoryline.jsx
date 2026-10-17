@@ -42,7 +42,7 @@
  * number here is the storyline's own follow-up, not D86's four places.
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
 import {
   Banner,
@@ -62,12 +62,14 @@ import {
   Modal,
   Section,
   SectionBoundary,
+  Segmented,
   Select,
   Textarea,
   useAsync,
   useLeaveGuard,
 } from "../ui/index.js";
 import { useIsGm } from "../hooks/useCampaignRole.js";
+import { AuthContext } from "../hooks/authContext.js";
 import {
   appendStorylineChapter,
   createMilestone,
@@ -672,6 +674,64 @@ export function rowSub(entry) {
     .join(" · ");
 }
 
+/** What a row says under its title, with where it falls in the story first (#126). An age is in italics. */
+function rowSubNode(entry) {
+  const rest = rowSub(entry);
+  if (!entry.world_label) return rest;
+  return (
+    <>
+      <span className="qb-tl__world">{entry.world_age ? <em>{entry.world_label}</em> : entry.world_label}</span>
+      {" · "}
+      {rest}
+    </>
+  );
+}
+
+/* ── "As we played" and "In the world" (#126, C11) ─────────────────────────── */
+
+const ORDERS = [
+  { value: "played", label: "As we played" },
+  { value: "world", label: "In the world" },
+];
+
+const orderKey = (campaignId, me) => `qb:storyline-order:${campaignId}:${me}`;
+
+function readOrder(key) {
+  try {
+    return localStorage.getItem(key) === "world" ? "world" : "played";
+  } catch {
+    return "played";
+  }
+}
+function writeOrder(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* storage unavailable: the choice holds for this visit */
+  }
+}
+
+/** Lines with a place in the story, in order, and the rest (kept in the order they came in). */
+export function worldOrder(rows) {
+  const dated = rows.filter((r) => r.world_sort != null);
+  dated.sort((a, b) => a.world_sort - b.world_sort || new Date(a.at) - new Date(b.at));
+  return { dated, undated: rows.filter((r) => r.world_sort == null) };
+}
+
+/**
+ * How long after one session the next began, in the calendar's own days:
+ * from the last day the first covered to the first day of the next. The
+ * numbers are the engine's sort numbers, so a festival day counts as the day
+ * it is. null when they overlap.
+ */
+export function gapText(previousEnd, nextStart) {
+  const days = nextStart - previousEnd;
+  if (!Number.isFinite(days) || days < 0) return null;
+  if (days === 0) return "The same day";
+  if (days === 1) return "The next day";
+  return `${days} days later`;
+}
+
 /** A milestone's fields, as the form holds them. */
 function fieldsFrom(entry) {
   return {
@@ -757,6 +817,19 @@ function MilestoneForm({ fields, setFields, sessions, busy, submitLabel, onSubmi
 
 function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
   const [only, setOnly] = useState("");
+  // Remembered for each person, per campaign; storage may be off (try/catch).
+  const auth = useContext(AuthContext);
+  const orderStore = orderKey(campaignId, auth?.user?.id ?? "anon");
+  const [orderChoice, setOrderChoice] = useState(() => readOrder(orderStore));
+  const [orderFor, setOrderFor] = useState(orderStore);
+  if (orderFor !== orderStore) {
+    setOrderFor(orderStore);
+    setOrderChoice(readOrder(orderStore));
+  }
+  const pickOrder = (value) => {
+    setOrderChoice(value);
+    writeOrder(orderStore, value);
+  };
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [fields, setFields] = useState(() => fieldsFrom(null));
@@ -804,7 +877,75 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
   });
 
   const rows = only ? entries.filter((e) => e.kind === only) : entries;
+  // The switch is offered once something has a place in the story.
+  const hasWorld = entries.some((e) => e.world_sort != null);
+  const inWorld = hasWorld && orderChoice === "world";
+  const worldRows = inWorld ? worldOrder(rows) : null;
   const loading = timeline.status === "idle" || timeline.busy;
+
+  /* One line of the timeline: its edit form when it is being edited, else the
+     row. In "In the world" order a session that follows another says how long
+     after (#126). */
+  const renderRow = (entry, i, list, withGaps) => {
+    let gap = null;
+    if (withGaps && entry.kind === "session" && entry.world_sort != null) {
+      const before = list.slice(0, i).reverse().find((e) => e.kind === "session" && e.world_end_sort != null);
+      if (before) gap = gapText(before.world_end_sort, entry.world_sort);
+    }
+    const row =
+            entry.id === editingId ? (
+              <li key={entry.id}>
+                <div className="list__main">
+                  {edit.failed && (
+                    <Banner kind="warn" title="The milestone was not saved">
+                      Something went wrong on our side. What you typed is still here — save again.
+                    </Banner>
+                  )}
+                  <MilestoneForm
+                    fields={fields}
+                    setFields={setFields}
+                    sessions={sessions}
+                    busy={edit.busy}
+                    submitLabel="Save"
+                    onSubmit={() => edit.run(entry.id)}
+                    onCancel={() => setEditingId(null)}
+                  />
+                </div>
+              </li>
+            ) : (
+              <ListRow
+                key={entry.id}
+                leading={<Icon name={entry.mark || KIND_ICON[entry.kind]} />}
+                title={entry.title || "Untitled"}
+                sub={rowSubNode(entry)}
+                end={
+                  entry.editable ? (
+                    <span className="hist__acts">
+                      <Button size="sm" variant="ghost" onClick={() => startEdit(entry)}>
+                        Edit
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        busy={remove.busy && going === entry.id}
+                        onClick={() => remove.run(entry)}
+                      >
+                        Remove
+                      </Button>
+                    </span>
+                  ) : undefined
+                }
+              />
+            );
+    return gap ? (
+      <Fragment key={entry.id}>
+        <li className="qb-tl__gap faint">{gap}</li>
+        {row}
+      </Fragment>
+    ) : (
+      row
+    );
+  };
 
   const startAdd = () => {
     setFields(fieldsFrom(null));
@@ -832,6 +973,9 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
         ) : undefined
       }
     >
+      {hasWorld && (
+        <Segmented label="Order" options={ORDERS} value={orderChoice} onChange={pickOrder} className="qb-tl__order" />
+      )}
       <div className="filters" role="group" aria-label="Show">
         {KINDS.map(([kind, label]) => (
           <ChipButton key={kind || "all"} pressed={only === kind} onClick={() => setOnly(kind)}>
@@ -887,56 +1031,18 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
         <p className="muted">Nothing on the timeline of that kind yet.</p>
       )}
 
-      {rows.length > 0 && (
-        <List>
-          {rows.map((entry) =>
-            entry.id === editingId ? (
-              <li key={entry.id}>
-                <div className="list__main">
-                  {edit.failed && (
-                    <Banner kind="warn" title="The milestone was not saved">
-                      Something went wrong on our side. What you typed is still here — save again.
-                    </Banner>
-                  )}
-                  <MilestoneForm
-                    fields={fields}
-                    setFields={setFields}
-                    sessions={sessions}
-                    busy={edit.busy}
-                    submitLabel="Save"
-                    onSubmit={() => edit.run(entry.id)}
-                    onCancel={() => setEditingId(null)}
-                  />
-                </div>
-              </li>
-            ) : (
-              <ListRow
-                key={entry.id}
-                leading={<Icon name={entry.mark || KIND_ICON[entry.kind]} />}
-                title={entry.title || "Untitled"}
-                sub={rowSub(entry)}
-                end={
-                  entry.editable ? (
-                    <span className="hist__acts">
-                      <Button size="sm" variant="ghost" onClick={() => startEdit(entry)}>
-                        Edit
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        busy={remove.busy && going === entry.id}
-                        onClick={() => remove.run(entry)}
-                      >
-                        Remove
-                      </Button>
-                    </span>
-                  ) : undefined
-                }
-              />
-            ),
-          )}
-        </List>
+      {inWorld && worldRows.dated.length > 0 && (
+        <List>{worldRows.dated.map((entry, i) => renderRow(entry, i, worldRows.dated, true))}</List>
       )}
+
+      {inWorld && worldRows.undated.length > 0 && (
+        <>
+          <h3 className="qb-tl__undated">No date in the story</h3>
+          <List>{worldRows.undated.map((entry, i) => renderRow(entry, i, worldRows.undated, false))}</List>
+        </>
+      )}
+
+      {!inWorld && rows.length > 0 && <List>{rows.map((entry, i) => renderRow(entry, i, rows, false))}</List>}
 
       {remove.failed && (
         <Banner

@@ -75,3 +75,15 @@ class TimelineEntry(BaseModel):
     # can work, rather than being a button that can only answer 403.
     editable: bool = False
     source: TimelineSource | None = None
+    # Where it falls in the story (#126, C11), for the "In the world" order.
+    # ``world_label`` is how the calendar reads it ("3–5 Mirtul, 1492 DR", or an
+    # age's own label); ``world_sort`` the number to order by (days since the
+    # calendar's day zero; an age's hand-placed position sits on the same line);
+    # ``world_end_sort`` the last day of a session's range, for "9 days later".
+    # ``world_age`` marks a named age with no year, drawn in italics and never
+    # part of date arithmetic. All null for an undated line, which the page
+    # gathers under "No date in the story".
+    world_label: str | None = None
+    world_sort: float | None = None
+    world_end_sort: int | None = None
+    world_age: bool = False

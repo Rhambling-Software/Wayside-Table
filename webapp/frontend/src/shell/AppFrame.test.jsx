@@ -660,6 +660,7 @@ describe("inside a campaign", () => {
       "Recording, retention & AI",
       "Wiki",
       "Files",
+      "Calendar",
       "Content packs",
       "Archive, export & delete",
     ]);

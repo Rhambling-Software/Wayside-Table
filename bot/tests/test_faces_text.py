@@ -83,6 +83,7 @@ ROWS: dict[str, Row] = {
     "session_name": _helper("a title or number; callers put it in a title, or in a description as GM prose"),
     "plain_name": _helper("rule 2 itself; tested below"),
     "one_line": _helper("rule 3's guard; tested below"),
+    "story_range": _helper("the calendar's names as an allow-list (#126); tested below"),
     "set_app_host": _helper("configuration"),
     "safe_url": _helper("rule 4 itself; tested below"),
     "epoch": _helper("a number"),
@@ -673,3 +674,46 @@ def test_a_long_poll_title_is_cut_never_the_question_or_campaign():
         assert len(embed.title) == 256
         assert "When should Session 14 be? · w" in embed.title
         assert embed.title.endswith("… · Amberwake")
+
+
+# ── The in-world range (#126, Q186 a) ─────────────────────────────────────────
+
+
+def test_story_range_keeps_a_range_as_the_calendar_reads_it():
+    assert faces.story_range("3–5 Mirtul, 1492 DR") == "3–5 Mirtul, 1492 DR"
+    assert faces.story_range("30 Mirtul – 2 Kythorn, 1492 DR") == (
+        "30 Mirtul – 2 Kythorn, 1492 DR"
+    )
+    assert faces.story_range("about Midsummer, 200 before DR") == (
+        "about Midsummer, 200 before DR"
+    )
+
+
+@pytest.mark.parametrize("hostile", HOSTILE)
+def test_story_range_is_an_allow_list_never_an_escaper(hostile):
+    out = faces.story_range(f"3 {hostile}, 1492 DR")
+    assert len(out) <= 120
+    assert "\n" not in out
+    for ch in "@<>[]()`*_~|#:/\\":
+        assert ch not in out
+
+
+def test_the_approved_post_says_where_in_the_story_it_was():
+    embed = faces.approved(_extra(number=14, summary="S", world_range="3–5 Mirtul, 1492 DR"))
+    fields = {f.name: f.value for f in embed.fields}
+    assert fields["In the story"] == "3–5 Mirtul, 1492 DR"
+
+
+@pytest.mark.parametrize("missing", [None, "", "   ", "@@@ <> ``` []"])
+def test_the_approved_post_has_no_story_line_without_a_range(missing):
+    extra = _extra(number=14, summary="S")
+    if missing is not None:
+        extra["world_range"] = missing
+    assert "In the story" not in {f.name for f in faces.approved(extra).fields}
+
+
+@pytest.mark.parametrize("hostile", HOSTILE)
+def test_a_hostile_calendar_name_cannot_ping_or_link_from_the_approved_post(hostile):
+    embed = faces.approved(_extra(number=14, summary="S", world_range=f"1 {hostile} 1492"))
+    value = {f.name: f.value for f in embed.fields}.get("In the story", "")
+    assert "@" not in value and "<" not in value and "](" not in value

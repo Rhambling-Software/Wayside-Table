@@ -116,7 +116,7 @@ describe("the GM", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Manage/ }));
     const menu = screen.getByRole("menu", { name: "Manage" });
     const groups = menu.querySelectorAll(".menu__list");
-    expect(groups[0]).toHaveTextContent("Edit the title and descriptionMark as played");
+    expect(groups[0]).toHaveTextContent("Edit the title and descriptionSet up the calendarMark as played");
     expect(groups[1]).toHaveTextContent("Cancel the session");
   });
 

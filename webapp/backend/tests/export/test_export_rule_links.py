@@ -215,7 +215,7 @@ async def test_the_export_names_the_pack_and_the_record_and_no_id(api, world, db
     seeded = await _seed(api, world, db)
     content, data = await _export(api, world)
 
-    assert data["schema_version"] == "20"
+    assert data["schema_version"] == "21"
     rules = _rule_rows(data)
     assert len(rules) == 3
     for row in rules:
@@ -678,7 +678,7 @@ async def test_a_file_with_no_rules_says_nothing_about_them(api, world, db):
 async def test_a_file_from_a_newer_quest_board_is_still_refused(api, world, db):
     await _seed(api, world, db)
     _, data = await _export(api, world)
-    data["schema_version"] = "21"
+    data["schema_version"] = "22"
     response = import_answer(
         await api(
             "dana",
@@ -688,7 +688,7 @@ async def test_a_file_from_a_newer_quest_board_is_still_refused(api, world, db):
         )
     )
     assert response.status_code == 422, response.text
-    assert "up to version 20" in response.json()["detail"]
+    assert "up to version 21" in response.json()["detail"]
 
 
 # ── Bounds ───────────────────────────────────────────────────────────────────

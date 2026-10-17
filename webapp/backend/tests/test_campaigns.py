@@ -2377,7 +2377,7 @@ async def test_export_data_json_schema_version(
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
     zf = zipfile.ZipFile(io.BytesIO(resp.content))
     data = json.loads(zf.read("data.json"))
-    assert data["schema_version"] == "20"
+    assert data["schema_version"] == "21"
     assert "exported_at" in data
 
 

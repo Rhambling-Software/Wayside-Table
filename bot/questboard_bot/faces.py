@@ -196,6 +196,42 @@ def plain_name(value) -> str:
     return " ".join("".join(out).split())[:_NAME_MAX].rstrip() or "Someone"
 
 
+_STORY_KEEP = frozenset("'-.,–— ")
+_STORY_MAX = 120
+
+
+def story_range(value) -> str:
+    """A session's in-world range ("3–5 Mirtul, 1492 DR"), made safe (#126).
+
+    The text is built from names the GM typed into the campaign's calendar
+    (months, festival days, the era), so it is treated as person-written text
+    on rule 2's terms: an allow-list, never an escaper. Unicode letters, digits
+    and their combining marks, spaces and ``' - . , –`` are kept, everything
+    else (mentions, brackets, backticks, markdown, control and format
+    characters, emoji) is dropped. Whitespace collapses and the result is at
+    most 120 characters. Nothing left gives an empty string, and the face then
+    leaves the line out.
+    """
+    out: list[str] = []
+    marks = 0
+    for ch in str(value if value is not None else "")[:600].replace("’", "'"):
+        if ch.isspace():
+            out.append(" ")
+            marks = 0
+        elif ch in _STORY_KEEP:
+            out.append(ch)
+            marks = 0
+        else:
+            kind = unicodedata.category(ch)[0]
+            if kind in "LN":
+                out.append(ch)
+                marks = 0
+            elif kind == "M" and out and marks < 3:
+                out.append(ch)
+                marks += 1
+    return " ".join("".join(out).split())[:_STORY_MAX].rstrip()
+
+
 def one_line(text) -> str:
     """GM prose collapsed to a single line (rule 3's second guard)."""
     return " ".join(str(text if text is not None else "").split())
@@ -875,7 +911,12 @@ def approved(extra: dict) -> discord.Embed:
         "good",
         f"The summary{SEP}" + session_heading(extra, reserve=len(f"The summary{SEP}")),
         description=str(extra.get("summary") or "").strip() or None,
-        fields=[(label, quote_line, True)],
+        fields=[
+            # "In the story: 3–5 Mirtul, 1492 DR" (#126, Q186 a), when the
+            # session has dates; above the quote, as a fact about the session.
+            ("In the story", story_range(extra.get("world_range")), True),
+            (label, quote_line, True),
+        ],
         url=link_of(extra),
         footer=footer,
     )

@@ -370,6 +370,10 @@ async def build_session_response(
         confirmed_time=session.confirmed_time,
         end_time=session.end_time,
         session_notes=session.session_notes,
+        world_start=session.world_start,
+        world_span_amount=session.world_span_amount,
+        world_span_unit=session.world_span_unit,
+        world_past_midnight=bool(session.world_past_midnight),
         created_by=session.created_by,
         created_at=session.created_at,
         series_id=session.series_id,
@@ -867,6 +871,17 @@ async def update_session_with_plan(
     if session.transcript_trashed_at is not None:
         updates.pop("transcript", None)
 
+    # In the story (#126): checked against the campaign's calendar, and the
+    # sort numbers worked out, before anything else is written, so a date the
+    # calendar refuses leaves the rest of the request unapplied. Only what the
+    # request set is here (``exclude_unset``), so an explicit null clears.
+    world = {k: updates.pop(k) for k in list(updates) if k.startswith("world_")}
+    if world:
+        from app.services import world_calendar_service
+
+        defn = await world_calendar_service.get_definition(db, session.campaign_id)
+        world_calendar_service.apply_session_dates(session, defn, world)
+
     # An end that is not after the start is refused before anything is written
     # (#1159). The start is the one this same request leaves the session with:
     # the move's target, the new single slot, or where it stands now. A vote
@@ -1107,6 +1122,10 @@ async def cancel_session(
     session.canceller = by
     session.cancelled_by_id = by.id if by is not None else None
     session.uncancelled_at = None
+    # A cancelled session happened nowhere in the story (#126, C9).
+    from app.services import world_calendar_service
+
+    world_calendar_service.clear_session_dates(session)
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign:
         # In-app alongside the Discord post and the iTIP cancellation (#655).

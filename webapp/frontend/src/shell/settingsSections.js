@@ -96,6 +96,15 @@ export const SETTINGS_SECTIONS = [
     built: true,
   },
   {
+    id: "calendar",
+    label: "Calendar",
+    icon: "clock",
+    summary: "The months, the week and the moons your story’s dates are counted in.",
+    who: "GM",
+    // The in-world calendar (#126): sessions and wiki timelines are dated in it.
+    built: true,
+  },
+  {
     id: "packs",
     label: "Content packs",
     icon: "rules",

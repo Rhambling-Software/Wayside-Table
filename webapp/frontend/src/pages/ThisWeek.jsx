@@ -350,6 +350,13 @@ function LastTime({ last, label, routed }) {
  * At the **foot** of the right-hand column and not the top — it is read once,
  * and a page opened every week should not lead with something read once (D20).
  */
+/** "Selûne full, Luna new": the moons on a day, as the API gives them. */
+export function moonWords(moons) {
+  return (moons ?? [])
+    .map((m) => (typeof m === "string" ? m : `${m.name} ${m.phase}`))
+    .join(", ");
+}
+
 function AboutCampaign({ campaign, gmName, members }) {
   const line = [
     campaign.game_system,
@@ -365,6 +372,12 @@ function AboutCampaign({ campaign, gmName, members }) {
       </span>
       <p className="about__name">{campaign.name}</p>
       {line && <p className="about__sys">{line}</p>}
+      {campaign.world_today && (
+        <p className="about__sys about__story">
+          In the story: {campaign.world_today.label}
+          {moonWords(campaign.world_today.moons) && ` · ${moonWords(campaign.world_today.moons)}`}
+        </p>
+      )}
       {campaign.description && <p className="about__d">{campaign.description}</p>}
     </div>
   );

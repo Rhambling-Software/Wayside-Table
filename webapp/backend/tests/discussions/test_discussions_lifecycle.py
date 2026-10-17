@@ -158,7 +158,7 @@ async def _seed(api):
 async def test_the_export_carries_threads_but_not_the_deleted_or_reads(api):
     await _seed(api)
     archive, data = await _export(api)
-    assert data["schema_version"] == "20"
+    assert data["schema_version"] == "21"
     threads = {t["title"]: t for t in data["discussions"]}
     assert set(threads) == {"Which landing?", "Just Marcus", "For the party"}
     question = threads["Which landing?"]

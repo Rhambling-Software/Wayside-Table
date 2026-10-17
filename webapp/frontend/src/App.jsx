@@ -130,6 +130,7 @@ const CampaignSettingsArchive = lazy(() => import("./pages/CampaignSettingsArchi
 // Settings → Wiki (CAMP-14, lane 8 PR P3): who may edit, the templates, reputation.
 const CampaignSettingsWiki = lazy(() => import("./pages/CampaignSettingsWiki.jsx"));
 const CampaignSettingsFiles = lazy(() => import("./pages/CampaignSettingsFiles.jsx"));
+const CampaignSettingsCalendar = lazy(() => import("./pages/CampaignSettingsCalendar.jsx"));
 // The editor and a new page (WIKI-7, WIKI-8, lane 8 PR P3, #734), replacing
 // `WikiArticle.jsx`'s edit form and `WikiNewEntry.jsx` (both deleted); and
 // D72's page for a name two pages share.
@@ -462,6 +463,7 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/settings/archive" element={<CampaignSettingsArchive />} />
       <Route path="/campaigns/:id/settings/wiki" element={<CampaignSettingsWiki />} />
       <Route path="/campaigns/:id/settings/files" element={<CampaignSettingsFiles />} />
+      <Route path="/campaigns/:id/settings/calendar" element={<CampaignSettingsCalendar />} />
       {/* D47 split the old `/wiki` page in two: the story and the timeline are
           Storyline, at an address of their own. `/wiki` is unchanged — it is
           in people's history and in the Contents. Lane 8 PR P1 rebuilds the

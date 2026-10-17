@@ -30,6 +30,8 @@ const calls = (pattern) =>
 describe("the leave guard's callers", () => {
   it("are the editors that had it, each naming what it guards", () => {
     expect(calls(/useLeaveGuard\(([^;{]*?)\);/g)).toEqual([
+      // Settings → Calendar (#126): the editor reports whether it holds a change.
+      "pages/CampaignSettingsCalendar.jsx: dirty, SECTION.label",
       "pages/CampaignSettingsDiscord.jsx: dirty, SECTION.label",
       "pages/CampaignSettingsGeneral.jsx: dirty, SECTION.label",
       "pages/CampaignSettingsRecording.jsx: dirty, SECTION.label",

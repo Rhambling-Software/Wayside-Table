@@ -432,6 +432,7 @@ All twelve are recorded here with the rest.
 | [CAMP-18](#camp-18) | Table rules & safety | 0 | 0 | 5 | 2 |
 | [CAMP-19](#camp-19) | Discussions board | 0 | 0 | 5 | 3 |
 | [CAMP-20](#camp-20) | Discussion thread | 0 | 0 | 9 | 5 |
+| [CAMP-21](#camp-21) | Settings: Calendar | 18 | 0 | 0 | 0 |
 | [CAMP-22](#camp-22) | Settings: Files | 0 | 0 | 1 | 0 |
 | [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 2 | 10 |
 | [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 8 | 16 |
@@ -1997,7 +1998,7 @@ _Today:_ new (#593, #126)
 |---|---|---|---|---|
 | IS-053 | Campaign setting: wiki edit permissions — GM only / players edit own pages (default, today's behaviour) / players edit everything / players suggest edits for GM approval | GM/owner | #593 | four-option setting |
 | IS-516 | "Pictures and files" in Settings → Wiki: "Who can add pictures and files", two answers, each saying what it means: "Everyone who can edit" (the default) and "GMs only". Saved on its own; the server asks it on every upload and on bringing a picture in, and the editor hides what it would refuse (IS-517) (#1181) | GM/owner | #1181 | everyone who can edit; GMs only; saved; not saved |
-| IS-227 | Optional full calendar definition per campaign (months, weekdays, year epoch label) (speculative — most of #126 is already covered by #593's `world_date`) | GM | #126 | — |
+| IS-227 | Optional full calendar definition per campaign (months, weekdays, year epoch label) (speculative — most of #126 is already covered by #593's `world_date`) | GM | #126 | **built (#126):** Settings → Calendar, CAMP-21 · IS-497 to IS-504 |
 
 **Also shown or reached here** (2): IS-046 (WIKI-7), IS-088 (WIKI-3)
 
@@ -2205,6 +2206,41 @@ _Today:_ new (#654)
 
 **Also shown or reached here** (5): IS-106 (WIKI-13), IS-126 (WIKI-7), IS-140 (CAMP-19), IS-141 (CAMP-19), IS-155 (WIKI-13)
 
+### CAMP-21 · Settings: Calendar
+
+_Today:_ new (#126; the design is `docs/design/in-world-calendar.md`, the owner's answers Q183 to Q187)
+
+- **Who:** GMs set the calendar up and edit it; every member reads the dates it makes (a session's range, the campaign's "In the story", a wiki event's date). A member never sees Settings.
+- **Devices:** phone and desktop. The date picker opens as a dialog on both; the editor's preview sits beside the form on a wide window and under it on a phone.
+- **Reached from:** Campaign Contents → Settings → Calendar, `/campaigns/:id/settings/calendar`. A session's Manage menu says "Set up the calendar" when there is none (a GM only; nobody else is shown anything, C12).
+- **In Design A:** not drawn; built from the design system's parts and the prototype's picker.
+- **States to mock:** no calendar yet (the four presets as choices, copy from another campaign, load a file); a draft from a preset or a file, not yet saved; the editor with a calendar; the editor with a mistake marked; Save refused with the list of what uses a month or day; Save asking first because dates would move; Remove refused while dates use it; the picker on a month, on a festival day, on a tenday week with no day names, on a year before year 1, with moons.
+- **Opens:** the date picker (a dialog); "Save the calendar?"; "Remove the calendar?".
+- **Decided (D102, D169, 2026-09 and Q183 to Q187, 2026-10-17):** never free-text dates; generic presets only (Q183 a); under 24 hours stays on its day, plus "ran past midnight" (Q184 a); the session page and one quiet review row (Q185 a); day, month or year with "about", and named ages placed by hand (Q187 b).
+
+**Built in 4.6.0** (18)
+
+| Ref | Feature | Who | Where | States, variants, notes |
+|---|---|---|---|---|
+| IS-497 | Settings → Calendar, with no calendar: the four generic presets as choices (twelve months of thirty days; with festival days and a leap day; the real-world calendar; blank), looked at in the editor before anything is saved | GM | #126 | nothing chosen ("Choose one first."); a preset open as a draft |
+| IS-498 | Copy from another campaign: only campaigns the reader runs; a campaign with no calendar says so | GM | #126 | none to copy from ("You run no other campaign."); copy refused |
+| IS-499 | Load a file, shown in the editor before it replaces anything; Save as a file (the saved calendar, a small JSON document) | GM | #126 | not a calendar file; Save as a file off while there are unsaved changes, and says why |
+| IS-500 | The editor's months: add, rename, reorder, set the days; each new one gets a short id the GM never sees | GM | #126 | one month left cannot be removed; blank or repeated name marked |
+| IS-501 | Festival and leap days placed "after" a month, with leap rules (every N years, and exceptions that skip or add), an "outside the week" tick, and a leap day that reads as a day of a month (29 February) | GM | #126 | a festival before the first month; a leap day with an exception |
+| IS-502 | The week (length, optional day names, which day year 1 begins on) and moons (name, cycle in days, the full-moon day picked with the date picker) | GM | #126 | a tenday with no names; a moon whose day the calendar no longer has is marked |
+| IS-503 | The era (its label and the "before" label), how a date reads (day, month, year or month, day, year, with an example), and a live preview of one year's months as they will draw, today in the story marked | GM | #126 | no era labels; years before year 1 in the preview |
+| IS-504 | Save asks the server first: what it would refuse is shown with a link to each session or wiki page that uses it, or how many dates would move ("1 date moves", "3 dates move") before a second press saves; Remove the calendar is refused, with the reason, while any date uses it | GM | #126 | refused; moves 1; moves 3; stale revision; removed |
+| IS-505 | The date picker: a month grid with a column for each day of the week (10 for a tenday), festival and leap days as their own cells under the month, year and month controls with the era's label ("200 before DR"), moon phases as text for the day in focus, the arrow keys, Home and End, PageUp and PageDown (Shift for a year) and Enter, as a dialog | member | #126 | festival day; year 0 skipped; before year 1; a day outside the week has no weekday |
+| IS-506 | The picker for the wiki: Day, Month or Year, and "About"; "Use this date"; "No date" | GM | #126 | day not yet picked ("Pick a day first."); about 800 DR |
+| IS-507 | A session's "In the story" in Manage: Started on (opens on the day the last session ended), "The next day", Covered in hours or days, "Ran past midnight" for hours, the range worked out as the GM types; "Clear the dates" | GM | #126 | no previous session; 4 hours; 4 hours past midnight; 2 days; across a festival day · also: SESS-2, SESS-3 |
+| IS-508 | "In the story: 3–5 Mirtul, 1492 DR" under a session's head, with the moons on the start day; a GM also has "Change" | member | #126 | undated (nothing shown); no moons · also: SESS-1, SESS-2, SESS-3 |
+| IS-509 | The review's one quiet row, "Where in the story? Started on 6 Mirtul.", with Save and "Other day…"; nothing waits on it | GM | #126 | no previous date ("Pick the day…"); dated already (row gone); no calendar (nothing) · also: SESS-4 |
+| IS-510 | The Sessions list: the in-story range as a second line on a dated session | member | #126 | dated; undated · also: CAMP-2 |
+| IS-511 | The campaign home: "In the story: 5 Mirtul, 1492 DR", with the moons, in the About block; no callout | member | #126 | none dated · also: CAMP-1 |
+| IS-512 | The wiki timeline editor's "In the world" on each event: No date, A date (the precision picker) or An age (a label of at most 60 characters, and "Comes after" a dated event or another age); a GM with no calendar sees "Set up the calendar", a player nothing | GM | #126 | an age with no place yet (cannot save); the very beginning · also: WIKI-7, WIKI-8 |
+| IS-513 | The article's Timeline shows each event's date as the calendar reads it, or its age in italics | member | #126 | about 800 DR; month only; an age · also: WIKI-3 |
+| IS-514 | The Storyline's "As we played" / "In the world" switch, remembered for each person; "In the world" sorts by place in the story, gathers the undated under "No date in the story", and says "The next day" or "9 days later" between consecutive dated sessions; an age is in italics | member | #126 | no dated line (no switch); storage off · also: CAMP-6 |
+
 ## SESS — one session, through its lifecycle
 
 <a id="camp-22"></a>
@@ -2350,7 +2386,7 @@ _Today:_ SessionDetail: RSVP, Previously on, notes, calendar, reschedule, cancel
 |---|---|---|---|---|
 | IS-006 | "Previously on" cold-open recap | member | `shell.html:219-227` | — · also: CAMP-1 |
 | IS-011 | "Are you in?" Yes / Maybe / No, with Maybe a real answer | member | `shell.html:219-227` | — · also: CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
-| IS-092 | Session records its in-world start and end date | GM | #593 | — · also: SESS-3 |
+| IS-092 | Session records its in-world start and end date | GM | #593 | **built (#126):** "In the story" in Manage; the range is worked out by the calendar · IS-507 · also: SESS-3 |
 | IS-210 | "Flag a concern to the GM" from the session page, anonymous free text | member | #121 | — · also: CAMP-18 |
 | IS-231 | Pronoun shown in the "Are you in?" roster | member | #653 | — · also: CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
 | IS-449 | The session page's recording panel offers Test the bot, opening the section in Settings, only while Start is refused because the start window hasn't opened ("Recording opens at 7:30 PM."); once it opens the offer goes; while a test holds the bot, Start is off and says who started it and how long it has left | GM | #824 lane 10 PR 0 (D149, D123) | before the window opens, in its page and alone; once it has opened; a test running · also: TABLE-4 |
@@ -3427,8 +3463,8 @@ _Today:_ `/campaigns/:id/wiki/:entryId` (WikiArticle)
 | IS-086 | Sub-groups and inter-group links (allied, rival, at war) shown as a small diagram | member | #593 | — |
 | IS-088 | Party's reputation with each organization; PF2e preset levels (Revered … Hunted) as default; campaigns can set their own levels; each change recorded against a session | GM/member | #593 | — · also: WIKI-12, CAMP-14 |
 | IS-089 | GM-only section on an organization article (true goals, the real leader) | GM | #593 | example use of a GM block |
-| IS-090 | In-world date on a timeline item, shown as the setting writes it, plus a hidden number for correct sort order | member | #593 | year-only / approximate dates sort correctly · deferred to #126 (D169) |
-| IS-091 | An event can carry two clocks: when it happened in the world, and the session in which the party learned of it | member | #593 | — · deferred to #126 (D169) |
+| IS-090 | In-world date on a timeline item, shown as the setting writes it, plus a hidden number for correct sort order | member | #593 | year-only / approximate dates sort correctly · **built (#126):** day, month or year with "about", or a named age placed by hand (Q187); IS-512, IS-513 |
+| IS-091 | An event can carry two clocks: when it happened in the world, and the session in which the party learned of it | member | #593 | **built (#126):** the editor's "In the world" beside "learned in Session N" · IS-512 |
 | IS-121 | Item custody history over time: found, given, stolen, each with a session | member | #593 | — |
 | IS-122 | Unidentified item: players see the apparent name and description, the GM sees the truth; identifying reveals it | player/GM | #593 | unidentified / identified |
 | IS-123 | "Make it mine" on an item, pulling real stats from a rules entry | GM | #593 | — · also: WIKI-15 |
@@ -3441,7 +3477,7 @@ _Today:_ `/campaigns/:id/wiki/:entryId` (WikiArticle)
 | IS-147 | The resulting article gets a "decided in" reference back to the thread, visible only where the thread is visible | member | #654 | — |
 | IS-156 | Talk tab shows a count of open threads | member | #654 (per #656) | badge · also: WIKI-4, SESS-2, SESS-6 |
 | IS-201 | Article gets Read · Talk · History tabs, plus a More menu | member | #656 | — · also: WIKI-4, WIKI-5, WIKI-6 |
-| IS-228 | Timeline dates rendered per the calendar definition, once one exists | member | #126 | — · deferred to #126 (D169) · also: CAMP-6 |
+| IS-228 | Timeline dates rendered per the calendar definition, once one exists | member | #126 | **built (#126):** the article shows the date or the age (in italics), the Storyline shows it in italics too · IS-513, IS-514 · also: CAMP-6 |
 | IS-235 | PC/NPC pronoun shown next to the name in article headers, hover previews, and cards/reveals at the table | member | #653 | — · also: TABLE-1 |
 
 **Also shown or reached here** (16): CA-037 (CAMP-8), CA-045 (CAMP-8), CA-049 (CAMP-8), IS-043 (WIKI-7), IS-087 (WIKI-11), IS-119 (WIKI-12), IS-399 (WIKI-7), IS-419 (WIKI-19), IS-420 (WIKI-19), IS-463 (WIKI-19), PR-029 (PREP-1), TB-078 (TABLE-1), WK-007 (WIKI-2), WK-033 (WIKI-1), WK-035 (WIKI-2), WK-132 (WIKI-2)
@@ -3680,7 +3716,7 @@ _Today:_ `/campaigns/:id/wiki/new` (WikiNewEntry)
 | WK-146 | Sidebar field row: Label, Value | GM | `pages/WikiNewEntry.jsx:411-427` |  |
 | WK-147 | Sidebar field row: related-entry link, visibility (Public/Player private/GM only), start session, end session, Remove | GM | `pages/WikiNewEntry.jsx:428-478` | GM-only visibility option only offered to GM (always true here) |
 | WK-148 | Character Timeline builder: "+ Event" | GM | `pages/WikiNewEntry.jsx:484-497` | player_character only; "No timeline events yet." empty state |
-| WK-149 | Timeline event row: title, related entry, details | GM | `pages/WikiNewEntry.jsx:504-529` | the in-world date column deferred to #126 (D169) |
+| WK-149 | Timeline event row: title, related entry, details | GM | `pages/WikiNewEntry.jsx:504-529` | the in-world date: built (#126), IS-512 |
 | WK-150 | Timeline event row: source session, source milestone, visibility, effective-from/until sessions, Remove | GM | `pages/WikiNewEntry.jsx:530-590` |  |
 | WK-151 | Create error display | GM | `pages/WikiNewEntry.jsx:598` |  |
 | WK-152 | Cancel link / "Create article" submit, creating state | GM | `pages/WikiNewEntry.jsx:600-614` | on success, navigates straight to the new article |

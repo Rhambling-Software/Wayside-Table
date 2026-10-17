@@ -1,0 +1,125 @@
+{
+  "name": "Gregorian calendar",
+  "months": [
+    {
+      "id": "january",
+      "name": "January",
+      "days": 31
+    },
+    {
+      "id": "february",
+      "name": "February",
+      "days": 28
+    },
+    {
+      "id": "leap-day",
+      "name": "Leap Day",
+      "days": 1,
+      "kind": "leap",
+      "reads_as": {
+        "month_index": 1,
+        "day": 29
+      },
+      "rules": [
+        {
+          "every": 4,
+          "offset": 0,
+          "skip": false
+        },
+        {
+          "every": 100,
+          "offset": 0,
+          "skip": true
+        },
+        {
+          "every": 400,
+          "offset": 0,
+          "skip": false
+        }
+      ]
+    },
+    {
+      "id": "march",
+      "name": "March",
+      "days": 31
+    },
+    {
+      "id": "april",
+      "name": "April",
+      "days": 30
+    },
+    {
+      "id": "may",
+      "name": "May",
+      "days": 31
+    },
+    {
+      "id": "june",
+      "name": "June",
+      "days": 30
+    },
+    {
+      "id": "july",
+      "name": "July",
+      "days": 31
+    },
+    {
+      "id": "august",
+      "name": "August",
+      "days": 31
+    },
+    {
+      "id": "september",
+      "name": "September",
+      "days": 30
+    },
+    {
+      "id": "october",
+      "name": "October",
+      "days": 31
+    },
+    {
+      "id": "november",
+      "name": "November",
+      "days": 30
+    },
+    {
+      "id": "december",
+      "name": "December",
+      "days": 31
+    }
+  ],
+  "week": {
+    "length": 7,
+    "names": [
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday",
+      "Sunday"
+    ],
+    "offset": 0
+  },
+  "moons": [
+    {
+      "name": "Moon",
+      "cycle_days": 29.530588853,
+      "full_on": {
+        "y": 2000,
+        "m": 0,
+        "d": 21,
+        "precision": "day",
+        "about": false
+      }
+    }
+  ],
+  "era": {
+    "label": "AD",
+    "before_label": "BC"
+  },
+  "format": {
+    "order": "mdy"
+  }
+}

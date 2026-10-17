@@ -63,6 +63,7 @@ from app.routers import (
     timeslots,
     users,
     votes,
+    world_calendar,
 )
 
 logger = logging.getLogger(__name__)
@@ -224,6 +225,7 @@ app.include_router(game_systems.router, prefix="/api", tags=["game-systems"])
 # widest pattern is two.
 app.include_router(content_packs.router, prefix="/api")
 app.include_router(content_notices.router, prefix="/api")
+app.include_router(world_calendar.router, prefix="/api", tags=["calendar"])
 app.include_router(sessions.router, prefix="/api", tags=["sessions"])
 # The GM's review of a summary: saved corrections and versions (D31, D51).
 app.include_router(session_review.router, prefix="/api", tags=["sessions"])

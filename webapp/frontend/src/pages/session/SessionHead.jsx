@@ -10,10 +10,10 @@
  */
 
 import { useState } from "react";
-import { Button, Chip, Menu, MenuGroup, MenuItem } from "../../ui/index.js";
+import { Button, Chip, Icon, Menu, MenuGroup, MenuItem } from "../../ui/index.js";
 import { MANAGE, sessionLabel } from "../../vocabulary.js";
 
-export function SessionHead({ session, chip, lead }) {
+export function SessionHead({ session, chip, lead, onStory }) {
   const label = sessionLabel(session);
   return (
     <>
@@ -24,7 +24,32 @@ export function SessionHead({ session, chip, lead }) {
       </div>
       {session.description && <p className="prose sess__desc">{session.description}</p>}
       {lead && <p className="doc__lead">{lead}</p>}
+      <StoryLine session={session} onChange={onStory} />
     </>
+  );
+}
+
+/**
+ * "In the story: 3–5 Mirtul, 1492 DR", with the moons on the start day if the
+ * calendar has any (#126, C8). Every member who can see the session sees it;
+ * only a GM is handed `onChange`.
+ */
+export function StoryLine({ session, onChange }) {
+  if (!session.world_range) return null;
+  const moons = (session.world_moons ?? []).map((m) => `${m.name} ${m.phase}`);
+  return (
+    <p className="sess__story">
+      <Icon name="storyline" />
+      <span>
+        In the story: <b>{session.world_range}</b>
+        {moons.length > 0 && <span className="faint"> · {moons.join(", ")}</span>}
+      </span>
+      {onChange && (
+        <Button size="sm" variant="ghost" onClick={onChange} aria-label="Change when it was in the story">
+          Change
+        </Button>
+      )}
+    </p>
   );
 }
 

@@ -619,7 +619,7 @@ async def test_a_binned_page_is_in_the_wiki_bin_and_in_nothing_a_person_reads(
 ):
     seeded = await _seed(api, world, db, tiny_png_bytes)
     _, archive, data = await _export(api, world)
-    assert data["schema_version"] == "20"
+    assert data["schema_version"] == "21"
     key = _bin_key(data)
 
     # ── What a person reads: none of the page, and none of any other bin ──

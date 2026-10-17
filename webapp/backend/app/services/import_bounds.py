@@ -145,6 +145,8 @@ ROWS_BUILT: dict[str, tuple[tuple[str, int], ...] | str] = {
     "CampaignMember": A_FEW,
     "CampaignStoryline": A_FEW,
     "ReputationLevel": A_FEW,
+    # The campaign's one in-world calendar (#126), if the file carries it.
+    "WorldCalendar": A_FEW,
     # The main party is made whatever the file holds; the rest are the file's.
     "Party": (("parties", 1),),
     "PartyMember": (("party_members", 1),),

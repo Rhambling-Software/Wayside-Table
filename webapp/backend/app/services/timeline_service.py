@@ -42,7 +42,12 @@ from app.schemas.timeline import (
     TimelineEntry,
     TimelineSource,
 )
-from app.services import lore_service, milestone_service, wiki_audience
+from app.services import (
+    lore_service,
+    milestone_service,
+    wiki_audience,
+    world_calendar_service,
+)
 from app.services.audience_service import load_roster
 from app.services.home_service import first_sentence
 
@@ -79,7 +84,7 @@ def _mark(icon: str | None) -> str | None:
 
 
 async def _sessions(
-    db: AsyncSession, campaign_id: uuid.UUID
+    db: AsyncSession, campaign_id: uuid.UUID, defn: dict | None = None
 ) -> tuple[list[TimelineEntry], dict[uuid.UUID, datetime], dict[uuid.UUID, int]]:
     """The played sessions, and every session's time and number for the others.
 
@@ -106,6 +111,12 @@ async def _sessions(
                         Session.status,
                         Session.confirmed_time,
                         Session.created_at,
+                        Session.world_start,
+                        Session.world_span_amount,
+                        Session.world_span_unit,
+                        Session.world_past_midnight,
+                        Session.world_start_sort,
+                        Session.world_end_sort,
                     )
                 )
                 .where(Session.campaign_id == campaign_id)
@@ -116,19 +127,27 @@ async def _sessions(
     )
     times = {s.id: _utc(s.confirmed_time or s.created_at) for s in rows}
     numbers = {s.id: s.number for s in rows}
-    entries = [
-        TimelineEntry(
-            kind="session",
-            id=str(s.id),
-            title=s.title,
-            line=first_sentence(s.summary),
-            session_id=s.id,
-            at=times[s.id],
-            editable=False,
+    entries = []
+    for s in rows:
+        if s.status not in _PLAYED:
+            continue
+        view = world_calendar_service.session_view(defn, s)
+        entries.append(
+            TimelineEntry(
+                kind="session",
+                id=str(s.id),
+                title=s.title,
+                line=first_sentence(s.summary),
+                session_id=s.id,
+                at=times[s.id],
+                editable=False,
+                world_label=view["range"] if view else None,
+                world_sort=float(s.world_start_sort)
+                if view and s.world_start_sort is not None
+                else None,
+                world_end_sort=s.world_end_sort if view else None,
+            )
         )
-        for s in rows
-        if s.status in _PLAYED
-    ]
     return entries, times, numbers
 
 
@@ -194,6 +213,7 @@ async def _wiki(
     *,
     is_gm: bool,
     viewer_user_id: uuid.UUID,
+    defn: dict | None = None,
 ) -> list[TimelineEntry]:
     """The wiki's own timeline events, filtered to what this reader may see."""
     entries_with_events = (
@@ -250,6 +270,7 @@ async def _wiki(
         for index, event in enumerate(visible):
             session_id = _event_session_id(event, session_times)
             details = str(event.get("details") or "").strip()
+            world = world_calendar_service.event_world(defn, event)
             lines.append(
                 TimelineEntry(
                     kind="wiki",
@@ -266,6 +287,9 @@ async def _wiki(
                     # Edited on its entry's own page, never here.
                     editable=False,
                     source=source,
+                    world_label=world["label"] if world else None,
+                    world_sort=world["sort"] if world else None,
+                    world_age=bool(world and world["age"]),
                 )
             )
     return lines
@@ -303,7 +327,10 @@ async def get_timeline(
     kinds: tuple[str, ...] = TIMELINE_KINDS,
 ) -> list[TimelineEntry]:
     """The campaign's timeline, newest first, as *viewer_user_id* may read it."""
-    session_entries, session_times, session_numbers = await _sessions(db, campaign_id)
+    defn = await world_calendar_service.get_definition(db, campaign_id)
+    session_entries, session_times, session_numbers = await _sessions(
+        db, campaign_id, defn
+    )
 
     entries: list[TimelineEntry] = []
     if "session" in kinds:
@@ -318,6 +345,7 @@ async def get_timeline(
                 session_times,
                 is_gm=is_gm,
                 viewer_user_id=viewer_user_id,
+                defn=defn,
             )
         )
 

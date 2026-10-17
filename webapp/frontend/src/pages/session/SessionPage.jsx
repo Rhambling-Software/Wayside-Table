@@ -68,6 +68,7 @@ import { useTalkCount } from "../discussions/useTalk.js";
 import SessionTabs from "../../components/session/SessionTabs.jsx";
 import { SECTION_ALIASES } from "../../shell/useContents.js";
 import { SessionHead } from "./SessionHead.jsx";
+import { StoryDates } from "./StoryDates.jsx";
 import VoteView, { VOTE_SECTIONS } from "./VoteView.jsx";
 import PencilledView, { PENCILLED_SECTIONS, pencilledAt } from "./PencilledView.jsx";
 import ConfirmedView from "./ConfirmedView.jsx";
@@ -477,17 +478,23 @@ export default function SessionPage({ tab = "read" }) {
   const EDIT = { label: "Edit the title and description", onSelect: ask("edit") };
   const CANCEL = { label: "Cancel the session", danger: true, onSelect: ask("cancel") };
   const PLAYED = { label: "Mark as played", onSelect: ask("played") };
+  /* #126, C12: with a calendar, the dates are set here; without one the GM is
+     pointed at the calendar's settings, and a player is shown nothing. */
+  const STORY = session.world_calendar
+    ? { label: "In the story…", onSelect: ask("story") }
+    : { label: "Set up the calendar", onSelect: () => navigate(`/campaigns/${session.campaign_id}/settings/calendar`) };
   /* D298: only while the server says nothing has happened on it and nobody was
      told. Anything else can only be cancelled. */
   const DELETE = { label: "Delete the session…", danger: true, onSelect: ask("delete") };
   const canDelete = session.can_delete ? [DELETE] : [];
   /* D52: the everyday first, the destructive last and apart. */
   const GROUPS = {
-    vote: [[EDIT], [{ label: "Start the vote again", danger: true, onSelect: ask("vote") }, CANCEL, ...canDelete]],
-    pencilled: [[EDIT, { label: "Let the table vote instead", onSelect: ask("vote") }], [CANCEL, ...canDelete]],
+    vote: [[EDIT, STORY], [{ label: "Start the vote again", danger: true, onSelect: ask("vote") }, CANCEL, ...canDelete]],
+    pencilled: [[EDIT, STORY, { label: "Let the table vote instead", onSelect: ask("vote") }], [CANCEL, ...canDelete]],
     confirmed: [
       [
         EDIT,
+        STORY,
         PLAYED,
         ...(session.series_id
           ? [{ label: "Take it out of the series", onSelect: ask("detach") }]
@@ -495,7 +502,7 @@ export default function SessionPage({ tab = "read" }) {
       ],
       [{ label: "Back to voting", danger: true, onSelect: ask("vote") }, CANCEL, ...canDelete],
     ],
-    live: [[EDIT, PLAYED], [CANCEL]],
+    live: [[EDIT, STORY, PLAYED], [CANCEL]],
     cancelled: [],
     read: [],
   };
@@ -533,6 +540,8 @@ export default function SessionPage({ tab = "read" }) {
   };
 
   const played = view === "read";
+  // The GM's "Change" beside a session's dates (they can also be set from Manage).
+  const storyEdit = isGm && session.world_calendar ? ask("story") : undefined;
   const tabsFor = (active) =>
     view === "cancelled" ? null : (
       <SessionTabs
@@ -546,7 +555,7 @@ export default function SessionPage({ tab = "read" }) {
   // time, D27); every other state's bar sits straight under its head (T1(a)).
   const head = (lead) => (
     <>
-      <SessionHead session={session} chip={CHIPS[view]} lead={lead} />
+      <SessionHead session={session} chip={CHIPS[view]} lead={lead} onStory={storyEdit} />
       {!played && tabsFor("read")}
     </>
   );
@@ -572,6 +581,7 @@ export default function SessionPage({ tab = "read" }) {
           session={session}
           chip={CHIPS[view]}
           lead={played ? leadFor(session, members, readData) : null}
+          onStory={storyEdit}
         />
         {tabsFor("talk")}
         <TalkTab
@@ -639,6 +649,7 @@ export default function SessionPage({ tab = "read" }) {
         </div>
       )}
 
+      {asking === "story" && <StoryDates session={session} onClose={() => setAsking(null)} onSaved={load} />}
       {asking === "edit" && (
         <EditDetails
           open

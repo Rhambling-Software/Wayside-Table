@@ -727,6 +727,37 @@ describe("This week · the doing", () => {
     expect(about).toHaveTextContent(/A chartered company, a drowned road/);
   });
 
+  it("says where the story has got to, in one line with the moons, once a session is dated (#126)", async () => {
+    campaignsApi.fetchCampaign.mockResolvedValue(
+      campaign({
+        world_today: {
+          label: "5 Mirtul, 1492 DR",
+          date: { y: 1492, m: 3, d: 5, precision: "day", about: false },
+          moons: [{ name: "Selûne", phase: "full", fraction: 0.5 }],
+          session_number: 13,
+        },
+      }),
+    );
+    renderPage();
+
+    const about = await waitFor(() => {
+      const el = doc().querySelector(".about");
+      expect(el).toBeTruthy();
+      return el;
+    });
+    expect(about).toHaveTextContent("In the story: 5 Mirtul, 1492 DR · Selûne full");
+  });
+
+  it("says nothing of the story when no session is dated (#126)", async () => {
+    renderPage();
+    const about = await waitFor(() => {
+      const el = doc().querySelector(".about");
+      expect(el).toBeTruthy();
+      return el;
+    });
+    expect(about).not.toHaveTextContent("In the story");
+  });
+
   it("points at the last session's recap", async () => {
     renderPage();
 

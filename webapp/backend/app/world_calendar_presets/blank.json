@@ -1,0 +1,23 @@
+{
+  "name": "",
+  "months": [
+    {
+      "id": "month-1",
+      "name": "Month 1",
+      "days": 30
+    }
+  ],
+  "week": {
+    "length": 7,
+    "names": null,
+    "offset": 0
+  },
+  "moons": [],
+  "era": {
+    "label": "",
+    "before_label": "before"
+  },
+  "format": {
+    "order": "dmy"
+  }
+}
