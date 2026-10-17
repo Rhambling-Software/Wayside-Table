@@ -203,17 +203,23 @@ async def search_event_people(
         .limit(EVENT_PEOPLE_LIMIT)
     )
     if q:
-        char_query = char_query.where(CampaignCharacter.name.ilike(_like(q), escape="\\"))
+        char_query = char_query.where(
+            CampaignCharacter.name.ilike(_like(q), escape="\\")
+        )
     for name, owner in (await db.execute(char_query)).all():
         add(name, "character", f"played by {owner.effective_display_name}")
 
     members = (
-        await db.execute(
-            select(User)
-            .join(CampaignMember, CampaignMember.user_id == User.id)
-            .where(CampaignMember.campaign_id == campaign_id)
+        (
+            await db.execute(
+                select(User)
+                .join(CampaignMember, CampaignMember.user_id == User.id)
+                .where(CampaignMember.campaign_id == campaign_id)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     for user in sorted(members, key=lambda u: u.effective_display_name.casefold()):
         name = user.effective_display_name
         if not q or q.casefold() in name.casefold():

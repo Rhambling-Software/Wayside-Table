@@ -150,13 +150,17 @@ async def test_changing_only_the_people_is_a_saved_change(
     url = _url(confirmed_session, f"/{beat}")
     await gm_client.put(
         url,
-        json={"corrections": [{"action": "rewrite", "summary": DISARM, "actors": ["A"]}]},
+        json={
+            "corrections": [{"action": "rewrite", "summary": DISARM, "actors": ["A"]}]
+        },
     )
     first = (await gm_client.get(_url(confirmed_session))).json()["corrections"][0]
 
     await gm_client.put(
         url,
-        json={"corrections": [{"action": "rewrite", "summary": DISARM, "actors": ["B"]}]},
+        json={
+            "corrections": [{"action": "rewrite", "summary": DISARM, "actors": ["B"]}]
+        },
     )
 
     second = (await gm_client.get(_url(confirmed_session))).json()["corrections"][0]
@@ -167,10 +171,17 @@ async def test_changing_only_the_people_is_a_saved_change(
 @pytest.mark.parametrize(
     "item, needle",
     [
-        ({"action": "strike", "actors": ["Mira"]}, "Only a reword sets who was involved"),
+        (
+            {"action": "strike", "actors": ["Mira"]},
+            "Only a reword sets who was involved",
+        ),
         ({"action": "emphasise", "actors": []}, "Only a reword sets who was involved"),
         (
-            {"action": "rewrite", "summary": "x", "actors": [f"P{i}" for i in range(13)]},
+            {
+                "action": "rewrite",
+                "summary": "x",
+                "actors": [f"P{i}" for i in range(13)],
+            },
             "at most 12 people",
         ),
         (
@@ -205,7 +216,11 @@ async def test_a_recompose_keeps_the_corrected_people_and_composes_from_them(
         db,
         confirmed_session,
         run,
-        [_reword(run, DISARM, ["Mira", "Bryn"], "Mira and Bryn disarmed the rune trap")],
+        [
+            _reword(
+                run, DISARM, ["Mira", "Bryn"], "Mira and Bryn disarmed the rune trap"
+            )
+        ],
         gm_user=gm_user,
     )
 
@@ -318,7 +333,11 @@ async def test_use_pending_hands_the_saved_people_to_the_job(
     run = await _seed(db, confirmed_session, _three_events())
     await gm_client.put(
         _url(confirmed_session, f"/{_beat_id(run, DISARM)}"),
-        json={"corrections": [{"action": "rewrite", "summary": DISARM, "actors": ["Mira"]}]},
+        json={
+            "corrections": [
+                {"action": "rewrite", "summary": DISARM, "actors": ["Mira"]}
+            ]
+        },
     )
 
     r = await gm_client.post(
@@ -346,7 +365,9 @@ async def test_the_event_log_and_the_anchors_show_the_corrected_people(
         db, confirmed_session, run, [_reword(run, DISARM, ["Mira"])], gm_user=gm_user
     )
 
-    log = (await gm_client.get(f"/api/sessions/{confirmed_session.id}/event-log")).json()
+    log = (
+        await gm_client.get(f"/api/sessions/{confirmed_session.id}/event-log")
+    ).json()
     row = next(e for e in log["events"] if e["summary"] == DISARM)
     assert row["actors"] == ["Mira"]
     assert row["original_actors"] == ["Kira"]  # the GM's marker
@@ -364,7 +385,15 @@ async def test_the_event_log_and_the_anchors_show_the_corrected_people(
 
 
 async def test_a_player_sees_the_corrected_people_and_never_the_models(
-    player_client, db, campaign, confirmed_session, player_user, gm_user, llm, fanout, wire
+    player_client,
+    db,
+    campaign,
+    confirmed_session,
+    player_user,
+    gm_user,
+    llm,
+    fanout,
+    wire,
 ):
     db.add(
         CampaignMember(
@@ -421,7 +450,7 @@ async def _seed_people(db, campaign, player_user, gm_user):
             ),
             LoreEntry(
                 campaign_id=campaign.id,
-                entry_type=LoreType.location,
+                entry_type=LoreType.settlement,
                 title="Marrow Keep",
                 body="x",
             ),
@@ -473,9 +502,7 @@ async def test_a_player_cannot_search_the_picker(
     assert (await player_client.get(_people_url(confirmed_session))).status_code == 403
 
 
-async def test_a_stranger_cannot_search_the_picker(
-    player_client, confirmed_session
-):
+async def test_a_stranger_cannot_search_the_picker(player_client, confirmed_session):
     assert (await player_client.get(_people_url(confirmed_session))).status_code == 403
 
 
