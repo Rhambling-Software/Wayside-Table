@@ -794,7 +794,10 @@ test.describe("J1 a GM's first campaign", () => {
         await expect(page.getByText("This week · Session 1", { exact: true })).toBeVisible();
         await expect(page.getByText("No time agreed yet")).toBeVisible();
         await expect(page.getByText("The table is voting on 2 times.")).toBeVisible();
-        await expect(page.getByText(/have answered\./)).toBeVisible();
+        // No players yet, so "Are you in?" prints no count at all (#1202:
+        // it counts players, never the GM); the vote is what decides.
+        await expect(page.getByText("You answer in the vote on a time.")).toBeVisible();
+        await expect(page.getByText(/have answered/)).toHaveCount(0);
         await expect(page.getByText("About the campaign")).toBeVisible();
         await axe();
 
@@ -904,7 +907,8 @@ test.describe("J1 a GM's first campaign", () => {
             new RegExp(`The table calls this ${read.tableWeekday}.s session — you are \\d+ hours behind\\.`),
           ),
         ).toBeVisible();
-        await expect(page.getByText(/have answered\./)).toBeVisible();
+        // Still no players, so still no count (#1202).
+        await expect(page.getByText(/have answered/)).toHaveCount(0);
         await expect(page.getByText("About the campaign")).toBeVisible();
         await axe();
 
@@ -955,10 +959,10 @@ test.describe("J1 a GM's first campaign", () => {
         await page.waitForURL(new RegExp(`/campaigns/${campaignId}$`));
         wrenIsIn = true;
         await expect(inside).toBeVisible();
-        // Counted at the table and asked the question (the tally is the
-        // roster read one way, and there are two of them now).
+        // Counted at the table and asked the question. The count is of
+        // players (#1202): Wren is the only one, and has not answered yet.
         await expect(page.getByRole("group", { name: "Are you in?" })).toBeVisible();
-        await expect(page.getByText(/of 2 have answered\./)).toBeVisible();
+        await expect(page.getByText(/No players have answered yet\./)).toBeVisible();
         // The same instant, on the reader's clock, with the same line.
         await expect(main.getByText(read.reader, { exact: true })).toBeVisible();
         await expect(main.getByText(/The table calls this/)).toBeVisible();

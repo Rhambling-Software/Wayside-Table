@@ -4504,10 +4504,12 @@ The parsers stay tolerant, so a provider that ignores a schema still works.
   session, the beats so far, the end of the last recap, and the open arcs and
   quests, and answers **one** beat: `{"beat": "string", "why": "string"}`.
   Nothing is written into the beats; the page adds it on Add, as a sheet save.
-- **Names** (`GET /api/campaigns/{campaign_id}/planning/names/{category}`) now
+- **Names** (`POST /api/campaigns/{campaign_id}/planning/names/{category}`) now
   takes an optional `session_id` and answers `result_id`: a set served from the
   cache is recorded as a `names` run too, with no tokens spent (#693).
   `POST /api/sessions/{session_id}/name-options/generate` answers `result_id`.
+  The `GET` of the same path is a pure read of the cached set (`options: []`
+  when none, `result_id` null); generating and recording moved to the POST (#1178).
 - **Instant NPC draws** (`POST
   /api/campaigns/{campaign_id}/workbench/instant_npc/draw`) take an optional
   `session_id` and answer `result_id`: every draw, warm or cold, is a one-NPC

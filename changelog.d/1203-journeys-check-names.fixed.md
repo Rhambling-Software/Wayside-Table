@@ -1,0 +1,1 @@
+- **[repo] The end-to-end journeys checks are named once each ("End-to-end journeys (desktop)"), not "(desktop) (desktop)".** The job name no longer spells the matrix value, which Forgejo appends itself (#1203).

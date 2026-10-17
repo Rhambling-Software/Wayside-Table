@@ -33,6 +33,7 @@ describe("the headings", () => {
       ["events", "The events it was built from"],
       ["who", "Who was there"],
       ["highlights", "Highlights"],
+      ["feedback", "Stars and wishes"],
     ]);
   });
 });

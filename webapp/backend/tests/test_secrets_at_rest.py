@@ -294,3 +294,23 @@ async def test_audit_never_counts_a_campaign_with_no_keys_set(db, campaign):
 
     assert audit.campaign_keys_total == 0
     assert audit.campaign_keys_undecryptable == 0
+
+
+async def test_read_audit_is_a_pure_read_and_upgrade_is_idempotent(db):
+    """#1178: the Admin GET calls the read; only the startup upgrade writes."""
+    from app.services.settings_service import (
+        read_encrypted_settings_audit,
+        upgrade_plaintext_settings,
+    )
+
+    key = settings_service.KEY_BOT_API_KEY
+    db.add(AppSetting(key=key, value={"key": "plaintext-bot-key"}))
+    await db.flush()
+
+    audit = await read_encrypted_settings_audit(db)
+    assert key in audit.reencrypted
+    assert not is_encrypted(await _stored_value(db, key))
+
+    assert await upgrade_plaintext_settings(db) == [key]
+    assert is_encrypted(await _stored_value(db, key))
+    assert await upgrade_plaintext_settings(db) == []

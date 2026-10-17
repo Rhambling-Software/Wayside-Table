@@ -574,6 +574,19 @@ async def test_downtime_is_logged_by_its_player_and_approved_by_a_gm(api, world,
     )
     assert response.status_code == 409
     # Everyone reads it, with each character's days between sessions.
+    # Approved days only; a second entry still waiting shows apart.
+    waiting = await api(
+        "priya",
+        "POST",
+        _url(world, "/downtime"),
+        json={**body, "days": 3, "activity": "Retrain"},
+    )
+    assert waiting.status_code == 201, waiting.text
+    out = (await api("marcus", "GET", _url(world, "/downtime"))).json()
+    assert [(t["days"], t["pending_days"]) for t in out["totals"]] == [(5, 3)]
+    assert (
+        await api("priya", "DELETE", _url(world, f"/downtime/{waiting.json()['id']}"))
+    ).status_code == 204
     out = (await api("marcus", "GET", _url(world, "/downtime"))).json()
     assert out["totals"] == [
         {
@@ -581,6 +594,7 @@ async def test_downtime_is_logged_by_its_player_and_approved_by_a_gm(api, world,
             "session_number": world.played.number,
             "character_id": str(ossian.id),
             "days": 5,
+            "pending_days": 0,
         }
     ]
     # A GM's own is approved as written; removing is undone.

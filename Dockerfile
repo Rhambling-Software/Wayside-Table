@@ -261,7 +261,7 @@ USER appuser
 # The suite. Browsers come from the base image, so `npm ci` must not fetch its
 # own; the tag here and `@playwright/test` in package.json are one decision and
 # move together (webapp/frontend/e2e/README.md says so as well).
-FROM mcr.microsoft.com/playwright:v1.63.0-noble AS e2e-playwright
+FROM mcr.microsoft.com/playwright:v1.64.1-noble AS e2e-playwright
 
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 

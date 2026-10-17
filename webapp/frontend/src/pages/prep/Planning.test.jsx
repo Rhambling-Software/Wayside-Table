@@ -26,7 +26,7 @@ vi.mock("../../api/planning.js", () => ({
   fetchArcs: vi.fn(() => Promise.resolve([])),
   fetchQuestPages: vi.fn(() => Promise.resolve([])),
   createQuestPage: vi.fn(),
-  getCachedNameOptions: vi.fn(),
+  makeReadyNames: vi.fn(),
   saveCanonicalName: vi.fn(),
   triggerNamePrefetch: vi.fn(() => Promise.resolve({})),
 }));

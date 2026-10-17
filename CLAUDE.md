@@ -404,7 +404,7 @@ only copy: do not restate them elsewhere.
 - **themes:** light, dark   # prototype pages take `?theme=light`; table mode is dark in both themes on purpose
 - **serve:** `make journeys-up` (seeded stack on http://localhost:8099, Mailpit on http://localhost:8096); tear it down with `make journeys-down` only if you brought it up. Prototype lane pages are static HTML under `tools/feedback-site/static/prototype/`, no build step.   # from the Makefile and the former qb-render skill
 - **viewports:** 390x844 (phone), 1280x800 (desktop, the e2e `desktop` project in `webapp/frontend/e2e/playwright.config.js`), 820x1180 (tablet portrait, render checks only, not a CI project); prototype lane pages are shot at 1700 px wide in a tall window   # from the former qb-render skill and playwright.config.js; tablet added by owner answer 2026-10-03 (#1042)
-- **playwright image:** the official Playwright image for the version of `@playwright/test` pinned in `webapp/frontend/package.json` (1.63.0 today, tag `v1.63.0-noble`; the CI `journeys` job pulls the same one)   # from ci.yml, package.json
+- **playwright image:** the official Playwright image for the version of `@playwright/test` pinned in `webapp/frontend/package.json` (1.64.1 today, tag `v1.64.1-noble`; the CI `journeys` job pulls the same one)   # from ci.yml, package.json
 - **key pages:**
   - the prototype lane pages under `tools/feedback-site/static/prototype/` (`lane1.html` to `lane9.html` and their lettered variants, `look.html`, `icons.html`), rendered one section at a time with `?only=<section>`   # from the former qb-render skill and the directory listing
   - the design-system route `/design` (the components a new page should reuse)   # from .claude/agents/qb-frontend.md

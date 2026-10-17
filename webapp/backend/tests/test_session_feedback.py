@@ -551,3 +551,63 @@ async def test_deleting_an_account_takes_its_lines_with_it(
             .where(SessionFeedback.session_id == last_night.id)
         )
     ) == 0
+
+
+# ── Attendance narrows who is asked (#122) ────────────────────────────────────
+
+
+async def _mark(db: AsyncSession, session: Session, user: User, attended: bool):
+    from app.models.session_attendance import SessionAttendance
+
+    db.add(SessionAttendance(session_id=session.id, user_id=user.id, attended=attended))
+    await db.flush()
+
+
+async def test_a_player_not_marked_attended_is_not_asked_when_attendance_is_recorded(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    last_night: Session,
+    gm_user: User,
+):
+    # Attendance exists for somebody else; the player is not among those present.
+    await _mark(db, last_night, gm_user, True)
+
+    assert (await player_client.get(PROMPT)).json() == {"prompt": None, "prompts": []}
+
+
+async def test_a_player_marked_attended_is_asked(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    last_night: Session,
+    player_user: User,
+):
+    await _mark(db, last_night, player_user, True)
+
+    prompt = (await player_client.get(PROMPT)).json()["prompt"]
+    assert prompt["session_id"] == str(last_night.id)
+
+
+async def test_rsvp_rows_alone_are_not_recorded_attendance(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    last_night: Session,
+    player_user: User,
+):
+    """No one marked attended: fall back to every player."""
+    await _mark(db, last_night, player_user, False)
+
+    prompt = (await player_client.get(PROMPT)).json()["prompt"]
+    assert prompt["session_id"] == str(last_night.id)
+
+
+async def test_the_dm_goes_only_to_players_who_attended(
+    db: AsyncSession, last_night: Session, gm_user: User, player_user: User
+):
+    from app.services import session_feedback_service
+
+    await _mark(db, last_night, gm_user, True)
+    assert await session_feedback_service.notify_asked(db, last_night) == []
+
+    await _mark(db, last_night, player_user, True)
+    rows = await session_feedback_service.notify_asked(db, last_night)
+    assert [r.user_id for r in rows] == [player_user.id]

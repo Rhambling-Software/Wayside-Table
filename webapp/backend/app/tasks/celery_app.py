@@ -282,6 +282,14 @@ celery_app.conf.update(
             "task": "app.tasks.canary_tasks.provider_canary",
             "schedule": 2592000.0,  # every 30 days
         },
+        "expire-ownership-offers": {
+            # Resolves campaign and server ownership offers past their expiry
+            # and tells the owner (#1178). Reads treat a stale offer as gone in
+            # memory, so this only makes the record and the notice catch up.
+            # Idempotent: a resolved offer is no longer open.
+            "task": "app.tasks.reminder_tasks.expire_ownership_offers",
+            "schedule": 300.0,  # every 5 minutes
+        },
         "prune-generation-results": {
             # GM Workbench scratchpad retention (#138): sweeps generation results
             # older than 30 days that no prep sheet keeps (D39). Idempotent.
