@@ -40,3 +40,17 @@ describe("Table", () => {
     expect(container.querySelector(".scroll-x")).toContainElement(screen.getByRole("table"));
   });
 });
+
+describe("Table stack", () => {
+  it("labels each cell with its column and marks the table for stacking on a phone", () => {
+    render(<Table columns={[...columns, { key: "x", label: "Actions", bare: true }]} rows={[{ n: 1, date: "Mon", x: "Go" }]} stack />);
+    expect(screen.getByRole("table")).toHaveClass("tbl--stack");
+    expect(screen.getByRole("cell", { name: "1" })).toHaveAttribute("data-label", "Session");
+    expect(screen.getByRole("cell", { name: "Go" })).not.toHaveAttribute("data-label");
+  });
+
+  it("adds no labels when not stacked", () => {
+    render(<Table columns={columns} rows={rows} />);
+    expect(screen.getByRole("cell", { name: "14" })).not.toHaveAttribute("data-label");
+  });
+});

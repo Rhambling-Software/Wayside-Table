@@ -262,15 +262,19 @@ export function DatePicker({
             onChange={onYearInput}
             onBlur={() => setYearDraft(null)}
           />
-          <select
-            className="field dp__era"
-            aria-label="Era"
-            value={era0 ? "after" : "before"}
-            onChange={onEra}
-          >
-            <option value="after">{era.after}</option>
-            <option value="before">{era.before}</option>
-          </select>
+          {(era.after || era.before) && (
+            <select
+              className="field dp__era"
+              aria-label="Era"
+              value={era0 ? "after" : "before"}
+              onChange={onEra}
+            >
+              <option value="after" aria-label={era.after || "Year 1 onward"}>
+                {era.after}
+              </option>
+              <option value="before">{era.before}</option>
+            </select>
+          )}
           <Button size="sm" aria-label="Next year" onClick={() => setYear(stepYear(cursor.y, 1))}>
             ›
           </Button>

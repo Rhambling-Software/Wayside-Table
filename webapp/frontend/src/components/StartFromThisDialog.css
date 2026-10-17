@@ -7,8 +7,6 @@
 .qb-start__body {
   display: grid;
   gap: var(--sp-4, 1rem);
-  max-height: min(60vh, 34rem);
-  overflow-y: auto;
   padding-block: 0.25rem;
 }
 

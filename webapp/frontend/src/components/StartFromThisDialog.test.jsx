@@ -142,6 +142,20 @@ describe("Start from this one · what is ticked", () => {
   });
 });
 
+describe("Start from this one · the footer", () => {
+  it("keeps both buttons in one footer that stays in view, with the reason under them", async () => {
+    renderDialog();
+    const d = await dialog();
+    await within(d).findByRole("checkbox", { name: /Amberwake/ });
+    expect(d).toHaveClass("modal--foot");
+    const foot = d.querySelector(".modal__acts");
+    const cancel = within(foot).getByRole("button", { name: "Cancel" });
+    const start = within(foot).getByRole("button", { name: "Start the campaign" });
+    expect(cancel.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(foot).getByText("Give the new campaign a name.")).toBeInTheDocument();
+  });
+});
+
 describe("Start from this one · going", () => {
   it("asks the server for the file with the ticked pages", async () => {
     const { onClose } = renderDialog("file");

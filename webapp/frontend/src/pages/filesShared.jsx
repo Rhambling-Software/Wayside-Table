@@ -14,6 +14,7 @@
 import { useEffect, useState } from "react";
 import { Button, Icon, Modal } from "../ui/index.js";
 import { fetchTextPreview } from "../api/storedFiles.js";
+import { fileSize } from "../utils/fileSize.js";
 import "./filesShared.css";
 
 const pages = (n) => `${n} ${n === 1 ? "page" : "pages"}`;
@@ -33,6 +34,15 @@ export function kindWord(f) {
 export function fileName(f) {
   const where = f.map?.name ?? f.page?.title;
   return where ? `${kindWord(f)} on ${where}` : kindWord(f);
+}
+
+/**
+ * `fileName` with what tells two files on one page apart: the stored-files
+ * response carries no file name, so its size and the day it was added.
+ */
+export function fileTitle(f) {
+  const bits = [fileSize(f.bytes), when(f.added_at)].filter(Boolean).join(", ");
+  return `${fileName(f)} (${bits})`;
 }
 
 const WHY_UNUSED = {

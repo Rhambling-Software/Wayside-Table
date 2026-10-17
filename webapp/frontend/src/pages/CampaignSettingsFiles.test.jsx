@@ -155,11 +155,18 @@ describe("Settings → Files", () => {
     expect(within(inUse).getAllByText(/Added by Dana, /).length).toBeGreaterThan(0);
   });
 
+  it("tells files on one page apart by their size and the day they were added", async () => {
+    renderPage();
+    const apart = (await screen.findByRole("heading", { name: "Not used by any page · 1" })).closest("section");
+    const name = within(apart).getByText(/^Picture on /, { selector: "p" });
+    expect(name).toHaveTextContent(/Picture on .+ · \d.*B, .*\d{4}/);
+  });
+
   it("lists files nothing uses apart, with why, so they can be cleared", async () => {
     renderPage();
     const apart = (await screen.findByRole("heading", { name: "Not used by any page · 1" })).closest("section");
     expect(within(apart).getByText("No page uses it")).toBeInTheDocument();
-    expect(within(apart).getByRole("button", { name: "Remove Picture on Old Draft" })).toBeInTheDocument();
+    expect(within(apart).getByRole("button", { name: /^Remove Picture on Old Draft/ })).toBeInTheDocument();
   });
 
   it("draws the same list as a table, with sizes, when asked", async () => {
@@ -208,9 +215,9 @@ describe("Settings → Files", () => {
 
   it("opens a picture in a viewer with zoom, and returns focus to Open when it closes", async () => {
     renderPage();
-    const open = await screen.findByRole("button", { name: "Open Picture on Wren" });
+    const open = await screen.findByRole("button", { name: /^Open Picture on Wren/ });
     await userEvent.click(open);
-    const dialog = await screen.findByRole("dialog", { name: "Picture on Wren" });
+    const dialog = await screen.findByRole("dialog", { name: /^Picture on Wren/ });
     const big = within(dialog).getByRole("img", { name: "Wren" });
     expect(big).toHaveAttribute("src", `${BASE}/att-4/content`);
     expect(big).toHaveStyle({ width: "100%" });
@@ -224,7 +231,7 @@ describe("Settings → Files", () => {
 
   it("opens a PDF or text file through its authenticated address in a new tab", async () => {
     renderPage();
-    const link = await screen.findByRole("link", { name: "Open PDF on The Charter in a new tab" });
+    const link = await screen.findByRole("link", { name: /^Open PDF on The Charter.* in a new tab/ });
     expect(link).toHaveAttribute("href", `${BASE}/att-3/content`);
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
@@ -239,7 +246,7 @@ describe("Settings → Files", () => {
     });
     api.removeCampaignFile.mockResolvedValue(null);
     renderPage();
-    const remove = await screen.findByRole("button", { name: "Remove Picture on The Heron Stairs" });
+    const remove = await screen.findByRole("button", { name: /^Remove Picture on The Heron Stairs/ });
     await userEvent.click(remove);
     const dialog = await screen.findByRole("dialog", { name: /Remove picture on the heron stairs\?/i });
     expect(within(dialog).getByText("A page uses this file. Removing it breaks the lines below.")).toBeInTheDocument();
@@ -256,7 +263,7 @@ describe("Settings → Files", () => {
   it("asks only a plain question before removing a file nothing uses, and reads no excerpts", async () => {
     api.removeCampaignFile.mockResolvedValue(null);
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Remove Picture on Old Draft" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Remove Picture on Old Draft/ }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByText(/Removing it breaks/)).not.toBeInTheDocument();
     expect(api.fetchCampaignFile).not.toHaveBeenCalled();
@@ -267,7 +274,7 @@ describe("Settings → Files", () => {
   it("keeps the file and says why when the remove failed", async () => {
     api.removeCampaignFile.mockRejectedValue(new Error("The file could not be removed just now."));
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Remove Picture on Old Draft" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Remove Picture on Old Draft/ }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove it" }));
     expect(await within(dialog).findByText("The file could not be removed just now.")).toBeInTheDocument();
@@ -275,7 +282,7 @@ describe("Settings → Files", () => {
 
   it("cancels a remove without touching the file", async () => {
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Remove Picture on Old Draft" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Remove Picture on Old Draft/ }));
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
     expect(api.removeCampaignFile).not.toHaveBeenCalled();
   });
