@@ -83,6 +83,7 @@ vi.mock("../../api/shelf.js", () => ({
 }));
 vi.mock("../../api/highlights.js", () => ({
   fetchSessionHighlights: vi.fn(),
+  fetchLineOfTheNight: vi.fn(async () => null),
   createHighlight: vi.fn(),
   updateHighlight: vi.fn(),
   deleteHighlight: vi.fn(),
