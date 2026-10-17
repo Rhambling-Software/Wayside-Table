@@ -42,6 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enqueue import off_loop
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_invite import CampaignInvite
 from app.models.campaign_ownership_offer import CampaignOwnershipOffer
 from app.models.lore_entry import LoreEntry
 from app.models.notification import Notification, NotificationKind
@@ -533,6 +534,11 @@ class _Context:
     # ``level_waiting``), by that page; absent once it is reached or taken
     # back, and in a campaign that no longer levels by milestones.
     waiting_levels: dict[uuid.UUID, int] = field(default_factory=dict)
+    # A new campaign's invite, by id, and that campaign (``campaign_invitation``).
+    # The reader is not a member of it, so it cannot sit in ``campaigns``,
+    # which is what the membership rules above are asked of.
+    invites: dict[uuid.UUID, CampaignInvite] = field(default_factory=dict)
+    invite_campaigns: dict[uuid.UUID, Campaign] = field(default_factory=dict)
 
 
 async def _build_context(
@@ -552,6 +558,9 @@ async def _build_context(
         if n.subject_type == "server_ownership_offer"
     }
     person_ids = {n.subject_id for n in notifications if n.subject_type == "membership"}
+    invite_ids = {
+        n.subject_id for n in notifications if n.subject_type == "campaign_invite"
+    }
     lore_entry_ids = {
         n.subject_id for n in notifications if n.subject_type == "lore_entry"
     }
@@ -636,6 +645,21 @@ async def _build_context(
         person_ids |= {o.from_user_id for o in server_offers.values()}
         person_ids |= {o.to_user_id for o in server_offers.values()}
 
+    invites: dict[uuid.UUID, CampaignInvite] = {}
+    invite_campaigns: dict[uuid.UUID, Campaign] = {}
+    if invite_ids:
+        found_invites = await db.execute(
+            select(CampaignInvite).where(CampaignInvite.id.in_(invite_ids))
+        )
+        invites = {i.id: i for i in found_invites.scalars().all()}
+        person_ids |= {i.created_by for i in invites.values() if i.created_by}
+        found_new = await db.execute(
+            select(Campaign).where(
+                Campaign.id.in_({i.campaign_id for i in invites.values()})
+            )
+        )
+        invite_campaigns = {c.id: c for c in found_new.scalars().all()}
+
     people: dict[uuid.UUID, str] = {}
     if person_ids:
         found_people = await db.execute(select(User).where(User.id.in_(person_ids)))
@@ -690,6 +714,8 @@ async def _build_context(
         server_offers=server_offers,
         lore_entries=lore_entries,
         waiting_levels=waiting_levels,
+        invites=invites,
+        invite_campaigns=invite_campaigns,
     )
 
 
@@ -732,6 +758,11 @@ def _still_visible(notification: Notification, ctx: _Context) -> bool:
     elif notification.subject_type == "campaign":
         if notification.subject_id not in ctx.campaigns:
             return False
+    elif notification.subject_type == "campaign_invite":
+        # Gone with its campaign (the invite cascades). Used, expired and
+        # withdrawn invites are still here: the sentence says which.
+        if notification.subject_id not in ctx.invites:
+            return False
     elif notification.subject_type == "lore_entry":
         entry = ctx.lore_entries.get(notification.subject_id)
         if entry is None or entry.deleted_at is not None:
@@ -765,6 +796,39 @@ def _deletion_pending_what(session: Session | None) -> str:
     if transcript:
         return "transcript"
     return "recording"
+
+
+def _invitation_sentence(
+    notification: Notification, ctx: _Context
+) -> tuple[str, str | None]:
+    """The invitation sentence, with the join link while it works.
+
+    Built when it is opened (like every sentence here): an invite that has
+    been used, has run out of time or was withdrawn, or whose campaign no
+    longer takes people, says so instead of offering a link that would fail.
+    Nothing but the GM's name and the campaign's name travels, so the email
+    and the DM carry no campaign content.
+    """
+    from app.services.invite_service import invite_is_live
+
+    invite = ctx.invites.get(notification.subject_id)
+    if invite is None:
+        return "No longer available", None
+    campaign = ctx.invite_campaigns.get(invite.campaign_id)
+    who = (ctx.people.get(invite.created_by) if invite.created_by else None) or (
+        "Someone"
+    )
+    name = campaign.name if campaign is not None else "a campaign"
+    line = f"{who} invited you to {name}."
+    if invite.revoked_at is not None:
+        return f"{line} The invitation was withdrawn.", None
+    if invite.max_uses is not None and invite.use_count >= invite.max_uses:
+        return f"{line} The invitation has been used.", None
+    if not invite_is_live(invite):
+        return f"{line} The invitation has expired.", None
+    if campaign is None or campaign.deleted_at is not None or campaign.is_archived:
+        return f"{line} The invitation is no longer open.", None
+    return line, f"/join/{invite.code}"
 
 
 def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | None]:
@@ -975,6 +1039,9 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         if level is None:
             return f"A level was waiting for {name}", sheet_href
         return f"Level {level} is waiting for {name}", sheet_href
+
+    if kind is NotificationKind.campaign_invitation:
+        return _invitation_sentence(notification, ctx)
 
     if kind in DISCUSSION_KINDS:
         # Worked out by ``discussion_telling.bell_lines`` in ``render_many``;

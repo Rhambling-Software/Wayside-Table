@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, null, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -97,7 +97,11 @@ TEMPLATE_PRESETS: dict[str, dict[str, Any]] = {
 #: session — if the one-shot turns out not to be one — starts the same way.
 ONE_SHOT_PRESET: dict[str, Any] = {
     "is_one_shot": True,
-    "reminder_offsets_minutes": [120],
+    # One reminder, the day before (Q191 a, #125). It was two hours.
+    "reminder_offsets_minutes": [1440],
+    # No "who hasn't answered" nudge (NULL is off): one evening, and the GM
+    # has pencilled it in with the table already.
+    "rsvp_nudge_minutes": None,
     "journal_entry_enabled": False,
     "default_scheduling_mode": "tentative",
 }
@@ -519,6 +523,11 @@ async def create_campaign(
         settings.update(deepcopy(TEMPLATE_PRESETS[data.template]))
     if data.one_shot is not None:
         settings.update(deepcopy(ONE_SHOT_PRESET))
+
+    # NULL is "off" for the nudge, and a plain ``None`` would be read as unset
+    # and given the column's default (the import has the same note).
+    if "rsvp_nudge_minutes" in settings and settings["rsvp_nudge_minutes"] is None:
+        settings["rsvp_nudge_minutes"] = null()
 
     for field in CREATE_SETTING_FIELDS:
         if field not in data.model_fields_set:

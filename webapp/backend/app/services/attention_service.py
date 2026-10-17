@@ -68,6 +68,9 @@ _KIND_ORDER = {
     "question_for_party": 6,
     "rumours_to_decide": 7,
     "questions_waiting": 8,
+    # A one-shot that has been played: archive it? (#125, Q191.) Last: it is a
+    # tidy-up, not something the table is waiting on.
+    "archive_one_shot": 9,
 }
 
 
@@ -253,6 +256,38 @@ async def get_attention_items(
 
     if not gm_ids:
         return sorted(items, key=_sort_key)
+
+    # ── A one-shot that has been played: the single suggestion to archive it ──
+    # (#125, Q191.) Exists while the campaign is a one-shot, is not archived
+    # (``_memberships`` already leaves those out), has a session that was played
+    # and the GM has not answered it. Answering is the dismiss route in
+    # ``routers/campaign_setup.py``; archiving ends it too. One item per
+    # campaign, never repeated once answered.
+    for row in await db.execute(
+        select(Campaign.id)
+        .where(
+            Campaign.id.in_(gm_ids),
+            Campaign.is_one_shot.is_(True),
+            Campaign.one_shot_archive_dismissed_at.is_(None),
+            select(Session.id)
+            .where(
+                Session.campaign_id == Campaign.id,
+                Session.status == SessionStatus.completed,
+            )
+            .exists(),
+        )
+        .order_by(Campaign.id)
+    ):
+        items.append(
+            AttentionItem(
+                kind="archive_one_shot",
+                campaign_id=row.id,
+                campaign_name=_name(row.id),
+                title=_name(row.id),
+                href=f"/campaigns/{row.id}/settings/archive",
+                timezone=_tz(row.id),
+            )
+        )
 
     # ── A transcript waiting for its GM to approve it ─────────────────────────
     # Approval is of the *content*, not the file (D96, `content_approved_at`),

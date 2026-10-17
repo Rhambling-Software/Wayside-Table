@@ -1823,3 +1823,54 @@ async def test_a_job_found_working_long_after_it_began_says_it_took_too_long(
     assert _stored(media_root) == []
     assert _pending(media_root) == []
     assert (await read(job_id))["status"] == "nothing"  # and once only
+
+
+# ── A clone is a job of its own kind (#125) ──────────────────────────────────
+
+
+async def test_the_sweep_queues_a_slow_clone_with_the_clone_task_and_its_choices(
+    db, world, media_root, requeued, monkeypatch
+):
+    """``read_import`` would find no upload for a clone and end it with
+    "uploaded file no longer on server": the sweep asks for the clone's own
+    task, with the choices the job kept."""
+    clones: list[tuple] = []
+    monkeypatch.setattr(
+        import_tasks.clone_campaign, "delay", lambda *a: clones.append(a)
+    )
+    choices = {"source_id": str(uuid.uuid4()), "name": "Next season", "pages": []}
+    clone = await _make_job(
+        db,
+        world.id("dana"),
+        "waiting",
+        heartbeat_at=_ago(minutes=40),
+        kind="clone",
+        clone_args=choices,
+    )
+    posted = await _make_job(
+        db, world.id("joss"), "waiting", heartbeat_at=_ago(minutes=40)
+    )
+    _upload(posted.id)
+
+    counts = await import_jobs.sweep(db)
+
+    assert counts["requeued"] == 2
+    assert clones == [(str(clone.id), choices)]
+    assert requeued == [str(posted.id)]
+
+
+async def test_a_job_says_whether_it_is_an_import_or_a_clone(db, world):
+    posted = await _make_job(db, world.id("dana"), "waiting", kind="import")
+    cloned = await _make_job(
+        db, world.id("joss"), "waiting", kind="clone", clone_args={}
+    )
+    assert import_jobs.view(posted)["kind"] == "import"
+    assert import_jobs.view(cloned)["kind"] == "clone"
+
+
+async def test_my_latest_import_says_it_is_an_import(
+    api, world, db, media_root, left_waiting
+):
+    await _post(api, _zip(_data()))
+    latest = (await api("dana", "GET", f"{URL}/jobs/latest")).json()
+    assert latest["kind"] == "import"

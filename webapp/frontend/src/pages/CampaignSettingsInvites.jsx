@@ -121,6 +121,7 @@ function InviteRow({ invite, onRevoke, onRemove, removing }) {
           <span className="ilink__label">{invite.label || "Invite link"}</span>
           {/* Dimming is never the only thing that says a link is dead. */}
           {!live && <Chip>{deadReason(invite)}</Chip>}
+          {invite.invited_role === "gm" && <Chip>Invited as GM</Chip>}
         </div>
         <div className="ilink__meta">
           {live && (

@@ -2292,7 +2292,7 @@ LEDGER: dict[str, Filtered | Travels | IntoTheBin | NotExported] = {
         "one restores it, with the time it was binned so the bin's days do "
         "not start again. It is in data.json's wiki_bin and in nothing a "
         "person reads, and the row is inserted with deleted_at already set.",
-        campaigns_router.export_campaign,
+        campaigns_router.build_campaign_export,
         live="LoreEntry.deleted_at.is_(None)",
         binned="LoreEntry.deleted_at.is_not(None)",
         mark='"deleted_at": _iso(e.deleted_at)',
@@ -2301,13 +2301,13 @@ LEDGER: dict[str, Filtered | Travels | IntoTheBin | NotExported] = {
         stamp="deleted_at=binned_at",
     ),
     "loot_entries": Filtered(
-        campaigns_router.export_campaign, "LootEntry.deleted_at.is_(None)"
+        campaigns_router.build_campaign_export, "LootEntry.deleted_at.is_(None)"
     ),
     "xp_awards": Filtered(
-        campaigns_router.export_campaign, "XpAward.deleted_at.is_(None)"
+        campaigns_router.build_campaign_export, "XpAward.deleted_at.is_(None)"
     ),
     "gold_ledger_entries": Filtered(
-        campaigns_router.export_campaign, "GoldLedgerEntry.deleted_at.is_(None)"
+        campaigns_router.build_campaign_export, "GoldLedgerEntry.deleted_at.is_(None)"
     ),
     "safety_entries": Filtered(
         safety_service.list_entries, "SafetyEntry.removed_at.is_(None)"
@@ -2370,7 +2370,7 @@ class FieldLeftOut:
 #: cannot say it: the row itself is not deleted and does travel.
 FIELD_BINS: dict[tuple[str, str], FieldLeftOut | NotExported] = {
     ("sessions", "transcript_trashed_at"): FieldLeftOut(
-        campaigns_router.export_campaign,
+        campaigns_router.build_campaign_export,
         '"transcript": readable_transcript(s)',
         "A transcript in the bin is left out of its session, in data.json and "
         "in the session's Markdown file; the session and its summary travel, "
@@ -2419,7 +2419,7 @@ def test_every_binned_field_says_what_the_export_does_with_it():
 
 #: Every function a campaign's export is written in.
 EXPORT_SOURCES = (
-    campaigns_router.export_campaign,
+    campaigns_router.build_campaign_export,
     discussion_archive.export_threads,
     prep_shelf_archive.live_arcs,
     prep_shelf_archive.export_sections,

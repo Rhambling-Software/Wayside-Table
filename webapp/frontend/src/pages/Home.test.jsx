@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
   fetchStarWish: vi.fn(),
   sendStarWish: vi.fn(),
   dismissStarWish: vi.fn(),
+  dismissArchiveSuggestion: vi.fn(),
   fetchCampaigns: vi.fn(),
   fetchCampaignLive: vi.fn(),
   joinCampaign: vi.fn(),
@@ -67,6 +68,7 @@ vi.mock("../api/campaigns.js", () => ({
   restoreCampaign: api.restoreCampaign,
   undeleteCampaign: api.undeleteCampaign,
   createCampaign: api.createCampaign,
+  dismissArchiveSuggestion: api.dismissArchiveSuggestion,
   importCampaign: api.importCampaign,
 }));
 vi.mock("../api/gameSystems.js", () => ({ fetchGameSystems: api.fetchGameSystems }));
@@ -171,6 +173,27 @@ describe("Home · Needs you", () => {
     expect(screen.queryByRole("heading", { name: "Needs you", level: 1 })).toBeNull();
     // The page still has a level-one heading; it is simply not drawn.
     expect(within(doc()).getByRole("heading", { level: 1 })).toHaveTextContent("Home");
+  });
+
+  it("asks whether to archive a one-shot that was played, and lets it be put off", async () => {
+    api.dismissArchiveSuggestion.mockResolvedValue(null);
+    api.fetchAttention.mockResolvedValue({
+      items: [
+        {
+          kind: "archive_one_shot",
+          campaign_id: "c5",
+          campaign_name: "The Salt Chapel",
+          title: "The Salt Chapel",
+          href: "/campaigns/c5/settings/archive",
+        },
+      ],
+    });
+    renderAt();
+    expect(await screen.findByText("The Salt Chapel was a one-shot. Archive it?")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Archive" })).toHaveAttribute("href", "/campaigns/c5/settings/archive");
+    await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(api.dismissArchiveSuggestion).toHaveBeenCalledWith("c5");
+    await waitFor(() => expect(screen.queryByText(/was a one-shot/)).toBeNull());
   });
 
   it("lists what is waiting, each row with its own action", async () => {

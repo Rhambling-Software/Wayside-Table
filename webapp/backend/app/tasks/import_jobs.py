@@ -314,6 +314,17 @@ def read_import(self, job_id: str) -> dict:
     ``max_retries=None``: giving the slot back is not a failure, and what
     bounds it is :data:`BUSY_MAX_RETRIES`, counted here.
     """
+    return _drive(self, job_id)
+
+
+def _drive(self, job_id: str, *, build=None, finish=None) -> dict:
+    """The body of :func:`read_import`, which :func:`clone_campaign` shares.
+
+    *build*, for a clone, is a coroutine function that makes the job's upload
+    (the setup export of the campaign being copied) and answers whether it did;
+    *finish*, called with the campaign's id once the import has landed, does
+    what a file cannot carry (``clone_service.finish``) and never raises.
+    """
     from app.services import archive_zip
 
     retries = self.request.retries or 0
@@ -323,7 +334,12 @@ def read_import(self, job_id: str) -> dict:
     try:
         with one_map_at_a_time():
             try:
-                return asyncio.run(_read_import_async(job_id, planned))
+                if build is not None and not asyncio.run(build()):
+                    return {"status": "failed", "job_id": job_id}
+                answer = asyncio.run(_read_import_async(job_id, planned))
+                if finish is not None and answer.get("status") == "done":
+                    asyncio.run(finish(planned))
+                return answer
             finally:
                 # Before the lock goes, and before anything below discards:
                 # a read the import stopped waiting for (it was cancelled,
@@ -668,3 +684,96 @@ async def _check_imported_maps(db, campaign_id, map_ids: list) -> None:
         m.tiles_failure_reason = IMPORTED_CHECK_DIED
         files_service.imported_map_path(m.campaign_id, m.id).unlink(missing_ok=True)
     await db.commit()
+
+
+# ── A campaign started from another (#125) ───────────────────────────────────
+
+
+@celery_app.task(
+    name="app.tasks.import_jobs.clone_campaign",
+    bind=True,
+    max_retries=None,
+    soft_time_limit=import_jobs.WORKING_MAX_SECONDS,
+    time_limit=import_jobs.WORKING_MAX_SECONDS + 120,
+    acks_on_failure_or_timeout=False,
+)
+def clone_campaign(self, job_id: str, clone: dict) -> dict:
+    """Make the setup export of the source campaign the job's upload, read it
+    as any import (:func:`read_import`'s machinery, unchanged), and then do the
+    parts a file cannot carry (``clone_service.finish``).
+
+    The export is built here, in the worker, from the database: the request
+    carried only the choices. It is written straight into the job's pending
+    upload (the file a posted import arrives in), so the read below is the
+    ordinary one and the job's limits, bound and lock all apply.
+    """
+    from app.services import clone_service
+
+    job = clone_service.CloneJob.from_args(clone)
+
+    async def build() -> bool:
+        return await _build_setup_upload(job_id, job)
+
+    async def finish(new_id: uuid.UUID) -> None:
+        try:
+            async with database.task_session() as db:
+                await clone_service.finish(job, new_id, db)
+        except Exception:  # noqa: BLE001 — the campaign exists; the log has it
+            logger.exception("clone_campaign %s: finishing raised", job_id)
+
+    return _drive(self, job_id, build=build, finish=finish)
+
+
+async def _build_setup_upload(job_id: str, job) -> bool:
+    """Write the setup export of *job*'s source into the job's upload.
+    ``False`` if it could not be made, in which case the job is failed in
+    words and nothing is left behind."""
+    import shutil
+
+    from app.routers.campaigns import build_campaign_export
+    from app.services import archive_zip
+
+    jid = uuid.UUID(job_id)
+    # A redelivery starts again: whatever an earlier try left is not trusted.
+    import_jobs.remove_upload(jid)
+    spool = None
+    try:
+        async with database.task_session() as db:
+            ours = await db.scalar(
+                select(ImportJob.id).where(
+                    ImportJob.id == jid, ImportJob.status == IMPORT_WAITING
+                )
+            )
+            if ours is None:
+                return True  # taken up, or ended, by someone else: the read decides
+            spool, _size, _name = await build_campaign_export(
+                db, uuid.UUID(job.source_id), job.setup_options()
+            )
+            target = import_jobs.open_receiving(jid)
+
+            def copy() -> None:
+                spool.seek(0)
+                with target:
+                    shutil.copyfileobj(spool, target, 1024 * 1024)
+
+            await archive_zip.off_loop(copy)
+            import_jobs.keep_upload(jid)
+        return True
+    except Exception as exc:  # noqa: BLE001 — told on the job
+        logger.exception("clone_campaign %s: could not build the setup file", job_id)
+        import_jobs.remove_upload(jid)
+        async with database.task_session() as db:
+            await import_jobs.fail(
+                db,
+                jid,
+                import_jobs.OUT_OF_ROOM
+                if isinstance(exc, OSError)
+                and exc.errno in (errno.ENOSPC, errno.EDQUOT)
+                else import_jobs.OURS,
+                only_from=(IMPORT_WAITING,),
+            )
+            await db.commit()
+        return False
+    finally:
+        if spool is not None:
+            spool.close()

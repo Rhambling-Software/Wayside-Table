@@ -34,6 +34,7 @@ from app.routers import (
     auth,
     bot,
     calendar,
+    campaign_setup,
     campaigns,
     content_notices,
     content_packs,
@@ -204,6 +205,11 @@ app.include_router(notifications.router, prefix="/api", tags=["notifications"])
 # `{"hosted": false}`, and the frame hides the whole surface on that.
 app.include_router(plan.router, prefix="/api", tags=["plan"])
 app.include_router(campaigns.router, prefix="/api/campaigns", tags=["campaigns"])
+# Starting a campaign from another one: the setup overview, the setup file and
+# the clone job (#125). GMs of the source only.
+app.include_router(
+    campaign_setup.router, prefix="/api/campaigns", tags=["campaign-setup"]
+)
 # Campaign-scoped search (#667). Mounted at the campaigns prefix but kept in its
 # own module: it reads five different things and belongs to none of them.
 app.include_router(search.router, prefix="/api/campaigns", tags=["search"])

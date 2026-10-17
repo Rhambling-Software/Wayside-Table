@@ -116,6 +116,7 @@ from app.services import (
     session_note_service,
     session_service,
     settings_service,
+    setup_archive,
     sheet_definitions_service,
     sheet_projection,
     sheet_service,
@@ -2364,6 +2365,7 @@ def _invite_response(invite) -> InviteResponse:
         max_uses=invite.max_uses,
         use_count=invite.use_count,
         is_live=invite_service.invite_is_live(invite),
+        invited_role=invite.invited_role,
     )
 
 
@@ -8211,6 +8213,33 @@ async def export_campaign(
 ) -> StreamingResponse:
     """Download a zip archive of all campaign data (GM only).
 
+    The body is :func:`build_campaign_export`, which the setup flavour (#125,
+    ``POST /{campaign_id}/setup-file``) and the clone job share.
+    """
+    from app.services import archive_zip
+
+    spool, size, filename = await build_campaign_export(db, campaign_id)
+    # The response closes the file when it has been sent, or has failed.
+    return archive_zip.SpoolResponse(spool, size, filename=filename)
+
+
+async def build_campaign_export(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    setup: setup_archive.SetupOptions | None = None,
+):
+    """Build the export zip of a campaign: ``(spool file, its length, a name)``.
+
+    The caller owns the spool and closes it (closing removes it).
+
+    With *setup*, the **setup flavour** (#125): the same ``data.json`` cut down
+    to the settings, the calendar, the chosen wiki pages and (if asked) the maps
+    (``setup_archive.reduce``), marked ``"setup_only": true``, with a README that
+    says so and none of the Markdown a person reads. Nothing in it comes from a
+    session, a person or the GMs' prep.
+
+    Full-export description:
+
     Built in a temp file and streamed from it, with its length
     (``archive_zip``, #991 part 2).
 
@@ -9151,19 +9180,34 @@ async def export_campaign(
     import_limit = await settings_service.get_campaign_import_limit_bytes(db)
     # Story arcs, prep sheets and the shelf (v15, #830): the GMs', and marked
     # so. See ``prep_shelf_archive`` for what travels and what does not.
-    data.update(
-        await prep_shelf_archive.export_sections(
-            db,
-            campaign_id,
-            sessions=sessions,
-            lore_entries=lore_entries,
-            member_key=member_key,
-            session_key=session_key,
-            lore_key=lore_key,
-            main_party=main_party,
-            binned_lore_ids=binned_lore_ids,
+    if setup is None:
+        data.update(
+            await prep_shelf_archive.export_sections(
+                db,
+                campaign_id,
+                sessions=sessions,
+                lore_entries=lore_entries,
+                member_key=member_key,
+                session_key=session_key,
+                lore_key=lore_key,
+                main_party=main_party,
+                binned_lore_ids=binned_lore_ids,
+            )
         )
-    )
+    else:
+        # The setup flavour (#125): cut down to an allowlist. The pages edited
+        # in place keep naming their files, so the files to carry are the ones
+        # whose holder is still in the result.
+        data = setup_archive.reduce(
+            data,
+            options=setup,
+            lore_key=lore_key,
+            source_name=campaign.name,
+            campaign_settings=setup_archive.settings_of(campaign),
+            sheet_definitions=sheet_definitions,
+        )
+        kept_holders = setup_archive.retained_holders(data)
+        export_files = [f for f in export_files if id(f.holder) in kept_holders]
 
     # ── Build the zip on disk ─────────────────────────────────────────────────
     # In a temp file and on a thread (#991 part 2): the zip, the text of
@@ -9173,6 +9217,21 @@ async def export_campaign(
 
     non_cancelled = [s for s in sessions if s.status.value != "cancelled"]
     approved_lore = lore_entries  # already filtered above
+
+    def _write_setup_entries(zf: zipfile.ZipFile) -> None:
+        # A setup file (#125): the data, the files it names, a README that says
+        # what it is. None of the Markdown a person reads of a campaign.
+        readme_lines = setup_archive.readme(
+            campaign.name,
+            len(data["lore_entries"]),
+            "atlas" in data,
+            bool(data["table_rules"]),
+        )
+        left_out = files_archive.settle(zf, data, export_files, import_limit)
+        archive_zip.write_json(zf, "data.json", data)
+        files_archive.write_files(zf, export_files)
+        readme_lines.extend(files_archive.readme_left_out(left_out, import_limit))
+        zf.writestr("README.md", "\n".join(readme_lines))
 
     def _write_export_entries(zf: zipfile.ZipFile) -> None:
         # README.md: put together here, and written last, when it is known
@@ -9355,18 +9414,19 @@ async def export_campaign(
         zf.writestr("README.md", "\n".join(readme_lines))
 
     safe_name = _safe_filename(campaign.name)
-    filename = f"{safe_name}_export.zip"
+    filename = f"{safe_name}_{'setup' if setup is not None else 'export'}.zip"
     spool = archive_zip.new_spool()
     try:
         size = await asyncio.to_thread(
-            archive_zip.write_zip, spool, _write_export_entries
+            archive_zip.write_zip,
+            spool,
+            _write_setup_entries if setup is not None else _write_export_entries,
         )
     except BaseException:
         # Closing it is removing it: the file never had a name.
         spool.close()
         raise
-    # The response closes the file when it has been sent, or has failed.
-    return archive_zip.SpoolResponse(spool, size, filename=filename)
+    return spool, size, filename
 
 
 # ── GM Planning Workspace ──────────────────────────────────────────────────────

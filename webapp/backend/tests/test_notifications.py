@@ -177,6 +177,8 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         # ``tests/sheets/test_level_waiting_migration`` holds the union in
         # force to the model now.
         "level_waiting",
+        # ``a125c0b1e5e1`` (#125, Q190).
+        "campaign_invitation",
     }
     assert _values(widened.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later
@@ -715,7 +717,20 @@ async def test_every_kind_renders_a_sentence(
     db.add(reply)
     await db.flush()
 
+    from app.models.campaign_invite import CampaignInvite
+
+    invite = CampaignInvite(
+        campaign_id=campaign_with_player.id,
+        code="a-live-code",
+        created_by=gm_user.id,
+        expires_at=now + timedelta(days=7),
+        max_uses=1,
+    )
+    db.add(invite)
+    await db.flush()
+
     subjects = {
+        "campaign_invitation": ("campaign_invite", invite.id),
         "ownership_offer": ("ownership_offer", offer.id),
         "ownership_answered": ("ownership_offer", offer.id),
         "member_joined": ("membership", player_user.id),
@@ -776,6 +791,11 @@ async def test_every_kind_renders_a_sentence(
         == "2 wiki suggestions are waiting from Session 14"
     )
     assert sentences["calendar_invite"] == "A calendar invite for Session 14"
+    assert sentences["campaign_invitation"] == (
+        f"{gm_user.effective_display_name} invited you to "
+        f"{campaign_with_player.name}."
+    )
+    assert hrefs["campaign_invitation"] == "/join/a-live-code"
     # Nothing of what was sent, nor by whom (#121).
     assert sentences["safety_waiting"] == "Something is waiting in Table rules & safety"
     assert hrefs["safety_waiting"] == f"/campaigns/{campaign_with_player.id}/safety"

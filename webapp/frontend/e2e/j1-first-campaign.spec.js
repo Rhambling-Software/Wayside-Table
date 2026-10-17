@@ -383,11 +383,12 @@ test.describe("J1 a GM's first campaign", () => {
     await another.press("Enter");
     await page.waitForURL(/\/campaigns\/new$/);
 
-    // A page that opens on a choice (D46, IS-356): four ways in, each with the
-    // one line that says what it means.
+    // A page that opens on a choice (D46, IS-356): five ways in since #125
+    // added "Start from a file", each with the one line that says what it means.
     await expect(page.getByRole("heading", { name: "A new campaign" })).toBeVisible();
     const how = page.getByRole("group", { name: "How do you want to start?" });
-    await expect(how.getByRole("radio")).toHaveCount(4);
+    await expect(how.getByRole("radio")).toHaveCount(5);
+    await expect(how.getByRole("radio", { name: /Start from a file/ })).toBeVisible();
     await expect(how.getByRole("radio", { name: /Start from nothing/ })).toBeChecked();
     await expect(how.getByRole("radio", { name: /A one-shot/ })).toBeVisible();
 

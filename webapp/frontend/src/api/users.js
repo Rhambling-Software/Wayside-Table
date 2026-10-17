@@ -61,6 +61,7 @@ const ATTENTION_WRITES = [
   /^\/api\/campaigns\/[^/?]+\/join-requests\/[^/?]+\/(?:approve|decline)(?:\?.*)?$/,
   // Discussions (lane 7): a reply answers "a question for you", a verdict
   // decides a rumour, and a new or deleted thread adds or takes away a row.
+  /^\/api\/campaigns\/[^/?]+\/archive-suggestion\/dismiss(?:\?.*)?$/,
   /^\/api\/(?:discussions|discussion-posts)\//,
   /^\/api\/campaigns\/[^/?]+\/discussions(?:\?.*)?$/,
 ];

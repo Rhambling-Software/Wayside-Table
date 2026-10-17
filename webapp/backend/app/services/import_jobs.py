@@ -45,6 +45,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.import_job import (
+    CLONE_KIND,
     IMPORT_DONE,
     IMPORT_FAILED,
     IMPORT_LIVE,
@@ -343,13 +344,29 @@ async def drop_job(db: AsyncSession, job_id: uuid.UUID) -> None:
     )
 
 
-async def set_waiting(db: AsyncSession, job_id: uuid.UUID, limit_bytes: int) -> bool:
+async def set_waiting(
+    db: AsyncSession,
+    job_id: uuid.UUID,
+    limit_bytes: int,
+    *,
+    clone: dict | None = None,
+) -> bool:
     """The upload is whole: the job waits for the worker. ``False`` if the
-    job is no longer arriving (the sweep took it for dead). Caller commits."""
+    job is no longer arriving (the sweep took it for dead). Caller commits.
+
+    *clone* is a clone's choices (``CloneJob.as_args()``): the job is then a
+    clone, and keeps them so the sweep can queue it again."""
+    values: dict = {
+        "status": IMPORT_WAITING,
+        "limit_bytes": limit_bytes,
+        "heartbeat_at": func.now(),
+    }
+    if clone is not None:
+        values.update(kind=CLONE_KIND, clone_args=clone)
     result = await db.execute(
         update(ImportJob)
         .where(ImportJob.id == job_id, ImportJob.status == IMPORT_RECEIVING)
-        .values(status=IMPORT_WAITING, limit_bytes=limit_bytes, heartbeat_at=func.now())
+        .values(**values)
     )
     return result.rowcount == 1
 
@@ -446,6 +463,16 @@ async def queue(job_id: uuid.UUID) -> None:
     await enqueue(read_import, str(job_id))
 
 
+async def queue_clone(job_id: uuid.UUID, clone: dict) -> None:
+    """Ask the worker to build a setup file and read it (#125). The job is
+    ``waiting`` and has no upload yet: the task makes it. Raises what the
+    publish raises; the caller says so on the job."""
+    from app.enqueue import enqueue
+    from app.tasks.import_jobs import clone_campaign
+
+    await enqueue(clone_campaign, str(job_id), clone)
+
+
 # ── Reading a job ────────────────────────────────────────────────────────────
 
 
@@ -466,6 +493,7 @@ def view(job: ImportJob) -> dict:
     """A job as the route answers it (``ImportJobResponse``)."""
     return {
         "id": job.id,
+        "kind": job.kind,
         "status": job.status,
         "created_at": job.created_at,
         "result": job.result if job.status == IMPORT_DONE else None,
@@ -569,7 +597,7 @@ async def sweep(db: AsyncSession, *, now: datetime | None = None) -> dict[str, i
         .scalars()
         .all()
     )
-    requeue: list[uuid.UUID] = []
+    requeue: list[tuple[uuid.UUID, str, dict | None]] = []
     lost: list[uuid.UUID] = []
     for job in jobs:
         if job.status == IMPORT_WAITING:
@@ -579,7 +607,7 @@ async def sweep(db: AsyncSession, *, now: datetime | None = None) -> dict[str, i
                     counts["failed"] += 1
                     logger.warning("import %s: never read; failed", job.id)
             elif job.heartbeat_at < before(WAITING_REQUEUE_SECONDS):
-                requeue.append(job.id)
+                requeue.append((job.id, job.kind, job.clone_args))
         elif job.started_at is None or job.started_at < before(WORKING_DEAD_SECONDS):
             if await fail(db, job.id, DIED, only_from=(IMPORT_WORKING,)):
                 counts["failed"] += 1
@@ -602,9 +630,12 @@ async def sweep(db: AsyncSession, *, now: datetime | None = None) -> dict[str, i
     for campaign_id in lost:
         await discard_unowned_media(db, campaign_id)
 
-    for job_id in requeue:
+    for job_id, kind, clone_args in requeue:
         try:
-            await enqueue(read_import, str(job_id))
+            if kind == CLONE_KIND and clone_args is not None:
+                await queue_clone(job_id, clone_args)
+            else:
+                await enqueue(read_import, str(job_id))
             counts["requeued"] += 1
             logger.warning("import %s: still waiting; queued again", job_id)
         except Exception:  # noqa: BLE001 — the next sweep asks again

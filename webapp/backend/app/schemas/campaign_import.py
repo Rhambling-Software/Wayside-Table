@@ -85,6 +85,9 @@ class ImportJobResponse(BaseModel):
     """
 
     id: uuid.UUID
+    # "import" for a posted file, "clone" for "Start a new campaign from this
+    # one" (#125). Both follow the same states and the same answer.
+    kind: Literal["import", "clone"] = "import"
     status: Literal["waiting", "working", "done", "failed"]
     created_at: datetime
     result: ImportResponse | None = None

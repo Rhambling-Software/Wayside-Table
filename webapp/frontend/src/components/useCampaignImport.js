@@ -136,6 +136,8 @@ export function useCampaignImport() {
     fetchLatestImportJob()
       .then((job) => {
         if (!asked || !job) return;
+        // A clone is the other dialog's job, not an import under way (#125).
+        if (job.kind === "clone") return;
         if (ended(job) && seen(job.id)) return;
         if (phaseNow.current !== "idle") return; // one was started meanwhile
         setFound(true);

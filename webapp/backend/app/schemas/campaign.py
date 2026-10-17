@@ -160,6 +160,17 @@ class CampaignCreate(BaseModel):
     template: Literal["weekly", "biweekly_vote"] | CampaignFromCampaign | None = None
     one_shot: OneShotSpec | None = None
 
+    @field_validator("one_shot", mode="before")
+    @classmethod
+    def one_shot_may_be_a_flag(cls, v):
+        """``one_shot: true`` is a one-shot with no date yet (Q191); ``false``
+        is none. The object form carries the date the form picked."""
+        if v is True:
+            return {}
+        if v is False:
+            return None
+        return v
+
     @field_validator("discord_webhook_url")
     @classmethod
     def validate_webhook_url(cls, v: str | None) -> str | None:
@@ -353,6 +364,9 @@ class InviteResponse(BaseModel):
     use_count: int
     # False once expired or used up. Revoked invites are not listed at all.
     is_live: bool
+    # What the holder becomes: "player", or "gm" on the invitation a clone made
+    # for one of the old campaign's GMs (#125).
+    invited_role: str = "player"
 
 
 class JoinApprovalUpdate(BaseModel):

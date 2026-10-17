@@ -434,6 +434,7 @@ All twelve are recorded here with the rest.
 | [CAMP-20](#camp-20) | Discussion thread | 0 | 0 | 9 | 5 |
 | [CAMP-21](#camp-21) | Settings: Calendar | 18 | 0 | 0 | 0 |
 | [CAMP-22](#camp-22) | Settings: Files | 0 | 0 | 1 | 0 |
+| [CAMP-23](#camp-23) | Settings: Start another from this one | 7 | 0 | 0 | 0 |
 | [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 2 | 10 |
 | [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 8 | 16 |
 | [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 2 | 14 |
@@ -2240,6 +2241,31 @@ _Today:_ new (#126; the design is `docs/design/in-world-calendar.md`, the owner'
 | IS-512 | The wiki timeline editor's "In the world" on each event: No date, A date (the precision picker) or An age (a label of at most 60 characters, and "Comes after" a dated event or another age); a GM with no calendar sees "Set up the calendar", a player nothing | GM | #126 | an age with no place yet (cannot save); the very beginning · also: WIKI-7, WIKI-8 |
 | IS-513 | The article's Timeline shows each event's date as the calendar reads it, or its age in italics | member | #126 | about 800 DR; month only; an age · also: WIKI-3 |
 | IS-514 | The Storyline's "As we played" / "In the world" switch, remembered for each person; "In the world" sorts by place in the story, gathers the undated under "No date in the story", and says "The next day" or "9 days later" between consecutive dated sessions; an age is in italics | member | #126 | no dated line (no switch); storage off · also: CAMP-6 |
+
+<a id="camp-23"></a>
+### CAMP-23 · Settings: Start another from this one
+
+_Today:_ new (#125; the design is `docs/design/campaign-templates.md`, the owner's answers Q188 to Q191)
+
+- **Who:** GMs of the campaign. An owner who is not a GM sees nothing here.
+- **Devices:** phone and desktop. The dialog scrolls inside itself on a short window.
+- **Reached from:** Campaign Contents → Settings → Archive, `/campaigns/:id/settings/archive`; New campaign → "Start from a file"; Home → Needs you.
+- **In Design A:** not drawn; built from the design system's parts.
+- **States to mock:** the dialog for a clone and for a file; a campaign with no maps, no lines and veils, no packs and no one else in it (those ticks are absent); the packs ticked with the affirmation shown; the clone waiting, then copying; a refusal ("Another campaign is being copied or imported"); the list of pages long.
+- **Opens:** the dialog; the new campaign when the copy is done.
+- **Decided (Q188 to Q191, 2026-10-17):** files and "copy this campaign", no library; the world starts ticked and the story so far does not; only the GM, plus "Invite the same people"; the one-shot choice on New campaign. T6: Lines & Veils is ticked by default only with "Invite the same people".
+
+**Built in 4.6.0** (7)
+
+| Ref | Feature | Who | Where | States, variants, notes |
+|---|---|---|---|---|
+| IS-530 | "Start a new campaign from this one…" and "Save the setup as a file…" in Settings → Archive, both opening one dialog | GM | #125 | not a GM (absent) |
+| IS-531 | The dialog's page ticks: grouped by kind in fieldsets, the world ticked and the story so far not, "Tick all" and "Untick all", GM-only pages marked | GM | #125 | no pages (the group is absent) |
+| IS-532 | Maps as one tick with the count; Lines & Veils with its count, ticked with "Invite the same people" until the GM chooses; the campaign's own packs as one tick that shows the affirmation and needs it ticked | GM | #125 | no maps; no lines and veils; no packs; "1 entry" |
+| IS-533 | "Invite the same people (4 players, 1 GM)", for a clone only | GM | #125 | no one else in the campaign (absent) |
+| IS-534 | The clone as a job: waiting, copying, then the new campaign opens; refused when one is under way; the server's own sentence when it fails; the clone is not shown on the Import page | GM | #125 | waiting; copying; 429; failed |
+| IS-535 | New campaign: "Start from a file" beside "Import a campaign", the same import path | GM | #125 | no file chosen ("Choose a .zip file first.") · also: HOME-2 |
+| IS-536 | Needs you: "<campaign> was a one-shot. Archive it?" with Archive and Not now; an invitation row in the bell with a link to the join page while it works; "Invited as GM" on an invitation link | GM | #125 | answered (row gone); invitation used or withdrawn (no link) · also: HOME-1 |
 
 ## SESS — one session, through its lifecycle
 

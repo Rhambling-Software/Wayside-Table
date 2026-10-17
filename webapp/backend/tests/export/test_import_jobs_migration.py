@@ -39,7 +39,7 @@ def test_this_migration_is_the_one_head():
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["a126ca1e0d01"]
+    assert list(scripts.get_heads()) == ["a125c0b1e5e1"]
     assert scripts.get_revision("d1054a2b3c4e").down_revision == "c1007a1b2c3d"
 
 
@@ -142,8 +142,12 @@ async def test_the_upgrade_makes_the_table_the_model_describes(engine):
     seen = await _run(engine, _up)
     assert seen["exists"] is True
     table = ImportJob.__table__
-    assert set(seen["columns"]) == set(table.c.keys())
+    # ``kind`` and ``clone_args`` came later, with ``a125c0b1e5e1`` (#125).
+    later = {"kind", "clone_args"}
+    assert set(seen["columns"]) == set(table.c.keys()) - later
     for column in table.c:
+        if column.name in later:
+            continue
         kind, nullable = seen["columns"][column.name]
         assert nullable is column.nullable, column.name
         compiled = column.type.compile(dialect=postgresql.dialect()).lower()
@@ -214,3 +218,145 @@ async def test_the_downgrade_leaves_nothing_and_the_upgrade_runs_again(engine):
     again = await _run(engine, _up, _down, _up)
     assert again["exists"] is True
     assert "planned_campaign_id" in again["columns"]
+
+
+async def test_the_templates_migration_adds_the_job_kind_and_takes_it_away(engine):
+    """``a125c0b1e5e1``'s columns on ``import_jobs``: up, down, up again."""
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    spec = util.spec_from_file_location(
+        "a125c0b1e5e1",
+        BACKEND_ROOT / "alembic" / "versions" / "a125c0b1e5e1_campaign_templates.py",
+    )
+    templates = util.module_from_spec(spec)
+    spec.loader.exec_module(templates)
+    schema = f"mig125_{uuid.uuid4().hex[:8]}"
+    user = uuid.uuid4()
+
+    async def columns(conn) -> dict:
+        return {
+            row.column_name: row.column_default
+            for row in (
+                await conn.execute(
+                    text(
+                        "SELECT column_name, column_default FROM"
+                        " information_schema.columns WHERE table_schema = :s"
+                        " AND table_name = 'import_jobs'"
+                    ),
+                    {"s": schema},
+                )
+            )
+        }
+
+    def run(step):
+        def apply(sync_conn):
+            with Operations.context(MigrationContext.configure(sync_conn)):
+                step()
+
+        return apply
+
+    async with engine.connect() as conn:
+        transaction = await conn.begin()
+        try:
+            await conn.execute(text(f"CREATE SCHEMA {schema}"))
+            await conn.execute(text(f"SET LOCAL search_path TO {schema}"))
+            await conn.execute(text("CREATE TABLE users (id UUID PRIMARY KEY)"))
+            await conn.execute(text("CREATE TABLE campaigns (id UUID PRIMARY KEY)"))
+            await conn.execute(
+                text("CREATE TABLE campaign_invites (id UUID PRIMARY KEY)")
+            )
+            # The bell, as it stood before (``c1007a1b2c3d``'s CHECKs).
+            await conn.execute(
+                text(
+                    "CREATE TABLE notifications (id UUID PRIMARY KEY, kind TEXT,"
+                    " subject_type TEXT)"
+                )
+            )
+            await conn.execute(text("INSERT INTO users VALUES (:i)"), {"i": user})
+            await conn.run_sync(run(_module().upgrade))
+            # A job from before the migration is an import.
+            await conn.execute(
+                text(
+                    "INSERT INTO import_jobs (id, user_id, status) VALUES (:i, :u, 'done')"
+                ),
+                {"i": uuid.uuid4(), "u": user},
+            )
+            for _ in range(2):
+                await conn.run_sync(run(templates.upgrade))
+                assert {"kind", "clone_args"} <= set(await columns(conn))
+                assert (
+                    await conn.execute(text("SELECT kind FROM import_jobs"))
+                ).scalar() == "import"
+                savepoint = await conn.begin_nested()
+                with pytest.raises(IntegrityError):
+                    await conn.execute(
+                        text(
+                            "INSERT INTO import_jobs (id, user_id, status, kind)"
+                            " VALUES (:i, :u, 'waiting', 'upload')"
+                        ),
+                        {"i": uuid.uuid4(), "u": user},
+                    )
+                await savepoint.rollback()
+                # The invitation's kind and subject are allowed now, a made-up
+                # one still is not.
+                await conn.execute(
+                    text(
+                        "INSERT INTO notifications VALUES"
+                        " (:i, 'campaign_invitation', 'campaign_invite')"
+                    ),
+                    {"i": uuid.uuid4()},
+                )
+                savepoint = await conn.begin_nested()
+                with pytest.raises(IntegrityError):
+                    await conn.execute(
+                        text(
+                            "INSERT INTO notifications VALUES (:i, 'nonsense', 'campaign')"
+                        ),
+                        {"i": uuid.uuid4()},
+                    )
+                await savepoint.rollback()
+                await conn.run_sync(run(templates.downgrade))
+                assert not {"kind", "clone_args"} & set(await columns(conn))
+                # The downgrade took the invitation rows with it and narrowed
+                # the CHECKs, which then refuse them.
+                assert (
+                    await conn.execute(text("SELECT count(*) FROM notifications"))
+                ).scalar() == 0
+                savepoint = await conn.begin_nested()
+                with pytest.raises(IntegrityError):
+                    await conn.execute(
+                        text(
+                            "INSERT INTO notifications VALUES"
+                            " (:i, 'campaign_invitation', 'campaign_invite')"
+                        ),
+                        {"i": uuid.uuid4()},
+                    )
+                await savepoint.rollback()
+        finally:
+            await transaction.rollback()
+
+
+def test_the_notification_checks_are_the_union_and_the_models_lists():
+    """What ``a125c0b1e5e1`` writes into the bell's CHECKs is the model's, and
+    its downgrade narrows to exactly the last widen of each on the chain."""
+    from app.models.notification import NOTIFICATION_KINDS, SUBJECT_TYPES
+
+    versions = BACKEND_ROOT / "alembic" / "versions"
+
+    def values(sql: str) -> tuple[str, ...]:
+        return tuple(v.strip().strip("'") for v in sql.split(","))
+
+    def load(name: str):
+        spec = util.spec_from_file_location(name, next(versions.glob(f"{name}_*.py")))
+        module = util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    templates = load("a125c0b1e5e1")
+    assert values(templates.KINDS_SQL) == NOTIFICATION_KINDS
+    assert values(templates.SUBJECT_TYPES_SQL) == SUBJECT_TYPES
+    assert values(templates.KINDS_SQL_BEFORE) == values(load("c1007a1b2c3d").KINDS_SQL)
+    assert values(templates.SUBJECT_TYPES_SQL_BEFORE) == values(
+        load("8a7b8c9d0e1f").SUBJECT_TYPES_SQL
+    )

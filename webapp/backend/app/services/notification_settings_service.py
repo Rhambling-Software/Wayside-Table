@@ -128,6 +128,10 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     # it sits with the wiki's news — but no cell of the grid switches it:
     # it is the bell's only (``app.tasks.notifications.KINDS_IN_APP_ONLY``).
     NotificationKind.level_waiting: NotificationCategory.wiki,
+    # An invitation to a new campaign (#125, Q190) is something addressed to
+    # one person to act on, the same shape as an ownership offer, so it shares
+    # that row (the grid has no row about joining).
+    NotificationKind.campaign_invitation: NotificationCategory.gm_tasks,
 }
 
 CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)

@@ -42,6 +42,12 @@ from app.models.content_pack import _in_list
 #: migration ``d3e4f5a6b7c8`` — a test compares them.
 REDEMPTION_OUTCOMES = ("joined", "requested")
 
+#: The role an invite's holder is given on joining. ``player`` for every invite
+#: a GM makes from the invites page; ``gm`` only on the invitations "Start a new
+#: campaign from this one" makes for the source's GMs (#125, Q190), so they keep
+#: the role they had. Must match the CHECK in migration ``a125c0b1e5e1``.
+INVITED_ROLES = ("player", "gm")
+
 
 class CampaignInvite(Base):
     """One invite link a GM issued for a campaign."""
@@ -55,6 +61,10 @@ class CampaignInvite(Base):
             "max_uses IS NULL OR max_uses > 0", name="ck_campaign_invites_max_uses"
         ),
         CheckConstraint("use_count >= 0", name="ck_campaign_invites_use_count"),
+        CheckConstraint(
+            _in_list("invited_role", INVITED_ROLES),
+            name="ck_campaign_invites_invited_role",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -93,6 +103,10 @@ class CampaignInvite(Base):
     )
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    # What the holder becomes on joining (#125). Only the clone sets ``gm``.
+    invited_role: Mapped[str] = mapped_column(
+        Text, nullable=False, default="player", server_default="player"
     )
 
 

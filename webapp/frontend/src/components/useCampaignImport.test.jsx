@@ -214,6 +214,16 @@ describe("useCampaignImport — coming back to the page", () => {
     expect(result.current.imported).toEqual(RESULT);
   });
 
+  it("does not show a clone as an import under way", async () => {
+    api.fetchLatestImportJob.mockResolvedValue(job("working", { kind: "clone" }));
+    const { result } = renderHook(() => useCampaignImport());
+    await settle();
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.found).toBe(false);
+    await tick();
+    expect(api.fetchImportJob).not.toHaveBeenCalled();
+  });
+
   it("shows an import that ended meanwhile once, and not the next time", async () => {
     api.fetchLatestImportJob.mockResolvedValue(job("done", { result: RESULT }));
     const first = renderHook(() => useCampaignImport());

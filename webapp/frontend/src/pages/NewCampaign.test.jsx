@@ -131,13 +131,13 @@ afterEach(() => {
 /* ── The choice (IS-356) ──────────────────────────────────────────────────── */
 
 describe("New campaign · how do you want to start", () => {
-  it("opens on four ways in, each with what it means", async () => {
+  it("opens on five ways in, each with what it means", async () => {
     renderNew();
 
     const choices = await screen.findByRole("group", { name: "How do you want to start?" });
     const radios = within(choices).getAllByRole("radio");
-    expect(radios).toHaveLength(4);
-    expect(radios.map((r) => r.value)).toEqual(["blank", "template", "oneshot", "import"]);
+    expect(radios).toHaveLength(5);
+    expect(radios.map((r) => r.value)).toEqual(["blank", "template", "oneshot", "file", "import"]);
     expect(
       within(choices).getByRole("radio", { name: /A name, a game, and you are in\./ }),
     ).toBeChecked();
@@ -400,8 +400,18 @@ const importDone = (result) => importJob("done", { result });
 describe("New campaign · importing a file", () => {
   async function chooseImport() {
     renderNew();
-    await userEvent.click(await screen.findByRole("radio", { name: /Import a file/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: /Import a campaign/ }));
   }
+
+  it("takes a setup file by the same path as an import (#125)", async () => {
+    api.importCampaign.mockResolvedValue(importDone({ id: "c8", name: "Season two", unlinked_member_count: 0 }));
+    renderNew();
+    await userEvent.click(await screen.findByRole("radio", { name: /Start from a file/ }));
+    const file = new File(["zip"], "setup.zip", { type: "application/zip" });
+    await userEvent.upload(screen.getByLabelText("The export file"), file);
+    await userEvent.click(screen.getByRole("button", { name: "Start the campaign" }));
+    await waitFor(() => expect(api.importCampaign).toHaveBeenCalledWith(file));
+  });
 
   it("waits for a file, and says it is waiting (SH-059)", async () => {
     await chooseImport();
@@ -490,7 +500,7 @@ describe("New campaign · an import the server is still reading", () => {
 
   async function sendAFile() {
     renderNew();
-    await userEvent.click(await screen.findByRole("radio", { name: /Import a file/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: /Import a campaign/ }));
     await userEvent.upload(screen.getByLabelText("The export file"), zip);
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
   }
@@ -547,7 +557,7 @@ describe("New campaign · an import the server is still reading", () => {
     api.fetchImportJob.mockResolvedValue(importJob("working"));
     renderNew();
     expect(await screen.findByRole("status")).toHaveTextContent("Reading the file.");
-    expect(screen.getByRole("radio", { name: /Import a file/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Import a campaign/ })).toBeChecked();
     expect(api.importCampaign).not.toHaveBeenCalled();
     // Another way to start is still theirs to choose meanwhile.
     await userEvent.click(screen.getByRole("radio", { name: /Start from nothing/ }));

@@ -448,8 +448,9 @@ def test_every_module_an_import_builds_through_is_read_for_its_models():
         path.stem for path in services.glob("*_archive.py") if f"{path.stem}." in source
     }
     read = {module.__name__.rsplit(".", 1)[1] for module in BUILDERS}
-    # Reads only: what this server holds of the records a file names.
-    assert archives - read == {"rules_archive"}
+    # Reads only: what this server holds of the records a file names, and the
+    # settings a setup file carries (#125), which build no rows of their own.
+    assert archives - read == {"rules_archive", "setup_archive"}
 
 
 # ── Every kind: at its bound, and one over ───────────────────────────────────

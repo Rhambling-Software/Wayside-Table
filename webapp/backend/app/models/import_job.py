@@ -43,6 +43,9 @@ IMPORT_WAITING = "waiting"
 IMPORT_WORKING = "working"
 IMPORT_DONE = "done"
 IMPORT_FAILED = "failed"
+IMPORT_KIND = "import"
+CLONE_KIND = "clone"
+IMPORT_KINDS = (IMPORT_KIND, CLONE_KIND)
 IMPORT_STATUSES = (
     IMPORT_RECEIVING,
     IMPORT_WAITING,
@@ -104,12 +107,22 @@ class ImportJob(Base):
     )
     status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # What the job is: a posted file ("import") or "Start a new campaign from
+    # this one" ("clone", #125). A clone's choices are kept here so the sweep
+    # can queue it again: it has no upload for ``read_import`` to find.
+    kind: Mapped[str] = mapped_column(
+        Text, nullable=False, default=IMPORT_KIND, server_default=IMPORT_KIND
+    )
+    clone_args: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text(), none_as_null=True), nullable=True, default=None
+    )
 
     __table_args__ = (
         CheckConstraint(
             "status IN ('receiving', 'waiting', 'working', 'done', 'failed')",
             name="ck_import_jobs_status",
         ),
+        CheckConstraint("kind IN ('import', 'clone')", name="ck_import_jobs_kind"),
         Index("ix_import_jobs_user_created", "user_id", "created_at"),
         Index("ix_import_jobs_status", "status"),
     )

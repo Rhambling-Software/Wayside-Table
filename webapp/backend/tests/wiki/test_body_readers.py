@@ -87,8 +87,8 @@ PAGE_TEXT_RAW = {
         "appends to the GM block"
     ),
     # The GM's own: an export, and Prep's context (#687 lane 6).
-    ("routers/campaigns.py", "export_campaign", "e"): "the GM's export",
-    # ``_write_export_entries`` is the part of ``export_campaign`` that writes
+    ("routers/campaigns.py", "build_campaign_export", "e"): "the GM's export",
+    # ``_write_export_entries`` is the part of ``build_campaign_export`` that writes
     # the zip's files, on a thread (#991 part 2): the same reads, the same route.
     ("routers/campaigns.py", "_write_export_entries", "entry"): "the GM's export",
     ("services/generation_service.py", "lore_context", "entry"): (
@@ -138,7 +138,7 @@ NOT_A_PAGE = {
     ("routers/campaigns.py", "list_lore_versions", "split"),
     ("routers/campaigns.py", "update_lore_entry", "split"),
     ("routers/campaigns.py", "create_lore_entry", "data"),
-    ("routers/campaigns.py", "export_campaign", "storyline"),
+    ("routers/campaigns.py", "build_campaign_export", "storyline"),
     ("routers/campaigns.py", "patch_storyline", "body"),
     # The campaign's storyline, read to find the pages its links name (#1135).
     ("routers/campaigns.py", "get_storyline", "storyline"),

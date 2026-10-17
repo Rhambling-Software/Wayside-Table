@@ -23,9 +23,9 @@
  * put it back from the bin on Home (`/undelete`). The drawing for SH-7 says
  * "a week"; that is the audio bin's number, not this one.
  *
- * **Not built: cloning (`IS-224`–`IS-226`, #125).** There is no clone
- * endpoint, so "Start another one from this" would be a button that does
- * nothing (D36).
+ * **Starting another from this one (#125).** "Start a new campaign from this
+ * one…" and "Save the setup as a file…" open the same dialog
+ * (`components/StartFromThisDialog.jsx`). GM only, like the export.
  */
 
 import { useState } from "react";
@@ -36,6 +36,7 @@ import { settingsSection } from "../shell/settingsSections.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { archiveCampaign, deleteCampaign, exportCampaign, restoreCampaign } from "../api/campaigns.js";
 import { formatZoned } from "../utils/datetime.js";
+import { StartFromThisDialog } from "../components/StartFromThisDialog.jsx";
 
 const SECTION = settingsSection("archive");
 const LEAD = "Take a copy of the campaign, put it away, or end it.";
@@ -77,6 +78,29 @@ function TakeACopy({ campaign }) {
         <Icon name="warning" /> Recordings and content packs are not in it. A pack exports on its own, from Content
         packs.
       </p>
+    </Section>
+  );
+}
+
+/* ── Start another from this one (#125) ──────────────────────────────────── */
+
+function StartAnother({ campaign }) {
+  const [mode, setMode] = useState(null);
+  return (
+    <Section
+      title={
+        <>
+          <Icon name="add" /> Start another from this one
+        </>
+      }
+    >
+      <div className="row-wrap qb-set__acts">
+        <Button onClick={() => setMode("clone")}>Start a new campaign from this one…</Button>
+        <Button onClick={() => setMode("file")}>Save the setup as a file…</Button>
+      </div>
+      {mode && (
+        <StartFromThisDialog open campaign={campaign} mode={mode} onClose={() => setMode(null)} />
+      )}
     </Section>
   );
 }
@@ -265,6 +289,11 @@ function Archive({ campaign: loaded, gm, owner }) {
       {gm && (
         <SectionBoundary name="A copy of everything">
           <TakeACopy campaign={campaign} />
+        </SectionBoundary>
+      )}
+      {gm && (
+        <SectionBoundary name="Start another from this one">
+          <StartAnother campaign={campaign} />
         </SectionBoundary>
       )}
 

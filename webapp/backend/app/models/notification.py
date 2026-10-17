@@ -135,6 +135,13 @@ class NotificationKind(str, enum.Enum):
     # ``subject_id`` is the character's page (``lore_entry``). Widened into the
     # CHECK by ``c1007a1b2c3d``.
     level_waiting = "level_waiting"
+    # "Start a new campaign from this one" with "Invite the same people" (#125,
+    # Q190): the old campaign's other members are each sent an invitation they
+    # accept like any other. Addressed to one person who is not in the new
+    # campaign yet, so the row carries no ``campaign_id`` (it would read as "no
+    # longer available" to a non-member). Its ``subject_id`` is that person's
+    # invite (``campaign_invite``). Widened into the CHECK by ``a125c0b1e5e1``.
+    campaign_invitation = "campaign_invitation"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -175,8 +182,8 @@ class NotificationChannel(str, enum.Enum):
 
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
 #: ``NOTIFICATION_CATEGORIES`` matches ``10d4e5f6a7b8``'s widened CHECK instead,
-#: and ``NOTIFICATION_KINDS`` matches ``c1007a1b2c3d``'s, the ones in force
-#: (``8a7b8c9d0e1f``'s union, plus ``level_waiting``).
+#: and ``NOTIFICATION_KINDS`` and ``SUBJECT_TYPES`` match ``a125c0b1e5e1``'s, the
+#: ones in force (``c1007a1b2c3d``'s union, plus ``campaign_invitation``).
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)
@@ -198,6 +205,8 @@ SUBJECT_TYPES: tuple[str, ...] = (
     "discussion_post",
     # A handout's own page (lane 8 PR 5, ``8a7b8c9d0e1f``).
     "lore_entry",
+    # A single-use invite (#125, ``a125c0b1e5e1``).
+    "campaign_invite",
 )
 
 

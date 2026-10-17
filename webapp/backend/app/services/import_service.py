@@ -919,6 +919,17 @@ async def import_campaign(
         # created in this campaign afterwards — can land on one (#760).
         next_session_number=max(kept_numbers.values(), default=0) + 1,
     )
+    # A setup file (#125) carries the campaign's settings in full, which an
+    # ordinary export spreads over a handful of columns. They are read like
+    # the rest of the file: a value that is not one is left at its default.
+    if data.get("setup_only") is True:
+        from app.services import setup_archive
+
+        for column, value in (
+            await setup_archive.read_settings(db, campaign_data.get("setup_settings"))
+        ).items():
+            setattr(campaign, column, value)
+        report["setup_only"] = True
     db.add(campaign)
     # From here a file may be written under this id. If the import fails,
     # whoever called removes them (``files_service.discard_campaign_media``).

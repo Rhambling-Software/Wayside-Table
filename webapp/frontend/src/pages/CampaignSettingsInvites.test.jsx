@@ -129,6 +129,17 @@ describe("Invites · the links (CA-219, CA-220, CA-221)", () => {
     expect(within(row).getByText(`${window.location.origin}/join/7qK2vR`)).toBeInTheDocument();
   });
 
+  it("says when an invitation was for a GM, and says nothing for a player", async () => {
+    api.listCampaignInvites.mockResolvedValue([
+      { ...LIVE, invited_role: "gm" },
+      { ...EXPIRED, invited_role: "player" },
+    ]);
+    renderPage();
+    const row = (await screen.findByText("Autumn table")).closest("li");
+    expect(within(row).getByText("Invited as GM")).toBeInTheDocument();
+    expect(within(screen.getByText("Summer one-shot").closest("li")).queryByText("Invited as GM")).toBeNull();
+  });
+
   it("keeps a dead link listed, dimmed, and says which way it died", async () => {
     renderPage();
 

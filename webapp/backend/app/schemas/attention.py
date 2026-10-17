@@ -23,6 +23,9 @@ AttentionKind = Literal[
     # `campaign_id`/`campaign_name` are absent rather than filled with
     # something that isn't true.
     "server_owner_offer",
+    # A one-shot that has been played: the one suggestion to archive it
+    # (#125, Q191). The GM's; `campaign_id` is the one-shot.
+    "archive_one_shot",
 ]
 
 

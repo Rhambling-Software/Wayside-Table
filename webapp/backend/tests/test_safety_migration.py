@@ -97,6 +97,8 @@ def test_the_migration_and_the_models_agree_on_the_kinds():
         and k != "handout_shown"
         # And again (``c1007a1b2c3d``, ``level_waiting``, #1007).
         and k != "level_waiting"
+        # And again (``a125c0b1e5e1``, ``campaign_invitation``, #125).
+        and k != "campaign_invitation"
     )
     # And a downgrade narrows back to exactly what the migration before wrote.
     assert _values(module.KINDS_SQL_BEFORE) == _values(

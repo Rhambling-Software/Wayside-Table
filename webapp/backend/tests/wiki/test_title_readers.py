@@ -279,17 +279,27 @@ PAGE_TITLES = {
         "require_gm",
     ),
     ("routers/campaigns.py", "list_convert_stats_queue", "e"): (1, "require_gm"),
-    ("routers/campaigns.py", "export_campaign", "LoreEntry"): (
+    ("routers/campaigns.py", "build_campaign_export", "LoreEntry"): (
         1,
         "the GM's export (player_title travels beside it)",
     ),
-    ("routers/campaigns.py", "export_campaign", "e"): (
+    ("routers/campaigns.py", "build_campaign_export", "e"): (
         1,
         "the GM's export (player_title travels beside it)",
     ),
-    # ``_write_export_entries`` is the part of ``export_campaign`` that writes
+    # ``_write_export_entries`` is the part of ``build_campaign_export`` that writes
     # the zip's files, on a thread (#991 part 2): the same reads, the same route.
     ("routers/campaigns.py", "_write_export_entries", "entry"): (2, "the GM's export"),
+    # The setup dialog's list of pages (#125): GM only (`require_gm`), the true
+    # titles, as the GM's own export has them.
+    ("services/setup_archive.py", "page_picks", "LoreEntry"): (
+        1,
+        "the GM's setup dialog (require_gm)",
+    ),
+    ("services/setup_archive.py", "page_picks", "entry"): (
+        1,
+        "the GM's setup dialog (require_gm)",
+    ),
     ("services/quest_archive.py", "export_quests", "LoreEntry"): (
         1,
         "the GM's export (require_gm): a quest's live giver, selected to be "
@@ -427,8 +437,8 @@ NOT_A_PAGE = {
     ("routers/campaigns.py", "create_lore_entry", "data"),  # the request's
     ("routers/campaigns.py", "create_milestone", "data"),
     ("routers/campaigns.py", "create_quest_page", "data"),  # the request's
-    ("routers/campaigns.py", "export_campaign", "m"),
-    ("routers/campaigns.py", "export_campaign", "s"),
+    ("routers/campaigns.py", "build_campaign_export", "m"),
+    ("routers/campaigns.py", "build_campaign_export", "s"),
     ("routers/campaigns.py", "_write_export_entries", "m"),
     ("routers/campaigns.py", "_write_export_entries", "s"),
     ("routers/campaigns.py", "_write_export_entries", "sessions[idx]"),

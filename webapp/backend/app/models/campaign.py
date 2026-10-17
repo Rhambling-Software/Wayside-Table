@@ -196,6 +196,13 @@ class Campaign(Base):
     is_one_shot: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # When the GM answered the one-shot's single "archive it?" suggestion (#125,
+    # Q191). The suggestion is a "Needs you" item that exists while a one-shot
+    # has a played session, is not archived, and this is NULL; dismissing it
+    # (or archiving) ends it for good. NULL on every campaign that was not one.
+    one_shot_archive_dismissed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # The campaign's preferred scheduling mode for a *new* session (IS-222).
     # Sessions have always carried their own `scheduling_mode` and still do —
     # this is a default for the form to offer, not a constraint on the session.

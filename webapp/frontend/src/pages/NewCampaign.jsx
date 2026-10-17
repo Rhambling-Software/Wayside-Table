@@ -60,9 +60,14 @@ const START = [
     description: "One session, pencilled in, with lighter reminders and no arcs.",
   },
   {
+    value: "file",
+    title: "Start from a file",
+    description: "A setup saved from another campaign: its settings and the pages you chose.",
+  },
+  {
     value: "import",
-    title: "Import a file",
-    description: "A campaign exported from this or another Quest Board.",
+    title: "Import a campaign",
+    description: "A campaign exported from this or another Quest Board, with its history.",
   },
 ];
 
@@ -233,8 +238,10 @@ export default function NewCampaign() {
   const runImport = useCampaignImport();
   const imported = runImport.imported;
   const start = chosenStart ?? (runImport.found ? "import" : "blank");
+  // A setup file is an ordinary export, so it takes the import path (#125).
+  const fromFile = start === "import" || start === "file";
   // The file is on the server and being read: there is nothing to submit.
-  const reading = start === "import" && runImport.underWay;
+  const reading = fromFile && runImport.underWay;
 
   const routed = useCallback(
     (href) => ({
@@ -250,7 +257,7 @@ export default function NewCampaign() {
   );
 
   const submit = () => {
-    if (start === "import") {
+    if (fromFile) {
       if (file) runImport.run(file);
       return;
     }
@@ -287,13 +294,13 @@ export default function NewCampaign() {
   };
 
   const submitLabel =
-    start === "import" ? "Import" : start === "oneshot" ? "Create the one-shot" : "Create the campaign";
+    start === "import" ? "Import" : start === "file" ? "Start the campaign" : start === "oneshot" ? "Create the one-shot" : "Create the campaign";
   const busy = create.busy || runImport.sending;
-  const busyLabel = start === "import" ? "Importing…" : "Creating…";
+  const busyLabel = fromFile ? (start === "file" ? "Starting…" : "Importing…") : "Creating…";
   /* What the submit is waiting for, in the order the form asks for it — so the
      reason names the field above, not one further down. */
   const why = (() => {
-    if (start === "import") return file ? undefined : "Choose a .zip file first.";
+    if (fromFile) return file ? undefined : "Choose a .zip file first.";
     if (start === "template" && template === "from" && !fromCampaign) {
       return "Choose which of yours to take the setup from.";
     }
@@ -388,7 +395,7 @@ export default function NewCampaign() {
           </>
         )}
 
-        {start === "import" && !imported && !reading && <ImportFields onFile={setFile} />}
+        {fromFile && !imported && !reading && <ImportFields onFile={setFile} />}
         {reading && (
           <ImportUnderWay phase={runImport.phase} lost={runImport.lost} onRetry={runImport.retry} />
         )}
@@ -404,8 +411,8 @@ export default function NewCampaign() {
           />
         )}
 
-        {start === "import" && runImport.failed && <ImportFailedBanner error={runImport.error} />}
-        {start !== "import" && create.failed && (
+        {fromFile && runImport.failed && <ImportFailedBanner error={runImport.error} />}
+        {!fromFile && create.failed && (
           <Banner kind="warn" title="The campaign was not created">
             Something went wrong on our side. Nothing was saved — try again.
           </Banner>

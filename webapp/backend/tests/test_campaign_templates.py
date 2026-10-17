@@ -156,7 +156,7 @@ async def test_a_one_shot_is_flagged_and_stripped_back(gm_client: AsyncClient):
     assert resp.status_code == 201
     body = resp.json()
     assert body["is_one_shot"] is True
-    assert body["reminder_offsets_minutes"] == [120]
+    assert body["reminder_offsets_minutes"] == [1440]
     assert body["journal_entry_enabled"] is False
 
 

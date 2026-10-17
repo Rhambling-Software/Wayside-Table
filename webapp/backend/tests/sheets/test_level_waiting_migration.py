@@ -70,7 +70,11 @@ def test_the_check_is_the_union_and_the_models_list():
     from app.models.notification import NOTIFICATION_KINDS, SUBJECT_TYPES
 
     module = _module()
-    assert _values(module.KINDS_SQL) == NOTIFICATION_KINDS
+    # The union in force then: the model's, without ``a125c0b1e5e1``'s kind
+    # (``tests/export/test_import_jobs_migration`` holds that one).
+    assert _values(module.KINDS_SQL) == tuple(
+        k for k in NOTIFICATION_KINDS if k != "campaign_invitation"
+    )
     before = _load(VERSIONS / "8a7b8c9d0e1f_handouts_reveals.py", "m8a7b8c9d0e1f")
     assert _values(module.KINDS_SQL_BEFORE) == _values(before.KINDS_SQL)
     assert module.LEVEL_KINDS == ("level_waiting",)

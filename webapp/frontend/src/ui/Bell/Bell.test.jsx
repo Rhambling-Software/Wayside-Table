@@ -46,6 +46,38 @@ const openIt = async (name) => {
   return screen.getByRole("dialog", { name: "Notifications" });
 };
 
+describe("Bell · an invitation to a campaign (#125)", () => {
+  const invite = (over) => ({
+    id: "n9",
+    kind: "members",
+    unread: true,
+    what: "Dana invited you to The Salt Chapel.",
+    meta: "2 minutes ago",
+    href: "/join/7qK2vR",
+    ...over,
+  });
+
+  it("links to the join page while the invitation works", async () => {
+    render(<Demo items={[invite()]} />);
+    const panel = await openIt("Notifications, 1 unread");
+    expect(within(panel).getByRole("link", { name: /Dana invited you to The Salt Chapel\./ })).toHaveAttribute(
+      "href",
+      "/join/7qK2vR",
+    );
+  });
+
+  it("is a plain line, with no link, once it was used or withdrawn", async () => {
+    render(
+      <Demo
+        items={[invite({ what: "Dana invited you to The Salt Chapel. The invitation was withdrawn.", href: null })]}
+      />,
+    );
+    const panel = await openIt("Notifications, 1 unread");
+    expect(within(panel).getByText(/The invitation was withdrawn\./)).toBeInTheDocument();
+    expect(within(panel).queryByRole("link", { name: /invited you/ })).toBeNull();
+  });
+});
+
 describe("Bell", () => {
   it("carries the count in its name as well as on the badge", () => {
     render(<Demo />);

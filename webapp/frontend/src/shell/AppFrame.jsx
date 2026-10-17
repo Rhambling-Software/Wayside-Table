@@ -156,6 +156,9 @@ export const NOTE_KIND = {
   // "Level 4 is waiting for Tam Ridley" (D255, #1007): a milestone campaign's
   // GM said so, and the character's player is told.
   level_waiting: "level",
+  // "Dana invited you to The Salt Chapel." (#125): about people, and the row
+  // has no campaign of its own, the invitee not being a member yet.
+  campaign_invitation: "members",
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;

@@ -23,6 +23,7 @@ const api = vi.hoisted(() => ({
   restoreCampaign: vi.fn(),
   deleteCampaign: vi.fn(),
   exportCampaign: vi.fn(),
+  fetchCampaignSetup: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({ user: { id: "u-dana", display_name: "Dana Whitlock", is_admin: false } }));
 
@@ -279,5 +280,33 @@ describe("Archive, export & delete · whose each part is", () => {
     renderPage();
     expect(await screen.findByText("The GM keeps this one behind the screen.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Export|Archive|Delete/ })).toBeNull();
+  });
+});
+
+describe("Archive · starting another from this one (#125)", () => {
+  it("offers both ways to a GM, and both open the one dialog", async () => {
+    api.fetchCampaignSetup.mockResolvedValue({
+      source_name: NAME,
+      groups: [],
+      has_maps: false,
+      map_count: 0,
+      safety_entries: 0,
+      packs: [],
+      affirmation: { version: "v1", text: "x", text_sha256: "y" },
+      members: { players: 0, gms: 0 },
+    });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Save the setup as a file…" }));
+    expect(await screen.findByRole("dialog", { name: "Save the setup as a file" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Start a new campaign from this one…" }));
+    expect(await screen.findByRole("dialog", { name: "Start a new campaign from this one" })).toBeInTheDocument();
+  });
+
+  it("offers neither to an owner who does not run it", async () => {
+    api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "player" }]);
+    renderPage();
+    await screen.findByRole("button", { name: "Delete the campaign…" });
+    expect(screen.queryByRole("button", { name: "Save the setup as a file…" })).toBeNull();
   });
 });

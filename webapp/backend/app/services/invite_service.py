@@ -71,6 +71,16 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _role_of(invite: CampaignInvite | None) -> MemberRole:
+    """The role an invite's holder joins with: a player, except on the
+    invitation "Start a new campaign from this one" made for one of the old
+    campaign's GMs (#125, Q190), who keeps the role. Only that code sets
+    ``invited_role``; the invites page makes players."""
+    if invite is not None and invite.invited_role == MemberRole.gm.value:
+        return MemberRole.gm
+    return MemberRole.player
+
+
 def invite_is_live(invite: CampaignInvite, now: datetime | None = None) -> bool:
     """Whether the invite itself can still be used — revoked, expired, used up.
 
@@ -133,8 +143,9 @@ async def redeem_invite(db: AsyncSession, code: str, user: User) -> Redemption:
 
     Never commits. The dashboard join commits straight after; the sign-up
     callback creates the user in the same transaction, so a refusal here leaves
-    no account behind. Never makes anyone a GM (#643 comment on #644): an invite
-    only ever adds players.
+    no account behind. Never makes anyone a GM (#643 comment on #644) except through an
+    invitation the clone made for one of the old campaign's GMs
+    (``invited_role``, #125): the invites page only ever adds players.
 
     Raises ``InviteRefused`` for every refusal, with one message.
     """
@@ -193,7 +204,7 @@ async def redeem_invite(db: AsyncSession, code: str, user: User) -> Redemption:
     else:
         db.add(
             CampaignMember(
-                campaign_id=campaign.id, user_id=user.id, role=MemberRole.player
+                campaign_id=campaign.id, user_id=user.id, role=_role_of(invite)
             )
         )
         await db.flush()
@@ -266,6 +277,7 @@ async def create_invite(
     expires_in_days: int | None,
     max_uses: int | None,
     label: str | None,
+    invited_role: str = "player",
 ) -> CampaignInvite:
     """Issue a new invite link for *campaign*. The caller commits.
 
@@ -287,6 +299,7 @@ async def create_invite(
         ),
         max_uses=max_uses,
         use_count=0,
+        invited_role=invited_role,
     )
     db.add(invite)
     await db.flush()
@@ -362,7 +375,11 @@ async def approve_join_request(
             CampaignMember(
                 campaign_id=request.campaign_id,
                 user_id=request.user_id,
-                role=MemberRole.player,
+                role=_role_of(
+                    await db.get(CampaignInvite, request.invite_id)
+                    if request.invite_id is not None
+                    else None
+                ),
             )
         )
         await db.flush()

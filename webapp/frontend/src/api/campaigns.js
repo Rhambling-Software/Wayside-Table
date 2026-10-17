@@ -886,3 +886,39 @@ export const testCampaignLlm = (campaignId) =>
 
 export const testCampaignAsr = (campaignId) =>
   request(`${BASE}/${campaignId}/ai-settings/test-asr`, { method: "POST" });
+
+// ── Starting a campaign from another (#125) ─────────────────────────────────
+
+/** What the dialog offers: the pages by kind, maps, packs, people, wording. */
+export const fetchCampaignSetup = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/setup`, { cache: false, ...options });
+
+/**
+ * "Save the setup as a file": the server builds a zip from the choices, and
+ * the browser saves it. A POST, so it goes through `request` as a blob and the
+ * download is made from an object URL.
+ */
+export async function saveSetupFile(campaignId, choices, fileName = "campaign-setup.zip") {
+  const blob = await request(`${BASE}/${campaignId}/setup-file`, {
+    method: "POST",
+    body: JSON.stringify(choices),
+    responseType: "blob",
+    errorMessage: "The file was not made",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/** Start the clone. Answers 202 with a job; follow it with `fetchImportJob`. */
+export const cloneCampaign = (campaignId, body) =>
+  request(`${BASE}/${campaignId}/clone`, { method: "POST", body: JSON.stringify(body) });
+
+/** "Not now" on the suggestion to archive a played one-shot. */
+export const dismissArchiveSuggestion = (campaignId) =>
+  request(`${BASE}/${campaignId}/archive-suggestion/dismiss`, { method: "POST" });

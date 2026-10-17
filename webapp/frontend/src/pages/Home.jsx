@@ -52,7 +52,7 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import { useFirstRunOffer } from "../firstRun.js";
 import { fetchAttention, fetchHome } from "../api/users.js";
 import { dismissStarWish, fetchStarWish, sendStarWish } from "../api/feedback.js";
-import { joinCampaign, restoreCampaign, undeleteCampaign } from "../api/campaigns.js";
+import { dismissArchiveSuggestion, joinCampaign, restoreCampaign, undeleteCampaign } from "../api/campaigns.js";
 import { inviteCodeFrom } from "../api/invites.js";
 import {
   HOME,
@@ -102,6 +102,7 @@ const KINDS = {
   question_for_party: { icon: "discussions", label: "A question for the party", cta: "Answer" },
   rumours_to_decide: { icon: "quests", label: "Rumours to decide on", cta: "Decide" },
   questions_waiting: { icon: "discussions", label: "Questions waiting", cta: "Answer" },
+  archive_one_shot: { icon: "shelf", label: "Archive it?", cta: "Archive" },
 };
 
 /**
@@ -137,6 +138,7 @@ function needWhen(item, now) {
 }
 
 function needTitle(item, meta) {
+  if (item.kind === "archive_one_shot") return `${item.campaign_name} was a one-shot. Archive it?`;
   if (item.kind === "wiki_suggestions" && item.count) {
     return `${item.count} ${item.count === 1 ? "wiki suggestion" : "wiki suggestions"}`;
   }
@@ -159,7 +161,23 @@ function needHref(item) {
   return item.kind === "in_progress" ? `${item.href}/table` : item.href;
 }
 
-function NeedsYou({ items, failed, onRetry, routed, now }) {
+/** "Not now" on the suggestion to archive a played one-shot (#125). */
+function NotNow({ item, onGone }) {
+  const dismiss = useAsync(async () => {
+    await dismissArchiveSuggestion(item.campaign_id);
+    onGone();
+  });
+  return (
+    <Button size="sm" variant="ghost" busy={dismiss.busy} onClick={() => dismiss.run()}>
+      Not now
+    </Button>
+  );
+}
+
+function NeedsYou({ items: all, failed, onRetry, routed, now }) {
+  // Suggestions the person has answered this visit, by campaign.
+  const [gone, setGone] = useState(() => new Set());
+  const items = all.filter((item) => !(item.kind === "archive_one_shot" && gone.has(item.campaign_id)));
   if (failed) {
     return (
       <>
@@ -193,9 +211,10 @@ function NeedsYou({ items, failed, onRetry, routed, now }) {
             : item.title && item.title !== item.campaign_name
               ? item.title
               : null;
-          const sub = [subject, item.campaign_name, needWhen(item, now)]
-            .filter(Boolean)
-            .join(" · ");
+          const sub =
+            item.kind === "archive_one_shot"
+              ? ""
+              : [subject, item.campaign_name, needWhen(item, now)].filter(Boolean).join(" · ");
           return (
             <ListRow
               // The address as well: a campaign can put two questions to you.
@@ -204,13 +223,21 @@ function NeedsYou({ items, failed, onRetry, routed, now }) {
               title={needTitle(item, meta)}
               sub={sub}
               end={
-                <Button
-                  size="sm"
-                  variant={i === 0 ? "primary" : "default"}
-                  {...routed(needHref(item))}
-                >
-                  {meta.cta}
-                </Button>
+                <span className="row-wrap">
+                  <Button
+                    size="sm"
+                    variant={i === 0 ? "primary" : "default"}
+                    {...routed(needHref(item))}
+                  >
+                    {meta.cta}
+                  </Button>
+                  {item.kind === "archive_one_shot" && (
+                    <NotNow
+                      item={item}
+                      onGone={() => setGone((prev) => new Set(prev).add(item.campaign_id))}
+                    />
+                  )}
+                </span>
               }
             />
           );

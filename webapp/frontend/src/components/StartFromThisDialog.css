@@ -1,0 +1,44 @@
+/* "Start a new campaign from this one" / "Save the setup as a file" (#125). */
+
+.qb-start {
+  max-width: min(40rem, calc(100vw - 1.5rem));
+}
+
+.qb-start__body {
+  display: grid;
+  gap: var(--sp-4, 1rem);
+  max-height: min(60vh, 34rem);
+  overflow-y: auto;
+  padding-block: 0.25rem;
+}
+
+.qb-start fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.qb-start__set {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.qb-start__group {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+}
+
+.qb-start__group > legend {
+  font-weight: 600;
+  padding: 0;
+}
+
+.qb-start__all {
+  margin-bottom: 0.25rem;
+}
+
+.qb-start__affirm {
+  margin: 0;
+}
