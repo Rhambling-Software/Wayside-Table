@@ -81,7 +81,7 @@ export default function CampaignHighlights() {
   const load = useAsync(
     useCallback(
       async (who, only) => {
-        const rows = (await fetchCampaignQuotes(campaignId, { speaker: who || undefined, bestOnly: only })) ?? [];
+        const rows = (await fetchCampaignQuotes(campaignId, { speaker: who || undefined, bestOnly: only || undefined })) ?? [];
         if (!who && !only) {
           setSpeakers([...new Set(rows.map((r) => r.speaker).filter(Boolean))].sort());
         }
