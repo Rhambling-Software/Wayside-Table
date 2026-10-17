@@ -26,11 +26,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
-import { Banner, Busy, Button, Doc, Section, SectionBoundary, Select, useAsync } from "../ui/index.js";
+import { Banner, Busy, Button, ChipButton, Doc, Section, SectionBoundary, Select, useAsync } from "../ui/index.js";
 import { useIsGm } from "../hooks/useCampaignRole.js";
 import { fetchTimeline } from "../api/campaigns.js";
 import { fetchCampaignQuotes } from "../api/highlights.js";
 import { HIGHLIGHTS } from "../vocabulary.js";
+import { BestMark } from "./session/lineOfTheNight.jsx";
 import "./CampaignHighlights.css";
 
 /** "Mon 8 Sep" — the weekday and the date, in the reader's own order. */
@@ -73,14 +74,18 @@ export default function CampaignHighlights() {
   /* Kept rather than derived: they are the choices the *unfiltered* answer
      offered, and the answer in hand is not that one once a name is picked. */
   const [speakers, setSpeakers] = useState([]);
+  // Lines of the night only (#1191). The filter is drawn once any has been seen.
+  const [bestOnly, setBestOnly] = useState(false);
+  const [hasBest, setHasBest] = useState(false);
 
   const load = useAsync(
     useCallback(
-      async (who) => {
-        const rows = (await fetchCampaignQuotes(campaignId, { speaker: who || undefined })) ?? [];
-        if (!who) {
+      async (who, only) => {
+        const rows = (await fetchCampaignQuotes(campaignId, { speaker: who || undefined, bestOnly: only })) ?? [];
+        if (!who && !only) {
           setSpeakers([...new Set(rows.map((r) => r.speaker).filter(Boolean))].sort());
         }
+        if (rows.some((r) => r.is_best)) setHasBest(true);
         return rows;
       },
       [campaignId],
@@ -89,8 +94,8 @@ export default function CampaignHighlights() {
 
   const { run } = load;
   useEffect(() => {
-    run(speaker);
-  }, [run, speaker]);
+    run(speaker, bestOnly);
+  }, [run, speaker, bestOnly]);
 
   /* The dates, and only the dates. A campaign whose timeline will not load
      still gets its highlights, without a second banner about it. */
@@ -113,7 +118,7 @@ export default function CampaignHighlights() {
   const groups = useMemo(() => bySession(quotes ?? []), [quotes]);
   // Drawn once the first answer has been in: before that there is nothing to
   // choose between, and after it the box must not vanish under the reader.
-  const filterable = speakers.length > 0;
+  const filterable = speakers.length > 0 || hasBest || bestOnly;
 
   return (
     <Doc
@@ -125,15 +130,22 @@ export default function CampaignHighlights() {
       <SectionBoundary name={HIGHLIGHTS}>
         {filterable && (
           <div className="qb-hl__said">
-            <Select
-              label="Said by"
-              value={speaker}
-              onChange={(e) => setSpeaker(e.target.value)}
-              options={[
-                { value: "", label: "Anyone" },
-                ...speakers.map((s) => ({ value: s, label: s })),
-              ]}
-            />
+            {speakers.length > 0 && (
+              <Select
+                label="Said by"
+                value={speaker}
+                onChange={(e) => setSpeaker(e.target.value)}
+                options={[
+                  { value: "", label: "Anyone" },
+                  ...speakers.map((s) => ({ value: s, label: s })),
+                ]}
+              />
+            )}
+            {(hasBest || bestOnly) && (
+              <ChipButton className="qb-hl__best-only" pressed={bestOnly} onClick={() => setBestOnly((b) => !b)}>
+                Lines of the night
+              </ChipButton>
+            )}
           </div>
         )}
 
@@ -155,8 +167,8 @@ export default function CampaignHighlights() {
 
         {quotes && quotes.length === 0 && (
           <p className="muted">
-            No highlights yet.
-            {gm && " Lines are added from a session’s transcript, after it is played."}
+            {bestOnly ? "No lines of the night yet." : "No highlights yet."}
+            {gm && !bestOnly && " Lines are added from a session’s transcript, after it is played."}
           </p>
         )}
 
@@ -176,10 +188,15 @@ export default function CampaignHighlights() {
               </>
             }
           >
-            {group.quotes.map((quote) => (
+            {[...group.quotes.filter((q) => q.is_best), ...group.quotes.filter((q) => !q.is_best)].map((quote) => (
               <blockquote className="quote" key={quote.id}>
                 {`“${quote.text}”`}
-                {quote.speaker && <cite>{quote.speaker}</cite>}
+                {(quote.speaker || quote.is_best) && (
+                  <cite>
+                    {quote.speaker}
+                    {quote.is_best && <BestMark />}
+                  </cite>
+                )}
               </blockquote>
             ))}
           </Section>
