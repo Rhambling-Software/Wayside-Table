@@ -197,20 +197,22 @@ function List({ rows, view, onView, onRemove, caption }) {
  */
 function RemoveDialog({ campaignId, file, onClose, onRemoved }) {
   const open = Boolean(file);
-  const [excerpts, setExcerpts] = useState(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  // What was read, and what went wrong, are kept with the file they are about,
+  // so a different file never shows the last one's lines.
+  const [read, setRead] = useState({ id: null, excerpts: null, failed: false });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  const [problem, setProblem] = useState({ id: null, message: null });
+  const mine = read.id === file?.id;
+  const excerpts = mine ? read.excerpts : null;
+  const loadFailed = mine && read.failed;
+  const error = problem.id === file?.id ? problem.message : null;
 
   useEffect(() => {
-    setExcerpts(null);
-    setLoadFailed(false);
-    setError(null);
     if (!file || !file.in_use) return undefined;
     let live = true;
     fetchCampaignFile(campaignId, file.id)
-      .then((out) => live && setExcerpts(out?.excerpts ?? []))
-      .catch(() => live && setLoadFailed(true));
+      .then((out) => live && setRead({ id: file.id, excerpts: out?.excerpts ?? [], failed: false }))
+      .catch(() => live && setRead({ id: file.id, excerpts: null, failed: true }));
     return () => {
       live = false;
     };
@@ -218,13 +220,13 @@ function RemoveDialog({ campaignId, file, onClose, onRemoved }) {
 
   const remove = async () => {
     setBusy(true);
-    setError(null);
+    setProblem({ id: null, message: null });
     try {
       await removeCampaignFile(campaignId, file.id, { confirm: true });
       onRemoved(file);
     } catch (err) {
       if (err?.status === 404) onRemoved(file);
-      else setError(err?.message || "It was not removed. Try again.");
+      else setProblem({ id: file.id, message: err?.message || "It was not removed. Try again." });
     } finally {
       setBusy(false);
     }

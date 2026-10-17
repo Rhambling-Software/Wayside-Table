@@ -112,17 +112,17 @@ const STEPS = [1, 1.5, 2, 3, 4];
 export function PictureViewer({ open, onClose, title, src, alt }) {
   const [step, setStep] = useState(0);
   const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (open) {
-      setStep(0);
-      setFailed(false);
-    }
-  }, [open, src]);
+  // Each opening starts at Fit: it is put back as the viewer closes.
+  const close = () => {
+    setStep(0);
+    setFailed(false);
+    onClose();
+  };
   const zoom = STEPS[step];
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={close}
       title={title}
       className="fileview"
       actions={
@@ -141,7 +141,7 @@ export function PictureViewer({ open, onClose, title, src, alt }) {
           >
             +
           </Button>
-          <Button variant="primary" onClick={onClose}>
+          <Button variant="primary" onClick={close}>
             Close
           </Button>
         </>
