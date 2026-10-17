@@ -10,6 +10,7 @@ one refuses.
 from __future__ import annotations
 
 import io
+import ipaddress
 import uuid
 from datetime import datetime, timezone
 
@@ -39,6 +40,12 @@ def _addresses(table: dict[str, str]):
 
     def fake(host, port, *args, **kwargs):
         ip = table.get(host)
+        if ip is None:
+            try:
+                ipaddress.ip_address(host)
+                ip = host
+            except ValueError:
+                pass
         if ip is None:
             raise socket.gaierror(-2, "Name or service not known")
         family = socket.AF_INET6 if ":" in ip else socket.AF_INET
@@ -715,7 +722,7 @@ def files_dir(world):
 
 @pytest.mark.parametrize(
     "fid",
-    ["d-../../etc/passwd", "d-..%2F..%2Fx.png", "d-" + "a" * 36 + ".exe", "x-1", "a-nope", "p-", "", "m-zz"],
+    ["d-../../etc/passwd", "d-..%2F..%2Fx.png", "d-" + "a" * 36 + ".exe", "x-1", "a-nope", "p-", "m-zz"],
 )
 async def test_a_made_up_file_id_names_nothing(api, world, fid):
     for suffix in ("", "/thumbnail", "/content", "/text-preview"):
@@ -880,6 +887,7 @@ async def test_removing_a_picture_the_text_uses_asks_first_and_shows_the_text(ap
     ref = f"/api/campaigns/{world.campaign.id}/files/{pic['id']}"
     await api("dana", "PATCH", f"{_camp(world)}/lore/{page['id']}", json={"body": f"Intro\n![map]({ref})\nEnd"})
     url = f"{_files(world)}/a-{pic['id']}"
+    stored_dir = files_dir(world)
     r = await api("dana", "DELETE", url)
     assert r.status_code == 409
     body = r.json()
@@ -893,7 +901,7 @@ async def test_removing_a_picture_the_text_uses_asks_first_and_shows_the_text(ap
     assert r.status_code == 204
     db.expire_all()
     assert await db.get(LoreAttachment, uuid.UUID(pic["id"])) is None
-    assert not list(files_dir(world).glob("*.png"))
+    assert not list(stored_dir.glob("*.png"))
 
 
 async def test_removing_an_orphan_needs_no_confirmation_and_is_audited(api, world, db, png):

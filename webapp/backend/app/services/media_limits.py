@@ -61,7 +61,7 @@ async def require_may_add(
     if await media_add_mode(db, campaign_id) != "gm_only":
         return
     is_gm = await db.scalar(
-        select(CampaignMember.id).where(
+        select(CampaignMember.user_id).where(
             CampaignMember.campaign_id == campaign_id,
             CampaignMember.user_id == user_id,
             CampaignMember.role == MemberRole.gm,
