@@ -307,6 +307,31 @@ PAGE_TITLES = {
         1,
         "the GM's own Planning page (require_gm)",
     ),
+    # The Files pages (#1181): the GM reads every page by its own name.
+    ("services/stored_files.py", "gather", "entry"): (
+        2,
+        "the Files page is GM-only (require_gm): a GM reads every page",
+    ),
+    ("services/stored_files.py", "resolve", "entry"): (
+        2,
+        "the Files page is GM-only (require_gm); an admin's open is audited",
+    ),
+    ("services/stored_files.py", "_used_on", "entry"): (
+        1,
+        "the Files page is GM-only (require_gm)",
+    ),
+    ("services/stored_files.py", "_references", "page"): (
+        1,
+        "the Files page is GM-only (require_gm)",
+    ),
+    ("services/stored_files.py", "excerpts", "page"): (
+        1,
+        "the Files page is GM-only (require_gm)",
+    ),
+    ("routers/campaigns.py", "bring_wiki_pictures_in", "done.page"): (
+        1,
+        "Bring it in (#1181) is GM-only (require_gm)",
+    ),
     ("services/wiki_health.py", "_page_out", "entry"): (1, "Wiki health is GM-only"),
     ("services/wiki_health.py", "_unlinked_mentions", "target"): (
         1,
