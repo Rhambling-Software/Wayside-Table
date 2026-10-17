@@ -5,81 +5,148 @@
     ":dependencyDashboard",
     ":semanticCommits"
   ],
-  "labels": ["dependencies"],
+  "labels": [
+    "dependencies"
+  ],
   "pip-compile": {
     "description": "bot/requirements.txt is a genuine pip-compile lockfile generated from bot/requirements.in. Manage it with the pip-compile manager so an update regenerates the whole lock and keeps exact-coupled transitive pins consistent (pydantic pins pydantic-core to an exact version). webapp/backend/requirements.txt has no .in source and is hand-maintained, so it intentionally stays on pip_requirements.",
-    "managerFilePatterns": ["/^bot/requirements\\.txt$/"]
+    "managerFilePatterns": [
+      "/^bot/requirements\\.txt$/"
+    ]
   },
-  "schedule": ["before 9am on monday"],
+  "schedule": [
+    "before 9am on monday"
+  ],
   "prConcurrentLimit": 10,
   "prHourlyLimit": 3,
   "platformAutomerge": true,
   "lockFileMaintenance": {
     "enabled": true,
     "automerge": true,
-    "schedule": ["before 9am on monday"]
+    "schedule": [
+      "before 9am on monday"
+    ]
   },
   "vulnerabilityAlerts": {
-    "description": "These rules only fire on platform-supplied advisory data (GitHub Dependabot alerts). Forgejo does not provide that, so on this host they were inert — Renovate happily automerged react-router-dom deeper into a range with an open high-severity advisory (#282). osvVulnerabilityAlerts below makes Renovate query the OSV database itself, so vulnerability-driven PRs work independently of the platform.",
-    "labels": ["dependencies", "security"],
-    "schedule": ["at any time"]
+    "description": "These rules only fire on platform-supplied advisory data (GitHub Dependabot alerts). Forgejo does not provide that, so on this host they were inert \u2014 Renovate happily automerged react-router-dom deeper into a range with an open high-severity advisory (#282). osvVulnerabilityAlerts below makes Renovate query the OSV database itself, so vulnerability-driven PRs work independently of the platform.",
+    "labels": [
+      "dependencies",
+      "security"
+    ],
+    "schedule": [
+      "at any time"
+    ]
   },
   "osvVulnerabilityAlerts": true,
   "packageRules": [
     {
       "description": "Automerge patch/minor for dev dependencies (npm). CI covers them; they never ship to prod.",
-      "matchManagers": ["npm"],
-      "matchDepTypes": ["devDependencies"],
-      "matchUpdateTypes": ["patch", "minor"],
+      "matchManagers": [
+        "npm"
+      ],
+      "matchDepTypes": [
+        "devDependencies"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor"
+      ],
       "automerge": true
     },
     {
       "description": "Automerge patch/minor for runtime npm + Python requirements.",
-      "matchManagers": ["npm", "pip_requirements"],
-      "matchUpdateTypes": ["patch", "minor"],
+      "matchManagers": [
+        "npm",
+        "pip_requirements"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor"
+      ],
       "automerge": true
     },
     {
       "description": "Automerge CI action updates (non-major). Pinned by tag; digest bumps included.",
-      "matchManagers": ["github-actions"],
-      "matchUpdateTypes": ["patch", "minor", "digest"],
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor",
+        "digest"
+      ],
       "automerge": true
     },
     {
-      "description": "Automerge Docker base-image patch/minor — the docker-build CI job validates them.",
-      "matchManagers": ["dockerfile", "docker-compose"],
-      "matchUpdateTypes": ["patch", "minor"],
+      "description": "Automerge Docker base-image patch/minor \u2014 the docker-build CI job validates them.",
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor"
+      ],
       "automerge": true
     },
     {
       "description": "Hold ruff at the version the tree was formatted with (#20). ruff format output is version-sensitive; CI, the pre-commit hook, and requirements-dev.txt must all agree, so pin it and bump deliberately (updating .pre-commit-config.yaml and reformatting in the same change).",
-      "matchManagers": ["pip_requirements", "pre-commit"],
-      "matchPackageNames": ["ruff", "astral-sh/ruff-pre-commit"],
+      "matchManagers": [
+        "pip_requirements",
+        "pre-commit"
+      ],
+      "matchPackageNames": [
+        "ruff",
+        "astral-sh/ruff-pre-commit"
+      ],
       "enabled": false
     },
     {
       "description": "Hold the Python base image on the 3.12 line: it must match the interpreter CI tests (#87), and 3.13+ dropped the stdlib audioop module discord.py voice needs. Disable minor/major bumps so the generic docker automerge rule can't drift it off 3.12; bump deliberately when CI moves too.",
-      "matchManagers": ["dockerfile"],
-      "matchPackageNames": ["python"],
-      "matchUpdateTypes": ["minor", "major"],
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchPackageNames": [
+        "python"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "major"
+      ],
       "enabled": false
     },
     {
-      "description": "Don't let pip_requirements also manage the compiled bot lockfile — the pip-compile manager owns it. pip_requirements edits pins in place, one package per PR, without re-running pip-compile; that decoupled pydantic from its exact pydantic-core pin and made every pydantic bump fail with ResolutionImpossible. Scoped to this one file so webapp/backend/requirements.txt and the requirements-dev.txt files keep using pip_requirements.",
-      "matchManagers": ["pip_requirements"],
-      "matchFileNames": ["bot/requirements.txt"],
+      "description": "Don't let pip_requirements also manage the compiled bot lockfile \u2014 the pip-compile manager owns it. pip_requirements edits pins in place, one package per PR, without re-running pip-compile; that decoupled pydantic from its exact pydantic-core pin and made every pydantic bump fail with ResolutionImpossible. Scoped to this one file so webapp/backend/requirements.txt and the requirements-dev.txt files keep using pip_requirements.",
+      "matchManagers": [
+        "pip_requirements"
+      ],
+      "matchFileNames": [
+        "bot/requirements.txt"
+      ],
       "enabled": false
     },
     {
       "description": "Major updates: never automerge. Require explicit approval from the dependency dashboard.",
-      "matchUpdateTypes": ["major"],
+      "matchUpdateTypes": [
+        "major"
+      ],
       "automerge": false,
       "dependencyDashboardApproval": true
     },
     {
-      "description": "Leave the pinned discord-ext-voice-recv fork alone — it tracks upstream PR #56 by commit, not a release.",
-      "matchPackageNames": ["discord-ext-voice-recv"],
+      "description": "Leave the pinned discord-ext-voice-recv fork alone \u2014 it tracks upstream PR #56 by commit, not a release.",
+      "matchPackageNames": [
+        "discord-ext-voice-recv"
+      ],
       "enabled": false
+    },
+    {
+      "description": "Move the Playwright Docker image with @playwright/test in one PR. The image ships the browsers that exact version expects, so a PR that bumps only the package fails every journey with 'Executable doesn't exist' (#1132). The image is pinned in the Dockerfile (e2e-playwright stage) and pulled in ci.yml.",
+      "matchPackageNames": [
+        "@playwright/test",
+        "mcr.microsoft.com/playwright"
+      ],
+      "groupName": "playwright"
     }
   ]
 }
