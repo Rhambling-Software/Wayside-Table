@@ -860,7 +860,11 @@ def approved(extra: dict) -> discord.Embed:
     who = str(extra.get("approved_by") or "").strip()
     quote = extra.get("top_quote")
     quote_line = None
+    label = "Quote of the session"
     if isinstance(quote, dict) and quote.get("text"):
+        # The GM's pick, or the table's, is named for what it is (#1191).
+        if quote.get("is_best") is True:
+            label = "Line of the night"
         speaker = plain_name(quote["speaker"]) if str(quote.get("speaker") or "").strip() else "Unknown"
         quote_line = f"“{one_line(quote['text'])}” — {speaker}"
     footer = f"Approved by {who}." if who else "Approved by the GM."
@@ -871,7 +875,7 @@ def approved(extra: dict) -> discord.Embed:
         "good",
         f"The summary{SEP}" + session_heading(extra, reserve=len(f"The summary{SEP}")),
         description=str(extra.get("summary") or "").strip() or None,
-        fields=[("Quote of the session", quote_line, True)],
+        fields=[(label, quote_line, True)],
         url=link_of(extra),
         footer=footer,
     )

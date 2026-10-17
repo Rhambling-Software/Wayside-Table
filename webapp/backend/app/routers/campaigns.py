@@ -8086,6 +8086,27 @@ async def export_campaign(
         ):
             attendance_by_session.setdefault(att.session_id, []).append(att)
 
+    # Each session's line of the night (#1191), by what it says: a highlight's
+    # id means nothing on another server. Only the stored pick; a vote not yet
+    # closed has none.
+    from app.models.session_highlight import SessionHighlight as _Highlight
+
+    line_by_session: dict[uuid.UUID, dict] = {}
+    if all_session_ids:
+        for sess_id, h in (
+            await db.execute(
+                sel(Session.id, _Highlight)
+                .join(_Highlight, _Highlight.id == Session.best_highlight_id)
+                .where(Session.campaign_id == campaign_id)
+            )
+        ).all():
+            line_by_session[sess_id] = {
+                "kind": h.kind.value,
+                "speaker": h.speaker,
+                "text": h.text,
+                "timestamp_ref": h.timestamp_ref,
+            }
+
     milestones = list(
         (
             await db.execute(
@@ -8438,6 +8459,9 @@ async def export_campaign(
             "recap_email_enabled": campaign.recap_email_enabled,
             "journal_entry_enabled": campaign.journal_entry_enabled,
             "narrative_style": campaign.narrative_style,
+            # Who picks a session's line of the night (#1191): "gm" or "vote".
+            # A file without the key (an older export) imports as "gm".
+            "line_of_the_night_mode": campaign.line_of_the_night_mode,
         },
         "members": [
             {
@@ -8503,6 +8527,9 @@ async def export_campaign(
                 # A failed run's clock (#798), carried the same way.
                 "audio_received_at": _iso(s.audio_received_at),
                 "created_at": _iso(s.created_at),
+                # The line of the night (#1191): the highlight's own words,
+                # or null. Additive; an older file has no such key.
+                "line_of_the_night": line_by_session.get(s.id),
                 # D97's audiences (v11). ``author_member_key`` is a ``mine``
                 # note's author, or who created a shared one;
                 # ``updated_by_member_key`` who saved it last.
@@ -9533,11 +9560,13 @@ async def list_campaign_quotes(
     campaign_id: uuid.UUID,
     response: Response,
     speaker: str | None = Query(default=None, max_length=200),
+    best_only: bool = Query(default=False),
     page: Pagination = Depends(pagination),
     _user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[CampaignQuoteResponse]:
     from app.models.session_highlight import HighlightKind, SessionHighlight
+    from app.services import line_of_the_night as lotn
 
     conditions = [
         SessionHighlight.campaign_id == campaign_id,
@@ -9546,35 +9575,53 @@ async def list_campaign_quotes(
     ]
     if speaker is not None:
         conditions.append(SessionHighlight.speaker == speaker)
+    if best_only:
+        # The lines of the night only (#1191). A vote not yet closed has no
+        # stored line, and is not shown.
+        conditions.append(SessionHighlight.id == Session.best_highlight_id)
 
     total = int(
         await db.scalar(
-            sel(func.count()).select_from(SessionHighlight).where(*conditions)
+            sel(func.count())
+            .select_from(SessionHighlight)
+            .join(Session, Session.id == SessionHighlight.session_id)
+            .where(*conditions)
         )
         or 0
     )
     response.headers["X-Total-Count"] = str(total)
 
     rows = await db.execute(
-        sel(SessionHighlight, Session.title)
+        sel(SessionHighlight, Session)
         .join(Session, Session.id == SessionHighlight.session_id)
         .where(*conditions)
         .order_by(SessionHighlight.created_at.desc(), SessionHighlight.id.desc())
         .limit(page.limit)
         .offset(page.offset)
     )
-    return [
-        CampaignQuoteResponse(
-            id=h.id,
-            session_id=h.session_id,
-            session_title=title,
-            speaker=h.speaker,
-            text=h.text,
-            timestamp_ref=h.timestamp_ref,
-            created_at=h.created_at,
+    campaign = await db.get(Campaign, campaign_id)
+    best_by_session: dict[uuid.UUID, uuid.UUID | None] = {}
+    out = []
+    for h, sess in rows.all():
+        if sess.id not in best_by_session:
+            best_by_session[sess.id] = (
+                None
+                if lotn.hidden_while_voting(campaign, sess)
+                else await lotn.effective_best_id(db, campaign, sess)
+            )
+        out.append(
+            CampaignQuoteResponse(
+                id=h.id,
+                session_id=h.session_id,
+                session_title=sess.title,
+                speaker=h.speaker,
+                text=h.text,
+                timestamp_ref=h.timestamp_ref,
+                created_at=h.created_at,
+                is_best=best_by_session[sess.id] == h.id,
+            )
         )
-        for h, title in rows.all()
-    ]
+    return out
 
 
 # ── Party loot ledger, XP, and gold (#112) ─────────────────────────────────────

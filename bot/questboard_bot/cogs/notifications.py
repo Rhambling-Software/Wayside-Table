@@ -94,7 +94,7 @@ extra fields by event_type:
                               an event queued before the upgrade is not "unknown".
     session_summary_approved — title: str, campaign_name: str, summary: str,
                                summary_discord_message_id: str | None,
-                               top_quote: {speaker, text} | None,
+                               top_quote: {speaker, text, is_best?} | None,
                                approved_by: str (optional)
     vote_update             — (no extra fields required; bot fetches from API)
     shelf_reveal            — title: str, campaign_name: str, player_text: str

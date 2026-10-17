@@ -2520,6 +2520,57 @@ async def _poll_session_at_risk_async() -> None:
 
 
 @celery_app.task(
+    name="app.tasks.reminder_tasks.close_line_of_the_night_votes",
+)
+def close_line_of_the_night_votes() -> None:
+    """Close the line-of-the-night votes whose window has ended (#1191).
+
+    Runs on a schedule (every 5 minutes via Celery Beat). A session in a
+    campaign where the table votes, approved three or more days ago, whose vote
+    has not been closed yet, gets ``line_vote_closed_at`` stamped (at the moment
+    the window ended) and, if one highlight has strictly the most votes, that
+    highlight stored as the line of the night. A tie or no votes stores nothing:
+    the GM picks. Idempotent: a closed session is not selected again.
+    """
+    import asyncio
+
+    asyncio.run(_close_line_of_the_night_votes_async())
+
+
+async def _close_line_of_the_night_votes_async() -> int:
+    from datetime import datetime, timezone
+
+    from sqlalchemy import select
+
+    from app.database import task_session
+    from app.models.campaign import Campaign
+    from app.models.session import Session
+    from app.services import line_of_the_night as lotn
+
+    now = datetime.now(timezone.utc)
+    closed = 0
+    async with task_session() as db:
+        rows = (
+            await db.execute(
+                select(Session)
+                .join(Campaign, Campaign.id == Session.campaign_id)
+                .where(
+                    Campaign.line_of_the_night_mode == "vote",
+                    Campaign.deleted_at.is_(None),
+                    Session.content_approved_at.is_not(None),
+                    Session.content_approved_at <= now - lotn.VOTE_WINDOW,
+                    Session.line_vote_closed_at.is_(None),
+                )
+            )
+        ).scalars().all()
+        for session in rows:
+            await lotn.finalise(db, session, closed_at=lotn.closes_at(session))
+            closed += 1
+        await db.commit()
+    return closed
+
+
+@celery_app.task(
     name="app.tasks.reminder_tasks.auto_complete_sessions",
 )
 def auto_complete_sessions() -> None:

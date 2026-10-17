@@ -100,7 +100,12 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import null, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign import (
+    LINE_OF_THE_NIGHT_MODES,
+    Campaign,
+    CampaignMember,
+    MemberRole,
+)
 from app.models.campaign_storyline import CampaignStoryline
 from app.models.lore_entry import (
     LoreAttachment,
@@ -825,6 +830,12 @@ async def import_campaign(
         description=campaign_data.get("description"),
         timezone=campaign_data.get("timezone"),
         reminder_offsets_minutes=campaign_data.get("reminder_offsets_minutes"),
+        # Who picks the line of the night (#1191); an older file has no key.
+        line_of_the_night_mode=(
+            campaign_data["line_of_the_night_mode"]
+            if campaign_data.get("line_of_the_night_mode") in LINE_OF_THE_NIGHT_MODES
+            else "gm"
+        ),
         vote_notification_mode=campaign_data.get("vote_notification_mode"),
         vote_auto_close_hours=campaign_data.get("vote_auto_close_hours"),
         recap_email_enabled=bool(campaign_data.get("recap_email_enabled", False)),
@@ -983,6 +994,43 @@ async def import_campaign(
             summary_versions.record(
                 db, session, source=SOURCE_IMPORT, created_by_id=importing_user.id
             )
+
+    # ── The line of the night (#1191) ───────────────────────────────────────
+    # Made again as a highlight holding the words the file carries, marked as
+    # the session's best. Not approved: the summary of an imported session is
+    # not either, and approving it publishes the highlight with the rest (D96).
+    # A file written before this has no key, and a bad one is left unread.
+    from app.models.session_highlight import HighlightKind, SessionHighlight
+
+    for s in sessions_data:
+        line = s.get("line_of_the_night") if isinstance(s, dict) else None
+        if not isinstance(line, dict):
+            continue
+        text = line.get("text")
+        if not isinstance(text, str) or not text.strip():
+            continue
+        try:
+            kind = HighlightKind(line.get("kind", "quote"))
+        except ValueError:
+            kind = HighlightKind.quote
+        speaker = line.get("speaker")
+        ref = line.get("timestamp_ref")
+        target = session_by_key.get(str(s.get("key")))
+        if target is None:
+            continue
+        highlight = SessionHighlight(
+            id=uuid.uuid4(),
+            session_id=target.id,
+            campaign_id=campaign.id,
+            kind=kind,
+            speaker=speaker[:200] if isinstance(speaker, str) else None,
+            text=text[:2000],
+            timestamp_ref=ref[:20] if isinstance(ref, str) else None,
+            approved=False,
+        )
+        db.add(highlight)
+        await db.flush()
+        target.best_highlight_id = highlight.id
 
     # ── Notes (D97) ─────────────────────────────────────────────────────────
     # The importer's, as the campaign is: the members are stubs, not accounts,

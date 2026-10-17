@@ -357,6 +357,29 @@ class Session(Base):
         nullable=True,
     )
 
+    # ── Line of the night (#1191) ──────────────────────────────────────────────
+    # The one highlight marked as the best of the session, stored once so "one
+    # per session" holds by construction and every surface that shows it reads
+    # this column. A GM sets it directly, or, in a campaign where the table
+    # votes, it is the winner written when voting closes. SET NULL: a re-run of
+    # the summary replaces the session's highlights.
+    best_highlight_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "session_highlights.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_sessions_best_highlight_id",
+        ),
+        nullable=True,
+    )
+    # When voting for the line of the night ended early (the GM closed it) or
+    # was finished by the sweep. NULL while open or never opened; the window's
+    # own end is ``content_approved_at`` plus three days.
+    line_vote_closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     # Discord message ID of the session_summarised embed posted by the bot.
     # Written back by the bot after posting; used to delete+repost the approved
     # summary so Discord reflects the GM-edited version, not the raw draft.

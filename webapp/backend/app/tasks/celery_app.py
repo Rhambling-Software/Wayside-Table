@@ -174,6 +174,13 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.auto_complete_sessions",
             "schedule": 300.0,  # every 5 minutes
         },
+        "close-line-of-the-night-votes": {
+            # Finishes the votes whose three days are up (#1191): stamps the
+            # close and stores the winner. Idempotent; reads compute the same
+            # winner meanwhile, so a late tick changes nothing anyone sees.
+            "task": "app.tasks.reminder_tasks.close_line_of_the_night_votes",
+            "schedule": 300.0,  # every 5 minutes
+        },
         "poll-session-at-risk": {
             "task": "app.tasks.reminder_tasks.poll_session_at_risk",
             "schedule": 300.0,  # every 5 minutes
