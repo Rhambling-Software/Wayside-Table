@@ -510,7 +510,9 @@ async def test_switching_to_vote_leaves_an_approved_session_with_the_gms_pick(
     assert body["closes_at"] is None and body["can_pick"] is True
     # A session not yet approved at the switch is voted on once it is.
     assert (await client.get(_url(unapproved))).json()["state"] == "waiting"
-    assert (await client.post(f"/api/sessions/{unapproved.id}/approve")).status_code in (
+    assert (
+        await client.post(f"/api/sessions/{unapproved.id}/approve")
+    ).status_code in (
         200,
         204,
     )
