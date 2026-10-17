@@ -16,7 +16,7 @@
  *
  * - **One read, and nothing derivable is asked for twice.** `GET
  *   /api/campaigns/{id}/this-week` answers all three questions together. The
- *   tally ("6 of 6 have answered"), the member count and the reader's own
+ *   tally ("4 of 5 players have answered"), the member count and the reader's own
  *   answer are *not* fields on it: they are the roster read one way, and two
  *   copies of a fact can disagree.
  * - **One clock (D17).** A session's time is printed once, in the *reader's

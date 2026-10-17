@@ -10,16 +10,15 @@
  * the one that did not stick. Then the roster, whose rows print the character
  * for a player and the person for the GM, each with their own pronouns.
  *
- * Two pages, two ways of counting, both from the roster (never a field — two
- * copies of a fact can disagree):
+ * Both pages count the players, from the roster (never a field — two copies
+ * of a fact can disagree), through `answeredLine` in roster.js (#1202):
  *
- * - **This week** (`layout="inline"`) counts everybody at the table on the
- *   line it confirms the answer on: "Saved — you are in. 5 of 6 have
- *   answered."
+ * - **This week** (`layout="inline"`) prints it on the line it confirms the
+ *   answer on: "Saved — you are in. 4 of 5 players have answered."
  * - **The session page** (`layout="table"`) follows its drawing: the
  *   confirmation on its own line, then "At the table · 4 of 5 players have answered"
- *   over the roster — the players, since the GM who set the time is not who
- *   the question is for (the rule #812 settled for pencilled in).
+ *   over the roster. The GM who set the time is not who the question is for
+ *   (the rule #812 settled for pencilled in).
  */
 
 import { useState } from "react";
@@ -28,7 +27,7 @@ import { setMyRsvp } from "../../api/sessions.js";
 import { ARE_YOU_IN } from "../../vocabulary.js";
 import AnswerButtons from "./AnswerButtons.jsx";
 import Roster from "./Roster.jsx";
-import { rsvpOpen, tallyOf } from "./roster.js";
+import { answeredLine, rsvpOpen } from "./roster.js";
 import "./session.css";
 
 /** What was saved, said back in words — one sentence per answer. */
@@ -40,8 +39,6 @@ export const SAID = {
 
 export default function AreYouIn({ session, roster, me, onSaved, layout = "inline", saidClass }) {
   const mine = roster.find((r) => r.user_id === me);
-  const counted = layout === "table" ? roster.filter((r) => r.role !== "gm") : roster;
-  const tally = tallyOf(counted);
   const open = rsvpOpen(session);
 
   // The answer the server has, until a save of our own lands — and, while one
@@ -62,7 +59,7 @@ export default function AreYouIn({ session, roster, me, onSaved, layout = "inlin
     answer.run(status);
   };
 
-  const count = `${tally.answered} of ${tally.of} ${layout === "table" ? "players " : ""}have answered`;
+  const count = answeredLine(roster);
 
   return (
     <>
@@ -98,7 +95,7 @@ export default function AreYouIn({ session, roster, me, onSaved, layout = "inlin
               ) : (
                 "Nobody has heard from you yet."
               )}
-              {layout === "inline" && (
+              {layout === "inline" && count && (
                 <>
                   {" "}
                   <b>{count}.</b>
@@ -111,7 +108,7 @@ export default function AreYouIn({ session, roster, me, onSaved, layout = "inlin
 
       {!open && layout === "inline" && (
         <p className={saidClass}>
-          <b>{count}.</b>{" "}
+          {count && <b>{count}. </b>}
           {session.vote
             ? "You answer in the vote on a time."
             : "Answers open once the time is settled."}
@@ -121,7 +118,7 @@ export default function AreYouIn({ session, roster, me, onSaved, layout = "inlin
       {layout === "table" && (
         <div className="spread sess__sofar">
           <span className="label">At the table</span>
-          {tally.of > 0 && <span className="faint">{count}</span>}
+          {count && <span className="faint">{count}</span>}
         </div>
       )}
       <Roster roster={roster} />
