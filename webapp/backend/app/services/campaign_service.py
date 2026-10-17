@@ -816,6 +816,14 @@ async def update_campaign(
         await game_system_service.validate_game_system_id(db, new_game_system_id)
         campaign.game_system_id = new_game_system_id
 
+    if (
+        fields.get("line_of_the_night_mode") == "vote"
+        and campaign.line_of_the_night_mode != "vote"
+    ):
+        from app.services import line_of_the_night
+
+        await line_of_the_night.close_unopened_votes(db, campaign.id)
+
     for field, value in fields.items():
         setattr(campaign, field, value)
     await db.commit()
