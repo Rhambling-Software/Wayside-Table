@@ -17,6 +17,9 @@ from sqlalchemy import func, select
 from app.models.audit_log import AuditLog
 from app.models.content_pack import ContentPack
 from app.models.reference_entry import ReferenceEntry
+from app.reference import import_service
+from app.reference.affirmation import AFFIRMATION_VERSION
+from app.routers import content_packs
 from tests.content_pack_support import AFFIRMED, qbpack_bytes, upload_files
 from tests.test_reference_search import make_entry, make_pack
 
@@ -254,12 +257,43 @@ async def test_an_unknown_pack_id_is_a_404_not_a_500(
 # ── Starters ──────────────────────────────────────────────────────────────────
 
 
-async def test_the_starter_list_is_empty_until_a_release_publishes_one(
-    admin_client: AsyncClient,
+async def test_the_starters_are_the_two_packs_of_this_versions_release(
+    admin_client: AsyncClient, monkeypatch
 ):
+    """The URL follows APP_VERSION, so an rc fetches from the rc's own release."""
+    monkeypatch.setattr(content_packs, "APP_VERSION", "9.9.9-rc2")
     resp = await admin_client.get("/api/admin/content-packs/starters")
     assert resp.status_code == 200
-    assert resp.json() == []
+    by_key = {s["key"]: s for s in resp.json()}
+    assert set(by_key) == {"pf2e-orc", "open5e-srd"}
+    base = f"{content_packs.STARTER_RELEASE_BASE}/v9.9.9-rc2"
+    assert by_key["pf2e-orc"]["url"] == f"{base}/pf2e-orc.qbpack"
+    assert by_key["open5e-srd"]["url"] == f"{base}/open5e-srd.qbpack"
+    assert by_key["pf2e-orc"]["system_key"] == "pf2e"
+    assert by_key["open5e-srd"]["system_key"] == "dnd5e"
+    assert by_key["pf2e-orc"]["licence"]["id"] == "orc"
+    assert "TX 9-307-067" in by_key["pf2e-orc"]["licence"]["notice"]
+    assert by_key["open5e-srd"]["licence"]["id"] == "cc-by-4.0"
+    assert "Wizards of the Coast LLC" in by_key["open5e-srd"]["licence"]["notice"]
+
+
+async def test_fetching_a_starter_asks_for_this_versions_asset(
+    admin_client: AsyncClient, game_systems, monkeypatch
+):
+    asked: list[str] = []
+
+    async def fake_fetch(url, **_kwargs):
+        asked.append(url)
+        raise import_service.PackFetchError("stopped here")
+
+    monkeypatch.setattr(content_packs, "APP_VERSION", "9.9.9")
+    monkeypatch.setattr(import_service, "fetch_pack", fake_fetch)
+    resp = await admin_client.post(
+        "/api/admin/content-packs/starters/open5e-srd",
+        json={"affirmed": True, "affirmation_version": AFFIRMATION_VERSION},
+    )
+    assert asked == [f"{content_packs.STARTER_RELEASE_BASE}/v9.9.9/open5e-srd.qbpack"]
+    assert resp.status_code != 404
 
 
 async def test_an_unknown_starter_is_a_404_rather_than_a_uuid_parse_error(
@@ -267,11 +301,11 @@ async def test_an_unknown_starter_is_a_404_rather_than_a_uuid_parse_error(
 ):
     """`starters` must be routed before `{pack_id}` or this would be a 422."""
     resp = await admin_client.post(
-        "/api/admin/content-packs/starters/pf2e-core",
+        "/api/admin/content-packs/starters/no-such-starter",
         json={"affirmed": True, "affirmation_version": "2026-09"},
     )
     assert resp.status_code == 404
-    assert "pf2e-core" in resp.json()["detail"]
+    assert "no-such-starter" in resp.json()["detail"]
 
 
 async def test_the_starter_list_is_admin_only(gm_client: AsyncClient):
