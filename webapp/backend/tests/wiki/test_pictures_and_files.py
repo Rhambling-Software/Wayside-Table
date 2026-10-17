@@ -987,3 +987,352 @@ async def test_filters_and_sorts(api, world, fetch, png):
     asc = (await api("dana", "GET", _files(world) + "?sort=size&order=asc")).json()
     sizes = [f["bytes"] for f in asc["orphans"]]
     assert sizes == sorted(sizes)
+
+
+# -- Admin → Files -----------------------------------------------------------------
+
+
+@pytest.fixture
+async def admin(db, world) -> User:
+    for key, name in (("admin", "Wren Admin"), ("admin2", "Second Admin")):
+        user = User(
+            oidc_sub=f"{key}-{uuid.uuid4()}",
+            oidc_issuer="http://test-issuer",
+            display_name=name,
+            email=f"{key}@example.test",
+            is_admin=True,
+        )
+        db.add(user)
+        world.users[key] = user
+    await db.flush()
+    return world.users["admin"]
+
+
+async def _two_campaigns(api, world, db, png):
+    from app.services import handout_service
+
+    page = await _page(api, world, "dana", "Odile Marsh")
+    mine = await _attach(api, world, "dana", page["id"], _png((300, 300)))
+    other = LoreEntry(
+        campaign_id=world.other_campaign.id,
+        entry_type=world.article.entry_type,
+        title="The Tide Ledger",
+        body="",
+    )
+    db.add(other)
+    await db.flush()
+    att = await handout_service.add_attachment(
+        db,
+        other,
+        png,
+        created_by=world.id("kit"),
+        source_url="https://pics.test/t.png",
+        fetched_at=datetime.now(timezone.utc),
+    )
+    return mine, att
+
+
+async def test_the_admin_list_is_by_size_across_campaigns_and_is_a_list_only(
+    api, world, db, png, admin
+):
+    mine, att = await _two_campaigns(api, world, db, png)
+    r = await api("admin", "GET", "/api/admin/files")
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert [f["id"] for f in out["items"]] == [f"a-{mine['id']}", f"a-{att.id}"]
+    assert out["items"][0]["bytes"] >= out["items"][1]["bytes"]
+    assert (
+        out["notice"]
+        == "Opening or previewing another campaign's file is recorded in the audit log."
+    )
+    other = out["items"][1]
+    assert other["campaign"] == {
+        "id": str(world.other_campaign.id),
+        "name": "The Tuesday Tide",
+    }
+    assert other["added_by"]["name"] == "Kit"
+    assert other["source_url"] == "https://pics.test/t.png"
+    for item in out["items"]:
+        for withheld in ("page", "preview", "view_url", "used_on", "map", "is_handout"):
+            assert withheld not in item
+    assert "Tide Ledger" not in r.text and "Odile" not in r.text
+    assert "thumbnail" not in r.text and "/content" not in r.text
+
+
+@pytest.mark.parametrize("who", ["dana", "priya", "kit"])
+async def test_only_an_admin_gets_the_admin_list(api, world, who, admin):
+    assert (await api(who, "GET", "/api/admin/files")).status_code == 403
+    url = f"/api/admin/files/{world.campaign.id}/a-x/open"
+    assert (await api(who, "POST", url, json={})).status_code == 403
+
+
+async def test_an_admin_is_not_a_gm_of_every_campaign(api, world, png, admin):
+    page = await _page(api, world, "dana", "Odile Marsh")
+    pic = await _attach(api, world, "dana", page["id"], png)
+    one = f"{_files(world)}/a-{pic['id']}"
+    assert (await api("admin", "GET", _files(world))).status_code == 403
+    assert (await api("admin", "GET", f"{one}/thumbnail")).status_code == 403
+    assert (await api("admin", "GET", f"{one}/content")).status_code == 403
+    assert (await api("admin", "DELETE", one)).status_code == 403
+
+
+async def test_opening_another_campaigns_file_is_audited_and_gives_a_short_lived_address(
+    api, world, db, png, admin, fake_redis
+):
+    mine, _att = await _two_campaigns(api, world, db, png)
+    url = f"/api/admin/files/{world.campaign.id}/a-{mine['id']}/open"
+    opened = select(AuditLog).where(AuditLog.event == "files.opened_by_admin")
+    assert (await db.scalars(opened)).all() == []
+
+    r = await api("admin", "POST", url, json={"mode": "open"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["audited"] is True and out["expires_in"] == 120
+    assert out["notice"].startswith("Opening or previewing")
+    rows = (await db.scalars(opened)).all()
+    assert len(rows) == 1
+    assert rows[0].actor_id == world.id("admin")
+    assert rows[0].campaign_id == world.campaign.id
+    assert rows[0].target_id == f"a-{mine['id']}"
+    assert rows[0].context["mode"] == "open"
+    tokens = [k for k in fake_redis.ttls if k.startswith("qb:files:open:")]
+    assert tokens and all(fake_redis.ttls[k] == 120 for k in tokens)
+
+    full = await api("admin", "GET", out["content_url"])
+    assert full.status_code == 200
+    assert full.headers["x-accel-redirect"].startswith("/internal-files/campaigns/")
+    assert full.headers["cache-control"] == "private, no-store"
+    thumb = await api("admin", "GET", out["thumbnail_url"])
+    assert thumb.status_code == 200 and "thumbs" in thumb.headers["x-accel-redirect"]
+
+
+async def test_a_preview_is_audited_and_cannot_be_used_to_open_the_file(
+    api, world, db, png, admin
+):
+    mine, _att = await _two_campaigns(api, world, db, png)
+    url = f"/api/admin/files/{world.campaign.id}/a-{mine['id']}/open"
+    out = (await api("admin", "POST", url, json={})).json()
+    assert out["mode"] == "preview" and out["content_url"] is None
+    rows = (
+        await db.scalars(
+            select(AuditLog).where(AuditLog.event == "files.opened_by_admin")
+        )
+    ).all()
+    assert [row.context["mode"] for row in rows] == ["preview"]
+    assert (await api("admin", "GET", out["thumbnail_url"])).status_code == 200
+    token_base = out["thumbnail_url"].removesuffix("/thumbnail")
+    assert (await api("admin", "GET", token_base)).status_code == 404
+
+
+async def test_an_open_address_is_only_that_admins(api, world, db, png, admin):
+    mine, _att = await _two_campaigns(api, world, db, png)
+    url = f"/api/admin/files/{world.campaign.id}/a-{mine['id']}/open"
+    out = (await api("admin", "POST", url, json={"mode": "open"})).json()
+    assert (await api("admin2", "GET", out["content_url"])).status_code == 404
+    assert (await api("dana", "GET", out["content_url"])).status_code == 403
+    assert (await api("admin", "GET", "/api/admin/files/opened/nope")).status_code == 404
+
+
+async def test_opening_a_file_that_is_not_there_is_not_audited(api, world, db, admin):
+    url = f"/api/admin/files/{world.campaign.id}/a-{uuid.uuid4()}/open"
+    assert (await api("admin", "POST", url, json={})).status_code == 404
+    opened = select(AuditLog).where(AuditLog.event == "files.opened_by_admin")
+    assert (await db.scalars(opened)).all() == []
+
+
+async def test_with_the_token_store_down_nothing_is_opened_or_audited(
+    api, world, db, png, admin, monkeypatch
+):
+    from types import SimpleNamespace
+
+    mine, _att = await _two_campaigns(api, world, db, png)
+
+    def down():
+        raise ConnectionError("down")
+
+    monkeypatch.setattr(
+        "app.routers.stored_files.redis_pool", SimpleNamespace(client=down)
+    )
+    url = f"/api/admin/files/{world.campaign.id}/a-{mine['id']}/open"
+    assert (await api("admin", "POST", url, json={})).status_code == 503
+    opened = select(AuditLog).where(AuditLog.event == "files.opened_by_admin")
+    assert (await db.scalars(opened)).all() == []
+
+
+# -- Wiki health: Pictures still on other sites -------------------------------------
+
+OUT = "https://pics.test/a.png"
+OUT2 = "https://pics.test/b.png"
+
+
+async def _health(api, world, who="dana"):
+    return await api(who, "GET", f"{_camp(world)}/wiki/health")
+
+
+async def _with_pictures(api, world, body):
+    return await _page(api, world, "dana", "Odile Marsh", body)
+
+
+async def test_the_row_lists_pages_whose_text_links_an_outside_picture(api, world):
+    page = await _with_pictures(
+        api, world, f"Look: ![the quay]({OUT}) and ![again]({OUT})\nand ![b]({OUT2})"
+    )
+    own = f"![own](/api/campaigns/{world.campaign.id}/files/{uuid.uuid4()})"
+    await _page(api, world, "dana", "Clean", own)
+    await _page(api, world, "dana", "In code", f"`![x]({OUT})`\n```\n![y]({OUT})\n```\n")
+    out = (await _health(api, world)).json()["outside_pictures"]
+    assert [r["id"] for r in out] == [page["id"]]
+    assert out[0]["count"] == 2
+    assert out[0]["pictures"] == [
+        {"url": OUT, "host": "pics.test"},
+        {"url": OUT2, "host": "pics.test"},
+    ]
+
+
+async def test_a_player_does_not_get_the_health_row(api, world):
+    await _with_pictures(api, world, f"![q]({OUT})")
+    assert (await _health(api, world, "priya")).status_code == 403
+
+
+async def _bring_page(api, world, page_id, **body):
+    url = f"{_camp(world)}/lore/{page_id}/bring-pictures-in"
+    return await api("dana", "POST", url, json=body)
+
+
+async def _body_of(db, page_id) -> str:
+    entry = await db.get(LoreEntry, uuid.UUID(page_id))
+    await db.refresh(entry)
+    return entry.body
+
+
+async def test_bring_it_in_rewrites_the_text_as_the_gms_own_edit(api, world, db, fetch):
+    body = f"Intro\n\n![the quay]({OUT})\n\nLater ![the quay]({OUT}) and ![b]({OUT2})\n"
+    page = await _with_pictures(api, world, body)
+    pid = uuid.UUID(page["id"])
+    versions = select(LoreEntryVersion).where(LoreEntryVersion.lore_entry_id == pid)
+    before = len((await db.scalars(versions)).all())
+    r = await _bring_page(api, world, page["id"])
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["failed"] == [] and out["remaining"] == 0
+    assert {b["from"] for b in out["brought_in"]} == {OUT, OUT2}
+    assert fetch.calls == [OUT, OUT2]  # one fetch each, however often it appears
+    attachments = (
+        await db.scalars(select(LoreAttachment).where(LoreAttachment.lore_entry_id == pid))
+    ).all()
+    assert {a.source_url for a in attachments} == {OUT, OUT2}
+    assert all(a.created_by == world.id("dana") for a in attachments)
+    to = {b["from"]: b["to"] for b in out["brought_in"]}
+    new = await _body_of(db, page["id"])
+    assert new == body.replace(OUT, to[OUT]).replace(OUT2, to[OUT2])
+    assert len((await db.scalars(versions)).all()) > before
+    assert out["version_id"] and out["undo_version_id"]
+    assert (await _health(api, world)).json()["outside_pictures"] == []
+    audit = (
+        await db.scalars(select(AuditLog).where(AuditLog.event == "lore.pictures_brought_in"))
+    ).one()
+    assert audit.context["count"] == 2
+
+
+async def test_the_rewrite_shows_in_recent_changes_as_the_gms_edit(api, world, fetch):
+    page = await _with_pictures(api, world, f"![q]({OUT})")
+    await _bring_page(api, world, page["id"])
+    recent = (await api("dana", "GET", f"{_camp(world)}/wiki/recent")).json()
+    mine = [c for c in recent["items"] if c["lore_entry_id"] == page["id"]]
+    assert mine and mine[0]["actor_id"] == str(world.id("dana"))
+
+
+async def test_one_picture_can_be_brought_in_alone(api, world, db, fetch):
+    page = await _with_pictures(api, world, f"![a]({OUT}) ![b]({OUT2})")
+    r = await _bring_page(api, world, page["id"], url=OUT2)
+    assert r.status_code == 200
+    assert fetch.calls == [OUT2]
+    assert r.json()["remaining"] == 1
+    new = await _body_of(db, page["id"])
+    assert OUT in new and OUT2 not in new
+
+
+async def test_a_picture_that_cannot_be_fetched_stays_a_link_and_is_told(
+    api, world, db, fetch
+):
+    fetch.failing[OUT2] = "The site refused: it answered 404."
+    page = await _with_pictures(api, world, f"![a]({OUT}) ![b]({OUT2})")
+    r = await _bring_page(api, world, page["id"])
+    assert r.status_code == 200
+    out = r.json()
+    assert [b["from"] for b in out["brought_in"]] == [OUT]
+    assert out["failed"] == [{"url": OUT2, "detail": "The site refused: it answered 404."}]
+    assert out["remaining"] == 1
+    new = await _body_of(db, page["id"])
+    assert OUT2 in new and OUT not in new
+
+
+async def test_when_none_can_be_fetched_nothing_changes(api, world, db, fetch):
+    fetch.failing[OUT] = "The picture is larger than the 8 MB limit."
+    page = await _with_pictures(api, world, f"![a]({OUT})")
+    r = await _bring_page(api, world, page["id"])
+    assert r.status_code == 422
+    assert r.json() == {"detail": "The picture is larger than the 8 MB limit."}
+    assert await _body_of(db, page["id"]) == f"![a]({OUT})"
+    assert (await db.scalars(select(LoreAttachment))).all() == []
+
+
+async def test_a_picture_no_longer_in_the_text_is_a_409(api, world, fetch):
+    page = await _with_pictures(api, world, f"![a]({OUT})")
+    assert (await _bring_page(api, world, page["id"], url=OUT2)).status_code == 409
+    assert fetch.calls == []
+    clean = await _page(api, world, "dana", "Clean", "Nothing here.")
+    assert (await _bring_page(api, world, clean["id"])).status_code == 409
+
+
+async def test_only_a_gm_brings_a_pages_pictures_in(api, world, fetch):
+    page = await _with_pictures(api, world, f"![a]({OUT})")
+    url = f"{_camp(world)}/lore/{page['id']}/bring-pictures-in"
+    for who in ("priya", "kit"):
+        assert (await api(who, "POST", url, json={})).status_code == 403
+    assert fetch.calls == []
+
+
+async def test_a_page_of_another_campaign_is_not_found(api, world, db, fetch):
+    other = LoreEntry(
+        campaign_id=world.other_campaign.id,
+        entry_type=world.article.entry_type,
+        title="Elsewhere",
+        body=f"![a]({OUT})",
+    )
+    db.add(other)
+    await db.flush()
+    assert (await _bring_page(api, world, str(other.id))).status_code == 404
+    assert fetch.calls == []
+
+
+async def test_the_rate_limit_stops_a_bulk_bring_in_and_leaves_nothing_behind(
+    api, world, db, fetch, monkeypatch
+):
+    monkeypatch.setattr(media_limits, "FETCHES_PER_USER", 1)
+    page = await _with_pictures(api, world, f"![a]({OUT}) ![b]({OUT2})")
+    assert (await _bring_page(api, world, page["id"])).status_code == 429
+    assert (await db.scalars(select(LoreAttachment))).all() == []
+    new = await _body_of(db, page["id"])
+    assert OUT in new and OUT2 in new
+
+
+async def test_a_gm_only_campaign_still_lets_the_gm_bring_pictures_in(api, world, fetch):
+    await _gm_only(api, world)
+    page = await _with_pictures(api, world, f"![a]({OUT})")
+    assert (await _bring_page(api, world, page["id"])).status_code == 200
+
+
+def test_outside_pictures_reads_what_the_renderer_reads():
+    from app.services import wiki_health
+
+    body = (
+        f"![a]({OUT}) [not a picture]({OUT2})\n"
+        "![local](/api/campaigns/x/files/y)\n"
+        f"`![code]({OUT})`\n~~~\n![fenced]({OUT})\n~~~\n"
+        "![ftp](ftp://x/y.png) ![http](http://pics.test/c.png)\n"
+    )
+    found = wiki_health.outside_pictures(body)
+    assert [a for _s, _e, a in found] == [OUT, "http://pics.test/c.png"]
+    for start, end, address in found:
+        assert body[start:end] == address
