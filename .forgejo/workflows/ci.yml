@@ -705,7 +705,7 @@ jobs:
       # `@playwright/test` in webapp/frontend/package.json — the image ships the
       # browsers that version expects.
       - name: Pull the Playwright image
-        run: docker pull mcr.microsoft.com/playwright:v1.63.0-noble
+        run: docker pull mcr.microsoft.com/playwright:v1.64.1-noble
 
       # Stack up from nothing with the e2e overlay, the fiction seeded through
       # the product's own API, every journey in all three projects, then
