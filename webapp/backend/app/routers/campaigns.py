@@ -2549,11 +2549,11 @@ async def get_ownership_offer(
 
     Null rather than 403 for other members, so the campaign page can ask on
     every load without special-casing who is looking. An offer past its expiry
-    is resolved as expired by this read and comes back null.
+    is treated as expired by this read, in memory, and comes back null; the
+    Beat task ``expire_ownership_offers`` resolves it (#1178).
     """
     campaign = await db.get(Campaign, campaign_id)
-    offer = await ownership_service.get_open_offer(db, campaign_id)
-    await db.commit()
+    offer = await ownership_service.get_open_offer(db, campaign_id, expire=False)
     if offer is None or current_user.id not in (campaign.owner_id, offer.to_user_id):
         return None
     return await _offer_response(db, offer)
