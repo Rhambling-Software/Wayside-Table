@@ -263,6 +263,13 @@ def test_an_oversized_summary_still_fits_discord():
     assert len(embed.description) <= 4096
 
 
+def test_the_approved_post_names_the_line_of_the_night():
+    plain = faces.approved({"top_quote": {"text": "Hi", "speaker": "Ana"}})
+    best = faces.approved({"top_quote": {"text": "Hi", "speaker": "Ana", "is_best": True}})
+    assert [f.name for f in plain.fields] == ["Quote of the session"]
+    assert [f.name for f in best.fields] == ["Line of the night"]
+
+
 # ── The dev preview (D164, O17) ───────────────────────────────────────────────
 
 

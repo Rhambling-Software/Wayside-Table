@@ -398,7 +398,7 @@ NOT_A_PAGE = {
     ("routers/campaigns.py", "list_my_handouts", "getattr(s)"),  # a session
     ("routers/campaigns.py", "get_lore_entry", "s"),  # a session
     ("routers/campaigns.py", "get_lore_section", "found[0]"),  # a heading
-    ("routers/campaigns.py", "list_campaign_quotes", "Session"),
+    ("routers/campaigns.py", "list_campaign_quotes", "sess"),  # a session (#1191)
     ("routers/campaigns.py", "search_session_memory", "Session"),
     ("routers/campaigns.py", "search_session_memory", "row"),
     ("routers/campaigns.py", "update_arc", "data"),

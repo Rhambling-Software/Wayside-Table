@@ -211,3 +211,34 @@ describe("Highlights · nothing, waiting, and a read that failed", () => {
     expect(await screen.findByText(/The water is not deep/)).toBeInTheDocument();
   });
 });
+
+describe("Highlights · the lines of the night (#1191)", () => {
+  it("puts the line of the night first in its session, marked", async () => {
+    api.fetchCampaignQuotes.mockResolvedValue([LINES[0], { ...LINES[1], is_best: true }, LINES[2]]);
+    renderPage();
+    const head = await screen.findByRole("heading", { name: /The Drowned Halls/ });
+    const quotes = head.closest("section").querySelectorAll("blockquote");
+    expect(quotes[0]).toHaveTextContent("The rope was my idea");
+    expect(within(quotes[0]).getByText("Line of the night")).toBeInTheDocument();
+    expect(within(quotes[1]).queryByText("Line of the night")).toBeNull();
+  });
+
+  it("filters to the lines of the night, and says so when there are none", async () => {
+    const user = userEvent.setup();
+    api.fetchCampaignQuotes.mockResolvedValue([{ ...LINES[1], is_best: true }, LINES[2]]);
+    renderPage();
+    const filter = await screen.findByRole("button", { name: "Lines of the night" });
+    expect(filter).toHaveAttribute("aria-pressed", "false");
+    api.fetchCampaignQuotes.mockResolvedValue([]);
+    await user.click(filter);
+    expect(await screen.findByText("No lines of the night yet.")).toBeInTheDocument();
+    expect(api.fetchCampaignQuotes).toHaveBeenLastCalledWith(CAMPAIGN, { speaker: undefined, bestOnly: true });
+    expect(screen.getByRole("button", { name: "Lines of the night" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("draws no filter until a line of the night exists", async () => {
+    renderPage();
+    await screen.findByText(/The water is not deep/);
+    expect(screen.queryByRole("button", { name: "Lines of the night" })).toBeNull();
+  });
+});

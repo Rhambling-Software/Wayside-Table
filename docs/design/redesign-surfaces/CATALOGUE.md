@@ -1611,6 +1611,8 @@ _Today:_ `/campaigns/:id/highlights`
 | CA-229 | Approved-quotes list: quote text, speaker, session link, date | member | `CampaignHighlights.jsx:132-153` |  |
 | CA-230 | "No approved quotes yet." empty state, notes GMs add them from a session's Highlights panel | member | `CampaignHighlights.jsx:124-130` | also: SESS-3 |
 | CA-231 | Loading state and error state (with "Back to dashboard") | member | `CampaignHighlights.jsx:72-89` |  |
+| CA-245 | The line of the night on the Highlights page: the session's winner comes first in its group, with a small "Line of the night" label (#1191) | member | `CampaignHighlights.jsx`, `session/lineOfTheNight.jsx` | none yet (no label); a vote not yet closed shows no winner |
+| CA-246 | "Lines of the night" filter beside "Said by" (a toggle, `best_only`), drawn once any line of the night exists; "No lines of the night yet." when the filter finds none (#1191) | member | `CampaignHighlights.jsx` | off; on; on with nothing |
 
 **Also shown or reached here** (4): CA-067 (CAMP-13), CA-068 (CAMP-13), SE-105 (SESS-3), SE-108 (SESS-4)
 
@@ -1811,6 +1813,7 @@ _Today:_ CampaignDetail edit form
 | IS-215 | Campaign setting: feedback attribution, attributed vs anonymous | GM/owner | #122 | — |
 | IS-310 | Each settings section has its own address — listed under Settings in the Contents, reachable from the index, and linkable on its own — so Back works and one section can be sent to someone. It also makes SH-036's unsaved-changes prompt fire, which only triggers on a change of *pathname*: nine sections as tabs of one page would silently lose an edit (open question: a Contents sub-list, a back bar, or both) | GM/owner | #656 `IS-199` stops at "labelled sections"; #659 lane 2b scoping | sub-list in the Contents / back bar / both; phone, where there is no rail at all · also: SH-3 |
 | IS-461 | "Levels by XP" or "by milestone" in Settings → General: an XP campaign takes each character's XP from the campaign's XP ledger and offers Level up when it reaches the threshold; a milestone campaign has no XP and the GM says when (D204) | GM | lane 11 PR 0 (D204); built in lane 11 PR 16 | by XP; by milestone; changed after characters have XP · also: WIKI-19 |
+| IS-497 | "Line of the night" in Settings → General: "Chosen by the GM" (the default) or "Voted by the table" (#1191) | GM | `CampaignSettingsGeneral.jsx` | GM; table vote |
 
 **Also shown or reached here** (4): CA-011 (CAMP-1), CA-062 (CAMP-3), CA-063 (CAMP-3), IS-355 (CAMP-1)
 
@@ -2380,6 +2383,7 @@ _Today:_ SessionDetail completed: summary, highlights, loot & XP, attendance
 | SE-105 | Highlights list: quote or moment | member | `SessionHighlights.jsx:279-300` | quote renders "“text” — speaker"; moment renders plain text; optional timestamp shown · also: CAMP-5 |
 | SE-111 | Highlights load/action error text | member/GM | `SessionHighlights.jsx:159-160` |  |
 | SE-113 | Highlights panel absent entirely for a non-GM with nothing approved | player | `SessionHighlights.jsx:138-140` |  |
+| SE-162 | Players: the line of the night first and marked with a small "Line of the night" label (and its vote count once a vote has closed); while voting is open a quiet "Vote for the line of the night · closes <when>" and, on each approved highlight, a "Vote for this line" / "Your vote" button (`aria-pressed`) that changes or withdraws the vote; counts hidden until it closes (#1191) | member | `ReadHighlights.jsx`, `session/lineOfTheNight.jsx` | GM's choice; voting open, no vote yet; voting open, my vote; closed with a winner; closed with no winner |
 
 **Planned** (2)
 
@@ -2451,6 +2455,8 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 | SE-108 | GM: Add a highlight | GM | `SessionHighlights.jsx:148-156,173-225` | kind select (Quote/Moment), speaker (quote only), optional timestamp, required text; inline add-error · also: CAMP-5 |
 | SE-109 | GM: Edit a highlight | GM | `SessionHighlights.jsx:236-277` | same fields, inline |
 | SE-110 | GM: Delete a highlight | GM | `SessionHighlights.jsx:115-124,307-309` | `confirm("Delete this highlight?")`; **there is no separate reject/unapprove-one action** — see Notes |
+| SE-160 | GM: "Line of the night" toggle on each approved highlight: marks it, marking another moves the mark, pressing the marked one clears it (`aria-pressed`; named "Make this the line of the night" / "This is the line of the night") (#1191) | GM | `ReviewHighlights.jsx` | GM mode, or a closed vote; not on a draft; with vote counts beside it after a vote |
+| SE-161 | GM: vote state on the Review highlights: "Voting closes <day, time>" with "Close voting now"; "Voting for the line of the night opens when you approve the summary."; after close "It was a tie." / "No one voted." with "Pick the line of the night." (#1191) | GM | `ReviewHighlights.jsx` | waiting; open; closed with a winner; closed tie; closed no votes |
 | SE-112 | "No highlights recorded yet." empty state | GM only (non-GM sees no panel at all when empty, `:138-140`) | `SessionHighlights.jsx:228` |  |
 | SE-142 | Attendance auto-fill banner | GM | `SessionDetail.jsx:2400-2463` | completed sessions only; lists proposed attendees with a "spoke" / "in channel, silent" source badge; unmatched-speaker names listed separately; result text after Apply; error banner |
 | SE-143 | GM: Apply attendance auto-fill proposals | GM | `SessionDetail.jsx:2439-2450` | disabled with nothing to apply |

@@ -21,6 +21,7 @@ from sqlalchemy import (
     Enum as SAEnum,
     ForeignKey,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -77,4 +78,51 @@ class SessionHighlight(Base):
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
+    )
+
+
+class LineOfTheNightVote(Base):
+    """One member's vote for a session's line of the night (#1191).
+
+    Unique per ``(session_id, voter_id)``: a member has one vote and changes it
+    by replacing the row. ``highlight_id`` cascades, so a re-run of the summary
+    (which replaces the highlights) takes the votes cast for them away too.
+    """
+
+    __tablename__ = "line_of_the_night_votes"
+    __table_args__ = (
+        UniqueConstraint(
+            "session_id", "voter_id", name="uq_line_of_the_night_votes_session_voter"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    highlight_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("session_highlights.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    voter_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
     )

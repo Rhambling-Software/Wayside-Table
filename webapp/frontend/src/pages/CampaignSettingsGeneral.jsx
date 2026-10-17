@@ -100,6 +100,7 @@ function seed(campaign) {
     quorum: campaign.quorum_min_players == null ? "" : String(campaign.quorum_min_players),
     voteHours: campaign.vote_auto_close_hours == null ? "" : String(campaign.vote_auto_close_hours),
     advancement: campaign.advancement === "milestone" ? "milestone" : "xp",
+    lineOfTheNight: campaign.line_of_the_night_mode === "vote" ? "vote" : "gm",
   };
 }
 
@@ -116,6 +117,17 @@ const ADVANCEMENT_OPTIONS = [
     value: "milestone",
     title: LEVELS_BY_MILESTONE,
     description: "No XP. You say when a character reaches a level, with Level up on their sheet.",
+  },
+];
+
+/* ── The line of the night (#1191) ────────────────────────────────────────── */
+
+const LINE_OPTIONS = [
+  { value: "gm", title: "Chosen by the GM", description: "You mark one highlight from each session." },
+  {
+    value: "vote",
+    title: "Voted by the table",
+    description: "Everyone votes for three days after you approve the summary.",
   },
 ];
 
@@ -559,6 +571,7 @@ function GeneralForm({ campaignId, campaign }) {
       quorum_min_players: quorum > 0 ? quorum : null,
       vote_auto_close_hours: hours > 0 ? hours : null,
       advancement: form.advancement,
+      line_of_the_night_mode: form.lineOfTheNight,
     });
     // What the server made of it is what the form now holds, so the next
     // "unsaved" is measured against what was actually stored.
@@ -655,6 +668,15 @@ function GeneralForm({ campaignId, campaign }) {
             options={ADVANCEMENT_OPTIONS}
             value={form.advancement}
             onChange={(advancement) => set({ advancement })}
+            side
+          />
+
+          <Choices
+            legend="Line of the night"
+            name="line_of_the_night_mode"
+            options={LINE_OPTIONS}
+            value={form.lineOfTheNight}
+            onChange={(lineOfTheNight) => set({ lineOfTheNight })}
             side
           />
 

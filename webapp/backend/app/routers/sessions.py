@@ -114,6 +114,9 @@ from app.schemas.highlight import (
     HighlightCreate,
     HighlightResponse,
     HighlightUpdate,
+    LineOfTheNightPick,
+    LineOfTheNightResponse,
+    LineOfTheNightVoteRequest,
 )
 
 router = APIRouter()
@@ -1453,6 +1456,9 @@ async def approve_session_content(
 
     session.content_approved_at = datetime.now(timezone.utc)
     session.content_approved_by_id = current_user.id
+    # Voting for the line of the night opens on approval (#1191): a fresh
+    # window each time, so a re-approval after a withdrawal is open again.
+    session.line_vote_closed_at = None
 
     # Approval gate for session highlights (#116): approving the content
     # publishes the session's extracted quotes/moments to players in a
@@ -1593,18 +1599,34 @@ async def approve_session_content(
         if campaign.highlights_in_discord:
             from app.models.session_highlight import HighlightKind, SessionHighlight
 
-            quote_row = await db.scalar(
-                select(SessionHighlight)
-                .where(
-                    SessionHighlight.session_id == session_id,
-                    SessionHighlight.kind == HighlightKind.quote,
-                    SessionHighlight.approved.is_(True),
+            # The line of the night, when the GM has chosen a quote (#1191):
+            # a re-approval of a session whose line was picked. Additive: the
+            # bot labels the field "Line of the night" when ``is_best`` is set.
+            quote_row = None
+            is_best = False
+            if session.best_highlight_id is not None:
+                quote_row = await db.scalar(
+                    select(SessionHighlight).where(
+                        SessionHighlight.id == session.best_highlight_id,
+                        SessionHighlight.kind == HighlightKind.quote,
+                    )
                 )
-                .order_by(SessionHighlight.created_at, SessionHighlight.id)
-                .limit(1)
-            )
+                is_best = quote_row is not None
+            if quote_row is None:
+                quote_row = await db.scalar(
+                    select(SessionHighlight)
+                    .where(
+                        SessionHighlight.session_id == session_id,
+                        SessionHighlight.kind == HighlightKind.quote,
+                        SessionHighlight.approved.is_(True),
+                    )
+                    .order_by(SessionHighlight.created_at, SessionHighlight.id)
+                    .limit(1)
+                )
             if quote_row is not None:
                 top_quote = {"speaker": quote_row.speaker, "text": quote_row.text}
+                if is_best:
+                    top_quote["is_best"] = True
         try:
             await publish_bot_event_async(
                 {
@@ -1671,6 +1693,15 @@ async def unapprove_session_content(
 
     session.content_approved_at = None
     session.content_approved_by_id = None
+    # A vote that was decided is undone with the approval (#1191): the table
+    # votes again when the summary is approved again. Votes already cast stay.
+    # A line the GM picked in GM mode stays where it is.
+    from app.models.campaign import Campaign as _Campaign
+
+    _campaign = await db.get(_Campaign, session.campaign_id)
+    if _campaign is not None and _campaign.line_of_the_night_mode == "vote":
+        session.best_highlight_id = None
+    session.line_vote_closed_at = None
 
     # Highlights go back to being GM-only drafts, mirroring the approve path.
     await db.execute(
@@ -1779,6 +1810,21 @@ async def restore_transcript(
 # ── Session highlights / quote board (#116) ───────────────────────────────────
 
 
+async def _visible_best_id(db: AsyncSession, session: Session) -> uuid.UUID | None:
+    """The session's line of the night as members may see it (#1191).
+
+    None while a vote is yet to close (nobody sees a winner early, the GM
+    included) and for a summary not approved yet. Reads the one stored column,
+    or works a closed vote's winner out without writing (a GET never writes).
+    """
+    from app.services import line_of_the_night as lotn
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if campaign is None or lotn.hidden_while_voting(campaign, session):
+        return None
+    return await lotn.effective_best_id(db, campaign, session)
+
+
 @router.get(
     "/sessions/{session_id}/highlights",
     response_model=list[HighlightResponse],
@@ -1811,7 +1857,13 @@ async def list_session_highlights(
         SessionHighlight.kind, SessionHighlight.created_at, SessionHighlight.id
     )
     rows = await db.scalars(query)
-    return [HighlightResponse.model_validate(r) for r in rows]
+    best_id = await _visible_best_id(db, session)
+    out = []
+    for r in rows:
+        item = HighlightResponse.model_validate(r)
+        item.is_best = best_id is not None and r.id == best_id
+        out.append(item)
+    return out
 
 
 @router.post(
@@ -1909,6 +1961,233 @@ async def delete_session_highlight(
         )
     await db.delete(highlight)
     await db.commit()
+
+
+# ── The line of the night (#1191) ─────────────────────────────────────────────
+
+
+async def _is_gm_of(db: AsyncSession, session: Session, user: User) -> bool:
+    role = await db.scalar(
+        select(CampaignMember.role).where(
+            CampaignMember.campaign_id == session.campaign_id,
+            CampaignMember.user_id == user.id,
+        )
+    )
+    return role == MemberRole.gm
+
+
+async def _approved_highlight_or_error(
+    db: AsyncSession, session_id: uuid.UUID, highlight_id: uuid.UUID
+):
+    from app.models.session_highlight import SessionHighlight
+
+    highlight = await db.scalar(
+        select(SessionHighlight).where(
+            SessionHighlight.id == highlight_id,
+            SessionHighlight.session_id == session_id,
+        )
+    )
+    if highlight is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Highlight not found."
+        )
+    if not highlight.approved:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only an approved highlight can be the line of the night.",
+        )
+    return highlight
+
+
+@router.get(
+    "/sessions/{session_id}/line-of-the-night",
+    response_model=LineOfTheNightResponse,
+)
+async def get_line_of_the_night(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_member),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> LineOfTheNightResponse:
+    """What the caller may know about the session's line of the night.
+
+    Counts are null until voting closes, for everyone. A winner is shown only
+    once the vote is closed; a tie or no votes leaves nothing chosen and
+    ``needs_gm_pick`` true for the GM. Never writes: a closed vote's winner is
+    worked out here and stored by the sweep.
+    """
+    from app.models.session_highlight import LineOfTheNightVote
+    from app.services import line_of_the_night as lotn
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    is_gm = await _is_gm_of(db, session, current_user)
+    state = lotn.state_of(campaign, session)
+    closed = state == lotn.STATE_CLOSED
+    hidden = state in (lotn.STATE_WAITING, lotn.STATE_OPEN)
+
+    best_id = None if hidden else await lotn.effective_best_id(db, campaign, session)
+    counts = await lotn.tally(db, session_id) if closed else None
+    my_vote = await db.scalar(
+        select(LineOfTheNightVote.highlight_id).where(
+            LineOfTheNightVote.session_id == session_id,
+            LineOfTheNightVote.voter_id == current_user.id,
+        )
+    )
+    can_pick = is_gm and state in (lotn.STATE_GM, lotn.STATE_CLOSED)
+    return LineOfTheNightResponse(
+        mode=campaign.line_of_the_night_mode,
+        state=state,
+        closes_at=lotn.closes_at(session) if state != lotn.STATE_GM else None,
+        closed_at=session.line_vote_closed_at,
+        best_highlight_id=best_id,
+        my_vote_highlight_id=my_vote if state == lotn.STATE_OPEN else None,
+        can_vote=state == lotn.STATE_OPEN,
+        can_pick=can_pick,
+        needs_gm_pick=bool(is_gm and closed and best_id is None),
+        vote_counts=counts,
+        total_votes=sum(counts.values()) if counts is not None else None,
+    )
+
+
+@router.put(
+    "/sessions/{session_id}/line-of-the-night",
+    response_model=LineOfTheNightResponse,
+)
+async def set_line_of_the_night(
+    session_id: uuid.UUID,
+    data: LineOfTheNightPick,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> LineOfTheNightResponse:
+    """GM marks one approved highlight as the line of the night, or clears it.
+
+    Choosing another moves it. In a campaign where the table votes, the GM
+    picks only once voting has closed (a tie or no votes falls to the GM).
+    """
+    from app.services import line_of_the_night as lotn
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    state = lotn.state_of(campaign, session)
+    if state in (lotn.STATE_WAITING, lotn.STATE_OPEN):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The table is voting for the line of the night.",
+        )
+    if data.highlight_id is None:
+        session.best_highlight_id = None
+    else:
+        await _approved_highlight_or_error(db, session_id, data.highlight_id)
+        session.best_highlight_id = data.highlight_id
+    await db.commit()
+    await db.refresh(session)
+    return await get_line_of_the_night(
+        session_id, session=session, current_user=current_user, db=db
+    )
+
+
+@router.put(
+    "/sessions/{session_id}/line-of-the-night/vote",
+    response_model=LineOfTheNightResponse,
+)
+async def vote_line_of_the_night(
+    session_id: uuid.UUID,
+    data: LineOfTheNightVoteRequest,
+    session: Session = Depends(get_session_for_member),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> LineOfTheNightResponse:
+    """Cast or change the caller's vote. Every member votes, GMs included."""
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    from app.models.session_highlight import LineOfTheNightVote
+    from app.services import line_of_the_night as lotn
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if lotn.state_of(campaign, session) != lotn.STATE_OPEN:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Voting for the line of the night is not open.",
+        )
+    await _approved_highlight_or_error(db, session_id, data.highlight_id)
+    stmt = pg_insert(LineOfTheNightVote).values(
+        id=uuid.uuid4(),
+        session_id=session_id,
+        highlight_id=data.highlight_id,
+        voter_id=current_user.id,
+    )
+    await db.execute(
+        stmt.on_conflict_do_update(
+            constraint="uq_line_of_the_night_votes_session_voter",
+            set_={
+                "highlight_id": data.highlight_id,
+                "updated_at": datetime.now(timezone.utc),
+            },
+        )
+    )
+    await db.commit()
+    return await get_line_of_the_night(
+        session_id, session=session, current_user=current_user, db=db
+    )
+
+
+@router.delete(
+    "/sessions/{session_id}/line-of-the-night/vote",
+    response_model=LineOfTheNightResponse,
+)
+async def withdraw_line_of_the_night_vote(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_member),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> LineOfTheNightResponse:
+    """Take the caller's vote back while voting is open."""
+    from app.models.session_highlight import LineOfTheNightVote
+    from app.services import line_of_the_night as lotn
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if lotn.state_of(campaign, session) != lotn.STATE_OPEN:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Voting for the line of the night is not open.",
+        )
+    await db.execute(
+        delete(LineOfTheNightVote).where(
+            LineOfTheNightVote.session_id == session_id,
+            LineOfTheNightVote.voter_id == current_user.id,
+        )
+    )
+    await db.commit()
+    return await get_line_of_the_night(
+        session_id, session=session, current_user=current_user, db=db
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/line-of-the-night/close",
+    response_model=LineOfTheNightResponse,
+)
+async def close_line_of_the_night_vote(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> LineOfTheNightResponse:
+    """GM closes voting early. The winner is stored; a tie or no votes is the GM's call."""
+    from app.services import line_of_the_night as lotn
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if lotn.state_of(campaign, session) != lotn.STATE_OPEN:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Voting for the line of the night is not open.",
+        )
+    await lotn.finalise(db, session, closed_at=datetime.now(timezone.utc))
+    await db.commit()
+    await db.refresh(session)
+    return await get_line_of_the_night(
+        session_id, session=session, current_user=current_user, db=db
+    )
 
 
 @router.post("/sessions/{session_id}/audio/retry", status_code=status.HTTP_202_ACCEPTED)

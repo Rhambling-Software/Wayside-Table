@@ -22,19 +22,28 @@ import {
   Busy,
   Button,
   Chip,
+  ChipButton,
   Field,
   Form,
   FormActions,
   FormTwo,
   Icon,
+  InlineError,
   Modal,
   Segmented,
   Textarea,
   useAsync,
 } from "../../ui/index.js";
-import { createHighlight, deleteHighlight, updateHighlight } from "../../api/highlights.js";
+import {
+  closeLineOfTheNightVote,
+  createHighlight,
+  deleteHighlight,
+  pickLineOfTheNight,
+  updateHighlight,
+} from "../../api/highlights.js";
 import { countWordCap } from "../../components/session/words.js";
 import { clockOf, firstName } from "./read.js";
+import { BestMark, LINE_OF_THE_NIGHT, bestFirst, closesText, shortOf, useLineOfTheNight, votesText } from "./lineOfTheNight.jsx";
 
 const EMPTY = { kind: "quote", speaker: "", timestamp_ref: "", text: "" };
 const DRAFT = "Draft — publishes when the summary is approved";
@@ -50,11 +59,7 @@ const payload = (f) => ({
   timestamp_ref: f.timestamp_ref.trim() || null,
 });
 
-/** A short quote of a highlight, for a question and a label. */
-const short = (text) => {
-  const t = String(text ?? "").trim();
-  return t.length > 60 ? `${t.slice(0, 57).trimEnd()}…` : t;
-};
+const short = shortOf;
 
 /** The fields, for adding one and for editing one in place (SE-108, SE-109). */
 function HighlightForm({ start, names, submit, busy, error, onSubmit, onCancel }) {
@@ -136,7 +141,7 @@ function HighlightForm({ start, names, submit, busy, error, onSubmit, onCancel }
   );
 }
 
-function Item({ h, onEdit, onDelete }) {
+function Item({ h, onEdit, onDelete, line }) {
   const draft = h.approved === false;
   const chip = draft && (
     <Chip kind="warn" className="hl__draft">
@@ -145,6 +150,7 @@ function Item({ h, onEdit, onDelete }) {
   );
   const acts = (
     <span className="hl__acts">
+      {line}
       <Button size="sm" variant="ghost" aria-label={`Edit “${short(h.text)}”`} onClick={onEdit}>
         Edit
       </Button>
@@ -191,6 +197,8 @@ export default function ReviewHighlights({ session, members, read }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [deleting, setDeleting] = useState(null);
+  const line = useLineOfTheNight(id);
+  const { lotn } = line;
 
   const add = useAsync(async (data) => {
     await createHighlight(id, data);
@@ -239,6 +247,35 @@ export default function ReviewHighlights({ session, members, read }) {
     ),
   ];
 
+  const bestId = lotn ? lotn.best_highlight_id : (items.find((h) => h.is_best)?.id ?? null);
+  const counts = lotn?.vote_counts ?? null;
+  const pick = (h) =>
+    line.act(() => pickLineOfTheNight(id, bestId === h.id ? null : h.id)).then(() => read.load());
+  /** The mark on a highlight: a toggle for the GM who may pick, a plain label once it is decided. */
+  const lineOf = (h) => {
+    if (h.approved === false) return null;
+    const votes = counts?.[h.id];
+    const tally = votes ? <span className="faint hl__votes">{votesText(votes)}</span> : null;
+    if (lotn?.can_pick) {
+      const on = bestId === h.id;
+      return (
+        <>
+          {tally}
+          <ChipButton
+            className="hl__best"
+            pressed={on}
+            disabled={line.busy}
+            aria-label={`${on ? "This is the line of the night" : "Make this the line of the night"}: “${short(h.text)}”`}
+            onClick={() => pick(h)}
+          >
+            <Icon name="good" /> {LINE_OF_THE_NIGHT}
+          </ChipButton>
+        </>
+      );
+    }
+    return bestId === h.id ? <BestMark votes={counts?.[h.id]} /> : tally;
+  };
+
   const addOne = (
     <Button
       variant="ghost"
@@ -255,7 +292,28 @@ export default function ReviewHighlights({ session, members, read }) {
     <div className="sess-hl">
       {items.length === 0 && !adding && <p className="muted sess__empty">No highlights yet.</p>}
       {drafts > 0 && <p className="form__hint sess-hl__drafts">{draftsLine(drafts)}</p>}
-      {items.map((h) =>
+      {lotn?.state === "waiting" && (
+        <p className="muted sess-hl__voting">Voting for the line of the night opens when you approve the summary.</p>
+      )}
+      {lotn?.state === "open" && (
+        <p className="muted sess-hl__voting">
+          Voting closes {closesText(lotn.closes_at)}{" "}
+          <Button
+            size="sm"
+            busy={line.busy}
+            onClick={() => line.act(() => closeLineOfTheNightVote(id)).then(() => read.load())}
+          >
+            Close voting now
+          </Button>
+        </p>
+      )}
+      {lotn?.needs_gm_pick && (
+        <p className="sess-hl__voting">
+          {lotn.total_votes ? "It was a tie." : "No one voted."} Pick the line of the night.
+        </p>
+      )}
+      {line.failed && <InlineError>That did not go through — try again.</InlineError>}
+      {bestFirst(items, bestId).map((h) =>
         editing === h.id ? (
           <HighlightForm
             key={h.id}
@@ -276,6 +334,7 @@ export default function ReviewHighlights({ session, members, read }) {
           <Item
             key={h.id}
             h={h}
+            line={lineOf(h)}
             onEdit={() => {
               save.reset();
               setEditing(h.id);
