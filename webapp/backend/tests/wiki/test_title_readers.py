@@ -246,6 +246,10 @@ PAGE_TITLES = {
         "a GM's draft (require_gm): the title an approval writes back",
     ),
     # A GM's own: the route is require_gm, or the reader is checked first.
+    ("routers/session_review.py", "search_event_people", "LoreEntry"): (
+        3,
+        "the Reword picker (get_session_for_gm): table-audience NPC pages only",
+    ),
     ("routers/campaigns.py", "list_lore_versions", "v"): (
         1,
         "History: an old title, for a GM or once the item is identified; "
@@ -423,7 +427,7 @@ NOT_A_PAGE = {
     ("routers/campaigns.py", "list_my_handouts", "getattr(s)"),  # a session
     ("routers/campaigns.py", "get_lore_entry", "s"),  # a session
     ("routers/campaigns.py", "get_lore_section", "found[0]"),  # a heading
-    ("routers/campaigns.py", "list_campaign_quotes", "Session"),
+    ("routers/campaigns.py", "list_campaign_quotes", "sess"),  # a session (#1191)
     ("routers/campaigns.py", "search_session_memory", "Session"),
     ("routers/campaigns.py", "search_session_memory", "row"),
     ("routers/campaigns.py", "update_arc", "data"),

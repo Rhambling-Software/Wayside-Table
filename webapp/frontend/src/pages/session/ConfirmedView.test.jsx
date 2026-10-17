@@ -58,7 +58,10 @@ vi.mock("../../api/series.js", () => ({
   detachSeriesFromSession: vi.fn(),
 }));
 /* What a played session reads, for the one test that plays it (#730). */
-vi.mock("../../api/highlights.js", () => ({ fetchSessionHighlights: vi.fn(async () => []) }));
+vi.mock("../../api/highlights.js", () => ({
+  fetchSessionHighlights: vi.fn(async () => []),
+  fetchLineOfTheNight: vi.fn(async () => null),
+}));
 vi.mock("../../api/loot.js", () => ({
   fetchSessionLoot: vi.fn(async () => []),
   fetchSessionXp: vi.fn(async () => []),

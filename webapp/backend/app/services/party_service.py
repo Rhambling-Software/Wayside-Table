@@ -1013,10 +1013,13 @@ async def downtime_out(
         roster=roster,
     )
     numbers = await _session_numbers(db, campaign_id)
-    totals: dict[tuple, int] = {}
+    # Approved days count; days still waiting for a GM are a separate figure,
+    # so a player's unapproved entry never reads as time already spent.
+    totals: dict[tuple, list[int]] = {}
     for e in entries:
         key = (e.session_id, e.character_id)
-        totals[key] = totals.get(key, 0) + e.days
+        pair = totals.setdefault(key, [0, 0])
+        pair[0 if e.status == DOWNTIME_APPROVED else 1] += e.days
     return {
         "activities": await activities(db, campaign_id),
         "entries": [
@@ -1041,9 +1044,10 @@ async def downtime_out(
                 "session_id": sid,
                 "session_number": numbers.get(sid),
                 "character_id": char,
-                "days": days,
+                "days": approved,
+                "pending_days": pending,
             }
-            for (sid, char), days in totals.items()
+            for (sid, char), (approved, pending) in totals.items()
         ],
     }
 

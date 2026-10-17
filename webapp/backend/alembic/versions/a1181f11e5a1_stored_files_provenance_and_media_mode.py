@@ -13,7 +13,7 @@ All additive.
 **Downgrade** drops the columns and the constraint; nothing else reads them.
 
 Revision ID: a1181f11e5a1
-Revises: f1187a1b2c3d
+Revises: a1190e7e0a01
 Create Date: 2026-10-17
 
 """
@@ -22,7 +22,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "a1181f11e5a1"
-down_revision = "f1187a1b2c3d"
+down_revision = "a1190e7e0a01"
 branch_labels = None
 depends_on = None
 

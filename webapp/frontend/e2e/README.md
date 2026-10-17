@@ -794,8 +794,8 @@ re-running the scan by hand.
 ## Things that will bite
 
 - **The Playwright image tag and `@playwright/test` must match.** The image ships
-  the browsers that version expects. Both are pinned: `1.63.0` in
-  `webapp/frontend/package.json`, `v1.63.0-noble` in `docker-compose.e2e.yml`
+  the browsers that version expects. Both are pinned: `1.64.1` in
+  `webapp/frontend/package.json`, `v1.64.1-noble` in `docker-compose.e2e.yml`
   and in the CI job's pull step. A Renovate bump of one needs the other two in
   the same PR.
 - **`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`** is set in the `frontend-dev`,

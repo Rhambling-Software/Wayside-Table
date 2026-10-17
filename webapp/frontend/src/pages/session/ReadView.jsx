@@ -222,7 +222,7 @@ export default function ReadView({
 
       {drawn.has("highlights") && (
         <Section id="highlights" title={<><Icon name="highlights" /> {HIGHLIGHTS}</>}>
-          <ReadHighlights read={highlights} />
+          <ReadHighlights read={highlights} sessionId={session.id} />
         </Section>
       )}
 

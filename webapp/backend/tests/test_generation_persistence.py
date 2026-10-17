@@ -83,7 +83,7 @@ async def test_name_cache_miss_records_a_generation(
         ),
         patch(_NAMES_SEAM, new=AsyncMock(return_value=_NAME_OPTIONS)),
     ):
-        resp = await gm_client.get(
+        resp = await gm_client.post(
             f"/api/campaigns/{campaign.id}/planning/names/settlement"
         )
 
@@ -115,7 +115,7 @@ async def test_name_cache_hit_runs_no_tool_but_leaves_a_run(
             return json.dumps([{"name": "Cached Name", "description": ""}])
 
     with patch("redis.asyncio.from_url", return_value=_Cached()):
-        resp = await gm_client.get(
+        resp = await gm_client.post(
             f"/api/campaigns/{campaign.id}/planning/names/settlement"
         )
 
@@ -142,7 +142,7 @@ async def test_name_cache_failure_records_a_failed_row(
             _NAMES_SEAM, new=AsyncMock(side_effect=RuntimeError("endpoint exploded"))
         ),
     ):
-        resp = await gm_client.get(
+        resp = await gm_client.post(
             f"/api/campaigns/{campaign.id}/planning/names/settlement"
         )
 

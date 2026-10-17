@@ -307,6 +307,12 @@ export const savePendingCorrections = (sessionId, beatId, corrections) =>
     body: JSON.stringify({ corrections }),
   });
 
+// Who an event can be given when a GM rewords it (#1190) — GM-only:
+// `{ people: [{ name, kind: "character" | "member" | "npc", detail }] }`,
+// characters first, at most 40. `q` may be empty. Abortable, uncached.
+export const fetchEventPeople = (sessionId, q = "", { signal } = {}) =>
+  request(`/api/sessions/${sessionId}/event-people?q=${encodeURIComponent(q)}`, { cache: false, signal });
+
 // Discard every saved correction on the session (D31). Idempotent.
 export const discardPendingCorrections = (sessionId) =>
   request(`/api/sessions/${sessionId}/pending-corrections`, { method: "DELETE" });

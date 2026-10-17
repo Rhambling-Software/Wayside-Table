@@ -29,7 +29,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Banner, Busy, Button, Icon, Menu, MenuGroup, MenuItem } from "../../ui/index.js";
 import { clockOf } from "./read.js";
+import EventPeople from "./EventPeople.jsx";
 import {
+  NO_ONE,
   REWORD_MAX,
   STORY_KINDS,
   TABLE_ADMIN,
@@ -38,6 +40,8 @@ import {
   eventRows,
   eventsHead,
   itemsFor,
+  namesLine,
+  sameNames,
   tableNotesWords,
   tagsFor,
   wasFor,
@@ -54,7 +58,7 @@ const BLOCKED = {
 };
 
 /** The reword box: 500 characters, counted; Escape cancels (SE-075, SE-155). */
-function Reword({ row, text, setText, busy, onSave, onCancel }) {
+function Reword({ row, sessionId, text, setText, actors, setActors, busy, onSave, onCancel }) {
   const box = useRef(null);
   useEffect(() => {
     box.current?.focus();
@@ -80,6 +84,13 @@ function Reword({ row, text, setText, busy, onSave, onCancel }) {
       <span className="form__hint">
         {text.length} of {REWORD_MAX}
       </span>
+      <EventPeople
+        sessionId={sessionId}
+        at={atTime(row.t) ?? row.t}
+        value={actors}
+        onChange={setActors}
+        onEscape={onCancel}
+      />
       <span className="row-wrap evx__formacts">
         <Button
           size="sm"
@@ -137,10 +148,10 @@ function KindPicker({ row, kinds, busy, onApply, onCancel }) {
   );
 }
 
-function EventRow({ row, pending, blocked, canCite, onCite, work, note = false }) {
+function EventRow({ row, sessionId, pending, blocked, canCite, onCite, work, note = false }) {
   const { event } = row;
   const at = atTime(row.t) ?? row.t;
-  const tags = tagsFor(pending);
+  const tags = tagsFor(pending, row.what);
   const editing = work.editing?.key === row.key;
   const picking = work.picking?.key === row.key;
   const busy = Boolean(work.saving[row.key]);
@@ -150,8 +161,18 @@ function EventRow({ row, pending, blocked, canCite, onCite, work, note = false }
   const isNote = (pending?.relabel ?? row.kind) === TABLE_ADMIN;
   const shown = pending?.rewrite ?? row.what;
   const original =
-    pending?.rewrite != null ? row.what : event.gm_action === "rewritten" ? event.original_summary : null;
+    pending?.rewrite != null ? (pending.rewrite === row.what ? null : row.what) : event.gm_action === "rewritten" ? event.original_summary : null;
   const correctable = Boolean(row.beat_id) && !blocked;
+  // Who: the saved correction's people, else the event's own. A GM who chose
+  // nobody is told so; an event nobody could be attached to is "Unclear".
+  const people = Array.isArray(pending?.actors) ? pending.actors : row.actors;
+  const chosenNobody = !people.length && (Array.isArray(pending?.actors) || Array.isArray(event.original_actors));
+  // What the model said, for the GM who changed it: behind the same fold.
+  const originalPeople = Array.isArray(pending?.actors)
+    ? row.actors
+    : Array.isArray(event.original_actors)
+      ? event.original_actors
+      : null;
   const change = (c) => work.save(row, withChange(pending, c));
   const [menu, setMenu] = useState(false);
 
@@ -186,7 +207,9 @@ function EventRow({ row, pending, blocked, canCite, onCite, work, note = false }
   return (
     <li className={cls}>
       <span className="evx__t">{clockOf(row.t) ?? row.t}</span>
-      <span className={`evx__who${row.who ? "" : " faint"}`}>{row.who ?? "Unclear"}</span>
+      <span className={`evx__who${people.length ? "" : " faint"}`}>
+        {people.length ? people.join(", ") : chosenNobody ? NO_ONE : "Unclear"}
+      </span>
       <span className="evx__what">
         {event.emphasised && pending?.emphasis !== false && (
           <span className="evx__star" title="Emphasised by you">
@@ -197,16 +220,26 @@ function EventRow({ row, pending, blocked, canCite, onCite, work, note = false }
         {editing ? (
           <Reword
             row={row}
+            sessionId={sessionId}
             text={work.editing.text}
-            setText={(text) => work.setEditing({ key: row.key, text })}
+            setText={(text) => work.setEditing({ ...work.editing, text })}
+            actors={work.editing.actors}
+            setActors={(actors) => work.setEditing({ ...work.editing, actors })}
             busy={busy}
             onCancel={() => work.setEditing(null)}
             onSave={() => {
               const text = work.editing.text.trim();
-              // Saving the words it already has is not a correction.
-              work.save(row, withChange(pending, { rewrite: text === row.what ? undefined : text }), {
-                done: () => work.setEditing(null),
-              });
+              const changed = !sameNames(work.editing.actors, row.actors);
+              // Saving the words and people it already has is not a correction;
+              // people left alone are not sent (#1190).
+              work.save(
+                row,
+                withChange(pending, {
+                  rewrite: text === row.what && !changed ? undefined : text,
+                  actors: text === row.what && !changed ? undefined : changed ? work.editing.actors : undefined,
+                }),
+                { done: () => work.setEditing(null) },
+              );
             }}
           />
         ) : (
@@ -227,10 +260,13 @@ function EventRow({ row, pending, blocked, canCite, onCite, work, note = false }
             <Icon name="warning" /> Did not check out: {row.failed}
           </span>
         )}
-        {original && !editing && (
+        {(original || originalPeople) && !editing && (
           <details className="evx__orig">
             <summary>Corrected by you</summary>
             {original}
+            {originalPeople && (
+              <span className="evx__origpeople">People were: {namesLine(originalPeople)}</span>
+            )}
           </details>
         )}
         {row.cite &&
@@ -304,7 +340,7 @@ function EventRow({ row, pending, blocked, canCite, onCite, work, note = false }
                     variant="ghost"
                     busy={busy}
                     aria-label={`Reword the event at ${at}`}
-                    onClick={() => work.setEditing({ key: row.key, text: row.what })}
+                    onClick={() => work.setEditing({ key: row.key, text: row.what, actors: row.actors })}
                   >
                     Reword
                   </Button>
@@ -347,7 +383,7 @@ function EventRow({ row, pending, blocked, canCite, onCite, work, note = false }
  * nothing can be corrected. `onUnsaved` is told when a rewording is being
  * typed, for the page's one leave guard.
  */
-export default function ReviewEvents({ log, run, pending, blocked, canCite, onCite, onSave, onUnsaved }) {
+export default function ReviewEvents({ sessionId, log, run, pending, blocked, canCite, onCite, onSave, onUnsaved }) {
   const [editingNow, setEditing] = useState(null);
   const [pickingNow, setPicking] = useState(null);
   // A rewrite that started, or a set gone stale, closes what was open.
@@ -363,7 +399,8 @@ export default function ReviewEvents({ log, run, pending, blocked, canCite, onCi
     ? (() => {
         const row = rows.find((r) => r.key === editing.key);
         const base = saved[row?.beat_id]?.rewrite ?? row?.what ?? "";
-        return editing.text.trim() !== base.trim();
+        const people = saved[row?.beat_id]?.actors ?? row?.actors ?? [];
+        return editing.text.trim() !== base.trim() || !sameNames(editing.actors ?? [], people);
       })()
     : false;
   useEffect(() => {
@@ -417,6 +454,7 @@ export default function ReviewEvents({ log, run, pending, blocked, canCite, onCi
   const notes = rows.filter((r) => r.kind === TABLE_ADMIN);
   const props = (row) => ({
     row,
+    sessionId,
     pending: row.beat_id ? saved[row.beat_id] : undefined,
     blocked,
     canCite,

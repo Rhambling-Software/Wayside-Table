@@ -41,7 +41,37 @@ export const deleteHighlight = (sessionId, highlightId, options = {}) =>
 
 // ── Campaign Highlights (read-only, any member) ───────────────────────────
 
-export const fetchCampaignQuotes = (campaignId, { speaker } = {}, options = {}) => {
-  const query = speaker ? `?speaker=${encodeURIComponent(speaker)}` : "";
+export const fetchCampaignQuotes = (campaignId, { speaker, bestOnly } = {}, options = {}) => {
+  const params = [];
+  if (speaker) params.push(`speaker=${encodeURIComponent(speaker)}`);
+  if (bestOnly) params.push("best_only=true");
+  const query = params.length ? `?${params.join("&")}` : "";
   return request(`/api/campaigns/${campaignId}/highlights${query}`, options);
 };
+
+// ── The line of the night (#1191) ─────────────────────────────────────────
+
+const lotn = (sessionId) => `/api/sessions/${sessionId}/line-of-the-night`;
+
+export const fetchLineOfTheNight = (sessionId, options = {}) => request(lotn(sessionId), options);
+
+/** The GM's pick; `null` clears it. */
+export const pickLineOfTheNight = (sessionId, highlightId, options = {}) =>
+  request(lotn(sessionId), {
+    ...options,
+    method: "PUT",
+    body: JSON.stringify({ highlight_id: highlightId }),
+  });
+
+export const voteLineOfTheNight = (sessionId, highlightId, options = {}) =>
+  request(`${lotn(sessionId)}/vote`, {
+    ...options,
+    method: "PUT",
+    body: JSON.stringify({ highlight_id: highlightId }),
+  });
+
+export const withdrawLineOfTheNightVote = (sessionId, options = {}) =>
+  request(`${lotn(sessionId)}/vote`, { ...options, method: "DELETE" });
+
+export const closeLineOfTheNightVote = (sessionId, options = {}) =>
+  request(`${lotn(sessionId)}/close`, { ...options, method: "POST" });

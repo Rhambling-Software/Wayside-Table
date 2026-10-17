@@ -59,6 +59,10 @@ MEDIA_ADD_MODES: tuple[str, ...] = ("editors", "gm_only")
 #: with the migration's CHECK.
 ADVANCEMENT_MODES: tuple[str, ...] = ("xp", "milestone")
 
+#: Who picks a session's line of the night (#1191): the GM, or the table by
+#: vote. TEXT + CHECK, default the GM.
+LINE_OF_THE_NIGHT_MODES: tuple[str, ...] = ("gm", "vote")
+
 
 class MemberRole(str, enum.Enum):
     """Role a user holds within a campaign."""
@@ -105,6 +109,10 @@ class Campaign(Base):
         CheckConstraint(
             _in_list("advancement", ADVANCEMENT_MODES),
             name="ck_campaigns_advancement",
+        ),
+        CheckConstraint(
+            _in_list("line_of_the_night_mode", LINE_OF_THE_NIGHT_MODES),
+            name="ck_campaigns_line_of_the_night_mode",
         ),
     )
 
@@ -242,6 +250,11 @@ class Campaign(Base):
     )
     highlights_in_discord: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
+    )
+    # Who picks the line of the night (#1191): "gm" or "vote". See
+    # LINE_OF_THE_NIGHT_MODES.
+    line_of_the_night_mode: Mapped[str] = mapped_column(
+        Text, nullable=False, default="gm", server_default="gm"
     )
     # Attendance auto-fill from recording speakers (#114). Controls whether the
     # audio pipeline proposes attendance and whether matched members are

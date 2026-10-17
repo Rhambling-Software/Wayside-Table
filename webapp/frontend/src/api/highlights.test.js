@@ -79,4 +79,11 @@ describe("highlights API client", () => {
     fetchCampaignQuotes("campaign-1", { speaker: "" });
     expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/highlights", {});
   });
+
+  it("asks for the lines of the night only", () => {
+    fetchCampaignQuotes("campaign-1", { speaker: "Rogue", bestOnly: true });
+    expect(request).toHaveBeenCalledWith("/api/campaigns/campaign-1/highlights?speaker=Rogue&best_only=true", {});
+    fetchCampaignQuotes("campaign-1", { bestOnly: true });
+    expect(request).toHaveBeenLastCalledWith("/api/campaigns/campaign-1/highlights?best_only=true", {});
+  });
 });

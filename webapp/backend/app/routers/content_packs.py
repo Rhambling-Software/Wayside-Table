@@ -45,18 +45,83 @@ from app.models.content_pack import ContentPack, utcnow
 from app.models.game_system import GameSystem
 from app.models.user import User
 from app.reference import adapters as adapter_registry
+from app.reference.adapters.open5e import SRD_2024_NOTICE
 from app.reference import affirmation as affirmation_module
 from app.reference import export_service, import_service, pack_sheets, search_service
 from app.services import audit_service
+from app.version import APP_VERSION
 
 router = APIRouter()
 
 #: Starter packs are built by a repo script from a source whose licence permits
-#: redistribution and published as release assets (#553 §9). Nothing is bundled
-#: in the image, and until a release publishes the assets there is nothing to
-#: list — an empty list is the honest answer, and the endpoint exists so the
-#: client does not have to be changed when the first one ships.
-STARTERS: tuple[dict, ...] = ()
+#: redistribution and attached to the release as assets (#553 §9, #1200).
+#: Nothing is bundled in the image.
+#:
+#: The asset URL is built from the *running* version's tag, so a release
+#: candidate fetches from its own release, the final from its own, and a
+#: self-hoster pinned to an old tag keeps getting the packs that went with it.
+#: The release has to exist before an asset can be attached to it, so the
+#: assets cannot be named in the code that ships with that release; deriving
+#: the URL from ``APP_VERSION`` is what lets the code be written first. The two
+#: files are uploaded to each tag's release (docs/OPERATIONS.md, "Building the
+#: starter packs"); a release without them answers the fetch with a 404, which
+#: the import reports as a failed fetch.
+STARTER_RELEASE_BASE = "https://git.rhoving.com/rbrooks/Quest-Board/releases/download"
+
+_ORC_STARTER_LICENCE = {
+    "id": "orc",
+    "name": "ORC License",
+    "url": "https://paizo.com/orclicense",
+    "redistributable": True,
+    "notice": (
+        "This product is licensed under the ORC License located at the Library "
+        "of Congress at TX 9-307-067 and available online at various locations. "
+        "The pack itself carries the full attribution to the Paizo Inc. "
+        "products it draws on."
+    ),
+}
+
+_SRD_STARTER_LICENCE = {
+    "id": "cc-by-4.0",
+    "name": "Creative Commons Attribution 4.0 International",
+    "url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+    "redistributable": True,
+    "notice": SRD_2024_NOTICE,
+}
+
+
+def starter_url(filename: str) -> str:
+    """Where this version's release keeps *filename*."""
+    return f"{STARTER_RELEASE_BASE}/v{APP_VERSION}/{filename}"
+
+
+def starters() -> tuple[dict, ...]:
+    """The starter packs this version can fetch, built from APP_VERSION."""
+    return (
+        {
+            "key": "pf2e-orc",
+            "name": "Pathfinder 2e core reference (ORC)",
+            "system_key": "pf2e",
+            "licence": dict(_ORC_STARTER_LICENCE),
+            "url": starter_url("pf2e-orc.qbpack"),
+            "description": (
+                "The Player Core's classes, ancestries, heritages, backgrounds, "
+                "feats and equipment, with the remaster's creatures, spells, "
+                "actions and conditions. Setting text is left out."
+            ),
+        },
+        {
+            "key": "open5e-srd",
+            "name": "D&D 5e SRD 5.2.1 (Open5e)",
+            "system_key": "dnd5e",
+            "licence": dict(_SRD_STARTER_LICENCE),
+            "url": starter_url("open5e-srd.qbpack"),
+            "description": (
+                "The 5.2.1 SRD's classes, species, backgrounds, feats and "
+                "equipment, with its creatures, spells, conditions and rules."
+            ),
+        },
+    )
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
@@ -705,8 +770,8 @@ async def make_reference_entry_ours(
 async def list_starters(
     _: User = Depends(require_admin),
 ) -> list[StarterResponse]:
-    """Starter packs an admin may fetch. Empty until a release publishes them."""
-    return [StarterResponse(**starter) for starter in STARTERS]
+    """Starter packs an admin may fetch, from this version's own release."""
+    return [StarterResponse(**starter) for starter in starters()]
 
 
 @router.post(
@@ -721,7 +786,7 @@ async def import_starter(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ImportResponse | JSONResponse:
     """Fetch and import a starter pack. The affirmation is still required."""
-    starter = next((s for s in STARTERS if s["key"] == starter_key), None)
+    starter = next((s for s in starters() if s["key"] == starter_key), None)
     if starter is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

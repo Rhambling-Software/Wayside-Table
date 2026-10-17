@@ -468,6 +468,19 @@ class SessionBeat(Base):
     on one row, which is also the labelled false-event data #586 wants.
     """
 
+    gm_original_actors: Mapped[list[str] | None] = mapped_column(
+        ARRAY(Text), nullable=True
+    )
+    """Who the model said was involved, kept when a GM changed the people (#1190).
+
+    The model's own list, so what the GM corrected stays in front of them and the
+    pair is labelled attribution data (#349, #586). NULL when :attr:`actors` is the
+    model's own, which includes people set back to what the model said, and an
+    event the GM left alone. An empty list is the stronger claim that the model
+    named nobody and the GM added people. Independent of :attr:`gm_action`; only
+    ever set on a recomposed run's copy.
+    """
+
     gm_original_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
     """The model's kind, kept when a GM relabelled this beat (#607) — story to
     table note, table note to story, or one story kind to another.

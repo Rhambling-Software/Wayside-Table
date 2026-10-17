@@ -156,7 +156,7 @@ GET    /api/campaigns/{id}/session-title-suggestions
 POST   /api/campaigns/{id}/session-title-suggestions/generate
 GET    /api/campaigns/{id}/export
 POST   /api/campaigns/{id}/planning/prefetch-names   → api/planning.js
-GET    /api/campaigns/{id}/planning/names/{category} → api/planning.js
+POST   /api/campaigns/{id}/planning/names/{category} → api/planning.js
 GET    /api/campaigns/{id}/planning/arcs             → api/planning.js
 POST   /api/campaigns/{id}/planning/arcs             → api/planning.js
 PATCH  /api/campaigns/{id}/planning/arcs/{id}        → api/planning.js

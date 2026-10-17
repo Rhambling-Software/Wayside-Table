@@ -64,7 +64,10 @@ vi.mock("../../api/shelf.js", () => ({
   fetchShelfColdOpen: vi.fn(),
   fetchSessionReveals: vi.fn(),
 }));
-vi.mock("../../api/highlights.js", () => ({ fetchSessionHighlights: vi.fn() }));
+vi.mock("../../api/highlights.js", () => ({
+  fetchSessionHighlights: vi.fn(),
+  fetchLineOfTheNight: vi.fn(async () => null),
+}));
 vi.mock("../../api/loot.js", () => ({
   fetchSessionLoot: vi.fn(),
   fetchSessionXp: vi.fn(),

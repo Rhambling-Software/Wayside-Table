@@ -92,6 +92,7 @@ from app.models.map import (
     TrailStop as TrailStop,
 )  # noqa: F401
 from app.models.session_highlight import (
+    LineOfTheNightVote as LineOfTheNightVote,
     SessionHighlight as SessionHighlight,
     HighlightKind as HighlightKind,
 )  # noqa: F401

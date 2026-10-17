@@ -14,10 +14,13 @@
  * section out altogether (SE-113) — that is `read.js`'s `readSections`.
  */
 
-import { Banner, Busy, Button, Chip } from "../../ui/index.js";
+import { Banner, Busy, Button, Chip, ChipButton, InlineError } from "../../ui/index.js";
+import { voteLineOfTheNight, withdrawLineOfTheNightVote } from "../../api/highlights.js";
 import { clockOf } from "./read.js";
+import { BestMark, bestFirst, closesText, shortOf, useLineOfTheNight } from "./lineOfTheNight.jsx";
 
-export default function ReadHighlights({ read }) {
+export default function ReadHighlights({ read, sessionId }) {
+  const { lotn, busy, failed, act } = useLineOfTheNight(sessionId);
   if (read.status === "failed") {
     return (
       <Banner
@@ -35,10 +38,52 @@ export default function ReadHighlights({ read }) {
   }
   if (read.status !== "done") return <Busy>Loading highlights…</Busy>;
 
+  const items = read.result ?? [];
+  const bestId = lotn ? lotn.best_highlight_id : (items.find((h) => h.is_best)?.id ?? null);
+  const voting = Boolean(lotn?.can_vote);
+  const closed = lotn?.state === "closed";
+  const mine = lotn?.my_vote_highlight_id ?? null;
+
+  const vote = (h) =>
+    act(() => (mine === h.id ? withdrawLineOfTheNightVote(sessionId) : voteLineOfTheNight(sessionId, h.id)));
+
+  // While voting is open the server names no winner, so a vote control and the
+  // mark never meet on one line; after it closes there is no control at all.
+  const voteChip = (h) => {
+    if (!voting || h.approved === false) return null;
+    const on = mine === h.id;
+    return (
+      <ChipButton
+        className="hl__vote"
+        pressed={on}
+        disabled={busy}
+        aria-label={`${on ? "Your vote" : "Vote for this line"}: “${shortOf(h.text)}”`}
+        onClick={() => vote(h)}
+      >
+        {on ? "Your vote" : "Vote for this line"}
+      </ChipButton>
+    );
+  };
+
   return (
     <div className="sess-hl">
-      {(read.result ?? []).map((h) => {
+      {voting && (
+        <p className="muted sess-hl__voting">
+          Vote for the line of the night · closes {closesText(lotn.closes_at)}
+        </p>
+      )}
+      {failed && <InlineError>Your vote did not go through — try again.</InlineError>}
+      {bestFirst(items, bestId).map((h) => {
         const draft = h.approved === false;
+        const mark = h.id === bestId ? <BestMark votes={closed ? lotn.vote_counts?.[h.id] : undefined} /> : null;
+        const chip = voteChip(h);
+        const ctl =
+          mark || chip ? (
+            <span className="hl__acts">
+              {mark}
+              {chip}
+            </span>
+          ) : null;
         if (h.kind === "moment") {
           const at = clockOf(h.timestamp_ref);
           return (
@@ -56,6 +101,7 @@ export default function ReadHighlights({ read }) {
                   </span>
                 )}
               </p>
+              {ctl}
             </div>
           );
         }
@@ -74,6 +120,7 @@ export default function ReadHighlights({ read }) {
                 </cite>
               )}
             </blockquote>
+            {ctl}
           </div>
         );
       })}

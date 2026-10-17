@@ -28,11 +28,14 @@ const parties = vi.hoisted(() => ({
   addPartyMember: vi.fn(),
   approveDowntime: vi.fn(),
   createParty: vi.fn(),
+  deleteDowntime: vi.fn(),
   fetchDowntime: vi.fn(),
   fetchParties: vi.fn(),
   fetchReputation: vi.fn(),
   leavePartyMember: vi.fn(),
   logDowntime: vi.fn(),
+  restoreDowntime: vi.fn(),
+  updateDowntime: vi.fn(),
 }));
 const other = vi.hoisted(() => ({
   fetchCampaign: vi.fn(),
@@ -69,7 +72,7 @@ const WREN = {
   page: null,
   player: { user_id: "u-marcus", name: "Marcus" },
 };
-const S13 = { id: "s-13", number: 13, title: "The Drowned Road" };
+const S13 = { id: "s-13", number: 13, title: "The Drowned Road", status: "completed" };
 
 function member(id, character, extra = {}) {
   return {
@@ -153,9 +156,13 @@ function setUp() {
   parties.fetchDowntime.mockResolvedValue({
     activities: ["Earn Income", "Retrain"],
     entries: [
-      { id: "d-1", character: OSSIAN, session_id: null, session_number: null, activity: "Earn Income", days: 4, note: null, status: "pending" },
+      { id: "d-1", character: OSSIAN, session_id: "s-13", session_number: 13, activity: "Earn Income", days: 4, note: null, status: "pending" },
+      { id: "d-2", character: WREN, session_id: "s-13", session_number: 13, activity: "Research", days: 2, note: null, status: "approved" },
     ],
-    totals: [],
+    totals: [
+      { session_id: "s-13", session_number: 13, character_id: "ch-ossian", days: 0, pending_days: 4 },
+      { session_id: "s-13", session_number: 13, character_id: "ch-wren", days: 2, pending_days: 0 },
+    ],
   });
   other.fetchQuestPages.mockResolvedValue([
     { id: "q-1", title: "The Tidewatch Ledger", status: "active", player_summary: "Find the second ledger." },
@@ -387,7 +394,42 @@ describe("The party, as the GM", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Approve Ossian Vale: Earn Income" }));
     await waitFor(() => expect(parties.approveDowntime).toHaveBeenCalledWith("c-1", "d-1"));
-    expect(screen.getByText("Days spent: Ossian Vale 4")).toBeInTheDocument();
+  });
+
+  it("shows days since the latest played session, approved apart from waiting (IS-221)", async () => {
+    renderPage();
+    expect(await screen.findByText(/Days since Session 13:/)).toHaveTextContent(
+      "Days since Session 13: Ossian Vale 0 (+4 waiting) · Wren Halloway 2",
+    );
+  });
+
+  it("lets a GM edit an entry and approve it in the same step", async () => {
+    parties.updateDowntime.mockResolvedValue({});
+    parties.approveDowntime.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Ossian Vale: Earn Income" }));
+    const dialog = await screen.findByRole("dialog", { name: "Changing downtime" });
+    await userEvent.clear(within(dialog).getByLabelText("Days"));
+    await userEvent.type(within(dialog).getByLabelText("Days"), "3");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save and approve" }));
+    await waitFor(() =>
+      expect(parties.updateDowntime).toHaveBeenCalledWith(
+        "c-1",
+        "d-1",
+        expect.objectContaining({ activity: "Earn Income", days: 3 }),
+      ),
+    );
+    await waitFor(() => expect(parties.approveDowntime).toHaveBeenCalledWith("c-1", "d-1"));
+  });
+
+  it("lets a GM remove any entry, with an Undo", async () => {
+    parties.deleteDowntime.mockResolvedValue({});
+    parties.restoreDowntime.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Remove Wren Halloway: Research" }));
+    await waitFor(() => expect(parties.deleteDowntime).toHaveBeenCalledWith("c-1", "d-2"));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(parties.restoreDowntime).toHaveBeenCalledWith("c-1", "d-2"));
   });
 
   it("moves a character to another party, with why (IS-110)", async () => {
@@ -452,6 +494,24 @@ describe("The party, as Priya on a phone", () => {
     expect(screen.getByRole("button", { name: "Add gold" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Award XP" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Remove .* XP$/ })).not.toBeInTheDocument();
+  });
+
+  it("offers a player edit and remove on her own waiting entries only", async () => {
+    parties.fetchDowntime.mockResolvedValue({
+      activities: [],
+      entries: [
+        { id: "d-1", character: OSSIAN, session_id: null, session_number: null, activity: "Earn Income", days: 1, note: null, status: "pending" },
+        { id: "d-3", character: OSSIAN, session_id: null, session_number: null, activity: "Retrain", days: 1, note: null, status: "approved" },
+        { id: "d-4", character: WREN, session_id: null, session_number: null, activity: "Research", days: 1, note: null, status: "pending" },
+      ],
+      totals: [],
+    });
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Edit Ossian Vale: Earn Income" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove Ossian Vale: Earn Income" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit Ossian Vale: Retrain" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove Wren Halloway: Research" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save and approve" })).not.toBeInTheDocument();
   });
 
   it("logs downtime for her own character, picking a Pathfinder activity (IS-218, IS-219)", async () => {

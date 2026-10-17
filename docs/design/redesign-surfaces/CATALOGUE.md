@@ -432,7 +432,7 @@ All twelve are recorded here with the rest.
 | [CAMP-18](#camp-18) | Table rules & safety | 0 | 0 | 5 | 2 |
 | [CAMP-19](#camp-19) | Discussions board | 0 | 0 | 5 | 3 |
 | [CAMP-20](#camp-20) | Discussion thread | 0 | 0 | 9 | 5 |
-| [CAMP-21](#camp-21) | Settings: Files | 0 | 0 | 1 | 0 |
+| [CAMP-22](#camp-22) | Settings: Files | 0 | 0 | 1 | 0 |
 | [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 2 | 10 |
 | [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 8 | 16 |
 | [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 2 | 14 |
@@ -1613,6 +1613,8 @@ _Today:_ `/campaigns/:id/highlights`
 | CA-229 | Approved-quotes list: quote text, speaker, session link, date | member | `CampaignHighlights.jsx:132-153` |  |
 | CA-230 | "No approved quotes yet." empty state, notes GMs add them from a session's Highlights panel | member | `CampaignHighlights.jsx:124-130` | also: SESS-3 |
 | CA-231 | Loading state and error state (with "Back to dashboard") | member | `CampaignHighlights.jsx:72-89` |  |
+| CA-245 | The line of the night on the Highlights page: the session's winner comes first in its group, with a small "Line of the night" label (#1191) | member | `CampaignHighlights.jsx`, `session/lineOfTheNight.jsx` | none yet (no label); a vote not yet closed shows no winner |
+| CA-246 | "Lines of the night" filter beside "Said by" (a toggle, `best_only`), drawn once any line of the night exists; "No lines of the night yet." when the filter finds none (#1191) | member | `CampaignHighlights.jsx` | off; on; on with nothing |
 
 **Also shown or reached here** (4): CA-067 (CAMP-13), CA-068 (CAMP-13), SE-105 (SESS-3), SE-108 (SESS-4)
 
@@ -1813,6 +1815,7 @@ _Today:_ CampaignDetail edit form
 | IS-215 | Campaign setting: feedback attribution, attributed vs anonymous | GM/owner | #122 | — |
 | IS-310 | Each settings section has its own address — listed under Settings in the Contents, reachable from the index, and linkable on its own — so Back works and one section can be sent to someone. It also makes SH-036's unsaved-changes prompt fire, which only triggers on a change of *pathname*: nine sections as tabs of one page would silently lose an edit (open question: a Contents sub-list, a back bar, or both) | GM/owner | #656 `IS-199` stops at "labelled sections"; #659 lane 2b scoping | sub-list in the Contents / back bar / both; phone, where there is no rail at all · also: SH-3 |
 | IS-461 | "Levels by XP" or "by milestone" in Settings → General: an XP campaign takes each character's XP from the campaign's XP ledger and offers Level up when it reaches the threshold; a milestone campaign has no XP and the GM says when (D204) | GM | lane 11 PR 0 (D204); built in lane 11 PR 16 | by XP; by milestone; changed after characters have XP · also: WIKI-19 |
+| IS-515 | "Line of the night" in Settings → General: "Chosen by the GM" (the default) or "Voted by the table" (#1191) | GM | `CampaignSettingsGeneral.jsx` | GM; table vote |
 
 **Also shown or reached here** (4): CA-011 (CAMP-1), CA-062 (CAMP-3), CA-063 (CAMP-3), IS-355 (CAMP-1)
 
@@ -1993,7 +1996,7 @@ _Today:_ new (#593, #126)
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-053 | Campaign setting: wiki edit permissions — GM only / players edit own pages (default, today's behaviour) / players edit everything / players suggest edits for GM approval | GM/owner | #593 | four-option setting |
-| IS-498 | "Pictures and files" in Settings → Wiki: "Who can add pictures and files", two answers, each saying what it means: "Everyone who can edit" (the default) and "GMs only". Saved on its own; the server asks it on every upload and on bringing a picture in, and the editor hides what it would refuse (IS-499) (#1181) | GM/owner | #1181 | everyone who can edit; GMs only; saved; not saved |
+| IS-516 | "Pictures and files" in Settings → Wiki: "Who can add pictures and files", two answers, each saying what it means: "Everyone who can edit" (the default) and "GMs only". Saved on its own; the server asks it on every upload and on bringing a picture in, and the editor hides what it would refuse (IS-517) (#1181) | GM/owner | #1181 | everyone who can edit; GMs only; saved; not saved |
 | IS-227 | Optional full calendar definition per campaign (months, weekdays, year epoch label) (speculative — most of #126 is already covered by #593's `world_date`) | GM | #126 | — |
 
 **Also shown or reached here** (2): IS-046 (WIKI-7), IS-088 (WIKI-3)
@@ -2204,8 +2207,8 @@ _Today:_ new (#654)
 
 ## SESS — one session, through its lifecycle
 
-<a id="camp-21"></a>
-### CAMP-21 · Settings: Files
+<a id="camp-22"></a>
+### CAMP-22 · Settings: Files
 
 _Today:_ new (#1181)
 
@@ -2222,7 +2225,7 @@ _Today:_ new (#1181)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
-| IS-501 | Settings → Files: the campaign's storage at the top ("9.0 MB stored, in 5 files", of it "2.0 MB not used by any page"), then every stored picture, map image, handout and attachment with its page, who added it and when, its size, the address it was downloaded from, and where it is used. A grid (a thumbnail for a picture or map, the first lines of a text file, a PDF icon with its page count) or a table. Filters: kind, where, uploaded or downloaded, added by, page, not used, handouts only; sorted newest, oldest, largest or smallest. "In use" and "Not used by any page" are separate lists. "Open" shows a picture in a viewer with zoom (Zoom out, Fit, Zoom in), and a PDF or text file in a new tab. "Remove" on a file in use shows the lines of text that would break and asks; on a file nothing uses it asks plainly (#1181) | GM | #1181 | empty; grid; table; orphans; filtered to nothing; viewer; remove in use / not in use / failed / cancelled; load failed |
+| IS-520 | Settings → Files: the campaign's storage at the top ("9.0 MB stored, in 5 files", of it "2.0 MB not used by any page"), then every stored picture, map image, handout and attachment with its page, who added it and when, its size, the address it was downloaded from, and where it is used. A grid (a thumbnail for a picture or map, the first lines of a text file, a PDF icon with its page count) or a table. Filters: kind, where, uploaded or downloaded, added by, page, not used, handouts only; sorted newest, oldest, largest or smallest. "In use" and "Not used by any page" are separate lists. "Open" shows a picture in a viewer with zoom (Zoom out, Fit, Zoom in), and a PDF or text file in a new tab. "Remove" on a file in use shows the lines of text that would break and asks; on a file nothing uses it asks plainly (#1181) | GM | #1181 | empty; grid; table; orphans; filtered to nothing; viewer; remove in use / not in use / failed / cancelled; load failed |
 
 <a id="sess-1"></a>
 ### SESS-1 · Session: proposed (voting on a time)
@@ -2403,6 +2406,7 @@ _Today:_ SessionDetail completed: summary, highlights, loot & XP, attendance
 | SE-105 | Highlights list: quote or moment | member | `SessionHighlights.jsx:279-300` | quote renders "“text” — speaker"; moment renders plain text; optional timestamp shown · also: CAMP-5 |
 | SE-111 | Highlights load/action error text | member/GM | `SessionHighlights.jsx:159-160` |  |
 | SE-113 | Highlights panel absent entirely for a non-GM with nothing approved | player | `SessionHighlights.jsx:138-140` |  |
+| SE-162 | Players: the line of the night first and marked with a small "Line of the night" label (and its vote count once a vote has closed); while voting is open a quiet "Vote for the line of the night · closes <when>" and, on each approved highlight, a "Vote for this line" / "Your vote" button (`aria-pressed`) that changes or withdraws the vote; counts hidden until it closes (#1191) | member | `ReadHighlights.jsx`, `session/lineOfTheNight.jsx` | GM's choice; voting open, no vote yet; voting open, my vote; closed with a winner; closed with no winner |
 
 **Planned** (2)
 
@@ -2474,6 +2478,8 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 | SE-108 | GM: Add a highlight | GM | `SessionHighlights.jsx:148-156,173-225` | kind select (Quote/Moment), speaker (quote only), optional timestamp, required text; inline add-error · also: CAMP-5 |
 | SE-109 | GM: Edit a highlight | GM | `SessionHighlights.jsx:236-277` | same fields, inline |
 | SE-110 | GM: Delete a highlight | GM | `SessionHighlights.jsx:115-124,307-309` | `confirm("Delete this highlight?")`; **there is no separate reject/unapprove-one action** — see Notes |
+| SE-160 | GM: "Line of the night" toggle on each approved highlight: marks it, marking another moves the mark, pressing the marked one clears it (`aria-pressed`; named "Make this the line of the night" / "This is the line of the night") (#1191) | GM | `ReviewHighlights.jsx` | GM mode, or a closed vote; not on a draft; with vote counts beside it after a vote |
+| SE-161 | GM: vote state on the Review highlights: "Voting closes <day, time>" with "Close voting now"; "Voting for the line of the night opens when you approve the summary."; after close "It was a tie." / "No one voted." with "Pick the line of the night." (#1191) | GM | `ReviewHighlights.jsx` | waiting; open; closed with a winner; closed tie; closed no votes |
 | SE-112 | "No highlights recorded yet." empty state | GM only (non-GM sees no panel at all when empty, `:138-140`) | `SessionHighlights.jsx:228` |  |
 | SE-142 | Attendance auto-fill banner | GM | `SessionDetail.jsx:2400-2463` | completed sessions only; lists proposed attendees with a "spoke" / "in channel, silent" source badge; unmatched-speaker names listed separately; result text after Apply; error banner |
 | SE-143 | GM: Apply attendance auto-fill proposals | GM | `SessionDetail.jsx:2439-2450` | disabled with nothing to apply |
@@ -2499,7 +2505,7 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 |---|---|---|---|---|
 | IS-005 | Post-session checklist (six items) | GM | `shell.html:219-227` | per-item pending/done |
 | IS-170 | GM names an unnamed speaker ("Speaker A") in transcript review, seeded by room-mic capture | GM | #542 (seed: #422's character pin) | — |
-| IS-214 | GM digest of submitted stars/wishes on the session page | GM | #122 | — |
+| IS-214 | GM digest of submitted stars/wishes on the session page | GM | #122 | Review tab, "Stars and wishes": a name only where signed; "No stars or wishes yet." when empty |
 | IS-232 | Pronoun shown in attendance | GM | #653 | — |
 | IS-233 | Pronoun shown on transcript speaker labels | GM | #653 | — |
 | IS-236 | GM sees, per session, which character each member was running | GM | #422 (backend since #330) | — |
@@ -2880,6 +2886,7 @@ _Today:_ RecordingPanel; recording source (#542)
 | SE-157 | Recording panel has no lifecycle gate at all | GM | `RecordingPanel.jsx:207` | renders (and Start/Stop remain live) on a session of *any* status, including completed and cancelled — see Notes · also: SESS-5 |
 | SE-158 | GM: "Remind who hasn't answered" button under "Are you in?" (D302) | GM | `RemindUnanswered.jsx`; mounted `ConfirmedView.jsx` | shown only while someone besides the GM is unanswered; disabled with the reason inside 12 hours of the last nudge; busy "Reminding…"; after sending "Reminded 5 people at 8:02 pm." in the reader's zone; with nobody linked to Discord "None of them has linked Discord, so they were reminded in Quest Board."; the server's 409 sentence shown on a refusal |
 | SE-159 | GM: the same "Remind who hasn't answered" button on This week, under the next confirmed session's "Are you in?" (D302) | GM | `RemindUnanswered.jsx`; mounted `ThisWeek.jsx` | same rules as SE-158; fed by `gm.rsvp_nudged_at` and `gm.unanswered_players` of the This week payload, absent for a player |
+| SE-163 | GM: change who was involved when rewording an event (#1190) | GM | `ReviewEvents.jsx`, `EventPeople.jsx` | the Reword box also lists the event's people as removable chips (each "Remove <name>") and an "Add someone" combobox over `GET …/event-people` (debounced, characters first, faint detail such as "played by Dana" or "NPC page"; Enter adds the highlighted row, a name nothing matches is offered as "Add “…”"; up to 12); an empty list reads "No one in particular" and saves `actors: []`, an untouched list sends no `actors`; the row shows the people, marks a change "People changed" (or "Reworded"), and keeps the model's people behind "Corrected by you" ("People were: …"); Escape closes the list, a second Escape cancels the reword; the read-only event log shows the corrected people |
 
 **Planned** (4)
 
@@ -3631,8 +3638,8 @@ _Today:_ `/campaigns/:id/wiki/:entryId/edit`
 | IS-127 | GM block generalises into a visibility block: any block can target any chosen audience, picked from a menu | editor | #593 comment | — |
 | IS-129 | Editor shows each block's audience at a glance | editor | #593 comment | — |
 | IS-399 | Two pages that would share a name each carry their kind after it — "Kettlebridge (town)", "Kettlebridge (boat)" — and the bare name becomes a disambiguation page listing them, so a saved link still lands somewhere useful | GM, member | #659 owner review 2026-09-21 (D72) | making the second page (the first is renamed, and says so); the disambiguation page; a link to the bare name · also: WIKI-3 |
-| IS-499 | "Bring it in" in the editor: a picture written as an outside address (`![alt](https://…)`, or a bare picture address on its own line) is offered above the text, "A picture here is on another site." with "Bring it in" naming it ("wren.png · example.com"), "Bring them all in" when there are several, and the line "Bringing a picture in copies it to this server." The server downloads it once, stores it as the page's file, and the text is rewritten to the stored address. The picture button also opens a small panel, "Choose a file" or "Or a web address" with "Bring it in", which puts the stored picture in at the caret. A refusal shows the server's plain reason (422), or that too many were brought in just now (429). Only https addresses are offered. Not offered to a player whose edit would only be a suggestion, where only the GMs add pictures, or on a page not made yet (#1181) | member who may edit | #1181 | one picture; several; bare address; refused (422); limit (429); not https; panel open, Escape; hidden for a suggester |
-| IS-500 | Where Settings → Wiki limits pictures and files to the GMs, a player's editor has no picture button, no "Choose a picture" or "Change it" on the page's own picture, no Bring it in, and a pasted picture says "Only the GMs of this campaign can add pictures and files." (#1181) | player | #1181 | GMs only; everyone who can edit |
+| IS-517 | "Bring it in" in the editor: a picture written as an outside address (`![alt](https://…)`, or a bare picture address on its own line) is offered above the text, "A picture here is on another site." with "Bring it in" naming it ("wren.png · example.com"), "Bring them all in" when there are several, and the line "Bringing a picture in copies it to this server." The server downloads it once, stores it as the page's file, and the text is rewritten to the stored address. The picture button also opens a small panel, "Choose a file" or "Or a web address" with "Bring it in", which puts the stored picture in at the caret. A refusal shows the server's plain reason (422), or that too many were brought in just now (429). Only https addresses are offered. Not offered to a player whose edit would only be a suggestion, where only the GMs add pictures, or on a page not made yet (#1181) | member who may edit | #1181 | one picture; several; bare address; refused (422); limit (429); not https; panel open, Escape; hidden for a suggester |
+| IS-518 | Where Settings → Wiki limits pictures and files to the GMs, a player's editor has no picture button, no "Choose a picture" or "Change it" on the page's own picture, no Bring it in, and a pasted picture says "Only the GMs of this campaign can add pictures and files." (#1181) | player | #1181 | GMs only; everyone who can edit |
 
 **Also shown or reached here** (22): IS-026 (WIKI-3), IS-042 (WIKI-3), IS-148 (CAMP-20), IS-415 (WIKI-19), IS-441 (SESS-7), WK-019 (CAMP-6), WK-020 (CAMP-6), WK-040 (WIKI-3), WK-042 (WIKI-6), WK-119 (WIKI-3), WK-120 (WIKI-3), WK-121 (WIKI-3), WK-122 (WIKI-3), WK-123 (WIKI-3), WK-124 (WIKI-3), WK-125 (WIKI-3), WK-126 (WIKI-3), WK-127 (WIKI-3), WK-128 (WIKI-3), WK-129 (WIKI-3), WK-130 (WIKI-3), WK-131 (WIKI-3)
 
@@ -4032,7 +4039,7 @@ _Today:_ new (#593)
 | IS-058 | Wiki health: orphan pages that nothing links to | GM | #593 | — |
 | IS-059 | Wiki health: stale pages, e.g. "last edited in session 3, appeared in session 12" | GM | #593 | — |
 | IS-060 | Merge duplicate articles: keep both names as aliases, repoint their links | GM | #593 | — · also: WIKI-6 |
-| IS-497 | Wiki health: "Pictures still on other sites", the pages whose text links a picture on another site, each with the sites it is on ("The Heron Stairs · 2 pictures on a.example, b.example") and a "Bring it in" button. One press downloads the page's outside pictures once, stores them as the page's files and rewrites the text to the stored copies as the GM's own edit. The row becomes one quiet line, "Brought in 2 pictures on The Heron Stairs.", with what is still outside and what could not be fetched (in the server's words), and an Undo that puts the page back, refused with a sentence if the page changed since (the pattern of IS-056's Link it). A page whose pictures are gone says so and the row goes. A refusal (422) or the fetch limit (429) keeps the row and says why (#1181) | GM | #1181 | one picture ("1 picture"); several; some failed; all failed; Undo; Undo refused (409); page gone (404); fetch limit |
+| IS-519 | Wiki health: "Pictures still on other sites", the pages whose text links a picture on another site, each with the sites it is on ("The Heron Stairs · 2 pictures on a.example, b.example") and a "Bring it in" button. One press downloads the page's outside pictures once, stores them as the page's files and rewrites the text to the stored copies as the GM's own edit. The row becomes one quiet line, "Brought in 2 pictures on The Heron Stairs.", with what is still outside and what could not be fetched (in the server's words), and an Undo that puts the page back, refused with a sentence if the page changed since (the pattern of IS-056's Link it). A page whose pictures are gone says so and the row goes. A refusal (422) or the fetch limit (429) keeps the row and says why (#1181) | GM | #1181 | one picture ("1 picture"); several; some failed; all failed; Undo; Undo refused (409); page gone (404); fetch limit |
 
 <a id="wiki-17"></a>
 ### WIKI-17 · Recent changes
@@ -4693,7 +4700,7 @@ _Today:_ new (#1181, Q181)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
-| IS-502 | Admin → Files: the server's stored files across campaigns, largest first, as a table of campaign, kind, size, who added it, the address it was downloaded from and whether anything uses it, under the server's notice that looking inside is recorded. "Preview" and "Open" are buttons on each row; each calls the server, which writes the audit log, and the row then shows the result with "Recorded in the audit log." and how long the address works. Filters: campaign, uploaded or downloaded, not used; sorted by size or date; a hundred at a time (#1181) | admin | #1181, Q181 | list; filtered; previewed; opened; PDF; failed; empty; more |
+| IS-521 | Admin → Files: the server's stored files across campaigns, largest first, as a table of campaign, kind, size, who added it, the address it was downloaded from and whether anything uses it, under the server's notice that looking inside is recorded. "Preview" and "Open" are buttons on each row; each calls the server, which writes the audit log, and the row then shows the result with "Recorded in the audit log." and how long the address works. Filters: campaign, uploaded or downloaded, not used; sorted by size or date; a hundred at a time (#1181) | admin | #1181, Q181 | list; filtered; previewed; opened; PDF; failed; empty; more |
 
 ## EXT — outside the web app (listed so nothing is forgotten)
 

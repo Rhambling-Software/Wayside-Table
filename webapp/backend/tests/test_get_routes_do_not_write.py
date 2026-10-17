@@ -70,10 +70,10 @@ _QUEUE_WRITES = {"enqueue", "delay", "apply_async", "send_task"}
 _STATEMENTS = {"update", "insert", "delete", "pg_insert"}
 
 # (router module, function name) -> why a GET is allowed to write.
-_UNREVIEWED = "found by the scan, not yet reviewed"
-_ENSURE_BUILTIN = (
-    "lazy seed: defs.ensure_builtin() inserts the built-in sheet definitions "
-    "if missing, then commits; idempotent, no per-request state (could move to startup)"
+_EXPORT_AUDIT = (
+    "audit row per download (content_pack.export): the download is the event "
+    "being recorded, so the write is the point; GM/admin only, and the row is "
+    "the only thing written (#1178, reviewed)"
 )
 ALLOWED: dict[tuple[str, str], str] = {
     # Named in #1163 as probably fine, each confirmed by reading the handler.
@@ -86,34 +86,19 @@ ALLOWED: dict[tuple[str, str], str] = {
         "creates the platform link"
     ),
     ("campaigns", "download_lore_image"): (
-        "lazy migration of a legacy image_url to the private image route on first "
-        "read; idempotent, changes no content"
+        "legacy-image move: a picture stored before #894 under the public media "
+        "path is moved into the private store, and its image_url rewritten to the "
+        "authorised route, on first read. Idempotent, changes no content, and "
+        "moves a file on disk, which a SQL migration cannot do safely (#1178: "
+        "left as is; a one-off startup sweep would be the way to remove it)"
     ),
-    ("campaigns", "get_ownership_offer"): (
-        "lazy expiry: resolves a stale open offer on read and commits it so the "
-        "resolution sticks (could be computed in memory without the commit)"
+    ("sheets", "list_creations"): (
+        "clears character creations left untouched for 30 days (sheet_creation."
+        "clear_stale) before listing them; a read that deletes. Not yet moved "
+        "to a Beat task (#1178 follow-up)"
     ),
-    ("sheets", "editable_sheets"): _ENSURE_BUILTIN,
-    ("sheets", "campaign_definitions"): _ENSURE_BUILTIN,
-    ("sheets", "list_creations"): _ENSURE_BUILTIN,
-    ("sheets", "admin_definitions"): _ENSURE_BUILTIN,
-    (
-        "campaigns",
-        "get_cached_name_options",
-    ): (
-        "planning names: reads the Redis cache, and records a generation_results "
-        "row for the set it serves (more than a cache write: a row per call, and "
-        "a synchronous LLM run on a cold cache); GM only. Worth a POST"
-    ),
-    # Found by the scan; not in the issue.
-    ("admin", "get_secrets_health"): _UNREVIEWED
-    + " (audit_encrypted_settings upgrades plaintext secrets and commits)",
-    ("content_packs", "export_campaign_pack"): _UNREVIEWED
-    + " (writes a content_pack.export audit row)",
-    ("content_packs", "export_pack_admin"): _UNREVIEWED
-    + " (writes a content_pack.export audit row)",
-    ("users", "get_server_owner"): _UNREVIEWED
-    + " (lazy expiry of a server-ownership offer, as for a campaign's)",
+    ("content_packs", "export_campaign_pack"): _EXPORT_AUDIT,
+    ("content_packs", "export_pack_admin"): _EXPORT_AUDIT,
 }
 
 

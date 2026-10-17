@@ -48,10 +48,12 @@ import {
   savePendingCorrections,
   unapproveSessionContent,
 } from "../../api/sessions.js";
+import { fetchSessionFeedback } from "../../api/feedback.js";
 import { fetchSessionHighlights } from "../../api/highlights.js";
 import { fetchShelf } from "../../api/shelf.js";
 import {
   HIGHLIGHTS,
+  STARS_AND_WISHES,
   STILL_TO_DO,
   THE_EVENTS,
   THE_RECORDING,
@@ -61,6 +63,7 @@ import {
 import { useMinute } from "../../utils/when.js";
 import PendingBanner from "./PendingBanner.jsx";
 import ReviewEvents from "./ReviewEvents.jsx";
+import ReviewFeedback from "./ReviewFeedback.jsx";
 import ReviewHighlights from "./ReviewHighlights.jsx";
 import ReviewRecording from "./ReviewRecording.jsx";
 import ReviewSummary from "./ReviewSummary.jsx";
@@ -94,6 +97,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
   const shelf = useRead(fetchShelf, id);
   const highlights = useRead(fetchSessionHighlights, id);
   const attendance = useRead(fetchAttendance, id);
+  const feedback = useRead(fetchSessionFeedback, id);
   const speakers = useRead(fetchSpeakerStats, session.transcript ? id : null);
 
   const { load: loadPending } = pending;
@@ -339,6 +343,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
 
       <Section id="events" title={<><Icon name="events" /> {THE_EVENTS}</>}>
         <ReviewEvents
+          sessionId={id}
           log={log}
           run={run}
           pending={pending}
@@ -356,6 +361,10 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
 
       <Section id="highlights" title={<><Icon name="highlights" /> {HIGHLIGHTS}</>}>
         <ReviewHighlights session={session} members={members} read={highlights} />
+      </Section>
+
+      <Section id="feedback" title={<><Icon name="recap" /> {STARS_AND_WISHES}</>}>
+        <ReviewFeedback read={feedback} />
       </Section>
 
       {asking === "approve" && (

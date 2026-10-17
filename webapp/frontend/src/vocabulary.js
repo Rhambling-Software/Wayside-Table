@@ -399,6 +399,8 @@ export const SHOWN_AT_THE_TABLE = "Shown at the table";
 export const LOOT_AND_XP = "Loot & XP";
 /** Who actually came — attendance, not who said they would (SE-145). */
 export const WHO_WAS_THERE = "Who was there";
+/** What the players said when asked for one star and one wish (IS-214), for the GM. */
+export const STARS_AND_WISHES = "Stars and wishes";
 /**
  * "Does this look right?" (D96): the table's three answers about a summary,
  * in the words the page says them. The keys are the API's.
