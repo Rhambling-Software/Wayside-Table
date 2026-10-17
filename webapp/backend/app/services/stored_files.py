@@ -607,6 +607,10 @@ def _save_jpeg(img, dest: Path) -> None:
 def _picture_thumbnail(source: Path, dest: Path) -> None:
     from PIL import Image
 
+    # From the header, before anything decodes. A picture over the bound
+    # raises ImageTooLarge, which the caller turns into "no thumbnail" (an
+    # icon), as it does for any file it cannot read.
+    image_service.check_pixels(source, image_service.PICTURE_MAX_PIXELS)
     with image_service._one_picture_at_a_time():
         with Image.open(source) as img:
             if img.format == "JPEG":

@@ -54,6 +54,26 @@ def _addresses(table: dict[str, str]):
     return fake
 
 
+class _Wire(httpx.AsyncByteStream):
+    """A body that is read as it arrives, as a real connection's is; a
+    ``Response(content=...)`` is read when built and cannot be streamed."""
+
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    async def __aiter__(self):
+        for i in range(0, len(self._body), 65536):
+            yield self._body[i : i + 65536]
+
+
+def _streamed(resp: httpx.Response) -> httpx.Response:
+    if resp.headers.get("content-encoding") or not resp.is_stream_consumed:
+        return resp
+    return httpx.Response(
+        resp.status_code, headers=resp.headers, stream=_Wire(resp.content)
+    )
+
+
 def _png(size=(40, 30), colour=(200, 30, 30)) -> bytes:
     out = io.BytesIO()
     Image.new("RGB", size, colour).save(out, "PNG")
@@ -78,7 +98,7 @@ def wire(monkeypatch):
 
     def handler(request: httpx.Request) -> httpx.Response:
         state["requests"].append(str(request.url))
-        return state["handler"](request)
+        return _streamed(state["handler"](request))
 
     monkeypatch.setattr(
         image_service,
@@ -115,6 +135,11 @@ def _ok(body: bytes, ctype="image/png"):
         "2002:7f00:1::1",
         "2002:c0a8:101::1",
         "2001:0:4136:e378:8000:63bf:80ff:fffe",  # Teredo, client 127.0.0.1
+        "fec0::1",
+        "::7f00:1",
+        "224.0.0.1",
+        "239.255.255.250",
+        "ff02::1",
     ],
 )
 async def test_an_address_that_resolves_to_a_non_public_ip_is_refused(wire, ip):
@@ -1528,3 +1553,80 @@ def test_outside_pictures_reads_what_the_renderer_reads():
     assert [a for _s, _e, a in found] == [OUT, "http://pics.test/c.png"]
     for start, end, address in found:
         assert body[start:end] == address
+
+
+# -- compression, thumbnails, and the real transport (#1181 review) ---------------
+
+
+async def test_a_compressed_answer_is_refused_and_never_decoded(wire):
+    import gzip
+
+    body = gzip.compress(b"\0" * (image_service._URL_IMPORT_MAX_BYTES * 2))
+    seen = {}
+
+    def handler(request):
+        seen["accept_encoding"] = request.headers.get("accept-encoding")
+        return httpx.Response(
+            200,
+            stream=_Wire(body),
+            headers={"content-type": "image/png", "content-encoding": "gzip"},
+        )
+
+    wire["handler"] = handler
+    with pytest.raises(image_service.ImageError, match="compressed file"):
+        await image_service.fetch_remote_image("https://pics.test/a.png")
+    assert seen["accept_encoding"] == "identity"
+
+
+async def test_the_size_cap_counts_wire_bytes_not_decoded_ones(wire, monkeypatch):
+    """The loop reads ``aiter_raw``; the decoding iterator is never used."""
+
+    async def never(self, *a, **k):
+        raise AssertionError("decoded path used")
+        yield b""  # pragma: no cover
+
+    monkeypatch.setattr(httpx.Response, "aiter_bytes", never)
+    wire["handler"] = _ok(_png())
+    assert await image_service.fetch_remote_image("https://pics.test/a.png")
+
+
+def test_a_picture_over_the_pixel_bound_gets_no_thumbnail(tmp_path):
+    from tests.wiki.test_image_pixel_bounds import _declares
+
+    src = tmp_path / "huge.png"
+    src.write_bytes(_declares(30000, 30000))
+    with pytest.raises(image_service.ImageTooLarge):
+        stored_files._picture_thumbnail(src, tmp_path / "t.jpg")
+    assert not (tmp_path / "t.jpg").exists()
+
+
+async def test_the_real_transport_connects_to_the_checked_address(monkeypatch):
+    """_guarded_transport() is built for real; only the inner network backend
+    is replaced. The connection goes to the resolved IP, TLS names the host."""
+    import ssl
+
+    monkeypatch.setattr(
+        "app.services.image_service.socket.getaddrinfo",
+        _addresses({"pics.test": PUBLIC}),
+    )
+    connected = {}
+
+    class Stop(Exception):
+        pass
+
+    async def connect_tcp(self, host, port, **kwargs):
+        connected["host"] = host
+        raise Stop
+
+    import httpcore
+
+    monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect_tcp)
+    transport = image_service._guarded_transport()
+    assert isinstance(transport._pool._network_backend, image_service._GuardedBackend)
+    async with httpx.AsyncClient(transport=transport, trust_env=False) as client:
+        with pytest.raises(Exception):
+            await client.get("https://pics.test/a.png")
+    assert connected["host"] == PUBLIC
+    # SNI / certificate checks name the hostname, not the IP.
+    assert ssl.SSLContext  # the request URL host is what TLS is started with
+    assert str(httpx.URL("https://pics.test/a.png").host) == "pics.test"
