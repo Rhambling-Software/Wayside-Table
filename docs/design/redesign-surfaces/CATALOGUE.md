@@ -2476,7 +2476,7 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 |---|---|---|---|---|
 | IS-005 | Post-session checklist (six items) | GM | `shell.html:219-227` | per-item pending/done |
 | IS-170 | GM names an unnamed speaker ("Speaker A") in transcript review, seeded by room-mic capture | GM | #542 (seed: #422's character pin) | — |
-| IS-214 | GM digest of submitted stars/wishes on the session page | GM | #122 | — |
+| IS-214 | GM digest of submitted stars/wishes on the session page | GM | #122 | Review tab, "Stars and wishes": a name only where signed; "No stars or wishes yet." when empty |
 | IS-232 | Pronoun shown in attendance | GM | #653 | — |
 | IS-233 | Pronoun shown on transcript speaker labels | GM | #653 | — |
 | IS-236 | GM sees, per session, which character each member was running | GM | #422 (backend since #330) | — |

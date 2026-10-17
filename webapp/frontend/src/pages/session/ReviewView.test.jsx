@@ -19,6 +19,7 @@ import * as sessionsApi from "../../api/sessions.js";
 import * as campaignsApi from "../../api/campaigns.js";
 import * as shelfApi from "../../api/shelf.js";
 import * as highlightsApi from "../../api/highlights.js";
+import * as feedbackApi from "../../api/feedback.js";
 import { ApiError } from "../../api/client.js";
 import { RECOMPOSE_POLL_MS } from "./ReviewView.jsx";
 import {
@@ -87,6 +88,7 @@ vi.mock("../../api/highlights.js", () => ({
   updateHighlight: vi.fn(),
   deleteHighlight: vi.fn(),
 }));
+vi.mock("../../api/feedback.js", () => ({ fetchSessionFeedback: vi.fn() }));
 vi.mock("../../api/loot.js", () => ({
   fetchSessionLoot: vi.fn(),
   fetchSessionXp: vi.fn(),
@@ -178,6 +180,7 @@ beforeEach(() => {
   sessionsApi.pinCharacter.mockResolvedValue(undefined);
   shelfApi.fetchShelf.mockResolvedValue(SHELF);
   highlightsApi.fetchSessionHighlights.mockResolvedValue(DRAFT_HIGHLIGHTS);
+  feedbackApi.fetchSessionFeedback.mockResolvedValue({ items: [], count: 0 });
   highlightsApi.createHighlight.mockResolvedValue({});
   highlightsApi.updateHighlight.mockResolvedValue({});
   highlightsApi.deleteHighlight.mockResolvedValue(undefined);
@@ -198,6 +201,7 @@ describe("the Review tab", () => {
     expect(await section("The events it was built from")).toBeInTheDocument();
     expect(await section("Who was there")).toBeInTheDocument();
     expect(await section("Highlights")).toBeInTheDocument();
+    expect(await section("Stars and wishes")).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent.trim())).toEqual([
       "Still to do",
       "The recording",
@@ -205,6 +209,7 @@ describe("the Review tab", () => {
       "The events it was built from",
       "Who was there",
       "Highlights",
+      "Stars and wishes",
     ]);
     const tabs = screen.getByRole("navigation", { name: "This session" });
     expect(within(tabs).getByRole("link", { name: "Review" })).toHaveAttribute("aria-current", "page");
@@ -939,6 +944,34 @@ describe("the events", () => {
     const fold = within(rec).getByText("The full transcript").closest("details");
     expect(fold).toHaveAttribute("open");
     await waitFor(() => expect(within(fold).getAllByRole("listitem")[0]).toHaveFocus());
+  });
+});
+
+/* ── Stars and wishes (IS-214) ────────────────────────────────────────────── */
+
+describe("stars and wishes", () => {
+  it("says so when nobody has answered", async () => {
+    renderReview();
+    const sec = await section("Stars and wishes");
+    expect(await within(sec).findByText("No stars or wishes yet.")).toBeInTheDocument();
+  });
+
+  it("names an author only where the server sent a name", async () => {
+    feedbackApi.fetchSessionFeedback.mockResolvedValue({
+      count: 2,
+      items: [
+        { star: "The bridge", wish: "Fewer maps", signed_by: "Priya Raghunathan", created_at: "2026-09-10T17:00:00Z" },
+        { star: "The ferry", wish: null, signed_by: null, created_at: "2026-09-10T18:00:00Z" },
+      ],
+    });
+    renderReview();
+    const sec = await section("Stars and wishes");
+    expect(await within(sec).findByText("The bridge")).toBeInTheDocument();
+    expect(within(sec).getByText("Fewer maps")).toBeInTheDocument();
+    expect(within(sec).getByText("Priya Raghunathan")).toBeInTheDocument();
+    expect(within(sec).getByText("The ferry")).toBeInTheDocument();
+    expect(within(sec).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(sec).queryByText("Wish", { selector: ".faint" })).toBeInTheDocument();
   });
 });
 

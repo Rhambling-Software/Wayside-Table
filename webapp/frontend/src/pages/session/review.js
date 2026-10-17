@@ -19,6 +19,7 @@
 import { countWord, countWordCap } from "../../components/session/words.js";
 import {
   HIGHLIGHTS,
+  STARS_AND_WISHES,
   STILL_TO_DO,
   THE_EVENTS,
   THE_RECORDING,
@@ -45,6 +46,7 @@ export const reviewSections = () => [
   { id: "events", label: THE_EVENTS },
   { id: "who", label: WHO_WAS_THERE },
   { id: "highlights", label: HIGHLIGHTS },
+  { id: "feedback", label: STARS_AND_WISHES },
 ];
 
 /* ── D95: one approval ────────────────────────────────────────────────────── */
