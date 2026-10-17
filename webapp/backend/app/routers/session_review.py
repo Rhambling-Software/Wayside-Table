@@ -18,16 +18,26 @@ enough; the recompose endpoint they work with stays where it is.
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, get_session_for_gm
 from app.concurrency import require_unmodified_since
 from app.database import get_db
+from app.models.audience import AUDIENCE_TABLE
+from app.models.campaign import CampaignMember
+from app.models.campaign_character import CampaignCharacter
+from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import Session
 from app.models.session_summary_version import SessionSummaryVersion
 from app.models.user import User
-from app.schemas.session_beat import PendingCorrectionsPut, PendingCorrectionsResponse
+from app.schemas.session_beat import (
+    EventPeopleResponse,
+    EventPerson,
+    PendingCorrectionsPut,
+    PendingCorrectionsResponse,
+)
 from app.schemas.text_version import (
     SummaryPutBackRequest,
     SummaryPutBackResponse,
@@ -137,6 +147,96 @@ async def discard_pending_corrections(
     """Discard every saved correction on the session (GM only). Idempotent."""
     await pending_corrections_service.clear(db, session.id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ── Who can be named on an event (#1190) ─────────────────────────────────────
+
+#: Most names one search returns. The picker is a search box, not a list of the
+#: whole wiki.
+EVENT_PEOPLE_LIMIT = 40
+
+
+def _like(q: str) -> str:
+    escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+@router.get(
+    "/sessions/{session_id}/event-people",
+    response_model=EventPeopleResponse,
+)
+async def search_event_people(
+    session_id: uuid.UUID,
+    q: str = Query(default="", max_length=100),
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> EventPeopleResponse:
+    """The names the Reword picker offers for who was involved (GM only).
+
+    The campaign's player characters and members first, then NPC pages from the
+    wiki, each group by name, and at most ``EVENT_PEOPLE_LIMIT`` in all. The
+    names are the ones extraction writes: a player is named by their character
+    where they have one and by their own name where not, so both are offered. ``q``
+    narrows by a case-insensitive substring; empty offers the first of each.
+
+    Reads only; saving the people is the Reword correction's ``actors``. Only
+    pages the table can see are offered (an NPC page for the GM alone is not),
+    since a name chosen here is shown in the event log to every member.
+    """
+    q = q.strip()
+    campaign_id = session.campaign_id
+    people: list[EventPerson] = []
+    seen: set[str] = set()
+
+    def add(name: str, kind: str, detail: str | None) -> None:
+        key = name.strip().casefold()
+        if not key or key in seen or len(people) >= EVENT_PEOPLE_LIMIT:
+            return
+        seen.add(key)
+        people.append(EventPerson(name=name.strip(), kind=kind, detail=detail))
+
+    char_query = (
+        select(CampaignCharacter.name, User)
+        .join(User, User.id == CampaignCharacter.user_id)
+        .where(CampaignCharacter.campaign_id == campaign_id)
+        .order_by(func.lower(CampaignCharacter.name), CampaignCharacter.id)
+        .limit(EVENT_PEOPLE_LIMIT)
+    )
+    if q:
+        char_query = char_query.where(CampaignCharacter.name.ilike(_like(q), escape="\\"))
+    for name, owner in (await db.execute(char_query)).all():
+        add(name, "character", f"played by {owner.effective_display_name}")
+
+    members = (
+        await db.execute(
+            select(User)
+            .join(CampaignMember, CampaignMember.user_id == User.id)
+            .where(CampaignMember.campaign_id == campaign_id)
+        )
+    ).scalars().all()
+    for user in sorted(members, key=lambda u: u.effective_display_name.casefold()):
+        name = user.effective_display_name
+        if not q or q.casefold() in name.casefold():
+            add(name, "member", None)
+
+    npc_query = (
+        select(LoreEntry.title)
+        .where(
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.deleted_at.is_(None),
+            LoreEntry.proposed_by_bot.is_(False),
+            LoreEntry.audience_kind == AUDIENCE_TABLE,
+            LoreEntry.entry_type == LoreType.npc,
+        )
+        .order_by(func.lower(LoreEntry.title), LoreEntry.id)
+        .limit(EVENT_PEOPLE_LIMIT)
+    )
+    if q:
+        npc_query = npc_query.where(LoreEntry.title.ilike(_like(q), escape="\\"))
+    for (title,) in (await db.execute(npc_query)).all():
+        add(title, "npc", "NPC page")
+
+    return EventPeopleResponse(people=people)
 
 
 # ── Summary versions (IS-379, D51) ───────────────────────────────────────────

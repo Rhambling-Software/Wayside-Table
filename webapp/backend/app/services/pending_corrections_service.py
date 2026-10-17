@@ -38,6 +38,7 @@ from app.services.summary_recompose_service import (
     ACTION_REWRITE,
     Correction,
     apply_corrections,
+    clean_actors,
 )
 
 STALE_DETAIL = (
@@ -70,7 +71,11 @@ async def load(
 def as_corrections(rows: list[SessionPendingCorrection]) -> list[Correction]:
     return [
         Correction(
-            beat_id=row.beat_id, action=row.action, summary=row.summary, kind=row.kind
+            beat_id=row.beat_id,
+            action=row.action,
+            summary=row.summary,
+            kind=row.kind,
+            actors=None if row.actors is None else tuple(row.actors),
         )
         for row in rows
     ]
@@ -98,6 +103,7 @@ async def snapshot(db: AsyncSession, session: Session) -> dict:
                 "action": row.action,
                 "summary": row.summary,
                 "kind": row.kind,
+                "actors": None if row.actors is None else list(row.actors),
                 "created_by": names.get(row.created_by),
                 "created_at": row.created_at,
                 "updated_at": row.updated_at,
@@ -108,12 +114,20 @@ async def snapshot(db: AsyncSession, session: Session) -> dict:
     }
 
 
-def _normalised(item) -> tuple[str, str | None, str | None]:
+def _normalised(
+    item,
+) -> tuple[str, str | None, str | None, tuple[str, ...] | None]:
     summary = item.summary
+    actors = getattr(item, "actors", None)
     if item.action == ACTION_REWRITE and summary is not None:
         # Stored as a regenerate would use it; apply_corrections strips too.
         summary = summary.strip()
-    return item.action, summary, item.kind
+    if actors is not None:
+        # Stored as a regenerate would use them (#1190): trimmed and de-duplicated.
+        # A name too long or too many are refused here, in a sentence, before
+        # anything is written.
+        actors = clean_actors(actors)
+    return item.action, summary, item.kind, actors
 
 
 async def replace_for_beat(
@@ -126,9 +140,9 @@ async def replace_for_beat(
 ) -> None:
     """Make *items* the saved corrections for *beat_id*, and commit.
 
-    A correction whose action is already saved with the same text and kind is
-    left as it was, so "made this morning" stays true of it; one whose text or
-    kind changed is updated and takes the editor as its maker; one no longer
+    A correction whose action is already saved with the same text, kind and
+    people is left as it was, so "made this morning" stays true of it; one whose
+    text, kind or people changed is updated and takes the editor as its maker; one no longer
     listed is deleted.
 
     Raises :class:`NoRunError`, :class:`StaleCorrectionsError`, or
@@ -171,17 +185,23 @@ async def replace_for_beat(
         list(run.beats),
         as_corrections(others)
         + [
-            Correction(beat_id=beat_id, action=action, summary=summary, kind=kind)
-            for action, summary, kind in wanted
+            Correction(
+                beat_id=beat_id,
+                action=action,
+                summary=summary,
+                kind=kind,
+                actors=actors,
+            )
+            for action, summary, kind, actors in wanted
         ],
     )
 
     now = datetime.now(timezone.utc)
-    wanted_actions = {action for action, _, _ in wanted}
+    wanted_actions = {action for action, _, _, _ in wanted}
     for action, row in mine.items():
         if action not in wanted_actions:
             await db.delete(row)
-    for action, summary, kind in wanted:
+    for action, summary, kind, actors in wanted:
         row = mine.get(action)
         if row is None:
             db.add(
@@ -192,12 +212,18 @@ async def replace_for_beat(
                     action=action,
                     summary=summary,
                     kind=kind,
+                    actors=None if actors is None else list(actors),
                     created_by=actor_id,
                 )
             )
-        elif (row.summary, row.kind) != (summary, kind):
+        elif (
+            row.summary,
+            row.kind,
+            None if row.actors is None else tuple(row.actors),
+        ) != (summary, kind, actors):
             row.summary = summary
             row.kind = kind
+            row.actors = None if actors is None else list(actors)
             row.created_by = actor_id
             row.updated_at = now
     await db.commit()

@@ -77,6 +77,10 @@ class SessionBeatResponse(BaseModel):
     """The model's kind, on a beat a GM relabelled (#607) — ``kind`` is then the
     GM's. Null when ``kind`` is the model's own."""
 
+    gm_original_actors: list[str] | None = None
+    """Who the model said was involved, on a beat whose people a GM changed
+    (#1190) — ``actors`` is then the GM's. Null when ``actors`` is the model's own."""
+
     gm_emphasised: bool = False
     """A GM marked this event as one the summary must include (#607). Composed
     on top of the compose cap, and narrated whatever ``verified`` says — the GM
@@ -90,6 +94,9 @@ class BeatAnchor(BaseModel):
 
     timestamp: str
     summary: str
+    actors: list[str] = Field(default_factory=list)
+    """Who was involved, as the event stands now: the GM's list on an event whose
+    people they corrected (#1190). Empty when the event has nobody."""
 
     model_config = {"from_attributes": True}
 
@@ -137,6 +144,11 @@ class SessionEventLogEntry(BaseModel):
 
     original_summary: str | None = None
     """GM viewers only: what the model wrote, on a ``rewritten`` row."""
+
+    original_actors: list[str] | None = None
+    """GM viewers only: who the model said was involved, on an event whose people
+    the GM changed (#1190). ``actors`` is always the corrected list, for everyone.
+    Null for a player and for an event whose people were not changed."""
 
     original_kind: str | None = None
     """GM viewers only: the model's kind, on an event the GM relabelled (#607).
@@ -342,6 +354,11 @@ class SummarisationRunResponse(BaseModel):
 # paste a paragraph of new plot the transcript never supported.
 MAX_REWRITE_CHARS = 500
 
+# Who can be named on one event, and how long a name may be (#1190). An event is
+# one thing that happened; a dozen people is a party and a half.
+MAX_EVENT_ACTORS = 12
+MAX_ACTOR_CHARS = 100
+
 
 class BeatCorrection(BaseModel):
     """One GM correction to one beat of a run.
@@ -363,6 +380,12 @@ class BeatCorrection(BaseModel):
     """The new kind, for ``relabel`` (#607) — one of ``beat_service.BEAT_TYPES``,
     where ``table_admin`` is a table note; must be absent for every other
     action. Checked in the service, for the same reason as ``summary``."""
+
+    actors: list[str] | None = Field(default=None, max_length=50)
+    """Who was involved, for ``rewrite`` (#1190). Absent or null leaves the
+    event's people as they are; an empty list is a choice (nobody, as for
+    scenery or a narrated happening). Must be absent for every other action.
+    Names, as extraction names people: a character, a member, an NPC."""
 
 
 class RecomposeRequest(BaseModel):
@@ -410,6 +433,8 @@ class PendingCorrectionItem(BaseModel):
     action: Literal["strike", "rewrite", "relabel", "emphasise", "unemphasise"]
     summary: str | None = None
     kind: str | None = None
+    actors: list[str] | None = Field(default=None, max_length=50)
+    """Who was involved, on a ``rewrite`` (#1190); see :class:`BeatCorrection`."""
 
 
 class PendingCorrectionsPut(BaseModel):
@@ -428,6 +453,9 @@ class PendingCorrectionResponse(BaseModel):
     action: str
     summary: str | None = None
     kind: str | None = None
+    actors: list[str] | None = None
+    """The people the GM set on a ``rewrite`` (#1190); null when it left them."""
+
     created_by: PersonRef | None = None
     """Null once the account that made it has gone."""
 
@@ -451,3 +479,25 @@ class PendingCorrectionsResponse(BaseModel):
     corrections: list[PendingCorrectionResponse] = Field(default_factory=list)
     updated_at: datetime | None = None
     """When the set last changed; null when it is empty."""
+
+
+# ── Who can be named on an event (#1190) ─────────────────────────────────────
+
+
+class EventPerson(BaseModel):
+    """One name the Reword picker offers."""
+
+    name: str
+    """What is stored on the event: the name extraction would write."""
+
+    kind: Literal["character", "member", "npc"]
+    detail: str | None = None
+    """A short line to tell two apart: who plays a character, the character a
+    member runs, or an NPC page's type. Display only."""
+
+
+class EventPeopleResponse(BaseModel):
+    """``GET /sessions/{id}/event-people`` — characters and members first, then
+    NPC pages, each group by name."""
+
+    people: list[EventPerson]

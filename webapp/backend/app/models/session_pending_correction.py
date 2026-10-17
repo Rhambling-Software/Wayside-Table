@@ -32,7 +32,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -77,6 +77,14 @@ class SessionPendingCorrection(Base):
 
     kind: Mapped[str | None] = mapped_column(Text, nullable=True)
     """The new kind, on a ``relabel`` only."""
+
+    actors: Mapped[list[str] | None] = mapped_column(ARRAY(Text), nullable=True)
+    """Who was involved, on a ``rewrite`` that also sets the people (#1190).
+
+    NULL leaves the event's people as they were; an empty list is a choice, the
+    event with nobody. Stored here, with the reworded sentence, so the change is
+    recorded like a reword: who made it, and when.
+    """
 
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

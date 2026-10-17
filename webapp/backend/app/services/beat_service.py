@@ -1391,6 +1391,21 @@ def render_summary_anchors(validations: list[BeatValidation]) -> list[tuple[str,
     return [(entry.timestamp, entry.summary) for entry in render_event_log(validations)]
 
 
+def render_summary_anchors_with_people(
+    validations: list[BeatValidation],
+) -> list[tuple[str, str, tuple[str, ...]]]:
+    """:func:`render_summary_anchors` with who each event involved (#1190).
+
+    The same projection of the same log, so the two cannot disagree about which
+    events anchor or in what order; the third item is the event's people as it
+    stands, which on a GM-corrected event is the GM's list.
+    """
+    return [
+        (entry.timestamp, entry.summary, tuple(entry.actors))
+        for entry in render_event_log(validations)
+    ]
+
+
 # Used only when a session produces more verified beats than the compose step
 # can hold (#334). The beat list is condensed first, and the condensing pass was
 # being handed `_WINDOW_SYSTEM_PROMPT` — which tells the model it is reading
