@@ -44,7 +44,7 @@ from app.limiter import limiter
 from app.pagination import Pagination, pagination
 from app.retention import readable_transcript
 from app.models.campaign import Campaign, CampaignMember, MemberRole
-from app.models.lore_entry import LoreAttachment
+from app.models.lore_entry import LoreAttachment, LoreEntry
 from app.models.notification import NotificationKind
 from app.models.plot_thread import QuestStatus
 from app.models.shelf_reveal import ShelfReveal
