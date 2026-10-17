@@ -110,6 +110,13 @@ _BLOCKED_NETWORKS = [
     ipaddress.ip_network("::1/128"),
     ipaddress.ip_network("fc00::/7"),
     ipaddress.ip_network("fe80::/10"),
+    # Transition prefixes that carry an IPv4 address inside them. No picture
+    # host needs one, and Python calls 64:ff9b::/96 global, so they are
+    # blocked outright (and their embedded IPv4 address is checked as well).
+    ipaddress.ip_network("64:ff9b::/96"),  # NAT64
+    ipaddress.ip_network("64:ff9b:1::/48"),  # local-use NAT64
+    ipaddress.ip_network("2002::/16"),  # 6to4
+    ipaddress.ip_network("2001::/32"),  # Teredo
 ]
 
 _URL_IMPORT_TIMEOUT = 15.0
@@ -134,8 +141,14 @@ def _is_blocked_ip(ip_str: str) -> bool:
         addr = ipaddress.ip_address(ip_str.split("%", 1)[0])
     except ValueError:
         return True
-    if addr.version == 6 and addr.ipv4_mapped is not None:
-        addr = addr.ipv4_mapped
+    if addr.version == 6:
+        embedded = [addr.ipv4_mapped, addr.sixtofour]
+        if addr.teredo is not None:
+            embedded.append(addr.teredo[1])
+        if addr in ipaddress.ip_network("64:ff9b::/96"):
+            embedded.append(ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF))
+        if any(v4 is not None and _is_blocked_ip(str(v4)) for v4 in embedded):
+            return True
     if any(addr in net for net in _BLOCKED_NETWORKS):
         return True
     return not addr.is_global

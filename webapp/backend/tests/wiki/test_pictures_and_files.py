@@ -100,6 +100,12 @@ def _ok(body: bytes, ctype="image/png"):
         "fc00::1",
         "::ffff:10.0.0.1",
         "::ffff:127.0.0.1",
+        "64:ff9b::7f00:1",
+        "64:ff9b::a00:1",
+        "64:ff9b:1::7f00:1",
+        "2002:7f00:1::1",
+        "2002:c0a8:101::1",
+        "2001:0:4136:e378:8000:63bf:80ff:fffe",  # Teredo, client 127.0.0.1
     ],
 )
 async def test_an_address_that_resolves_to_a_non_public_ip_is_refused(wire, ip):
@@ -108,6 +114,11 @@ async def test_an_address_that_resolves_to_a_non_public_ip_is_refused(wire, ip):
     with pytest.raises(image_service.ImageError, match="private or reserved"):
         await image_service.fetch_remote_image("https://pics.test/a.png")
     assert wire["requests"] == []
+
+
+def test_a_plain_public_ipv6_address_is_not_blocked():
+    assert not image_service._is_blocked_ip("2606:4700:4700::1111")
+    assert not image_service._is_blocked_ip(PUBLIC)
 
 
 async def test_a_public_address_is_fetched(wire):
