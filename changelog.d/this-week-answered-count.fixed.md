@@ -1,1 +1,0 @@
-- **[webapp] This week no longer counts the GM in "have answered".** Under "Are you in?" it now reads "4 of 5 players have answered", "No players have answered yet." when only the GM has, and nothing at a table with no players, the same as the session page. Both pages print one shared line, so they cannot drift apart again. (#1202)

@@ -1,1 +1,0 @@
-- **[webapp] Switching a campaign to "Voted by the table" no longer reopens voting on sessions already approved.** They keep the GM's pick and show no vote; votes already cast are never deleted. "N still deciding" on This week counts players only, like the "Are you in?" line.
