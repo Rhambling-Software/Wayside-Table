@@ -1,1 +1,0 @@
-- **[webapp] The Pathfinder 2e (ORC) and D&D 5e SRD 5.2.1 starter packs can be fetched from Admin → Content packs.** Each release carries them as assets and the fetch address follows the running version, so a release candidate uses its own release. The reviewed `SOURCES.md` for each pack is in `docs/content-packs/4.6.0/`. (#1200)

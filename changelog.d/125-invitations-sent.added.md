@@ -1,1 +1,0 @@
-- **[webapp] "Invite the same people" now sends each person their invitation.** Starting a campaign from another with that ticked puts "<GM> invited you to <campaign>." in each other member's bell, and emails it where their settings say so, with a link to join. Nobody is added until they accept, and a used, expired or withdrawn invitation says so instead of linking (#125).

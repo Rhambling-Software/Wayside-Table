@@ -1,1 +1,0 @@
-- **[repo] A prerelease's image job no longer reports a failure after pushing every image.** The `:latest` push was skipped with `[ … ] && …`, which made the step exit 1 for every prerelease.

@@ -1,1 +1,0 @@
-- **[bot] multidict moves to 6.9.1**, out of two advisories (PYSEC-2026-4244, CVE-2026-104874) that the daily dependency audit flagged on 15 and 16 Oct.
