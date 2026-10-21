@@ -41,7 +41,7 @@ nh3==0.3.7
 markdownify==1.2.3
 
 # ── Image processing ───────────────────────────────────────────────────────────
-Pillow==12.3.0
+Pillow==13.0.0
 python-magic==0.4.27
 
 # ── Document processing (handout PDFs, lane 8 PR 5, #734) ──────────────────────
