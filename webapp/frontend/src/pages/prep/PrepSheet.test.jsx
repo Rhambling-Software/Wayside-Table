@@ -563,7 +563,7 @@ describe("the Shelf section (D43)", () => {
     ]);
     shelfApi.updateShelfCard.mockResolvedValue({});
     renderAt();
-    await userEvent.click(await screen.findByRole("button", { name: "File in a scene: The ledger's map" }));
+    await userEvent.click(await screen.findByRole("button", { name: "File it in a scene: The ledger's map" }));
     await userEvent.click(screen.getByRole("menuitemradio", { name: "The coast road" }));
     expect(shelfApi.updateShelfCard).toHaveBeenCalledWith("s-14", "k2", { scene_id: "sc-1" });
   });
@@ -585,7 +585,7 @@ describe("the Shelf section (D43)", () => {
     shelfApi.fetchShelf.mockResolvedValue([ODILE]);
     shelfApi.updateShelfCard.mockResolvedValue({});
     renderAt();
-    await userEvent.click(await screen.findByRole("button", { name: "File in a scene: Odile Marsh" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Move to a scene: Odile Marsh" }));
     const menu = screen.getByRole("menu", { name: "File Odile Marsh in" });
     // Each scene, in the bar's order, then No scene: the one it is in is
     // there too, checked — it used to be left out.
@@ -605,7 +605,7 @@ describe("the Shelf section (D43)", () => {
     // Choosing the one it is in changes nothing; another moves it.
     await userEvent.click(within(menu).getByRole("menuitemradio", { name: "The coast road" }));
     expect(shelfApi.updateShelfCard).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "File in a scene: Odile Marsh" }));
+    await userEvent.click(screen.getByRole("button", { name: "Move to a scene: Odile Marsh" }));
     await userEvent.click(screen.getByRole("menuitemradio", { name: "Kettlebridge" }));
     expect(shelfApi.updateShelfCard).toHaveBeenCalledWith("s-14", "k1", { scene_id: "sc-2" });
   });
@@ -615,7 +615,7 @@ describe("the Shelf section (D43)", () => {
     shelfApi.fetchShelf.mockResolvedValue([ODILE]);
     shelfApi.updateShelfCard.mockResolvedValue({});
     renderAt();
-    await userEvent.click(await screen.findByRole("button", { name: "File in a scene: Odile Marsh" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Move to a scene: Odile Marsh" }));
     expect(screen.getByRole("menuitemradio", { name: "The coast road" })).toHaveAttribute("aria-checked", "true");
     await userEvent.click(screen.getByRole("menuitemradio", { name: "No scene" }));
     expect(shelfApi.updateShelfCard).toHaveBeenCalledWith("s-14", "k1", { scene_id: null });

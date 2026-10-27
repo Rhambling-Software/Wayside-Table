@@ -351,12 +351,13 @@ export function StoryNav({ body }) {
             {heads.map((h) => (
               <li key={h.id}>
                 {/* Named in words, which the disc only draws: "Chapter 2:
-                    The Accord", the same in every browser and in jsdom. */}
-                <a href={`#${h.id}`} aria-label={`Chapter ${h.n}: ${h.title}`}>
-                  <span className="qb-story__num" aria-hidden="true">
-                    {h.n}
-                  </span>
-                  {h.title}
+                    The Accord". The words are hidden text around the disc,
+                    not an aria-label, so the name contains what is seen
+                    (axe's label-content-name-mismatch, #1229). */}
+                <a href={`#${h.id}`}>
+                  <span className="sr-only">Chapter</span>{" "}
+                  <span className="qb-story__num">{h.n}</span>
+                  <span className="sr-only">:</span> {h.title}
                 </a>
               </li>
             ))}
