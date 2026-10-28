@@ -91,6 +91,37 @@ def cut_tiles(img) -> Iterator[tuple[int, int, bytes]]:
             yield x0 // TILE_SIZE, y0 // TILE_SIZE, out.getvalue()
 
 
+#: The longest side of a map's thumbnail, in pixels (#1263).
+THUMB_SIZE = 1024
+THUMB_QUALITY = 80
+
+
+def make_thumbnail(img) -> bytes:
+    """JPEG bytes of *img* scaled to fit ``THUMB_SIZE`` on its longest side
+    (never enlarged). Pure, like :func:`cut_tiles`."""
+    import io
+
+    from PIL import Image
+
+    thumb = img.convert("RGB")
+    thumb.thumbnail((THUMB_SIZE, THUMB_SIZE), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    thumb.save(out, format="JPEG", quality=THUMB_QUALITY)
+    return out.getvalue()
+
+
+def write_thumbnail(campaign_id: uuid.UUID, map_id: uuid.UUID, data: bytes) -> None:
+    """Store a thumbnail whole or not at all: a half-written one would be
+    served."""
+    from app.services import files_service
+
+    path = files_service.map_thumb_path(campaign_id, map_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name("thumb.jpg.partial")
+    partial.write_bytes(data)
+    partial.replace(path)
+
+
 #: How long a map task waits in its slot for another's picture before it
 #: gives the slot back (#1077). Long enough to take the lock from a holder
 #: that is between two maps, short next to anything else the worker does.
@@ -282,6 +313,7 @@ async def _cut_map_tiles_async(map_id: str) -> dict:
                     col_dir.mkdir(parents=True, exist_ok=True)
                     (col_dir / f"{row}.jpg").write_bytes(data)
                     tiles_written += 1
+                write_thumbnail(m.campaign_id, m.id, make_thumbnail(img))
 
             m.tiles_status = "ready"
             m.tiles_failure_reason = None
@@ -296,6 +328,60 @@ async def _cut_map_tiles_async(map_id: str) -> dict:
                 await db.commit()
             logger.warning("cut_map_tiles %s failed: %s", map_id, exc)
             return {"status": "failed", "map_id": map_id, "error": str(exc)}
+
+
+# ── Thumbnails for maps cut before there were any (#1263) ───────────────────
+
+
+@celery_app.task(name="app.tasks.map_tiles.backfill_map_thumbs")
+def backfill_map_thumbs() -> dict:
+    """Write the thumbnail of every map that has its picture and tiles but no
+    thumbnail, a map at a time under the same lock the cutting takes. Safe to
+    run any time and as often as wanted: it does nothing for a map that has
+    one. It is on the beat schedule (daily), and the deploy can run it at
+    once: ``celery -A app.tasks.celery_app call
+    app.tasks.map_tiles.backfill_map_thumbs``. When the lock is busy it stops
+    and the next run carries on."""
+    return asyncio.run(_backfill_map_thumbs())
+
+
+async def _backfill_map_thumbs() -> dict:
+    from sqlalchemy import select
+
+    from app.models.map import Map
+    from app.services import files_service
+
+    counts = {"written": 0, "failed": 0, "busy": 0}
+    async with task_session() as db:
+        rows = (
+            await db.execute(
+                select(Map.id, Map.campaign_id, Map.image_path).where(
+                    Map.tiles_status == "ready",
+                    Map.image_path.is_not(None),
+                    Map.deleted_at.is_(None),
+                )
+            )
+        ).all()
+    for map_id, campaign_id, image_path in rows:
+        if files_service.map_thumb_path(campaign_id, map_id).is_file():
+            continue
+        source = files_service.absolute_path(campaign_id, image_path)
+        if not source.is_file():
+            continue
+        try:
+            with one_map_at_a_time():
+                from PIL import Image
+
+                with Image.open(source) as img:
+                    write_thumbnail(campaign_id, map_id, make_thumbnail(img))
+            counts["written"] += 1
+        except MapLockBusy:
+            counts["busy"] += 1
+            break
+        except Exception as exc:  # noqa: BLE001 — one bad picture must not stop the rest
+            counts["failed"] += 1
+            logger.warning("backfill_map_thumbs %s failed: %s", map_id, exc)
+    return counts
 
 
 # ── A map's picture that came in an import (#991, export schema 18) ─────────

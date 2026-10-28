@@ -171,6 +171,7 @@ async def test_the_worker_checks_it_and_the_map_has_its_picture(
     assert m.tiles_failure_reason is None
     assert _names(media_root, world, m) == [
         "original.png",
+        "thumb.jpg",
         "tiles/0/0/0.jpg",
         "tiles/0/0/1.jpg",
         "tiles/0/1/0.jpg",
@@ -393,7 +394,11 @@ async def test_the_old_picture_is_served_until_the_new_one_has_passed(
     assert m.image_path.endswith(".jpg")
     # The old picture and the tiles cut from it are gone; the new one's
     # tiles are the only ones.
-    assert _names(media_root, world, m) == ["original.jpg", "tiles/0/0/0.jpg"]
+    assert _names(media_root, world, m) == [
+        "original.jpg",
+        "thumb.jpg",
+        "tiles/0/0/0.jpg",
+    ]
 
 
 async def test_a_new_picture_that_fails_leaves_the_old_one(

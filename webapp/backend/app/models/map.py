@@ -23,6 +23,11 @@ party's trail.
 * :class:`TrailStop` — one stop on a party's route (IS-077, IS-093).
   ``days_on_road`` is a **count**, never a date (D102, W5).
 
+Atlases and maps are soft-deleted (``deleted_at``/``deleted_by_id``, the wiki
+bin's pattern, #408): the row, its markers and its picture stay for the
+grace period; every read excludes it, and ``purge_trashed_maps`` does the
+real deletion. A binned atlas hides all its maps.
+
 Every audience column here is lane 7's model
 (:mod:`app.services.audience_service`), the same shape as a wiki page's own,
 read through :mod:`app.services.map_audience`.
@@ -41,6 +46,7 @@ from sqlalchemy import (
     Integer,
     Text,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -110,12 +116,29 @@ class Atlas(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    deleted_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
     audience_people: Mapped[list["AtlasAudiencePerson"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True
     )
 
     __table_args__ = (
         CheckConstraint(MAP_AUDIENCE_CHECK_SQL, name="ck_atlases_audience_kind"),
+        Index(
+            "ix_atlases_campaign_live",
+            "campaign_id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index(
+            "ix_atlases_deleted_at",
+            "deleted_at",
+            postgresql_where=text("deleted_at IS NOT NULL"),
+        ),
     )
 
 
@@ -210,6 +233,13 @@ class Map(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    deleted_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
     audience_people: Mapped[list["MapAudiencePerson"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True
     )
@@ -218,6 +248,16 @@ class Map(Base):
         CheckConstraint(MAP_AUDIENCE_CHECK_SQL, name="ck_maps_audience_kind"),
         CheckConstraint(TILE_STATUS_CHECK_SQL, name="ck_maps_tiles_status"),
         Index("ix_maps_atlas_id", "atlas_id"),
+        Index(
+            "ix_maps_campaign_live",
+            "campaign_id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index(
+            "ix_maps_deleted_at",
+            "deleted_at",
+            postgresql_where=text("deleted_at IS NOT NULL"),
+        ),
     )
 
 
@@ -385,6 +425,10 @@ class TrailStop(Base):
     Either ``marker_id`` or ``(map_id, x, y)`` names where the stop is — a
     stop need not sit on an existing marker. ``days_on_road`` is a **count**,
     never a date (D102, W5): "12 days on the road", not a calendar entry.
+
+    A stop made from a marker also stores that marker's ``map_id``/``x``/``y``
+    (#1263), so it keeps its place when the marker is removed (the FK is
+    SET NULL, and ``ck_trail_stops_where`` needs a place).
     """
 
     __tablename__ = "trail_stops"
@@ -410,6 +454,12 @@ class TrailStop(Base):
     )
     x: Mapped[float | None] = mapped_column(nullable=True)
     y: Mapped[float | None] = mapped_column(nullable=True)
+    marker_audience_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The audience kind of ``marker_id``'s marker, as it was when the stop copied
+    its place (and refreshed when the marker is removed). The stop's own place
+    outlives the marker, so this is what keeps a stop at a GM-only marker from
+    becoming visible to anyone who can see the map once the marker is gone. NULL
+    for a stop made from a map and a position."""
     days_on_road: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
