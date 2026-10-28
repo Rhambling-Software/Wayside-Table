@@ -573,10 +573,34 @@ def remove_purged_campaign_media(campaign_id: uuid.UUID) -> None:
             )
 
 
+def remove_map_files(campaign_id: uuid.UUID, map_id: uuid.UUID) -> None:
+    """Remove a purged map's picture, its tiles and anything waiting for the
+    worker to check (#1263): its whole directory. Called only once the row's
+    delete has committed. Never raises; a directory that stays is for the
+    orphan sweep to take later."""
+    import shutil
+
+    shutil.rmtree(_private_map_dir(campaign_id, map_id), ignore_errors=True)
+
+
 def map_tile_dir(campaign_id: uuid.UUID, map_id: uuid.UUID) -> Path:
     """Where :mod:`app.tasks.map_tiles` writes this map's tile pyramid — the
     real filesystem path, for the Celery task, which runs off any request."""
     return _private_map_dir(campaign_id, map_id) / "tiles"
+
+
+def map_thumb_path(campaign_id: uuid.UUID, map_id: uuid.UUID) -> Path:
+    """Where the worker writes a map's thumbnail (#1263): a JPEG whose longest
+    side is ``map_tiles.THUMB_SIZE``, beside the tiles in the map's private
+    directory. A page that shows the map in passing loads this and not the
+    original, which may be 75 MB."""
+    return _private_map_dir(campaign_id, map_id) / "thumb.jpg"
+
+
+def map_thumb_relative(campaign_id: uuid.UUID, map_id: uuid.UUID) -> str:
+    """A map thumbnail's ``relative_path``, as :func:`map_tile_relative` is for
+    a tile."""
+    return f"campaigns/{campaign_id}/maps/{map_id}/thumb.jpg"
 
 
 def map_tile_relative(

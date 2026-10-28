@@ -240,6 +240,18 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.purge_trashed_lore_entries",
             "schedule": 86400.0,  # every 24 hours
         },
+        "backfill-map-thumbs": {
+            # Thumbnails for maps cut before there were any (#1263); a no-op
+            # once every map has one.
+            "task": "app.tasks.map_tiles.backfill_map_thumbs",
+            "schedule": 86400.0,  # every 24 hours
+        },
+        "purge-trashed-maps": {
+            # Maps and atlases in the bin past their grace, and their pictures
+            # and tiles (#1263). Daily, for the reasons the wiki bin's sweep is.
+            "task": "app.tasks.reminder_tasks.purge_trashed_maps",
+            "schedule": 86400.0,  # every 24 hours
+        },
         "purge-trashed-campaigns": {
             # The campaign equivalent (#405), and by far the most destructive
             # task in this schedule — it runs the cascade across 17 child

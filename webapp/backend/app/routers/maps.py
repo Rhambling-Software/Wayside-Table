@@ -59,6 +59,24 @@ class AtlasIn(BaseModel):
     audience: AudienceIn | None = None
 
 
+class AtlasPatch(BaseModel):
+    """Any subset; what is not sent is left alone."""
+
+    name: str | None = Field(default=None, max_length=200)
+    audience: AudienceIn | None = None
+    root_map_id: uuid.UUID | None = None
+
+
+class MapPatch(BaseModel):
+    """Any subset. ``scale_label`` and ``parent_marker_id`` are cleared by an
+    explicit null."""
+
+    name: str | None = Field(default=None, max_length=200)
+    scale_label: str | None = Field(default=None, max_length=200)
+    audience: AudienceIn | None = None
+    parent_marker_id: uuid.UUID | None = None
+
+
 class MapIn(BaseModel):
     name: str = Field(max_length=200)
     scale_label: str | None = Field(default=None, max_length=200)
@@ -78,6 +96,21 @@ class MarkerIn(BaseModel):
     audience: AudienceIn | None = None
 
 
+class MarkerPatch(BaseModel):
+    """Any subset. ``line`` and the three links are cleared by an explicit
+    null; ``label``, ``kind``, ``x`` and ``y`` cannot be."""
+
+    x: float | None = None
+    y: float | None = None
+    kind: Literal["place", "quest", "note", "holding", "portal", "danger"] | None = None
+    label: str | None = Field(default=None, max_length=200)
+    line: str | None = Field(default=None, max_length=2000)
+    lore_entry_id: uuid.UUID | None = None
+    child_map_id: uuid.UUID | None = None
+    org_entry_id: uuid.UUID | None = None
+    audience: AudienceIn | None = None
+
+
 class RevealIn(BaseModel):
     audience: AudienceIn
 
@@ -86,6 +119,8 @@ class LinkIn(BaseModel):
     from_marker_id: uuid.UUID
     to_marker_id: uuid.UUID
     note: str | None = Field(default=None, max_length=500)
+    audience: AudienceIn | None = None
+    """``table`` (the default) or ``gm``: who sees the link."""
 
 
 class TrailStopIn(BaseModel):
@@ -224,6 +259,191 @@ async def create_atlas(
     return _atlas_out(atlas, roster)
 
 
+@router.patch("/{campaign_id}/atlases/{atlas_id}")
+async def update_atlas(
+    campaign_id: uuid.UUID,
+    atlas_id: uuid.UUID,
+    body: AtlasPatch,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Rename an atlas, change who sees it, or choose its first map (GM
+    only). Answers as the atlas list does."""
+    atlas = await _atlas_or_404(db, campaign_id, atlas_id)
+    fields = body.model_fields_set
+    if "name" in fields and body.name is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="An atlas needs a name.",
+        )
+    roster = await load_roster(db, campaign_id)
+    audience = None
+    if body.audience is not None:
+        audience = await _audience_or_table(roster, body.audience, current_user.id)
+    try:
+        await map_service.update_atlas(
+            db,
+            atlas,
+            name=body.name,
+            audience=audience,
+            root_map_id=body.root_map_id,
+        )
+    except MapError as exc:
+        _raise(exc)
+    await db.commit()
+    return _atlas_out(atlas, roster)
+
+
+@router.delete(
+    "/{campaign_id}/atlases/{atlas_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def delete_atlas(
+    campaign_id: uuid.UUID,
+    atlas_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """Move an atlas, and so all its maps, to the bin (GM only). Recoverable
+    until the purge; see ``GET .../maps-bin``."""
+    atlas = await _atlas_or_404(db, campaign_id, atlas_id)
+    await map_service.trash(db, atlas, deleted_by=current_user.id)
+    await _audit(
+        db,
+        "map.atlas_trashed",
+        f"Atlas '{atlas.name}' moved to the bin",
+        (current_user.id, campaign_id, "atlas", atlas.id),
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ── The bin (#1263, the wiki bin's pattern, #408) ────────────────────────────
+
+
+async def _audit(db: AsyncSession, event: str, description: str, who) -> None:
+    from app.services import audit_service
+
+    actor_id, campaign_id, target_type, target_id = who
+    await audit_service.log_event(
+        db,
+        event=event,
+        description=description,
+        actor_id=actor_id,
+        campaign_id=campaign_id,
+        target_type=target_type,
+        target_id=str(target_id),
+    )
+
+
+@router.get("/{campaign_id}/maps-bin")
+async def list_maps_bin(
+    campaign_id: uuid.UUID,
+    _current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[dict]:
+    """The maps and atlases in the bin (GM only), the newest first. Each has
+    ``kind`` (``atlas`` or ``map``), ``id``, ``name``, ``atlas_id`` and
+    ``atlas_name`` (maps; null for an atlas), ``deleted_at``, ``deleted_by``
+    (``{user_id, name}``, or null) and ``purge_at``. A map inside a binned
+    atlas is not listed: it comes back with its atlas."""
+    from app.retention import trash_purge_at
+    from app.services.settings_service import get_trash_retention_days
+
+    roster = await load_roster(db, campaign_id)
+    retention_days = await get_trash_retention_days(db)
+    atlases, maps = await map_service.list_trashed(db, campaign_id)
+    names: dict = {}
+    for m in maps:
+        if m.atlas_id not in names:
+            atlas = await map_service.get_atlas(db, m.atlas_id, include_deleted=True)
+            names[m.atlas_id] = atlas.name if atlas is not None else None
+
+    def row(kind: str, r, atlas_id, atlas_name) -> dict:
+        at = trash_purge_at(r.deleted_at, retention_days)
+        who = r.deleted_by_id
+        return {
+            "kind": kind,
+            "id": r.id,
+            "name": r.name,
+            "atlas_id": atlas_id,
+            "atlas_name": atlas_name,
+            "deleted_at": r.deleted_at.isoformat() if r.deleted_at else None,
+            "deleted_by": (
+                {"user_id": who, "name": roster.name(who) or "Deleted user"}
+                if who is not None
+                else None
+            ),
+            "purge_at": at.isoformat() if at else None,
+        }
+
+    out = [row("atlas", a, None, None) for a in atlases] + [
+        row("map", m, m.atlas_id, names.get(m.atlas_id)) for m in maps
+    ]
+    out.sort(key=lambda r: r["deleted_at"] or "", reverse=True)
+    return out
+
+
+@router.post("/{campaign_id}/atlases/{atlas_id}/restore")
+async def restore_atlas(
+    campaign_id: uuid.UUID,
+    atlas_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Take an atlas, with its maps, back out of the bin (GM only)."""
+    atlas = await map_service.get_atlas(db, atlas_id, include_deleted=True)
+    if atlas is None or atlas.campaign_id != campaign_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    if atlas.deleted_at is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="That atlas is not in the bin.",
+        )
+    await map_service.restore(db, atlas)
+    await _audit(
+        db,
+        "map.atlas_restored",
+        f"Atlas '{atlas.name}' restored from the bin",
+        (current_user.id, campaign_id, "atlas", atlas.id),
+    )
+    await db.commit()
+    roster = await load_roster(db, campaign_id)
+    return _atlas_out(atlas, roster)
+
+
+@router.post("/{campaign_id}/maps/{map_id}/restore")
+async def restore_map(
+    campaign_id: uuid.UUID,
+    map_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Take a map back out of the bin (GM only). A map whose atlas is in the
+    bin comes back with the atlas, not before."""
+    m = await map_service.get_map(db, map_id, include_deleted=True)
+    if m is None or m.campaign_id != campaign_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    if m.deleted_at is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="That map is not in the bin."
+        )
+    if await map_service.get_atlas(db, m.atlas_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Its atlas is in the bin. Restore the atlas first.",
+        )
+    await map_service.restore(db, m)
+    await _audit(
+        db,
+        "map.map_restored",
+        f"Map '{m.name}' restored from the bin",
+        (current_user.id, campaign_id, "map", m.id),
+    )
+    await db.commit()
+    roster = await load_roster(db, campaign_id)
+    return _map_out(m, roster)
+
+
 # ── Maps ─────────────────────────────────────────────────────────────────────
 
 
@@ -281,6 +501,64 @@ async def get_map(
     viewer = roster.viewer(current_user.id)
     m, _atlas = await _viewable_map(db, campaign_id, map_id, viewer)
     return _map_out(m, roster)
+
+
+@router.patch("/{campaign_id}/maps/{map_id}")
+async def update_map(
+    campaign_id: uuid.UUID,
+    map_id: uuid.UUID,
+    body: MapPatch,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Rename a map, set or clear its scale label, change who sees it, or
+    change the marker it opens from (GM only). Answers as ``GET`` does."""
+    m = await _map_or_404(db, campaign_id, map_id)
+    fields = body.model_fields_set
+    if "name" in fields and body.name is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A map needs a name.",
+        )
+    roster = await load_roster(db, campaign_id)
+    audience = None
+    if body.audience is not None:
+        audience = await _audience_or_table(roster, body.audience, current_user.id)
+    try:
+        await map_service.update_map(
+            db,
+            m,
+            fields,
+            name=body.name,
+            scale_label=body.scale_label,
+            audience=audience,
+            parent_marker_id=body.parent_marker_id,
+        )
+    except MapError as exc:
+        _raise(exc)
+    await db.commit()
+    return _map_out(m, roster)
+
+
+@router.delete("/{campaign_id}/maps/{map_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_map(
+    campaign_id: uuid.UUID,
+    map_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """Move a map to the bin (GM only). Its markers and picture stay until
+    the purge; see ``GET .../maps-bin``."""
+    m = await _map_or_404(db, campaign_id, map_id)
+    await map_service.trash(db, m, deleted_by=current_user.id)
+    await _audit(
+        db,
+        "map.map_trashed",
+        f"Map '{m.name}' moved to the bin",
+        (current_user.id, campaign_id, "map", m.id),
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{campaign_id}/maps/{map_id}/image", response_model=None)
@@ -365,6 +643,36 @@ async def download_map_tile(
     return resp
 
 
+@router.get("/{campaign_id}/maps/{map_id}/thumb")
+async def download_map_thumb(
+    campaign_id: uuid.UUID,
+    map_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """A map's thumbnail (#1263): a JPEG of at most 1024 px for a page that
+    shows the map in passing. The same audience check, redirect and caching as
+    a tile; a 404 until the worker has written it."""
+    roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(current_user.id)
+    m, _atlas = await _viewable_map(db, campaign_id, map_id, viewer)
+    if (
+        m.tiles_status != "ready"
+        or not files_service.map_thumb_path(campaign_id, map_id).is_file()
+    ):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+    resp = Response(status_code=status.HTTP_200_OK)
+    resp.headers["X-Accel-Redirect"] = files_service.internal_redirect_path(
+        files_service.map_thumb_relative(campaign_id, map_id)
+    )
+    narrower_than_table = m.audience_kind != "table"
+    resp.headers["Cache-Control"] = (
+        "private, no-store" if narrower_than_table else "private, max-age=3600"
+    )
+    return resp
+
+
 # ── Markers ──────────────────────────────────────────────────────────────────
 
 
@@ -440,7 +748,8 @@ async def create_marker(
 
 async def _check_marker_links(db: AsyncSession, campaign_id: uuid.UUID, body) -> None:
     """A marker's page, holding and zoom map are this campaign's own: an id
-    from another campaign is refused as if it did not exist."""
+    from another campaign is refused as if it did not exist, and so is a page
+    in the wiki's bin (422) and a map in the maps' bin (404)."""
     from app.models.lore_entry import LoreEntry
 
     for entry_id in (body.lore_entry_id, body.org_entry_id):
@@ -451,8 +760,109 @@ async def _check_marker_links(db: AsyncSession, campaign_id: uuid.UUID, body) ->
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail="That page isn't in this campaign.",
                 )
+            if entry.deleted_at is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="That page is in the bin. Restore it first.",
+                )
     if body.child_map_id is not None:
         await _map_or_404(db, campaign_id, body.child_map_id)
+
+
+_NOT_NULL_MARKER_FIELDS = {
+    "label": "A marker needs a label.",
+    "kind": "A marker needs a kind.",
+    "x": "A marker needs a position.",
+    "y": "A marker needs a position.",
+}
+
+
+@router.patch("/{campaign_id}/markers/{marker_id}")
+async def update_marker(
+    campaign_id: uuid.UUID,
+    marker_id: uuid.UUID,
+    body: MarkerPatch,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Edit a marker (#1260). A GM edits any; a player only her own, as a
+    note, a place or a danger, with no links, for one of her three
+    audiences. An explicit null clears ``line`` and each link. A marker the
+    caller can't see is a 404."""
+    from types import SimpleNamespace
+
+    marker = await _marker_or_404(db, campaign_id, marker_id)
+    roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(current_user.id)
+    m, atlas = await _viewable_map(db, campaign_id, marker.map_id, viewer)
+    if not map_audience.may_view_marker(viewer, marker, m, atlas):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+    fields = body.model_fields_set
+    for name, sentence in _NOT_NULL_MARKER_FIELDS.items():
+        if name in fields and getattr(body, name) is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=sentence
+            )
+
+    links = {"lore_entry_id", "child_map_id", "org_entry_id"}
+    if not viewer.is_gm:
+        if marker.created_by != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the GMs and whoever added it can change a marker.",
+            )
+        if (body.kind or marker.kind) not in PLAYER_MARKER_KINDS:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="A player's marker is a note, a place or a danger.",
+            )
+        if any(getattr(body, f) is not None for f in links):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Only a GM links a marker to a page or a map.",
+            )
+        if body.audience is not None and body.audience.kind not in (
+            PLAYER_MARKER_AUDIENCES
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Choose who sees it: just you, the party, or everyone at the table.",
+            )
+    if (
+        body.kind is not None
+        and body.kind != marker.kind
+        and marker.kind == "portal"
+        and await map_service.list_links_for_markers(db, [marker.id])
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Remove its travel links first.",
+        )
+
+    # Only the links being set are checked: a marker whose page has since gone
+    # to the bin can still be relabelled.
+    await _check_marker_links(
+        db,
+        campaign_id,
+        SimpleNamespace(
+            **{f: getattr(body, f) if f in fields else None for f in links}
+        ),
+    )
+
+    audience = None
+    if body.audience is not None:
+        audience = await _audience_or_table(roster, body.audience, current_user.id)
+    changes = {
+        f: getattr(body, f)
+        for f in ("label", "line", "kind", "x", "y", *sorted(links))
+        if f in fields
+    }
+    if audience is not None:
+        changes["revealed_at"] = None
+    await map_service.update_marker(db, marker, changes, audience=audience)
+    await db.commit()
+    return _marker_out(marker, roster)
 
 
 @router.delete(
@@ -632,10 +1042,13 @@ async def list_links(
         b = await visible(link.to_marker_id)
         if a is None or b is None:
             continue
+        if link.audience_kind == "gm" and not viewer.is_gm:
+            continue
         out.append(
             {
                 "id": link.id,
                 "note": link.note,
+                "audience": link.audience_kind,
                 "ends": [
                     {
                         "marker_id": mk.id,
@@ -666,8 +1079,18 @@ async def create_link(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="A travel link needs at least one marker on this map.",
         )
+    kind = "table" if body.audience is None else body.audience.kind
+    if kind not in ("table", "gm"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A travel link is for the table or for GMs only.",
+        )
     link = await map_service.create_link(
-        db, body.from_marker_id, body.to_marker_id, note=body.note
+        db,
+        body.from_marker_id,
+        body.to_marker_id,
+        note=body.note,
+        audience_kind=kind,
     )
     await db.commit()
     return {
@@ -675,7 +1098,34 @@ async def create_link(
         "from_marker_id": link.from_marker_id,
         "to_marker_id": link.to_marker_id,
         "note": link.note,
+        "audience": link.audience_kind,
     }
+
+
+@router.delete("/{campaign_id}/links/{link_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_link(
+    campaign_id: uuid.UUID,
+    link_id: uuid.UUID,
+    _current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """Remove a travel link (GM only). Another campaign's link is a 404."""
+    link = await map_service.get_link(db, link_id)
+    marker = (
+        await map_service.get_marker(db, link.from_marker_id)
+        if link is not None
+        else None
+    )
+    m = (
+        await map_service.get_map(db, marker.map_id, include_deleted=True)
+        if marker is not None
+        else None
+    )
+    if link is None or m is None or m.campaign_id != campaign_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    await db.delete(link)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ── Trail stops ──────────────────────────────────────────────────────────────
@@ -807,3 +1257,25 @@ async def add_trail_stop(
         "y": stop.y,
         "days_on_road": stop.days_on_road,
     }
+
+
+@router.delete(
+    "/{campaign_id}/parties/{party_id}/trail/{stop_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_trail_stop(
+    campaign_id: uuid.UUID,
+    party_id: uuid.UUID,
+    stop_id: uuid.UUID,
+    _current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """Remove a stop from a party's trail (GM only). A stop of another party,
+    or another campaign's, is a 404."""
+    await _party_or_404(db, campaign_id, party_id)
+    stop = await map_service.get_trail_stop(db, stop_id)
+    if stop is None or stop.party_id != party_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    await db.delete(stop)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
