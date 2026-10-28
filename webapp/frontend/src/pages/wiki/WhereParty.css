@@ -1,0 +1,5 @@
+/* The stops under "Where the party is" on the party page (IS-112). */
+.wiki-where__trail {
+  margin: var(--sp-2) 0 0;
+  padding-left: 1.4em;
+}

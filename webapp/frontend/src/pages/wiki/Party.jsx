@@ -93,6 +93,7 @@ import {
 import { fetchQuestPages } from "../../api/planning.js";
 import { PARTY, WIKI } from "../../vocabulary.js";
 import "./Article.css";
+import WhereParty from "./WhereParty.jsx";
 import "./Party.css";
 
 const LEAVE_REASONS = [
@@ -1385,6 +1386,9 @@ export default function Party() {
     <div className="leaf__main">
       <SectionBoundary name="The party">
         <Overview campaignId={campaignId} party={party} fund={fund} poolXp={poolXp} quests={activeQuests} />
+      </SectionBoundary>
+      <SectionBoundary name="Where the party is">
+        <WhereParty campaignId={campaignId} sessions={sessions} party={party} trail />
       </SectionBoundary>
       <SectionBoundary name="What we carry">
         <Ledger

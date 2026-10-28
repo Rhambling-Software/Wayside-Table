@@ -350,3 +350,18 @@
   color: var(--ink);
   border-bottom-color: var(--rule);
 }
+
+/* A marker that opens a map of its own wears a "+" (the name says it too). */
+.qmk__plus {
+  position: absolute;
+  left: 4px;
+  top: -13px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--paper-raised);
+  font: 700 11px / 12px var(--sans);
+  text-align: center;
+  pointer-events: none;
+}

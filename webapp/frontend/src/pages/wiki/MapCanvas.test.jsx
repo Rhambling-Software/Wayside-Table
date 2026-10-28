@@ -8,7 +8,7 @@
 
 import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import MapCanvas from "./MapCanvas.jsx";
+import MapCanvas, { crowdedLabels } from "./MapCanvas.jsx";
 
 const MAP = { id: "m-1", width: 800, height: 600, has_image: true, tiles_status: "none" };
 const MARKERS = [
@@ -115,5 +115,72 @@ describe("MapCanvas: a marker and the keyboard", () => {
     render(<Harness onSelect={onSelect} />);
     fireEvent.keyDown(screen.getByRole("region", { name: "The map" }), { key: "Enter" });
     expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe("MapCanvas: labels that collide (IS-082)", () => {
+  const near = [
+    { id: "a", x: 200, y: 150, kind: "place", label: "Saltmere", audience: { kind: "table" } },
+    { id: "b", x: 210, y: 152, kind: "portal", label: "The stair", audience: { kind: "table" } },
+    { id: "c", x: 600, y: 450, kind: "place", label: "Fogshore", audience: { kind: "table" } },
+  ];
+  const draw = (extra = {}) => render(<MapCanvas campaignId="c-1" map={MAP} markers={near} label="The map" {...extra} />);
+  const quiet = (name) => marker(name).classList.contains("qmk--quiet");
+
+  it("keeps the more important label (a place over a travel link) and drops the other to hover", () => {
+    draw();
+    expect(quiet("Place: Saltmere")).toBe(false);
+    expect(quiet("Travel link: The stair")).toBe(true);
+    expect(quiet("Place: Fogshore")).toBe(false);
+  });
+
+  it("lets the selected marker win", () => {
+    draw({ selected: "b" });
+    expect(quiet("Travel link: The stair")).toBe(false);
+    expect(quiet("Place: Saltmere")).toBe(true);
+  });
+
+  it("puts the party's label above a place's when they collide", () => {
+    draw({ here: { x: 205, y: 160 }, markers: near.slice(0, 1).map((m) => ({ ...m, x: 200, y: 200 })) });
+    expect(quiet("The party is here")).toBe(false);
+  });
+
+  it("ranks selected, party, place, portal, then label", () => {
+    const dropped = crowdedLabels([
+      { id: "p", rank: 3, text: "Gate", x: 0, y: 0 },
+      { id: "z", rank: 2, text: "Zed", x: 0, y: 0 },
+      { id: "a", rank: 2, text: "Ash", x: 0, y: 0 },
+      { id: "far", rank: 3, text: "Far", x: 900, y: 900 },
+    ]);
+    expect([...dropped].sort()).toEqual(["p", "z"]);
+  });
+
+  it("does not drop labels that are far enough apart", () => {
+    const apart = [
+      { id: "a", rank: 2, text: "A", x: 0, y: 0 },
+      { id: "b", rank: 2, text: "B", x: 0, y: 40 },
+    ];
+    expect(crowdedLabels(apart).size).toBe(0);
+  });
+});
+
+describe("MapCanvas: a marker that opens its own map", () => {
+  const mk = (extra) => ({ id: "k", x: 100, y: 100, kind: "place", label: "Saltmere", audience: { kind: "table" }, ...extra });
+
+  it("wears a + and says so in its name when it has a child map", () => {
+    const { container } = render(<MapCanvas campaignId="c-1" map={MAP} markers={[mk({ child_map_id: "m-2" })]} label="The map" />);
+    expect(marker("Place: Saltmere, opens its own map")).toBeInTheDocument();
+    expect(container.querySelector(".qmk__plus")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("has neither without one", () => {
+    const { container } = render(<MapCanvas campaignId="c-1" map={MAP} markers={[mk()]} label="The map" />);
+    expect(marker("Place: Saltmere")).toBeInTheDocument();
+    expect(container.querySelector(".qmk__plus")).toBeNull();
+  });
+
+  it("asks opensMap when given one", () => {
+    render(<MapCanvas campaignId="c-1" map={MAP} markers={[mk()]} opensMap={(id) => id === "k"} label="The map" />);
+    expect(marker("Place: Saltmere, opens its own map")).toBeInTheDocument();
   });
 });
