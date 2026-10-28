@@ -242,11 +242,20 @@ export default function MapCanvas({
     if (m) lm.panTo(toLatLng(m.x, m.y), { animate: true });
   }, [selected, markers]);
 
+  // The crosshair while placing. Leaflet adds its own classes to this element
+  // (`leaflet-container` among them, which keeps the tiles from being squashed
+  // to nothing by the global `img { max-width: 100% }`), so a className that
+  // changed between renders would wipe them: the class is toggled, never
+  // rendered.
+  useEffect(() => {
+    el.current?.classList.toggle("qmap__canvas--placing", Boolean(placing));
+  }, [placing, drawable]);
+
   if (!drawable) return null;
   return (
     <div
       ref={el}
-      className={`qmap__canvas${placing ? " qmap__canvas--placing" : ""}`}
+      className="qmap__canvas"
       // The map's own shape, capped in height: a wide coast on a phone is a
       // short strip, not a strip inside a tall empty box.
       style={{ aspectRatio: `${w} / ${h}` }}
