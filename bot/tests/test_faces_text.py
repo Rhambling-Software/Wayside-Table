@@ -187,6 +187,11 @@ ROWS: dict[str, Row] = {
         t="title",
         why="the session's title lands in the embed title, after the number (#1184)",
     ),
+    "stars_wishes": Row(
+        lambda n, p, t: faces.stars_wishes({"url": URL, "closes_at": AT, "gm_name": n})[0],
+        n="description",
+        why="the GM's name, in the line the Played post adds to its description (#1255)",
+    ),
     "at_risk": Row(
         lambda n, p, t: faces.at_risk(_extra(title=t, campaign_name=t)), t="title",
         why="the session's title lands in the embed title, after the number (#1184)",
