@@ -45,44 +45,70 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
 .srcbadge{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-radius:4px;padding:1px 5px;margin-left:4px;font-weight:500;vertical-align:middle}
 .srcbadge.ext{border-color:var(--accent);color:var(--accent-ink);background:var(--accent-soft)}
 .filters .lbl{font-family:var(--mono);font-size:12px;color:var(--ink-2);align-self:center}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line);margin:22px 0 0}
+.tabs [role=tab]{background:transparent;color:var(--ink-2);border:1px solid transparent;border-bottom:0;border-radius:6px 6px 0 0;padding:8px 14px;margin-bottom:-1px}
+.tabs [role=tab][aria-selected=true]{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.tabs.sub{margin-top:16px}
+.tabs.sub [role=tab]{font-size:14.5px;padding:6px 12px}
+.tabs .n{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--ink-2);margin-left:6px}
+[role=tabpanel]{padding-top:4px}
+[role=tabpanel] > h2:first-child{margin-top:20px}
+.liked{font-family:var(--mono);font-size:13px;color:var(--ink-2);margin:16px 0 0}
+.verdicts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:12px}
+.verdicts > div{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 16px;min-width:0}
+.verdicts h3 .n{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--ink-2);margin-left:6px}
+.verdicts ul{list-style:none;margin:6px 0 0;padding:0;columns:2 180px;column-gap:20px}
+.verdicts li{padding:2px 0;break-inside:avoid}
+.verdicts li .x{font-family:var(--mono);font-size:12px;color:var(--ink-2);margin-left:6px}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="eyebrow">Quest Board · redesign feedback</div>
+  <div class="eyebrow">Quest Board · feedback</div>
   <h1>Readout</h1>
   <div class="keybar">
     <input type="password" id="key" placeholder="Admin key" autocomplete="off">
     <button id="load">Load</button>
-    <a class="btn secondary" id="csv" href="#" hidden>Download CSV</a>
+    <a class="btn secondary" id="csv" href="#" hidden>Download CSV (redesign rounds)</a>
     <button class="secondary" id="forget" hidden>Forget key on this device</button>
     <span class="status" id="status">Enter the admin key.</span>
   </div>
   <div class="filters" id="srcfilters" hidden></div>
-  <div class="filters" id="filters" hidden>
-    <span class="lbl">Round one:</span><button data-aud="all" class="on">Everyone</button><button data-aud="players">Players</button><button data-aud="gms">GMs</button>
+
+  <div class="tabs" role="tablist" aria-label="Feedback" data-tabs="top">
+    <button role="tab" id="tab-names" aria-controls="p-names" data-tab="names">Name sampler</button>
+    <button role="tab" id="tab-done" aria-controls="p-done" data-tab="done">Completed: redesign</button>
   </div>
-  <p class="status">Link filters every section, names included, by the link people answered through (your group, or a link you gave to someone else). The players/GMs filter covers round one only.</p>
 
-  <h2>Round one &mdash; ratings by concept</h2>
-  <div class="tblwrap"><table id="summary"><thead><tr><th>Concept</th><th>Answers</th><th>Average</th><th>1 · 2 · 3 · 4 · 5</th><th>Top-two picks</th></tr></thead><tbody><tr><td colspan="5" class="empty">Nothing loaded.</td></tr></tbody></table></div>
+  <section role="tabpanel" id="p-names" aria-labelledby="tab-names">
+    <h2>Name sampler</h2>
+    <p class="eyebrow" id="nmsummary">Nothing loaded.</p>
+    <div class="tabs sub" role="tablist" aria-label="Generator" data-tabs="style" id="nmtabs"></div>
+    <div id="nmpanels"><p class="empty">Nothing loaded.</p></div>
+  </section>
 
-  <h2>Round one &mdash; every response</h2>
-  <div id="responses"><p class="empty">Nothing loaded.</p></div>
-
-  <h2>Round two &mdash; A vs B</h2>
-  <p class="eyebrow" id="r2choice">Nothing loaded.</p>
-  <div class="tblwrap"><table id="r2summary"><thead><tr><th>Question</th><th>Answers</th><th>Average</th><th>1 · 2 · 3 · 4 · 5</th></tr></thead><tbody><tr><td colspan="4" class="empty">Nothing loaded.</td></tr></tbody></table></div>
-
-  <h2>Round two &mdash; every response</h2>
-  <div id="r2responses"><p class="empty">Nothing loaded.</p></div>
-
-  <h2>Names &mdash; marks by style</h2>
-  <p class="eyebrow" id="nmsummary">Nothing loaded.</p>
-  <div id="nmstyles"><p class="empty">Nothing loaded.</p></div>
-
-  <h2>Names &mdash; every rater's notes</h2>
-  <div id="nmnotes"><p class="empty">Nothing loaded.</p></div>
+  <section role="tabpanel" id="p-done" aria-labelledby="tab-done" hidden>
+    <div class="tabs sub" role="tablist" aria-label="Round" data-tabs="round">
+      <button role="tab" id="tab-r1" aria-controls="p-r1" data-tab="r1">Round one: concepts</button>
+      <button role="tab" id="tab-r2" aria-controls="p-r2" data-tab="r2">Round two: mockups</button>
+    </div>
+    <section role="tabpanel" id="p-r1" aria-labelledby="tab-r1">
+      <div class="filters" id="filters" hidden>
+        <span class="lbl">Who:</span><button data-aud="all" class="on">Everyone</button><button data-aud="players">Players</button><button data-aud="gms">GMs</button>
+      </div>
+      <h2>Ratings by concept</h2>
+      <div class="tblwrap"><table id="summary"><thead><tr><th>Concept</th><th>Answers</th><th>Average</th><th>1 · 2 · 3 · 4 · 5</th><th>Top-two picks</th></tr></thead><tbody><tr><td colspan="5" class="empty">Nothing loaded.</td></tr></tbody></table></div>
+      <h2>Every response</h2>
+      <div id="responses"><p class="empty">Nothing loaded.</p></div>
+    </section>
+    <section role="tabpanel" id="p-r2" aria-labelledby="tab-r2" hidden>
+      <h2>A vs B</h2>
+      <p class="eyebrow" id="r2choice">Nothing loaded.</p>
+      <div class="tblwrap"><table id="r2summary"><thead><tr><th>Question</th><th>Answers</th><th>Average</th><th>1 · 2 · 3 · 4 · 5</th></tr></thead><tbody><tr><td colspan="4" class="empty">Nothing loaded.</td></tr></tbody></table></div>
+      <h2>Every response</h2>
+      <div id="r2responses"><p class="empty">Nothing loaded.</p></div>
+    </section>
+  </section>
 </div>
 <script>
 (function(){
@@ -210,43 +236,84 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
   var NM_STYLES = {hearth:"Human: Hearthland", elf:"Elvish", dwarf:"Dwarvish", town:"Settlements", inn:"Taverns & inns"};
   function renderNames(){
     // The names page (#1257): its own documents, never mixed into the rounds.
+    // One sub-tab per generator style, holding its tally and its notes.
     var rows = data.filter(function(d){ return d.audience === 'names' && inSrc(d); });
-    var summary = document.getElementById('nmsummary'), host = document.getElementById('nmstyles'), notesHost = document.getElementById('nmnotes');
-    host.innerHTML = ''; notesHost.innerHTML = '';
-    if(!rows.length){
-      summary.textContent = 'No names responses yet.';
-      host.innerHTML = '<p class="empty">Nothing yet.</p>'; notesHost.innerHTML = '<p class="empty">Nothing yet.</p>';
-      return;
-    }
+    var summary = document.getElementById('nmsummary'), tabsHost = document.getElementById('nmtabs'), host = document.getElementById('nmpanels');
     var marks = rows.reduce(function(n, d){ return n + (d.votes || []).length; }, 0);
-    summary.textContent = rows.length + ' rater' + (rows.length === 1 ? '' : 's') + ' · ' + marks + ' mark' + (marks === 1 ? '' : 's');
+    summary.textContent = rows.length
+      ? rows.length + ' rater' + (rows.length === 1 ? '' : 's') + ' · ' + marks + ' mark' + (marks === 1 ? '' : 's')
+      : 'No ratings yet.';
+    tabsHost.innerHTML = ''; host.innerHTML = '';
     Object.keys(NM_STYLES).forEach(function(st){
-      var tally = {};
+      var tally = {}, count = 0;
       rows.forEach(function(d){
         (d.votes || []).forEach(function(v){
           if(v.style !== st) return;
+          count++;
           var t = tally[v.name] || (tally[v.name] = {name: v.name, up: 0, down: 0});
           if(v.vote === 'up') t.up++; else if(v.vote === 'down') t.down++;
         });
       });
-      var list = Object.keys(tally).map(function(k){ return tally[k]; });
-      list.sort(function(a, b){ return (b.up - b.down) - (a.up - a.down) || a.name.localeCompare(b.name); });
-      var div = document.createElement('div');
-      var body = list.length
-        ? list.map(function(t){ return '<tr><td>' + esc(t.name) + '</td><td class="num">' + t.up + '</td><td class="num">' + t.down + '</td><td class="num">' + (t.up - t.down) + '</td></tr>'; }).join('')
-        : '<tr><td colspan="4" class="empty">No marks for this style.</td></tr>';
-      div.innerHTML = '<h3>' + esc(NM_STYLES[st]) + '</h3><div class="tblwrap"><table><thead><tr><th>Name</th><th>👍</th><th>👎</th><th>Net</th></tr></thead><tbody>' + body + '</tbody></table></div>';
-      host.appendChild(div);
-    });
-    Object.keys(NM_STYLES).forEach(function(st){
+      // Every name in a style comes from that style's one generator, and two
+      // raters are rarely shown the same name, so what tells is how often a
+      // style's names are liked and what the disliked ones share, not a score
+      // per name. A name marked by more than one person shows how many.
+      var ups = 0, downs = 0, liked = [], disliked = [];
+      Object.keys(tally).forEach(function(k){
+        var t = tally[k]; ups += t.up; downs += t.down;
+        if(t.up) liked.push({name: t.name, n: t.up});
+        if(t.down) disliked.push({name: t.name, n: t.down});
+      });
+      var byName = function(a, b){ return a.name.localeCompare(b.name); };
+      liked.sort(byName); disliked.sort(byName);
+      var items = function(xs){ return xs.length
+        ? '<ul>' + xs.map(function(x){ return '<li>' + esc(x.name) + (x.n > 1 ? '<span class="x">×' + x.n + '</span>' : '') + '</li>'; }).join('') + '</ul>'
+        : '<p class="empty">None yet.</p>'; };
       var withNotes = rows.filter(function(d){ return d.notes && d.notes[st]; });
-      var div = document.createElement('div'); div.className = 'resp';
-      div.innerHTML = '<h3>' + esc(NM_STYLES[st]) + '</h3>' + (withNotes.length
-        ? '<dl>' + withNotes.map(function(d){ return '<dt>' + esc(d.name || '(no name)') + srcBadge(d) + '</dt><dd>' + esc(d.notes[st]) + '</dd>'; }).join('') + '</dl>'
-        : '<p class="empty">No notes.</p>');
-      notesHost.appendChild(div);
+      var tab = document.createElement('button');
+      tab.setAttribute('role', 'tab'); tab.id = 'tab-st-' + st; tab.setAttribute('aria-controls', 'p-st-' + st); tab.setAttribute('data-tab', st);
+      tab.innerHTML = esc(NM_STYLES[st]) + '<span class="n">' + count + '</span>';
+      tabsHost.appendChild(tab);
+      var panel = document.createElement('section');
+      panel.setAttribute('role', 'tabpanel'); panel.id = 'p-st-' + st; panel.setAttribute('aria-labelledby', tab.id);
+      var share = ups + downs ? Math.round(ups / (ups + downs) * 100) + '% liked' : 'no marks yet';
+      panel.innerHTML = '<p class="liked">' + ups + ' liked · ' + downs + ' disliked · ' + share + '</p>'
+        + '<div class="verdicts"><div><h3>👍 Sounds right<span class="n">' + ups + '</span></h3>' + items(liked) + '</div>'
+        + '<div><h3>👎 Sounds wrong<span class="n">' + downs + '</span></h3>' + items(disliked) + '</div></div>'
+        + '<h2>Notes</h2>' + (withNotes.length
+          ? '<div class="resp"><dl>' + withNotes.map(function(d){ return '<dt>' + esc(d.name || '(no name)') + srcBadge(d) + '</dt><dd>' + esc(d.notes[st]) + '</dd>'; }).join('') + '</dl></div>'
+          : '<p class="empty">No notes for this style yet.</p>');
+      host.appendChild(panel);
     });
+    showTab('style', chosen.style);
   }
+  // Tabs: each tablist (data-tabs) shows one of its panels. The choice is
+  // remembered on this device so a reload opens where you were.
+  var chosen = {top: 'names', round: 'r1', style: 'hearth'};
+  try{ var saved = JSON.parse(localStorage.getItem('qb-feedback-admin-tabs') || '{}'); Object.keys(chosen).forEach(function(k){ if(saved[k]) chosen[k] = saved[k]; }); }catch(e){}
+  function showTab(group, name){
+    var list = document.querySelector('[data-tabs="' + group + '"]'); if(!list) return;
+    var tabs = list.querySelectorAll('[role=tab]'); if(!tabs.length) return;
+    var hit = list.querySelector('[data-tab="' + name + '"]') || tabs[0];
+    chosen[group] = hit.getAttribute('data-tab');
+    tabs.forEach(function(t){
+      var on = t === hit;
+      t.setAttribute('aria-selected', on ? 'true' : 'false'); t.tabIndex = on ? 0 : -1;
+      var panel = document.getElementById(t.getAttribute('aria-controls')); if(panel) panel.hidden = !on;
+    });
+    try{ localStorage.setItem('qb-feedback-admin-tabs', JSON.stringify(chosen)); }catch(e){}
+  }
+  document.addEventListener('click', function(e){
+    var t = e.target.closest('[role=tab]'); if(!t) return;
+    showTab(t.parentElement.getAttribute('data-tabs'), t.getAttribute('data-tab'));
+  });
+  document.addEventListener('keydown', function(e){
+    var t = e.target.closest && e.target.closest('[role=tab]'); if(!t || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
+    var tabs = Array.prototype.slice.call(t.parentElement.querySelectorAll('[role=tab]'));
+    var next = tabs[(tabs.indexOf(t) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    showTab(t.parentElement.getAttribute('data-tabs'), next.getAttribute('data-tab')); next.focus(); e.preventDefault();
+  });
+  showTab('top', chosen.top); showTab('round', chosen.round);
   document.getElementById('load').addEventListener('click', load);
   keyEl.addEventListener('keydown', function(e){ if(e.key === 'Enter') load(); });
   document.getElementById('forget').addEventListener('click', function(){ try{ localStorage.removeItem('qb-feedback-admin'); }catch(e){} keyEl.value=''; setStatus('Forgotten.'); });
