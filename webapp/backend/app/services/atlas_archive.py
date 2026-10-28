@@ -128,7 +128,7 @@ async def export_atlas(
     atlases = (
         await db.scalars(
             select(Atlas)
-            .where(Atlas.campaign_id == campaign_id)
+            .where(Atlas.campaign_id == campaign_id, Atlas.deleted_at.is_(None))
             .order_by(Atlas.created_at, Atlas.id)
         )
     ).all()
@@ -138,7 +138,7 @@ async def export_atlas(
         for m in (
             await db.scalars(
                 select(Map)
-                .where(Map.campaign_id == campaign_id)
+                .where(Map.campaign_id == campaign_id, Map.deleted_at.is_(None))
                 .order_by(Map.created_at, Map.id)
             )
         ).all()
@@ -152,7 +152,14 @@ async def export_atlas(
         select(MapMarker.id)
         .join(Map, Map.id == MapMarker.map_id)
         .join(Atlas, Atlas.id == Map.atlas_id)
-        .where(Map.campaign_id == campaign_id, Atlas.campaign_id == campaign_id)
+        .where(
+            Map.campaign_id == campaign_id,
+            Atlas.campaign_id == campaign_id,
+            # What is in the bin is not exported (#1263): not the atlas, nor
+            # its maps, nor the markers on them.
+            Map.deleted_at.is_(None),
+            Atlas.deleted_at.is_(None),
+        )
     )
     markers = (
         (

@@ -576,6 +576,7 @@ export default function Article() {
           <WikiText
             text={entry.text}
             resolveLink={resolveLink}
+            campaignId={campaignId}
             wantedHref={(title) => `/campaigns/${campaignId}/wiki/new?title=${encodeURIComponent(title)}`}
           />
           <References references={references} />

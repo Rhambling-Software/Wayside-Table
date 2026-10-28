@@ -350,3 +350,46 @@
   color: var(--ink);
   border-bottom-color: var(--rule);
 }
+
+/* A marker that opens a map of its own wears a "+" (the name says it too). */
+.qmk__plus {
+  position: absolute;
+  left: 4px;
+  top: -13px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--paper-raised);
+  font: 700 11px / 12px var(--sans);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Maps in this atlas, and the bin: a name, and what can be done to it. */
+.qmap__bin {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.qmap__binrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.qmap__binrow > span:first-child {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.qmap__linkact {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.qmap__parties {
+  margin-top: var(--sp-3);
+}

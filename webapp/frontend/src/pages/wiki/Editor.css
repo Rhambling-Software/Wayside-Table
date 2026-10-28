@@ -340,7 +340,8 @@
   min-height: 18rem;
 }
 
-/* `[[` autocomplete, under the text box's top edge */
+/* `[[` autocomplete. EditorPane places it under the caret (#1261); this is
+   where it stands when nothing can be measured. */
 .ed-ac {
   position: absolute;
   z-index: 10;

@@ -42,9 +42,11 @@ const other = vi.hoisted(() => ({
   fetchSessions: vi.fn(),
   fetchQuestPages: vi.fn(),
 }));
+const maps = vi.hoisted(() => ({ fetchTrail: vi.fn() }));
 const who = vi.hoisted(() => ({ gm: true, user: { id: "u-dana" } }));
 
 vi.mock("../../api/loot.js", () => loot);
+vi.mock("../../api/maps.js", async (importOriginal) => ({ ...(await importOriginal()), ...maps }));
 vi.mock("../../api/parties.js", () => parties);
 vi.mock("../../api/campaigns.js", () => ({ fetchCampaign: other.fetchCampaign }));
 vi.mock("../../api/sessions.js", () => ({ fetchSessions: other.fetchSessions }));
@@ -141,6 +143,7 @@ function setUp() {
     { id: "g-1", amount: "1250", currency: "sp", character_id: null, party_id: null, description: "An abandoned camp", session_id: null, created_by_id: "u-dana" },
     { id: "g-2", amount: "-12", currency: "sp", character_id: null, party_id: null, description: "Rope", session_id: null, created_by_id: "u-dana" },
   ]);
+  maps.fetchTrail.mockResolvedValue([]);
   parties.fetchReputation.mockResolvedValue({
     levels: ["Revered", "Admired", "Liked", "Ignored", "Disliked", "Hated", "Hunted"],
     tracks: [
@@ -185,6 +188,45 @@ beforeEach(() => {
   who.gm = true;
   who.user = { id: "u-dana" };
   setUp();
+});
+
+describe("The party page: where it is on the map (IS-112)", () => {
+  const stop = (id, extra) => ({ id, session_id: "s-13", days_on_road: 3, marker_id: null, map_id: "m-1", place: null, ...extra });
+
+  it("says where the party is and lists its trail, with a way onto the map", async () => {
+    maps.fetchTrail.mockResolvedValue([
+      stop("t-1", { marker_id: "mk-1", place: "Fogshore", days_on_road: 1 }),
+      stop("t-2", { marker_id: "mk-2", place: "Saltmere" }),
+    ]);
+    renderPage();
+    const heading = await screen.findByRole("heading", { name: "Where the party is" });
+    const section = heading.closest("section") ?? heading.parentElement;
+    expect(await within(section).findByText(/is at Saltmere/)).toBeInTheDocument();
+    expect(maps.fetchTrail).toHaveBeenCalledWith("c-1", "p-main");
+    expect(within(section).getByRole("link", { name: "See it on the map" })).toHaveAttribute(
+      "href",
+      "/campaigns/c-1/wiki/map?map=m-1&marker=mk-2",
+    );
+    const trail = within(section).getByRole("list", { name: "The Lowmoor Irregulars's trail" });
+    expect(within(trail).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(trail).getByText(/1 day on the road/)).toBeInTheDocument();
+  });
+
+  it("is the chosen party's own trail, not the main party's (D168)", async () => {
+    maps.fetchTrail.mockImplementation(async (_c, pid) =>
+      pid === "p-watch" ? [stop("t-9", { marker_id: "mk-9", place: "Greywater" })] : [stop("t-1", { place: "Fogshore" })],
+    );
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "The Tuesday Watch" }));
+    expect(await screen.findByText(/is at Greywater/)).toBeInTheDocument();
+    expect(screen.queryByText(/is at Fogshore/)).not.toBeInTheDocument();
+  });
+
+  it("says nothing when the party has no placed stop", async () => {
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: "The Lowmoor Irregulars" });
+    expect(screen.queryByRole("heading", { name: "Where the party is" })).not.toBeInTheDocument();
+  });
 });
 
 describe("The party, as the GM", () => {

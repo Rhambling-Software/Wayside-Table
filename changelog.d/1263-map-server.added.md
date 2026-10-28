@@ -1,0 +1,2 @@
+- **[webapp] Maps and atlases can be renamed, changed and deleted into a bin, and travel links and trail stops can be removed (#1263).**
+  `PATCH` and `DELETE` for maps and atlases (GM only), `GET /api/campaigns/{id}/maps-bin` with restore routes, and a daily purge that removes the rows, pictures and tiles after the same grace period as the wiki bin. `DELETE` for a travel link and for a trail stop; a travel link can be GM-only. Migration `f1263a0b1c2d`.
