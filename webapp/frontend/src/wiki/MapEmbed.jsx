@@ -10,7 +10,7 @@
  */
 
 import { createContext, useContext, useEffect, useState } from "react";
-import { fetchAtlases, fetchMaps, mapHref, mapImageUrl } from "../api/maps.js";
+import { fetchAtlases, fetchMaps, mapHref, mapImageUrl, mapThumbUrl } from "../api/maps.js";
 
 export const MapEmbedCtx = createContext(null);
 
@@ -36,6 +36,20 @@ export function mapEmbedLoader(campaignId) {
 export function mapEmbedName(title) {
   const m = /^map\s*:\s*(.+)$/i.exec(String(title ?? "").trim());
   return m ? m[1].trim() : null;
+}
+
+/** The small picture: the map's thumbnail, else (a 404 until its tiles are cut) the whole image. */
+function EmbedPicture({ campaignId, mapId }) {
+  const [full, setFull] = useState(false);
+  return (
+    <img
+      className="wtx-mapembed__img"
+      src={full ? mapImageUrl(campaignId, mapId) : mapThumbUrl(campaignId, mapId)}
+      alt=""
+      loading="lazy"
+      onError={() => setFull(true)}
+    />
+  );
 }
 
 export function MapEmbed({ name, shown }) {
@@ -70,9 +84,7 @@ export function MapEmbed({ name, shown }) {
   }
   return (
     <a className="wtx-mapembed" href={mapHref(ctx.campaignId, map.id)}>
-      {map.has_image && (
-        <img className="wtx-mapembed__img" src={mapImageUrl(ctx.campaignId, map.id)} alt="" loading="lazy" />
-      )}
+      {map.has_image && <EmbedPicture campaignId={ctx.campaignId} mapId={map.id} />}
       <span className="wtx-mapembed__cap">{label}</span>
     </a>
   );

@@ -254,7 +254,15 @@ export default function MapCanvas({
     const hereNear = here && markers.find((m) => Math.abs(m.x - here.x) + Math.abs(m.y - here.y) < 24);
     // Always-on labels that would sit on top of each other at this zoom (IS-082):
     // the more important one keeps its label, the other drops to hover and focus.
-    const hereText = here ? (hereNear ? `The party is here · ${hereNear.label}` : "The party is here") : null;
+    // `here.exact`: a label that is already the whole sentence ("The party is in
+    // Kettlebridge", carried up from a map below), not a place to be added to.
+    const hereText = here
+      ? here.exact
+        ? here.label
+        : hereNear
+          ? `The party is here · ${hereNear.label}`
+          : "The party is here"
+      : null;
     const crowded = (() => {
       const lm = leaflet.current;
       if (!lm) return new Set();

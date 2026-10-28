@@ -5,25 +5,34 @@
  *
  * An atlas is a chain of maps: a marker opens the map of that place (IS-070,
  * `parent_marker_id` or the marker's `child_map_id`), with a trail of crumbs
- * back up. Travel links join markers across maps (IS-071). The party's trail
- * is one stop per place, each with its sessions and the days on the road
- * (IS-077, IS-093), and "The party is here" sits in the label of the town it
- * stands in (IS-082).
+ * back up that carry each map's level name. Travel links join markers across
+ * maps (IS-071), made and removed here by a GM. The party's trail is one stop
+ * per place, each with its sessions and the days on the road (IS-077,
+ * IS-093), drawn across a travel link between maps (IS-078); "The party is
+ * here" sits in the label of the town it stands in (IS-082), and a party on a
+ * map below is shown at the marker that opens it (#593). A campaign with
+ * more than one party has a switcher (D168).
  *
  * **Who sees what is the server's.** Atlases, maps, markers, links and the
  * trail's places all arrive already cut to the reader; this page never
- * filters by audience. A GM's copy says how many GM-only markers it shows.
+ * filters by audience. A GM's copy says how many GM-only markers it shows,
+ * and every marker a player added says whose it is and who sees it (IS-076).
+ *
+ * **What can be changed here** (#1260, #1263). A marker can be edited and
+ * moved by a GM or by whoever added it (a player only as a note, place or
+ * danger, with no links). A GM links markers to pages, holders and maps, and
+ * to each other; keeps the list of an atlas's maps, renames them, changes
+ * who sees them, replaces their pictures, and sends maps and atlases to the
+ * bin and back. Every removal asks first, in the page, and every failure
+ * shows the server's sentence with a way to try again.
  *
  * **Keyboard.** The canvas pans with the arrow keys and zooms with + and −
  * and its buttons; every marker on it is a button; and "On this map" lists
  * every marker too (the text alternative, and a phone's easiest way in).
  *
- * **Departures, for want of a server (said rather than faked):**
- * - A marker can't be moved or renamed: there is no update route. Remove it
- *   and add it again.
- * - Travel links are listed and followed, but made only through the API
- *   (there is no picker of another map's markers yet).
- * - "Keep a filter" is not remembered between visits.
+ * **Left as it was.** The Surface/Underground switch (IS-073) and trail
+ * suggestions from the event log are deferred in the plan; a map's "inside"
+ * (its opening marker) is chosen when the map is added.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -35,16 +44,13 @@ import {
   Button,
   Chip,
   ChipButton,
-  Choices,
   Doc,
-  Field,
   Form,
   FormActions,
   Icon,
   InlineError,
   Modal,
   Section,
-  Select,
   useAsync,
 } from "../../ui/index.js";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
@@ -52,10 +58,13 @@ import { useAuth } from "../../hooks/useAuth.jsx";
 import { useRoster } from "../discussions/useTalk.js";
 import {
   addTrailStop,
-  createAtlas,
-  createMap,
+  createLink,
   createMarker,
+  deleteAtlas,
+  deleteLink,
+  deleteMap,
   deleteMarker,
+  deleteTrailStop,
   fetchAtlases,
   fetchLinks,
   fetchMap,
@@ -64,12 +73,16 @@ import {
   fetchTrail,
   revealMarker,
   undoRevealMarker,
-  uploadMapImage,
+  updateMarker,
 } from "../../api/maps.js";
+import { fetchCampaign } from "../../api/campaigns.js";
 import { fetchParties } from "../../api/parties.js";
 import { fetchSessions } from "../../api/sessions.js";
 import { sessionLabel, THE_MAP, WIKI } from "../../vocabulary.js";
 import MapCanvas, { KIND_NAME } from "./MapCanvas.jsx";
+import { EndedForm, LinkForm, MarkerForm } from "./MapForms.jsx";
+import { AddMapForm, AtlasSettingsForm, BinList, MapRow, MapSettingsForm, PictureForm } from "./MapManage.jsx";
+import { carriedUp, openingMarker, trailAcross } from "./mapTrail.js";
 import "./Map.css";
 
 const FILTERS = [
@@ -82,18 +95,30 @@ const FILTERS = [
   ["trail", "The party's trail"],
 ];
 
-const PLAYER_KINDS = [
-  { value: "note", label: "A note" },
-  { value: "place", label: "A place" },
-  { value: "danger", label: "Danger" },
-];
-const GM_KINDS = [...PLAYER_KINDS, { value: "quest", label: "A quest" }, { value: "holding", label: "A holding" }, { value: "portal", label: "A travel link" }];
-
+const TRASH_DAYS = 30;
 const days = (n) => (n == null ? "" : `${n} ${n === 1 ? "day" : "days"} on the road`);
+
+/** The kinds a reader has turned off, kept per campaign on this device. */
+const filterKey = (campaignId) => `qb:map-filter:${campaignId}`;
+function readOff(campaignId) {
+  try {
+    const v = JSON.parse(localStorage.getItem(filterKey(campaignId)) ?? "[]");
+    return Array.isArray(v) ? v.filter((k) => FILTERS.some(([f]) => f === k)) : [];
+  } catch {
+    return [];
+  }
+}
+function saveOff(campaignId, off) {
+  try {
+    localStorage.setItem(filterKey(campaignId), JSON.stringify(off));
+  } catch {
+    // Private mode or a full store: the filter just isn't kept.
+  }
+}
 
 /* ── Loading the atlas world ─────────────────────────────────────────────── */
 
-async function loadWorld(campaignId) {
+async function loadWorld(campaignId, wantedParty) {
   const [atlases, parties, sessions] = await Promise.all([
     fetchAtlases(campaignId),
     fetchParties(campaignId).catch(() => []),
@@ -103,12 +128,14 @@ async function loadWorld(campaignId) {
   const maps = lists.flat();
   const markerLists = await Promise.all(maps.map((m) => fetchMarkers(campaignId, m.id).catch(() => [])));
   const markersBy = Object.fromEntries(maps.map((m, i) => [m.id, markerLists[i] ?? []]));
-  const party = (parties ?? []).find((p) => p.is_main) ?? (parties ?? [])[0] ?? null;
+  const all = Array.isArray(parties) ? parties : [];
+  const party = all.find((p) => p.id === wantedParty) ?? all.find((p) => p.is_main) ?? all[0] ?? null;
   const trail = party ? await fetchTrail(campaignId, party.id).catch(() => []) : [];
   return {
     atlases: atlases ?? [],
     maps,
     markersBy,
+    parties: all,
     party,
     trail: trail ?? [],
     sessions: Array.isArray(sessions) ? sessions : [],
@@ -120,15 +147,46 @@ function rootOf(atlas, maps) {
   return mine.find((m) => m.id === atlas.root_map_id) ?? mine.find((m) => !m.parent_marker_id) ?? mine[0] ?? null;
 }
 
+/* ── Whose a marker is, and who sees it (IS-076) ─────────────────────────── */
+
+function audienceText(marker, me, manyParties) {
+  const a = marker.audience;
+  if (a?.kind === "mine") return marker.created_by === me ? "Just you and the GMs" : "Just them and the GMs";
+  if (a?.kind === "party") return manyParties && a.party?.name ? `The party: ${a.party.name}` : "The party";
+  if (a?.kind === "gm") return "GMs only";
+  if (a?.kind === "chosen") return "People they chose";
+  return "Everyone at the table";
+}
+
+/** The name of the player who added a marker, or undefined when a GM did (D174). */
+const addedBy = (marker, roster) =>
+  marker.created_by ? (roster?.players ?? []).find((p) => p.user_id === marker.created_by)?.name : undefined;
+
 /* ── The selected marker's panel ─────────────────────────────────────────── */
 
-function MarkerPanel({ campaignId, marker, world, links, gm, me, roster, onZoom, onTravel, onReveal, onRemove, onClose }) {
+function MarkerPanel({
+  campaignId,
+  marker,
+  world,
+  links,
+  gm,
+  me,
+  roster,
+  onZoom,
+  onTravel,
+  onReveal,
+  onRemove,
+  onEdit,
+  onMove,
+  onLink,
+  onUnlink,
+  onClose,
+}) {
   const zoom = world.maps.find((m) => m.id === marker.child_map_id || m.parent_marker_id === marker.id);
   const mine = links.filter((l) => l.ends.some((e) => e.marker_id === marker.id));
   const isGmOnly = marker.audience?.kind === "gm";
-  // A player is named ("added by Priya"); a GM never is (D174).
-  const by = marker.created_by && (roster?.players ?? []).find((p) => p.user_id === marker.created_by)?.name;
-  const canRemove = gm || marker.created_by === me;
+  const by = addedBy(marker, roster);
+  const mayChange = gm || marker.created_by === me;
   return (
     <div className={`qmap__pop${isGmOnly ? " qmap__pop--gm" : ""}`} role="group" aria-label={marker.label}>
       <div className="qmap__pophead">
@@ -140,14 +198,21 @@ function MarkerPanel({ campaignId, marker, world, links, gm, me, roster, onZoom,
       </div>
       <div className="qmap__poptitle">{marker.label}</div>
       {marker.line && <p className="qmap__popbody">{marker.line}</p>}
-      {marker.kind === "note" && (
+      {(by || marker.kind === "note") && (
         <p className="qmap__popmeta faint">
-          {marker.audience?.kind === "mine" ? "Just them and the GMs" : marker.audience?.kind === "party" ? "The party" : "Everyone at the table"}
+          {audienceText(marker, me, world.parties.length > 1)}
           {by ? ` · added by ${by}` : ""}
         </p>
       )}
-      {marker.kind !== "note" && by && !gm && <p className="qmap__popmeta faint">Added by {by}</p>}
       {zoom && !marker.lore_entry_id && <p className="qmap__popmeta faint">Opens its own map.</p>}
+      {mine.map((l) => {
+        const far = l.ends.find((e) => e.marker_id !== marker.id) ?? l.ends[1];
+        return l.note ? (
+          <p key={l.id} className="qmap__popmeta faint">
+            {far.map_name}: {l.note}
+          </p>
+        ) : null;
+      })}
       <div className="qmap__popacts">
         {zoom && (
           <Button size="sm" variant="primary" onClick={() => onZoom(zoom.id)}>
@@ -157,22 +222,45 @@ function MarkerPanel({ campaignId, marker, world, links, gm, me, roster, onZoom,
         {mine.map((l) => {
           const far = l.ends.find((e) => e.marker_id !== marker.id) ?? l.ends[1];
           return (
-            <Button key={l.id} size="sm" onClick={() => onTravel(far)}>
-              Travel to {far.map_name}
-            </Button>
+            <span key={l.id} className="qmap__linkact">
+              <Button size="sm" onClick={() => onTravel(far)}>
+                Travel to {far.map_name}
+                {l.audience === "gm" ? " · GMs only" : ""}
+              </Button>
+              {gm && (
+                <Button size="sm" variant="ghost" onClick={() => onUnlink(l, far)} aria-label={`Remove the link to ${far.map_name}`}>
+                  Remove
+                </Button>
+              )}
+            </span>
           );
         })}
+        {gm && marker.kind === "portal" && (
+          <Button size="sm" onClick={() => onLink(marker)}>
+            Link to another map…
+          </Button>
+        )}
         {marker.lore_entry_id && (
           <Link className="btn btn--sm" to={`/campaigns/${campaignId}/wiki/${marker.lore_entry_id}`}>
             Open the page
           </Link>
+        )}
+        {mayChange && (
+          <Button size="sm" onClick={() => onEdit(marker)}>
+            Edit
+          </Button>
+        )}
+        {mayChange && (
+          <Button size="sm" onClick={() => onMove(marker)}>
+            Move
+          </Button>
         )}
         {gm && isGmOnly && (
           <Button size="sm" variant="primary" onClick={() => onReveal(marker)}>
             Reveal it…
           </Button>
         )}
-        {canRemove && (
+        {mayChange && (
           <Button size="sm" variant="ghost" onClick={() => onRemove(marker)}>
             Remove
           </Button>
@@ -182,7 +270,7 @@ function MarkerPanel({ campaignId, marker, world, links, gm, me, roster, onZoom,
   );
 }
 
-function StopPanel({ place, sessions, onClose }) {
+function StopPanel({ place, sessions, gm, onRemove, onClose }) {
   return (
     <div className="qmap__pop" role="group" aria-label={place.label}>
       <div className="qmap__pophead">
@@ -195,11 +283,19 @@ function StopPanel({ place, sessions, onClose }) {
       <ul className="qmap__visits">
         {place.stops.map((s) => {
           const sess = sessions.find((x) => x.id === s.session_id);
+          const text = `${sess ? sessionLabel(sess) : s.session_id ? "A session" : "Between sessions"}${sess?.title && sess.number != null ? ` · ${sess.title}` : ""}`;
           return (
             <li key={s.id}>
-              {sess ? sessionLabel(sess) : "Between sessions"}
-              {sess?.title && sess.number != null ? ` · ${sess.title}` : ""}
+              {s.session_id ? <Link to={`/sessions/${s.session_id}`}>{text}</Link> : text}
               {s.days_on_road != null ? ` · ${days(s.days_on_road)}` : ""}
+              {gm && (
+                <>
+                  {" "}
+                  <Button size="sm" variant="ghost" onClick={() => onRemove(s)} aria-label={`Remove this stop, ${text}`}>
+                    Remove this stop
+                  </Button>
+                </>
+              )}
             </li>
           );
         })}
@@ -208,182 +304,50 @@ function StopPanel({ place, sessions, onClose }) {
   );
 }
 
-/* ── Dialogs ─────────────────────────────────────────────────────────────── */
-
-function AddMarkerForm({ campaignId, mapId, spot, gm, roster, onDone, onCancel }) {
-  const [label, setLabel] = useState("");
-  const [kind, setKind] = useState("note");
-  const [line, setLine] = useState("");
-  const [audience, setAudience] = useState(gm ? { kind: "table" } : { kind: "mine" });
-  const save = useAsync(async () => {
-    const marker = await createMarker(campaignId, mapId, {
-      x: spot.x,
-      y: spot.y,
-      kind,
-      label: label.trim(),
-      line: line.trim() || null,
-      audience: audience.kind === "chosen" ? audience : { kind: audience.kind },
-    });
-    onDone(marker);
-  });
+/** The party's own marker (IS-082): where, which session, the days on the road. */
+function PartyPanel({ here, party, manyParties, stop, session, maps, onOpen, onClose }) {
+  const at = stop && maps.find((m) => m.id === stop.map_id);
+  const text = session ? `${sessionLabel(session)}${session.title && session.number != null ? ` · ${session.title}` : ""}` : null;
   return (
-    <Form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (label.trim()) save.run();
-      }}
-    >
-      <Field label="What is here" required value={label} onChange={(e) => setLabel(e.target.value)} />
-      <Select label="Kind" value={kind} onChange={(e) => setKind(e.target.value)} options={gm ? GM_KINDS : PLAYER_KINDS} />
-      <Field label="A line about it (if you like)" value={line} onChange={(e) => setLine(e.target.value)} />
-      {gm ? (
-        <div className="form__row">
-          <span className="form__lab">Who sees it</span>
-          <AudienceControl
-            value={audience}
-            onChange={setAudience}
-            roster={roster}
-            gm
-            use="article"
-            options={["table", "party", "chosen", "gm"]}
-            label="Who sees it"
-          />
+    <div className="qmap__pop" role="group" aria-label="The party">
+      <div className="qmap__pophead">
+        <span className="label">The party</span>
+        <button type="button" className="qmap__x" onClick={onClose} aria-label="Close">
+          <Icon name="close" />
+        </button>
+      </div>
+      <div className="qmap__poptitle">{here.label}</div>
+      {manyParties && party && <p className="qmap__popmeta faint">{party.name}</p>}
+      {stop && (
+        <p className="qmap__popbody">
+          {stop.place ? `At ${stop.place}` : "Stopped"}
+          {at ? `, on ${at.name}` : ""}
+        </p>
+      )}
+      {stop && (
+        <p className="qmap__popmeta faint">
+          {session && stop.session_id ? (
+            <>
+              After <Link to={`/sessions/${stop.session_id}`}>{text}</Link>
+            </>
+          ) : (
+            "Between sessions"
+          )}
+          {stop.days_on_road != null ? ` · ${days(stop.days_on_road)}` : ""}
+        </p>
+      )}
+      {here.below && stop && (
+        <div className="qmap__popacts">
+          <Button size="sm" variant="primary" onClick={onOpen}>
+            Open the {here.below.name} map
+          </Button>
         </div>
-      ) : (
-        <Choices
-          legend="Who sees it"
-          name="marker-audience"
-          value={audience.kind}
-          onChange={(k) => setAudience({ kind: k })}
-          options={[
-            { value: "mine", title: "Just you and the GMs", description: "Nobody else, until you share it." },
-            { value: "party", title: "The party", description: "Everyone who plays in it." },
-            { value: "table", title: "Everyone at the table", description: "Every player and the GMs." },
-          ]}
-        />
       )}
-      {save.failed && <InlineError onRetry={save.retry}>It wasn&rsquo;t added. {save.error?.message}</InlineError>}
-      <FormActions>
-        <Button type="submit" variant="primary" busy={save.busy} why={!label.trim() ? "Say what is here." : undefined}>
-          Add it
-        </Button>
-        <Button variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-      </FormActions>
-    </Form>
+    </div>
   );
 }
 
-function AddMapForm({ campaignId, world, current, onDone, onCancel }) {
-  const here = current ? world.markersBy[current.id] ?? [] : [];
-  const atlas = current ? world.atlases.find((a) => a.id === current.atlas_id) : null;
-  const inside = [
-    ...here.map((m) => ({ value: `marker:${m.id}`, label: `${current.name} · ${m.label} opens it` })),
-    ...(atlas ? [{ value: `atlas:${atlas.id}`, label: `The ${atlas.name} atlas, at the top` }] : []),
-    { value: "new", label: "Its own atlas" },
-  ];
-  const [name, setName] = useState("");
-  const [where, setWhere] = useState(inside[0]?.value ?? "new");
-  const [file, setFile] = useState(null);
-  const save = useAsync(async () => {
-    let atlasId;
-    let parent = null;
-    if (where === "new") {
-      atlasId = (await createAtlas(campaignId, { name: name.trim() })).id;
-    } else if (where.startsWith("atlas:")) {
-      atlasId = where.slice(6);
-    } else {
-      atlasId = current.atlas_id;
-      parent = where.slice(7);
-    }
-    const made = await createMap(campaignId, atlasId, { name: name.trim(), parent_marker_id: parent });
-    const withImage = file ? await uploadMapImage(campaignId, made.id, file) : made;
-    onDone(withImage);
-  });
-  return (
-    <Form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (name.trim() && file) save.run();
-      }}
-    >
-      <Field label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
-      <Select label="Inside" value={where} onChange={(e) => setWhere(e.target.value)} options={inside} />
-      <Field
-        label="The picture"
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-      />
-      <p className="faint qmap__hint">An image; there is no drawing tool. Large images are tiled so they pan smoothly on a phone.</p>
-      {save.failed && (
-        <InlineError onRetry={save.retry}>The map didn&rsquo;t upload. {save.error?.message}</InlineError>
-      )}
-      <FormActions>
-        <Button
-          type="submit"
-          variant="primary"
-          busy={save.busy}
-          why={!name.trim() ? "Give it a name." : !file ? "Choose the picture." : undefined}
-        >
-          {save.busy ? "Adding…" : "Add the map"}
-        </Button>
-        <Button variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-      </FormActions>
-    </Form>
-  );
-}
-
-function EndedForm({ campaignId, party, markers, sessions, onDone, onCancel }) {
-  const played = sessions
-    .filter((s) => s.status === "completed" || s.status === "in_progress")
-    .sort((a, b) => (b.number ?? 0) - (a.number ?? 0));
-  const [sessionId, setSessionId] = useState(played[0]?.id ?? "");
-  const [markerId, setMarkerId] = useState(markers[0]?.id ?? "");
-  const [road, setRoad] = useState("");
-  const save = useAsync(async () => {
-    await addTrailStop(campaignId, party.id, {
-      session_id: sessionId || null,
-      marker_id: markerId,
-      days_on_road: road === "" ? null : Number(road),
-    });
-    onDone();
-  });
-  return (
-    <Form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (markerId) save.run();
-      }}
-    >
-      <Select
-        label="Which session"
-        value={sessionId}
-        onChange={(e) => setSessionId(e.target.value)}
-        options={[...played.map((s) => ({ value: s.id, label: `${sessionLabel(s)}${s.title && s.number != null ? ` · ${s.title}` : ""}` })), { value: "", label: "Between sessions" }]}
-      />
-      <Select
-        label="A place on the map"
-        value={markerId}
-        onChange={(e) => setMarkerId(e.target.value)}
-        options={markers.map((m) => ({ value: m.id, label: m.label }))}
-      />
-      <Field label="Days on the road since the last stop" type="number" min="0" value={road} onChange={(e) => setRoad(e.target.value)} />
-      {save.failed && <InlineError onRetry={save.retry}>The stop wasn&rsquo;t saved. {save.error?.message}</InlineError>}
-      <FormActions>
-        <Button type="submit" variant="primary" busy={save.busy} why={!markerId ? "Choose a place." : undefined}>
-          Save the stop
-        </Button>
-        <Button variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
-      </FormActions>
-    </Form>
-  );
-}
+/* ── A small dialog the page itself owns ─────────────────────────────────── */
 
 function RevealForm({ roster, marker, onReveal, onCancel }) {
   const [audience, setAudience] = useState({ kind: "table" });
@@ -422,20 +386,44 @@ export default function MapPage() {
   const me = user?.id ?? null;
   const roster = useRoster(campaignId, me);
 
-  const load = useAsync(() => loadWorld(campaignId));
+  const [partyId, setPartyId] = useState(null);
+  const load = useAsync(() => loadWorld(campaignId, partyId));
   const { run } = load;
   useEffect(() => {
     run();
-  }, [run, campaignId]);
-  const world = load.result;
+  }, [run, campaignId, partyId]);
+  // The last world stays on screen while the next one loads, so a reload after
+  // an action doesn't blank the page (and the canvas) first.
+  const [kept, setKept] = useState(null);
+  if (load.result && load.result !== kept) setKept(load.result);
+  const world = load.result ?? kept;
 
-  const [off, setOff] = useState([]);
-  const [placing, setPlacing] = useState(false);
-  const [dialog, setDialog] = useState(null); // {kind: "marker"|"map"|"ended"|"reveal"|"remove", …}
+  const [off, setOff] = useState(() => readOff(campaignId));
+  const [placing, setPlacing] = useState(null); // {kind: "marker"|"move"|"stop"|"linkend", …}
+  const [dialog, setDialog] = useState(null);
   const [undo, setUndo] = useState(null); // {marker}
-  const [problem, setProblem] = useState(null); // what just failed, in words
+  const [problem, setProblem] = useState(null); // {text, retry?}: what just failed, in words
   const [canvas, setCanvas] = useState(null);
   const [links, setLinks] = useState([]);
+  const [trashDays, setTrashDays] = useState(TRASH_DAYS);
+
+  useEffect(() => {
+    if (!gm) return undefined;
+    let alive = true;
+    fetchCampaign(campaignId)
+      .then((c) => alive && Number.isFinite(c?.trash_retention_days) && setTrashDays(c.trash_retention_days))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [gm, campaignId]);
+
+  const toggleKind = (k) =>
+    setOff((o) => {
+      const next = o.includes(k) ? o.filter((x) => x !== k) : [...o, k];
+      saveOff(campaignId, next);
+      return next;
+    });
 
   const selected = params.get("marker");
   const setSelected = useCallback(
@@ -470,6 +458,16 @@ export default function MapPage() {
     setParams(n);
   };
 
+  // Which markers open a map of their own, for the "+" on the canvas: stable,
+  // because the canvas's redraw does not depend on the function.
+  const opening = useMemo(() => {
+    const ids = new Set();
+    for (const m of world?.maps ?? []) if (m.parent_marker_id) ids.add(m.parent_marker_id);
+    for (const list of Object.values(world?.markersBy ?? {})) for (const k of list) if (k.child_map_id) ids.add(k.id);
+    return ids;
+  }, [world]);
+  const opensMap = useCallback((id) => opening.has(id), [opening]);
+
   // Travel links for the map on screen.
   useEffect(() => {
     if (!current) return undefined;
@@ -502,7 +500,7 @@ export default function MapPage() {
 
   // The trail on this map: one stop per place, and where the party is now.
   const trailHere = useMemo(() => {
-    if (!world || !current) return { line: [], places: [], here: null };
+    if (!world || !current) return { line: [], places: [], here: null, via: {} };
     const stops = world.trail.filter((s) => s.map_id === current.id && s.x != null);
     const byPlace = new Map();
     for (const s of stops) {
@@ -517,15 +515,33 @@ export default function MapPage() {
       label: `${p.name}${p.stops.length ? `, ${p.stops.length === 1 ? "one visit" : `${p.stops.length} visits`}` : ""}`,
     }));
     const last = world.trail[world.trail.length - 1];
-    const here = last && last.map_id === current.id && last.x != null ? { x: last.x, y: last.y, label: "The party is here" } : null;
-    return { line: stops.map((s) => [s.x, s.y]), places, here };
-  }, [world, current]);
+    let here = null;
+    if (last && last.map_id === current.id && last.x != null) {
+      here = { x: last.x, y: last.y, label: "The party is here" };
+    } else {
+      // On a map below this one: at the marker that opens that branch (#593).
+      const up = carriedUp(world, current.id);
+      if (up) here = { x: up.marker.x, y: up.marker.y, label: `The party is in ${up.below.name}`, exact: true, below: up.below };
+    }
+    const across = trailAcross(world.trail, current.id, links, onMap);
+    return { line: across.line, places, here, via: across.via };
+  }, [world, current, links, onMap]);
 
   const showTrail = !off.includes("trail");
   const trail = useMemo(
     () => (showTrail ? { line: trailHere.line, places: trailHere.places } : null),
     [showTrail, trailHere],
   );
+
+  /** Run an action; if it fails say so in the server's words, with Retry. */
+  const attempt = async (failure, fn) => {
+    try {
+      await fn();
+      setProblem(null);
+    } catch (e) {
+      setProblem({ text: `${failure}${e?.message ? ` ${e.message}` : ""}`, retry: () => attempt(failure, fn) });
+    }
+  };
 
   if (load.status === "idle" || (load.busy && !world)) {
     return (
@@ -545,12 +561,11 @@ export default function MapPage() {
   }
 
   const atlas = current ? world.atlases.find((a) => a.id === current.atlas_id) : null;
-  const markerById = Object.fromEntries(Object.values(world.markersBy).flat().map((m) => [m.id, m]));
+  const allMarkers = Object.values(world.markersBy).flat();
+  const markerById = Object.fromEntries(allMarkers.map((m) => [m.id, m]));
   const parentMap = (m) => {
-    const via = m.parent_marker_id && markerById[m.parent_marker_id];
-    if (via) return world.maps.find((x) => x.id === via.map_id) ?? null;
-    const child = Object.values(world.markersBy).flat().find((mk) => mk.child_map_id === m.id);
-    return child ? world.maps.find((x) => x.id === child.map_id) ?? null : null;
+    const via = openingMarker(m, markerById, allMarkers);
+    return via ? world.maps.find((x) => x.id === via.map_id) ?? null : null;
   };
   const crumbs = [];
   for (let m = current, i = 0; m && i < 8; m = parentMap(m), i += 1) crumbs.unshift(m);
@@ -558,7 +573,12 @@ export default function MapPage() {
   const gmOnly = gm ? shown.filter((m) => m.audience?.kind === "gm").length : 0;
   const sel = selected && (shown.find((m) => m.id === selected) ?? null);
   const selStop = selected?.startsWith("trail:") ? trailHere.places.find((p) => `trail:${p.key}` === selected) : null;
+  const selHere = selected === "here" && showTrail ? trailHere.here : null;
+  const lastStop = world.trail[world.trail.length - 1] ?? null;
   const placesHere = onMap.filter((m) => ["place", "portal", "holding", "quest"].includes(m.kind));
+  const manyParties = world.parties.length > 1;
+  const atlasMaps = current ? world.maps.filter((m) => m.atlas_id === current.atlas_id) : [];
+  const sessionOf = (id) => world.sessions.find((x) => x.id === id);
 
   const lead = gm
     ? "Everything, including what players can’t see. A place with its own map opens it."
@@ -567,7 +587,7 @@ export default function MapPage() {
   const actions = (
     <span className="row-wrap">
       {current?.has_image && (
-        <Button size="sm" onClick={() => setPlacing(true)} disabled={placing}>
+        <Button size="sm" onClick={() => setPlacing({ kind: "marker" })} disabled={Boolean(placing)}>
           <Icon name="add" /> Add a marker
         </Button>
       )}
@@ -576,17 +596,41 @@ export default function MapPage() {
           <Icon name="add" /> Add a map
         </Button>
       )}
-      {gm && world.party && placesHere.length > 0 && (
+      {gm && world.party && current?.has_image && (
         <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "ended" })}>
           Where the party ended…
+        </Button>
+      )}
+      {gm && (
+        <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "bin" })}>
+          Bin
         </Button>
       )}
     </span>
   );
 
+  const addMapModal = (
+    <Modal open={dialog?.kind === "map"} onClose={() => setDialog(null)} title="Add a map">
+      {dialog?.kind === "map" && (
+        <AddMapForm
+          campaignId={campaignId}
+          world={world}
+          current={current}
+          roster={roster}
+          onDone={(m) => {
+            setDialog(null);
+            openMap(m.id);
+            run();
+          }}
+          onCancel={() => setDialog(null)}
+        />
+      )}
+    </Modal>
+  );
+
   if (!current) {
     return (
-      <Doc className="qb qb-wiki" label={WIKI} title={THE_MAP} lead={lead}>
+      <Doc className="qb qb-wiki" label={WIKI} title={THE_MAP} lead={lead} meta={gm ? actions : undefined}>
         <p className="muted">
           {gm ? "There are no maps yet." : "There are no maps yet. The GMs add them."}{" "}
           {gm && (
@@ -595,20 +639,9 @@ export default function MapPage() {
             </Button>
           )}
         </p>
-        <Modal open={dialog?.kind === "map"} onClose={() => setDialog(null)} title="Add a map">
-          {dialog?.kind === "map" && (
-            <AddMapForm
-              campaignId={campaignId}
-              world={world}
-              current={null}
-              onDone={(m) => {
-                setDialog(null);
-                openMap(m.id);
-                run();
-              }}
-              onCancel={() => setDialog(null)}
-            />
-          )}
+        {addMapModal}
+        <Modal open={dialog?.kind === "bin"} onClose={() => setDialog(null)} title="Maps in the bin">
+          {dialog?.kind === "bin" && <BinList campaignId={campaignId} onRestored={run} />}
         </Modal>
       </Doc>
     );
@@ -620,6 +653,71 @@ export default function MapPage() {
     setUndo({ marker });
     run();
   };
+
+  /** A spot has been picked (or "Put it in the middle"): what it was for. */
+  const pick = (spot) => {
+    const what = placing;
+    setPlacing(null);
+    if (!what) return;
+    if (what.kind === "marker") {
+      setDialog({ kind: "marker", spot });
+    } else if (what.kind === "move") {
+      const m = what.marker;
+      attempt(`${m.label} wasn’t moved.`, async () => {
+        await updateMarker(campaignId, m.id, { x: spot.x, y: spot.y });
+        run();
+      });
+    } else if (what.kind === "stop") {
+      attempt("The stop wasn’t saved.", async () => {
+        await addTrailStop(campaignId, world.party.id, {
+          session_id: what.sessionId,
+          map_id: current.id,
+          x: spot.x,
+          y: spot.y,
+          days_on_road: what.days,
+        });
+        run();
+      });
+    } else if (what.kind === "linkend") {
+      let made = null; // kept, so Retry after the link failed doesn't add a second marker
+      const kind = what.audience === "gm" ? "gm" : "table";
+      attempt("The link wasn’t made.", async () => {
+        made ??= await createMarker(campaignId, current.id, {
+          x: spot.x,
+          y: spot.y,
+          kind: "portal",
+          label: `Travel link to ${what.fromMapName}`,
+          audience: { kind },
+        });
+        await createLink(campaignId, current.id, {
+          from_marker_id: what.from,
+          to_marker_id: made.id,
+          note: what.note,
+          audience: { kind },
+        });
+        setSelected(made.id);
+        run();
+      });
+    }
+  };
+
+  const placingTitle = placing?.kind === "marker" ? "Click or tap the map where it goes" : "Click or tap where it goes";
+  const partySwitch = manyParties && (
+    <div className="row-wrap qmap__parties" role="group" aria-label="Party">
+      {world.parties.map((p) => (
+        <ChipButton
+          key={p.id}
+          pressed={p.id === world.party?.id}
+          onClick={() => {
+            setPartyId(p.id);
+            if (selected === "here" || selected?.startsWith("trail:")) setSelected(null);
+          }}
+        >
+          {p.name}
+        </ChipButton>
+      ))}
+    </div>
+  );
 
   return (
     <Doc className="qb qb-wiki qmap" label={WIKI} title={THE_MAP} lead={lead} meta={actions}>
@@ -675,13 +773,11 @@ export default function MapPage() {
         </div>
       )}
 
+      {partySwitch}
+
       <div className="row-wrap qmap__filters" role="group" aria-label="Show on the map">
         {FILTERS.map(([k, l]) => (
-          <ChipButton
-            key={k}
-            pressed={!off.includes(k)}
-            onClick={() => setOff((o) => (o.includes(k) ? o.filter((x) => x !== k) : [...o, k]))}
-          >
+          <ChipButton key={k} pressed={!off.includes(k)} onClick={() => toggleKind(k)}>
             <span className={`qmap__kind qmap__kind--${k}`} aria-hidden="true" />
             {l}
           </ChipButton>
@@ -689,7 +785,18 @@ export default function MapPage() {
       </div>
 
       {problem && (
-        <Banner kind="warn" title={problem} actions={<Button onClick={() => setProblem(null)}>Close</Button>} />
+        <Banner
+          kind="warn"
+          title={problem.text}
+          actions={
+            <>
+              {problem.retry && <Button onClick={problem.retry}>Try again</Button>}
+              <Button variant="ghost" onClick={() => setProblem(null)}>
+                Close
+              </Button>
+            </>
+          }
+        />
       )}
       {undo && (
         <Banner
@@ -703,7 +810,7 @@ export default function MapPage() {
                   setUndo(null);
                   run();
                 } catch {
-                  setProblem(`${undo.marker.label} is still showing. Try Undo again.`);
+                  setProblem({ text: `${undo.marker.label} is still showing. Try Undo again.` });
                 }
               }}
             >
@@ -717,18 +824,11 @@ export default function MapPage() {
       {placing && (
         <Banner
           kind="quiet"
-          title="Click or tap the map where it goes"
+          title={placingTitle}
           actions={
             <>
-              <Button
-                onClick={() => {
-                  setPlacing(false);
-                  if (canvas) setDialog({ kind: "marker", spot: canvas.center() });
-                }}
-              >
-                Put it in the middle
-              </Button>
-              <Button variant="ghost" onClick={() => setPlacing(false)}>
+              <Button onClick={() => canvas && pick(canvas.center())}>Put it in the middle</Button>
+              <Button variant="ghost" onClick={() => setPlacing(null)}>
                 Cancel
               </Button>
             </>
@@ -737,7 +837,15 @@ export default function MapPage() {
       )}
       {current.tiles_status === "cutting" && <Busy>Cutting {current.name} into tiles, so it pans smoothly on a phone…</Busy>}
       {current.tiles_status === "failed" && gm && (
-        <Banner kind="warn" title={current.has_image ? "The map couldn’t be cut into tiles" : "The map’s picture couldn’t be used"}>
+        <Banner
+          kind="warn"
+          title={current.has_image ? "The map couldn’t be cut into tiles" : "The map’s picture couldn’t be used"}
+          actions={
+            <Button onClick={() => setDialog({ kind: "picture", map: current })}>
+              {current.has_image ? "Replace the picture" : "Add the picture"}
+            </Button>
+          }
+        >
           {current.tiles_failure_reason || "Try its picture again."}
           {current.has_image && " It still shows, just more slowly."}
         </Banner>
@@ -753,17 +861,20 @@ export default function MapPage() {
             onSelect={setSelected}
             here={showTrail ? trailHere.here : null}
             trail={trail}
-            placing={placing}
-            onPick={(spot) => {
-              setPlacing(false);
-              setDialog({ kind: "marker", spot });
-            }}
+            placing={Boolean(placing)}
+            onPick={pick}
             onReady={setCanvas}
+            opensMap={opensMap}
             label={`The map: ${current.name}. Arrow keys pan, plus and minus zoom. Every marker is also listed below it.`}
           />
         ) : (
           <div className="qmap__blank">
             <p className="muted">{gm ? `${current.name} has no picture yet.` : `${current.name} has nothing to see yet.`}</p>
+            {gm && current.tiles_status !== "cutting" && (
+              <Button size="sm" variant="primary" onClick={() => setDialog({ kind: "picture", map: current })}>
+                Add the picture
+              </Button>
+            )}
           </div>
         )}
         {sel && (
@@ -779,10 +890,34 @@ export default function MapPage() {
             onTravel={(far) => openMap(far.map_id, far.marker_id)}
             onReveal={(m) => setDialog({ kind: "reveal", marker: m })}
             onRemove={(m) => setDialog({ kind: "remove", marker: m })}
+            onEdit={(m) => setDialog({ kind: "edit", marker: m })}
+            onMove={(m) => setPlacing({ kind: "move", marker: m })}
+            onLink={(m) => setDialog({ kind: "link", marker: m })}
+            onUnlink={(link, far) => setDialog({ kind: "unlink", link, far })}
             onClose={() => setSelected(null)}
           />
         )}
-        {selStop && <StopPanel place={selStop} sessions={world.sessions} onClose={() => setSelected(null)} />}
+        {selStop && (
+          <StopPanel
+            place={selStop}
+            sessions={world.sessions}
+            gm={gm}
+            onRemove={(s) => setDialog({ kind: "stop", stop: s })}
+            onClose={() => setSelected(null)}
+          />
+        )}
+        {selHere && (
+          <PartyPanel
+            here={selHere}
+            party={world.party}
+            manyParties={manyParties}
+            stop={lastStop}
+            session={lastStop ? sessionOf(lastStop.session_id) : null}
+            maps={world.maps}
+            onOpen={() => lastStop && openMap(lastStop.map_id, lastStop.marker_id)}
+            onClose={() => setSelected(null)}
+          />
+        )}
       </div>
 
       <div className="qmap__legend" aria-hidden="true">
@@ -808,35 +943,67 @@ export default function MapPage() {
           </p>
         ) : (
           <ul className="qmap__list">
-            {shown.map((m) => (
-              <li key={m.id}>
-                <button
-                  type="button"
-                  className={`qmap__row${selected === m.id ? " is-sel" : ""}`}
-                  aria-pressed={selected === m.id}
-                  onClick={() => setSelected(selected === m.id ? null : m.id)}
-                >
-                  <span className={`qmap__kind qmap__kind--${m.kind}`} aria-hidden="true" />
-                  <span className="qmap__rowlabel">{m.label}</span>
-                  <span className="faint">{KIND_NAME[m.kind]}</span>
-                  {m.audience?.kind === "gm" && <Chip kind="gm">GMs only</Chip>}
-                </button>
-              </li>
-            ))}
+            {shown.map((m) => {
+              const by = addedBy(m, roster);
+              return (
+                <li key={m.id}>
+                  <button
+                    type="button"
+                    className={`qmap__row${selected === m.id ? " is-sel" : ""}`}
+                    aria-pressed={selected === m.id}
+                    onClick={() => setSelected(selected === m.id ? null : m.id)}
+                  >
+                    <span className={`qmap__kind qmap__kind--${m.kind}`} aria-hidden="true" />
+                    <span className="qmap__rowlabel">{m.label}</span>
+                    <span className="faint">{KIND_NAME[m.kind]}</span>
+                    {by && (
+                      <span className="faint">
+                        {by} · {audienceText(m, me, manyParties)}
+                      </span>
+                    )}
+                    {m.audience?.kind === "gm" && <Chip kind="gm">GMs only</Chip>}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </Section>
+
+      {gm && (
+        <Section title={`Maps in this atlas · ${atlasMaps.length}`}>
+          <ul className="qmap__bin">
+            {atlasMaps.map((m) => (
+              <MapRow
+                key={m.id}
+                map={m}
+                here={m.id === current.id}
+                onOpen={() => openMap(m.id)}
+                onSettings={() => setDialog({ kind: "mapSettings", map: m })}
+              />
+            ))}
+          </ul>
+          {atlas && (
+            <p>
+              <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "atlasSettings", atlas })}>
+                Atlas settings
+              </Button>
+            </p>
+          )}
+        </Section>
+      )}
 
       {world.trail.length > 0 && showTrail && (
         <Section title="The party’s trail">
           <ol className="qmap__trail">
             {world.trail.map((s) => {
-              const sess = world.sessions.find((x) => x.id === s.session_id);
+              const sess = sessionOf(s.session_id);
               const onThis = s.map_id === current.id;
               const other = !onThis && s.map_id ? world.maps.find((m) => m.id === s.map_id) : null;
+              const text = sess ? sessionLabel(sess) : s.session_id ? "A session" : "Between sessions";
               return (
                 <li key={s.id}>
-                  <b>{sess ? sessionLabel(sess) : "Between sessions"}</b>
+                  <b>{s.session_id ? <Link to={`/sessions/${s.session_id}`}>{text}</Link> : text}</b>
                   {" · "}
                   {s.place ?? (s.map_id ? "a spot on the map" : "somewhere off your maps")}
                   {other && (
@@ -847,7 +1014,21 @@ export default function MapPage() {
                       </button>
                     </>
                   )}
+                  {trailHere.via[s.id] && <span className="faint"> · through {trailHere.via[s.id]}</span>}
                   {s.days_on_road != null && <span className="faint"> · {days(s.days_on_road)}</span>}
+                  {gm && (
+                    <>
+                      {" "}
+                      <button
+                        type="button"
+                        className="linkish"
+                        onClick={() => setDialog({ kind: "stop", stop: s })}
+                        aria-label={`Remove this stop, ${text}`}
+                      >
+                        Remove this stop
+                      </button>
+                    </>
+                  )}
                 </li>
               );
             })}
@@ -857,12 +1038,14 @@ export default function MapPage() {
 
       <Modal open={dialog?.kind === "marker"} onClose={() => setDialog(null)} title="Add a marker">
         {dialog?.kind === "marker" && (
-          <AddMarkerForm
+          <MarkerForm
             campaignId={campaignId}
             mapId={current.id}
             spot={dialog.spot}
             gm={gm}
             roster={roster}
+            world={world}
+            partyId={world.party?.id}
             onDone={(m) => {
               setDialog(null);
               run();
@@ -872,15 +1055,18 @@ export default function MapPage() {
           />
         )}
       </Modal>
-      <Modal open={dialog?.kind === "map"} onClose={() => setDialog(null)} title="Add a map">
-        {dialog?.kind === "map" && (
-          <AddMapForm
+      <Modal open={dialog?.kind === "edit"} onClose={() => setDialog(null)} title={dialog?.marker ? `Edit ${dialog.marker.label}` : "Edit"}>
+        {dialog?.kind === "edit" && (
+          <MarkerForm
             campaignId={campaignId}
+            mapId={current.id}
+            marker={dialog.marker}
+            gm={gm}
+            roster={roster}
             world={world}
-            current={current}
-            onDone={(m) => {
+            partyId={world.party?.id}
+            onDone={() => {
               setDialog(null);
-              openMap(m.id);
               run();
             }}
             onCancel={() => setDialog(null)}
@@ -888,10 +1074,32 @@ export default function MapPage() {
         )}
       </Modal>
       <Modal
-        open={dialog?.kind === "ended"}
+        open={dialog?.kind === "link"}
         onClose={() => setDialog(null)}
-        title="Where did the party end up?"
+        title={dialog?.marker ? `Link ${dialog.marker.label} to another map` : "Link to another map"}
       >
+        {dialog?.kind === "link" && (
+          <LinkForm
+            campaignId={campaignId}
+            marker={dialog.marker}
+            world={world}
+            current={current}
+            onDone={() => {
+              setDialog(null);
+              run();
+            }}
+            onPlace={({ mapId, note, audience }) => {
+              const from = dialog.marker;
+              setDialog(null);
+              openMap(mapId);
+              setPlacing({ kind: "linkend", from: from.id, fromMapName: current.name, note, audience });
+            }}
+            onCancel={() => setDialog(null)}
+          />
+        )}
+      </Modal>
+      {addMapModal}
+      <Modal open={dialog?.kind === "ended"} onClose={() => setDialog(null)} title="Where did the party end up?">
         {dialog?.kind === "ended" && (
           <EndedForm
             campaignId={campaignId}
@@ -901,6 +1109,10 @@ export default function MapPage() {
             onDone={() => {
               setDialog(null);
               run();
+            }}
+            onSpot={({ sessionId, days: d }) => {
+              setDialog(null);
+              setPlacing({ kind: "stop", sessionId, days: d });
             }}
             onCancel={() => setDialog(null)}
           />
@@ -912,6 +1124,67 @@ export default function MapPage() {
         )}
       </Modal>
       <Modal
+        open={dialog?.kind === "mapSettings"}
+        onClose={() => setDialog(null)}
+        title={dialog?.map ? `Settings for ${dialog.map.name}` : "Settings"}
+      >
+        {dialog?.kind === "mapSettings" && (
+          <MapSettingsForm
+            campaignId={campaignId}
+            map={dialog.map}
+            roster={roster}
+            onDone={() => {
+              setDialog(null);
+              run();
+            }}
+            onPicture={() => setDialog({ kind: "picture", map: dialog.map })}
+            onDelete={() => setDialog({ kind: "deleteMap", map: dialog.map })}
+            onCancel={() => setDialog(null)}
+          />
+        )}
+      </Modal>
+      <Modal
+        open={dialog?.kind === "atlasSettings"}
+        onClose={() => setDialog(null)}
+        title={dialog?.atlas ? `Settings for the ${dialog.atlas.name} atlas` : "Settings"}
+      >
+        {dialog?.kind === "atlasSettings" && (
+          <AtlasSettingsForm
+            campaignId={campaignId}
+            atlas={dialog.atlas}
+            maps={world.maps.filter((m) => m.atlas_id === dialog.atlas.id)}
+            roster={roster}
+            onDone={() => {
+              setDialog(null);
+              run();
+            }}
+            onDelete={() => setDialog({ kind: "deleteAtlas", atlas: dialog.atlas })}
+            onCancel={() => setDialog(null)}
+          />
+        )}
+      </Modal>
+      <Modal
+        open={dialog?.kind === "picture"}
+        onClose={() => setDialog(null)}
+        title={dialog?.map ? `${dialog.map.has_image ? "Replace" : "Add"} the picture of ${dialog.map.name}` : "The picture"}
+      >
+        {dialog?.kind === "picture" && (
+          <PictureForm
+            campaignId={campaignId}
+            map={dialog.map}
+            onDone={() => {
+              setDialog(null);
+              run();
+            }}
+            onCancel={() => setDialog(null)}
+          />
+        )}
+      </Modal>
+      <Modal open={dialog?.kind === "bin"} onClose={() => setDialog(null)} title="Maps in the bin">
+        {dialog?.kind === "bin" && <BinList campaignId={campaignId} onRestored={run} />}
+      </Modal>
+
+      <Modal
         open={dialog?.kind === "remove"}
         onClose={() => setDialog(null)}
         tier="confirm"
@@ -919,16 +1192,86 @@ export default function MapPage() {
         consequence="It goes from the map for everyone who could see it."
         confirmLabel="Remove it"
         confirmVariant="danger"
-        onConfirm={async () => {
+        onConfirm={() => {
           const m = dialog.marker;
           setDialog(null);
-          try {
+          attempt(`${m.label} wasn’t removed; it is still on the map.`, async () => {
             await deleteMarker(campaignId, m.id);
             setSelected(null);
             run();
-          } catch {
-            setProblem(`${m.label} wasn’t removed; it is still on the map. Try again.`);
-          }
+          });
+        }}
+      />
+      <Modal
+        open={dialog?.kind === "stop"}
+        onClose={() => setDialog(null)}
+        tier="confirm"
+        title="Take this stop off the trail?"
+        consequence="The trail goes on without it. The session keeps everything else."
+        confirmLabel="Remove this stop"
+        confirmVariant="danger"
+        onConfirm={() => {
+          const s = dialog.stop;
+          setDialog(null);
+          attempt("The stop wasn’t removed; it is still on the trail.", async () => {
+            await deleteTrailStop(campaignId, world.party.id, s.id);
+            setSelected(null);
+            run();
+          });
+        }}
+      />
+      <Modal
+        open={dialog?.kind === "unlink"}
+        onClose={() => setDialog(null)}
+        tier="confirm"
+        title={dialog?.far ? `Remove the link to ${dialog.far.map_name}?` : "Remove the link?"}
+        consequence="Both markers stay. Nobody can travel between them any more."
+        confirmLabel="Remove the link"
+        confirmVariant="danger"
+        onConfirm={() => {
+          const { link, far } = dialog;
+          setDialog(null);
+          attempt(`The link to ${far.map_name} wasn’t removed.`, async () => {
+            await deleteLink(campaignId, link.id);
+            run();
+            setLinks((l) => l.filter((x) => x.id !== link.id));
+          });
+        }}
+      />
+      <Modal
+        open={dialog?.kind === "deleteMap"}
+        onClose={() => setDialog(null)}
+        tier="confirm"
+        title={dialog?.map ? `Delete ${dialog.map.name}?` : "Delete it?"}
+        consequence={`It goes to the bin, with its markers, and can be restored for ${trashDays} days.`}
+        confirmLabel="Delete the map"
+        confirmVariant="danger"
+        onConfirm={() => {
+          const m = dialog.map;
+          setDialog(null);
+          attempt(`${m.name} wasn’t deleted.`, async () => {
+            await deleteMap(campaignId, m.id);
+            if (m.id === current.id) setParams(new URLSearchParams(), { replace: true });
+            run();
+          });
+        }}
+      />
+      <Modal
+        open={dialog?.kind === "deleteAtlas"}
+        onClose={() => setDialog(null)}
+        tier="confirm"
+        title={dialog?.atlas ? `Delete the ${dialog.atlas.name} atlas?` : "Delete it?"}
+        consequence={`It goes to the bin with all its maps, and can be restored for ${trashDays} days.`}
+        confirmLabel="Delete the atlas"
+        confirmVariant="danger"
+        onConfirm={() => {
+          const a = dialog.atlas;
+          setDialog(null);
+          attempt(`The ${a.name} atlas wasn’t deleted.`, async () => {
+            await deleteAtlas(campaignId, a.id);
+            if (a.id === current.atlas_id) setParams(new URLSearchParams(), { replace: true });
+            run();
+          });
         }}
       />
     </Doc>

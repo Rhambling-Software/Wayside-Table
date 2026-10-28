@@ -2,7 +2,7 @@
  * `![[Map: X]]` in a page's body (IS-043).
  */
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { WikiText } from "./WikiText.jsx";
 
 const api = vi.hoisted(() => ({ fetchAtlases: vi.fn(), fetchMaps: vi.fn() }));
@@ -22,9 +22,16 @@ describe("![[Map: X]]", () => {
     const link = await screen.findByRole("link", { name: "Map: the coast" });
     expect(link).toHaveAttribute("href", "/campaigns/c-1/wiki/map?map=m-1");
     const img = container.querySelector("img");
-    expect(img).toHaveAttribute("src", "/api/campaigns/c-1/maps/m-1/image");
+    expect(img).toHaveAttribute("src", "/api/campaigns/c-1/maps/m-1/thumb");
     expect(img).toHaveAttribute("alt", "");
     expect(img).toHaveAttribute("loading", "lazy");
+  });
+
+  it("falls back to the whole picture while the thumbnail is not made yet", async () => {
+    const { container } = render(<WikiText campaignId="c-1" text="![[Map: The Coast]]" />);
+    await screen.findByRole("link", { name: "Map: The Coast" });
+    fireEvent.error(container.querySelector("img"));
+    expect(container.querySelector("img")).toHaveAttribute("src", "/api/campaigns/c-1/maps/m-1/image");
   });
 
   it("looks the maps up once for any number of embeds", async () => {
