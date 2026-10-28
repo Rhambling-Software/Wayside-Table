@@ -28,6 +28,7 @@ Then send testers the link with the share key on it:
 - round two (send this one — it's the active round): `https://<host>/mockups?k=<SHARE_KEY>`
 - players (round one): `https://<host>/players?k=<SHARE_KEY>`
 - GMs (round one): `https://<host>/gms?k=<SHARE_KEY>`
+- names (the name generator, #1257): `https://<host>/names?k=<SHARE_KEY>`
 - or the front page, which passes the key on to whichever page they pick: `https://<host>/?k=<SHARE_KEY>`
 
 The page keeps the key on the tester's device after the first visit and strips
@@ -95,6 +96,35 @@ an unknown rating key is rejected either way, but the allowed set differs:
   this at the table"*, once per mockup), one comment per mockup (`a`, `b`),
   and one free-text answer (`change`) for "if you could change one thing,
   what?". Everything but the name and `choice` is optional.
+
+## Names
+
+`/names` (#1257) is a rating page for the built-in name generator, which is
+plain word lists and rules with no AI. A tester draws sets of twelve names in
+one of five styles (`hearth`, `elf`, `dwarf`, `town`, `inn`), marks each name
+👍 (sounds right) or 👎 (sounds wrong), and leaves a note per style. The
+generator is a straight port of the prototype, running in the browser; the page
+needs no key to open or to draw, and only saving is gated by the share key, as
+on the other pages.
+
+- **The link to send:** `https://<host>/names?k=<SHARE_KEY>` (or a labelled key
+  from `SHARE_KEYS`, to tell a group apart). Under the proxy that is
+  `https://questboard-dev.rhoving.com/feedback/names?k=<key>`.
+- **What it stores:** one file per rater, `names-<id>.json`, written by
+  `PUT /api/responses/names/<id>` and saved automatically about 1.5 seconds
+  after a change. Shape: `{name, votes: [{style, name, vote}], notes: {style: text}}`
+  with `name` required (up to 120 characters), at most 3000 votes, `vote` one of
+  `up`/`down`, each `(style, name)` once, and notes of up to 2000 characters per
+  style. Anything else is a 422. The server adds `source` (the label of the
+  key used), `id`, `firstSeenAt` and `receivedAt`. The rater's id lives in the
+  browser's localStorage, so coming back on the same device keeps editing the
+  same document.
+- **How to read results:** the "Names" sections at the bottom of `/admin`
+  (honouring the link filter) show, per style, each name's 👍 and 👎 counts
+  sorted by net score then name, then every rater's notes per style. The raw
+  documents are in `GET /api/responses` (`audience` is `names`) and in
+  `/data/names-*.json`. They are deliberately **not** in the CSV export, whose
+  columns are unchanged.
 
 ## Exposing it
 

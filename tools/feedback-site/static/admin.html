@@ -62,7 +62,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
   <div class="filters" id="filters" hidden>
     <span class="lbl">Round one:</span><button data-aud="all" class="on">Everyone</button><button data-aud="players">Players</button><button data-aud="gms">GMs</button>
   </div>
-  <p class="status">Link filters both rounds by the link people answered through (your group, or a link you gave to someone else). The players/GMs filter covers round one only.</p>
+  <p class="status">Link filters every section, names included, by the link people answered through (your group, or a link you gave to someone else). The players/GMs filter covers round one only.</p>
 
   <h2>Round one &mdash; ratings by concept</h2>
   <div class="tblwrap"><table id="summary"><thead><tr><th>Concept</th><th>Answers</th><th>Average</th><th>1 · 2 · 3 · 4 · 5</th><th>Top-two picks</th></tr></thead><tbody><tr><td colspan="5" class="empty">Nothing loaded.</td></tr></tbody></table></div>
@@ -76,6 +76,13 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
 
   <h2>Round two &mdash; every response</h2>
   <div id="r2responses"><p class="empty">Nothing loaded.</p></div>
+
+  <h2>Names &mdash; marks by style</h2>
+  <p class="eyebrow" id="nmsummary">Nothing loaded.</p>
+  <div id="nmstyles"><p class="empty">Nothing loaded.</p></div>
+
+  <h2>Names &mdash; every rater's notes</h2>
+  <div id="nmnotes"><p class="empty">Nothing loaded.</p></div>
 </div>
 <script>
 (function(){
@@ -131,12 +138,13 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
       renderSources();
       render();
       renderRound2();
+      renderNames();
     }catch(e){ setStatus('Could not reach the server.', 'bad'); }
   }
   function render(){
     // Round one only — round two has its own concept keys and its own
     // section (renderRound2) rather than being mixed into this table.
-    var rows = data.filter(function(d){ return d.audience !== 'round2' && (aud === 'all' || d.audience === aud) && inSrc(d); });
+    var rows = data.filter(function(d){ return (d.audience === 'players' || d.audience === 'gms') && (aud === 'all' || d.audience === aud) && inSrc(d); });
     var tb = document.querySelector('#summary tbody'); tb.innerHTML = '';
     if(!rows.length){ tb.innerHTML = '<tr><td colspan="5" class="empty">No responses' + (aud === 'all' ? '' : ' from ' + aud) + ' yet.</td></tr>'; }
     KEYS.forEach(function(k){
@@ -199,6 +207,46 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
       host.appendChild(div);
     });
   }
+  var NM_STYLES = {hearth:"Human: Hearthland", elf:"Elvish", dwarf:"Dwarvish", town:"Settlements", inn:"Taverns & inns"};
+  function renderNames(){
+    // The names page (#1257): its own documents, never mixed into the rounds.
+    var rows = data.filter(function(d){ return d.audience === 'names' && inSrc(d); });
+    var summary = document.getElementById('nmsummary'), host = document.getElementById('nmstyles'), notesHost = document.getElementById('nmnotes');
+    host.innerHTML = ''; notesHost.innerHTML = '';
+    if(!rows.length){
+      summary.textContent = 'No names responses yet.';
+      host.innerHTML = '<p class="empty">Nothing yet.</p>'; notesHost.innerHTML = '<p class="empty">Nothing yet.</p>';
+      return;
+    }
+    var marks = rows.reduce(function(n, d){ return n + (d.votes || []).length; }, 0);
+    summary.textContent = rows.length + ' rater' + (rows.length === 1 ? '' : 's') + ' · ' + marks + ' mark' + (marks === 1 ? '' : 's');
+    Object.keys(NM_STYLES).forEach(function(st){
+      var tally = {};
+      rows.forEach(function(d){
+        (d.votes || []).forEach(function(v){
+          if(v.style !== st) return;
+          var t = tally[v.name] || (tally[v.name] = {name: v.name, up: 0, down: 0});
+          if(v.vote === 'up') t.up++; else if(v.vote === 'down') t.down++;
+        });
+      });
+      var list = Object.keys(tally).map(function(k){ return tally[k]; });
+      list.sort(function(a, b){ return (b.up - b.down) - (a.up - a.down) || a.name.localeCompare(b.name); });
+      var div = document.createElement('div');
+      var body = list.length
+        ? list.map(function(t){ return '<tr><td>' + esc(t.name) + '</td><td class="num">' + t.up + '</td><td class="num">' + t.down + '</td><td class="num">' + (t.up - t.down) + '</td></tr>'; }).join('')
+        : '<tr><td colspan="4" class="empty">No marks for this style.</td></tr>';
+      div.innerHTML = '<h3>' + esc(NM_STYLES[st]) + '</h3><div class="tblwrap"><table><thead><tr><th>Name</th><th>👍</th><th>👎</th><th>Net</th></tr></thead><tbody>' + body + '</tbody></table></div>';
+      host.appendChild(div);
+    });
+    Object.keys(NM_STYLES).forEach(function(st){
+      var withNotes = rows.filter(function(d){ return d.notes && d.notes[st]; });
+      var div = document.createElement('div'); div.className = 'resp';
+      div.innerHTML = '<h3>' + esc(NM_STYLES[st]) + '</h3>' + (withNotes.length
+        ? '<dl>' + withNotes.map(function(d){ return '<dt>' + esc(d.name || '(no name)') + srcBadge(d) + '</dt><dd>' + esc(d.notes[st]) + '</dd>'; }).join('') + '</dl>'
+        : '<p class="empty">No notes.</p>');
+      notesHost.appendChild(div);
+    });
+  }
   document.getElementById('load').addEventListener('click', load);
   keyEl.addEventListener('keydown', function(e){ if(e.key === 'Enter') load(); });
   document.getElementById('forget').addEventListener('click', function(){ try{ localStorage.removeItem('qb-feedback-admin'); }catch(e){} keyEl.value=''; setStatus('Forgotten.'); });
@@ -206,7 +254,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
   // The link buttons are rebuilt on every load, so listen on their container.
   document.getElementById('srcfilters').addEventListener('click', function(e){
     var b = e.target.closest('button[data-src]'); if(!b) return;
-    src = b.getAttribute('data-src'); renderSources(); render(); renderRound2();
+    src = b.getAttribute('data-src'); renderSources(); render(); renderRound2(); renderNames();
   });
   if(keyEl.value) load();
 })();

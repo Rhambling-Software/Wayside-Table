@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board · name sampler</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#F3F5F8;--surface:#FFFFFF;--ink:#171C26;--ink-2:#525C6B;--line:#D6DBE3;
+  --accent:#2957A4;--accent-ink:#1E4382;--accent-soft:#E3EBF8;
+  --good:#2F7D4F;--poor:#A63D3D;--good-soft:#E1F1E8;--poor-soft:#F7E3E3;
+  --display:"Bricolage Grotesque","Atkinson Hyperlegible",system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#11141A;--surface:#181C24;--ink:#E6E9EF;--ink-2:#A0A9B7;--line:#2A3038;
+    --accent:#8DB1EA;--accent-ink:#B7CDF3;--accent-soft:#1D2A40;--good:#6CC08B;--poor:#E07A7A;
+    --good-soft:#183526;--poor-soft:#3d1c1c}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--body)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;line-height:1.15}
+h1{font-size:clamp(28px,4.5vw,40px);font-weight:700;letter-spacing:-.01em}
+h2{font-size:22px;font-weight:700;margin:0 0 10px}
+h3{font-size:13px;font-family:var(--mono);font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);margin:0 0 8px}
+p{margin:0 0 .8em;max-width:64ch;color:var(--ink-2)}
+.wrap{max-width:900px;margin:0 auto;padding:36px 22px 90px}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.dek{font-size:18px;max-width:60ch}
+.notice{background:var(--accent-soft);border:1px solid var(--line);border-radius:6px;padding:12px 16px;font-size:15px;margin:14px 0 0}
+.notice.bad{border-color:var(--poor)}
+.steps-h{font-size:18px;margin:18px 0 6px}
+.steps{margin:0 0 .8em;padding-left:1.4em;max-width:64ch;color:var(--ink-2)}
+.steps li{margin:0 0 4px}
+.take{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px 20px;margin-top:16px}
+input[type=text],textarea{width:100%;font:inherit;font-size:15.5px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 11px;margin-top:6px}
+textarea{min-height:90px;resize:vertical}
+label.ql{display:block;font-weight:700;color:var(--ink)}
+.hint{font-size:13.5px;color:var(--ink-2)}
+.rail{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.tab{font:inherit;font-size:14.5px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:16px;padding:6px 14px;cursor:pointer}
+.tab[aria-selected="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink);font-weight:700}
+.panel-head{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;justify-content:space-between}
+.stats{font-family:var(--mono);font-size:12px;color:var(--ink-2)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:8px;margin:12px 0}
+.name{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:6px 6px 6px 12px;min-width:0;background:var(--bg)}
+.name.up{background:var(--good-soft);border-color:var(--good)}
+.name.down{background:var(--poor-soft);border-color:var(--poor)}
+.name span{font-family:var(--display);font-size:19px;font-weight:500;flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.mark{border:1px solid transparent;background:transparent;border-radius:6px;width:40px;height:40px;cursor:pointer;font-size:17px;flex:none;padding:0}
+.mark:hover{border-color:var(--line)}
+.mark[aria-pressed="true"]{border-color:currentColor;background:var(--surface)}
+.mark.u[aria-pressed="true"]{color:var(--good)}
+.mark.d[aria-pressed="true"]{color:var(--poor)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cols>div{min-width:0}
+@media (max-width:680px){.cols{grid-template-columns:1fr}}
+.marks{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-family:var(--display);font-size:16px;border-radius:6px;padding:2px 8px;overflow-wrap:anywhere}
+.chip.up{background:var(--good-soft);color:var(--good)}
+.chip.down{background:var(--poor-soft);color:var(--poor);text-decoration:line-through}
+.none{margin:0;font-size:14.5px}
+.savebar{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:12px 18px 22px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:26px -22px -90px}
+.savebar .status{font-family:var(--mono);font-size:12.5px;color:var(--ink-2);flex:1;min-width:180px}
+.savebar .status.ok{color:var(--good)}
+.savebar .status.bad{color:var(--poor)}
+button.btn{font:inherit;font-size:15px;font-weight:700;padding:9px 16px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Rate generated names</h1>
+  <p>Quest Board is getting a name generator built from word lists, without AI. Your ratings decide which names and styles are kept.</p>
+  <h2 class="steps-h">How to review</h2>
+  <ol class="steps">
+    <li>Enter your name below.</li>
+    <li>Pick a style.</li>
+    <li>Mark each name 👍 if it sounds right or 👎 if it sounds wrong. Skip any you are unsure of.</li>
+    <li>Press <b>Draw 12 more</b> for a new set. Add a note if a whole style sounds off.</li>
+  </ol>
+  <p id="savenote" role="status">Checking whether ratings can be saved.</p>
+</header>
+
+<div class="take">
+  <label class="ql" for="rater">Your name</label>
+  <input type="text" id="rater" autocomplete="name" maxlength="120">
+</div>
+
+<div class="rail" role="tablist" aria-label="Style" id="rail"></div>
+
+<div class="take" role="tabpanel" id="panel">
+  <div class="panel-head">
+    <h2 id="style-name"></h2>
+    <span class="stats" id="stats"></span>
+  </div>
+  <p id="blurb"></p>
+  <div class="grid" id="grid"></div>
+  <button class="btn" type="button" id="more">Draw 12 more</button>
+</div>
+
+<div class="cols">
+  <div class="take">
+    <h3 id="marks-h">Your marks for this style</h3>
+    <div class="marks" id="marks" aria-labelledby="marks-h"></div>
+  </div>
+  <div class="take">
+    <h3 id="note-h">Notes on this style</h3>
+    <textarea id="note" aria-labelledby="note-h" maxlength="2000" placeholder="Too harsh, too many Th- names, more like Welsh, longer surnames…"></textarea>
+  </div>
+</div>
+
+<div class="savebar">
+  <span class="status" id="status" role="status">Nothing to save yet</span>
+  <button class="btn secondary" type="button" id="copybtn" hidden>Copy my marks</button>
+  <button class="btn" type="button" id="savebtn">Save now</button>
+</div>
+</div>
+<script>
+(function () {
+  /* ── The lists. Written for Quest Board; none taken from any other generator. ── */
+  var L = function (s) { return s.trim().split(/\s+/); };
+
+  var HEARTH = {
+    first: L("Ald Bald Bern Brand Cen Cuth Dun Ed Eld Folk Froth Gar God Grim Hal Hay Her Rod Lef Mund Ord Os Ran Sig Stan Tid Theod Wal Wig Wil Wulf Wyn Ash Bert Ken Dright Fen Hun Lind Mild Aeld Bryn Cyn Dag Eg Frid Geld Hild Leod Saer Tun Ulf"),
+    second: L("ric win wald mund stan bald helm ward frith gar bert red wulf wyn ulf hard lac noth er ston den gyth fled hild run thryth swith burga wen mer ley"),
+    place: L("Ash Barrow Birch Black Bram Brook Broad Bur Chal Clay Cold Crow Dun East Elder Fair Fern Fox Gal Gorse Green Hal Hare Haw Heath High Holl Kirk Lang Lark Ley Lin Marsh Mill Moss Nether Oak Orch Pen Quarry Ray Red Rook Rush Salt Sand Sedge Shep Sloe Stain Stoke Thorn Tod Wad Wain West Whit Willow Wold Wren Yar Yew Hob Kettle Nettle Pike Alder Bell Cress Drum Elm Flax Hazel Kel Mallow Pond Rowan Thistle Tansy Wych"),
+    psuf: L("ley ford well wick ham by thorpe stead cote den hurst shaw combe worth ridge field brook low ton more gate holt wood croft dale mere"),
+    trade: L("Cooper Fletcher Thatcher Chandler Tanner Fuller Wainwright Sawyer Carter Mason Dyer Tiler Webber Salter Collier Reeve Hayward Bowyer Brewer Cutler Glover Lorimer Napier Pinder Skinner Turner Weaver Wheeler Wright Shepherd Miller Baxter Barker Hooper Kemp Leech Marshall Parker Porter Spicer")
+  };
+  var ELF = {
+    a: L("Ae Ael Al Ali Am An Ar Ari Cae Cal Cel Cir Ela Eli Ely Era Fae Hal Ili Ilu Isa Ith Kae Lae Lia Lir Lua Lyr Mae Mir Nae Nim Nyl Ori Qua Rae Ria Sae Sel Sil Syl Tae Tha Thi Ula Vae Val Ver Yla Ysa Zae"),
+    b: ["", "", "", "la", "li", "lo", "ra", "re", "ri", "na", "ne", "ni", "tha", "the", "va", "ve", "sa", "se", "ma", "me", "ya", "wa", "lu", "ry", "sha", "nae", "rie"],
+    c: L("el iel ion wen wyn ra rae ith as oth ael ir ys anne ian eth is or ien aer une ise ara orn ial vyr sar thiel lis nor mir nae ree wyth essa ivar"),
+    fa: L("Ama Cela Elo Faer Ila Lia Mira Nae Ori Sil Tha Vae Yl Aer Cae Esse Ilv Lor Myr Nyth Quel Rhi Sae Tir Ulv Vael Wyl Zir"),
+    fb: L("dor thal vel wyn sae neth ryn lith mae quil sora thil vys aris lune drel fein mor ithe valen"),
+    ea: L("Pale Silver Hollow Quiet Distant Morning Evening Last Sleeping Falling Hidden Rising Winter Summer Wandering"),
+    eb: L("Bough Spring Moon Glade Star Willow River Leaf Mist Shore Hart Ash Lantern Tide Dawn")
+  };
+  var DWARF = {
+    a: L("Bal Bar Bel Bor Bram Brun Dag Dal Dor Drav Dun Dur Fal Gar Gor Gral Grim Gud Hal Har Hjal Hor Kar Kel Kor Mag Mor Nal Nor Od Orm Rag Rur Thar Tor Ul Vog Yor Bru Ek Gol Hrom Stur Thrag Ad Bek Durn Gund Hel Kram Skal"),
+    b: ["", "", "", "", "da", "ri", "go", "ba", "ra", "di"],
+    c: L("in ik ur or grim dun rak li nar mek dum ek gar mir ri ol ain uk rin thur bek dal na ra hild dis ga ryn drun mund"),
+    ka: L("Stone Iron Deep Anvil Coal Granite Copper Bronze Flint Slate Ember Ash Cinder Gold Silver Basalt Marble Quartz Tin Lead Steel Bright Grey Black Red Under Low High Cold Hearth Rune Shale Ore Salt Gem Garnet Jet Onyx Crag Ridge Vault Brass Chalk Clay Hollow Lantern Moss Mithe Pit Rock Root Seam Smoke Spark Tallow Thunder Torch Umber"),
+    kb: L("forge beard hammer delve mantle fist vein helm shield hand brow shaft axe pick tongs bellows heart back stride song keeper wright breaker cutter digger mason born blood guard ward gate hall hold deep seam lode pike mark oath braid crown mug flagon tooth jaw knuckle maul rivet bolt chain kettle lamp")
+  };
+  var TOWN = {
+    pre: HEARTH.place.concat(L("Ab Ac Ad Ax Bex Bran Brad Cam Cas Char Cran Dar Dray Ed Ems Ever Fal Fen Gil Glen Gold Ham Hart Hep Hol Ick Ivy Kin Knap Lam Lock Ludd Mar Mel Mor Nan Nor Ock Ot Pad Pel Pol Quen Rad Riv Sal Scar Sef Shil Shor Sib Tam Thur Tor Ul Up Wen Wex Wol Yel")),
+    suf: L("ley ford well wick ham by thorpe stead cote den hurst shaw combe worth ridge field brook low ton more gate holt wood croft dale mere bury chester mouth haven side wold fold lees bridge stow cross hythe ness bourne"),
+    lead: L("Upper Lower Nether Great Little Old East West North South Long Kings Abbots Bishops Market"),
+    river: L("Wend Arle Colne Darrow Esk Fenn Hale Isk Kenn Lodd Merrow Nene Orrin Pell Quill Rill Severn Tamm Ure Wyle Yarrow Brede Calder Dove Evenlode")
+  };
+  var INN = {
+    adj: L("Golden Silver Copper Iron Crooked Laughing Sleeping Drowned Wandering Prancing Lucky Merry Weary Painted Gilded Rusty Lonely Bold Blind Bashful Hungry Thirsty Dancing Singing Whistling Grinning Howling Leaping Limping Jolly Red Green Blue Black White Grey Scarlet Amber Velvet Brass Oaken Hollow Broken Burning Frozen Sunken Hidden Wise Foolish Fat Lean Tall Little Old Young Wild Tame Proud Humble Honest Wicked Sly Hidden Muddy Salty Smoky Gentle Restless Patient Second Last Lost Rolling Stubborn Mended Twisted Wooden Shining Brazen Cheerful Grumbling Sober Tipsy Sleepy Nimble Clumsy Bright Quiet Noisy Silent Spotted Striped Feathered Horned Hooded Crowned Three-Legged One-Eyed Barefoot Bearded Bald"),
+    noun: L("Stag Boar Hound Fox Badger Otter Hare Crow Raven Rook Owl Heron Swan Goose Duck Hen Pig Ox Bull Goat Ram Ewe Mare Pony Wyvern Griffin Dragon Mermaid Giant Ogre Gnome Pixie Knight Bishop Abbot Miller Tinker Piper Fiddler Drover Ferryman Sailor Pilgrim Beggar Lantern Kettle Anvil Barrel Tankard Flagon Ladle Spoon Plough Harrow Sickle Wheel Bell Candle Crown Mitre Shield Helm Anchor Compass Quill Thimble Needle Spindle Loom Ladder Bucket Bridge Gate Well Mill Oak Ash Elm Yew Thorn Rose Thistle Acorn Apple Pear Plum Barley Hops Cask Pipe Drum Horn Harp Moon Star Sun Comet Kraken Eel Pike Trout Salmon Badger Weasel Magpie Wren Lark Nightingale Bear Wolf Lion Unicorn Hart Hedgehog Toad Frog Snail Beetle Bee Moth Lamb Calf"),
+    num: L("Two Three Four Five Six Seven Nine"),
+    keep: L("Rest Hearth Table Lodging Respite Haven Retreat Den Cellar Taproom"),
+    owner: ["Maudie", "Old Tam", "Widow Hoskins", "Brannock", "Fat Jory", "Ned", "Ellery", "Goodwife Pell", "Captain Rook", "Mother Hale", "Dunstan", "Ivo", "Marrow", "Gilly", "Bram", "Osgood", "Tilda", "Wynn", "Hesketh", "Agnes", "Corrie", "Lame Wat", "Big Sal", "Teague"]
+  };
+
+  /* ── Pieces into names ── */
+  function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function plural(n) { return /(s|sh|ch|x)$/.test(n) ? n + "es" : /[^aeiou]y$/.test(n) ? n.slice(0, -1) + "ies" : /(Ox)$/.test(n) ? n + "en" : n + "s"; }
+  function tidy(s) {
+    return s.replace(/([aeiou])\1\1+/gi, "$1$1").replace(/([^aeiou])\1\1/gi, "$1$1").replace(/rr(?=[^aeiou])/g, "r");
+  }
+
+  var STYLES = [
+    {
+      id: "hearth", label: "Human: Hearthland", kind: "person",
+      blurb: "Plain-spoken, old-English-flavoured country folk. Given names join two old name elements (Ald + ric, Wil + fled); family names are a place or a trade.",
+      size: function () { return HEARTH.first.length * HEARTH.second.length * (HEARTH.place.length * HEARTH.psuf.length + HEARTH.trade.length); },
+      make: function () {
+        var a = pick(HEARTH.first), b = pick(HEARTH.second);
+        if (a.toLowerCase().slice(-3) === b.slice(0, 3)) return null;
+        var given = tidy(a + b);
+        var family = Math.random() < 0.22 ? pick(HEARTH.trade) : tidy(pick(HEARTH.place) + pick(HEARTH.psuf));
+        return given + " " + family;
+      }
+    },
+    {
+      id: "elf", label: "Elvish", kind: "person",
+      blurb: "Long, soft and vowel-led, made of invented syllables. Family names are an invented house name, or sometimes an epithet in the common tongue.",
+      size: function () { return ELF.a.length * ELF.b.length * ELF.c.length * (ELF.fa.length * ELF.fb.length + ELF.ea.length * ELF.eb.length); },
+      make: function () {
+        var given = tidy(pick(ELF.a) + pick(ELF.b) + pick(ELF.c));
+        // No pile-ups: three vowels running, or one vowel doubled.
+        if (given.length > 11 || /[aeiouy]{3}/i.test(given) || /([aeiouy])\1/i.test(given)) return null;
+        var family = Math.random() < 0.2 ? "of the " + pick(ELF.ea) + " " + pick(ELF.eb) : tidy(pick(ELF.fa) + pick(ELF.fb));
+        if (/[aeiouy]{3}/i.test(family) || /([aeiouy])\1/i.test(family)) return null;
+        return given + " " + family;
+      }
+    },
+    {
+      id: "dwarf", label: "Dwarvish", kind: "person",
+      blurb: "Short, hard and consonant-heavy given names; clan names are two plain words from the forge and the deep.",
+      size: function () { return DWARF.a.length * DWARF.b.length * DWARF.c.length * DWARF.ka.length * DWARF.kb.length; },
+      make: function () {
+        var given = tidy(pick(DWARF.a) + pick(DWARF.b) + pick(DWARF.c));
+        var x = pick(DWARF.ka), y = pick(DWARF.kb);
+        if (x.toLowerCase() === y) return null;
+        return given + " " + x + y;
+      }
+    },
+    {
+      id: "town", label: "Settlements", kind: "place",
+      blurb: "Villages and towns in the same Hearthland tongue: a first part and an ending, sometimes with Upper, Little or Kings in front, or set on a river.",
+      size: function () { return TOWN.pre.length * TOWN.suf.length * (1 + TOWN.lead.length + TOWN.river.length); },
+      make: function () {
+        var base = tidy(pick(TOWN.pre) + pick(TOWN.suf));
+        var r = Math.random();
+        if (r < 0.18) return pick(TOWN.lead) + " " + base;
+        if (r < 0.26) return base + "-on-" + pick(TOWN.river);
+        return base;
+      }
+    },
+    {
+      id: "inn", label: "Taverns & inns", kind: "place",
+      blurb: "Signboard names: an adjective and a thing, two things, a number of things, or the keeper's own place.",
+      size: function () { var n = INN.noun.length; return INN.adj.length * n + n * n + INN.num.length * n + INN.owner.length * INN.keep.length; },
+      make: function () {
+        var r = Math.random();
+        if (r < 0.45) return "The " + pick(INN.adj) + " " + pick(INN.noun);
+        if (r < 0.75) { var a = pick(INN.noun), b = pick(INN.noun); return a === b ? null : "The " + a + " and " + b; }
+        if (r < 0.9) return "The " + pick(INN.num) + " " + plural(pick(INN.noun));
+        return pick(INN.owner) + "'s " + pick(INN.keep);
+      }
+    }
+  ];
+
+  /* Never offer a famous character's name, or anything rude across a join. */
+  var FAMOUS = /^(legolas|elrond|galadriel|arwen|elendil|feanor|luthien|thranduil|celeborn|earendil|glorfindel|haldir|finrod|idril|tauriel|elwing|nimrodel|amroth|celebrian|gimli|thorin|balin|dwalin|bofur|bombur|gloin|oin|dain|drizzt|elminster|tasslehoff|raistlin)\b/i;
+  // Each word on its own: inside a word, anything; as a whole word or a word's start, the short ones.
+  var RUDE_IN = /(fuck|shit|cunt|piss|twat|wank|slut|whore|nazi|retard|bitch|bastard|sperm)/i;
+  var RUDE_WORD = /^(cock|dick|tits?|anal|arse|ass|crap|damn|fag|nig|nigg\w*|kike|spic|chink|coon|homo|rape|semen|cum|poo|turd|knob|prick|slag)$/i;
+  var RUDE_START = /^(arse|anal|fag|nigg|kike|cunt|wank)/i;
+  function ok(name) {
+    if (!name || FAMOUS.test(name)) return false;
+    return name.split(/[\s'-]+/).every(function (w) { return !RUDE_IN.test(w) && !RUDE_WORD.test(w) && !RUDE_START.test(w); });
+  }
+
+
+  /* ── State ── */
+  var current = STYLES[0], drawn = {}, shown = [], votes = {}, notes = {};
+  STYLES.forEach(function (s) { drawn[s.id] = new Set(); });
+  var $ = function (id) { return document.getElementById(id); };
+  function key(style, name) { return style + "\u0000" + name; }
+
+  function draw(style, n) {
+    var out = [], firsts = new Set(), ends = new Set(), tries = 0;
+    while (out.length < n && tries < 4000) {
+      tries++;
+      var name = style.make();
+      if (!ok(name) || drawn[style.id].has(name)) continue;
+      // Variety within a set: a new first letter and a new ending where we can.
+      var core = name.replace(/^The /, "");
+      var f = core.charAt(0), e = core.split(" ")[0].slice(-2);
+      if (tries < 3000 && (firsts.has(f) || ends.has(e))) continue;
+      firsts.add(f); ends.add(e);
+      drawn[style.id].add(name);
+      out.push(name);
+    }
+    return out;
+  }
+
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+
+  /* ── Saving: the share key, the rater's id and the API, as the other pages do ── */
+  var AUD = "names", MAX_VOTES = 3000;
+  var raterEl = $("rater"), statusEl = $("status"), copyBtn = $("copybtn"), noteBox = $("savenote");
+  var dirty = false, timer = null, saving = false, again = false;
+
+  // The share key rides on the link (?k=…). Keep it on this device so the page
+  // still works after the query string is gone from the address bar. Drawing
+  // and marking need no key; only saving does.
+  var shareKey = (function () {
+    try {
+      var q = new URLSearchParams(location.search).get("k");
+      if (q) { localStorage.setItem("qb-feedback-key", q); history.replaceState(null, "", location.pathname + location.hash); return q; }
+      return localStorage.getItem("qb-feedback-key") || "";
+    } catch (e) { return ""; }
+  })();
+  var RID = (function () {
+    try {
+      var k = "qb-feedback-id-" + AUD;
+      var v = localStorage.getItem(k);
+      if (!v) { v = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem(k, v); }
+      return v;
+    } catch (e) { return "anon" + Math.random().toString(36).slice(2, 10); }
+  })();
+  // The site may be served under a path prefix (…/feedback/names); derive it
+  // from where this page lives so the API calls land beside it.
+  var BASE = location.pathname.replace(/\/names\/?$/, "");
+  var URL_ONE = BASE + "/api/responses/" + AUD + "/" + RID;
+
+  function setStatus(t, cls) { statusEl.textContent = t; statusEl.className = "status" + (cls ? " " + cls : ""); }
+
+  function collect() {
+    var d = { audience: AUD, name: (raterEl.value || "").trim(), votes: [], notes: {}, updatedAt: new Date().toISOString(), version: 1 };
+    Object.keys(votes).forEach(function (k) { var v = votes[k]; d.votes.push({ style: v.style, name: v.name, vote: v.vote }); });
+    STYLES.forEach(function (s) { var t = (notes[s.id] || "").trim(); if (t) d.notes[s.id] = t; });
+    return d;
+  }
+
+  async function save(explicit) {
+    var d = collect();
+    if (!d.votes.length && !Object.keys(d.notes).length) { setStatus("Nothing to save yet"); return; }
+    if (!d.name) { setStatus("Not saved: add your name at the top so the marks can be saved.", "bad"); if (explicit) raterEl.focus(); return; }
+    if (!shareKey) { setStatus("Not saved: this link has no key, so your marks stay on this page only.", "bad"); copyBtn.hidden = false; return; }
+    if (d.votes.length > MAX_VOTES) { setStatus("Not saved: that is more marks than can be kept (" + MAX_VOTES + ").", "bad"); return; }
+    if (saving) { again = true; return; }
+    saving = true;
+    try {
+      var res = await fetch(URL_ONE, { method: "PUT", headers: { "Content-Type": "application/json", "X-Share-Key": shareKey }, body: JSON.stringify(d) });
+      if (!res.ok) {
+        var msg = "Not saved: the server said " + res.status;
+        if (res.status === 403) msg = "Not saved: the key on this link is not accepted. Ask Ryan for a fresh link.";
+        else if (res.status === 429) msg = "Not saved: too many saves in a minute. It will retry on your next change.";
+        else if (res.status === 422) msg = "Not saved: the server did not accept these marks.";
+        setStatus(msg, "bad"); copyBtn.hidden = false; return;
+      }
+      dirty = false;
+      var t = new Date();
+      setStatus("Saved " + t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " as " + d.name, "ok");
+    } catch (e) {
+      setStatus("Not saved: could not reach the server. Your marks are still here; they save again on your next change.", "bad");
+      copyBtn.hidden = false;
+    } finally {
+      saving = false;
+      if (again) { again = false; save(false); }
+    }
+  }
+  function scheduleSave() {
+    dirty = true;
+    if (!shareKey) { save(false); return; }
+    setStatus("Unsaved changes");
+    clearTimeout(timer); timer = setTimeout(function () { save(false); }, 1500);
+  }
+
+  /* ── Rendering ── */
+  function renderRail() {
+    var rail = $("rail"); rail.innerHTML = "";
+    STYLES.forEach(function (s) {
+      var b = el("button", "tab", s.label); b.type = "button"; b.id = "tab-" + s.id;
+      b.setAttribute("role", "tab"); b.setAttribute("aria-selected", s === current ? "true" : "false");
+      b.setAttribute("aria-controls", "panel");
+      b.onclick = function () { choose(s); };
+      rail.appendChild(b);
+    });
+    $("panel").setAttribute("aria-labelledby", "tab-" + current.id);
+  }
+
+  function renderGrid() {
+    var g = $("grid"); g.innerHTML = "";
+    shown.forEach(function (name) {
+      var v = (votes[key(current.id, name)] || {}).vote;
+      var row = el("div", "name" + (v ? " " + v : ""));
+      row.appendChild(el("span", null, name));
+      [["u", "up", "👍", "Sounds right"], ["d", "down", "👎", "Sounds wrong"]].forEach(function (m) {
+        var b = el("button", "mark " + m[0], m[2]); b.type = "button";
+        b.setAttribute("aria-label", m[3] + ": " + name);
+        b.setAttribute("aria-pressed", v === m[1] ? "true" : "false");
+        b.onclick = function () { mark(name, v === m[1] ? null : m[1]); };
+        row.appendChild(b);
+      });
+      g.appendChild(row);
+    });
+    var size = current.size();
+    $("stats").textContent = drawn[current.id].size + " drawn this visit, no repeats · about " + size.toLocaleString() + " possible";
+  }
+
+  function renderMarks() {
+    var box = $("marks"); box.innerHTML = "";
+    var mine = Object.keys(votes).map(function (k) { return votes[k]; }).filter(function (v) { return v.style === current.id; });
+    if (!mine.length) { box.appendChild(el("p", "none", "Nothing marked yet. Use 👍 or 👎 beside a name.")); return; }
+    mine.sort(function (a, b) { return a.vote === b.vote ? a.name.localeCompare(b.name) : a.vote === "up" ? -1 : 1; });
+    mine.forEach(function (v) { box.appendChild(el("span", "chip " + v.vote, v.name)); });
+  }
+
+  function choose(s) {
+    current = s;
+    $("style-name").textContent = s.label;
+    $("blurb").textContent = s.blurb;
+    shown = draw(s, 12);
+    $("note").value = notes[s.id] || "";
+    renderRail(); renderGrid(); renderMarks();
+  }
+
+  function mark(name, vote) {
+    var k = key(current.id, name);
+    if (vote) votes[k] = { style: current.id, name: name, vote: vote }; else delete votes[k];
+    renderGrid(); renderMarks();
+    scheduleSave();
+  }
+
+  $("more").onclick = function () { shown = draw(current, 12); renderGrid(); };
+  $("note").addEventListener("input", function () { notes[current.id] = $("note").value; scheduleSave(); });
+  raterEl.addEventListener("input", function () { scheduleSave(); });
+  $("savebtn").addEventListener("click", function () { clearTimeout(timer); save(true); });
+  copyBtn.addEventListener("click", function () {
+    var d = collect();
+    var lines = ["Quest Board name sampler — " + (d.name || "(no name)")];
+    STYLES.forEach(function (s) {
+      var up = d.votes.filter(function (v) { return v.style === s.id && v.vote === "up"; }).map(function (v) { return v.name; });
+      var down = d.votes.filter(function (v) { return v.style === s.id && v.vote === "down"; }).map(function (v) { return v.name; });
+      if (up.length) lines.push(s.label + " sounds right: " + up.join(", "));
+      if (down.length) lines.push(s.label + " sounds wrong: " + down.join(", "));
+      if (d.notes[s.id]) lines.push(s.label + " note: " + d.notes[s.id]);
+    });
+    var text = lines.join("\n");
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { setStatus("Copied. Paste it to Ryan.", "ok"); }, function () { window.prompt("Copy this:", text); }); }
+    else { window.prompt("Copy this:", text); }
+  });
+  window.addEventListener("beforeunload", function (e) { if (dirty && shareKey) { e.preventDefault(); e.returnValue = ""; } });
+
+  choose(current);
+
+  if (!shareKey) {
+    noteBox.className = "notice bad";
+    noteBox.textContent = "This link has no key, so ratings will not be saved. Use \"Copy my marks\" to send them by hand.";
+    copyBtn.hidden = false;
+    setStatus("Not saved: no key on this link");
+  } else {
+    noteBox.textContent = "Ratings save automatically. You can come back on this device to add more.";
+    (async function () {
+      try {
+        var res = await fetch(URL_ONE, { headers: { "X-Share-Key": shareKey } });
+        if (res.ok) {
+          var d = await res.json();
+          if (d.name && !raterEl.value) raterEl.value = d.name;
+          (d.votes || []).forEach(function (v) { votes[key(v.style, v.name)] = { style: v.style, name: v.name, vote: v.vote }; });
+          Object.keys(d.notes || {}).forEach(function (k) { notes[k] = d.notes[k]; });
+          $("note").value = notes[current.id] || "";
+          renderGrid(); renderMarks();
+          setStatus("Loaded your earlier marks. Changes save again.", "ok");
+        } else if (res.status === 403) {
+          noteBox.className = "notice bad";
+          noteBox.textContent = "This link's key is not accepted, so ratings will not be saved. Ask for a new link.";
+          setStatus("Not saved: key not accepted", "bad"); copyBtn.hidden = false;
+        } else { setStatus("Ready. Marks save once you have added your name."); }
+      } catch (e) { setStatus("Ready. Marks save once you have added your name."); }
+    })();
+  }
+})();
+</script>
+</body>
+</html>

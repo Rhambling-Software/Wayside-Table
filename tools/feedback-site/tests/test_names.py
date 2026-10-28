@@ -1,0 +1,153 @@
+"""The names rating page (#1257): its route, its document, and its readout."""
+
+from __future__ import annotations
+
+import importlib
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+SHARE_KEY = "test-share-key"
+EXTERNAL_KEY = "test-external-key"
+ADMIN_KEY = "test-admin-key"
+URL = "/api/responses/names/abc12345"
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("SHARE_KEY", SHARE_KEY)
+    monkeypatch.setenv("SHARE_KEYS", f"external:{EXTERNAL_KEY}")
+    monkeypatch.setenv("ADMIN_KEY", ADMIN_KEY)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    import app as mod
+
+    importlib.reload(mod)
+    with TestClient(mod.app) as c:
+        yield c
+
+
+def share(key=SHARE_KEY):
+    return {"X-Share-Key": key}
+
+
+def admin():
+    return {"X-Admin-Key": ADMIN_KEY}
+
+
+def doc(**over):
+    base = {
+        "audience": "names",
+        "name": "Wren",
+        "votes": [
+            {"style": "hearth", "name": "Aldric Ashford", "vote": "up"},
+            {"style": "inn", "name": "The Bald Wyvern", "vote": "down"},
+        ],
+        "notes": {"elf": "Too many l's"},
+    }
+    base.update(over)
+    return base
+
+
+def test_the_page_answers_with_and_without_a_slash(client):
+    assert client.get("/names").status_code == 200
+    assert client.head("/names").status_code == 200
+    r = client.get("/names/?k=abc", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "../names?k=abc"
+
+
+def test_valid_save_reads_back(client, tmp_path):
+    res = client.put(URL, json=doc(), headers=share())
+    assert res.status_code == 200
+    assert (tmp_path / "names-abc12345.json").exists()
+    back = client.get(URL, headers=share()).json()
+    assert back["name"] == "Wren"
+    assert back["votes"] == doc()["votes"]
+    assert back["notes"] == {"elf": "Too many l's"}
+    assert back["id"] == "abc12345"
+
+
+def test_a_second_save_replaces_the_first(client):
+    client.put(URL, json=doc(), headers=share())
+    client.put(URL, json=doc(votes=[], notes={"dwarf": "good"}), headers=share())
+    back = client.get(URL, headers=share()).json()
+    assert back["votes"] == [] and back["notes"] == {"dwarf": "good"}
+
+
+def test_no_key_is_refused(client):
+    assert client.put(URL, json=doc()).status_code == 403
+    assert client.put(URL, json=doc(), headers=share("wrong")).status_code == 403
+
+
+def test_the_source_is_set_by_the_server(client):
+    client.put(URL, json=doc(source="group"), headers=share(EXTERNAL_KEY))
+    assert client.get(URL, headers=share()).json()["source"] == "external"
+    client.put("/api/responses/names/grp12345", json=doc(source="external"), headers=share())
+    assert client.get("/api/responses/names/grp12345", headers=share()).json()["source"] == "group"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"votes": [{"style": "orc", "name": "Grish", "vote": "up"}]},
+        {"votes": [{"style": "elf", "name": "Lia", "vote": "meh"}]},
+        {"votes": [{"style": "elf", "name": "", "vote": "up"}]},
+        {"votes": [{"style": "elf", "name": "x" * 121, "vote": "up"}]},
+        {"votes": [{"style": "elf", "name": "Lia", "vote": "up"}, {"style": "elf", "name": "Lia", "vote": "down"}]},
+        {"votes": [{"style": "elf", "name": f"N{i}", "vote": "up"} for i in range(3001)]},
+        {"notes": {"orc": "hello"}},
+        {"notes": {"elf": "x" * 2001}},
+        {"name": ""},
+        {"name": "x" * 121},
+        {"surprise": 1},
+        {"audience": "round2"},
+    ],
+    ids=["style", "vote", "empty-name", "long-name", "duplicate", "too-many", "note-key",
+         "long-note", "no-rater", "long-rater", "unknown-field", "audience"],
+)
+def test_bad_documents_are_rejected(client, bad):
+    assert client.put(URL, json=doc(**bad), headers=share()).status_code == 422
+
+
+def test_the_same_name_in_two_styles_is_fine(client):
+    votes = [{"style": "hearth", "name": "Wren", "vote": "up"}, {"style": "town", "name": "Wren", "vote": "up"}]
+    assert client.put(URL, json=doc(votes=votes), headers=share()).status_code == 200
+
+
+def test_a_bad_id_is_refused(client):
+    assert client.put("/api/responses/names/BAD!", json=doc(), headers=share()).status_code == 400
+
+
+def test_the_admin_listing_includes_names_documents(client):
+    client.put(URL, json=doc(), headers=share())
+    client.put("/api/responses/round2/r2000001", json={"audience": "round2", "name": "Gwen", "choice": "a"}, headers=share())
+    rows = client.get("/api/responses", headers=admin()).json()
+    names = [d for d in rows if d["audience"] == "names"]
+    assert len(names) == 1 and names[0]["votes"] and names[0]["source"] == "group"
+    assert len(rows) == 2
+    assert client.get("/api/responses").status_code == 403
+
+
+def test_the_csv_is_left_alone(client):
+    header_before = client.get("/api/export.csv", headers=admin()).text.splitlines()[0]
+    client.put(URL, json=doc(), headers=share())
+    csv_text = client.get("/api/export.csv", headers=admin()).text.splitlines()
+    assert csv_text[0] == header_before
+    assert len(csv_text) == 1  # names documents are not rows
+
+
+def test_round_documents_cannot_be_written_as_names_or_the_reverse(client):
+    r = client.put("/api/responses/round2/abc12345", json=doc(), headers=share())
+    assert r.status_code == 422
+    r = client.put(URL, json={"audience": "round2", "name": "Gwen", "choice": "a"}, headers=share())
+    assert r.status_code == 422
+
+
+def test_the_saved_file_is_plain_json(client, tmp_path):
+    client.put(URL, json=doc(), headers=share())
+    saved = json.loads((tmp_path / "names-abc12345.json").read_text(encoding="utf-8"))
+    assert saved["audience"] == "names"

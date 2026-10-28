@@ -40,7 +40,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
-from pydantic import BaseModel, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 STATIC_DIR = Path(__file__).parent / "static"
@@ -81,7 +81,14 @@ def _parse_share_keys(legacy: str, labelled: str) -> dict[str, str]:
 
 
 SHARE_KEYS = _parse_share_keys(SHARE_KEY, os.environ.get("SHARE_KEYS", ""))
-AUDIENCES = ("players", "gms", "round2")
+# The three audiences that share ResponseDoc (rounds one and two), and the
+# names page (#1257), which has its own document shape (NamesDoc) and its own
+# write route. Both are stored as <audience>-<id>.json beside each other.
+ROUND_AUDIENCES = ("players", "gms", "round2")
+NAMES_AUDIENCE = "names"
+AUDIENCES = (*ROUND_AUDIENCES, NAMES_AUDIENCE)
+NAME_STYLES = ("hearth", "elf", "dwarf", "town", "inn")
+NAMES_MAX_VOTES = 3000
 CONCEPTS = ("C0", "C1", "C2", "C3", "C4", "C5", "C6", "C7")
 
 # Round two dropped the eight wireframes for two full-scale mockups (A: "book
@@ -209,7 +216,7 @@ class ResponseDoc(BaseModel):
     @field_validator("audience")
     @classmethod
     def _aud(cls, v: str) -> str:
-        if v not in AUDIENCES:
+        if v not in ROUND_AUDIENCES:
             raise ValueError("unknown audience")
         return v
 
@@ -250,6 +257,74 @@ class ResponseDoc(BaseModel):
     def _choice(cls, v: str | None) -> str | None:
         if v is not None and v not in ROUND2_CHOICES:
             raise ValueError("bad choice")
+        return v
+
+
+class NameVote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    style: str
+    name: str = Field(min_length=1, max_length=120)
+    vote: str
+
+    @field_validator("style")
+    @classmethod
+    def _style(cls, v: str) -> str:
+        if v not in NAME_STYLES:
+            raise ValueError("unknown style")
+        return v
+
+    @field_validator("vote")
+    @classmethod
+    def _vote(cls, v: str) -> str:
+        if v not in ("up", "down"):
+            raise ValueError("vote must be up or down")
+        return v
+
+
+class NamesDoc(BaseModel):
+    """The names page's document: one rater's marks and notes (#1257).
+
+    Strict where the round documents are lenient: unknown fields are refused,
+    and a (style, name) pair may appear once, so a rater's answer to a name is
+    one vote and not a tally of clicks.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    audience: str = NAMES_AUDIENCE
+    name: str = Field(min_length=1, max_length=120)
+    votes: list[NameVote] = Field(default_factory=list, max_length=NAMES_MAX_VOTES)
+    notes: dict[str, str] = Field(default_factory=dict)
+    updatedAt: str | None = Field(default=None, max_length=40)
+    version: int = 1
+    # Set by the server from the matching share key; anything sent is overwritten.
+    source: str | None = None
+
+    @field_validator("audience")
+    @classmethod
+    def _aud(cls, v: str) -> str:
+        if v != NAMES_AUDIENCE:
+            raise ValueError("unknown audience")
+        return v
+
+    @field_validator("votes")
+    @classmethod
+    def _unique(cls, v: list[NameVote]) -> list[NameVote]:
+        seen = set()
+        for item in v:
+            k = (item.style, item.name)
+            if k in seen:
+                raise ValueError("a name can be marked once per style")
+            seen.add(k)
+        return v
+
+    @field_validator("notes")
+    @classmethod
+    def _notes(cls, v: dict[str, str]) -> dict[str, str]:
+        for k, text in v.items():
+            if k not in NAME_STYLES:
+                raise ValueError("unknown style")
+            if len(text) > 2000:
+                raise ValueError("note too long")
         return v
 
 
@@ -299,6 +374,13 @@ async def players() -> FileResponse:
 @app.api_route("/gms", **PAGE)
 async def gms() -> FileResponse:
     return _page("gms")
+
+
+# The names rating page (#1257). Like the other pages it needs no key to open
+# or to draw names; only saving is gated.
+@app.api_route("/names", **PAGE)
+async def names_page() -> FileResponse:
+    return _page("names")
 
 
 @app.api_route("/admin", **PAGE)
@@ -506,6 +588,40 @@ async def read_one(audience: str, rid: str, x_share_key: str | None = Header(def
     return Response(p.read_text(encoding="utf-8"), media_type="application/json")
 
 
+def _write_record(audience: str, rid: str, record: dict, source: str) -> dict:
+    p = _path(audience, rid)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    existing = {}
+    if p.exists():
+        try:
+            existing = json.loads(p.read_text(encoding="utf-8"))
+        except ValueError:
+            existing = {}
+    record["id"] = rid
+    # The latest link wins: someone who answered through one link and edits
+    # through another is counted under the one they used last.
+    record["source"] = source
+    record["firstSeenAt"] = existing.get("firstSeenAt", now)
+    record["receivedAt"] = now
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(p)
+    return {"ok": True, "receivedAt": now}
+
+
+# Registered before the generic route below so that "names" matches here and
+# is validated as a NamesDoc rather than a ResponseDoc.
+@app.put("/api/responses/names/{rid}")
+async def write_names(
+    rid: str, doc: NamesDoc, request: Request,
+    x_share_key: str | None = Header(default=None),
+) -> dict:
+    source = require_share(x_share_key)
+    rate_limit(request)
+    return _write_record(NAMES_AUDIENCE, rid, doc.model_dump(), source)
+
+
 @app.put("/api/responses/{audience}/{rid}")
 async def write_one(
     audience: str, rid: str, doc: ResponseDoc, request: Request,
@@ -517,26 +633,7 @@ async def write_one(
         raise HTTPException(400, "audience mismatch")
     if audience == "round2" and doc.choice not in ROUND2_CHOICES:
         raise HTTPException(400, "choice (a, b, or both) is required")
-    p = _path(audience, rid)
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    existing = {}
-    if p.exists():
-        try:
-            existing = json.loads(p.read_text(encoding="utf-8"))
-        except ValueError:
-            existing = {}
-    record = doc.model_dump()
-    record["id"] = rid
-    # The latest link wins: someone who answered through one link and edits
-    # through another is counted under the one they used last.
-    record["source"] = source
-    record["firstSeenAt"] = existing.get("firstSeenAt", now)
-    record["receivedAt"] = now
-    tmp = p.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(p)
-    return {"ok": True, "receivedAt": now}
+    return _write_record(audience, rid, doc.model_dump(), source)
 
 
 @app.get("/api/responses")
@@ -562,7 +659,11 @@ async def export_csv(
     w.writerow(["audience", "name", "received_at", *[f"rating_{c}" for c in CONCEPTS],
                 "top_picks", *[f"comment_{c}" for c in CONCEPTS], "q1", "q2", "q3", "q4",
                 "choice", *[f"rating_{k}" for k in ROUND2_RATINGS], "comment_a", "comment_b", "round2_change", "round2_wiki", "source"])
+    # The names documents (#1257) have no place in these columns and are left
+    # out; they are read through GET /api/responses and the admin page.
     for d in _load_all():
+        if d.get("audience") == NAMES_AUDIENCE:
+            continue
         r, c, a = d.get("ratings", {}), d.get("comments", {}), d.get("answers", {})
         w.writerow([d.get("audience"), d.get("name"), d.get("receivedAt"),
                     *[r.get(k, "") for k in CONCEPTS], " ".join(d.get("top", [])),
