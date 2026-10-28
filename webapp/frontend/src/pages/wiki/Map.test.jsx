@@ -388,6 +388,21 @@ describe("a marker's Edit", () => {
     await waitFor(() => expect(api.updateMarker).toHaveBeenCalledWith("c-1", "k-town", { lore_entry_id: null }));
   });
 
+  it("names the linked page by its title, and says so when it can't be read", async () => {
+    world({ gm: true });
+    renderPage();
+    await open("Kettlebridge");
+    await userEvent.click(within(await screen.findByRole("group", { name: "Kettlebridge" })).getByRole("button", { name: "Edit" }));
+    let dialog = await screen.findByRole("dialog", { name: "Edit Kettlebridge" });
+    expect(await within(dialog).findByText("Kettlebridge page")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    api.fetchLoreEntry.mockRejectedValue(Object.assign(new Error("Not found"), { status: 404 }));
+    await userEvent.click(within(await screen.findByRole("group", { name: "Kettlebridge" })).getByRole("button", { name: "Edit" }));
+    dialog = await screen.findByRole("dialog", { name: "Edit Kettlebridge" });
+    expect(await within(dialog).findByText("A page you can’t open")).toBeInTheDocument();
+  });
+
   it("shows the server's sentence when it says no, and tries again", async () => {
     world({ gm: false });
     markers({ "m-coast": [PNOTE], "m-town": [] });

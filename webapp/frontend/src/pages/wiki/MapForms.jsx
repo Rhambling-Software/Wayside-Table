@@ -44,13 +44,16 @@ export function sameAudienceChoice(a, b) {
 
 /** The picked page, with its title looked up when only its id is known. */
 function usePage(campaignId, id) {
-  const [page, setPage] = useState(id ? { id, title: "The page it is linked to" } : null);
+  // Until the title arrives the chip says so, rather than a label that reads
+  // like an answer; a page this reader can't open says that instead.
+  const [page, setPage] = useState(id ? { id, title: "Loading the page…" } : null);
   useEffect(() => {
     if (!id) return undefined;
     let alive = true;
+    const named = (title) => alive && setPage((p) => (p?.id === id ? { id, title } : p));
     fetchLoreEntry(campaignId, id)
-      .then((e) => alive && e?.title && setPage((p) => (p?.id === id ? { id, title: e.title } : p)))
-      .catch(() => {});
+      .then((e) => named(e?.title || "A page you can’t open"))
+      .catch(() => named("A page you can’t open"));
     return () => {
       alive = false;
     };

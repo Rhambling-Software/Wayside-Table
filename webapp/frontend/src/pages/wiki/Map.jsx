@@ -934,7 +934,6 @@ export default function MapPage() {
             GMs only
           </span>
         )}
-        {current.scale_label && <span className="qmap__lvl">{current.scale_label}</span>}
       </div>
 
       <Section title={`On this map · ${shown.length}`}>
