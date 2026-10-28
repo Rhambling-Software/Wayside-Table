@@ -1335,6 +1335,8 @@ async def complete_session(
             f"Cannot complete a session with status '{session.status.value}'"
         )
     session.status = SessionStatus.completed
+    from app.services import session_feedback_service, shelf_service
+
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign and campaign.guild_id:
         bot_url = await settings_service.get_bot_url(db)
@@ -1370,9 +1372,12 @@ async def complete_session(
             bot_key=bot_key,
             attended=attended_names,
             absent=absent_names,
-            post_extra=played_facts(session, campaign),
+            post_extra={
+                **played_facts(session, campaign),
+                # One star, one wish, asked in the channel too (#1255).
+                **await session_feedback_service.discord_ask(db, session),
+            },
         )
-    from app.services import session_feedback_service, shelf_service
 
     await shelf_service.harvest_notes_on_complete(db, session)
     # One star, one wish: by email or DM to the players who asked for it

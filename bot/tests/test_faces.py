@@ -18,6 +18,8 @@ import pytest
 from questboard_bot import faces
 from questboard_bot.face_fixtures import (
     CAMPAIGN,
+    GM,
+    HOME_URL,
     SESSION_URL,
     VOICE_CHANNEL_ID,
     specimens,
@@ -27,6 +29,7 @@ from questboard_bot.preview import choose, heading, post_all
 
 NOW = datetime(2026, 9, 21, 12, 0, tzinfo=timezone.utc)
 SESSION_AT = int(datetime(2026, 9, 24, 19, 0, tzinfo=timezone.utc).timestamp())
+CLOSES = int(datetime(2026, 9, 23, 0, 0, tzinfo=timezone.utc).timestamp())
 WHERE = f"<#{VOICE_CHANNEL_ID}>"
 LINK = f"[Open in Quest Board]({SESSION_URL})"
 C = CAMPAIGN
@@ -46,6 +49,7 @@ GOLDEN = {
     ),
     "cancelled": ("muted", f"Cancelled: Session 14 · {T}", [], C),
     "played": ("accent", f"Played: Session 14 · {T}", [], C),
+    "played-ask": ("accent", f"Played: Session 14 · {T}", [], C),
     "short-handed": ("warn", f"Short-handed: Session 14 · {T}", ["When", "Where"], C),
     "audio-going": ("warn", f"Audio about to go · Session 6 · {T}", [], C),
     "revealed": ("reveal", "Revealed: Odile Marsh", [], C),
@@ -88,6 +92,10 @@ DESCRIPTIONS = {
         "“Half of us are ill. Next week instead.”"
     ),
     "played": "3 hours 40 minutes. The summary follows once the GM has approved it.",
+    "played-ask": (
+        "**One star, one wish?** A line each for Dana Whitlock: what shone, and what "
+        f"you’d change. It’s on your Home page in Quest Board, and closes <t:{CLOSES}:R>."
+    ),
     "short-handed": (
         "2 expected, and the campaign needs 3. The GM decides whether it goes ahead."
     ),
@@ -136,8 +144,10 @@ def test_each_face(by_key, key):
     assert embed.title == title
     assert [f.name for f in embed.fields if f.name != faces.LINK_FIELD_NAME] == field_names
     assert (embed.footer.text if embed.footer else None) == footer
-    # One link, and only on the faces drawn with one.
-    assert faces.link_in(embed) == (LINK if specimen.linked else None)
+    # One link, and only on the faces drawn with one. Home's when the post
+    # asks for a star and a wish, since that is where they are answered.
+    expected = f"[Open in Quest Board]({HOME_URL})" if key == "played-ask" else LINK
+    assert faces.link_in(embed) == (expected if specimen.linked else None)
     if key in DESCRIPTIONS:
         assert embed.description == DESCRIPTIONS[key]
 
@@ -202,6 +212,49 @@ def test_played_never_carries_a_summary():
 def test_a_session_played_without_the_bot_promises_nothing():
     embed = faces.played({"number": 14}, None)
     assert embed.description is None
+
+
+ASK = {"url": HOME_URL, "closes_at": "2026-09-23T00:00:00+00:00", "gm_name": GM}
+
+
+def test_played_asks_for_a_star_and_a_wish_after_what_it_says_of_the_summary():
+    """#1255: its own paragraph, after the length and the summary line."""
+    embed = faces.played(
+        {"number": 14, "duration_s": 3600, "session_url": SESSION_URL, "stars_wishes": ASK},
+        "awaiting_approval",
+    )
+    first, second = embed.description.split("\n\n")
+    assert first == "1 hour. The summary follows once the GM has approved it."
+    assert second.startswith("**One star, one wish?** A line each for Dana Whitlock:")
+    assert faces.link_in(embed) == f"[Open in Quest Board]({HOME_URL})"
+
+
+def test_no_ask_without_somewhere_to_answer_it():
+    """No usable Home link, no ask, and the post links to the session as before."""
+    for url in (None, "", "javascript:alert(1)", "https://questboard.example/x y"):
+        embed = faces.played(
+            {"number": 14, "session_url": SESSION_URL, "stars_wishes": {**ASK, "url": url}},
+            None,
+        )
+        assert embed.description is None, url
+        assert faces.link_in(embed) == LINK, url
+
+
+def test_the_ask_names_no_one_when_the_campaign_has_no_gm():
+    line, _home = faces.stars_wishes({**ASK, "gm_name": None})
+    assert line.startswith("**One star, one wish?** A line each: what shone")
+
+
+def test_the_gm_name_in_the_ask_is_a_plain_name():
+    """#1166: a name typed by a person cannot ping, link or format."""
+    line, _home = faces.stars_wishes({**ASK, "gm_name": "@everyone [x](https://evil.example)"})
+    assert "@" not in line and "](" not in line
+
+
+def test_an_unreadable_closing_time_drops_only_the_time():
+    line, _home = faces.stars_wishes({**ASK, "closes_at": "soon"})
+    assert line.endswith("It’s on your Home page in Quest Board.")
+    assert "<t:" not in line
 
 
 def test_a_handout_says_why_nothing_is_attached_and_still_links_last():

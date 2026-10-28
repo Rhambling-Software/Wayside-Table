@@ -800,13 +800,45 @@ def played(extra: dict, summary_status: str | None = None) -> discord.Embed:
         parts.append("Its summary is in Quest Board.")
     elif length or summary_status == "awaiting_approval":
         parts.append("The summary follows once the GM has approved it.")
+    paragraphs = [" ".join(parts)] if parts else []
+    url = link_of(extra)
+    ask, home = stars_wishes(extra.get("stars_wishes"))
+    if ask:
+        # The one link goes where the answering is done (#1255). Just after a
+        # session its page has nothing new for a player: the summary waits on
+        # the GM (D96), and Home links to the session anyway.
+        paragraphs.append(ask)
+        url = home
     return face(
         "accent",
         "Played: " + session_heading(extra, reserve=len("Played: ")),
-        description=" ".join(parts) or None,
-        url=link_of(extra),
+        description="\n\n".join(paragraphs) or None,
+        url=url,
         footer=_campaign(extra),
     )
+
+
+def stars_wishes(ask) -> tuple[str | None, str | None]:
+    """The star-and-wish line for "Played", and Home's link (#1255).
+
+    ``(None, None)`` unless the backend sent the block with a link this post
+    may carry: Home is where the answering is done, so an ask with nowhere to
+    answer it is not made. The GM's name is :func:`plain_name`'d, and left out
+    when there is none (#644 allows a campaign with no GM).
+    """
+    if not isinstance(ask, dict):
+        return None, None
+    home = safe_url(ask.get("url"))
+    if not home:
+        return None, None
+    who = f" for {plain_name(ask['gm_name'])}" if ask.get("gm_name") else ""
+    line = f"**One star, one wish?** A line each{who}: what shone, and what you’d change."
+    closes = epoch(ask.get("closes_at"))
+    if closes is not None:
+        line += f" It’s on your Home page in Quest Board, and closes <t:{closes}:R>."
+    else:
+        line += " It’s on your Home page in Quest Board."
+    return line, home
 
 
 def at_risk(extra: dict) -> discord.Embed:
