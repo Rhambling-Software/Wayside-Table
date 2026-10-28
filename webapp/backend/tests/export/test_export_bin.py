@@ -79,6 +79,7 @@ from app.routers import campaigns as campaigns_router
 from app.services.archive_zip import Archive
 from app.services import (
     archive_bin,
+    atlas_archive,
     discussion_archive,
     image_service,
     import_service,
@@ -2300,6 +2301,10 @@ LEDGER: dict[str, Filtered | Travels | IntoTheBin | NotExported] = {
         importer=import_service.import_campaign,
         stamp="deleted_at=binned_at",
     ),
+    # Maps and atlases have a bin of their own (#1263); what is in it is not
+    # exported, nor the markers on it.
+    "atlases": Filtered(atlas_archive.export_atlas, "Atlas.deleted_at.is_(None)"),
+    "maps": Filtered(atlas_archive.export_atlas, "Map.deleted_at.is_(None)"),
     "loot_entries": Filtered(
         campaigns_router.build_campaign_export, "LootEntry.deleted_at.is_(None)"
     ),

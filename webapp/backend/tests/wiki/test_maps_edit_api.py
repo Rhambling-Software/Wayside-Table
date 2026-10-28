@@ -16,7 +16,29 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from app.models.map import Atlas, Map, MapLink, MapMarker, TrailStop
-from tests.wiki.test_maps_api import _atlas, _map, _marker, _party
+from tests.wiki.test_maps_api import _marker, _party
+
+
+async def _atlas(db, world, *, audience_kind="table", name="The Amber Coast") -> Atlas:
+    atlas = Atlas(campaign_id=world.campaign.id, name=name, audience_kind=audience_kind)
+    db.add(atlas)
+    await db.flush()
+    return atlas
+
+
+async def _map(
+    db, world, atlas, *, audience_kind="table", name="The Drowned Halls", **kw
+):
+    m = Map(
+        campaign_id=world.campaign.id,
+        atlas_id=atlas.id,
+        name=name,
+        audience_kind=audience_kind,
+        **kw,
+    )
+    db.add(m)
+    await db.flush()
+    return m
 
 
 def _u(world, path: str) -> str:
@@ -1004,16 +1026,17 @@ async def test_the_purge_removes_a_map_its_files_and_the_stops_it_would_strand(
     await _binned(db, gone, days_ago=90)
     await db.commit()
 
+    ids = (gone.id, marker.id, keep.id, survivor.id, party.id)
     counts = await _purge_trashed_maps_async()
 
     assert counts == {"atlases": 0, "maps": 1}
     db.expire_all()
-    assert await db.get(Map, gone.id) is None
-    assert await db.get(MapMarker, marker.id) is None
-    assert await db.get(Map, keep.id) is not None
+    assert await db.get(Map, ids[0]) is None
+    assert await db.get(MapMarker, ids[1]) is None
+    assert await db.get(Map, ids[2]) is not None
     assert (
-        await db.scalars(select(TrailStop.id).where(TrailStop.party_id == party.id))
-    ).all() == [survivor.id]
+        await db.scalars(select(TrailStop.id).where(TrailStop.party_id == ids[4]))
+    ).all() == [ids[3]]
     assert not directory.exists()
     assert (kept_dir / "original.png").exists()
 
@@ -1036,15 +1059,16 @@ async def test_the_purge_of_an_atlas_takes_its_maps_pictures_and_stops(
     await _binned(db, atlas, days_ago=90)
     await db.commit()
 
+    ids = (atlas.id, keep.id, gone.id, other.id, party.id)
     counts = await _purge_trashed_maps_async()
 
     assert counts == {"atlases": 1, "maps": 2}
     db.expire_all()
-    assert await db.get(Atlas, atlas.id) is None
-    assert await db.get(Map, keep.id) is None and await db.get(Map, gone.id) is None
-    assert await db.get(Map, other.id) is not None
+    assert await db.get(Atlas, ids[0]) is None
+    assert await db.get(Map, ids[1]) is None and await db.get(Map, ids[2]) is None
+    assert await db.get(Map, ids[3]) is not None
     assert (
-        await db.scalars(select(TrailStop.id).where(TrailStop.party_id == party.id))
+        await db.scalars(select(TrailStop.id).where(TrailStop.party_id == ids[4]))
     ).all() == []
     assert not any(d.exists() for d in dirs)
     # Run again: nothing left to do.

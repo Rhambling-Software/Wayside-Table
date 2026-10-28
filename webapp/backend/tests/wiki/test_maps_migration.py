@@ -150,6 +150,15 @@ async def test_the_migrations_indexes_are_the_models(db):
     }
     model = await _indexes(db, TABLES)
     assert declared <= set(model), declared - set(model)
+    # The bin's indexes (#1263) come from the migration that adds the bin's
+    # columns (f1263a0b1c2d), not from this one.
+    later = {
+        "ix_atlases_campaign_live",
+        "ix_atlases_deleted_at",
+        "ix_maps_campaign_live",
+        "ix_maps_deleted_at",
+    }
+    model = {name: sql for name, sql in model.items() if name not in later}
 
     await _run(db, lambda module, conn: module.downgrade())
     await _run(db, lambda module, conn: module.upgrade())

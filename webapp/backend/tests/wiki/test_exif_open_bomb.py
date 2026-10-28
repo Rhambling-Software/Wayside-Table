@@ -774,6 +774,9 @@ _PIL_OPEN_SITES = {
     # Cuts tiles from a map file already written and validated by the worker,
     # off disk — not upload bytes.
     ("webapp/backend/app/tasks/map_tiles.py", "_cut_map_tiles_async", 1),
+    # The thumbnail backfill (#1263): the stored original of a map that has
+    # already passed the worker's check, as the cutting above reads it.
+    ("webapp/backend/app/tasks/map_tiles.py", "_backfill_map_thumbs", 1),
     # The Files page's thumbnails (#1181): a picture this app already stored
     # (re-encoded at upload, pixel-bounded) and a map's own tiles, off disk;
     # never upload bytes.
