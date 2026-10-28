@@ -31,10 +31,11 @@
  *   text in this pane is already only what the writer may read.
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AudienceMenu, Button, Field, Icon, Segmented, useOnClickOutside } from "../../ui/index.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
 import { acInsert, acItems, acQuery, applyTool, htmlToMarkdown, markerFor } from "../../wiki/editorText.js";
+import { caretPoint } from "../../wiki/caretPoint.js";
 import { bringPictureIn, loreFileUrl, uploadLoreAttachment } from "../../api/campaigns.js";
 import { bringIntoText, hostOf, outsidePictures } from "../../wiki/outsidePictures.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
@@ -224,6 +225,28 @@ export default function EditorPane({
       : [];
   const acOpen = options.length > 0;
   const active = Math.min(acActive, Math.max(0, options.length - 1));
+
+  // The menu opens under the line being typed, inside the pane, and above the
+  // line when there is no room below it (#1261). Where nothing can be measured
+  // it keeps the stylesheet's place under the box's top edge.
+  const acMenu = useRef(null);
+  const placeMenu = () => {
+    const menu = acMenu.current;
+    const el = ta.current;
+    if (!menu || !el) return;
+    const at = caretPoint(el, caret ?? value.length);
+    if (!at) return;
+    const gap = 4;
+    const pane = el.parentElement?.clientWidth ?? el.clientWidth;
+    const left = Math.max(gap, Math.min(el.offsetLeft + at.left, pane - menu.offsetWidth - gap));
+    const below = el.offsetTop + at.top + at.height + gap;
+    const roomBelow = el.offsetTop + el.clientHeight - below;
+    const above = el.offsetTop + at.top - menu.offsetHeight - gap;
+    const top = roomBelow < menu.offsetHeight && above >= el.offsetTop ? above : below;
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+  };
+  useLayoutEffect(placeMenu);
 
   const pick = (opt) => {
     const out = acInsert(value, caret ?? value.length, opt.title);
@@ -590,9 +613,10 @@ export default function EditorPane({
             onSelect={trackCaret}
             onClick={trackCaret}
             onPaste={onPaste}
+            onScroll={acOpen ? placeMenu : undefined}
           />
           {acOpen && (
-            <div className="ed-ac" role="listbox" id={listId} aria-label="Link to a page">
+            <div ref={acMenu} className="ed-ac" role="listbox" id={listId} aria-label="Link to a page">
               {options.map((o, i) => (
                 <button
                   key={`${o.title}-${i}`}
