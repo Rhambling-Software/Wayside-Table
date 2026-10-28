@@ -153,3 +153,32 @@
   border-radius: var(--r-2);
   border: 1px solid var(--rule);
 }
+
+/* `![[Map: X]]` (IS-043): a small still of the map, linking to it. */
+.wtx-mapembed {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--paper-sunk);
+  overflow: hidden;
+  color: var(--ink);
+  text-decoration: none;
+}
+.wtx-mapembed:hover .wtx-mapembed__cap {
+  text-decoration: underline;
+}
+.wtx-mapembed__img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  max-height: 9rem;
+  object-fit: cover;
+}
+.wtx-mapembed__cap {
+  display: block;
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--step--1);
+  color: var(--accent-ink);
+}

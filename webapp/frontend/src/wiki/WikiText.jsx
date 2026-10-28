@@ -33,6 +33,10 @@
  * keeps this component usable standalone, tested, before P2 wires the first
  * real resolver in.
  *
+ * `campaignId` (optional) turns `![[Map: X]]` into a small picture of the
+ * campaign's map X (`MapEmbed.jsx`); without it that embed is a link as any
+ * other.
+ *
  * `wantedHref(title)` builds the "new" link's `href` for a `wanted` target
  * (P2's article page passes the campaign-scoped `/campaigns/:id/wiki/new`;
  * the default is the campaign-less `/wiki/new`, only ever right on a
@@ -40,10 +44,11 @@
  * has to be threaded through every inline node between here and `WikiLink`.
  */
 
-import { Fragment, createContext, useContext } from "react";
+import { Fragment, createContext, useContext, useMemo } from "react";
 import { cx } from "../ui/cx.js";
 import { Icon } from "../ui/Icon/index.jsx";
 import { slug } from "../ui/OnThisPage/index.jsx";
+import { MapEmbed, MapEmbedCtx, mapEmbedLoader, mapEmbedName } from "./MapEmbed.jsx";
 import { asideLabel, parseInline, parseWikiDoc } from "./wikiText.js";
 import "./WikiText.css";
 
@@ -115,7 +120,10 @@ const WantedHrefCtx = createContext(null);
 
 function WikiLink({ token, resolveLink }) {
   const wantedHref = useContext(WantedHrefCtx);
+  const mapEmbeds = useContext(MapEmbedCtx);
   const shown = token.display || token.title;
+  const mapName = token.embed && mapEmbeds ? mapEmbedName(token.title) : null;
+  if (mapName) return <MapEmbed name={mapName} shown={token.display || `Map: ${mapName}`} />;
   const resolved = resolveLink ? resolveLink(token.title, token.section) : null;
   if (!resolved) return <>{shown}</>;
   if (resolved.kind === "wanted") {
@@ -256,14 +264,18 @@ function Block({ node, resolveLink, footnoteIndex, idPrefix }) {
  * `WikiText` is on a page at once (a hover preview beside the article it
  * previews, say) — never required on a page with exactly one.
  */
-export function WikiText({ text, resolveLink, wantedHref, idPrefix = "", className }) {
+export function WikiText({ text, resolveLink, wantedHref, campaignId, idPrefix = "", className }) {
+  // `![[Map: X]]` draws the map only when it is known whose maps to look in.
+  const mapEmbeds = useMemo(() => (campaignId ? mapEmbedLoader(campaignId) : null), [campaignId]);
   const { blocks, footnotes } = parseWikiDoc(text);
   const footnoteIndex = new Map(footnotes.map((f, i) => [f.label, i + 1]));
   return (
     <WantedHrefCtx.Provider value={wantedHref ?? null}>
-      <div className={cx("prose", "wtx", className)}>
-        <Blocks nodes={blocks} resolveLink={resolveLink} footnoteIndex={footnoteIndex} idPrefix={idPrefix} />
-      </div>
+      <MapEmbedCtx.Provider value={mapEmbeds}>
+        <div className={cx("prose", "wtx", className)}>
+          <Blocks nodes={blocks} resolveLink={resolveLink} footnoteIndex={footnoteIndex} idPrefix={idPrefix} />
+        </div>
+      </MapEmbedCtx.Provider>
     </WantedHrefCtx.Provider>
   );
 }
