@@ -235,7 +235,7 @@ export function LinkForm({ campaignId, marker, world, current, onDone, onPlace, 
           { value: "new", label: "A new travel link marker there…" },
         ]}
       />
-      <Field label="A note (if you like)" value={note} onChange={(e) => setNote(e.target.value)} />
+      <Field label="A note" value={note} onChange={(e) => setNote(e.target.value)} />
       <Choices
         legend="Who sees it"
         name="link-audience"

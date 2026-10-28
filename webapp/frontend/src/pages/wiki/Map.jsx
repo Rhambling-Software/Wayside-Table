@@ -149,9 +149,10 @@ function rootOf(atlas, maps) {
 
 /* ── Whose a marker is, and who sees it (IS-076) ─────────────────────────── */
 
-function audienceText(marker, me, manyParties) {
+function audienceText(marker, me, manyParties, roster) {
   const a = marker.audience;
-  if (a?.kind === "mine") return marker.created_by === me ? "Just you and the GMs" : "Just them and the GMs";
+  if (a?.kind === "mine")
+    return marker.created_by === me ? "Just you and the GMs" : `${addedBy(marker, roster) ?? "Its owner"} and the GMs`;
   if (a?.kind === "party") return manyParties && a.party?.name ? `The party: ${a.party.name}` : "The party";
   if (a?.kind === "gm") return "GMs only";
   if (a?.kind === "chosen") return "People they chose";
@@ -200,7 +201,7 @@ function MarkerPanel({
       {marker.line && <p className="qmap__popbody">{marker.line}</p>}
       {(by || marker.kind === "note") && (
         <p className="qmap__popmeta faint">
-          {audienceText(marker, me, world.parties.length > 1)}
+          {audienceText(marker, me, world.parties.length > 1, roster)}
           {by ? ` · added by ${by}` : ""}
         </p>
       )}
@@ -958,7 +959,7 @@ export default function MapPage() {
                     <span className="faint">{KIND_NAME[m.kind]}</span>
                     {by && (
                       <span className="faint">
-                        {by} · {audienceText(m, me, manyParties)}
+                        {by} · {audienceText(m, me, manyParties, roster)}
                       </span>
                     )}
                     {m.audience?.kind === "gm" && <Chip kind="gm">GMs only</Chip>}
@@ -1243,7 +1244,7 @@ export default function MapPage() {
         onClose={() => setDialog(null)}
         tier="confirm"
         title={dialog?.map ? `Delete ${dialog.map.name}?` : "Delete it?"}
-        consequence={`It goes to the bin, with its markers, and can be restored for ${trashDays} days.`}
+        consequence={`It goes to the bin with its markers, and can be restored for ${trashDays} days.`}
         confirmLabel="Delete the map"
         confirmVariant="danger"
         onConfirm={() => {

@@ -349,6 +349,14 @@ describe("a marker's Edit", () => {
     expect(within(await screen.findByRole("group", { name: "Loose rocks" })).getByText("The party · added by Priya")).toBeInTheDocument();
   });
 
+  it("names the player on her own-and-the-GMs marker, to the GM", async () => {
+    world({ gm: true });
+    markers({ "m-coast": [TOWN_MARKER, PNOTE], "m-town": [] });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /Spare rope/ }));
+    expect(within(await screen.findByRole("group", { name: "Spare rope" })).getByText("Priya and the GMs · added by Priya")).toBeInTheDocument();
+  });
+
   it("lets a GM link a page, a holder and a map", async () => {
     world({ gm: true });
     api.updateMarker.mockResolvedValue(TOWN_MARKER);
@@ -668,7 +676,7 @@ describe("looking after maps and atlases", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Bin" }));
     const dialog = await screen.findByRole("dialog", { name: "Maps in the bin" });
-    expect(await within(dialog).findByText(/goes for good on 19 November/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/deleted for good on 19 November/)).toBeInTheDocument();
     expect(within(dialog).getByText(/deleted by Dana/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Restore The Cellar" }));
     await waitFor(() => expect(api.restoreMap).toHaveBeenCalledWith("c-1", "m-old"));

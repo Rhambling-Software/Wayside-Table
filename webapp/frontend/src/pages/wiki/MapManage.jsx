@@ -325,7 +325,7 @@ export function BinList({ campaignId, onRestored }) {
                 <span className="faint">
                   {r.kind === "atlas" ? "Atlas" : `Map${r.atlas_name ? ` in ${r.atlas_name}` : ""}`}
                   {r.deleted_by?.name ? ` · deleted by ${r.deleted_by.name}` : ""}
-                  {r.purge_at ? ` · goes for good on ${dayText(r.purge_at)}` : ""}
+                  {r.purge_at ? ` · deleted for good on ${dayText(r.purge_at)}` : ""}
                 </span>
               </span>
               <Button size="sm" busy={busy === key} onClick={() => restore(r)} aria-label={`Restore ${r.name}`}>
