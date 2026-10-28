@@ -180,6 +180,46 @@ for finding a card fast. Cards have a GM side and a player-safe side, and
 **Reveal to table** shows only the player-safe side — in Quest Board, and as a
 Discord embed if the campaign is connected.
 
+### Maps, and the best size for one
+
+Maps live in the wiki: **Wiki**, then **The map**. **Add a map** takes a name
+and a picture. There is no drawing tool, so make the map in whatever you like
+and upload it as a JPEG, PNG or WebP. A place on one map can open a map of its
+own, so a world map can lead to a region, and a region to a town.
+
+**What works best:**
+
+- **Landscape, about 3:2 or 16:9.** The map's frame takes the map's shape, but
+  it is never taller than about 560 pixels on a computer, or 60% of the screen
+  on a phone. A square or tall map on a wide screen sits in the middle of the
+  frame with empty space on both sides.
+- **3,000 to 4,000 pixels on the long side** — for example 3840 × 2160, or
+  4096 × 2730. That is enough to zoom in on a town's name and still opens
+  quickly on a phone.
+- **Up to about 6000 × 4000** when you really need to zoom in on fine detail.
+  Go past that only if you have to.
+- **A JPEG, with a solid background.** Quest Board stores maps as JPEGs, so
+  transparent areas in a PNG become solid colour, often black.
+- **Sides that are multiples of 256** (3840, 4096, 2560…) fit Quest Board's
+  tiles exactly. This is a small thing: otherwise the last row and column are
+  padded with the colour of the map's edge.
+
+**Why bigger is not better.** After you upload, Quest Board cuts the map into
+small square tiles, so that panning around a zoomed-in map stays smooth. While
+it does, the map shows **Cutting … into tiles**. Zoomed in, only the tiles you
+can see are loaded. But a map opens showing the whole of it, so every tile is
+loaded at once: a 4096 × 4096 map is 256 tiles, and an 8192 × 6144 map is 768.
+A very large map is slow to open, most of all on a phone and the first time
+anyone opens it.
+
+**The limits.** A map's picture can be up to 75 MB as a file, with no side
+longer than 16,384 pixels, and up to about 50 megapixels as a JPEG or PNG
+(8192 × 6144, or the same number of pixels in another shape). A WebP takes
+much more memory to read, so one can only be about a quarter of that, around
+12 megapixels; save a large map as a JPEG or PNG instead. The server's
+administrator can change the file size limit. A picture over a limit is not
+used, and the map says which limit it went over.
+
 ## 7. Record a session
 
 Recording is per-session and always deliberate.

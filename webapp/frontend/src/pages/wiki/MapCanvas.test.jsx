@@ -47,6 +47,25 @@ function Harness({ onSelect }) {
 
 const marker = (name) => screen.getByRole("button", { name });
 
+describe("MapCanvas: placing a marker", () => {
+  // React rewriting the container's className dropped Leaflet's own classes,
+  // and without `leaflet-container` every tile shrank to nothing: the map went
+  // blank the moment "Add a marker" was pressed.
+  it("keeps Leaflet's classes on the map while placing, and after", () => {
+    const props = { campaignId: "c-1", map: MAP, markers: MARKERS, label: "The map" };
+    const { rerender } = render(<MapCanvas {...props} placing={false} />);
+    const region = screen.getByRole("region", { name: "The map" });
+    expect(region).toHaveClass("leaflet-container");
+
+    rerender(<MapCanvas {...props} placing />);
+    expect(region).toHaveClass("leaflet-container", "qmap__canvas", "qmap__canvas--placing");
+
+    rerender(<MapCanvas {...props} placing={false} />);
+    expect(region).toHaveClass("leaflet-container", "qmap__canvas");
+    expect(region).not.toHaveClass("qmap__canvas--placing");
+  });
+});
+
 describe("MapCanvas: a marker and the keyboard", () => {
   it("draws every marker as a focusable button", () => {
     render(<Harness onSelect={() => {}} />);

@@ -10,6 +10,42 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.6.1] — 2026-10-28
+
+A point release: the map no longer goes blank while you place a marker, the GM
+guide says what size of map works best, and the dependency updates since 4.6.0,
+with security fixes in four packages. Tried on the dev server as `4.6.1-rc1`.
+
+**Upgrading from 4.6.0**
+
+- **No database migrations.** Back up, then `docker compose pull` and
+  `docker compose up -d`.
+- **`BOT_CONTRACT_VERSION` is unchanged (2).** The backend and the bot can be
+  updated one at a time.
+- **Starter content packs** are on this release's page too, so Admin → Content
+  packs keeps offering them.
+
+**Added**
+
+- **[docs] The GM guide says what size of map works best (#1253).** A new part of
+  "Prep" in *Running your first campaign* (`/help/gm`) covers where maps live,
+  the shape and size that suit the map frame (landscape, 3,000 to 4,000 pixels
+  on the long side), why a very large map is slow to open, and the limits on a
+  map's picture, including WebP's lower one.
+
+**Fixed**
+
+- **[webapp] The map no longer goes blank when you press "Add a marker"
+  (#1251).** Starting to place a marker wiped Leaflet's own classes off the
+  map, and without them every tile shrank to nothing; the picture stayed gone
+  until a reload. The map now stays visible while you pick the spot.
+
+**Security**
+
+- **[repo] Dependency updates with security fixes:** aiohttp 3.14.4, pypdf
+  6.21.2, Pillow 13 and authlib 1.9.1, along with the routine updates merged
+  since 4.6.0.
+
 ## [4.6.0] — 2026-10-18
 
 The in-world calendar, campaign templates and cloning, pictures brought in from a
