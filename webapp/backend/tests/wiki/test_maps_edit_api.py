@@ -1145,3 +1145,78 @@ async def test_the_purge_removes_the_thumbnail_too(
     await db.commit()
     await _purge_trashed_maps_async()
     assert not files_service.map_thumb_path(world.campaign.id, m.id).exists()
+
+
+# ── A stop outlives its marker, but not the marker's privacy (#1263) ─────────
+
+
+async def _stop_at(api, db, world, **marker_kw):
+    party = await _party(db, world.campaign)
+    atlas = await _atlas(db, world)
+    m = await _map(db, world, atlas)
+    marker = await _marker(db, m, **marker_kw)
+    await db.commit()
+    trail = _u(world, f"/parties/{party.id}/trail")
+    added = await api("dana", "POST", trail, json={"marker_id": str(marker.id)})
+    assert added.status_code == 201, added.text
+    return m, marker, trail
+
+
+async def test_a_stop_at_a_gm_only_marker_stays_the_gms_when_the_marker_goes(
+    api, world, db
+):
+    m, marker, trail = await _stop_at(api, db, world, audience_kind="gm")
+    assert (
+        await api("dana", "DELETE", _u(world, f"/markers/{marker.id}"))
+    ).status_code == 204
+
+    (hers,) = (await api("priya", "GET", trail)).json()
+    assert (hers["map_id"], hers["x"], hers["y"], hers["marker_id"]) == (
+        None,
+        None,
+        None,
+        None,
+    )
+    (gms,) = (await api("dana", "GET", trail)).json()
+    assert (gms["map_id"], gms["x"], gms["y"]) == (str(m.id), 1.0, 2.0)
+
+
+async def test_a_stop_at_a_table_marker_keeps_showing_when_the_marker_goes(
+    api, world, db
+):
+    m, marker, trail = await _stop_at(api, db, world)
+    await api("dana", "DELETE", _u(world, f"/markers/{marker.id}"))
+    (hers,) = (await api("priya", "GET", trail)).json()
+    assert (hers["map_id"], hers["x"], hers["y"]) == (str(m.id), 1.0, 2.0)
+
+
+async def test_a_stop_at_a_revealed_marker_shows_when_the_marker_goes(api, world, db):
+    m, marker, trail = await _stop_at(api, db, world, audience_kind="gm")
+    revealed = await api(
+        "dana",
+        "POST",
+        _u(world, f"/markers/{marker.id}/reveal"),
+        json={"audience": {"kind": "table"}},
+    )
+    assert revealed.status_code == 200
+    await api("dana", "DELETE", _u(world, f"/markers/{marker.id}"))
+    (hers,) = (await api("priya", "GET", trail)).json()
+    assert hers["map_id"] == str(m.id)
+
+
+async def test_a_marker_narrowed_after_the_stop_was_made_hides_it_when_it_goes(
+    api, world, db
+):
+    m, marker, trail = await _stop_at(api, db, world)
+    narrowed = await api(
+        "dana",
+        "PATCH",
+        _u(world, f"/markers/{marker.id}"),
+        json={"audience": {"kind": "gm"}},
+    )
+    assert narrowed.status_code == 200
+    await api("dana", "DELETE", _u(world, f"/markers/{marker.id}"))
+    (hers,) = (await api("priya", "GET", trail)).json()
+    assert hers["map_id"] is None
+    (gms,) = (await api("dana", "GET", trail)).json()
+    assert gms["map_id"] == str(m.id)

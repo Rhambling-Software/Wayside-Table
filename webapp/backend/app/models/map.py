@@ -454,6 +454,12 @@ class TrailStop(Base):
     )
     x: Mapped[float | None] = mapped_column(nullable=True)
     y: Mapped[float | None] = mapped_column(nullable=True)
+    marker_audience_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The audience kind of ``marker_id``'s marker, as it was when the stop copied
+    its place (and refreshed when the marker is removed). The stop's own place
+    outlives the marker, so this is what keeps a stop at a GM-only marker from
+    becoming visible to anyone who can see the map once the marker is gone. NULL
+    for a stop made from a map and a position."""
     days_on_road: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True

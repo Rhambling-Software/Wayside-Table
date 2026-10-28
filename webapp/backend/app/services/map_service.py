@@ -26,7 +26,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import and_, delete, exists, select
+from sqlalchemy import and_, delete, exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -600,10 +600,14 @@ async def add_trail_stop(
         if marker is None:
             raise MapError("That marker isn't there.")
         map_id, x, y = marker.map_id, marker.x, marker.y
+        marker_audience_kind = marker.audience_kind
+    else:
+        marker_audience_kind = None
     stop = TrailStop(
         party_id=party_id,
         session_id=session_id,
         marker_id=marker_id,
+        marker_audience_kind=marker_audience_kind,
         map_id=map_id,
         x=x,
         y=y,
@@ -613,6 +617,20 @@ async def add_trail_stop(
     db.add(stop)
     await db.flush()
     return stop
+
+
+async def remove_marker(db: AsyncSession, marker: MapMarker) -> None:
+    """Delete a marker. The stops that stand at it keep its place (#1263), and
+    with it who could see the marker *now*: written here, just before the
+    delete, so a marker narrowed or revealed since the stop was made leaves the
+    stop no more visible than the marker was."""
+    await db.execute(
+        update(TrailStop)
+        .where(TrailStop.marker_id == marker.id)
+        .values(marker_audience_kind=marker.audience_kind)
+    )
+    await db.delete(marker)
+    await db.flush()
 
 
 async def get_trail_stop(db: AsyncSession, stop_id: uuid.UUID) -> TrailStop | None:
@@ -661,6 +679,7 @@ __all__ = [
     "get_trail_stop",
     "list_trashed",
     "purge_trashed",
+    "remove_marker",
     "restore",
     "trash",
     "update_atlas",

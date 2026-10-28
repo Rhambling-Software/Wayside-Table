@@ -887,7 +887,7 @@ async def delete_marker(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the GMs and whoever added it can remove a marker.",
         )
-    await db.delete(marker)
+    await map_service.remove_marker(db, marker)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -1185,7 +1185,13 @@ async def list_trail(
                     "y": marker.y,
                     "place": marker.label,
                 }
-        elif s.map_id is not None and await viewable(s.map_id):
+        elif (
+            s.map_id is not None
+            # Its marker is gone, and it was not the table's: the place is the
+            # GMs' to see still (#1263).
+            and (s.marker_audience_kind in (None, "table") or viewer.is_gm)
+            and await viewable(s.map_id)
+        ):
             where = {
                 "marker_id": None,
                 "map_id": s.map_id,

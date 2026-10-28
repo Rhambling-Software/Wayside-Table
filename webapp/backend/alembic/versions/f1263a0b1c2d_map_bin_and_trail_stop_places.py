@@ -56,10 +56,15 @@ def upgrade() -> None:
             postgresql_where=sa.text("deleted_at IS NOT NULL"),
         )
 
+    # What a stop copies from its marker includes who could see the marker, so
+    # that the stop does not show a GM-only place once the marker is gone.
+    op.add_column(
+        "trail_stops", sa.Column("marker_audience_kind", sa.Text(), nullable=True)
+    )
     op.execute(
         """
         UPDATE trail_stops AS t
-        SET map_id = m.map_id, x = m.x, y = m.y
+        SET map_id = m.map_id, x = m.x, y = m.y, marker_audience_kind = m.audience_kind
         FROM map_markers AS m
         WHERE t.marker_id = m.id AND t.map_id IS NULL
         """
@@ -73,12 +78,13 @@ def downgrade() -> None:
     op.execute(
         """
         UPDATE trail_stops AS t
-        SET map_id = NULL, x = NULL, y = NULL
+        SET map_id = NULL, x = NULL, y = NULL, marker_audience_kind = NULL
         FROM map_markers AS m
         WHERE t.marker_id = m.id
           AND t.map_id = m.map_id AND t.x = m.x AND t.y = m.y
         """
     )
+    op.drop_column("trail_stops", "marker_audience_kind")
     for table, prefix in (("maps", "maps"), ("atlases", "atlases")):
         op.drop_index(f"ix_{prefix}_deleted_at", table_name=table)
         op.drop_index(f"ix_{prefix}_campaign_live", table_name=table)
