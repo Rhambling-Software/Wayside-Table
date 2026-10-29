@@ -6,12 +6,18 @@
  * matches. The Wiki drawer can start one." A tool that takes one article
  * (Read-aloud's subject, the NPC Voice cues are for) replaces its choice; a
  * tool that takes several (grounding) adds to them.
+ *
+ * A result is one button, its title: pressing the name chooses it. It was a
+ * title with a "Choose" link beside it, and on the map's marker form, outside
+ * the prep sheet whose styles laid the two out, they ran together as
+ * "AramoreChoose". Its styles are its own now, so it looks the same anywhere.
  */
 
 import { useEffect, useId, useState } from "react";
 import { Icon } from "../../../ui/index.js";
 import { fetchLoreEntries } from "../../../api/campaigns.js";
 import { ENTRY_TYPE_PLURAL_LABELS } from "../../../entryTypes.js";
+import "./ArticlePicker.css";
 
 const DEBOUNCE = 250;
 
@@ -60,7 +66,7 @@ export function ArticlePicker({ campaignId, label, value, onChange, multiple = f
 
   return (
     <div className="pick">
-      <label className="drawer__sub drawer__lab" htmlFor={id}>
+      <label className="drawer__sub drawer__lab pick__lab" htmlFor={id}>
         {label}
       </label>
       {chosen.length > 0 && (
@@ -98,14 +104,13 @@ export function ArticlePicker({ campaignId, label, value, onChange, multiple = f
         </p>
       )}
       {groups.map((g) => (
-        <div key={g.label} className="lookup__group">
+        <div key={g.label} className="pick__group">
           <span className="label">{g.label}</span>
-          <ul className="drawer__rows">
+          <ul className="pick__rows">
             {g.items.map((r) => (
-              <li key={r.id} className="lk">
-                <span className="lk__title">{r.title}</span>
-                <button type="button" className="linkish linkish--block" onClick={() => pick(r)} aria-label={`Choose ${r.title}`}>
-                  Choose
+              <li key={r.id}>
+                <button type="button" className="pick__opt" onClick={() => pick(r)} aria-label={`Choose ${r.title}`}>
+                  {r.title}
                 </button>
               </li>
             ))}
