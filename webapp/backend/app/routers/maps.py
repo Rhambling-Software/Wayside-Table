@@ -1084,6 +1084,12 @@ async def create_link(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="A travel link needs at least one marker on this map.",
         )
+    if from_marker.id == to_marker.id:
+        # Two portals on one map may be linked (#1273); one to itself may not.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A portal can't link to itself.",
+        )
     kind = "table" if body.audience is None else body.audience.kind
     if kind not in ("table", "gm"):
         raise HTTPException(

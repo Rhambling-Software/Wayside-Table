@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { AudienceControl, Button, Check, Choices, Field, Form, FormActions, InlineError, Select, useAsync } from "../../ui/index.js";
 import { sameAudience } from "../../ui/AudiencePicker/audience.js";
 import { ArticlePicker } from "../prep/tools/ArticlePicker.jsx";
-import { createLink, createMarker, updateMarker } from "../../api/maps.js";
+import { createLink, createMarker, fetchLinks, updateMarker } from "../../api/maps.js";
 import { fetchLoreEntry } from "../../api/campaigns.js";
 import { sessionLabel } from "../../vocabulary.js";
 import { KIND_NAME } from "./MapCanvas.jsx";
@@ -178,9 +178,11 @@ export function MarkerForm({ campaignId, mapId, spot, marker, gm, roster, world,
 
 /** "Link to another map…": which map, which marker on it (or a new one, placed), a note, who sees it. */
 export function LinkForm({ campaignId, marker, world, current, onDone, onPlace, onCancel }) {
-  const others = world.maps.filter((m) => m.id !== current.id);
-  const [mapId, setMapId] = useState(others[0]?.id ?? "");
-  const there = world.markersBy[mapId] ?? [];
+  // This map first (#1273): two portals on one map can be linked, such as the
+  // ways in and out of somewhere with no map of its own.
+  const maps = [current, ...world.maps.filter((m) => m.id !== current.id)];
+  const [mapId, setMapId] = useState(maps[1]?.id ?? current.id);
+  const there = (world.markersBy[mapId] ?? []).filter((m) => m.id !== marker.id);
   const [target, setTarget] = useState("");
   const [note, setNote] = useState("");
   const [who, setWho] = useState("table");
@@ -198,18 +200,6 @@ export function LinkForm({ campaignId, marker, world, current, onDone, onPlace, 
     });
     onDone();
   });
-  if (others.length === 0) {
-    return (
-      <Form onSubmit={(e) => e.preventDefault()}>
-        <p className="muted">There is no other map to link to yet.</p>
-        <FormActions>
-          <Button variant="ghost" onClick={onCancel}>
-            Close
-          </Button>
-        </FormActions>
-      </Form>
-    );
-  }
   return (
     <Form
       onSubmit={(e) => {
@@ -224,9 +214,9 @@ export function LinkForm({ campaignId, marker, world, current, onDone, onPlace, 
           setMapId(e.target.value);
           setTarget("");
         }}
-        options={others.map((m) => ({
+        options={maps.map((m) => ({
           value: m.id,
-          label: `${world.atlases.find((a) => a.id === m.atlas_id)?.name ?? "Atlas"} · ${m.name}`,
+          label: m.id === current.id ? `This map · ${m.name}` : `${world.atlases.find((a) => a.id === m.atlas_id)?.name ?? "Atlas"} · ${m.name}`,
         }))}
       />
       <Select
@@ -272,16 +262,25 @@ const MARKERS_SHOWN = 8;
  * pressing it chooses it. *verb* begins each result's name for a screen
  * reader, so two searches in one form do not offer two buttons of one name.
  */
-function MarkerSearch({ label, markers, value, onChange, mapNameOf, currentMapId, verb = "Choose" }) {
+function MarkerSearch({ label, markers, value, onChange, mapNameOf, currentMapId, verb = "Choose", linked = null }) {
   const [q, setQ] = useState("");
   const query = q.trim().toLocaleLowerCase();
   const matching = [...markers]
-    // This map's first, then by name.
-    .sort((a, b) => (b.map_id === currentMapId) - (a.map_id === currentMapId) || a.label.localeCompare(b.label))
+    // The markers *linked* to (a portal's other ends, #1273) first, then this
+    // map's, then by name.
+    .sort(
+      (a, b) =>
+        Boolean(linked?.has(b.id)) - Boolean(linked?.has(a.id)) ||
+        (b.map_id === currentMapId) - (a.map_id === currentMapId) ||
+        a.label.localeCompare(b.label),
+    )
     .filter((m) => !query || m.label.toLocaleLowerCase().includes(query));
   const shown = matching.slice(0, MARKERS_SHOWN);
   const more = matching.length - shown.length;
-  const where = (m) => [KIND_NAME[m.kind] ?? m.kind, m.map_id !== currentMapId && mapNameOf(m.map_id) && `on ${mapNameOf(m.map_id)}`].filter(Boolean).join(" · ");
+  const where = (m) =>
+    [KIND_NAME[m.kind] ?? m.kind, m.map_id !== currentMapId && mapNameOf(m.map_id) && `on ${mapNameOf(m.map_id)}`, linked?.has(m.id) && "linked"]
+      .filter(Boolean)
+      .join(" · ");
   if (value) {
     const text = value.marker ? value.marker.label : "A spot on the map";
     return (
@@ -338,12 +337,31 @@ function MarkerSearch({ label, markers, value, onChange, mapNameOf, currentMapId
  * each stop `{ marker }` or `{ spot: true, prompt }` with `jumped` and
  * `days`, and the page saves them in order, asking for each spot on the map.
  */
-export function StopForm({ markers, allMarkers, lastStop, maps, currentMapId, sessions, onPlan, onCancel }) {
+export function StopForm({ campaignId, markers, allMarkers, lastStop, maps, currentMapId, sessions, onPlan, onCancel }) {
   const played = sessions
     .filter((s) => s.status === "completed" || s.status === "in_progress")
     .sort((a, b) => (b.number ?? 0) - (a.number ?? 0));
   const lastMarker = lastStop?.marker_id ? allMarkers.find((m) => m.id === lastStop.marker_id) : null;
   const afterPortal = lastMarker?.kind === "portal";
+  // Where that portal leads (#1273): its links' other ends, offered first.
+  const [linked, setLinked] = useState(null);
+  useEffect(() => {
+    if (!afterPortal) return undefined;
+    let alive = true;
+    fetchLinks(campaignId, lastMarker.map_id)
+      .then((links) => {
+        const ends = new Set();
+        for (const l of Array.isArray(links) ? links : []) {
+          if (!l.ends?.some((e) => e.marker_id === lastMarker.id)) continue;
+          for (const e of l.ends) if (e.marker_id !== lastMarker.id) ends.add(e.marker_id);
+        }
+        if (alive) setLinked(ends);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [afterPortal, campaignId, lastMarker?.id, lastMarker?.map_id]);
   const [sessionId, setSessionId] = useState(played[0]?.id ?? "");
   const [exit, setExit] = useState(null);
   const [end, setEnd] = useState(null);
@@ -381,6 +399,7 @@ export function StopForm({ markers, allMarkers, lastStop, maps, currentMapId, se
           mapNameOf={mapNameOf}
           currentMapId={currentMapId}
           verb="Came out at"
+          linked={linked}
         />
       )}
       <MarkerSearch label="Where did they end up?" markers={markers} value={end} onChange={setEnd} mapNameOf={mapNameOf} currentMapId={currentMapId} />

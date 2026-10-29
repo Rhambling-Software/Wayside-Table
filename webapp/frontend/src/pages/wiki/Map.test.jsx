@@ -506,6 +506,40 @@ describe("travel links", () => {
     );
   });
 
+  it("links two portals on the same map (#1273)", async () => {
+    const EXIT = { ...GATE, id: "k-exit", label: "Cave mouth", x: 100, y: 500 };
+    markers({ "m-coast": [TOWN_MARKER, GATE, EXIT], "m-town": [STAIR] });
+    api.createLink.mockResolvedValue({ id: "l-4" });
+    renderPage();
+    await open("Gate");
+    await userEvent.click(within(await screen.findByRole("group", { name: "Gate" })).getByRole("button", { name: "Link to another map…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Link Gate to another map" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Which map"), "m-coast");
+    expect(within(dialog).getByRole("option", { name: /This map · The Amber Coast/ })).toBeInTheDocument();
+    // Not the portal itself.
+    expect(within(within(dialog).getByLabelText("Which marker")).queryByRole("option", { name: /^Gate/ })).toBeNull();
+    await userEvent.selectOptions(within(dialog).getByLabelText("Which marker"), "k-exit");
+    await userEvent.type(within(dialog).getByLabelText(/A note/), "The Shifting Caves");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Link them" }));
+    await waitFor(() =>
+      expect(api.createLink).toHaveBeenCalledWith("c-1", "m-coast", { from_marker_id: "k-gate", to_marker_id: "k-exit", note: "The Shifting Caves", audience: { kind: "table" } }),
+    );
+  });
+
+  it("offers a portal's linked exits first after a stop there (#1273)", async () => {
+    api.fetchLinks.mockResolvedValue([LINK]);
+    api.fetchTrail.mockResolvedValue([
+      { id: "t-1", session_id: "s-13", days_on_road: null, marker_id: "k-gate", map_id: "m-coast", x: 700, y: 100, place: "Gate", jumped: false, after_session_number: 13 },
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Add a stop…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a stop" });
+    const first = await within(dialog).findByRole("button", { name: "Came out at Stair" });
+    expect(first).toHaveTextContent("linked");
+    const outs = within(dialog).getAllByRole("button", { name: /^Came out at / });
+    expect(outs[0]).toBe(first);
+  });
+
   it("can add the other end by placing it on the other map", async () => {
     api.createMarker.mockResolvedValue({ id: "k-end" });
     api.createLink.mockResolvedValue({ id: "l-3" });

@@ -1244,3 +1244,45 @@ async def test_a_marker_narrowed_after_the_stop_was_made_hides_it_when_it_goes(
     assert hers["map_id"] is None
     (gms,) = (await api("dana", "GET", trail)).json()
     assert gms["map_id"] == str(m.id)
+
+
+async def test_a_portal_links_to_another_on_its_own_map_but_not_to_itself(
+    api, world, db
+):
+    """#1273: the ways in and out of somewhere with no map of its own."""
+    atlas = Atlas(campaign_id=world.campaign.id, name="Lowmoor", audience_kind="table")
+    db.add(atlas)
+    await db.flush()
+    m = Map(
+        campaign_id=world.campaign.id,
+        atlas_id=atlas.id,
+        name="Lowmoor",
+        audience_kind="table",
+    )
+    db.add(m)
+    await db.flush()
+    ways = [
+        MapMarker(
+            map_id=m.id, x=x, y=1.0, kind="portal", label=label, audience_kind="table"
+        )
+        for x, label in ((1.0, "Way in"), (9.0, "Way out"))
+    ]
+    db.add_all(ways)
+    await db.commit()
+    url = f"/api/campaigns/{world.campaign.id}/maps/{m.id}/links"
+
+    made = await api(
+        "dana",
+        "POST",
+        url,
+        json={"from_marker_id": str(ways[0].id), "to_marker_id": str(ways[1].id)},
+    )
+    assert made.status_code == 201, made.text
+    itself = await api(
+        "dana",
+        "POST",
+        url,
+        json={"from_marker_id": str(ways[0].id), "to_marker_id": str(ways[0].id)},
+    )
+    assert itself.status_code == 422
+    assert itself.json()["detail"] == "A portal can't link to itself."

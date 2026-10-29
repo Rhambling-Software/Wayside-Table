@@ -859,7 +859,7 @@ export default function MapPage() {
           x: spot.x,
           y: spot.y,
           kind: "portal",
-          label: `Travel link to ${what.fromMapName}`,
+          label: what.sameMap ? `Portal to ${what.fromLabel}` : `Travel link to ${what.fromMapName}`,
           audience: { kind },
         });
         await createLink(campaignId, current.id, {
@@ -1230,8 +1230,8 @@ export default function MapPage() {
             onPlace={({ mapId, note, audience }) => {
               const from = dialog.marker;
               setDialog(null);
-              openMap(mapId);
-              setPlacing({ kind: "linkend", from: from.id, fromMapName: current.name, note, audience });
+              if (mapId !== current.id) openMap(mapId);
+              setPlacing({ kind: "linkend", from: from.id, fromMapName: current.name, fromLabel: from.label, sameMap: mapId === current.id, note, audience });
             }}
             onCancel={() => setDialog(null)}
           />
@@ -1241,6 +1241,7 @@ export default function MapPage() {
       <Modal open={dialog?.kind === "stopform"} onClose={() => setDialog(null)} title="Add a stop">
         {dialog?.kind === "stopform" && (
           <StopForm
+            campaignId={campaignId}
             markers={onMap}
             allMarkers={Object.values(world.markersBy).flat()}
             lastStop={lastStop}
