@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   acInsert,
   acItems,
+  acMaps,
   acQuery,
   applyTool,
   draftFrom,
@@ -204,5 +205,21 @@ describe("rowAudience and incompleteRows", () => {
   it("finds a row the server would refuse, and ignores an empty one", () => {
     expect(incompleteRows([{ label: "Owes", value: "" }], [])).toEqual(["fact"]);
     expect(incompleteRows([{ label: "", value: "" }], [{ title: "", details: "" }])).toEqual([]);
+  });
+});
+
+describe("acMaps (#1277)", () => {
+  const maps = [
+    { id: "m-1", name: "Fogshore" },
+    { id: "m-2", name: "The Amber Coast" },
+  ];
+  it("after Map:, offers every map whose name holds the rest, and only maps", () => {
+    expect(acMaps("Map: amber", maps)).toEqual({ only: true, maps: [{ title: "Map: The Amber Coast", map: maps[1] }] });
+    expect(acMaps("map:", maps).maps).toHaveLength(2);
+  });
+  it("otherwise offers maps whose name starts with what is typed", () => {
+    expect(acMaps("fog", maps)).toEqual({ only: false, maps: [{ title: "Map: Fogshore", map: maps[0] }] });
+    expect(acMaps("coast", maps).maps).toEqual([]);
+    expect(acMaps("", maps).maps).toEqual([]);
   });
 });

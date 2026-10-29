@@ -130,6 +130,19 @@ export function acItems(query, entries) {
   return out.slice(0, 6);
 }
 
+/**
+ * The maps the `[[` menu offers for *query* (#1277): after `Map:`, every map
+ * whose name holds the rest; otherwise the maps whose name starts with what
+ * is typed, so `![[Fog` finds Fogshore too. Each as its embed's title,
+ * `Map: <name>`. `only` says the query asked for maps, so no page is offered.
+ */
+export function acMaps(query, maps) {
+  const asked = /^\s*map\s*:\s*(.*)$/i.exec(query ?? "");
+  const q = norm(asked ? asked[1] : query);
+  const hits = (maps ?? []).filter((m) => (asked ? norm(m.name).includes(q) : q && norm(m.name).startsWith(q)));
+  return { only: Boolean(asked), maps: hits.slice(0, asked ? 6 : 3).map((m) => ({ title: `Map: ${m.name}`, map: m })) };
+}
+
 /* ── Pasting from a document (IS-045) ──────────────────────────────────────── */
 
 const SAFE_HREF = /^(https?:|mailto:)/i;

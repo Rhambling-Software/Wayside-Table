@@ -8,7 +8,7 @@
  * given sizes: the pane and text box 600 × 400, the menu 288 × 90.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,11 @@ import EditorPane from "./EditorPane.jsx";
 import { caretPoint } from "../../wiki/caretPoint.js";
 
 vi.mock("../../wiki/caretPoint.js", () => ({ caretPoint: vi.fn() }));
+vi.mock("../../api/maps.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  fetchAtlases: vi.fn().mockResolvedValue([{ id: "a-1" }]),
+  fetchMaps: vi.fn().mockResolvedValue([{ id: "m-fog", name: "Fogshore" }]),
+}));
 
 const ENTRIES = [{ id: "e-2", title: "Velara", entry_type: "settlement" }];
 
@@ -85,5 +90,34 @@ describe("The [[ menu opens at the caret", () => {
     const menu = typeLink();
     expect(menu.style.top).toBe("");
     expect(menu.style.left).toBe("");
+  });
+});
+
+describe("The [[ menu finds maps (#1277)", () => {
+  const type = (text) => {
+    const box = screen.getByRole("textbox", { name: "Page source (Markdown)" });
+    fireEvent.change(box, { target: { value: text, selectionEnd: text.length } });
+  };
+
+  it("offers the maps after Map:, and no new page", async () => {
+    caretPoint.mockReturnValue({ top: 24, left: 40, height: 20 });
+    render(<Harness />);
+    type("See ![[Map: fog");
+    const opt = await screen.findByRole("option", { name: /Map: Fogshore/ });
+    expect(opt).toHaveTextContent("Map");
+    expect(screen.queryByRole("option", { name: /Create/ })).toBeNull();
+    fireEvent.mouseDown(opt);
+    expect(document.querySelector("textarea")).toHaveValue("See ![[Map: Fogshore]]");
+    // The preview draws the map, not a page waiting to be written.
+    await waitFor(() => expect(document.querySelector(".ed-pane__pre .wtx-mapembed")).not.toBeNull());
+    expect(document.querySelector(".ed-pane__pre .wtx-link--wanted")).toBeNull();
+  });
+
+  it("offers a map by the start of its name among the pages", async () => {
+    caretPoint.mockReturnValue({ top: 24, left: 40, height: 20 });
+    render(<Harness />);
+    type("[[Fo");
+    expect(await screen.findByRole("option", { name: /Map: Fogshore/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Create/ })).toBeInTheDocument();
   });
 });
