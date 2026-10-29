@@ -352,7 +352,7 @@ async def test_a_portal_with_travel_links_cannot_change_kind(api, world, db):
         "dana", "PATCH", _u(world, f"/markers/{stair.id}"), json={"kind": "place"}
     )
     assert r.status_code == 422
-    assert r.json()["detail"] == "Remove its travel links first."
+    assert r.json()["detail"] == "Remove its links to other maps first."
     # The same kind, and a portal without links, are fine.
     assert (
         await api(
@@ -548,7 +548,7 @@ async def test_a_travel_link_audience_is_the_table_or_the_gms(api, world, db):
         _, _, made = await _linked(api, db, world, audience={"kind": kind})
         assert made.status_code == 422, kind
         assert (
-            made.json()["detail"] == "A travel link is for the table or for GMs only."
+            made.json()["detail"] == "A link is for the table or for GMs only."
         )
 
 

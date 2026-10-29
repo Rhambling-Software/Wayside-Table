@@ -130,13 +130,13 @@ describe("MapCanvas: labels that collide (IS-082)", () => {
   it("keeps the more important label (a place over a travel link) and drops the other to hover", () => {
     draw();
     expect(quiet("Place: Saltmere")).toBe(false);
-    expect(quiet("Travel link: The stair")).toBe(true);
+    expect(quiet("Portal: The stair")).toBe(true);
     expect(quiet("Place: Fogshore")).toBe(false);
   });
 
   it("lets the selected marker win", () => {
     draw({ selected: "b" });
-    expect(quiet("Travel link: The stair")).toBe(false);
+    expect(quiet("Portal: The stair")).toBe(false);
     expect(quiet("Place: Saltmere")).toBe(true);
   });
 
