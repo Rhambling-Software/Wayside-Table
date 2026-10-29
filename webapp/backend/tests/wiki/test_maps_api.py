@@ -570,7 +570,12 @@ async def test_a_gm_moves_a_stop_within_its_session(api, world, db):
             "dana",
             "POST",
             trail,
-            json={"map_id": str(m.id), "x": x, "y": 1, "session_id": str(world.played.id)},
+            json={
+                "map_id": str(m.id),
+                "x": x,
+                "y": 1,
+                "session_id": str(world.played.id),
+            },
         )
         ids.append(added.json()["id"])
 
@@ -637,7 +642,9 @@ async def test_a_stop_reached_by_portal_says_so(api, world, db):
     m = await _map(db, world, atlas)
     await db.commit()
     trail = f"/api/campaigns/{world.campaign.id}/parties/{party.id}/trail"
-    walked = await api("dana", "POST", trail, json={"map_id": str(m.id), "x": 1, "y": 1})
+    walked = await api(
+        "dana", "POST", trail, json={"map_id": str(m.id), "x": 1, "y": 1}
+    )
     jumped = await api(
         "dana",
         "POST",
