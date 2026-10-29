@@ -34,7 +34,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AudienceMenu, Button, Field, Icon, Segmented, useOnClickOutside } from "../../ui/index.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
-import { acInsert, acItems, acQuery, applyTool, htmlToMarkdown, markerFor } from "../../wiki/editorText.js";
+import { acInsert, acItems, acMaps, acQuery, applyTool, htmlToMarkdown, markerFor } from "../../wiki/editorText.js";
+import { mapEmbedLoader } from "../../wiki/MapEmbed.jsx";
 import { caretPoint } from "../../wiki/caretPoint.js";
 import { bringPictureIn, loreFileUrl, uploadLoreAttachment } from "../../api/campaigns.js";
 import { bringIntoText, hostOf, outsidePictures } from "../../wiki/outsidePictures.js";
@@ -159,6 +160,13 @@ function BlockPicker({ roster, isGm, onDone }) {
   );
 }
 
+/** "3 pages and 1 map", for the menu's live line. */
+function matchCount(pages, maps) {
+  const parts = [`${pages} page${pages === 1 ? "" : "s"}`];
+  if (maps) parts.push(`${maps} map${maps === 1 ? "" : "s"}`);
+  return parts.join(" and ");
+}
+
 export default function EditorPane({
   value,
   onChange,
@@ -215,12 +223,30 @@ export default function EditorPane({
 
   /* `[[` autocomplete */
   const query = caret != null && caret !== acClosedAt ? acQuery(value, caret) : null;
-  const items = query != null ? acItems(query, entries) : [];
+  // The campaign's maps, for `![[Map: …]]` (#1277): fetched the first time
+  // the menu opens, and only if it does.
+  const mapLoader = useMemo(() => (campaignId ? mapEmbedLoader(campaignId) : null), [campaignId]);
+  const [maps, setMaps] = useState(null);
+  const wantMaps = query != null && mapLoader && maps === null;
+  useEffect(() => {
+    if (!wantMaps) return undefined;
+    let alive = true;
+    mapLoader
+      .load()
+      .then((all) => alive && setMaps(all ?? []))
+      .catch(() => alive && setMaps([]));
+    return () => {
+      alive = false;
+    };
+  }, [wantMaps, mapLoader]);
+  const found = query != null ? acMaps(query, maps) : { only: false, maps: [] };
+  const items = query != null && !found.only ? acItems(query, entries) : [];
   const options =
     query != null
       ? [
           ...items.map((e) => ({ title: e.title, type: ENTRY_TYPE_LABELS[e.entry_type] ?? e.entry_type })),
-          ...(query.trim() ? [{ title: query.trim(), type: "New page", create: true }] : []),
+          ...found.maps.map((m) => ({ title: m.title, type: "Map" })),
+          ...(query.trim() && !found.only ? [{ title: query.trim(), type: "New page", create: true }] : []),
         ]
       : [];
   const acOpen = options.length > 0;
@@ -639,13 +665,13 @@ export default function EditorPane({
           )}
           <span className="sr-only" id={liveId} role="status">
             {acOpen
-              ? `${items.length} page${items.length === 1 ? "" : "s"} match “${query}”. Enter links the first, arrow keys choose, Escape closes.`
+              ? `${matchCount(items.length, found.maps.length)} match “${query}”. Enter links the first, arrow keys choose, Escape closes.`
               : ""}
           </span>
         </div>
         <div className="ed-pane__pre" aria-label="Preview">
           {value.trim() ? (
-            <WikiText text={value} resolveLink={resolveLink} wantedHref={wantedHref} idPrefix="pv-" />
+            <WikiText text={value} resolveLink={resolveLink} wantedHref={wantedHref} campaignId={campaignId} idPrefix="pv-" />
           ) : (
             <p className="faint">Nothing written yet.</p>
           )}
