@@ -1426,6 +1426,77 @@ async def test_a_revealed_time_in_the_future_is_now(api, db, world, media_root):
     assert marker.revealed_at <= datetime.now(timezone.utc)
 
 
+async def test_a_stop_keeps_its_place_on_the_trail_across_an_import(
+    api, db, world, media_root
+):
+    """#1269: a stop comes back after the session the file says, whatever
+    numbers the sessions are given; a file from before #1269 says nothing,
+    and a stop between sessions then follows the last session played before
+    it was entered."""
+    from app.services import map_service
+
+    file = _file(
+        trail=[
+            # Entered first, for the second session.
+            {
+                "party_key": "0",
+                "map_key": "m",
+                "x": 2,
+                "y": 2,
+                "session_key": "s2",
+                "created_at": "2026-03-01T00:00:00+00:00",
+            },
+            # Between the two, as the file says.
+            {
+                "party_key": "0",
+                "map_key": "m",
+                "x": 15,
+                "y": 1,
+                "after_session_key": "s1",
+                "created_at": "2026-03-02T00:00:00+00:00",
+            },
+            # The first session's own.
+            {
+                "party_key": "0",
+                "map_key": "m",
+                "x": 1,
+                "y": 1,
+                "session_key": "s1",
+                "created_at": "2026-03-03T00:00:00+00:00",
+            },
+            # A file from before #1269: after the second, by its date.
+            {
+                "party_key": "0",
+                "map_key": "m",
+                "x": 25,
+                "y": 1,
+                "created_at": "2026-02-20T00:00:00+00:00",
+            },
+        ],
+    )
+    file["sessions"] = [
+        {
+            "key": "s1",
+            "title": "The first night",
+            "status": "completed",
+            "confirmed_time": "2026-01-10T19:00:00+00:00",
+        },
+        {
+            "key": "s2",
+            "title": "The second night",
+            "status": "completed",
+            "confirmed_time": "2026-02-10T19:00:00+00:00",
+        },
+    ]
+    file["parties"] = [
+        {"key": "0", "name": "The party", "is_main": True, "members": []}
+    ]
+    new_id, _ = await _import(api, _zip(file))
+    (party,) = await _rows(db, Party, new_id)
+    stops = await map_service.list_trail(db, party.id)
+    assert [s.x for s in stops] == [1, 15, 2, 25]
+
+
 async def test_a_reference_to_nothing_is_dropped_and_never_guessed(
     api, db, world, media_root
 ):
