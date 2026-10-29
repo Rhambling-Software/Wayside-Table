@@ -509,6 +509,52 @@ async def test_a_stop_on_a_gm_only_map_does_not_say_where_to_a_player(api, world
     assert where == (None, None, None, None)
 
 
+async def _played(db, world, title):
+    from app.models.session import SchedulingMode, Session, SessionStatus
+
+    s = Session(
+        campaign_id=world.campaign.id,
+        title=title,
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=world.users["dana"].id,
+    )
+    db.add(s)
+    await db.flush()
+    return s
+
+
+async def test_the_trail_is_in_session_order_however_it_was_entered(api, world, db):
+    """#1269: a GM records where the party is now, then fills in the earlier
+    sessions. The trail runs by session, a stop between sessions after that
+    session's own, and the last stop (the map's "The party is here") is still
+    the latest one."""
+    party = await _party(db, world.campaign)
+    atlas = await _atlas(db, world)
+    m = await _map(db, world, atlas)
+    second = await _played(db, world, "The salt road")
+    third = await _played(db, world, "Under Kettlebridge")
+    await db.commit()
+    cid = world.campaign.id
+    trail = f"/api/campaigns/{cid}/parties/{party.id}/trail"
+
+    async def stop(x, session):
+        body = {"map_id": str(m.id), "x": x, "y": 1}
+        if session is not None:
+            body["session_id"] = str(session.id)
+        added = await api("dana", "POST", trail, json=body)
+        assert added.status_code == 201, added.text
+
+    await stop(30, third)
+    await stop(40, None)  # between sessions, entered after the third
+    await stop(10, world.played)
+    await stop(20, second)
+
+    got = (await api("priya", "GET", trail)).json()
+    assert [s["x"] for s in got] == [10, 20, 30, 40]
+    assert got[-1]["session_id"] is None
+
+
 async def test_a_trail_stop_cannot_name_another_campaigns_marker(api, world, db):
     party = await _party(db, world.campaign)
     other_atlas = Atlas(
