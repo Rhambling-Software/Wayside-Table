@@ -509,6 +509,153 @@ async def test_a_stop_on_a_gm_only_map_does_not_say_where_to_a_player(api, world
     assert where == (None, None, None, None)
 
 
+async def _played(db, world, title):
+    from app.models.session import SchedulingMode, Session, SessionStatus
+
+    s = Session(
+        campaign_id=world.campaign.id,
+        title=title,
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=world.users["dana"].id,
+    )
+    db.add(s)
+    await db.flush()
+    return s
+
+
+async def test_the_trail_is_in_session_order_however_it_was_entered(api, world, db):
+    """#1269: a GM records where the party is now, then fills in the earlier
+    sessions. The trail runs by session, a stop between sessions after that
+    session's own, and the last stop (the map's "The party is here") is still
+    the latest one."""
+    party = await _party(db, world.campaign)
+    atlas = await _atlas(db, world)
+    m = await _map(db, world, atlas)
+    second = await _played(db, world, "The salt road")
+    third = await _played(db, world, "Under Kettlebridge")
+    await db.commit()
+    cid = world.campaign.id
+    trail = f"/api/campaigns/{cid}/parties/{party.id}/trail"
+
+    async def stop(x, session):
+        body = {"map_id": str(m.id), "x": x, "y": 1}
+        if session is not None:
+            body["session_id"] = str(session.id)
+        added = await api("dana", "POST", trail, json=body)
+        assert added.status_code == 201, added.text
+
+    await stop(30, third)
+    await stop(40, None)  # between sessions, entered after the third
+    await stop(10, world.played)
+    await stop(20, second)
+
+    got = (await api("priya", "GET", trail)).json()
+    assert [s["x"] for s in got] == [10, 20, 30, 40]
+    assert got[-1]["session_id"] is None
+
+
+async def test_a_gm_moves_a_stop_within_its_session(api, world, db):
+    """#1275: a stop moves one place at a time among its session's stops, and
+    no further than the ends of that session."""
+    party = await _party(db, world.campaign)
+    atlas = await _atlas(db, world)
+    m = await _map(db, world, atlas)
+    await db.commit()
+    cid = world.campaign.id
+    trail = f"/api/campaigns/{cid}/parties/{party.id}/trail"
+    ids = []
+    for x in (1, 2, 3):
+        added = await api(
+            "dana",
+            "POST",
+            trail,
+            json={
+                "map_id": str(m.id),
+                "x": x,
+                "y": 1,
+                "session_id": str(world.played.id),
+            },
+        )
+        ids.append(added.json()["id"])
+
+    moved = await api(
+        "dana", "POST", f"{trail}/{ids[2]}/move", json={"direction": "earlier"}
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json() == [ids[0], ids[2], ids[1]]
+    got = (await api("priya", "GET", trail)).json()
+    assert [s["x"] for s in got] == [1, 3, 2]
+
+    first = await api(
+        "dana", "POST", f"{trail}/{ids[0]}/move", json={"direction": "earlier"}
+    )
+    assert first.status_code == 422
+    assert first.json()["detail"] == "It is already the first stop of its session."
+
+    # A stop added after the reorder comes after the ones placed.
+    await api(
+        "dana",
+        "POST",
+        trail,
+        json={"map_id": str(m.id), "x": 4, "y": 1, "session_id": str(world.played.id)},
+    )
+    got = (await api("priya", "GET", trail)).json()
+    assert [s["x"] for s in got] == [1, 3, 2, 4]
+
+
+async def test_only_a_gm_moves_a_stop_and_only_this_partys(api, world, db):
+    party = await _party(db, world.campaign)
+    theirs = await _party(db, world.campaign, "The Ember Company")
+    atlas = await _atlas(db, world)
+    m = await _map(db, world, atlas)
+    await db.commit()
+    cid = world.campaign.id
+    added = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/parties/{party.id}/trail",
+        json={"map_id": str(m.id), "x": 1, "y": 1},
+    )
+    stop = added.json()["id"]
+
+    by_player = await api(
+        "priya",
+        "POST",
+        f"/api/campaigns/{cid}/parties/{party.id}/trail/{stop}/move",
+        json={"direction": "later"},
+    )
+    assert by_player.status_code == 403
+    wrong_party = await api(
+        "dana",
+        "POST",
+        f"/api/campaigns/{cid}/parties/{theirs.id}/trail/{stop}/move",
+        json={"direction": "later"},
+    )
+    assert wrong_party.status_code == 404
+
+
+async def test_a_stop_reached_by_portal_says_so(api, world, db):
+    """#1273: a stop can say no line leads to it."""
+    party = await _party(db, world.campaign)
+    atlas = await _atlas(db, world)
+    m = await _map(db, world, atlas)
+    await db.commit()
+    trail = f"/api/campaigns/{world.campaign.id}/parties/{party.id}/trail"
+    walked = await api(
+        "dana", "POST", trail, json={"map_id": str(m.id), "x": 1, "y": 1}
+    )
+    jumped = await api(
+        "dana",
+        "POST",
+        trail,
+        json={"map_id": str(m.id), "x": 9, "y": 9, "jumped": True},
+    )
+    assert (walked.json()["jumped"], jumped.json()["jumped"]) == (False, True)
+    got = (await api("priya", "GET", trail)).json()
+    assert [s["jumped"] for s in got] == [False, True]
+
+
 async def test_a_trail_stop_cannot_name_another_campaigns_marker(api, world, db):
     party = await _party(db, world.campaign)
     other_atlas = Atlas(

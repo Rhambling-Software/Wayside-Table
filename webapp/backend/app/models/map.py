@@ -39,6 +39,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -461,6 +462,24 @@ class TrailStop(Base):
     becoming visible to anyone who can see the map once the marker is gone. NULL
     for a stop made from a map and a position."""
     days_on_road: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    after_session_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    """Where the stop falls on the trail (#1269): the number of the session it
+    comes after. A stop for a session has that session's number; one made
+    "between sessions" has the number of the last session played when it was
+    entered, and comes after that session's own stops. NULL is before any
+    session. A number, not a session id, so the order outlives a deleted
+    session. The trail is ordered by this, not by when stops were entered: a
+    GM may fill in the earlier sessions after the latest one."""
+    position: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    """Where a GM moved the stop among those of its session (#1275), or among
+    the stops between two sessions. NULL until the group is first reordered,
+    and a stop added later (NULL) follows the ones placed."""
+    jumped: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    """No line leads to this stop (#1273): the party got here by a portal or
+    by magic, not over the ground between it and the last stop. The trail is
+    drawn broken before it."""
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

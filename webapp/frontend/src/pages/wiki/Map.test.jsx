@@ -37,6 +37,7 @@ const api = vi.hoisted(() => ({
   restoreMap: vi.fn(),
   restoreAtlas: vi.fn(),
   deleteTrailStop: vi.fn(),
+  moveTrailStop: vi.fn(),
   fetchCampaign: vi.fn(),
   fetchLoreEntry: vi.fn(),
   fetchLoreEntries: vi.fn(),
@@ -505,6 +506,40 @@ describe("travel links", () => {
     );
   });
 
+  it("links two portals on the same map (#1273)", async () => {
+    const EXIT = { ...GATE, id: "k-exit", label: "Cave mouth", x: 100, y: 500 };
+    markers({ "m-coast": [TOWN_MARKER, GATE, EXIT], "m-town": [STAIR] });
+    api.createLink.mockResolvedValue({ id: "l-4" });
+    renderPage();
+    await open("Gate");
+    await userEvent.click(within(await screen.findByRole("group", { name: "Gate" })).getByRole("button", { name: "Link to another map…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Link Gate to another map" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Which map"), "m-coast");
+    expect(within(dialog).getByRole("option", { name: /This map · The Amber Coast/ })).toBeInTheDocument();
+    // Not the portal itself.
+    expect(within(within(dialog).getByLabelText("Which marker")).queryByRole("option", { name: /^Gate/ })).toBeNull();
+    await userEvent.selectOptions(within(dialog).getByLabelText("Which marker"), "k-exit");
+    await userEvent.type(within(dialog).getByLabelText(/A note/), "The Shifting Caves");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Link them" }));
+    await waitFor(() =>
+      expect(api.createLink).toHaveBeenCalledWith("c-1", "m-coast", { from_marker_id: "k-gate", to_marker_id: "k-exit", note: "The Shifting Caves", audience: { kind: "table" } }),
+    );
+  });
+
+  it("offers a portal's linked exits first after a stop there (#1273)", async () => {
+    api.fetchLinks.mockResolvedValue([LINK]);
+    api.fetchTrail.mockResolvedValue([
+      { id: "t-1", session_id: "s-13", days_on_road: null, marker_id: "k-gate", map_id: "m-coast", x: 700, y: 100, place: "Gate", jumped: false, after_session_number: 13 },
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Add a stop…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a stop" });
+    const first = await within(dialog).findByRole("button", { name: "Came out at Stair" });
+    expect(first).toHaveTextContent("linked");
+    const outs = within(dialog).getAllByRole("button", { name: /^Came out at / });
+    expect(outs[0]).toBe(first);
+  });
+
   it("can add the other end by placing it on the other map", async () => {
     api.createMarker.mockResolvedValue({ id: "k-end" });
     api.createLink.mockResolvedValue({ id: "l-3" });
@@ -720,13 +755,31 @@ describe("looking after maps and atlases", () => {
   });
 });
 
+describe("on this map (#1276)", () => {
+  it("groups the markers by kind, folded, and finds them by name", async () => {
+    world({ gm: true });
+    renderPage();
+    const list = (await screen.findByRole("heading", { name: /On this map/ })).closest("section");
+    const groups = list.querySelectorAll("details");
+    expect([...groups].map((d) => d.querySelector("summary").textContent)).toEqual([" Places · 1", " Quests · 1"]);
+    expect([...groups].some((d) => d.hasAttribute("open"))).toBe(false);
+    await userEvent.type(within(list).getByLabelText("Find a marker"), "land");
+    const found = list.querySelectorAll("details");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toHaveAttribute("open");
+    expect(within(found[0]).getByRole("button", { name: /Landing 7/ })).toBeInTheDocument();
+    await userEvent.type(within(list).getByLabelText("Find a marker"), "zzz");
+    expect(within(list).getByText("No marker matches.")).toBeInTheDocument();
+  });
+});
+
 describe("the trail", () => {
   it("links each stop to its session, and a GM can remove one after being asked", async () => {
     world({ gm: true });
     api.deleteTrailStop.mockResolvedValue(null);
     renderPage();
     const trail = (await screen.findByRole("heading", { name: "The party’s trail" })).closest("section");
-    expect(within(trail).getByRole("link", { name: "Session 13" })).toHaveAttribute("href", "/sessions/s-13");
+    expect(within(trail).getByRole("link", { name: "Open Session 13" })).toHaveAttribute("href", "/sessions/s-13");
     await userEvent.click(within(trail).getByRole("button", { name: /Remove this stop/ }));
     expect(api.deleteTrailStop).not.toHaveBeenCalled();
     const ask = await screen.findByRole("dialog", { name: "Take this stop off the trail?" });
@@ -757,28 +810,133 @@ describe("the trail", () => {
     world({ gm: true });
     api.addTrailStop.mockResolvedValue({});
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Where the party ended…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Where did the party end up?" });
-    await userEvent.selectOptions(within(dialog).getByLabelText("A place on the map"), "spot");
+    await userEvent.click(await screen.findByRole("button", { name: "Add a stop…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a stop" });
     await userEvent.type(within(dialog).getByLabelText(/Days on the road/), "2");
     await userEvent.click(within(dialog).getByRole("button", { name: "Choose the spot" }));
-    expect(await screen.findByText("Click or tap where it goes")).toBeInTheDocument();
+    expect(await screen.findByText("Click or tap where they ended up")).toBeInTheDocument();
     act(() => drawn.props.onPick({ x: 120, y: 80 }));
     await waitFor(() =>
-      expect(api.addTrailStop).toHaveBeenCalledWith("c-1", "p-1", { session_id: "s-13", map_id: "m-coast", x: 120, y: 80, days_on_road: 2 }),
+      expect(api.addTrailStop).toHaveBeenCalledWith("c-1", "p-1", {
+        session_id: "s-13",
+        map_id: "m-coast",
+        x: 120,
+        y: 80,
+        days_on_road: 2,
+        jumped: false,
+      }),
     );
   });
 
-  it("still ends at a marker as before", async () => {
+  it("ends at a marker found by its name", async () => {
     world({ gm: true });
     api.addTrailStop.mockResolvedValue({});
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Where the party ended…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Where did the party end up?" });
+    await userEvent.click(await screen.findByRole("button", { name: "Add a stop…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a stop" });
+    expect(within(dialog).queryByLabelText(/Where did they come out/)).toBeNull();
+    await userEvent.type(within(dialog).getByLabelText("Where did they end up?"), "kettle");
+    expect(within(dialog).queryByRole("button", { name: "Choose Landing 7" })).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose Kettlebridge" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Save the stop" }));
     await waitFor(() =>
-      expect(api.addTrailStop).toHaveBeenCalledWith("c-1", "p-1", { session_id: "s-13", marker_id: "k-town", days_on_road: null }),
+      expect(api.addTrailStop).toHaveBeenCalledWith("c-1", "p-1", { session_id: "s-13", marker_id: "k-town", days_on_road: null, jumped: false }),
     );
+  });
+
+  it("offers a danger as a stop, like any marker (#1271)", async () => {
+    world({ gm: true });
+    const ambush = { ...MARKERS["m-coast"][0], id: "k-ambush", kind: "danger", label: "Goblin Ambush", lore_entry_id: null };
+    api.fetchMarkers.mockImplementation((_c, mapId) => Promise.resolve(mapId === "m-coast" ? [...MARKERS["m-coast"], ambush] : MARKERS[mapId] ?? []));
+    api.addTrailStop.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Add a stop…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a stop" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose Goblin Ambush" }));
+    expect(within(dialog).getByRole("button", { name: "Take off Goblin Ambush" })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save the stop" }));
+    await waitFor(() =>
+      expect(api.addTrailStop).toHaveBeenCalledWith("c-1", "p-1", { session_id: "s-13", marker_id: "k-ambush", days_on_road: null, jumped: false }),
+    );
+  });
+
+  describe("after a stop at a portal (#1273)", () => {
+    beforeEach(() => {
+      world({ gm: true });
+      api.fetchMarkers.mockImplementation((_c, mapId) => Promise.resolve(mapId === "m-coast" ? [...MARKERS["m-coast"], GATE] : MARKERS[mapId] ?? []));
+      api.fetchTrail.mockResolvedValue([
+        { id: "t-1", session_id: "s-13", days_on_road: null, marker_id: "k-gate", map_id: "m-coast", x: 700, y: 100, place: "Gate", jumped: false, after_session_number: 13 },
+      ]);
+      api.addTrailStop.mockResolvedValue({});
+    });
+
+    it("asks where they came out, and saves that first with no line to it", async () => {
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: "Add a stop…" }));
+      const dialog = await screen.findByRole("dialog", { name: "Add a stop" });
+      expect(within(dialog).getByRole("checkbox", { name: /No line to it/ })).toBeChecked();
+      const out = within(dialog).getByLabelText("Where did they come out of Gate?");
+      expect(within(dialog).queryByRole("button", { name: "Came out at Gate" })).toBeNull();
+      await userEvent.type(out, "kettle");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Came out at Kettlebridge" }));
+      await userEvent.type(within(dialog).getByLabelText("Where did they end up?"), "landing");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Choose Landing 7" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Save the stops" }));
+      await waitFor(() => expect(api.addTrailStop).toHaveBeenCalledTimes(2));
+      expect(api.addTrailStop.mock.calls.map((c) => c[2])).toEqual([
+        { session_id: "s-13", marker_id: "k-town", days_on_road: null, jumped: true },
+        { session_id: "s-13", marker_id: "k-secret", days_on_road: null, jumped: false },
+      ]);
+    });
+
+    it("saves with no exit given: the new stop has no line to it", async () => {
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: "Add a stop…" }));
+      const dialog = await screen.findByRole("dialog", { name: "Add a stop" });
+      await userEvent.type(within(dialog).getByLabelText("Where did they end up?"), "kettle");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Choose Kettlebridge" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Save the stop" }));
+      await waitFor(() =>
+        expect(api.addTrailStop).toHaveBeenCalledWith("c-1", "p-1", { session_id: "s-13", marker_id: "k-town", days_on_road: null, jumped: true }),
+      );
+    });
+  });
+
+  it("draws no line to a stop reached by portal or magic", async () => {
+    world({ gm: false });
+    api.fetchTrail.mockResolvedValue([
+      { id: "t-1", session_id: "s-13", days_on_road: null, marker_id: "k-town", map_id: "m-coast", x: 300, y: 200, place: "Kettlebridge", jumped: false, after_session_number: 13 },
+      { id: "t-2", session_id: "s-13", days_on_road: null, marker_id: null, map_id: "m-coast", x: 10, y: 10, place: null, jumped: true, after_session_number: 13 },
+      { id: "t-3", session_id: "s-13", days_on_road: null, marker_id: null, map_id: "m-coast", x: 20, y: 30, place: null, jumped: false, after_session_number: 13 },
+    ]);
+    renderPage();
+    await waitFor(() => expect(drawn.props.trail.lines).toEqual([[[10, 10], [20, 30]]]));
+    expect(screen.getByText(/by portal or magic/)).toBeInTheDocument();
+  });
+
+  it("groups the trail by session, the latest open, and lets a GM move a stop in its session (#1275)", async () => {
+    world({ gm: true });
+    api.fetchSessions.mockResolvedValue([
+      { id: "s-12", number: 12, title: "The Salt Road", status: "completed" },
+      { id: "s-13", number: 13, title: "The Drowned Road", status: "completed" },
+    ]);
+    api.fetchTrail.mockResolvedValue([
+      { id: "t-0", session_id: "s-12", days_on_road: null, marker_id: null, map_id: "m-coast", x: 5, y: 5, place: null, jumped: false, after_session_number: 12 },
+      { id: "t-1", session_id: "s-13", days_on_road: null, marker_id: "k-town", map_id: "m-coast", x: 300, y: 200, place: "Kettlebridge", jumped: false, after_session_number: 13 },
+      { id: "t-2", session_id: "s-13", days_on_road: null, marker_id: "k-secret", map_id: "m-coast", x: 700, y: 400, place: "Landing 7", jumped: false, after_session_number: 13 },
+    ]);
+    api.moveTrailStop.mockResolvedValue(["t-2", "t-1"]);
+    renderPage();
+    const trail = (await screen.findByRole("heading", { name: "The party’s trail" })).closest("section");
+    const groups = trail.querySelectorAll("details");
+    expect(groups).toHaveLength(2);
+    expect(groups[0]).toHaveAttribute("open");
+    expect(groups[0].querySelector("summary")).toHaveTextContent("Session 13 · The Drowned Road · 2 stops");
+    expect(groups[1]).not.toHaveAttribute("open");
+    expect(within(groups[0]).getByRole("button", { name: "Move earlier: Kettlebridge" })).toBeDisabled();
+    expect(within(groups[1]).queryByRole("button", { name: /Move/ })).toBeNull();
+    await userEvent.click(within(groups[0]).getByRole("button", { name: "Move earlier: Landing 7" }));
+    await waitFor(() => expect(api.moveTrailStop).toHaveBeenCalledWith("c-1", "p-1", "t-2", "earlier"));
   });
 
   describe("with two parties (D168)", () => {
@@ -888,7 +1046,7 @@ describe("where the party is", () => {
       { id: "t-2", session_id: null, days_on_road: 1, marker_id: null, map_id: "m-town", x: 90, y: 90, place: null },
     ]);
     renderPage();
-    await waitFor(() => expect(drawn.props.trail.line).toEqual([[300, 200], [700, 100]]));
+    await waitFor(() => expect(drawn.props.trail.lines).toEqual([[[300, 200], [700, 100]]]));
     expect(screen.getByText(/through Gate/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "on Kettlebridge" })).toBeInTheDocument();
   });

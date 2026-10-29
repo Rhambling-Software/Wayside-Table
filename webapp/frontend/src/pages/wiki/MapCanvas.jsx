@@ -107,7 +107,8 @@ function iconFor({ kind, label, gm, selected, quiet, opens }) {
  *   selected                     the selected marker's id, "here", or "trail:<key>"
  *   onSelect(id)
  *   here                         {x, y, label} — where the party is, on this map
- *   trail                        {line: [[x, y]…], places: [{key, x, y, label}]}
+ *   trail                        {lines: [[[x, y]…]…], places: [{key, x, y, label}]};
+ *                                each line is drawn on its own, so the trail can break
  *   placing, onPick({x, y})      adding a marker: the next click picks the spot
  *   onReady(api)                 {center() → {x, y}}
  *   label                        the region's accessible name
@@ -240,9 +241,10 @@ export default function MapCanvas({
         if (focused === id) node.focus({ preventScroll: true });
       }
     };
-    if (trail?.line?.length > 1) {
+    for (const line of trail?.lines ?? []) {
+      if (line.length < 2) continue;
       L.polyline(
-        trail.line.map(([x, y]) => toLatLng(x, y)),
+        line.map(([x, y]) => toLatLng(x, y)),
         { className: "qmap-trail", interactive: false },
       ).addTo(group);
     }

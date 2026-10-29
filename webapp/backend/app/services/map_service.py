@@ -26,7 +26,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import and_, delete, exists, select, update
+from sqlalchemy import and_, delete, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -42,6 +42,8 @@ from app.models.map import (
     MapMarkerAudiencePerson,
     TrailStop,
 )
+from app.models.party import Party
+from app.models.session import Session, SessionStatus
 from app.services import files_service
 from app.services.audience_service import Audience
 
@@ -589,6 +591,7 @@ async def add_trail_stop(
     x: float | None = None,
     y: float | None = None,
     days_on_road: int | None = None,
+    jumped: bool = False,
     created_by: uuid.UUID | None,
 ) -> TrailStop:
     if marker_id is None and (map_id is None or x is None or y is None):
@@ -606,13 +609,18 @@ async def add_trail_stop(
     stop = TrailStop(
         party_id=party_id,
         session_id=session_id,
+        after_session_number=await _trail_position(db, party_id, session_id),
         marker_id=marker_id,
         marker_audience_kind=marker_audience_kind,
         map_id=map_id,
         x=x,
         y=y,
         days_on_road=days_on_road,
+        jumped=jumped,
         created_by=created_by,
+        # The time of this call, not the transaction's: stops entered in one
+        # transaction would otherwise tie, and their order is the trail's.
+        created_at=datetime.now(timezone.utc),
     )
     db.add(stop)
     await db.flush()
@@ -637,11 +645,71 @@ async def get_trail_stop(db: AsyncSession, stop_id: uuid.UUID) -> TrailStop | No
     return await db.get(TrailStop, stop_id)
 
 
+#: The sessions a stop "between sessions" can come after: the ones played, as
+#: the "Where did the party end up?" form lists them.
+PLAYED = (SessionStatus.completed, SessionStatus.in_progress)
+
+
+async def _trail_position(
+    db: AsyncSession, party_id: uuid.UUID, session_id: uuid.UUID | None
+) -> int | None:
+    """``after_session_number`` for a new stop (#1269): its session's number,
+    or, between sessions, the number of the last session the party's campaign
+    has played. None before the first."""
+    if session_id is not None:
+        return await db.scalar(select(Session.number).where(Session.id == session_id))
+    return await db.scalar(
+        select(func.max(Session.number))
+        .join(Party, Party.campaign_id == Session.campaign_id)
+        .where(Party.id == party_id, Session.status.in_(PLAYED))
+    )
+
+
+def trail_order():
+    """The trail's order (#1269): by the session a stop comes after, a
+    session's own stops before those made between it and the next, then where
+    a GM moved it in that group (#1275), then as they were entered."""
+    return (
+        TrailStop.after_session_number.asc().nulls_first(),
+        TrailStop.session_id.is_(None),
+        TrailStop.position.asc().nulls_last(),
+        TrailStop.created_at,
+        TrailStop.id,
+    )
+
+
+def _group(stop: TrailStop) -> tuple:
+    """The stops a stop can move among: its session's own, or those between
+    the same two sessions."""
+    return (stop.after_session_number, stop.session_id is None)
+
+
+async def move_trail_stop(
+    db: AsyncSession, stop: TrailStop, direction: str
+) -> list[TrailStop]:
+    """Move *stop* one place earlier or later among its group (#1275), and
+    number the whole group so the order holds. A stop does not leave its
+    session: that is where the trail puts it."""
+    trail = await list_trail(db, stop.party_id)
+    group = [s for s in trail if _group(s) == _group(stop)]
+    at = next(i for i, s in enumerate(group) if s.id == stop.id)
+    to = at - 1 if direction == "earlier" else at + 1
+    if not 0 <= to < len(group):
+        raise MapError(
+            "It is already the first stop of its session."
+            if direction == "earlier"
+            else "It is already the last stop of its session."
+        )
+    group[at], group[to] = group[to], group[at]
+    for i, s in enumerate(group):
+        s.position = i
+    await db.flush()
+    return group
+
+
 async def list_trail(db: AsyncSession, party_id: uuid.UUID) -> list[TrailStop]:
     rows = await db.execute(
-        select(TrailStop)
-        .where(TrailStop.party_id == party_id)
-        .order_by(TrailStop.created_at)
+        select(TrailStop).where(TrailStop.party_id == party_id).order_by(*trail_order())
     )
     return list(rows.scalars().all())
 

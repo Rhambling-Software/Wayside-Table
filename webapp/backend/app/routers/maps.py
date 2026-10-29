@@ -130,6 +130,11 @@ class TrailStopIn(BaseModel):
     x: float | None = None
     y: float | None = None
     days_on_road: int | None = Field(default=None, ge=0)
+    jumped: bool = False
+
+
+class TrailMoveIn(BaseModel):
+    direction: Literal["earlier", "later"]
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -1079,6 +1084,12 @@ async def create_link(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="A link needs at least one marker on this map.",
         )
+    if from_marker.id == to_marker.id:
+        # Two portals on one map may be linked (#1273); one to itself may not.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A portal can't link to itself.",
+        )
     kind = "table" if body.audience is None else body.audience.kind
     if kind not in ("table", "gm"):
         raise HTTPException(
@@ -1205,6 +1216,8 @@ async def list_trail(
                 "party_id": s.party_id,
                 "session_id": s.session_id,
                 "days_on_road": s.days_on_road,
+                "jumped": s.jumped,
+                "after_session_number": s.after_session_number,
                 **where,
             }
         )
@@ -1248,6 +1261,7 @@ async def add_trail_stop(
             x=body.x,
             y=body.y,
             days_on_road=body.days_on_road,
+            jumped=body.jumped,
             created_by=current_user.id,
         )
     except MapError as exc:
@@ -1262,7 +1276,32 @@ async def add_trail_stop(
         "x": stop.x,
         "y": stop.y,
         "days_on_road": stop.days_on_road,
+        "jumped": stop.jumped,
     }
+
+
+@router.post("/{campaign_id}/parties/{party_id}/trail/{stop_id}/move")
+async def move_trail_stop(
+    campaign_id: uuid.UUID,
+    party_id: uuid.UUID,
+    stop_id: uuid.UUID,
+    body: TrailMoveIn,
+    _current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[uuid.UUID]:
+    """Move a stop one place earlier or later among its session's stops (GM,
+    #1275). Answers the ids of that session's stops in their new order. A
+    stop of another party, or another campaign's, is a 404."""
+    await _party_or_404(db, campaign_id, party_id)
+    stop = await map_service.get_trail_stop(db, stop_id)
+    if stop is None or stop.party_id != party_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    try:
+        group = await map_service.move_trail_stop(db, stop, body.direction)
+    except MapError as exc:
+        _raise(exc)
+    await db.commit()
+    return [s.id for s in group]
 
 
 @router.delete(
