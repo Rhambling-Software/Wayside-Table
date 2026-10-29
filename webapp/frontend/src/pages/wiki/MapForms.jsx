@@ -22,7 +22,7 @@ export const GM_KINDS = [
   ...PLAYER_KINDS,
   { value: "quest", label: "A quest" },
   { value: "holding", label: "A holding" },
-  { value: "portal", label: "A travel link" },
+  { value: "portal", label: "A portal" },
 ];
 
 /** An audience as the server takes it; a party names which one (D168). */
@@ -225,7 +225,7 @@ export function LinkForm({ campaignId, marker, world, current, onDone, onPlace, 
         onChange={(e) => setTarget(e.target.value)}
         options={[
           ...there.map((m) => ({ value: m.id, label: `${m.label} · ${KIND_NAME[m.kind] ?? "Marker"}` })),
-          { value: "new", label: "A new travel link marker there…" },
+          { value: "new", label: "A new portal marker there…" },
         ]}
       />
       <Field label="A note" value={note} onChange={(e) => setNote(e.target.value)} />

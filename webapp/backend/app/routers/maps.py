@@ -842,7 +842,7 @@ async def update_marker(
     ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Remove its travel links first.",
+            detail="Remove its links to other maps first.",
         )
 
     # Only the links being set are checked: a marker whose page has since gone
@@ -1082,7 +1082,7 @@ async def create_link(
     if from_marker.map_id != map_id and to_marker.map_id != map_id:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="A travel link needs at least one marker on this map.",
+            detail="A link needs at least one marker on this map.",
         )
     if from_marker.id == to_marker.id:
         # Two portals on one map may be linked (#1273); one to itself may not.
@@ -1094,7 +1094,7 @@ async def create_link(
     if kind not in ("table", "gm"):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="A travel link is for the table or for GMs only.",
+            detail="A link is for the table or for GMs only.",
         )
     link = await map_service.create_link(
         db,

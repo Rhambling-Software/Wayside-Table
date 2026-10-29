@@ -92,7 +92,7 @@ const FILTERS = [
   ["quest", "Quests"],
   ["note", "Notes"],
   ["holding", "Holdings"],
-  ["portal", "Travel links"],
+  ["portal", "Portals"],
   ["danger", "Dangers"],
   ["trail", "The party's trail"],
 ];
@@ -859,7 +859,7 @@ export default function MapPage() {
           x: spot.x,
           y: spot.y,
           kind: "portal",
-          label: what.sameMap ? `Portal to ${what.fromLabel}` : `Travel link to ${what.fromMapName}`,
+          label: `Portal to ${what.sameMap ? what.fromLabel : what.fromMapName}`,
           audience: { kind },
         });
         await createLink(campaignId, current.id, {

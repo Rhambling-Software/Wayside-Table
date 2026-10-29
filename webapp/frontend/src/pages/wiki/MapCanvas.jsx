@@ -34,7 +34,7 @@ export const KIND_NAME = {
   quest: "Quest",
   note: "Note",
   holding: "Holding",
-  portal: "Travel link",
+  portal: "Portal",
   danger: "Danger",
 };
 

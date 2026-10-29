@@ -84,7 +84,7 @@ vi.mock("./MapCanvas.jsx", async () => {
       </div>
     );
   }
-  return { default: Canvas, KIND_NAME: { place: "Place", quest: "Quest", note: "Note", holding: "Holding", portal: "Travel link", danger: "Danger" } };
+  return { default: Canvas, KIND_NAME: { place: "Place", quest: "Quest", note: "Note", holding: "Holding", portal: "Portal", danger: "Danger" } };
 });
 
 const COAST = { id: "m-coast", atlas_id: "a-1", parent_marker_id: null, name: "The Amber Coast", scale_label: "Region", width: 1000, height: 600, tiles_status: "ready", has_image: true, audience: { kind: "table" } };

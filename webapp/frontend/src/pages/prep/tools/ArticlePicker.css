@@ -1,0 +1,65 @@
+/* The article picker (ArticlePicker.jsx): its own styles, not the prep
+   sheet's, because the map's marker form uses it too and has none of them. */
+.pick {
+  display: grid;
+  gap: var(--sp-2);
+}
+.pick__lab {
+  display: block;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.pick__group {
+  display: grid;
+  gap: var(--sp-1);
+}
+.pick__group > .label {
+  font-size: var(--step--1);
+}
+.pick__rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A result is its name, as plain text, and pressing the name chooses it. A
+   button underneath for the keyboard, but it looks like the words. 24px high
+   (2.5.8), 44px on a coarse pointer. */
+.pick__opt {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.pick__opt:hover {
+  text-decoration: underline;
+}
+@media (pointer: coarse) {
+  .pick__opt {
+    min-height: var(--touch);
+  }
+}
+.pick__chosen .chip {
+  gap: var(--sp-1);
+}
+.pick__x {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.pick__state {
+  margin: 0;
+  font-size: var(--step--1);
+}
