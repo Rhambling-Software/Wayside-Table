@@ -32,7 +32,7 @@ BOT_CONTRACT_VERSION = 2
 # (webapp/backend/app/version.py) — bump it in the release commit.  CI enforces
 # this via scripts/check_version_sync.py, because it silently drifted across six
 # releases when nothing did (#268).
-BOT_EXPECTED_APP_VERSION = "4.6.2-rc1"
+BOT_EXPECTED_APP_VERSION = "4.6.2-rc2"
 
 
 # ── Errors ────────────────────────────────────────────────────────────────────
