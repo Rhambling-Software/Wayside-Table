@@ -262,21 +262,38 @@ export function LinkForm({ campaignId, marker, world, current, onDone, onPlace, 
   );
 }
 
-/** "Where did the party end up?": a marker, or a spot on the map. */
+/** How many markers the stop form lists before it asks for a search. */
+const MARKERS_SHOWN = 8;
+
+/**
+ * "Where did the party end up?": a marker, or a spot on the map.
+ *
+ * The marker is found by searching its name, not picked from a dropdown
+ * (#1271): a long campaign's map holds dozens of markers, or hundreds. Every
+ * kind is offered, a danger or a note as much as a place. With no marker
+ * chosen, the form goes on to choose a spot on the map.
+ */
 export function EndedForm({ campaignId, party, markers, sessions, onDone, onSpot, onCancel }) {
   const played = sessions
     .filter((s) => s.status === "completed" || s.status === "in_progress")
     .sort((a, b) => (b.number ?? 0) - (a.number ?? 0));
   const [sessionId, setSessionId] = useState(played[0]?.id ?? "");
-  const [where, setWhere] = useState(markers[0]?.id ?? "spot");
+  const [marker, setMarker] = useState(null);
+  const [q, setQ] = useState("");
   const [road, setRoad] = useState("");
   const days = road === "" ? null : Number(road);
+  const query = q.trim().toLocaleLowerCase();
+  const matching = [...markers]
+    .sort((a, b) => a.label.localeCompare(b.label))
+    .filter((m) => !query || m.label.toLocaleLowerCase().includes(query));
+  const shown = matching.slice(0, MARKERS_SHOWN);
+  const more = matching.length - shown.length;
   const save = useAsync(async () => {
-    if (where === "spot") {
+    if (!marker) {
       onSpot({ sessionId: sessionId || null, days });
       return;
     }
-    await addTrailStop(campaignId, party.id, { session_id: sessionId || null, marker_id: where, days_on_road: days });
+    await addTrailStop(campaignId, party.id, { session_id: sessionId || null, marker_id: marker.id, days_on_road: days });
     onDone();
   });
   return (
@@ -295,17 +312,44 @@ export function EndedForm({ campaignId, party, markers, sessions, onDone, onSpot
           { value: "", label: "Between sessions" },
         ]}
       />
-      <Select
-        label="A place on the map"
-        value={where}
-        onChange={(e) => setWhere(e.target.value)}
-        options={[...markers.map((m) => ({ value: m.id, label: m.label })), { value: "spot", label: "A spot on the map…" }]}
-      />
+      {marker ? (
+        <div className="qmap__markerpick">
+          <span className="label">A marker on the map</span>
+          <span className="chip">
+            {marker.label} <span className="muted">· {KIND_NAME[marker.kind] ?? marker.kind}</span>
+            <button type="button" className="qmap__markerx" aria-label={`Take off ${marker.label}`} onClick={() => setMarker(null)}>
+              ×
+            </button>
+          </span>
+        </div>
+      ) : (
+        markers.length > 0 && (
+          <div className="qmap__markerpick">
+            <Field label="A marker on the map" type="search" value={q} placeholder="Search the markers" autoComplete="off" onChange={(e) => setQ(e.target.value)} />
+            {shown.length > 0 ? (
+              <ul className="qmap__markerlist">
+                {shown.map((m) => (
+                  <li key={m.id}>
+                    <button type="button" className="qmap__markeropt" aria-label={`Choose ${m.label}`} onClick={() => setMarker(m)}>
+                      {m.label} <span className="muted">· {KIND_NAME[m.kind] ?? m.kind}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted" role="status">
+                No marker matches. Leave it empty to choose a spot instead.
+              </p>
+            )}
+            {more > 0 && <p className="muted">{more === 1 ? "One more." : `${more} more.`} Type to narrow it down.</p>}
+          </div>
+        )
+      )}
       <Field label="Days on the road since the last stop" type="number" min="0" value={road} onChange={(e) => setRoad(e.target.value)} />
       {save.failed && <InlineError onRetry={save.retry}>The stop wasn’t saved. {save.error?.message}</InlineError>}
       <FormActions>
         <Button type="submit" variant="primary" busy={save.busy}>
-          {where === "spot" ? "Choose the spot" : "Save the stop"}
+          {marker ? "Save the stop" : "Choose the spot"}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           Cancel

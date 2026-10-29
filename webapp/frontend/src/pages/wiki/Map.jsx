@@ -576,7 +576,6 @@ export default function MapPage() {
   const selStop = selected?.startsWith("trail:") ? trailHere.places.find((p) => `trail:${p.key}` === selected) : null;
   const selHere = selected === "here" && showTrail ? trailHere.here : null;
   const lastStop = world.trail[world.trail.length - 1] ?? null;
-  const placesHere = onMap.filter((m) => ["place", "portal", "holding", "quest"].includes(m.kind));
   const manyParties = world.parties.length > 1;
   const atlasMaps = current ? world.maps.filter((m) => m.atlas_id === current.atlas_id) : [];
   const sessionOf = (id) => world.sessions.find((x) => x.id === id);
@@ -1104,7 +1103,7 @@ export default function MapPage() {
           <EndedForm
             campaignId={campaignId}
             party={world.party}
-            markers={placesHere}
+            markers={onMap}
             sessions={world.sessions}
             onDone={() => {
               setDialog(null);

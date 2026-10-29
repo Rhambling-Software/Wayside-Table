@@ -759,7 +759,6 @@ describe("the trail", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Where the party ended…" }));
     const dialog = await screen.findByRole("dialog", { name: "Where did the party end up?" });
-    await userEvent.selectOptions(within(dialog).getByLabelText("A place on the map"), "spot");
     await userEvent.type(within(dialog).getByLabelText(/Days on the road/), "2");
     await userEvent.click(within(dialog).getByRole("button", { name: "Choose the spot" }));
     expect(await screen.findByText("Click or tap where it goes")).toBeInTheDocument();
@@ -769,15 +768,34 @@ describe("the trail", () => {
     );
   });
 
-  it("still ends at a marker as before", async () => {
+  it("ends at a marker found by its name", async () => {
     world({ gm: true });
     api.addTrailStop.mockResolvedValue({});
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Where the party ended…" }));
     const dialog = await screen.findByRole("dialog", { name: "Where did the party end up?" });
+    await userEvent.type(within(dialog).getByLabelText("A marker on the map"), "kettle");
+    expect(within(dialog).queryByRole("button", { name: "Choose Landing 7" })).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose Kettlebridge" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Save the stop" }));
     await waitFor(() =>
       expect(api.addTrailStop).toHaveBeenCalledWith("c-1", "p-1", { session_id: "s-13", marker_id: "k-town", days_on_road: null }),
+    );
+  });
+
+  it("offers a danger as a stop, like any marker (#1271)", async () => {
+    world({ gm: true });
+    const ambush = { ...MARKERS["m-coast"][0], id: "k-ambush", kind: "danger", label: "Goblin Ambush", lore_entry_id: null };
+    api.fetchMarkers.mockImplementation((_c, mapId) => Promise.resolve(mapId === "m-coast" ? [...MARKERS["m-coast"], ambush] : MARKERS[mapId] ?? []));
+    api.addTrailStop.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Where the party ended…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Where did the party end up?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose Goblin Ambush" }));
+    expect(within(dialog).getByRole("button", { name: "Take off Goblin Ambush" })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save the stop" }));
+    await waitFor(() =>
+      expect(api.addTrailStop).toHaveBeenCalledWith("c-1", "p-1", { session_id: "s-13", marker_id: "k-ambush", days_on_road: null }),
     );
   });
 
