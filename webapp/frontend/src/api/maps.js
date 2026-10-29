@@ -114,6 +114,10 @@ export const fetchTrail = (campaignId, partyId, options = {}) =>
 export const addTrailStop = (campaignId, partyId, data) =>
   request(`${base(campaignId)}/parties/${partyId}/trail`, json("POST", data));
 
+/** Move a stop one place `"earlier"` or `"later"` among its session's stops (GM, #1275). */
+export const moveTrailStop = (campaignId, partyId, stopId, direction) =>
+  request(`${base(campaignId)}/parties/${partyId}/trail/${stopId}/move`, json("POST", { direction }));
+
 /** Take a stop off a party's trail (GM). */
 export const deleteTrailStop = (campaignId, partyId, stopId) =>
   request(`${base(campaignId)}/parties/${partyId}/trail/${stopId}`, { method: "DELETE", cache: false });

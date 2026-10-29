@@ -316,6 +316,8 @@ async def export_atlas(
                 "after_session_key": session_key.get(
                     session_by_number.get(s.after_session_number)
                 ),
+                "position": s.position,
+                "jumped": s.jumped,
                 "created_at": _iso(s.created_at),
             }
             for s in stops
@@ -392,6 +394,8 @@ class StopPlan:
     days_on_road: int | None
     created_at: datetime | None
     after_session_key: str | None = None
+    position: int | None = None
+    jumped: bool = False
 
 
 @dataclass(frozen=True)
@@ -575,6 +579,8 @@ def plan(raw: Any, tally: files_archive.Tally | None = None) -> Plan:
                 days_on_road=days,
                 created_at=files_archive.parse_time(row.get("created_at")),
                 after_session_key=J.key(row.get("after_session_key")),
+                position=_stop_position(row.get("position")),
+                jumped=row.get("jumped") is True,
             )
         )
 
@@ -736,6 +742,8 @@ async def write(
                 party_id=party.id,
                 session_id=session.id if session is not None else None,
                 after_session_number=_imported_position(s, session, session_by_key),
+                position=s.position,
+                jumped=s.jumped,
                 marker_id=marker,
                 map_id=on.id if on is not None else None,
                 x=s.x if placed else None,
@@ -748,6 +756,18 @@ async def write(
         await written.more()
     await db.flush()
     return map_rows
+
+
+def _stop_position(value: Any) -> int | None:
+    """A stop's place among its session's (#1275): a whole number from 0, or
+    nothing."""
+    if value is None:
+        return None
+    if J.whole(value, "A trail stop's position in its session") < 0:
+        raise J.Refused("A trail stop's position in its session must not be negative.")
+    if value > 1_000_000:
+        raise J.Refused("A trail stop's position in its session is too large.")
+    return value
 
 
 def _imported_position(stop: StopPlan, session, session_by_key: dict) -> int | None:

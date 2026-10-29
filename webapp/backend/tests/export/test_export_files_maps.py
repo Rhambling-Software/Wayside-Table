@@ -1472,6 +1472,18 @@ async def test_a_stop_keeps_its_place_on_the_trail_across_an_import(
                 "y": 1,
                 "created_at": "2026-02-20T00:00:00+00:00",
             },
+            # Moved before the first session's own stop (#1275), and reached
+            # by portal (#1273).
+            {
+                "party_key": "0",
+                "map_key": "m",
+                "x": 0,
+                "y": 1,
+                "session_key": "s1",
+                "position": 0,
+                "jumped": True,
+                "created_at": "2026-03-04T00:00:00+00:00",
+            },
         ],
     )
     file["sessions"] = [
@@ -1494,7 +1506,8 @@ async def test_a_stop_keeps_its_place_on_the_trail_across_an_import(
     new_id, _ = await _import(api, _zip(file))
     (party,) = await _rows(db, Party, new_id)
     stops = await map_service.list_trail(db, party.id)
-    assert [s.x for s in stops] == [1, 15, 2, 25]
+    assert [s.x for s in stops] == [0, 1, 15, 2, 25]
+    assert [s.jumped for s in stops] == [True, False, False, False, False]
 
 
 async def test_a_reference_to_nothing_is_dropped_and_never_guessed(

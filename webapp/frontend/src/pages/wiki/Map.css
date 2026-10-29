@@ -440,3 +440,68 @@
     min-height: var(--touch);
   }
 }
+
+/* "On this map" (#1276) and the party's trail (#1275): folded groups, so a
+   long campaign's lists stay short. */
+.qmap__onmap,
+.qmap__trailgroups {
+  display: grid;
+  gap: var(--sp-2);
+}
+.qmap__kindgroup > summary,
+.qmap__trailgroup > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.35em;
+  min-height: 24px;
+  cursor: pointer;
+}
+.qmap__kindgroup > summary::before,
+.qmap__trailgroup > summary::before {
+  content: "▸";
+  color: var(--ink-faint);
+}
+.qmap__kindgroup[open] > summary::before,
+.qmap__trailgroup[open] > summary::before {
+  content: "▾";
+}
+.qmap__kindgroup > summary::-webkit-details-marker,
+.qmap__trailgroup > summary::-webkit-details-marker {
+  display: none;
+}
+.qmap__kindgroup > summary,
+.qmap__trailgroup > summary {
+  list-style: none;
+}
+@media (pointer: coarse) {
+  .qmap__kindgroup > summary,
+  .qmap__trailgroup > summary {
+    min-height: var(--touch);
+  }
+}
+.qmap__kindgroup > .qmap__list,
+.qmap__trailgroup > .qmap__trail,
+.qmap__trailsess {
+  margin-top: var(--sp-1);
+}
+.qmap__trailsess {
+  margin-bottom: 0;
+  font-size: var(--step--1);
+}
+.qmap__trail > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--sp-2);
+}
+.qmap__trail > li > span:first-child {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.qmap__trailacts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}

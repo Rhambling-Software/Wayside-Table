@@ -45,6 +45,7 @@ import {
   Chip,
   ChipButton,
   Doc,
+  Field,
   Form,
   FormActions,
   Icon,
@@ -65,6 +66,7 @@ import {
   deleteMap,
   deleteMarker,
   deleteTrailStop,
+  moveTrailStop,
   fetchAtlases,
   fetchLinks,
   fetchMap,
@@ -80,7 +82,7 @@ import { fetchParties } from "../../api/parties.js";
 import { fetchSessions } from "../../api/sessions.js";
 import { sessionLabel, THE_MAP, WIKI } from "../../vocabulary.js";
 import MapCanvas, { KIND_NAME } from "./MapCanvas.jsx";
-import { EndedForm, LinkForm, MarkerForm } from "./MapForms.jsx";
+import { LinkForm, MarkerForm, StopForm } from "./MapForms.jsx";
 import { AddMapForm, AtlasSettingsForm, BinList, MapRow, MapSettingsForm, PictureForm } from "./MapManage.jsx";
 import { carriedUp, openingMarker, trailAcross } from "./mapTrail.js";
 import "./Map.css";
@@ -306,6 +308,155 @@ function StopPanel({ place, sessions, gm, onRemove, onClose }) {
 }
 
 /** The party's own marker (IS-082): where, which session, the days on the road. */
+/* ── "On this map", kept short (#1276) ────────────────────────────────── */
+
+/**
+ * The markers under the map, by kind in the legend's order, each kind folded
+ * with its count, and a search by name. While searching, every kind with a
+ * match is open; the selected marker's kind is open too. Every marker is still
+ * a button here: this list is the canvas's text alternative.
+ */
+function OnThisMap({ markers, selected, onSelect, describe }) {
+  const [q, setQ] = useState("");
+  const query = q.trim().toLocaleLowerCase();
+  const found = query ? markers.filter((m) => m.label.toLocaleLowerCase().includes(query)) : markers;
+  const kinds = FILTERS.filter(([k]) => k !== "trail")
+    .map(([k, l]) => ({ kind: k, label: l, items: found.filter((m) => m.kind === k).sort((a, b) => a.label.localeCompare(b.label)) }))
+    .filter((g) => g.items.length > 0);
+  return (
+    <div className="qmap__onmap">
+      <Field label="Find a marker" type="search" value={q} autoComplete="off" onChange={(e) => setQ(e.target.value)} />
+      {kinds.length === 0 && (
+        <p className="muted" role="status">
+          No marker matches.
+        </p>
+      )}
+      {kinds.map((g) => (
+        <details key={`${g.kind}${query ? "|q" : ""}`} className="qmap__kindgroup" open={Boolean(query) || g.items.some((m) => m.id === selected)}>
+          <summary>
+            <span className={`qmap__kind qmap__kind--${g.kind}`} aria-hidden="true" /> {g.label}
+            <span className="faint"> · {g.items.length}</span>
+          </summary>
+          <ul className="qmap__list">
+            {g.items.map((m) => {
+              const about = describe(m);
+              return (
+                <li key={m.id}>
+                  <button
+                    type="button"
+                    className={`qmap__row${selected === m.id ? " is-sel" : ""}`}
+                    aria-pressed={selected === m.id}
+                    onClick={() => onSelect(selected === m.id ? null : m.id)}
+                  >
+                    <span className={`qmap__kind qmap__kind--${m.kind}`} aria-hidden="true" />
+                    <span className="qmap__rowlabel">{m.label}</span>
+                    {about && <span className="faint">{about}</span>}
+                    {m.audience?.kind === "gm" && <Chip kind="gm">GMs only</Chip>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+/* ── The party's trail, as a list (#1275) ────────────────────────────── */
+
+/**
+ * The trail in its groups, newest first: a session's own stops, or the stops
+ * between two sessions, each group in the order the party went. These are the
+ * groups a stop can be moved within.
+ */
+function trailGroups(trail) {
+  const groups = [];
+  for (const s of trail) {
+    const key = `${s.after_session_number ?? "-"}|${s.session_id ?? "between"}`;
+    const last = groups[groups.length - 1];
+    if (last && last.key === key) last.stops.push(s);
+    else groups.push({ key, sessionId: s.session_id, stops: [s] });
+  }
+  return groups.reverse();
+}
+
+function stopWhere(s) {
+  return s.place ?? (s.map_id ? "a spot on the map" : "somewhere off your maps");
+}
+
+/**
+ * Each group is folded but the latest, so a long campaign's trail stays a
+ * short list; its summary says the session and how many stops. A GM moves a
+ * stop earlier or later within its group, and removes one.
+ */
+function TrailList({ groups, gm, sessionOf, currentId, maps, via, onOpenMap, onMove, onRemove }) {
+  return (
+    <div className="qmap__trailgroups">
+      {groups.map((g, gi) => {
+        const sess = sessionOf(g.sessionId);
+        const title = sess ? sessionLabel(sess) : g.sessionId ? "A session" : "Between sessions";
+        const n = g.stops.length;
+        return (
+          <details key={g.key} className="qmap__trailgroup" open={gi === 0}>
+            <summary>
+              <b>{title}</b>
+              {sess?.title && sess.number != null && <span> · {sess.title}</span>}
+              <span className="faint"> · {n === 1 ? "one stop" : `${n} stops`}</span>
+            </summary>
+            {g.sessionId && (
+              <p className="qmap__trailsess">
+                <Link to={`/sessions/${g.sessionId}`}>Open {title}</Link>
+              </p>
+            )}
+            <ol className="qmap__trail">
+              {g.stops.map((s, i) => {
+                const other = s.map_id && s.map_id !== currentId ? maps.find((m) => m.id === s.map_id) : null;
+                const where = stopWhere(s);
+                return (
+                  <li key={s.id}>
+                    <span>
+                      {where}
+                      {other && (
+                        <>
+                          {" · "}
+                          <button type="button" className="linkish" onClick={() => onOpenMap(other.id, s.marker_id)}>
+                            on {other.name}
+                          </button>
+                        </>
+                      )}
+                      {s.jumped && <span className="faint"> · by portal or magic</span>}
+                      {via[s.id] && <span className="faint"> · through {via[s.id]}</span>}
+                      {s.days_on_road != null && <span className="faint"> · {days(s.days_on_road)}</span>}
+                    </span>
+                    {gm && (
+                      <span className="qmap__trailacts">
+                        {n > 1 && (
+                          <>
+                            <Button size="sm" variant="ghost" disabled={i === 0} onClick={() => onMove(s, "earlier")} aria-label={`Move earlier: ${where}`}>
+                              Earlier
+                            </Button>
+                            <Button size="sm" variant="ghost" disabled={i === n - 1} onClick={() => onMove(s, "later")} aria-label={`Move later: ${where}`}>
+                              Later
+                            </Button>
+                          </>
+                        )}
+                        <Button size="sm" variant="ghost" onClick={() => onRemove(s)} aria-label={`Remove this stop, ${where}`}>
+                          Remove
+                        </Button>
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </details>
+        );
+      })}
+    </div>
+  );
+}
+
 function PartyPanel({ here, party, manyParties, stop, session, maps, onOpen, onClose }) {
   const at = stop && maps.find((m) => m.id === stop.map_id);
   const text = session ? `${sessionLabel(session)}${session.title && session.number != null ? ` · ${session.title}` : ""}` : null;
@@ -501,7 +652,7 @@ export default function MapPage() {
 
   // The trail on this map: one stop per place, and where the party is now.
   const trailHere = useMemo(() => {
-    if (!world || !current) return { line: [], places: [], here: null, via: {} };
+    if (!world || !current) return { lines: [], places: [], here: null, via: {} };
     const stops = world.trail.filter((s) => s.map_id === current.id && s.x != null);
     const byPlace = new Map();
     for (const s of stops) {
@@ -525,12 +676,12 @@ export default function MapPage() {
       if (up) here = { x: up.marker.x, y: up.marker.y, label: `The party is in ${up.below.name}`, exact: true, below: up.below };
     }
     const across = trailAcross(world.trail, current.id, links, onMap);
-    return { line: across.line, places, here, via: across.via };
+    return { lines: across.lines, places, here, via: across.via };
   }, [world, current, links, onMap]);
 
   const showTrail = !off.includes("trail");
   const trail = useMemo(
-    () => (showTrail ? { line: trailHere.line, places: trailHere.places } : null),
+    () => (showTrail ? { lines: trailHere.lines, places: trailHere.places } : null),
     [showTrail, trailHere],
   );
 
@@ -597,8 +748,8 @@ export default function MapPage() {
         </Button>
       )}
       {gm && world.party && current?.has_image && (
-        <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "ended" })}>
-          Where the party ended…
+        <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "stopform" })}>
+          Add a stop…
         </Button>
       )}
       {gm && (
@@ -654,6 +805,37 @@ export default function MapPage() {
     run();
   };
 
+  /**
+   * Save the stops of a plan from "Add a stop" in order, from stop *from*
+   * (#1273, #1275): a marker straight away, a spot once it is picked (*spot*
+   * is the one just picked, for stop *from*). Try again goes on from the
+   * first stop not saved, so none is saved twice.
+   */
+  const saveStops = (plan, from = 0, spot = null) => {
+    let next = from;
+    attempt("The stop wasn’t saved.", async () => {
+      while (next < plan.stops.length) {
+        const st = plan.stops[next];
+        let where;
+        if (st.marker) where = { marker_id: st.marker.id };
+        else if (spot && next === from) where = { map_id: current.id, x: spot.x, y: spot.y };
+        else {
+          if (next > from || spot) run();
+          setPlacing({ kind: "stop", plan, index: next });
+          return;
+        }
+        await addTrailStop(campaignId, world.party.id, {
+          session_id: plan.sessionId,
+          days_on_road: st.days,
+          jumped: st.jumped,
+          ...where,
+        });
+        next += 1;
+      }
+      run();
+    });
+  };
+
   /** A spot has been picked (or "Put it in the middle"): what it was for. */
   const pick = (spot) => {
     const what = placing;
@@ -668,16 +850,7 @@ export default function MapPage() {
         run();
       });
     } else if (what.kind === "stop") {
-      attempt("The stop wasn’t saved.", async () => {
-        await addTrailStop(campaignId, world.party.id, {
-          session_id: what.sessionId,
-          map_id: current.id,
-          x: spot.x,
-          y: spot.y,
-          days_on_road: what.days,
-        });
-        run();
-      });
+      saveStops(what.plan, what.index, spot);
     } else if (what.kind === "linkend") {
       let made = null; // kept, so Retry after the link failed doesn't add a second marker
       const kind = what.audience === "gm" ? "gm" : "table";
@@ -701,7 +874,12 @@ export default function MapPage() {
     }
   };
 
-  const placingTitle = placing?.kind === "marker" ? "Click or tap the map where it goes" : "Click or tap where it goes";
+  const placingTitle =
+    placing?.kind === "marker"
+      ? "Click or tap the map where it goes"
+      : placing?.kind === "stop"
+        ? placing.plan.stops[placing.index].prompt
+        : "Click or tap where it goes";
   const partySwitch = manyParties && (
     <div className="row-wrap qmap__parties" role="group" aria-label="Party">
       {world.parties.map((p) => (
@@ -941,31 +1119,15 @@ export default function MapPage() {
             {onMap.length === 0 ? `${current.name} has no markers yet.` : "Nothing shows with these filters."}
           </p>
         ) : (
-          <ul className="qmap__list">
-            {shown.map((m) => {
+          <OnThisMap
+            markers={shown}
+            selected={selected}
+            onSelect={setSelected}
+            describe={(m) => {
               const by = addedBy(m, roster);
-              return (
-                <li key={m.id}>
-                  <button
-                    type="button"
-                    className={`qmap__row${selected === m.id ? " is-sel" : ""}`}
-                    aria-pressed={selected === m.id}
-                    onClick={() => setSelected(selected === m.id ? null : m.id)}
-                  >
-                    <span className={`qmap__kind qmap__kind--${m.kind}`} aria-hidden="true" />
-                    <span className="qmap__rowlabel">{m.label}</span>
-                    <span className="faint">{KIND_NAME[m.kind]}</span>
-                    {by && (
-                      <span className="faint">
-                        {by} · {audienceText(m, me, manyParties, roster)}
-                      </span>
-                    )}
-                    {m.audience?.kind === "gm" && <Chip kind="gm">GMs only</Chip>}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+              return by ? `${by} · ${audienceText(m, me, manyParties, roster)}` : null;
+            }}
+          />
         )}
       </Section>
 
@@ -994,44 +1156,22 @@ export default function MapPage() {
 
       {world.trail.length > 0 && showTrail && (
         <Section title="The party’s trail">
-          <ol className="qmap__trail">
-            {world.trail.map((s) => {
-              const sess = sessionOf(s.session_id);
-              const onThis = s.map_id === current.id;
-              const other = !onThis && s.map_id ? world.maps.find((m) => m.id === s.map_id) : null;
-              const text = sess ? sessionLabel(sess) : s.session_id ? "A session" : "Between sessions";
-              return (
-                <li key={s.id}>
-                  <b>{s.session_id ? <Link to={`/sessions/${s.session_id}`}>{text}</Link> : text}</b>
-                  {" · "}
-                  {s.place ?? (s.map_id ? "a spot on the map" : "somewhere off your maps")}
-                  {other && (
-                    <>
-                      {" · "}
-                      <button type="button" className="linkish" onClick={() => openMap(other.id, s.marker_id)}>
-                        on {other.name}
-                      </button>
-                    </>
-                  )}
-                  {trailHere.via[s.id] && <span className="faint"> · through {trailHere.via[s.id]}</span>}
-                  {s.days_on_road != null && <span className="faint"> · {days(s.days_on_road)}</span>}
-                  {gm && (
-                    <>
-                      {" "}
-                      <button
-                        type="button"
-                        className="linkish"
-                        onClick={() => setDialog({ kind: "stop", stop: s })}
-                        aria-label={`Remove this stop, ${text}`}
-                      >
-                        Remove this stop
-                      </button>
-                    </>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
+          <TrailList
+            groups={trailGroups(world.trail)}
+            gm={gm}
+            sessionOf={sessionOf}
+            currentId={current.id}
+            maps={world.maps}
+            via={trailHere.via}
+            onOpenMap={openMap}
+            onMove={(s, direction) =>
+              attempt("The stop wasn’t moved.", async () => {
+                await moveTrailStop(campaignId, world.party.id, s.id, direction);
+                run();
+              })
+            }
+            onRemove={(s) => setDialog({ kind: "stop", stop: s })}
+          />
         </Section>
       )}
 
@@ -1098,20 +1238,18 @@ export default function MapPage() {
         )}
       </Modal>
       {addMapModal}
-      <Modal open={dialog?.kind === "ended"} onClose={() => setDialog(null)} title="Where did the party end up?">
-        {dialog?.kind === "ended" && (
-          <EndedForm
-            campaignId={campaignId}
-            party={world.party}
+      <Modal open={dialog?.kind === "stopform"} onClose={() => setDialog(null)} title="Add a stop">
+        {dialog?.kind === "stopform" && (
+          <StopForm
             markers={onMap}
+            allMarkers={Object.values(world.markersBy).flat()}
+            lastStop={lastStop}
+            maps={world.maps}
+            currentMapId={current.id}
             sessions={world.sessions}
-            onDone={() => {
+            onPlan={(plan) => {
               setDialog(null);
-              run();
-            }}
-            onSpot={({ sessionId, days: d }) => {
-              setDialog(null);
-              setPlacing({ kind: "stop", sessionId, days: d });
+              saveStops(plan);
             }}
             onCancel={() => setDialog(null)}
           />

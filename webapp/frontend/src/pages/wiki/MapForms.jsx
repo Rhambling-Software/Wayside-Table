@@ -5,10 +5,10 @@
  */
 
 import { useEffect, useState } from "react";
-import { AudienceControl, Button, Choices, Field, Form, FormActions, InlineError, Select, useAsync } from "../../ui/index.js";
+import { AudienceControl, Button, Check, Choices, Field, Form, FormActions, InlineError, Select, useAsync } from "../../ui/index.js";
 import { sameAudience } from "../../ui/AudiencePicker/audience.js";
 import { ArticlePicker } from "../prep/tools/ArticlePicker.jsx";
-import { addTrailStop, createLink, createMarker, updateMarker } from "../../api/maps.js";
+import { createLink, createMarker, updateMarker } from "../../api/maps.js";
 import { fetchLoreEntry } from "../../api/campaigns.js";
 import { sessionLabel } from "../../vocabulary.js";
 import { KIND_NAME } from "./MapCanvas.jsx";
@@ -262,45 +262,105 @@ export function LinkForm({ campaignId, marker, world, current, onDone, onPlace, 
   );
 }
 
-/** How many markers the stop form lists before it asks for a search. */
+/** How many markers a marker search lists before it asks for more letters. */
 const MARKERS_SHOWN = 8;
 
 /**
- * "Where did the party end up?": a marker, or a spot on the map.
- *
- * The marker is found by searching its name, not picked from a dropdown
- * (#1271): a long campaign's map holds dozens of markers, or hundreds. Every
- * kind is offered, a danger or a note as much as a place. With no marker
- * chosen, the form goes on to choose a spot on the map.
+ * A marker found by searching its name (#1271), or a spot on the map. The
+ * value is null, `{ marker }` or `{ spot: true }`. Every kind is offered; a
+ * marker on another map says which. A result is its name, as text, and
+ * pressing it chooses it. *verb* begins each result's name for a screen
+ * reader, so two searches in one form do not offer two buttons of one name.
  */
-export function EndedForm({ campaignId, party, markers, sessions, onDone, onSpot, onCancel }) {
-  const played = sessions
-    .filter((s) => s.status === "completed" || s.status === "in_progress")
-    .sort((a, b) => (b.number ?? 0) - (a.number ?? 0));
-  const [sessionId, setSessionId] = useState(played[0]?.id ?? "");
-  const [marker, setMarker] = useState(null);
+function MarkerSearch({ label, markers, value, onChange, mapNameOf, currentMapId, verb = "Choose" }) {
   const [q, setQ] = useState("");
-  const [road, setRoad] = useState("");
-  const days = road === "" ? null : Number(road);
   const query = q.trim().toLocaleLowerCase();
   const matching = [...markers]
-    .sort((a, b) => a.label.localeCompare(b.label))
+    // This map's first, then by name.
+    .sort((a, b) => (b.map_id === currentMapId) - (a.map_id === currentMapId) || a.label.localeCompare(b.label))
     .filter((m) => !query || m.label.toLocaleLowerCase().includes(query));
   const shown = matching.slice(0, MARKERS_SHOWN);
   const more = matching.length - shown.length;
-  const save = useAsync(async () => {
-    if (!marker) {
-      onSpot({ sessionId: sessionId || null, days });
-      return;
-    }
-    await addTrailStop(campaignId, party.id, { session_id: sessionId || null, marker_id: marker.id, days_on_road: days });
-    onDone();
-  });
+  const where = (m) => [KIND_NAME[m.kind] ?? m.kind, m.map_id !== currentMapId && mapNameOf(m.map_id) && `on ${mapNameOf(m.map_id)}`].filter(Boolean).join(" · ");
+  if (value) {
+    const text = value.marker ? value.marker.label : "A spot on the map";
+    return (
+      <div className="qmap__markerpick">
+        <span className="label">{label}</span>
+        <span className="chip">
+          {text}
+          {value.marker && <span className="muted"> · {where(value.marker)}</span>}
+          <button type="button" className="qmap__markerx" aria-label={`Take off ${text}`} onClick={() => onChange(null)}>
+            ×
+          </button>
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="qmap__markerpick">
+      <Field label={label} type="search" value={q} placeholder="Search the markers" autoComplete="off" onChange={(e) => setQ(e.target.value)} />
+      <ul className="qmap__markerlist">
+        {shown.map((m) => (
+          <li key={m.id}>
+            <button type="button" className="qmap__markeropt" aria-label={`${verb} ${m.label}`} onClick={() => onChange({ marker: m })}>
+              {m.label} <span className="muted">· {where(m)}</span>
+            </button>
+          </li>
+        ))}
+        <li>
+          <button type="button" className="qmap__markeropt" aria-label={`${verb} a spot on the map`} onClick={() => onChange({ spot: true })}>
+            A spot on the map…
+          </button>
+        </li>
+      </ul>
+      {query && shown.length === 0 && (
+        <p className="muted" role="status">
+          No marker matches.
+        </p>
+      )}
+      {more > 0 && <p className="muted">{more === 1 ? "One more." : `${more} more.`} Type to narrow it down.</p>}
+    </div>
+  );
+}
+
+/**
+ * "Add a stop" (#1275): where the party went, as a marker or a spot on the
+ * map. Several stops a session are usual.
+ *
+ * After a stop at a portal (#1273) it asks first where the party came out:
+ * a marker on any map, a spot, or nothing yet. The portal stop itself never
+ * asks, so a session can end with the party mid-portal. The first new stop
+ * can say no line leads to it (`jumped`), ticked after a portal: the trail is
+ * drawn broken there.
+ *
+ * It saves nothing itself. It hands the page a plan, `{ sessionId, stops }`,
+ * each stop `{ marker }` or `{ spot: true, prompt }` with `jumped` and
+ * `days`, and the page saves them in order, asking for each spot on the map.
+ */
+export function StopForm({ markers, allMarkers, lastStop, maps, currentMapId, sessions, onPlan, onCancel }) {
+  const played = sessions
+    .filter((s) => s.status === "completed" || s.status === "in_progress")
+    .sort((a, b) => (b.number ?? 0) - (a.number ?? 0));
+  const lastMarker = lastStop?.marker_id ? allMarkers.find((m) => m.id === lastStop.marker_id) : null;
+  const afterPortal = lastMarker?.kind === "portal";
+  const [sessionId, setSessionId] = useState(played[0]?.id ?? "");
+  const [exit, setExit] = useState(null);
+  const [end, setEnd] = useState(null);
+  const [jumped, setJumped] = useState(afterPortal);
+  const [road, setRoad] = useState("");
+  const days = road === "" ? null : Number(road);
+  const mapNameOf = (id) => maps.find((m) => m.id === id)?.name;
+  const stops = [
+    ...(exit ? [{ ...exit, prompt: "Click or tap where they came out" }] : []),
+    { ...(end ?? { spot: true }), prompt: "Click or tap where they ended up" },
+  ].map((st, i, all) => ({ ...st, jumped: i === 0 && jumped, days: i === all.length - 1 ? days : null }));
+  const spots = stops.filter((st) => st.spot).length;
   return (
     <Form
       onSubmit={(e) => {
         e.preventDefault();
-        save.run();
+        onPlan({ sessionId: sessionId || null, stops });
       }}
     >
       <Select
@@ -312,44 +372,23 @@ export function EndedForm({ campaignId, party, markers, sessions, onDone, onSpot
           { value: "", label: "Between sessions" },
         ]}
       />
-      {marker ? (
-        <div className="qmap__markerpick">
-          <span className="label">A marker on the map</span>
-          <span className="chip">
-            {marker.label} <span className="muted">· {KIND_NAME[marker.kind] ?? marker.kind}</span>
-            <button type="button" className="qmap__markerx" aria-label={`Take off ${marker.label}`} onClick={() => setMarker(null)}>
-              ×
-            </button>
-          </span>
-        </div>
-      ) : (
-        markers.length > 0 && (
-          <div className="qmap__markerpick">
-            <Field label="A marker on the map" type="search" value={q} placeholder="Search the markers" autoComplete="off" onChange={(e) => setQ(e.target.value)} />
-            {shown.length > 0 ? (
-              <ul className="qmap__markerlist">
-                {shown.map((m) => (
-                  <li key={m.id}>
-                    <button type="button" className="qmap__markeropt" aria-label={`Choose ${m.label}`} onClick={() => setMarker(m)}>
-                      {m.label} <span className="muted">· {KIND_NAME[m.kind] ?? m.kind}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted" role="status">
-                No marker matches. Leave it empty to choose a spot instead.
-              </p>
-            )}
-            {more > 0 && <p className="muted">{more === 1 ? "One more." : `${more} more.`} Type to narrow it down.</p>}
-          </div>
-        )
+      {afterPortal && (
+        <MarkerSearch
+          label={`Where did they come out of ${lastMarker.label}?`}
+          markers={allMarkers.filter((m) => m.id !== lastMarker.id)}
+          value={exit}
+          onChange={setExit}
+          mapNameOf={mapNameOf}
+          currentMapId={currentMapId}
+          verb="Came out at"
+        />
       )}
+      <MarkerSearch label="Where did they end up?" markers={markers} value={end} onChange={setEnd} mapNameOf={mapNameOf} currentMapId={currentMapId} />
+      <Check label="No line to it: they went by portal or magic" checked={jumped} onChange={setJumped} />
       <Field label="Days on the road since the last stop" type="number" min="0" value={road} onChange={(e) => setRoad(e.target.value)} />
-      {save.failed && <InlineError onRetry={save.retry}>The stop wasn’t saved. {save.error?.message}</InlineError>}
       <FormActions>
-        <Button type="submit" variant="primary" busy={save.busy}>
-          {marker ? "Save the stop" : "Choose the spot"}
+        <Button type="submit" variant="primary">
+          {spots ? (spots === 1 ? "Choose the spot" : "Choose the spots") : stops.length === 1 ? "Save the stop" : "Save the stops"}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           Cancel
