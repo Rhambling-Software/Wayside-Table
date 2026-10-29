@@ -547,9 +547,7 @@ async def test_a_travel_link_audience_is_the_table_or_the_gms(api, world, db):
     for kind in ("party", "mine", "chosen"):
         _, _, made = await _linked(api, db, world, audience={"kind": kind})
         assert made.status_code == 422, kind
-        assert (
-            made.json()["detail"] == "A link is for the table or for GMs only."
-        )
+        assert made.json()["detail"] == "A link is for the table or for GMs only."
 
 
 async def test_only_a_gm_removes_a_travel_link_of_this_campaign(api, world, db):
