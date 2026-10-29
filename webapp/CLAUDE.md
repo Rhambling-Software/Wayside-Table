@@ -120,7 +120,7 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 ### Current migration chain (in order)
 
 > Authoritative source: `alembic history` (run it in the backend container).
-> **Current head: `f1263a0b1c2d`** (maps and atlases soft delete, and trail stops keep their place, #1263; revises `a125c0b1e5e1`, campaign templates, #125: `campaigns.one_shot_archive_dismissed_at` and `campaign_invites.invited_role`).
+> **Current head: `a1269b0c1d2e`** (trail stops ordered by session, #1269: nullable `trail_stops.after_session_number`, backfilled; revises `f1263a0b1c2d`, maps and atlases soft delete, and trail stops keep their place, #1263).
 > Keep this list in sync when adding migrations, or at least update the head.
 
 1. `e3a8f2c1d9b4` — initial schema
