@@ -618,6 +618,9 @@ async def add_trail_stop(
         days_on_road=days_on_road,
         jumped=jumped,
         created_by=created_by,
+        # The time of this call, not the transaction's: stops entered in one
+        # transaction would otherwise tie, and their order is the trail's.
+        created_at=datetime.now(timezone.utc),
     )
     db.add(stop)
     await db.flush()
