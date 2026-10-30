@@ -735,7 +735,8 @@ async def test_the_files_and_the_map_come_back(
     assert response.status_code == 404
 
     result = await worker(str(region.id))
-    assert result["status"] == "ready" and result["tiles"] == 4
+    # Four native tiles, and one at half size (#1282).
+    assert result["status"] == "ready" and result["tiles"] == 5
     await db.refresh(region)
     # ``original.<hash>.png`` since #1078 fix 6 (a name of the picture's own).
     assert region.image_path.startswith(
