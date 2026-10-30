@@ -44,6 +44,7 @@ import {
   ImportUnderWay,
 } from "../components/ImportCampaignForm.jsx";
 import { useCampaignImport } from "../components/useCampaignImport.js";
+import { StartFromThisDialog } from "../components/StartFromThisDialog.jsx";
 import "./NewCampaign.css";
 
 /** The four ways in, each with the one line that says what it means. */
@@ -93,7 +94,7 @@ const TEMPLATES = [
     value: "from",
     title: "The setup of one of yours",
     description:
-      "Settings only — scheduling, reminders, wiki kinds. Nothing from its story comes with it.",
+      "Its scheduling and reminders, and whatever else you choose to take: pages, maps, people.",
   },
 ];
 
@@ -219,6 +220,9 @@ export default function NewCampaign() {
   const [template, setTemplate] = useState("weekly");
   const [fromCampaign, setFromCampaign] = useState("");
   const [file, setFile] = useState(null);
+  // "The setup of one of yours" is the full copy dialog of Settings → Archive
+  // (#125, #1223), opened from this page rather than posted from it.
+  const [copying, setCopying] = useState(false);
 
   const systems = useAsync(fetchGameSystems, { immediate: true });
   const mine = useAsync(fetchCampaigns, { immediate: true });
@@ -256,7 +260,14 @@ export default function NewCampaign() {
     [navigate],
   );
 
+  const fromYours = start === "template" && template === "from";
+  const sourceCampaign = yours.find((c) => c.id === fromCampaign);
+
   const submit = () => {
+    if (fromYours) {
+      if (sourceCampaign) setCopying(true);
+      return;
+    }
     if (fromFile) {
       if (file) runImport.run(file);
       return;
@@ -270,12 +281,7 @@ export default function NewCampaign() {
       description: about || null,
     };
     if (start === "template") {
-      body.template =
-        template === "from"
-          ? fromCampaign
-            ? { from_campaign_id: fromCampaign }
-            : null
-          : template;
+      body.template = template;
     }
     if (start === "oneshot") {
       // A day, and a time if one was chosen (R1-7, D107). The campaign takes
@@ -294,15 +300,15 @@ export default function NewCampaign() {
   };
 
   const submitLabel =
-    start === "import" ? "Import" : start === "file" ? "Start the campaign" : start === "oneshot" ? "Create the one-shot" : "Create the campaign";
+    fromYours ? "Choose what to take" : start === "import" ? "Import" : start === "file" ? "Start the campaign" : start === "oneshot" ? "Create the one-shot" : "Create the campaign";
   const busy = create.busy || runImport.sending;
   const busyLabel = fromFile ? (start === "file" ? "Starting…" : "Importing…") : "Creating…";
   /* What the submit is waiting for, in the order the form asks for it — so the
      reason names the field above, not one further down. */
   const why = (() => {
     if (fromFile) return file ? undefined : "Choose a .zip file first.";
-    if (start === "template" && template === "from" && !fromCampaign) {
-      return "Choose which of yours to take the setup from.";
+    if (fromYours) {
+      return sourceCampaign ? undefined : "Choose which of yours to take the setup from.";
     }
     if (!name.trim()) return "Give the campaign a name.";
     return undefined;
@@ -385,13 +391,18 @@ export default function NewCampaign() {
                 ))}
               </Select>
             )}
-            <Field
-              label="Name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-            {gamePicker}
+            {/* The copy dialog asks for the new campaign's name itself. */}
+            {!fromYours && (
+              <>
+                <Field
+                  label="Name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                />
+                {gamePicker}
+              </>
+            )}
           </>
         )}
 
@@ -434,6 +445,14 @@ export default function NewCampaign() {
           </FormActions>
         )}
       </Form>
+      {copying && sourceCampaign && (
+        <StartFromThisDialog
+          open
+          mode="clone"
+          campaign={sourceCampaign}
+          onClose={() => setCopying(false)}
+        />
+      )}
     </Doc>
   );
 }

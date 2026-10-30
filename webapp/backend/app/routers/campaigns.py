@@ -1415,20 +1415,9 @@ async def create_campaign(
 
     Optionally from a template or the one-shot preset (#727, IS-222/IS-223/
     IS-356) — see `campaign_service.create_campaign` for what each one sets.
-    `template: {"from_campaign_id": ...}` answers `404` for a campaign that is
-    gone or in the trash and `403` for one the caller neither runs nor owns.
     """
     try:
         campaign = await campaign_service.create_campaign(db, current_user, data)
-    except campaign_service.TemplateCampaignNotFound:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
-        )
-    except campaign_service.TemplateCampaignForbidden:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You can only start from a campaign you run or own",
-        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     return await campaign_service.to_campaign_response(db, campaign, current_user)

@@ -1,10 +1,10 @@
 """Starting a campaign from something: templates and the one-shot (#727).
 
 What is worth testing here is not that each preset writes its values — that is
-a dict — but the three claims around it: that a request naming neither behaves
-exactly as it did before, that "the setup of one of yours" copies settings and
-*nothing* from the story, and that the one-shot's session is a real session
-rather than a row inserted alongside one.
+a dict — but the claims around it: that a request naming neither behaves
+exactly as it did before, and that the one-shot's session is a real session
+rather than a row inserted alongside one. ("The setup of one of yours" is the
+copy dialog now, #1223; its server side is tested with the clone.)
 
 The #743 fix rides along, and has its own section at the foot.
 """
@@ -14,21 +14,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.campaign import (
-    Campaign,
-    CampaignMember,
-    DEFAULT_SCHEDULING_MODES,
-    MemberRole,
-)
+from app.models.campaign import DEFAULT_SCHEDULING_MODES
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_feedback import MAX_FEEDBACK_LENGTH
 from app.models.timeslot import TimeSlot
-from app.models.user import User
 from app.services import campaign_service
 
 ENDPOINT = "/api/campaigns"
@@ -307,225 +300,6 @@ async def test_the_one_shot_tells_nobody_because_there_is_nobody(
     task.delay.assert_not_called()
 
 
-# ── "The setup of one of yours" ───────────────────────────────────────────────
-
-
-@pytest.fixture
-async def furnished_campaign(
-    db: AsyncSession, campaign: Campaign, gm_user: User, player_user: User
-) -> Campaign:
-    """A campaign with settings worth copying and a story that must not be."""
-    campaign.timezone = "Europe/Lisbon"
-    campaign.reminder_offsets_minutes = [2880, 30]
-    campaign.default_scheduling_mode = "vote"
-    campaign.vote_notification_mode = "all_voted"
-    campaign.vote_auto_close_hours = 12
-    campaign.quorum_min_players = 3
-    campaign.recap_email_enabled = True
-    campaign.journal_entry_enabled = True
-    campaign.narrative_style = "wry"
-    campaign.transcription_language = "en"
-    campaign.recap_in_reminder = False
-    campaign.players_can_add_loot = True
-    campaign.highlights_max_quotes = 9
-    campaign.highlights_in_discord = False
-    campaign.audio_retention_mode = "retain_days"
-    campaign.audio_retention_days = 14
-    campaign.recording_start_window_minutes = 45
-    campaign.advancement = "milestone"
-    # …and the things that must stay behind.
-    campaign.description = "A drowned city and the people who sold it"
-    campaign.discord_webhook_url = "https://discord.com/api/webhooks/1/abc"
-    campaign.guild_id = "123456789"
-    campaign.notification_channel_id = "987654321"
-    campaign.analytics_share_token = "share-me-not"
-    campaign.is_one_shot = True
-    db.add(
-        CampaignMember(
-            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player
-        )
-    )
-    db.add(
-        Session(
-            campaign_id=campaign.id,
-            title="Session 12",
-            scheduling_mode=SchedulingMode.direct,
-            status=SessionStatus.completed,
-            created_by=gm_user.id,
-        )
-    )
-    await db.flush()
-    return campaign
-
-
-async def test_from_one_of_yours_copies_the_settings(
-    gm_client: AsyncClient, furnished_campaign: Campaign, db: AsyncSession
-):
-    resp = await gm_client.post(
-        ENDPOINT,
-        json={
-            "name": "Tidewater Nights",
-            "template": {"from_campaign_id": str(furnished_campaign.id)},
-        },
-    )
-
-    assert resp.status_code == 201
-    new = await db.get(Campaign, uuid.UUID(resp.json()["id"]))
-    for field in campaign_service.SETTINGS_COPIED_FROM_TEMPLATE:
-        assert getattr(new, field) == getattr(furnished_campaign, field), field
-
-
-async def test_from_one_of_yours_copies_nothing_else(
-    gm_client: AsyncClient, furnished_campaign: Campaign, db: AsyncSession
-):
-    """Nothing from its story comes with it — nor its wiring, nor its people."""
-    resp = await gm_client.post(
-        ENDPOINT,
-        json={
-            "name": "Tidewater Nights",
-            "template": {"from_campaign_id": str(furnished_campaign.id)},
-        },
-    )
-    new_id = uuid.UUID(resp.json()["id"])
-    new = await db.get(Campaign, new_id)
-
-    assert new.name == "Tidewater Nights"
-    assert new.description is None
-    assert new.discord_webhook_url is None
-    assert new.guild_id is None
-    assert new.notification_channel_id is None
-    assert new.analytics_share_token is None
-    # A new campaign is new, whatever the source happened to be.
-    assert new.is_one_shot is False
-    assert await _sessions_of(db, new_id) == []
-    members = (
-        (
-            await db.execute(
-                select(CampaignMember).where(CampaignMember.campaign_id == new_id)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert [m.user_id for m in members] == [new.owner_id]
-
-
-async def test_the_copied_list_is_not_the_same_list(
-    gm_client: AsyncClient, furnished_campaign: Campaign, db: AsyncSession
-):
-    """Two campaigns must not share one JSONB list object.
-
-    The same trap as the module-level presets: an in-place edit to either
-    campaign's reminder offsets would otherwise quietly rewrite the other's.
-    """
-    resp = await gm_client.post(
-        ENDPOINT,
-        json={
-            "name": "Tidewater Nights",
-            "template": {"from_campaign_id": str(furnished_campaign.id)},
-        },
-    )
-    new = await db.get(Campaign, uuid.UUID(resp.json()["id"]))
-
-    assert new.reminder_offsets_minutes == furnished_campaign.reminder_offsets_minutes
-    assert (
-        new.reminder_offsets_minutes is not furnished_campaign.reminder_offsets_minutes
-    )
-
-
-async def test_two_campaigns_from_one_template_do_not_share_a_list(
-    gm_client: AsyncClient, db: AsyncSession
-):
-    first = await gm_client.post(ENDPOINT, json={"name": "One", "template": "weekly"})
-    second = await gm_client.post(ENDPOINT, json={"name": "Two", "template": "weekly"})
-
-    a = await db.get(Campaign, uuid.UUID(first.json()["id"]))
-    b = await db.get(Campaign, uuid.UUID(second.json()["id"]))
-    assert a.reminder_offsets_minutes == b.reminder_offsets_minutes
-    assert a.reminder_offsets_minutes is not b.reminder_offsets_minutes
-    assert (
-        a.reminder_offsets_minutes
-        is not campaign_service.TEMPLATE_PRESETS["weekly"]["reminder_offsets_minutes"]
-    )
-
-
-async def test_from_a_strangers_campaign_is_refused(
-    player_client: AsyncClient, campaign: Campaign
-):
-    """Not a member, not the owner, not a GM — 403, and nothing is created."""
-    resp = await player_client.post(
-        ENDPOINT,
-        json={
-            "name": "Borrowed",
-            "template": {"from_campaign_id": str(campaign.id)},
-        },
-    )
-
-    assert resp.status_code == 403
-
-
-async def test_from_a_campaign_you_only_play_in_is_refused(
-    player_client: AsyncClient, campaign_with_player: Campaign
-):
-    """A player has never been shown most of these settings."""
-    resp = await player_client.post(
-        ENDPOINT,
-        json={
-            "name": "Borrowed",
-            "template": {"from_campaign_id": str(campaign_with_player.id)},
-        },
-    )
-
-    assert resp.status_code == 403
-
-
-async def test_from_a_campaign_you_own_but_only_play_in_is_allowed(
-    player_client: AsyncClient,
-    db: AsyncSession,
-    campaign_with_player: Campaign,
-    player_user: User,
-):
-    """Ownership is a claim on the setup even when the role is not (#644)."""
-    campaign_with_player.owner_id = player_user.id
-    campaign_with_player.reminder_offsets_minutes = [999]
-    await db.flush()
-
-    resp = await player_client.post(
-        ENDPOINT,
-        json={
-            "name": "Mine",
-            "template": {"from_campaign_id": str(campaign_with_player.id)},
-        },
-    )
-
-    assert resp.status_code == 201
-    assert resp.json()["reminder_offsets_minutes"] == [999]
-
-
-async def test_from_a_campaign_that_does_not_exist_is_a_404(gm_client: AsyncClient):
-    resp = await gm_client.post(
-        ENDPOINT,
-        json={"name": "Ghost", "template": {"from_campaign_id": str(uuid.uuid4())}},
-    )
-
-    assert resp.status_code == 404
-
-
-async def test_from_a_trashed_campaign_is_a_404(
-    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign
-):
-    """To everything outside the trash view, a deleted campaign does not exist."""
-    campaign.deleted_at = datetime.now(timezone.utc)
-    await db.flush()
-
-    resp = await gm_client.post(
-        ENDPOINT,
-        json={"name": "Ghost", "template": {"from_campaign_id": str(campaign.id)}},
-    )
-
-    assert resp.status_code == 404
-
-
 # ── #743: the eight settings that were declared and dropped ───────────────────
 
 
@@ -661,74 +435,3 @@ def test_the_migration_follows_the_house_style():
     assert "op.create_table(" not in source
     assert "op.add_column(" not in source
     assert "sa.Enum(" not in source
-
-
-async def test_from_one_of_yours_clamps_retention_to_the_cap(
-    gm_client: AsyncClient, furnished_campaign: Campaign, db: AsyncSession
-):
-    """A template's over-cap span does not become the new campaign's (D24, #729).
-
-    The read clamp already means nothing is *kept* longer than the cap however
-    the column got its value, so this is not about deletion. It is about the
-    number a GM is shown: a clone whose Settings form said "900 days" on a
-    server that deletes at 30 would be the exact confusion D24 exists to end,
-    and this path never meets the check `update_campaign` applies.
-    """
-    from app.services import settings_service
-
-    furnished_campaign.audio_retention_mode = "retain_indefinitely"
-    furnished_campaign.audio_retention_days = 900
-    await db.flush()
-
-    await settings_service.set_audio_retention_policy(
-        db, "trash_after_approval", 7, max_mode="retain_days", max_days=30
-    )
-
-    resp = await gm_client.post(
-        ENDPOINT,
-        json={
-            "name": "Tidewater Nights",
-            "template": {"from_campaign_id": str(furnished_campaign.id)},
-        },
-    )
-    assert resp.status_code == 201
-
-    new = await db.get(Campaign, uuid.UUID(resp.json()["id"]))
-    assert new.audio_retention_mode == "retain_days"
-    assert new.audio_retention_days == 30
-    # And the source is untouched: clamping a copy is not an edit of the original.
-    assert furnished_campaign.audio_retention_mode == "retain_indefinitely"
-    assert furnished_campaign.audio_retention_days == 900
-
-
-async def test_from_one_of_yours_leaves_an_inheriting_field_inheriting(
-    gm_client: AsyncClient, furnished_campaign: Campaign, db: AsyncSession
-):
-    """A null still means "inherit" after the clamp.
-
-    Writing the cap into a field that was inheriting would turn an inheriting
-    campaign into an overriding one, and it would then stop following the
-    instance the day the default moves.
-    """
-    from app.services import settings_service
-
-    furnished_campaign.transcript_retention_mode = None
-    furnished_campaign.transcript_retention_months = None
-    await db.flush()
-
-    await settings_service.set_transcript_retention_policy(
-        db, "retain_months", 12, max_mode="retain_months", max_months=24
-    )
-
-    resp = await gm_client.post(
-        ENDPOINT,
-        json={
-            "name": "Tidewater Nights",
-            "template": {"from_campaign_id": str(furnished_campaign.id)},
-        },
-    )
-    assert resp.status_code == 201
-
-    new = await db.get(Campaign, uuid.UUID(resp.json()["id"]))
-    assert new.transcript_retention_mode is None
-    assert new.transcript_retention_months is None

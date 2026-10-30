@@ -18,7 +18,6 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.user import User
 from app.schemas.campaign import (
     CampaignCreate,
-    CampaignFromCampaign,
     CampaignOwnerRef,
     CampaignResponse,
     CampaignSummary,
@@ -50,14 +49,6 @@ from app.services import (
 # has to find and undo. The template says how reminders and scheduling should
 # work; turning that into an actual recurrence is a step in Settings, against
 # the series form that already exists (#98).
-
-
-class TemplateCampaignNotFound(Exception):
-    """``from_campaign_id`` names no live campaign."""
-
-
-class TemplateCampaignForbidden(Exception):
-    """The caller may not read that campaign's settings."""
 
 
 #: "A couple of days" for a vote to sit open before it closes itself. The
@@ -350,48 +341,6 @@ async def _reload_with_game_system(db: AsyncSession, campaign: Campaign) -> Camp
     return result.scalar_one()
 
 
-async def _settings_from_campaign(
-    db: AsyncSession, creator: User, ref: CampaignFromCampaign
-) -> dict[str, Any]:
-    """Read the settings of a campaign the caller is entitled to copy.
-
-    "From one of yours" is the whole authorisation rule: GM of it, or its
-    owner. Plain membership is not enough — a player has never been shown most
-    of these settings, and "I was in that game once" is not a claim on how it
-    was set up.
-
-    Raises :class:`TemplateCampaignNotFound` for a campaign that does not exist
-    or is in the trash, and :class:`TemplateCampaignForbidden` for one the
-    caller has no claim on. In that order, deliberately: ``get_campaign``
-    already treats a trashed campaign as absent everywhere else (#405), and
-    keeping "gone" ahead of "not yours" means a campaign in the bin answers
-    the same to its own GM as to a stranger.
-    """
-    source = await get_campaign(db, ref.from_campaign_id)
-    if source is None:
-        raise TemplateCampaignNotFound
-    is_owner = source.owner_id == creator.id
-    if not is_owner and not await viewer_holds_gm_role(db, source.id, creator):
-        raise TemplateCampaignForbidden
-    # Deep-copied for the same reason the presets are: `reminder_offsets_minutes`
-    # is a list, and sharing one object between two campaigns' JSONB columns
-    # means an in-place edit to one quietly edits the other.
-    copied = {
-        field: deepcopy(getattr(source, field))
-        for field in SETTINGS_COPIED_FROM_TEMPLATE
-    }
-    # The four retention fields come through this path without meeting the check
-    # `update_campaign` applies, so a source that predates the cap — or that was
-    # capped after it was set — would hand its over-cap numbers to the new
-    # campaign. Nothing would be *kept* longer, because the clamp is on the read
-    # (`settings_service.get_effective_retention`), but the new campaign's
-    # Settings form would show a span this server will not honour, which is the
-    # very confusion D24 exists to end. So the copy arrives already clamped
-    # (D24, #729).
-    await _clamp_copied_retention(db, copied)
-    return copied
-
-
 async def _clamp_copied_retention(db: AsyncSession, copied: dict) -> None:
     """Narrow a template's retention fields to the instance's cap, in place."""
     policy = await settings_service.get_retention_defaults(db)
@@ -506,16 +455,12 @@ async def create_campaign(
     field you send is a field you get, which is the same principle as the #743
     fix above. The two are mutually exclusive and the schema refuses both.
 
-    Raises ValueError if ``game_system_id`` does not resolve,
-    :class:`TemplateCampaignNotFound` / :class:`TemplateCampaignForbidden` for
-    a ``from_campaign_id`` the caller cannot use.
+    Raises ValueError if ``game_system_id`` does not resolve.
     """
     await game_system_service.validate_game_system_id(db, data.game_system_id)
 
     settings: dict[str, Any] = {}
-    if isinstance(data.template, CampaignFromCampaign):
-        settings.update(await _settings_from_campaign(db, creator, data.template))
-    elif data.template is not None:
+    if data.template is not None:
         # Deep-copied, not referenced: the presets hold lists, and handing the
         # module constant's own list to a JSONB column would make every
         # campaign created from that template share one object — where an

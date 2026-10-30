@@ -2265,6 +2265,7 @@ _Today:_ new (#125; the design is `docs/design/campaign-templates.md`, the owner
 | IS-533 | "Invite the same people (4 players, 1 GM)", for a clone only | GM | #125 | no one else in the campaign (absent) |
 | IS-534 | The clone as a job: waiting, copying, then the new campaign opens; refused when one is under way; the server's own sentence when it fails; the clone is not shown on the Import page | GM | #125 | waiting; copying; 429; failed |
 | IS-535 | New campaign: "Start from a file" beside "Import a campaign", the same import path | GM | #125 | no file chosen ("Choose a .zip file first.") · also: HOME-2 |
+| IS-537 | New campaign → "From a template" → "The setup of one of yours": a picker of the campaigns you run, then the same copy dialog as Settings → Archive (IS-531 to IS-534) instead of the old settings-only copy; the dialog asks for the new name, the page does not. The button reads "Choose what to take" | GM | #1223, Q193 (a) | no campaign chosen ("Choose which of yours to take the setup from."); none run (the picker's hint) · also: HOME-2 |
 | IS-536 | Needs you: "<campaign> was a one-shot. Archive it?" with Archive and Not now; an invitation row in the bell with a link to the join page while it works; "Invited as GM" on an invitation link | GM | #125 | answered (row gone); invitation used or withdrawn (no link) · also: HOME-1 |
 
 ## SESS — one session, through its lifecycle
