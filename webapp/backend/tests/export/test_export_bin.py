@@ -48,15 +48,6 @@ import pytest
 from sqlalchemy import event, select
 
 from app.database import Base
-
-#: When a page in a hand-made file's bin was binned: a few days ago, so inside
-#: the bin's grace whatever day the suite runs. A fixed date here aged out of
-#: the 30-day bin on 30 October 2026, and an overdue page is given a week
-#: instead (#1055), so the test that read it back failed that morning.
-RECENTLY = (datetime.now(timezone.utc) - timedelta(days=3)).replace(
-    hour=10, minute=0, second=0, microsecond=0
-)
-RECENTLY_ISO = RECENTLY.isoformat()
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_arc import CampaignArc
 from app.models.discussion import DiscussionPost, DiscussionThread
@@ -101,6 +92,16 @@ from app.services import (
 )
 from app.tasks.reminder_tasks import _purge_trashed_lore_entries_async
 from tests.import_answer import import_answer
+
+
+#: When a page in a hand-made file's bin was binned: a few days ago, so inside
+#: the bin's grace whatever day the suite runs. A fixed date here aged out of
+#: the 30-day bin on 30 October 2026, and an overdue page is given a week
+#: instead (#1055), so the test that read it back failed that morning.
+RECENTLY = (datetime.now(timezone.utc) - timedelta(days=3)).replace(
+    hour=10, minute=0, second=0, microsecond=0
+)
+RECENTLY_ISO = RECENTLY.isoformat()
 
 # ── The binned page, and everything that says something about it ─────────────
 
