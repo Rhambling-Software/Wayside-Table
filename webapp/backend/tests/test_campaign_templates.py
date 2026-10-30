@@ -14,21 +14,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.campaign import (
-    Campaign,
-    CampaignMember,
-    DEFAULT_SCHEDULING_MODES,
-    MemberRole,
-)
+from app.models.campaign import DEFAULT_SCHEDULING_MODES
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_feedback import MAX_FEEDBACK_LENGTH
 from app.models.timeslot import TimeSlot
-from app.models.user import User
 from app.services import campaign_service
 
 ENDPOINT = "/api/campaigns"
