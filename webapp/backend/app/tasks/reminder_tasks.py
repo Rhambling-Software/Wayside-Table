@@ -2719,7 +2719,11 @@ async def _auto_complete_sessions_async() -> None:
                     bot_key=bot_key,
                     attended=attended_names,
                     absent=absent_names,
-                    post_extra=played_facts(session, campaign),
+                    post_extra={
+                        **played_facts(session, campaign),
+                        # One star, one wish, asked in the channel too (#1255).
+                        **await session_feedback_service.discord_ask(db, session),
+                    },
                 )
 
 

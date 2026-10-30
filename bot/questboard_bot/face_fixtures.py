@@ -30,6 +30,7 @@ from questboard_bot import faces
 CAMPAIGN = "The Amberwake Accord"
 GM = "Dana Whitlock"
 SESSION_URL = "https://questboard.example/sessions/00000000-0000-0000-0000-000000000014"
+HOME_URL = "https://questboard.example/dashboard"
 #: A made-up snowflake: Discord draws it as "#unknown" unless the preview is
 #: given a real voice channel with ``--voice-channel``.
 VOICE_CHANNEL_ID = "100000000000000014"
@@ -169,6 +170,18 @@ def specimens(
             "played", "EX-029", "Played",
             {**base, "duration_s": 3 * 3600 + 40 * 60},
             lambda e: Post(faces.played(e, "awaiting_approval")),
+        ),
+        Specimen(
+            "played-ask", "EX-029", "Played, asking for one star and one wish (#1255)",
+            {
+                **base,
+                "stars_wishes": {
+                    "url": HOME_URL,
+                    "closes_at": iso(now + timedelta(hours=36)),
+                    "gm_name": GM,
+                },
+            },
+            lambda e: Post(faces.played(e, None)),
         ),
         Specimen(
             "short-handed", "EX-030", "Not enough people (the channel, only when no GM can be told by DM)",
@@ -330,5 +343,8 @@ def specimens(
 
 
 def without_links(extra: dict) -> dict:
-    """*extra* as an instance with no public address sends it."""
-    return {k: v for k, v in extra.items() if k not in ("session_url", "campaign_url", "url")}
+    """*extra* as an instance with no public address sends it: no links, and
+    no star-and-wish ask, which the backend makes only with somewhere to
+    answer it (#1255)."""
+    gone = ("session_url", "campaign_url", "url", "stars_wishes")
+    return {k: v for k, v in extra.items() if k not in gone}
