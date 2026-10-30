@@ -169,13 +169,16 @@ async def test_the_worker_checks_it_and_the_map_has_its_picture(
     await db.refresh(m)
     assert (m.width, m.height, m.tiles_status) == (300, 280, "ready")
     assert m.tiles_failure_reason is None
+    # Zoom 0, and the level below it (#1282): 300 × 280 halves to fit one tile.
     assert _names(media_root, world, m) == [
         "original.png",
         "thumb.jpg",
+        "tiles/-1/0/0.jpg",
         "tiles/0/0/0.jpg",
         "tiles/0/0/1.jpg",
         "tiles/0/1/0.jpg",
         "tiles/0/1/1.jpg",
+        "tiles/levels.json",
     ]
     body = (await api("dana", "GET", f"{_base(world)}/maps/{m.id}")).json()
     assert (body["has_image"], body["tiles_status"]) == (True, "ready")
@@ -398,6 +401,7 @@ async def test_the_old_picture_is_served_until_the_new_one_has_passed(
         "original.jpg",
         "thumb.jpg",
         "tiles/0/0/0.jpg",
+        "tiles/levels.json",
     ]
 
 

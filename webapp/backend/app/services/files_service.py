@@ -589,6 +589,21 @@ def map_tile_dir(campaign_id: uuid.UUID, map_id: uuid.UUID) -> Path:
     return _private_map_dir(campaign_id, map_id) / "tiles"
 
 
+def map_lowest_zoom(campaign_id: uuid.UUID, map_id: uuid.UUID) -> int:
+    """The lowest zoom level of a map's tiles that is complete (#1282): what
+    ``levels.json`` in its tile directory says, written by
+    :mod:`app.tasks.map_tiles` once the levels below 0 are all there; 0 for a
+    map cut before them, or whose levels are not finished."""
+    import json
+
+    try:
+        raw = (map_tile_dir(campaign_id, map_id) / "levels.json").read_text()
+        z = int(json.loads(raw)["min_zoom"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+    return min(0, max(z, -16))
+
+
 def map_thumb_path(campaign_id: uuid.UUID, map_id: uuid.UUID) -> Path:
     """Where the worker writes a map's thumbnail (#1263): a JPEG whose longest
     side is ``map_tiles.THUMB_SIZE``, beside the tiles in the map's private

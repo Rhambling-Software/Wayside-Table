@@ -1284,3 +1284,30 @@ async def test_a_portal_links_to_another_on_its_own_map_but_not_to_itself(
     )
     assert itself.status_code == 422
     assert itself.json()["detail"] == "A portal can't link to itself."
+
+
+async def test_a_map_says_its_lowest_zoom_and_serves_those_tiles(
+    api, world, db, media_root
+):
+    """#1282: a map with its levels cut says how low they go, so the page asks
+    for a fitted view's few tiles; one without says 0. A level below the
+    lowest a map could have is not asked of the disk at all."""
+    from app.services import files_service
+
+    m = await _with_thumb(db, world, media_root)
+    atlas_maps = _u(world, f"/atlases/{m.atlas_id}/maps")
+    got = {x["id"]: x for x in (await api("priya", "GET", atlas_maps)).json()}
+    assert got[str(m.id)]["tiles_min_zoom"] == 0
+
+    tile_dir = files_service.map_tile_dir(world.campaign.id, m.id)
+    tile_dir.mkdir(parents=True, exist_ok=True)
+    (tile_dir / "levels.json").write_text('{"min_zoom": -3}')
+    got = {x["id"]: x for x in (await api("priya", "GET", atlas_maps)).json()}
+    assert got[str(m.id)]["tiles_min_zoom"] == -3
+
+    tile = await api("priya", "GET", _u(world, f"/maps/{m.id}/tiles/-3/0/0"))
+    assert tile.status_code == 200
+    assert tile.headers["x-accel-redirect"].endswith(f"/maps/{m.id}/tiles/-3/0/0.jpg")
+    for z, x, y in ((-17, 0, 0), (1, 0, 0), (-1, -1, 0)):
+        bad = await api("priya", "GET", _u(world, f"/maps/{m.id}/tiles/{z}/{x}/{y}"))
+        assert bad.status_code == 404

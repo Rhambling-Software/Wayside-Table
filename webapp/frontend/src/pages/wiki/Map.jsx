@@ -387,10 +387,11 @@ function stopWhere(s) {
 
 /**
  * Each group is folded but the latest, so a long campaign's trail stays a
- * short list; its summary says the session and how many stops. A GM moves a
+ * short list; its summary says the session, how many stops, and Show or Hide
+ * (#1283). Choosing a stop's place on the map opens the groups it is in. A GM moves a
  * stop earlier or later within its group, and removes one.
  */
-function TrailList({ groups, gm, sessionOf, currentId, maps, via, onOpenMap, onMove, onRemove }) {
+function TrailList({ groups, gm, sessionOf, currentId, maps, via, onOpenMap, onMove, onRemove, opened }) {
   return (
     <div className="qmap__trailgroups">
       {groups.map((g, gi) => {
@@ -398,11 +399,17 @@ function TrailList({ groups, gm, sessionOf, currentId, maps, via, onOpenMap, onM
         const title = sess ? sessionLabel(sess) : g.sessionId ? "A session" : "Between sessions";
         const n = g.stops.length;
         return (
-          <details key={g.key} className="qmap__trailgroup" open={gi === 0}>
+          <details key={g.key} className="qmap__trailgroup" open={gi === 0 || g.stops.some((s) => opened?.has(s.id))}>
             <summary>
               <b>{title}</b>
               {sess?.title && sess.number != null && <span> · {sess.title}</span>}
               <span className="faint"> · {n === 1 ? "one stop" : `${n} stops`}</span>
+              {/* Says it opens (#1283): an older session's stops, and their
+                  Remove and Earlier/Later, are inside. */}
+              <span className="qmap__toggle" aria-hidden="true">
+                <span className="qmap__toggle-show">Show</span>
+                <span className="qmap__toggle-hide">Hide</span>
+              </span>
             </summary>
             {g.sessionId && (
               <p className="qmap__trailsess">
@@ -1171,6 +1178,7 @@ export default function MapPage() {
               })
             }
             onRemove={(s) => setDialog({ kind: "stop", stop: s })}
+            opened={selStop ? new Set(selStop.stops.map((s) => s.id)) : null}
           />
         </Section>
       )}

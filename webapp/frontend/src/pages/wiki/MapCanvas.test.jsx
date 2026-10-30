@@ -184,3 +184,28 @@ describe("MapCanvas: a marker that opens its own map", () => {
     expect(marker("Place: Saltmere, opens its own map")).toBeInTheDocument();
   });
 });
+
+
+describe("a large map's tiles (#1282)", () => {
+  const BIG = { id: "m-big", width: 3200, height: 2400, has_image: true, tiles_status: "ready" };
+  const srcs = (c) => [...c.querySelectorAll("img")].map((i) => i.getAttribute("src") ?? "");
+
+  it("reads the lowest level that fits, over the thumbnail", () => {
+    const { container } = render(<MapCanvas campaignId="c-1" map={{ ...BIG, tiles_min_zoom: -4 }} markers={[]} onSelect={() => {}} />);
+    const all = srcs(container);
+    expect(all.some((s) => s.endsWith("/maps/m-big/thumb"))).toBe(true);
+    const tiles = all.filter((s) => s.includes("/maps/m-big/tiles/"));
+    expect(tiles.length).toBeGreaterThan(0);
+    // Fitted to 800 × 600, a 3200 × 2400 map is at zoom -2: its tiles are
+    // that level's, a handful, not the 130 native ones.
+    expect(tiles.every((s) => s.includes("/tiles/-2/"))).toBe(true);
+    expect(tiles.length).toBeLessThan(20);
+  });
+
+  it("reads zoom 0 for a map whose levels are not cut yet", () => {
+    const { container } = render(<MapCanvas campaignId="c-1" map={{ ...BIG, tiles_min_zoom: 0 }} markers={[]} onSelect={() => {}} />);
+    const tiles = srcs(container).filter((s) => s.includes("/tiles/"));
+    expect(tiles.length).toBeGreaterThan(0);
+    expect(tiles.every((s) => s.includes("/tiles/0/"))).toBe(true);
+  });
+});
