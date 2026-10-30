@@ -489,7 +489,8 @@ async def test_who_may_start_read_and_carry_on(api, world, db):
     assert r.json() == []
 
 
-async def test_q7_an_unfinished_character_is_cleared_after_30_days(api, world, db):
+async def test_q7_an_unfinished_character_is_not_listed_after_30_days(api, world, db):
+    """The list only reads (#1206): the stale one is left out, not deleted."""
     await _system(db, world, "pf2e")
     sheet = (await _start(api, "priya", name="Merrow Fenn"))["sheet"]
     kept = (await _start(api, "priya", name="Sable Wick"))["sheet"]
@@ -504,8 +505,27 @@ async def test_q7_an_unfinished_character_is_cleared_after_30_days(api, world, d
             .select_from(CharacterSheet)
             .where(CharacterSheet.id == uuid.UUID(sheet["id"]))
         )
-        == 0
+        == 1
     )
+
+
+async def test_q7_the_daily_task_deletes_the_stale_creations(
+    api, world, db, same_task_session
+):
+    from app.tasks.reminder_tasks import _purge_stale_sheet_creations_async
+
+    await _system(db, world, "pf2e")
+    stale = (await _start(api, "priya", name="Merrow Fenn"))["sheet"]
+    kept = (await _start(api, "priya", name="Sable Wick"))["sheet"]
+    row = await db.get(CharacterSheet, uuid.UUID(stale["id"]))
+    row.updated_at = utcnow() - timedelta(days=31)
+    await db.flush()
+
+    assert await _purge_stale_sheet_creations_async() == 1
+    assert await db.get(CharacterSheet, uuid.UUID(stale["id"])) is None
+    assert await db.get(CharacterSheet, uuid.UUID(kept["id"])) is not None
+    # Idempotent.
+    assert await _purge_stale_sheet_creations_async() == 0
 
 
 async def test_delete_only_while_being_started(api, world, db):

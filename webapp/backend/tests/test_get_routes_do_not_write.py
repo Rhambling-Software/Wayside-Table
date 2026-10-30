@@ -85,18 +85,6 @@ ALLOWED: dict[tuple[str, str], str] = {
         "Discord link: protected by the single-use link token from Redis; "
         "creates the platform link"
     ),
-    ("campaigns", "download_lore_image"): (
-        "legacy-image move: a picture stored before #894 under the public media "
-        "path is moved into the private store, and its image_url rewritten to the "
-        "authorised route, on first read. Idempotent, changes no content, and "
-        "moves a file on disk, which a SQL migration cannot do safely (#1178: "
-        "left as is; a one-off startup sweep would be the way to remove it)"
-    ),
-    ("sheets", "list_creations"): (
-        "clears character creations left untouched for 30 days (sheet_creation."
-        "clear_stale) before listing them; a read that deletes. Not yet moved "
-        "to a Beat task (#1178 follow-up)"
-    ),
     ("content_packs", "export_campaign_pack"): _EXPORT_AUDIT,
     ("content_packs", "export_pack_admin"): _EXPORT_AUDIT,
 }

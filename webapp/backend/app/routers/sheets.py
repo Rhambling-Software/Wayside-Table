@@ -570,10 +570,9 @@ async def list_creations(
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Members' "Carry on with …" (Q7): the characters still being started
-    that this reader may carry on (their own; every one for a GM). Clears
-    those left for 30 days first."""
+    that this reader may carry on (their own; every one for a GM). Those left
+    for 30 days are not listed; a daily task deletes them (#1206)."""
     out = await sheet_creation.waiting(db, campaign_id, user)
-    await db.commit()
     return _json(out)
 
 
