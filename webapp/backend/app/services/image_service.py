@@ -178,7 +178,8 @@ def _resolve_and_check(hostname: str) -> None:
 # against the page's audience on every request. Before #894 it was written to
 # the public ``media_root/campaigns/…`` and served by nginx's ``/media/`` to
 # anyone with the URL, whatever the page's audience. Those legacy files are
-# moved into the private store the first time the route serves them, and
+# moved into the private store by a daily sweep (``sweep_legacy_lore_images``;
+# a GET never writes, #1206), served from where they are until then, and
 # nginx refuses ``/media/campaigns/`` outright, so a legacy URL stops working
 # the moment this ships rather than when each picture happens to be read.
 
@@ -218,22 +219,39 @@ def get_entry_image_path(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> Path | 
 
 def private_image_relative(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> str | None:
     """The page's picture as a path under ``private/`` (what the files
-    route's ``X-Accel-Redirect`` names), moving a legacy public picture into
-    the private store first. None when the page has no stored picture."""
+    route's ``X-Accel-Redirect`` names). A read: it moves nothing. None when
+    the picture is not in the private store (see :func:`legacy_image_path`
+    for one stored before #894 and not yet swept)."""
     private = _first_file(_media_dir(campaign_id, entry_id))
     if private is None:
-        legacy = _first_file(_legacy_dir(campaign_id, entry_id))
-        if legacy is None:
-            return None
-        dest_dir = _media_dir(campaign_id, entry_id)
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        private = dest_dir / legacy.name
-        legacy.replace(private)
-        try:
-            legacy.parent.rmdir()
-        except OSError:
-            pass
+        return None
     return f"{_relative_dir(campaign_id, entry_id)}/{private.name}"
+
+
+def legacy_image_path(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> Path | None:
+    """A picture stored publicly before #894 and not yet moved into the
+    private store by :func:`move_legacy_image`, or None."""
+    return _first_file(_legacy_dir(campaign_id, entry_id))
+
+
+def move_legacy_image(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> bool:
+    """Move a legacy public picture into the private store. Idempotent: True
+    only when a file was moved; False when there was nothing to move."""
+    legacy = _first_file(_legacy_dir(campaign_id, entry_id))
+    if legacy is None:
+        return False
+    dest_dir = _media_dir(campaign_id, entry_id)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    if _first_file(dest_dir) is not None:
+        # A private copy already exists; it wins, and the public one goes.
+        legacy.unlink()
+    else:
+        legacy.replace(dest_dir / legacy.name)
+    try:
+        legacy.parent.rmdir()
+    except OSError:
+        pass
+    return True
 
 
 def image_route_url(campaign_id: uuid.UUID, entry_id: uuid.UUID, version: str) -> str:

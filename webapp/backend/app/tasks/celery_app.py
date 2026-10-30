@@ -260,6 +260,19 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.purge_trashed_campaigns",
             "schedule": 86400.0,  # every 24 hours
         },
+        "purge-stale-sheet-creations": {
+            # Character creations left untouched for 30 days (Q7). The list
+            # route only hides them; this deletes them (#1206).
+            "task": "app.tasks.reminder_tasks.purge_stale_sheet_creations",
+            "schedule": 86400.0,  # every 24 hours
+        },
+        "sweep-legacy-lore-images": {
+            # Moves pictures stored publicly before #894 into the private
+            # store and rewrites their image_url (#1206). Idempotent; a no-op
+            # once none are left.
+            "task": "app.tasks.reminder_tasks.sweep_legacy_lore_images",
+            "schedule": 86400.0,  # every 24 hours
+        },
         "sweep-orphan-campaign-media": {
             # Removes media directories no campaign row owns: what a backend
             # killed mid-import leaves behind (#1075). Daily; it only touches

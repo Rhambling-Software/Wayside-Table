@@ -444,6 +444,8 @@ def apply_choices(change: S.Change, body: Mapping[str, Any]) -> None:
 
 
 async def clear_stale(db: AsyncSession, campaign_id: uuid.UUID) -> None:
+    """Delete this campaign's creations idle past ``KEEP_FOR``. Called by the
+    write routes; a read does not call it (#1206)."""
     await db.execute(
         delete(CharacterSheet).where(
             CharacterSheet.campaign_id == campaign_id,
@@ -451,6 +453,18 @@ async def clear_stale(db: AsyncSession, campaign_id: uuid.UUID) -> None:
             CharacterSheet.updated_at < utcnow() - KEEP_FOR,
         )
     )
+
+
+async def purge_all_stale(db: AsyncSession) -> int:
+    """Delete every campaign's creations idle past ``KEEP_FOR``; the daily
+    Beat task's work. Returns the number removed. Does not commit."""
+    result = await db.execute(
+        delete(CharacterSheet).where(
+            CharacterSheet.status == "creating",
+            CharacterSheet.updated_at < utcnow() - KEEP_FOR,
+        )
+    )
+    return result.rowcount or 0
 
 
 # ── Route #22: start ─────────────────────────────────────────────────────────
@@ -603,8 +617,9 @@ async def waiting(
     db: AsyncSession, campaign_id: uuid.UUID, user: User
 ) -> list[dict[str, Any]]:
     """Members' "Carry on with …" (Q7): the characters still being started
-    that this reader may carry on — their own, and every one for a GM."""
-    await clear_stale(db, campaign_id)
+    that this reader may carry on — their own, and every one for a GM.
+    A read: creations past ``KEEP_FOR`` are left out of the list here and
+    deleted by the daily sweep (#1206)."""
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(user.id)
     rows = (
@@ -614,6 +629,7 @@ async def waiting(
                 and_(
                     CharacterSheet.campaign_id == campaign_id,
                     CharacterSheet.status == "creating",
+                    CharacterSheet.updated_at >= utcnow() - KEEP_FOR,
                 )
             )
             .order_by(CharacterSheet.updated_at.desc())
