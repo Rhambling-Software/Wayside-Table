@@ -25,7 +25,7 @@ from fastapi import (
     status,
 )
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from sqlalchemy import func, select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -6622,7 +6622,8 @@ async def download_lore_image(
     its attachments are served (W7): ``X-Accel-Redirect`` to nginx's
     ``internal`` location, decided on every request. A page the reader
     can't see is the same 404 as one with no picture. A picture stored
-    publicly before #894 is moved into the private store on the way."""
+    publicly before #894 is served from where it is until the daily sweep
+    moves it (a GET never writes)."""
     reader = await _page_reader(db, campaign_id, current_user.id)
     try:
         entry = await _readable_entry(
@@ -6631,14 +6632,20 @@ async def download_lore_image(
     except HTTPException:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     relative = image_service.private_image_relative(campaign_id, entry_id)
-    if relative is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-    if image_service.is_legacy_url(entry.image_url):
-        entry.image_url = image_service.image_route_url(campaign_id, entry_id, "1")
-        await db.commit()
-
-    resp = Response(status_code=status.HTTP_200_OK)
-    resp.headers["X-Accel-Redirect"] = files_service.internal_redirect_path(relative)
+    if relative is not None:
+        resp: Response = Response(status_code=status.HTTP_200_OK)
+        resp.headers["X-Accel-Redirect"] = files_service.internal_redirect_path(
+            relative
+        )
+    else:
+        # Not swept into the private store yet: serve it where it is. This is
+        # a read; the daily sweep does the move (#1206).
+        legacy = image_service.legacy_image_path(campaign_id, entry_id)
+        if legacy is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Not found"
+            )
+        resp = FileResponse(legacy)
     narrower_than_table = entry.audience_kind != "table"
     resp.headers["Cache-Control"] = (
         "private, no-store" if narrower_than_table else "private, max-age=3600"
