@@ -628,10 +628,34 @@ describe("a row's own fields, edited", () => {
     const qty = await screen.findByRole("spinbutton", { name: "Quantity, Arrows" });
     fireEvent.change(qty, { target: { value: "40" } });
     await userEvent.click(screen.getByRole("button", { name: "Remove Rope (50 feet) from inventory" }));
-    await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalled(), WAIT);
-    const body = sheets.patchSheet.mock.calls[0][2];
-    expect(body.expected_version).toBe(sheet.version);
-    expect(body.entries).toEqual({ update: [{ id: "inv-arrows", fields: { qty: 40 } }], remove: ["inv-rope"] });
+    // The save is debounced, so under load it can fire between the two edits:
+    // the quantity then goes in one request and the removal in the next. Every
+    // change must reach some request, on the version the sheet was read at or
+    // the one the earlier request produced.
+    const sent = () => sheets.patchSheet.mock.calls.map((c) => c[2]);
+    const updates = () => sent().flatMap((b) => b.entries?.update ?? []);
+    const removals = () => sent().flatMap((b) => b.entries?.remove ?? []);
+    await waitFor(() => {
+      expect(removals()).toEqual(["inv-rope"]);
+      expect(updates()).toEqual([{ id: "inv-arrows", fields: { qty: 40 } }]);
+    }, WAIT);
+    expect(sent()[0].expected_version).toBe(sheet.version);
+    sent().slice(1).forEach((b, i) => expect(b.expected_version).toBe(sheet.version + i + 1));
+  });
+
+  it("sends a removal made after the quantity's save has already gone out (#1221)", async () => {
+    const sheet = serve(ossian());
+    sheets.patchSheet.mockImplementation(async (_c, _s, body) => ({ ...sheet, version: sheet.version + 1, updated_at: new Date().toISOString(), _body: body }));
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(await screen.findByRole("spinbutton", { name: "Quantity, Arrows" }), { target: { value: "40" } });
+    await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalledTimes(1), WAIT);
+    await userEvent.click(screen.getByRole("button", { name: "Remove Rope (50 feet) from inventory" }));
+    await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalledTimes(2), WAIT);
+    const [first, second] = sheets.patchSheet.mock.calls.map((c) => c[2]);
+    expect(first.entries).toEqual({ update: [{ id: "inv-arrows", fields: { qty: 40 } }] });
+    expect(second.expected_version).toBe(sheet.version + 1);
+    expect(second.entries).toEqual({ remove: ["inv-rope"] });
   });
 
   it("marks a row whose pack is gone, with where it came from", async () => {
