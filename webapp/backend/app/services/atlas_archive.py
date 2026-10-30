@@ -61,6 +61,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.audience import AUDIENCE_GM, AUDIENCE_PARTY, AUDIENCE_TABLE
 from app.models.party import Party
+from app.models.session import Session
 from app.models.map import (
     MARKER_KINDS,
     Atlas,
@@ -70,7 +71,13 @@ from app.models.map import (
     TrailStop,
 )
 from app.services import archive_json as J
-from app.services import archive_zip, files_archive, files_service, import_bounds
+from app.services import (
+    archive_zip,
+    files_archive,
+    files_service,
+    import_bounds,
+    map_service,
+)
 
 #: Audiences an import keeps as they are; any other becomes GMs only.
 KEPT_ON_IMPORT = (AUDIENCE_TABLE, AUDIENCE_PARTY)
@@ -128,7 +135,7 @@ async def export_atlas(
     atlases = (
         await db.scalars(
             select(Atlas)
-            .where(Atlas.campaign_id == campaign_id)
+            .where(Atlas.campaign_id == campaign_id, Atlas.deleted_at.is_(None))
             .order_by(Atlas.created_at, Atlas.id)
         )
     ).all()
@@ -138,7 +145,7 @@ async def export_atlas(
         for m in (
             await db.scalars(
                 select(Map)
-                .where(Map.campaign_id == campaign_id)
+                .where(Map.campaign_id == campaign_id, Map.deleted_at.is_(None))
                 .order_by(Map.created_at, Map.id)
             )
         ).all()
@@ -152,7 +159,14 @@ async def export_atlas(
         select(MapMarker.id)
         .join(Map, Map.id == MapMarker.map_id)
         .join(Atlas, Atlas.id == Map.atlas_id)
-        .where(Map.campaign_id == campaign_id, Atlas.campaign_id == campaign_id)
+        .where(
+            Map.campaign_id == campaign_id,
+            Atlas.campaign_id == campaign_id,
+            # What is in the bin is not exported (#1263): not the atlas, nor
+            # its maps, nor the markers on them.
+            Map.deleted_at.is_(None),
+            Atlas.deleted_at.is_(None),
+        )
     )
     markers = (
         (
@@ -186,11 +200,27 @@ async def export_atlas(
                 select(TrailStop)
                 .join(Party, Party.id == TrailStop.party_id)
                 .where(Party.campaign_id == campaign_id)
-                .order_by(TrailStop.created_at, TrailStop.id)
+                .order_by(*map_service.trail_order())
             )
         ).all()
         if party_key
         else []
+    )
+
+    # A stop's place on the trail is a session number (#1269), and goes out as
+    # that session's key.
+    session_by_number = (
+        dict(
+            (
+                await db.execute(
+                    select(Session.number, Session.id).where(
+                        Session.campaign_id == campaign_id
+                    )
+                )
+            ).all()
+        )
+        if stops
+        else {}
     )
 
     files: list[files_archive.ExportFile] = []
@@ -281,6 +311,13 @@ async def export_atlas(
                 "x": s.x,
                 "y": s.y,
                 "days_on_road": s.days_on_road,
+                # Where it falls on the trail (#1269), as the session it comes
+                # after: a number may not survive the import, a key does.
+                "after_session_key": session_key.get(
+                    session_by_number.get(s.after_session_number)
+                ),
+                "position": s.position,
+                "jumped": s.jumped,
                 "created_at": _iso(s.created_at),
             }
             for s in stops
@@ -356,6 +393,9 @@ class StopPlan:
     y: float | None
     days_on_road: int | None
     created_at: datetime | None
+    after_session_key: str | None = None
+    position: int | None = None
+    jumped: bool = False
 
 
 @dataclass(frozen=True)
@@ -538,6 +578,9 @@ def plan(raw: Any, tally: files_archive.Tally | None = None) -> Plan:
                 y=_opt_place(row.get("y"), "A trail stop's position"),
                 days_on_road=days,
                 created_at=files_archive.parse_time(row.get("created_at")),
+                after_session_key=J.key(row.get("after_session_key")),
+                position=_stop_position(row.get("position")),
+                jumped=row.get("jumped") is True,
             )
         )
 
@@ -698,6 +741,9 @@ async def write(
                 id=uuid.uuid4(),
                 party_id=party.id,
                 session_id=session.id if session is not None else None,
+                after_session_number=_imported_position(s, session, session_by_key),
+                position=s.position,
+                jumped=s.jumped,
                 marker_id=marker,
                 map_id=on.id if on is not None else None,
                 x=s.x if placed else None,
@@ -710,6 +756,45 @@ async def write(
         await written.more()
     await db.flush()
     return map_rows
+
+
+def _stop_position(value: Any) -> int | None:
+    """A stop's place among its session's (#1275): a whole number from 0, or
+    nothing."""
+    if value is None:
+        return None
+    if J.whole(value, "A trail stop's position in its session") < 0:
+        raise J.Refused("A trail stop's position in its session must not be negative.")
+    if value > 1_000_000:
+        raise J.Refused("A trail stop's position in its session is too large.")
+    return value
+
+
+def _imported_position(stop: StopPlan, session, session_by_key: dict) -> int | None:
+    """An imported stop's ``after_session_number`` (#1269): its session's new
+    number, or the one of the session the file says it comes after. A file
+    written before #1269 does not say, and a stop between sessions then comes
+    after the last session played before it was entered, as the migration
+    placed the stops already on a server."""
+    if session is not None:
+        return session.number
+    after = (
+        session_by_key.get(stop.after_session_key)
+        if stop.after_session_key is not None
+        else None
+    )
+    if after is not None:
+        return after.number
+    if stop.after_session_key is not None or stop.created_at is None:
+        return None
+    played = [
+        x.number
+        for x in set(session_by_key.values())
+        if x.status in map_service.PLAYED
+        and x.confirmed_time is not None
+        and x.confirmed_time <= stop.created_at
+    ]
+    return max(played, default=None)
 
 
 class _Disk:

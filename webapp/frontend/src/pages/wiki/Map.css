@@ -70,6 +70,8 @@
 .qmap__canvas {
   width: 100%;
   height: auto;
+  /* The map's own shape on a wide screen; a phone's is below. */
+  aspect-ratio: var(--qmap-ratio, 4 / 3);
   min-height: 15rem;
   max-height: min(70vh, 560px);
   border: 1px solid var(--rule);
@@ -158,8 +160,13 @@
 
 /* On a phone the panel is a sheet under the map, not a card over it. */
 @media (max-width: 640px) {
+  /* Most of the screen, whatever the map's shape: at a phone's width a
+     landscape map in its own shape was a strip under 300 px tall. Short of
+     the whole screen, so a thumb can still scroll the page past it. */
   .qmap__canvas {
-    max-height: 60vh;
+    aspect-ratio: auto;
+    height: 70svh;
+    max-height: none;
   }
   .qmap__pop {
     position: static;
@@ -349,4 +356,172 @@
   background: var(--paper-raised);
   color: var(--ink);
   border-bottom-color: var(--rule);
+}
+
+/* A marker that opens a map of its own wears a "+" (the name says it too). */
+.qmk__plus {
+  position: absolute;
+  left: 4px;
+  top: -13px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--paper-raised);
+  font: 700 11px / 12px var(--sans);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Maps in this atlas, and the bin: a name, and what can be done to it. */
+.qmap__bin {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.qmap__binrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.qmap__binrow > span:first-child {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.qmap__linkact {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.qmap__parties {
+  margin-top: var(--sp-3);
+}
+
+/* "Where did the party end up?": the markers found by a search (#1271). A
+   result is its name, as text, and pressing it chooses it; 24px high (2.5.8),
+   44px on a coarse pointer. */
+.qmap__markerpick {
+  display: grid;
+  gap: var(--sp-1);
+}
+.qmap__markerpick > .chip {
+  justify-self: start;
+  gap: var(--sp-1);
+}
+.qmap__markerlist {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.qmap__markeropt,
+.qmap__markerx {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.qmap__markeropt {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.25em;
+  min-height: 24px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.qmap__markeropt:hover {
+  text-decoration: underline;
+}
+.qmap__markerx {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+}
+@media (pointer: coarse) {
+  .qmap__markeropt {
+    min-height: var(--touch);
+  }
+}
+
+/* "On this map" (#1276) and the party's trail (#1275): folded groups, so a
+   long campaign's lists stay short. */
+.qmap__onmap,
+.qmap__trailgroups {
+  display: grid;
+  gap: var(--sp-2);
+}
+.qmap__kindgroup > summary,
+.qmap__trailgroup > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.35em;
+  min-height: 24px;
+  cursor: pointer;
+}
+.qmap__kindgroup > summary::before,
+.qmap__trailgroup > summary::before {
+  content: "▸";
+  color: var(--ink-faint);
+}
+.qmap__kindgroup[open] > summary::before,
+.qmap__trailgroup[open] > summary::before {
+  content: "▾";
+}
+.qmap__kindgroup > summary::-webkit-details-marker,
+.qmap__trailgroup > summary::-webkit-details-marker {
+  display: none;
+}
+.qmap__kindgroup > summary,
+.qmap__trailgroup > summary {
+  list-style: none;
+}
+@media (pointer: coarse) {
+  .qmap__kindgroup > summary,
+  .qmap__trailgroup > summary {
+    min-height: var(--touch);
+  }
+}
+.qmap__kindgroup > .qmap__list,
+.qmap__trailgroup > .qmap__trail,
+.qmap__trailsess {
+  margin-top: var(--sp-1);
+}
+.qmap__trailsess {
+  margin-bottom: 0;
+  font-size: var(--step--1);
+}
+.qmap__trail > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--sp-2);
+}
+.qmap__trail > li > span:first-child {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.qmap__trailacts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+/* A folded group says it opens, and an open one that it closes (#1283). */
+.qmap__toggle {
+  margin-inline-start: auto;
+  font-size: var(--step--1);
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.qmap__trailgroup[open] .qmap__toggle-show,
+.qmap__trailgroup:not([open]) .qmap__toggle-hide {
+  display: none;
 }

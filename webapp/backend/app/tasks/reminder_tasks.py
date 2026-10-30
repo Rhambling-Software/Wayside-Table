@@ -4376,6 +4376,74 @@ async def _purge_trashed_lore_entries_async() -> dict[str, int]:
 
 
 @celery_app.task(
+    name="app.tasks.reminder_tasks.purge_trashed_maps",
+)
+def purge_trashed_maps() -> None:
+    """Permanently delete maps and atlases whose grace period has elapsed
+    (#1263), with their pictures and tiles on disk.
+
+    Runs daily via Celery Beat, after the same grace the wiki bin keeps
+    (``settings_service.get_trash_retention_days``).
+    """
+    import asyncio
+
+    asyncio.run(_purge_trashed_maps_async())
+
+
+async def _purge_trashed_maps_async() -> dict[str, int]:
+    import logging
+    from datetime import datetime as _dt3, timezone as _tz3
+
+    from app.database import task_session
+    from app.models.map import Atlas
+    from app.services import audit_service, files_service, map_service
+    from app.services.settings_service import get_trash_retention_days
+
+    logger = logging.getLogger(__name__)
+    counts = {"atlases": 0, "maps": 0}
+
+    async with task_session() as db:
+        retention_days = await get_trash_retention_days(db)
+        rows, files = await map_service.purge_trashed(
+            db, retention_days, _dt3.now(_tz3.utc)
+        )
+        if not rows:
+            return counts
+        atlases = [r for r in rows if isinstance(r, Atlas)]
+        counts["atlases"] = len(atlases)
+        counts["maps"] = len(files)
+        await audit_service.log_event(
+            db,
+            event="map.trash_purged",
+            description=(
+                f"Permanently deleted {counts['atlases']} atlas(es) and "
+                f"{counts['maps']} map(s) past the {retention_days}-day grace period"
+            ),
+            actor_id=None,
+            context={
+                "atlases": counts["atlases"],
+                "maps": counts["maps"],
+                "retention_days": retention_days,
+                "names": sorted(r.name for r in rows)[:50],
+            },
+        )
+        await db.commit()
+
+    # Files go after the commit: a failed delete must not leave rows that
+    # point at a picture already removed. A directory that stays is for the
+    # orphan sweep.
+    for campaign_id, map_id in files:
+        files_service.remove_map_files(campaign_id, map_id)
+    logger.info(
+        "purge_trashed_maps: atlases=%d maps=%d retention_days=%d",
+        counts["atlases"],
+        counts["maps"],
+        retention_days,
+    )
+    return counts
+
+
+@celery_app.task(
     name="app.tasks.reminder_tasks.purge_trashed_campaigns",
 )
 def purge_trashed_campaigns() -> None:

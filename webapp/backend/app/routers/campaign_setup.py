@@ -99,7 +99,9 @@ async def get_setup_overview(
     groups = await setup_archive.page_picks(db, campaign_id)
     map_count = (
         await db.scalar(
-            select(func.count()).select_from(Map).where(Map.campaign_id == campaign_id)
+            select(func.count())
+            .select_from(Map)
+            .where(Map.campaign_id == campaign_id, Map.deleted_at.is_(None))
         )
     ) or 0
     entries = await safety_service.list_entries(db, campaign_id)

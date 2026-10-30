@@ -23,10 +23,10 @@
  * whatever a player typed.
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { mapImageUrl, mapTileTemplate } from "../../api/maps.js";
+import { mapImageUrl, mapThumbUrl, mapTileTemplate } from "../../api/maps.js";
 import { isPressKey, pressedMarker } from "./mapHit.js";
 
 export const KIND_NAME = {
@@ -34,20 +34,56 @@ export const KIND_NAME = {
   quest: "Quest",
   note: "Note",
   holding: "Holding",
-  portal: "Travel link",
+  portal: "Portal",
   danger: "Danger",
 };
 
 const toLatLng = (x, y) => L.latLng(-y, x);
 const ALWAYS_LABELLED = new Set(["place", "portal"]);
 
-function iconFor({ kind, label, gm, selected, quiet }) {
+// How wide and tall an always-on label is, in screen pixels, and how far
+// below its point it starts (IS-082). Close to `.qmk__label` in Map.css.
+const LABEL_CHAR = 6.3;
+const LABEL_PAD = 12;
+const LABEL_H = 18;
+const LABEL_DROP = 9;
+// Which label wins when two collide: the selected one, the party's, a place,
+// a travel link, then by name so the same two always give the same answer.
+const LABEL_RANK = { selected: 0, party: 1, place: 2, portal: 3 };
+
+/**
+ * Of the always-on labels, the ids that must drop to hover and focus because
+ * a more important one sits on top of them at this zoom (IS-082).
+ * `items` are `{id, rank, text, x, y}` with x, y in screen pixels.
+ */
+export function crowdedLabels(items) {
+  const order = [...items].sort((a, b) => a.rank - b.rank || a.text.localeCompare(b.text) || String(a.id).localeCompare(String(b.id)));
+  const placed = [];
+  const dropped = new Set();
+  for (const it of order) {
+    const w = it.text.length * LABEL_CHAR + LABEL_PAD;
+    const box = { l: it.x - w / 2, r: it.x + w / 2, t: it.y + LABEL_DROP, b: it.y + LABEL_DROP + LABEL_H };
+    if (placed.some((p) => box.l < p.r && box.r > p.l && box.t < p.b && box.b > p.t)) dropped.add(it.id);
+    else placed.push(box);
+  }
+  return dropped;
+}
+
+function iconFor({ kind, label, gm, selected, quiet, opens }) {
   const root = document.createElement("span");
   root.className = "qmk__pt";
   const glyph = document.createElement("span");
   glyph.className = "qmk__glyph";
   glyph.setAttribute("aria-hidden", "true");
   root.appendChild(glyph);
+  if (opens) {
+    // A "+": this marker opens a map of its own.
+    const plus = document.createElement("span");
+    plus.className = "qmk__plus";
+    plus.setAttribute("aria-hidden", "true");
+    plus.textContent = "+";
+    root.appendChild(plus);
+  }
   if (label) {
     const text = document.createElement("span");
     text.className = "qmk__label";
@@ -66,15 +102,19 @@ function iconFor({ kind, label, gm, selected, quiet }) {
 
 /**
  * props:
- *   campaignId, map              the map (width, height, tiles_status, has_image)
+ *   campaignId, map              the map (width, height, tiles_status, has_image,
+ *                                tiles_min_zoom: its lowest level of tiles, #1282)
  *   markers                      the markers to draw (already filtered)
  *   selected                     the selected marker's id, "here", or "trail:<key>"
  *   onSelect(id)
  *   here                         {x, y, label} — where the party is, on this map
- *   trail                        {line: [[x, y]…], places: [{key, x, y, label}]}
+ *   trail                        {lines: [[[x, y]…]…], places: [{key, x, y, label}]};
+ *                                each line is drawn on its own, so the trail can break
  *   placing, onPick({x, y})      adding a marker: the next click picks the spot
  *   onReady(api)                 {center() → {x, y}}
  *   label                        the region's accessible name
+ *   opensMap(markerId) → bool    whether a marker opens a map of its own, for
+ *                                its "+" badge; default: it has a `child_map_id`
  */
 export default function MapCanvas({
   campaignId,
@@ -88,8 +128,12 @@ export default function MapCanvas({
   onPick,
   onReady,
   label,
+  opensMap,
 }) {
   const el = useRef(null);
+  // The map's zoom, only so a zoom redraws the markers: which labels collide
+  // depends on it (IS-082).
+  const [zoom, setZoom] = useState(null);
   const leaflet = useRef(null);
   const layer = useRef(null);
   // The latest handlers, for Leaflet's listeners (bound once per map).
@@ -117,12 +161,23 @@ export default function MapCanvas({
       maxBounds: bounds.pad(0.5),
     });
     if (map.tiles_status === "ready") {
+      // The thumbnail first, under the tiles (#1282): the whole map is on
+      // screen at once, soft, and sharpens as the tiles arrive. A map with no
+      // thumbnail yet simply goes without.
+      // Its own pane, under the tiles: an image overlay's own pane (400) is
+      // above the tile pane (200), and there it hid the sharp tiles for good.
+      lm.createPane("qmapThumb").style.zIndex = "150";
+      const thumb = L.imageOverlay(mapThumbUrl(campaignId, map.id), bounds, { interactive: false, pane: "qmapThumb" }).addTo(lm);
+      thumb.on("error", () => thumb.remove());
       L.tileLayer(mapTileTemplate(campaignId, map.id), {
         tileSize: 256,
         // The layer's own minZoom defaults to 0, and a whole map fits at a
         // negative zoom: without this it hides itself and asks for nothing.
         minZoom: -6,
-        minNativeZoom: 0,
+        // The lowest level the worker cut (#1282): zoomed out, the page reads
+        // that level's few tiles, not every native tile scaled down (an
+        // 8192 × 6144 map was 768 of them). 0 for a map cut before levels.
+        minNativeZoom: Math.min(0, map.tiles_min_zoom ?? 0),
         maxNativeZoom: 0,
         noWrap: true,
         bounds,
@@ -138,6 +193,8 @@ export default function MapCanvas({
       if (!cb.current.placing) return;
       cb.current.onPick?.({ x: Math.round(e.latlng.lng), y: Math.round(-e.latlng.lat) });
     });
+    lm.on("zoomend", () => setZoom(lm.getZoom()));
+    setZoom(lm.getZoom());
     leaflet.current = lm;
     onReady?.({
       center() {
@@ -152,7 +209,7 @@ export default function MapCanvas({
     };
     // onReady is read once per map, like the map itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campaignId, map?.id, map?.tiles_status, drawable, w, h]);
+  }, [campaignId, map?.id, map?.tiles_status, map?.tiles_min_zoom, drawable, w, h]);
 
   // What is drawn on it: redrawn whenever the markers, the selection, the
   // party or the trail change.
@@ -196,9 +253,10 @@ export default function MapCanvas({
         if (focused === id) node.focus({ preventScroll: true });
       }
     };
-    if (trail?.line?.length > 1) {
+    for (const line of trail?.lines ?? []) {
+      if (line.length < 2) continue;
       L.polyline(
-        trail.line.map(([x, y]) => toLatLng(x, y)),
+        line.map(([x, y]) => toLatLng(x, y)),
         { className: "qmap-trail", interactive: false },
       ).addTo(group);
     }
@@ -208,8 +266,42 @@ export default function MapCanvas({
       add(`trail:${p.key}`, p.x, p.y, { kind: "trail", label: p.badge, selected: selected === `trail:${p.key}` }, `The party's trail: ${p.label}`);
     }
     const hereNear = here && markers.find((m) => Math.abs(m.x - here.x) + Math.abs(m.y - here.y) < 24);
+    // Always-on labels that would sit on top of each other at this zoom (IS-082):
+    // the more important one keeps its label, the other drops to hover and focus.
+    // `here.exact`: a label that is already the whole sentence ("The party is in
+    // Kettlebridge", carried up from a map below), not a place to be added to.
+    const hereText = here
+      ? here.exact
+        ? here.label
+        : hereNear
+          ? `The party is here · ${hereNear.label}`
+          : "The party is here"
+      : null;
+    const crowded = (() => {
+      const lm = leaflet.current;
+      if (!lm) return new Set();
+      const at = (x, y) => lm.latLngToContainerPoint(toLatLng(x, y));
+      const items = markers
+        .filter((m) => ALWAYS_LABELLED.has(m.kind) && hereNear?.id !== m.id)
+        .map((m) => ({
+          id: m.id,
+          rank: selected === m.id ? LABEL_RANK.selected : LABEL_RANK[m.kind],
+          text: m.label ?? "",
+          ...at(m.x, m.y),
+        }));
+      if (here) {
+        items.push({
+          id: "here",
+          rank: selected === "here" ? LABEL_RANK.selected : LABEL_RANK.party,
+          text: hereText,
+          ...at(here.x, here.y),
+        });
+      }
+      return crowdedLabels(items);
+    })();
     for (const m of markers) {
       const gm = m.audience?.kind === "gm";
+      const opens = opensMap ? Boolean(opensMap(m.id)) : m.child_map_id != null;
       add(
         m.id,
         m.x,
@@ -223,16 +315,24 @@ export default function MapCanvas({
           // names; a note, a quest, a danger or a holding says it on hover,
           // focus or selection, so close markers don't pile up their labels.
           // A place the party stands in gives its label to the party's.
-          quiet: hereNear?.id === m.id || !ALWAYS_LABELLED.has(m.kind),
+          quiet: hereNear?.id === m.id || !ALWAYS_LABELLED.has(m.kind) || crowded.has(m.id),
+          opens,
         },
-        `${KIND_NAME[m.kind] ?? "Marker"}: ${m.label}${gm ? " (GMs only)" : ""}`,
+        `${KIND_NAME[m.kind] ?? "Marker"}: ${m.label}${gm ? " (GMs only)" : ""}${opens ? ", opens its own map" : ""}`,
       );
     }
     if (here) {
-      const text = hereNear ? `The party is here · ${hereNear.label}` : "The party is here";
-      add("here", here.x, here.y, { kind: "party", label: text, selected: selected === "here" }, text);
+      add(
+        "here",
+        here.x,
+        here.y,
+        { kind: "party", label: hereText, selected: selected === "here", quiet: crowded.has("here") },
+        hereText,
+      );
     }
-  }, [markers, selected, here, trail, drawable, map?.id, map?.tiles_status]);
+    // `zoom` is only here to redraw on a zoom; `opensMap` is read as it stands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [markers, selected, here, trail, drawable, map?.id, map?.tiles_status, zoom]);
 
   // A marker chosen from the list is brought into view.
   useEffect(() => {
@@ -256,9 +356,9 @@ export default function MapCanvas({
     <div
       ref={el}
       className="qmap__canvas"
-      // The map's own shape, capped in height: a wide coast on a phone is a
-      // short strip, not a strip inside a tall empty box.
-      style={{ aspectRatio: `${w} / ${h}` }}
+      // The map's own shape on a wide screen, capped in height; on a phone
+      // the box is most of the screen instead (Map.css, #1286).
+      style={{ "--qmap-ratio": `${w} / ${h}` }}
       role="region"
       aria-label={label}
     />

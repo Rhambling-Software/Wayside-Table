@@ -26,7 +26,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import and_, delete, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -42,6 +42,8 @@ from app.models.map import (
     MapMarkerAudiencePerson,
     TrailStop,
 )
+from app.models.party import Party
+from app.models.session import Session, SessionStatus
 from app.services import files_service
 from app.services.audience_service import Audience
 
@@ -79,22 +81,56 @@ async def create_atlas(
 
 
 async def list_atlases(db: AsyncSession, campaign_id: uuid.UUID) -> list[Atlas]:
+    """The campaign's atlases that are not in the bin."""
     rows = await db.execute(
         select(Atlas)
         .options(selectinload(Atlas.audience_people))
-        .where(Atlas.campaign_id == campaign_id)
+        .where(Atlas.campaign_id == campaign_id, Atlas.deleted_at.is_(None))
         .order_by(Atlas.created_at)
     )
     return list(rows.scalars().all())
 
 
-async def get_atlas(db: AsyncSession, atlas_id: uuid.UUID) -> Atlas | None:
-    rows = await db.execute(
+async def get_atlas(
+    db: AsyncSession, atlas_id: uuid.UUID, *, include_deleted: bool = False
+) -> Atlas | None:
+    """An atlas, or ``None`` when there is none or it is in the bin.
+    ``include_deleted`` is the opt-in of the bin's own routes."""
+    query = (
         select(Atlas)
         .options(selectinload(Atlas.audience_people))
         .where(Atlas.id == atlas_id)
     )
+    if not include_deleted:
+        query = query.where(Atlas.deleted_at.is_(None))
+    rows = await db.execute(query)
     return rows.scalar_one_or_none()
+
+
+async def update_atlas(
+    db: AsyncSession,
+    atlas: Atlas,
+    *,
+    name: str | None = None,
+    audience: Audience | None = None,
+    root_map_id: uuid.UUID | None = None,
+) -> Atlas:
+    """Rename an atlas, change who sees it, or name its first map. The new
+    root must be a live map of this atlas (:class:`MapError`)."""
+    if name is not None:
+        atlas.name = name
+    if audience is not None:
+        atlas.audience_kind = audience.kind
+        atlas.audience_user_id = audience.user_id
+        atlas.audience_party_id = audience.party_id
+        await _set_people(db, atlas, AtlasAudiencePerson, audience)
+    if root_map_id is not None:
+        root = await get_map(db, root_map_id)
+        if root is None or root.atlas_id != atlas.id:
+            raise MapError("The first map has to be a map in this atlas.")
+        atlas.root_map_id = root_map_id
+    await db.flush()
+    return atlas
 
 
 # ── Maps ─────────────────────────────────────────────────────────────────────
@@ -129,10 +165,28 @@ async def create_map(
     return map_
 
 
-async def get_map(db: AsyncSession, map_id: uuid.UUID) -> Map | None:
-    rows = await db.execute(
+def _map_is_live():
+    """A map that is not in the bin, in an atlas that is not in the bin: a
+    binned atlas hides all its maps."""
+    return and_(
+        Map.deleted_at.is_(None),
+        ~exists().where(Atlas.id == Map.atlas_id, Atlas.deleted_at.is_not(None)),
+    )
+
+
+async def get_map(
+    db: AsyncSession, map_id: uuid.UUID, *, include_deleted: bool = False
+) -> Map | None:
+    """A map, or ``None`` when there is none or it (or its atlas) is in the
+    bin. Every read of a map goes through here, so the bin hides it from the
+    picture and the tiles, its markers, links and trail, and a page's "On the
+    map" at once. ``include_deleted`` is the opt-in of the bin's own routes."""
+    query = (
         select(Map).options(selectinload(Map.audience_people)).where(Map.id == map_id)
     )
+    if not include_deleted:
+        query = query.where(_map_is_live())
+    rows = await db.execute(query)
     return rows.scalar_one_or_none()
 
 
@@ -140,10 +194,163 @@ async def list_maps(db: AsyncSession, atlas_id: uuid.UUID) -> list[Map]:
     rows = await db.execute(
         select(Map)
         .options(selectinload(Map.audience_people))
-        .where(Map.atlas_id == atlas_id)
+        .where(Map.atlas_id == atlas_id, _map_is_live())
         .order_by(Map.created_at)
     )
     return list(rows.scalars().all())
+
+
+async def _descendant_map_ids(db: AsyncSession, map_id: uuid.UUID) -> set[uuid.UUID]:
+    """*map_id* and every map reached from it through opening markers
+    (``Map.parent_marker_id``), binned ones included."""
+    seen = {map_id}
+    frontier = {map_id}
+    while frontier:
+        rows = await db.execute(
+            select(Map.id)
+            .join(MapMarker, MapMarker.id == Map.parent_marker_id)
+            .where(MapMarker.map_id.in_(frontier))
+        )
+        frontier = {r for r in rows.scalars().all() if r not in seen}
+        seen |= frontier
+    return seen
+
+
+async def update_map(
+    db: AsyncSession,
+    map_: Map,
+    fields: set[str],
+    *,
+    name: str | None = None,
+    scale_label: str | None = None,
+    audience: Audience | None = None,
+    parent_marker_id: uuid.UUID | None = None,
+) -> Map:
+    """Change the *fields* named (so that an explicit ``None`` clears
+    ``scale_label`` or ``parent_marker_id``). A new parent marker has to be
+    this campaign's, on a live map, and not on this map or one inside it
+    (:class:`MapError`): a map cannot open from itself."""
+    if "name" in fields and name is not None:
+        map_.name = name
+    if "scale_label" in fields:
+        map_.scale_label = scale_label
+    if audience is not None:
+        map_.audience_kind = audience.kind
+        map_.audience_user_id = audience.user_id
+        map_.audience_party_id = audience.party_id
+        await _set_people(db, map_, MapAudiencePerson, audience)
+    if "parent_marker_id" in fields:
+        if parent_marker_id is not None:
+            marker = await get_marker(db, parent_marker_id)
+            host = await get_map(db, marker.map_id) if marker is not None else None
+            if host is None or host.campaign_id != map_.campaign_id:
+                raise MapError("That marker isn't on a map in this campaign.")
+            if marker.map_id in await _descendant_map_ids(db, map_.id):
+                raise MapError(
+                    "A map can't open from a marker on itself or on a map inside it."
+                )
+        map_.parent_marker_id = parent_marker_id
+    await db.flush()
+    return map_
+
+
+async def trash(
+    db: AsyncSession, row: Atlas | Map, *, deleted_by: uuid.UUID | None
+) -> None:
+    """Move an atlas or a map to the bin. Nothing is deleted: the markers, the
+    picture and its tiles stay until the purge."""
+    row.deleted_at = datetime.now(timezone.utc)
+    row.deleted_by_id = deleted_by
+    await db.flush()
+
+
+async def restore(db: AsyncSession, row: Atlas | Map) -> None:
+    row.deleted_at = None
+    row.deleted_by_id = None
+    await db.flush()
+
+
+async def list_trashed(
+    db: AsyncSession, campaign_id: uuid.UUID
+) -> tuple[list[Atlas], list[Map]]:
+    """What the campaign's bin holds: binned atlases, and binned maps in an
+    atlas that is not itself binned (a map inside a binned atlas comes back
+    with the atlas)."""
+    atlases = await db.execute(
+        select(Atlas)
+        .options(selectinload(Atlas.audience_people))
+        .where(Atlas.campaign_id == campaign_id, Atlas.deleted_at.is_not(None))
+        .order_by(Atlas.deleted_at)
+    )
+    maps = await db.execute(
+        select(Map)
+        .options(selectinload(Map.audience_people))
+        .where(
+            Map.campaign_id == campaign_id,
+            Map.deleted_at.is_not(None),
+            ~exists().where(Atlas.id == Map.atlas_id, Atlas.deleted_at.is_not(None)),
+        )
+        .order_by(Map.deleted_at)
+    )
+    return list(atlases.scalars().all()), list(maps.scalars().all())
+
+
+async def purge_trashed(
+    db: AsyncSession, retention_days: int, now: datetime
+) -> tuple[list[Atlas | Map], list[tuple[uuid.UUID, uuid.UUID]]]:
+    """Delete the atlases and maps whose grace period is over. Returns the
+    rows deleted and ``(campaign_id, map_id)`` for every map whose files are
+    to be removed (after the commit). **Does not commit.**
+
+    A trail stop with neither a marker nor a map left would break
+    ``ck_trail_stops_where`` when the FKs set them NULL, so the stops that
+    stand on a purged map, or on a marker of one, are deleted first."""
+    from app.retention import trash_purge_at
+
+    def due(row) -> bool:
+        at = trash_purge_at(row.deleted_at, retention_days)
+        return at is not None and at <= now
+
+    atlases = [
+        a
+        for a in (await db.execute(select(Atlas).where(Atlas.deleted_at.is_not(None))))
+        .scalars()
+        .all()
+        if due(a)
+    ]
+    maps = [
+        m
+        for m in (await db.execute(select(Map).where(Map.deleted_at.is_not(None))))
+        .scalars()
+        .all()
+        if due(m)
+    ]
+    if not atlases and not maps:
+        return [], []
+
+    atlas_ids = [a.id for a in atlases]
+    gone: dict[uuid.UUID, Map] = {m.id: m for m in maps}
+    if atlas_ids:
+        inside = await db.execute(select(Map).where(Map.atlas_id.in_(atlas_ids)))
+        for m in inside.scalars().all():
+            gone[m.id] = m
+    gone_ids = list(gone)
+    if gone_ids:
+        on_these = select(MapMarker.id).where(MapMarker.map_id.in_(gone_ids))
+        await db.execute(
+            delete(TrailStop).where(
+                (TrailStop.map_id.in_(gone_ids)) | (TrailStop.marker_id.in_(on_these))
+            )
+        )
+    files = [(m.campaign_id, m.id) for m in gone.values()]
+    rows: list[Atlas | Map] = [*atlases, *maps]
+    # Bulk deletes, so the database's own cascades do the rest.
+    if gone_ids:
+        await db.execute(delete(Map).where(Map.id.in_(gone_ids)))
+    if atlas_ids:
+        await db.execute(delete(Atlas).where(Atlas.id.in_(atlas_ids)))
+    await db.flush()
+    return rows, files
 
 
 async def upload_map_image(db: AsyncSession, map_: Map, upload) -> Map:
@@ -277,6 +484,27 @@ async def get_marker(db: AsyncSession, marker_id: uuid.UUID) -> MapMarker | None
     return rows.scalar_one_or_none()
 
 
+async def update_marker(
+    db: AsyncSession,
+    marker: MapMarker,
+    changes: dict,
+    *,
+    audience: Audience | None = None,
+) -> MapMarker:
+    """Apply *changes* (column name to value; a ``None`` value clears) to a
+    marker, and *audience* when one is given. The route has decided who may
+    change what."""
+    for key, value in changes.items():
+        setattr(marker, key, value)
+    if audience is not None:
+        marker.audience_kind = audience.kind
+        marker.audience_user_id = audience.user_id
+        marker.audience_party_id = audience.party_id
+        await _set_people(db, marker, MapMarkerAudiencePerson, audience)
+    await db.flush()
+    return marker
+
+
 async def reveal_marker(
     db: AsyncSession, marker: MapMarker, audience: Audience
 ) -> MapMarker:
@@ -332,6 +560,10 @@ async def create_link(
     return link
 
 
+async def get_link(db: AsyncSession, link_id: uuid.UUID) -> MapLink | None:
+    return await db.get(MapLink, link_id)
+
+
 async def list_links_for_markers(
     db: AsyncSession, marker_ids: list[uuid.UUID]
 ) -> list[MapLink]:
@@ -359,30 +591,125 @@ async def add_trail_stop(
     x: float | None = None,
     y: float | None = None,
     days_on_road: int | None = None,
+    jumped: bool = False,
     created_by: uuid.UUID | None,
 ) -> TrailStop:
     if marker_id is None and (map_id is None or x is None or y is None):
         raise MapError("A trail stop needs a marker, or a map and a position.")
+    if marker_id is not None:
+        # The stop keeps the marker's place as well as the marker (#1263): the
+        # marker may be removed later, and the stop must still stand somewhere.
+        marker = await get_marker(db, marker_id)
+        if marker is None:
+            raise MapError("That marker isn't there.")
+        map_id, x, y = marker.map_id, marker.x, marker.y
+        marker_audience_kind = marker.audience_kind
+    else:
+        marker_audience_kind = None
     stop = TrailStop(
         party_id=party_id,
         session_id=session_id,
+        after_session_number=await _trail_position(db, party_id, session_id),
         marker_id=marker_id,
+        marker_audience_kind=marker_audience_kind,
         map_id=map_id,
         x=x,
         y=y,
         days_on_road=days_on_road,
+        jumped=jumped,
         created_by=created_by,
+        # The time of this call, not the transaction's: stops entered in one
+        # transaction would otherwise tie, and their order is the trail's.
+        created_at=datetime.now(timezone.utc),
     )
     db.add(stop)
     await db.flush()
     return stop
 
 
+async def remove_marker(db: AsyncSession, marker: MapMarker) -> None:
+    """Delete a marker. The stops that stand at it keep its place (#1263), and
+    with it who could see the marker *now*: written here, just before the
+    delete, so a marker narrowed or revealed since the stop was made leaves the
+    stop no more visible than the marker was."""
+    await db.execute(
+        update(TrailStop)
+        .where(TrailStop.marker_id == marker.id)
+        .values(marker_audience_kind=marker.audience_kind)
+    )
+    await db.delete(marker)
+    await db.flush()
+
+
+async def get_trail_stop(db: AsyncSession, stop_id: uuid.UUID) -> TrailStop | None:
+    return await db.get(TrailStop, stop_id)
+
+
+#: The sessions a stop "between sessions" can come after: the ones played, as
+#: the "Where did the party end up?" form lists them.
+PLAYED = (SessionStatus.completed, SessionStatus.in_progress)
+
+
+async def _trail_position(
+    db: AsyncSession, party_id: uuid.UUID, session_id: uuid.UUID | None
+) -> int | None:
+    """``after_session_number`` for a new stop (#1269): its session's number,
+    or, between sessions, the number of the last session the party's campaign
+    has played. None before the first."""
+    if session_id is not None:
+        return await db.scalar(select(Session.number).where(Session.id == session_id))
+    return await db.scalar(
+        select(func.max(Session.number))
+        .join(Party, Party.campaign_id == Session.campaign_id)
+        .where(Party.id == party_id, Session.status.in_(PLAYED))
+    )
+
+
+def trail_order():
+    """The trail's order (#1269): by the session a stop comes after, a
+    session's own stops before those made between it and the next, then where
+    a GM moved it in that group (#1275), then as they were entered."""
+    return (
+        TrailStop.after_session_number.asc().nulls_first(),
+        TrailStop.session_id.is_(None),
+        TrailStop.position.asc().nulls_last(),
+        TrailStop.created_at,
+        TrailStop.id,
+    )
+
+
+def _group(stop: TrailStop) -> tuple:
+    """The stops a stop can move among: its session's own, or those between
+    the same two sessions."""
+    return (stop.after_session_number, stop.session_id is None)
+
+
+async def move_trail_stop(
+    db: AsyncSession, stop: TrailStop, direction: str
+) -> list[TrailStop]:
+    """Move *stop* one place earlier or later among its group (#1275), and
+    number the whole group so the order holds. A stop does not leave its
+    session: that is where the trail puts it."""
+    trail = await list_trail(db, stop.party_id)
+    group = [s for s in trail if _group(s) == _group(stop)]
+    at = next(i for i, s in enumerate(group) if s.id == stop.id)
+    to = at - 1 if direction == "earlier" else at + 1
+    if not 0 <= to < len(group):
+        raise MapError(
+            "It is already the first stop of its session."
+            if direction == "earlier"
+            else "It is already the last stop of its session."
+        )
+    group[at], group[to] = group[to], group[at]
+    for i, s in enumerate(group):
+        s.position = i
+    await db.flush()
+    return group
+
+
 async def list_trail(db: AsyncSession, party_id: uuid.UUID) -> list[TrailStop]:
     rows = await db.execute(
-        select(TrailStop)
-        .where(TrailStop.party_id == party_id)
-        .order_by(TrailStop.created_at)
+        select(TrailStop).where(TrailStop.party_id == party_id).order_by(*trail_order())
     )
     return list(rows.scalars().all())
 
@@ -416,6 +743,16 @@ async def _set_people(db: AsyncSession, owner, model, audience: Audience) -> Non
 __all__ = [
     "MapError",
     "add_trail_stop",
+    "get_link",
+    "get_trail_stop",
+    "list_trashed",
+    "purge_trashed",
+    "remove_marker",
+    "restore",
+    "trash",
+    "update_atlas",
+    "update_map",
+    "update_marker",
     "create_atlas",
     "create_link",
     "create_map",

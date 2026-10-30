@@ -39,6 +39,30 @@ export const uploadMapImage = (campaignId, mapId, file) => {
 /** The private route for a map's whole image (a map whose tiles aren't cut yet). */
 export const mapImageUrl = (campaignId, mapId) => `${base(campaignId)}/maps/${mapId}/image`;
 
+/** The map's 1024px picture for small uses (a 404 until its tiles are cut). */
+export const mapThumbUrl = (campaignId, mapId) => `${base(campaignId)}/maps/${mapId}/thumb`;
+
+/** `{name?, scale_label?, audience?, parent_marker_id?}` (GM): any subset; null clears the level name. */
+export const updateMap = (campaignId, mapId, data) => request(`${base(campaignId)}/maps/${mapId}`, json("PATCH", data));
+
+/** `{name?, audience?, root_map_id?}` (GM): any subset. */
+export const updateAtlas = (campaignId, atlasId, data) =>
+  request(`${base(campaignId)}/atlases/${atlasId}`, json("PATCH", data));
+
+/** Delete moves a map (or an atlas, and its maps) to the bin; restore brings it back. */
+export const deleteMap = (campaignId, mapId) =>
+  request(`${base(campaignId)}/maps/${mapId}`, { method: "DELETE", cache: false });
+export const deleteAtlas = (campaignId, atlasId) =>
+  request(`${base(campaignId)}/atlases/${atlasId}`, { method: "DELETE", cache: false });
+export const restoreMap = (campaignId, mapId) =>
+  request(`${base(campaignId)}/maps/${mapId}/restore`, { method: "POST", cache: false });
+export const restoreAtlas = (campaignId, atlasId) =>
+  request(`${base(campaignId)}/atlases/${atlasId}/restore`, { method: "POST", cache: false });
+
+/** The bin (GM): `[{kind: "atlas"|"map", id, name, atlas_id, atlas_name, deleted_at, deleted_by, purge_at}]`. */
+export const fetchMapsBin = (campaignId, options = {}) =>
+  request(`${base(campaignId)}/maps-bin`, { cache: false, ...options });
+
 /** Leaflet's tile template for a map, through the private tiles route. */
 export const mapTileTemplate = (campaignId, mapId) => `${base(campaignId)}/maps/${mapId}/tiles/{z}/{x}/{y}`;
 
@@ -51,6 +75,10 @@ export const fetchMarkers = (campaignId, mapId, options = {}) =>
 export const createMarker = (campaignId, mapId, data) =>
   request(`${base(campaignId)}/maps/${mapId}/markers`, json("POST", data));
 
+/** Any of `label, line, kind, lore_entry_id, child_map_id, org_entry_id, x, y, audience`; null clears `line` and the links. */
+export const updateMarker = (campaignId, markerId, data) =>
+  request(`${base(campaignId)}/markers/${markerId}`, json("PATCH", data));
+
 export const deleteMarker = (campaignId, markerId) =>
   request(`${base(campaignId)}/markers/${markerId}`, { method: "DELETE", cache: false });
 
@@ -61,7 +89,14 @@ export const revealMarker = (campaignId, markerId, audience) =>
 export const undoRevealMarker = (campaignId, markerId) =>
   request(`${base(campaignId)}/markers/${markerId}/reveal/undo`, { method: "POST", cache: false });
 
-/** Travel links with an end on this map: `[{id, note, ends: [{marker_id, label, map_id, map_name}, …]}]`. */
+/** `{from_marker_id, to_marker_id, note?, audience?: {kind: "table"|"gm"}}` (GM); one end is on `mapId`. */
+export const createLink = (campaignId, mapId, data) =>
+  request(`${base(campaignId)}/maps/${mapId}/links`, json("POST", data));
+
+export const deleteLink = (campaignId, linkId) =>
+  request(`${base(campaignId)}/links/${linkId}`, { method: "DELETE", cache: false });
+
+/** Travel links with an end on this map: `[{id, note, audience, ends: [{marker_id, label, map_id, map_name}, …]}]`. */
 export const fetchLinks = (campaignId, mapId, options = {}) =>
   request(`${base(campaignId)}/maps/${mapId}/links`, { cache: false, ...options });
 
@@ -78,6 +113,14 @@ export const fetchTrail = (campaignId, partyId, options = {}) =>
 
 export const addTrailStop = (campaignId, partyId, data) =>
   request(`${base(campaignId)}/parties/${partyId}/trail`, json("POST", data));
+
+/** Move a stop one place `"earlier"` or `"later"` among its session's stops (GM, #1275). */
+export const moveTrailStop = (campaignId, partyId, stopId, direction) =>
+  request(`${base(campaignId)}/parties/${partyId}/trail/${stopId}/move`, json("POST", { direction }));
+
+/** Take a stop off a party's trail (GM). */
+export const deleteTrailStop = (campaignId, partyId, stopId) =>
+  request(`${base(campaignId)}/parties/${partyId}/trail/${stopId}`, { method: "DELETE", cache: false });
 
 /** A map's own address in the app, optionally with a marker selected. */
 export const mapHref = (campaignId, mapId, markerId) =>

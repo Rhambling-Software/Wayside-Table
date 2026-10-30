@@ -814,6 +814,10 @@ async def test_a_map_uploaded_on_its_side_is_stored_and_measured_upright(
     # Its tiles are cut from the stored picture: three across and two down.
     tiles = files_service.map_tile_dir(m.campaign_id, m.id)
     assert sorted(str(p.relative_to(tiles)) for p in tiles.rglob("*.jpg")) == [
+        # The lower levels (#1282): 300 × 150, two across; 150 × 75, one.
+        "-1/0/0.jpg",
+        "-1/1/0.jpg",
+        "-2/0/0.jpg",
         "0/0/0.jpg",
         "0/0/1.jpg",
         "0/1/0.jpg",

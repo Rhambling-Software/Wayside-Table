@@ -58,6 +58,7 @@ def client():
         ("/mockups/a/", "../a"),
         ("/mockups/b/", "../b"),
         ("/players/", "../players"),
+        ("/names/", "../names"),
     ],
 )
 def test_a_trailing_slash_redirects_relatively(client, path, location):

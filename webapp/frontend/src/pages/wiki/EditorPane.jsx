@@ -31,10 +31,12 @@
  *   text in this pane is already only what the writer may read.
  */
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AudienceMenu, Button, Field, Icon, Segmented, useOnClickOutside } from "../../ui/index.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
-import { acInsert, acItems, acQuery, applyTool, htmlToMarkdown, markerFor } from "../../wiki/editorText.js";
+import { acInsert, acItems, acMaps, acQuery, applyTool, htmlToMarkdown, markerFor } from "../../wiki/editorText.js";
+import { mapEmbedLoader } from "../../wiki/MapEmbed.jsx";
+import { caretPoint } from "../../wiki/caretPoint.js";
 import { bringPictureIn, loreFileUrl, uploadLoreAttachment } from "../../api/campaigns.js";
 import { bringIntoText, hostOf, outsidePictures } from "../../wiki/outsidePictures.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
@@ -158,6 +160,13 @@ function BlockPicker({ roster, isGm, onDone }) {
   );
 }
 
+/** "3 pages and 1 map", for the menu's live line. */
+function matchCount(pages, maps) {
+  const parts = [`${pages} page${pages === 1 ? "" : "s"}`];
+  if (maps) parts.push(`${maps} map${maps === 1 ? "" : "s"}`);
+  return parts.join(" and ");
+}
+
 export default function EditorPane({
   value,
   onChange,
@@ -214,16 +223,56 @@ export default function EditorPane({
 
   /* `[[` autocomplete */
   const query = caret != null && caret !== acClosedAt ? acQuery(value, caret) : null;
-  const items = query != null ? acItems(query, entries) : [];
+  // The campaign's maps, for `![[Map: …]]` (#1277): fetched the first time
+  // the menu opens, and only if it does.
+  const mapLoader = useMemo(() => (campaignId ? mapEmbedLoader(campaignId) : null), [campaignId]);
+  const [maps, setMaps] = useState(null);
+  const wantMaps = query != null && mapLoader && maps === null;
+  useEffect(() => {
+    if (!wantMaps) return undefined;
+    let alive = true;
+    mapLoader
+      .load()
+      .then((all) => alive && setMaps(all ?? []))
+      .catch(() => alive && setMaps([]));
+    return () => {
+      alive = false;
+    };
+  }, [wantMaps, mapLoader]);
+  const found = query != null ? acMaps(query, maps) : { only: false, maps: [] };
+  const items = query != null && !found.only ? acItems(query, entries) : [];
   const options =
     query != null
       ? [
           ...items.map((e) => ({ title: e.title, type: ENTRY_TYPE_LABELS[e.entry_type] ?? e.entry_type })),
-          ...(query.trim() ? [{ title: query.trim(), type: "New page", create: true }] : []),
+          ...found.maps.map((m) => ({ title: m.title, type: "Map" })),
+          ...(query.trim() && !found.only ? [{ title: query.trim(), type: "New page", create: true }] : []),
         ]
       : [];
   const acOpen = options.length > 0;
   const active = Math.min(acActive, Math.max(0, options.length - 1));
+
+  // The menu opens under the line being typed, inside the pane, and above the
+  // line when there is no room below it (#1261). Where nothing can be measured
+  // it keeps the stylesheet's place under the box's top edge.
+  const acMenu = useRef(null);
+  const placeMenu = () => {
+    const menu = acMenu.current;
+    const el = ta.current;
+    if (!menu || !el) return;
+    const at = caretPoint(el, caret ?? value.length);
+    if (!at) return;
+    const gap = 4;
+    const pane = el.parentElement?.clientWidth ?? el.clientWidth;
+    const left = Math.max(gap, Math.min(el.offsetLeft + at.left, pane - menu.offsetWidth - gap));
+    const below = el.offsetTop + at.top + at.height + gap;
+    const roomBelow = el.offsetTop + el.clientHeight - below;
+    const above = el.offsetTop + at.top - menu.offsetHeight - gap;
+    const top = roomBelow < menu.offsetHeight && above >= el.offsetTop ? above : below;
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+  };
+  useLayoutEffect(placeMenu);
 
   const pick = (opt) => {
     const out = acInsert(value, caret ?? value.length, opt.title);
@@ -590,9 +639,10 @@ export default function EditorPane({
             onSelect={trackCaret}
             onClick={trackCaret}
             onPaste={onPaste}
+            onScroll={acOpen ? placeMenu : undefined}
           />
           {acOpen && (
-            <div className="ed-ac" role="listbox" id={listId} aria-label="Link to a page">
+            <div ref={acMenu} className="ed-ac" role="listbox" id={listId} aria-label="Link to a page">
               {options.map((o, i) => (
                 <button
                   key={`${o.title}-${i}`}
@@ -615,13 +665,13 @@ export default function EditorPane({
           )}
           <span className="sr-only" id={liveId} role="status">
             {acOpen
-              ? `${items.length} page${items.length === 1 ? "" : "s"} match “${query}”. Enter links the first, arrow keys choose, Escape closes.`
+              ? `${matchCount(items.length, found.maps.length)} match “${query}”. Enter links the first, arrow keys choose, Escape closes.`
               : ""}
           </span>
         </div>
         <div className="ed-pane__pre" aria-label="Preview">
           {value.trim() ? (
-            <WikiText text={value} resolveLink={resolveLink} wantedHref={wantedHref} idPrefix="pv-" />
+            <WikiText text={value} resolveLink={resolveLink} wantedHref={wantedHref} campaignId={campaignId} idPrefix="pv-" />
           ) : (
             <p className="faint">Nothing written yet.</p>
           )}

@@ -18,13 +18,15 @@ tile is exactly as private as the map it was cut from and is served through
 the same private-files route the page's ``GET .../maps/{id}/tiles/{z}/{x}/{y}``
 answers with ``X-Accel-Redirect``.
 
-**One zoom level.** This cuts the image at its native resolution into
-``256`` px tiles (``z = 0``); it does not build the downsampled levels a
-very large map wants for "zoomed all the way out". The tile pyramid's
-address (``z/x/y``) and ``tiles_status`` are exactly what a Leaflet-based
-page (P7) needs to start reading tiles; adding lower-resolution levels later
-is additive and does not move anything this PR ships. Said here rather than
-claimed as done — see the PR description and the report.
+**A pyramid (#1282).** The image is cut at its native resolution into
+``256`` px tiles (``z = 0``), and then at half that, a quarter, and so on
+(``z = -1, -2, …``) until the whole map fits in one tile. A map opened
+zoomed out to fit the screen reads the level that fits, a few dozen tiles,
+not every native tile scaled down: an 8192 × 6144 map was 768 tiles and 10
+to 15 seconds before it was drawn. ``levels.json`` in the tile directory,
+written last, says the lower levels are complete (``{"min_zoom": -n}``); a
+map without it is read at ``z = 0`` alone, as before, until
+:func:`backfill_map_thumbs` cuts its levels.
 """
 
 from __future__ import annotations
@@ -89,6 +91,83 @@ def cut_tiles(img) -> Iterator[tuple[int, int, bytes]]:
             out = io.BytesIO()
             tile.save(out, format="JPEG", quality=85)
             yield x0 // TILE_SIZE, y0 // TILE_SIZE, out.getvalue()
+
+
+def lowest_zoom(width: int, height: int) -> int:
+    """The lowest zoom level a map of *width* × *height* is cut at (#1282): 0,
+    or minus the number of halvings that bring its longest side within one
+    tile."""
+    n, side = 0, max(width, height)
+    while side > TILE_SIZE:
+        side = (side + 1) // 2
+        n += 1
+    return -n
+
+
+def cut_lower_levels(img) -> Iterator[tuple[int, int, int, bytes]]:
+    """``(z, column, row, JPEG bytes)`` for every tile of the levels below
+    zoom 0 (#1282): the picture halved, then halved again, until it fits in
+    one tile, each level cut as :func:`cut_tiles` cuts zoom 0. Pure, like
+    :func:`cut_tiles`. Each level is made from the one above it, so the full
+    picture is reduced once and every later level is a quarter of the last."""
+    from PIL import Image
+
+    level = img.convert("RGB")
+    for z in range(-1, lowest_zoom(*img.size) - 1, -1):
+        level = level.resize(
+            ((level.width + 1) // 2, (level.height + 1) // 2),
+            Image.Resampling.LANCZOS,
+        )
+        for col, row, data in cut_tiles(level):
+            yield z, col, row, data
+
+
+def write_lower_levels(tile_dir: Path, img) -> int:
+    """Cut and store the levels below zoom 0, then ``levels.json``, which says
+    they are complete; a map is read at its lower levels only once that file
+    is there. Returns the tiles written."""
+    written = 0
+    for z, col, row, data in cut_lower_levels(img):
+        col_dir = tile_dir / str(z) / str(col)
+        col_dir.mkdir(parents=True, exist_ok=True)
+        (col_dir / f"{row}.jpg").write_bytes(data)
+        written += 1
+    marker = tile_dir / "levels.json"
+    partial = tile_dir / "levels.json.partial"
+    partial.write_text(json.dumps({"min_zoom": lowest_zoom(*img.size)}))
+    partial.replace(marker)
+    return written
+
+
+#: The longest side of a map's thumbnail, in pixels (#1263).
+THUMB_SIZE = 1024
+THUMB_QUALITY = 80
+
+
+def make_thumbnail(img) -> bytes:
+    """JPEG bytes of *img* scaled to fit ``THUMB_SIZE`` on its longest side
+    (never enlarged). Pure, like :func:`cut_tiles`."""
+    import io
+
+    from PIL import Image
+
+    thumb = img.convert("RGB")
+    thumb.thumbnail((THUMB_SIZE, THUMB_SIZE), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    thumb.save(out, format="JPEG", quality=THUMB_QUALITY)
+    return out.getvalue()
+
+
+def write_thumbnail(campaign_id: uuid.UUID, map_id: uuid.UUID, data: bytes) -> None:
+    """Store a thumbnail whole or not at all: a half-written one would be
+    served."""
+    from app.services import files_service
+
+    path = files_service.map_thumb_path(campaign_id, map_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name("thumb.jpg.partial")
+    partial.write_bytes(data)
+    partial.replace(path)
 
 
 #: How long a map task waits in its slot for another's picture before it
@@ -282,6 +361,8 @@ async def _cut_map_tiles_async(map_id: str) -> dict:
                     col_dir.mkdir(parents=True, exist_ok=True)
                     (col_dir / f"{row}.jpg").write_bytes(data)
                     tiles_written += 1
+                tiles_written += write_lower_levels(tile_dir, img)
+                write_thumbnail(m.campaign_id, m.id, make_thumbnail(img))
 
             m.tiles_status = "ready"
             m.tiles_failure_reason = None
@@ -296,6 +377,67 @@ async def _cut_map_tiles_async(map_id: str) -> dict:
                 await db.commit()
             logger.warning("cut_map_tiles %s failed: %s", map_id, exc)
             return {"status": "failed", "map_id": map_id, "error": str(exc)}
+
+
+# ── Thumbnails for maps cut before there were any (#1263) ───────────────────
+
+
+@celery_app.task(name="app.tasks.map_tiles.backfill_map_thumbs")
+def backfill_map_thumbs() -> dict:
+    """Write the thumbnail, and cut the zoom levels below 0 (#1282), of every
+    map that has its picture and tiles but not those, a map at a time under
+    the same lock the cutting takes. Safe to run any time and as often as
+    wanted: it does nothing for a map that has both. It is on the beat schedule (daily), and the deploy can run it at
+    once: ``celery -A app.tasks.celery_app call
+    app.tasks.map_tiles.backfill_map_thumbs``. When the lock is busy it stops
+    and the next run carries on."""
+    return asyncio.run(_backfill_map_thumbs())
+
+
+async def _backfill_map_thumbs() -> dict:
+    from sqlalchemy import select
+
+    from app.models.map import Map
+    from app.services import files_service
+
+    counts = {"written": 0, "levels": 0, "failed": 0, "busy": 0}
+    async with task_session() as db:
+        rows = (
+            await db.execute(
+                select(Map.id, Map.campaign_id, Map.image_path).where(
+                    Map.tiles_status == "ready",
+                    Map.image_path.is_not(None),
+                    Map.deleted_at.is_(None),
+                )
+            )
+        ).all()
+    for map_id, campaign_id, image_path in rows:
+        tile_dir = files_service.map_tile_dir(campaign_id, map_id)
+        need_thumb = not files_service.map_thumb_path(campaign_id, map_id).is_file()
+        need_levels = not (tile_dir / "levels.json").is_file()
+        if not (need_thumb or need_levels):
+            continue
+        source = files_service.absolute_path(campaign_id, image_path)
+        if not source.is_file():
+            continue
+        try:
+            with one_map_at_a_time():
+                from PIL import Image
+
+                with Image.open(source) as img:
+                    if need_thumb:
+                        write_thumbnail(campaign_id, map_id, make_thumbnail(img))
+                        counts["written"] += 1
+                    if need_levels:
+                        write_lower_levels(tile_dir, img)
+                        counts["levels"] += 1
+        except MapLockBusy:
+            counts["busy"] += 1
+            break
+        except Exception as exc:  # noqa: BLE001 — one bad picture must not stop the rest
+            counts["failed"] += 1
+            logger.warning("backfill_map_thumbs %s failed: %s", map_id, exc)
+    return counts
 
 
 # ── A map's picture that came in an import (#991, export schema 18) ─────────
