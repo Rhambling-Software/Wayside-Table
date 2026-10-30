@@ -164,7 +164,10 @@ export default function MapCanvas({
       // The thumbnail first, under the tiles (#1282): the whole map is on
       // screen at once, soft, and sharpens as the tiles arrive. A map with no
       // thumbnail yet simply goes without.
-      const thumb = L.imageOverlay(mapThumbUrl(campaignId, map.id), bounds, { interactive: false }).addTo(lm);
+      // Its own pane, under the tiles: an image overlay's own pane (400) is
+      // above the tile pane (200), and there it hid the sharp tiles for good.
+      lm.createPane("qmapThumb").style.zIndex = "150";
+      const thumb = L.imageOverlay(mapThumbUrl(campaignId, map.id), bounds, { interactive: false, pane: "qmapThumb" }).addTo(lm);
       thumb.on("error", () => thumb.remove());
       L.tileLayer(mapTileTemplate(campaignId, map.id), {
         tileSize: 256,
@@ -353,9 +356,9 @@ export default function MapCanvas({
     <div
       ref={el}
       className="qmap__canvas"
-      // The map's own shape, capped in height: a wide coast on a phone is a
-      // short strip, not a strip inside a tall empty box.
-      style={{ aspectRatio: `${w} / ${h}` }}
+      // The map's own shape on a wide screen, capped in height; on a phone
+      // the box is most of the screen instead (Map.css, #1286).
+      style={{ "--qmap-ratio": `${w} / ${h}` }}
       role="region"
       aria-label={label}
     />
