@@ -150,7 +150,7 @@ function WikiLink({ token, resolveLink }) {
   return (
     <a className={cx("wtx-link", resolved.gm && "wtx-link--gm")} href={resolved.href}>
       {shown}
-      {resolved.gm && <span className="wtx-vh"> (GM only)</span>}
+      {resolved.gm && <span className="wtx-vh"> (GMs only)</span>}
     </a>
   );
 }

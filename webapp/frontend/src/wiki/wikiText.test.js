@@ -135,7 +135,7 @@ describe("parseWikiDoc — the ::: asides", () => {
   it("treats an unresolvable header as unknown, which reads as a GM block", () => {
     const { blocks } = parseWikiDoc(":::mystery\nWhat is this.\n:::");
     expect(blocks[0].kind).toBe("unknown");
-    expect(asideLabel(blocks[0])).toMatch(/GM only/);
+    expect(asideLabel(blocks[0])).toMatch(/GMs only/);
   });
 
   it("never treats a line that only starts with ::: mid-sentence as a marker", () => {
@@ -175,7 +175,7 @@ describe("parseWikiDoc — footnotes", () => {
 
 describe("asideLabel", () => {
   it("labels gm, for, and party asides", () => {
-    expect(asideLabel({ kind: "gm" })).toBe("GM only · players can’t see this");
+    expect(asideLabel({ kind: "gm" })).toBe("GMs only · players can’t see this");
     expect(asideLabel({ kind: "for", who: ["Ossian Vale"] })).toBe("For Ossian Vale and the GM");
     expect(asideLabel({ kind: "for", who: ["@Priya"] })).toBe("For Priya and the GM");
     expect(asideLabel({ kind: "party", party: null })).toBe("The party and the GM");

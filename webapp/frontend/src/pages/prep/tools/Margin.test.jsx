@@ -414,7 +414,7 @@ describe("the lookups (IS-171, IS-172)", () => {
     const drawer = await openDrawer("Rules & bestiary");
     await userEvent.type(within(drawer).getByRole("searchbox", { name: "Search rules and bestiary" }), "poison");
     expect(await within(drawer).findByText("Bestiary")).toBeInTheDocument();
-    expect(within(drawer).getByText("Creature · GM only")).toBeInTheDocument();
+    expect(within(drawer).getByText("Creature · GMs only")).toBeInTheDocument();
     expect(searchApi.searchCampaign).toHaveBeenCalledWith("c-1", "poison", expect.objectContaining({ kinds: ["rule"] }));
     await userEvent.click(within(drawer).getByRole("button", { name: "Insert Blackfen adder" }));
     expect(prepApi.insertPrepItem).toHaveBeenCalledWith("s-14", { kind: "rule", reference_entry_id: "ref-1" });
@@ -489,7 +489,7 @@ describe("reading a result before inserting it (#1020, IS-472)", () => {
     expect(contentPacksApi.fetchReferenceEntry).toHaveBeenCalledWith("ref-1", { campaignId: "c-1" });
     expect(await within(preview).findByText("A small amphibious snake that hunts the reed beds.")).toBeInTheDocument();
     expect(within(preview).getByText("animal · amphibious")).toBeInTheDocument();
-    expect(within(preview).getByText("GM only")).toBeInTheDocument();
+    expect(within(preview).getByText("GMs only")).toBeInTheDocument();
     // The list is out of the way, and the search box is still there.
     expect(within(drawer).queryByRole("button", { name: "Insert Treat Poison" })).not.toBeInTheDocument();
     expect(within(drawer).getByRole("searchbox", { name: "Search rules and bestiary" })).toHaveValue("adder");

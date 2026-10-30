@@ -406,7 +406,7 @@ const SOURCES = [
 
 /** A campaign's own two members (CA-117, replaced). */
 export const CAMPAIGN_WHO = [
-  { value: "gm", label: "GM only" },
+  { value: "gm", label: "GMs only" },
   { value: "members", label: "Everyone here" },
 ];
 

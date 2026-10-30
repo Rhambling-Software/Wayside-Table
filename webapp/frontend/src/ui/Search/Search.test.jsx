@@ -154,7 +154,7 @@ describe("Search", () => {
     render(<Demo start="tide" results={hits} />);
     const [first, second] = rows();
     expect(within(first).getByText("Spoken")).toHaveClass("chip");
-    expect(within(second).getByText("GM only")).toHaveClass("chip--gm");
+    expect(within(second).getByText("GMs only")).toHaveClass("chip--gm");
   });
 
   it("shows three of a group and offers the rest, when it has somewhere to send them", () => {

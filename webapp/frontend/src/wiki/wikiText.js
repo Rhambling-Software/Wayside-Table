@@ -468,5 +468,5 @@ export function asideLabel(node) {
   if (node.kind === "party") return node.party ? `${node.party} and the GM` : "The party and the GM";
   // "gm" and "unknown" (a block reaching this reader that resolved to
   // nobody, which means this reader could only be a GM) read the same way.
-  return "GM only · players can’t see this";
+  return "GMs only · players can’t see this";
 }

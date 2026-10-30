@@ -90,7 +90,7 @@ export default function Recent() {
                 </div>
                 <div className="list__sub">
                   {nameOf(c.actor_id)} {VERB[c.kind] ?? "changed"} it · {agoText(c.created_at)}
-                  {c.is_gm_only && <span className="chip chip--gm"> GM only</span>}
+                  {c.is_gm_only && <span className="chip chip--gm"> GMs only</span>}
                 </div>
               </div>
               {c.kind === "deleted" && (

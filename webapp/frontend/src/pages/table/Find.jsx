@@ -172,7 +172,7 @@ export function Find({ cards, numbers, campaignId, onPickCard, onOpenEntry, onCl
               >
                 <span className="find__t">
                   {marked(item.title, value)}
-                  {item.gm && <span className="tag find__gm">GM only</span>}
+                  {item.gm && <span className="tag find__gm">GMs only</span>}
                 </span>
                 <span className="find__badge">{SECTION_BADGE[item.type]}</span>
                 {item.meta && <span className="find__meta">{marked(item.meta, value)}</span>}

@@ -167,7 +167,7 @@ export function ResultRows({ rows, q, onOpen, onRowKeyDown, linkAs: LinkAs }) {
                 {r.spoken && <Chip icon="record">Spoken</Chip>}
                 {r.gm && (
                   <Chip kind="gm" icon="gm-only">
-                    GM only
+                    GMs only
                   </Chip>
                 )}
               </span>

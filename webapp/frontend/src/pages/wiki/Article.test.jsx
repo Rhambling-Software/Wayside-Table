@@ -143,7 +143,7 @@ describe("Article — GM block visibility (never filtered client-side)", () => {
 
     expect(await screen.findByRole("heading", { name: "Odile Marsh" })).toBeInTheDocument();
     expect(screen.getByText("She is secretly loyal to the Tidewatch.")).toBeInTheDocument();
-    expect(screen.getByText(/GM only/)).toBeInTheDocument();
+    expect(screen.getByText(/GMs only/)).toBeInTheDocument();
   });
 
   // A real-stack render check once showed each block twice — traced to a
@@ -159,7 +159,7 @@ describe("Article — GM block visibility (never filtered client-side)", () => {
     await screen.findByRole("heading", { name: "Odile Marsh" });
     expect(screen.getAllByText("Only one of these.")).toHaveLength(1);
     expect(screen.getAllByText("Only one of these too.")).toHaveLength(1);
-    expect(screen.getAllByText(/GM only/)).toHaveLength(1);
+    expect(screen.getAllByText(/GMs only/)).toHaveLength(1);
   });
 
   it("shows no GM block on Priya's copy — the server never sent it", async () => {
@@ -174,7 +174,7 @@ describe("Article — GM block visibility (never filtered client-side)", () => {
 
     expect(await screen.findByRole("heading", { name: "Odile Marsh" })).toBeInTheDocument();
     expect(screen.queryByText("She is secretly loyal to the Tidewatch.")).not.toBeInTheDocument();
-    expect(screen.queryByText(/GM only/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/GMs only/)).not.toBeInTheDocument();
   });
 });
 

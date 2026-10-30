@@ -240,7 +240,7 @@ describe("Front — a populated wiki", () => {
       },
     });
     const row = await screen.findByText("Mercy Adlam");
-    expect(row.closest("li")).toHaveTextContent("GM only");
+    expect(row.closest("li")).toHaveTextContent("GMs only");
   });
 });
 

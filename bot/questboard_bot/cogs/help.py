@@ -50,9 +50,9 @@ COMMANDS: list[tuple[str, str]] = [
     ("/unlink", "Disconnect your Quest Board account."),
     (
         "/record start <session>",
-        "Start recording your voice channel for transcription. GM only.",
+        "Start recording your voice channel for transcription. GMs only.",
     ),
-    ("/record stop", "Stop recording and send the audio for transcription. GM only."),
+    ("/record stop", "Stop recording and send the audio for transcription. GMs only."),
 ]
 
 _HELP_FOOTER = (

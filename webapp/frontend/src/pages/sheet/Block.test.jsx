@@ -105,7 +105,7 @@ describe("Block", () => {
     const { container } = render(<Block stats={ODILE_STATS} gm />);
     const perception = screen.getByText("Perception").closest("p");
     expect(perception).toHaveClass("gmline");
-    expect(within(perception).getByText("(GM only)")).toBeInTheDocument();
+    expect(within(perception).getByText("(GMs only)")).toBeInTheDocument();
     const traits = screen.getByText("Unique").closest("div");
     expect(traits).not.toHaveClass("gmline");
     expect(within(traits).getByText("(the party may see)")).toBeInTheDocument();
@@ -120,7 +120,7 @@ describe("Block", () => {
   it("draws a player's lines with no marks at all", () => {
     render(<Block stats={PLAYER_STATS} />);
     expect(screen.getByText("Survey rod")).toBeInTheDocument();
-    expect(screen.queryByText("(GM only)")).not.toBeInTheDocument();
+    expect(screen.queryByText("(GMs only)")).not.toBeInTheDocument();
     expect(screen.queryByText(/the party may see/)).not.toBeInTheDocument();
   });
 
@@ -140,7 +140,7 @@ describe("Block", () => {
 
   it("has a legend in the drawing's words", () => {
     render(<Legend />);
-    expect(screen.getByText("GM only until shown")).toBeInTheDocument();
+    expect(screen.getByText("GMs only until shown")).toBeInTheDocument();
     expect(screen.getByText(/the party may see/)).toBeInTheDocument();
   });
 });
@@ -170,15 +170,15 @@ describe("BlockSection (IS-419)", () => {
     expect(screen.getByRole("button", { name: "Put on the shelf" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Export…" })).toBeInTheDocument();
     expect(screen.getByText("Block: Pathfinder 2e creature (Remaster), definition v1")).toBeInTheDocument();
-    expect(screen.getByText("GM only until shown")).toBeInTheDocument();
-    expect(screen.getAllByText("(GM only)").length).toBeGreaterThan(0);
+    expect(screen.getByText("GMs only until shown")).toBeInTheDocument();
+    expect(screen.getAllByText("(GMs only)").length).toBeGreaterThan(0);
   });
 
   it("gives a player the party's lines and nothing to press", () => {
     renderSection({ entry: { ...ODILE_PAGE, stats: PLAYER_STATS }, isGm: false });
     expect(screen.getByText("Survey rod")).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
-    expect(screen.queryByText("GM only until shown")).not.toBeInTheDocument();
+    expect(screen.queryByText("GMs only until shown")).not.toBeInTheDocument();
   });
 
   it("draws nothing for a page with no block, or a character's", () => {

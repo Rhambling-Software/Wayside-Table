@@ -64,7 +64,7 @@ const CORPUS = [
     id: "w-ferryman",
     kind: "wiki",
     title: "The Ferryman's Tithe",
-    line: "Lore · GM only · what the tide is owed, and by whom",
+    line: "Lore · GMs only · what the tide is owed, and by whom",
     href: "/campaigns/amberwake/wiki/ferrymans-tithe",
     gm: true,
   },

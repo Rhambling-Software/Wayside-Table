@@ -134,7 +134,7 @@ function RecentChanges({ campaignId, recent, members }) {
               </div>
               <div className="list__sub">
                 {nameOf(c.actor_id)} {VERB[c.kind] ?? "changed"} it · {agoText(c.created_at)}
-                {c.is_gm_only && <Chip kind="gm" icon="gm-only" className="wiki-recent__chip">GM only</Chip>}
+                {c.is_gm_only && <Chip kind="gm" icon="gm-only" className="wiki-recent__chip">GMs only</Chip>}
               </div>
             </div>
           </li>

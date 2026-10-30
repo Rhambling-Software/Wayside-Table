@@ -219,7 +219,7 @@ export function StartFromThisDialog({ open, onClose, campaign, mode }) {
                     <Check
                       key={p.id}
                       label={p.title}
-                      hint={p.audience === "gm" ? "GM only" : undefined}
+                      hint={p.audience === "gm" ? "GMs only" : undefined}
                       checked={ticked.has(p.id)}
                       onChange={(on) => toggle(p.id, on)}
                     />
