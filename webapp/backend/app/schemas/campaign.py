@@ -100,17 +100,6 @@ def _validate_transcript_retention_mode(v: str | None) -> str | None:
     return v
 
 
-class CampaignFromCampaign(BaseModel):
-    """``template: {"from_campaign_id": ...}`` — "the setup of one of yours".
-
-    Settings only. What copies and what pointedly does not is enumerated in
-    ``campaign_service.SETTINGS_COPIED_FROM_TEMPLATE``; the short version is
-    that nothing from the source campaign's *story* comes with it.
-    """
-
-    from_campaign_id: uuid.UUID
-
-
 class OneShotSpec(BaseModel):
     """``one_shot`` — the preset behind "A one-shot" on New campaign (IS-223).
 
@@ -157,7 +146,7 @@ class CampaignCreate(BaseModel):
     # settings the body carried. Anything a template sets can still be
     # overridden by naming that field in the same request — the preset is a
     # starting point, not a lock.
-    template: Literal["weekly", "biweekly_vote"] | CampaignFromCampaign | None = None
+    template: Literal["weekly", "biweekly_vote"] | None = None
     one_shot: OneShotSpec | None = None
 
     @field_validator("one_shot", mode="before")

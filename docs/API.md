@@ -1013,7 +1013,7 @@ Creates a new campaign. The creator becomes its owner and is assigned the GM rol
   "journal_entry_enabled": "boolean | null",
   "narrative_style": "string | null",
   "transcription_language": "string | null",
-  "template": "weekly | biweekly_vote | {\"from_campaign_id\": \"uuid\"} | null",
+  "template": "weekly | biweekly_vote | null",
   "one_shot": "{\"when\": \"datetime | null\", \"when_text\": \"string | null\"} | null"
 }
 ```
@@ -1047,7 +1047,6 @@ overrides it** — a field you send is a field you get.
 |-----------|------|
 | `"weekly"` | `reminder_offsets_minutes = [1440, 120]`, `default_scheduling_mode = "direct"` |
 | `"biweekly_vote"` | `reminder_offsets_minutes = [1440]`, `default_scheduling_mode = "vote"`, `vote_auto_close_hours = 48` |
-| `{"from_campaign_id": "uuid"}` | The source campaign's settings — see below |
 
 A template **never creates the recurring series**, even the weekly one. A
 series needs a day and a time, the New campaign form asks for neither, and
@@ -1055,30 +1054,11 @@ inventing "Thursdays at 8" would be a guess the GM then has to find and undo.
 Setting up the recurrence is a step in Settings, against
 [`POST /api/campaigns/{campaign_id}/series`](#post-apicampaignscampaign_idseries).
 
-`{"from_campaign_id": …}` is **"settings only, from one of yours"**. The caller
-must hold the GM role in that campaign or own it (`403` otherwise); a campaign
-that does not exist or is in the trash is `404`. These columns copy, and
-nothing else does:
-
-> `timezone`, `reminder_offsets_minutes`, `recap_in_reminder`,
-> `default_scheduling_mode`, `vote_notification_mode`, `vote_auto_close_hours`,
-> `quorum_min_players`, `recap_email_enabled`, `journal_entry_enabled`,
-> `narrative_style`, `transcription_language`, `players_can_add_loot`,
-> `highlights_max_quotes`, `highlights_in_discord`, `attendance_autofill`,
-> `audio_retention_mode`, `audio_retention_days`,
-> `transcript_retention_mode`, `transcript_retention_months`,
-> `recording_start_window_minutes`
-
-Not copied, deliberately: the name, description and game system (the form asks
-for those); every piece of content — sessions, wiki, arcs, threads, NPCs, loot,
-notes, `next_session_title_suggestions`; members, invites, join requests,
-ownership and `join_requires_approval`; and every credential or piece of
-Discord wiring — `discord_webhook_url`, `guild_id`,
-`notification_channel_id`, `analytics_share_token` and the campaign's AI
-provider overrides. A "template" that silently pointed a new campaign at
-another group's Discord channel, or spent their API budget, would be a security
-bug wearing a convenience feature's clothes. `is_one_shot` and the archive /
-trash state are not copied either: a new campaign is new.
+"The setup of one of yours" is not a `template` any more (#1223): New campaign
+opens the copy dialog and calls
+`POST /api/campaigns/{campaign_id}/clone`
+instead, which copies the same settings and whatever else the GM ticks.
+A `template` object naming `from_campaign_id` is now a `422`.
 
 `one_shot` is the preset behind "A one-shot". It sets `is_one_shot = true`,
 `reminder_offsets_minutes = [120]`, `journal_entry_enabled = false` ("no arcs")
@@ -1175,8 +1155,7 @@ session's confirmed start a recording may begin — see
 [`POST /api/sessions/{session_id}/record/start`](#post-apisessionssession_idrecordstart).
 Default `30`; `0` means not before the start; at most a day. Outside 0–1440, or
 `null`, is a `422`. It comes back on `CampaignResponse` as
-`recording_start_window_minutes` (always an integer), and copies with
-`{"from_campaign_id": …}`.
+`recording_start_window_minutes` (always an integer), and copies when a campaign is cloned.
 
 `template` and `one_shot` are creation-time choices and are not accepted here —
 a campaign is started from something once. `default_scheduling_mode` is not

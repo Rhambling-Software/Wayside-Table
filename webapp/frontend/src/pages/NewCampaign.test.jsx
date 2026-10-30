@@ -37,6 +37,8 @@ const api = vi.hoisted(() => ({
   markRead: vi.fn(),
   markAllRead: vi.fn(),
   fetchGameSystems: vi.fn(),
+  fetchCampaignSetup: vi.fn(),
+  cloneCampaign: vi.fn(),
 }));
 
 vi.mock("../hooks/useAuth.jsx", () => ({
@@ -69,6 +71,8 @@ vi.mock("../api/campaigns.js", () => ({
   importCampaign: api.importCampaign,
   fetchImportJob: api.fetchImportJob,
   fetchLatestImportJob: api.fetchLatestImportJob,
+  fetchCampaignSetup: api.fetchCampaignSetup,
+  cloneCampaign: api.cloneCampaign,
 }));
 vi.mock("../api/gameSystems.js", () => ({ fetchGameSystems: api.fetchGameSystems }));
 vi.mock("../api/meta.js", () => ({ fetchMeta: api.fetchMeta }));
@@ -114,6 +118,16 @@ beforeEach(() => {
   api.fetchAttention.mockResolvedValue({ items: [] });
   api.fetchStarWish.mockResolvedValue({ prompt: null });
   api.fetchCampaigns.mockResolvedValue([]);
+  api.fetchCampaignSetup.mockResolvedValue({
+    source_name: "The Amberwake Accord",
+    groups: [],
+    has_maps: false,
+    map_count: 0,
+    safety_entries: 0,
+    packs: [],
+    affirmation: { version: "v1", text: "", text_sha256: "x" },
+    members: { players: 0, gms: 1 },
+  });
   api.fetchCampaignLive.mockResolvedValue({ session: null, recording: { state: "none" } });
   api.fetchMeta.mockResolvedValue({ version: "4.5.0" });
   api.fetchUnreadCount.mockResolvedValue({ unread: 0 });
@@ -369,16 +383,22 @@ describe("New campaign · from a template", () => {
     const options = within(which).getAllByRole("option").map((o) => o.textContent);
     expect(options).toEqual(["Choose a campaign…", "The Amberwake Accord"]);
 
-    // Until one is chosen, Create says what it is waiting for.
+    // Until one is chosen, the button says what it is waiting for.
     expect(screen.getByText("Choose which of yours to take the setup from.")).toBeInTheDocument();
+    // The dialog asks for the name; the page does not.
+    expect(screen.queryByLabelText(/^Name/)).not.toBeInTheDocument();
     await userEvent.selectOptions(which, "c1");
-    await userEvent.type(screen.getByLabelText(/^Name/), "Tidewater Nights");
-    await userEvent.click(screen.getByRole("button", { name: "Create the campaign" }));
+    await userEvent.click(screen.getByRole("button", { name: "Choose what to take" }));
 
+    const dialog = await screen.findByRole("dialog", { name: "Start a new campaign from this one" });
+    expect(within(dialog).getByLabelText(/Name of the new campaign/)).toBeInTheDocument();
+    // The old settings-only copy is no longer asked for.
+    expect(api.createCampaign).not.toHaveBeenCalled();
+
+    // Closing it returns focus to the button that opened it.
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() =>
-      expect(api.createCampaign).toHaveBeenCalledWith(
-        expect.objectContaining({ template: { from_campaign_id: "c1" } }),
-      ),
+      expect(screen.getByRole("button", { name: "Choose what to take" })).toHaveFocus(),
     );
   });
 });
