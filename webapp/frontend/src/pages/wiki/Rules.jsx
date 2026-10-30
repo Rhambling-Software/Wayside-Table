@@ -173,7 +173,7 @@ function EntryOpen({ campaignId, hit, gm, onMakeOurs }) {
 
 /* ── One hit, a row: the search's and a kind's list alike ─────────────── */
 
-function Hit({ r, open, onToggle, campaignId, gm, onMakeOurs, gmLabel = "GM only" }) {
+function Hit({ r, open, onToggle, campaignId, gm, onMakeOurs }) {
   return (
     <li className="rules__hit">
       <div className="rules__top">
@@ -187,7 +187,7 @@ function Hit({ r, open, onToggle, campaignId, gm, onMakeOurs, gmLabel = "GM only
         </button>
         <Chip kind="on">Rules</Chip>
         <Chip>{kindWord(r)}</Chip>
-        {r.visibility === "gm" && <Chip kind="gm">{gmLabel}</Chip>}
+        {r.visibility === "gm" && <Chip kind="gm">GMs only</Chip>}
       </div>
       {r.summary && <p className="rules__sum">{r.summary}</p>}
       <p className="faint rules__src">{r.source?.pack_name}</p>
@@ -319,7 +319,6 @@ function KindOpen({
               campaignId={campaignId}
               gm={gm}
               onMakeOurs={onMakeOurs}
-              gmLabel="GMs only"
             />
           ))}
         </ul>
