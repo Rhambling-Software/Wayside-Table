@@ -611,3 +611,90 @@ async def test_the_dm_goes_only_to_players_who_attended(
     await _mark(db, last_night, player_user, True)
     rows = await session_feedback_service.notify_asked(db, last_night)
     assert [r.user_id for r in rows] == [player_user.id]
+
+
+# ── Asked in the channel too: the "Played" post (#1255) ───────────────────────
+
+
+@pytest.fixture
+def app_url(monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "app_url", "https://qb.test")
+
+
+async def test_the_played_post_asks_while_home_does(
+    app_url, db: AsyncSession, last_night: Session, gm_user: User
+):
+    from app.services import session_feedback_service
+
+    ask = (await session_feedback_service.discord_ask(db, last_night))["stars_wishes"]
+
+    assert ask["url"] == "https://qb.test/dashboard"
+    assert datetime.fromisoformat(ask["closes_at"]) == last_night.confirmed_time + (
+        session_feedback_service.PROMPT_WINDOW
+    )
+    assert ask["gm_name"] == gm_user.effective_display_name
+
+
+async def test_the_played_post_does_not_ask_when_home_asks_nobody(
+    app_url,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    last_night: Session,
+    gm_user: User,
+    player_user: User,
+):
+    """The same rule as Home: here, attendance marked and no player there,
+    then every player answered, then an old session, then an archived campaign."""
+    from app.services import session_feedback_service
+
+    await _mark(db, last_night, gm_user, True)
+    assert await session_feedback_service.discord_ask(db, last_night) == {}
+
+    await _mark(db, last_night, player_user, True)
+    db.add(SessionFeedback(session_id=last_night.id, user_id=player_user.id, star="S"))
+    await db.flush()
+    assert await session_feedback_service.discord_ask(db, last_night) == {}
+
+    old = await _held(db, campaign_with_player, gm_user, hours_ago=40, title="Old")
+    assert await session_feedback_service.discord_ask(db, old) == {}
+
+    fresh = await _held(db, campaign_with_player, gm_user, hours_ago=1, title="New")
+    assert await session_feedback_service.discord_ask(db, fresh) != {}
+    campaign_with_player.is_archived = True
+    await db.flush()
+    assert await session_feedback_service.discord_ask(db, fresh) == {}
+
+
+async def test_no_ask_without_an_app_url_to_answer_at(
+    monkeypatch, db: AsyncSession, last_night: Session
+):
+    from app.config import settings
+    from app.services import session_feedback_service
+
+    monkeypatch.setattr(settings, "app_url", "")
+
+    assert await session_feedback_service.discord_ask(db, last_night) == {}
+
+
+async def test_completing_a_session_puts_the_ask_in_the_played_post(
+    app_url, db: AsyncSession, campaign_with_player: Campaign, gm_user: User
+):
+    from unittest.mock import AsyncMock, patch
+
+    from app.services import session_service
+
+    campaign_with_player.guild_id = "777"
+    campaign_with_player.notification_channel_id = "999"
+    session = await _held(
+        db, campaign_with_player, gm_user, hours_ago=3, status=SessionStatus.confirmed
+    )
+
+    with patch("app.services.session_service.enqueue", new_callable=AsyncMock) as enq:
+        await session_service.complete_session(db, session)
+
+    [call] = [c for c in enq.await_args_list if "post_extra" in c.kwargs]
+    post_extra = call.kwargs["post_extra"]
+    assert post_extra["stars_wishes"]["url"] == "https://qb.test/dashboard"
+    assert post_extra["title"] == "Session 13"  # played_facts is still all there

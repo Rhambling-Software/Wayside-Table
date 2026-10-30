@@ -231,6 +231,51 @@ async def notify_asked(db: AsyncSession, session: Session) -> list:
     from app.models.notification import NotificationKind
     from app.services import notification_service
 
+    players = await _players_asked(db, session)
+    if not players:
+        return []
+    return await notification_service.notify_campaign(
+        db,
+        kind=NotificationKind.feedback_requested,
+        campaign_id=session.campaign_id,
+        subject_type="session",
+        subject_id=session.id,
+        recipients=players,
+        in_bell=False,
+    )
+
+
+async def discord_ask(db: AsyncSession, session: Session) -> dict:
+    """The ask, for the "Played" post in the campaign's channel (#1255).
+
+    ``{"stars_wishes": {"url", "closes_at", "gm_name"}}`` to splat into that
+    event's ``extra``, or ``{}`` when Home is asking nobody about this session
+    (window shut, campaign archived or trashed, no players, or attendance
+    marked and none of them there). One line in a post that goes out anyway,
+    once, when the session completes: the channel is asked, not each player,
+    and nothing brings it back, so it keeps this module's promise not to nag.
+
+    ``url`` is Home, where the answering is done. With no ``APP_URL`` there is
+    nowhere to send anyone, so there is no ask either.
+    """
+    from app.services.bot_pubsub import app_url_for
+
+    url = app_url_for("/dashboard")
+    if url is None or not await _players_asked(db, session):
+        return {}
+    return {
+        "stars_wishes": {
+            "url": url,
+            "closes_at": (held_at(session) + PROMPT_WINDOW).isoformat(),
+            "gm_name": await _gm_name(db, session.campaign_id),
+        }
+    }
+
+
+async def _players_asked(db: AsyncSession, session: Session) -> list[uuid.UUID]:
+    """Who Home asks about *session* now: the campaign's non-GM members with
+    no answer or dismissal yet, while the window is open, in a live,
+    unarchived campaign, under the attendance rule. Empty otherwise."""
     if not is_open(session):
         return []
     campaign = await db.get(Campaign, session.campaign_id)
@@ -247,15 +292,7 @@ async def notify_asked(db: AsyncSession, session: Session) -> list:
             _was_asked(session.id, CampaignMember.user_id),
         )
     )
-    return await notification_service.notify_campaign(
-        db,
-        kind=NotificationKind.feedback_requested,
-        campaign_id=campaign.id,
-        subject_type="session",
-        subject_id=session.id,
-        recipients=players.scalars().all(),
-        in_bell=False,
-    )
+    return list(players.scalars().all())
 
 
 async def _existing(
