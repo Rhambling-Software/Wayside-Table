@@ -70,6 +70,8 @@
 .qmap__canvas {
   width: 100%;
   height: auto;
+  /* The map's own shape on a wide screen; a phone's is below. */
+  aspect-ratio: var(--qmap-ratio, 4 / 3);
   min-height: 15rem;
   max-height: min(70vh, 560px);
   border: 1px solid var(--rule);
@@ -158,8 +160,13 @@
 
 /* On a phone the panel is a sheet under the map, not a card over it. */
 @media (max-width: 640px) {
+  /* Most of the screen, whatever the map's shape: at a phone's width a
+     landscape map in its own shape was a strip under 300 px tall. Short of
+     the whole screen, so a thumb can still scroll the page past it. */
   .qmap__canvas {
-    max-height: 60vh;
+    aspect-ratio: auto;
+    height: 70svh;
+    max-height: none;
   }
   .qmap__pop {
     position: static;

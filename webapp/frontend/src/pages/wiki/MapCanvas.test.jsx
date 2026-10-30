@@ -200,6 +200,13 @@ describe("a large map's tiles (#1282)", () => {
     // that level's, a handful, not the 130 native ones.
     expect(tiles.every((s) => s.includes("/tiles/-2/"))).toBe(true);
     expect(tiles.length).toBeLessThan(20);
+    // Under the tiles, not over them: an image overlay's own pane sits above
+    // the tile pane, and there the thumbnail hid the sharp tiles (rc3).
+    const thumb = [...container.querySelectorAll("img")].find((i) => i.getAttribute("src")?.endsWith("/thumb"));
+    const pane = thumb.closest(".leaflet-pane");
+    expect(pane.classList.contains("leaflet-qmapThumb-pane")).toBe(true);
+    // leaflet.css puts the tile pane at 200 (jsdom loads no stylesheet).
+    expect(Number(pane.style.zIndex)).toBeLessThan(200);
   });
 
   it("reads zoom 0 for a map whose levels are not cut yet", () => {
