@@ -93,6 +93,16 @@ from app.services import (
 from app.tasks.reminder_tasks import _purge_trashed_lore_entries_async
 from tests.import_answer import import_answer
 
+
+#: When a page in a hand-made file's bin was binned: a few days ago, so inside
+#: the bin's grace whatever day the suite runs. A fixed date here aged out of
+#: the 30-day bin on 30 October 2026, and an overdue page is given a week
+#: instead (#1055), so the test that read it back failed that morning.
+RECENTLY = (datetime.now(timezone.utc) - timedelta(days=3)).replace(
+    hour=10, minute=0, second=0, microsecond=0
+)
+RECENTLY_ISO = RECENTLY.isoformat()
+
 # ── The binned page, and everything that says something about it ─────────────
 
 TITLE = "The burnt chart"
@@ -1442,7 +1452,7 @@ def _bin_file(**extra) -> dict:
                     "title": TITLE,
                     "body": BODY,
                     "audience": {"kind": "table"},
-                    "deleted_at": "2026-09-30T10:00:00+00:00",
+                    "deleted_at": RECENTLY_ISO,
                     "aliases": [{"alias": ALIAS}],
                     "session_appearances": ["0"],
                 }
@@ -1520,7 +1530,7 @@ async def test_a_page_in_a_files_wiki_bin_is_binned_whatever_its_time_says(
     """Being in ``wiki_bin`` is what bins a page. A time nobody can read, no
     time at all, and a time that has not come yet all mean "now": never live,
     and never longer in the bin than the bin gives."""
-    stamp = "2026-09-30T10:00:00+00:00"
+    stamp = RECENTLY_ISO
     page = _bin_file()["wiki_bin"]["pages"][0]
     data = _bin_file()
     data["wiki_bin"]["pages"] = [
@@ -1537,7 +1547,7 @@ async def test_a_page_in_a_files_wiki_bin_is_binned_whatever_its_time_says(
             **page,
             "key": "5",
             "title": "No time zone",
-            "deleted_at": "2026-09-30T10:00:00",
+            "deleted_at": RECENTLY.replace(tzinfo=None).isoformat(),
         },
         # A key a live page has: the live page keeps it, and this is binned.
         # Its owner is its own, though the live page names the same member.
