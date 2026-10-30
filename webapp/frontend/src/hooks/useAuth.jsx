@@ -5,6 +5,12 @@ import { clearApiCache, setUnauthorizedHandler } from "../api/client.js";
 import { EXPIRED } from "../signInReason.js";
 import { AuthContext } from "./authContext.js";
 
+const RETRY_FIRST_MS = 1000;
+const RETRY_MAX_MS = 15000;
+
+/** Only an explicit 401 means the visitor is signed out. */
+const isSignedOut = (err) => err?.status === 401;
+
 /**
  * Provides authentication state to the entire application.
  * Wraps the root of the component tree (see App.jsx).
@@ -14,11 +20,38 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
+  // Only a 401 from `/api/me` means "signed out". A 5xx or a dropped
+  // connection means the server is struggling, not that the session is gone
+  // (#1239: a backend that missed its healthchecks showed everyone as signed
+  // out). So that case keeps `loading` up and retries with a growing delay,
+  // rather than redirecting to the sign-in page.
   useEffect(() => {
-    fetchMe()
-      .then(setUser)
-      .catch(() => setUser(null))
-      .finally(() => setLoading(false));
+    let cancelled = false;
+    let timer = null;
+    let delay = RETRY_FIRST_MS;
+    const probe = () => {
+      fetchMe()
+        .then((me) => {
+          if (cancelled) return;
+          setUser(me);
+          setLoading(false);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          if (isSignedOut(err)) {
+            setUser(null);
+            setLoading(false);
+            return;
+          }
+          timer = setTimeout(probe, delay);
+          delay = Math.min(delay * 2, RETRY_MAX_MS);
+        });
+    };
+    probe();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, []);
 
   // Session expiry: the shared API client calls this when an authenticated
@@ -37,10 +70,13 @@ export function AuthProvider({ children }) {
     });
   }, [navigate]);
 
+  // A failed refresh that is not a 401 leaves the current user as it is.
   const refreshUser = () =>
     fetchMe()
       .then(setUser)
-      .catch(() => setUser(null));
+      .catch((err) => {
+        if (isSignedOut(err)) setUser(null);
+      });
 
   return (
     <AuthContext.Provider value={{ user, loading, setUser, refreshUser }}>

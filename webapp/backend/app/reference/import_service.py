@@ -33,6 +33,7 @@ to Celery.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import ipaddress
 import logging
@@ -410,6 +411,30 @@ async def normalise(
     schema = await game_system_service.get_active_schema(db, system.id)
     schema_version = schema.version if schema is not None else 1
 
+    # The walk below is pure CPU (the adapter parses lazily as it is iterated,
+    # and every record is sanitised) and touches no session, so it runs in a
+    # thread: on the event loop it starved the healthcheck (#1239).
+    return await asyncio.to_thread(
+        _normalise_records,
+        meta,
+        records,
+        system=system,
+        default_visibility=default_visibility,
+        creature=creature,
+        schema_version=schema_version,
+    )
+
+
+def _normalise_records(
+    meta: PackMeta,
+    records: Iterable[NormalizedRecord],
+    *,
+    system: GameSystem,
+    default_visibility: str,
+    creature,
+    schema_version: int,
+) -> NormalisedPack:
+    """The synchronous, database-free body of :func:`normalise`."""
     outcome = NormalisedPack(meta=meta)
     seen: set[tuple[str, str]] = set()
 
@@ -788,7 +813,8 @@ async def import_from_path(
     pack: ContentPack | None = None,
 ) -> tuple[ContentPack, list[str]]:
     """Read, normalise and write the pack at *path*. Does not commit."""
-    _adapter, meta, records = read_pack(
+    _adapter, meta, records = await asyncio.to_thread(
+        read_pack,
         path,
         filename=filename,
         format_hint=format_hint,
@@ -865,7 +891,9 @@ async def import_pack(
             f"That file is {len(data)} bytes; the limit is {MAX_UPLOAD_BYTES}."
         )
 
-    source = source_record(filename=filename, url=url, data=data)
+    source = await asyncio.to_thread(
+        source_record, filename=filename, url=url, data=data
+    )
 
     if len(data) <= SYNC_IMPORT_BYTES:
         with tempfile.TemporaryDirectory(prefix="qb-pack-") as tmp:
@@ -905,7 +933,8 @@ async def import_pack(
             scope=scope,
             user=user,
         )
-        _adapter, meta = read_meta(
+        _adapter, meta = await asyncio.to_thread(
+            read_meta,
             staged,
             filename=filename,
             format_hint=format_hint,
@@ -978,8 +1007,8 @@ async def _prepare_system(
     chance a pack has to declare the system it needs before the system is
     looked up.
     """
-    _adapter, meta = read_meta(
-        path, filename=filename, format_hint=format_hint, system_hint=None
+    _adapter, meta = await asyncio.to_thread(
+        read_meta, path, filename=filename, format_hint=format_hint, system_hint=None
     )
     warnings = await _apply_system_json(db, meta, scope=scope, user=user)
     system = await resolve_system(db, system_key=system_key, meta_key=meta.system_key)
