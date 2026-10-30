@@ -184,6 +184,43 @@ export const importStarter = (starterKey, { affirmed, affirmationVersion } = {})
     errorMessage: "Import failed",
   });
 
+// ── Browsing the rules (#1240) ────────────────────────────────────────────────
+
+const referenceBase = (systemKey) => `/api/game-systems/${encodeURIComponent(systemKey)}/reference`;
+
+/** Query string from the values that are set (not null, undefined or ""). */
+const queryOf = (values) => {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(values)) if (v != null && v !== "") params.set(k, String(v));
+  return params;
+};
+
+/** The kinds the campaign's packs hold, in the system's order, with counts:
+ *  `{kinds: [{kind, label, count, gm_only}], packs: [{id, name, scope}], gm_only_total}`. */
+export const fetchRuleKinds = (systemKey, campaignId, { packId, signal } = {}) =>
+  request(`${referenceBase(systemKey)}/kinds?${queryOf({ campaign_id: campaignId, pack_id: packId })}`, { signal });
+
+/** One numbered page of a kind, A to Z:
+ *  `{total, page, per_page, capped, level_range: {min, max} | null, items}`. */
+export const fetchRulesPage = (
+  systemKey,
+  campaignId,
+  { kind, q, levelMin, levelMax, packId, page = 1, perPage = 50, signal } = {},
+) =>
+  request(
+    `${referenceBase(systemKey)}/page?${queryOf({
+      campaign_id: campaignId,
+      kind,
+      q,
+      level_min: levelMin,
+      level_max: levelMax,
+      pack_id: packId,
+      page,
+      per_page: perPage,
+    })}`,
+    { signal },
+  );
+
 // ── Errors ────────────────────────────────────────────────────────────────────
 
 /**

@@ -8,7 +8,7 @@ import { MemoryRouter } from "react-router";
 import Rules from "./Rules.jsx";
 
 const api = vi.hoisted(() => ({ fetchCampaigns: vi.fn(), fetchCampaign: vi.fn() }));
-const packsApi = vi.hoisted(() => ({ listPacks: vi.fn(), fetchReferenceEntry: vi.fn() }));
+const packsApi = vi.hoisted(() => ({ listPacks: vi.fn(), fetchReferenceEntry: vi.fn(), fetchRuleKinds: vi.fn(), fetchRulesPage: vi.fn() }));
 const rulesApi = vi.hoisted(() => ({ searchRules: vi.fn(), makeRuleOurs: vi.fn() }));
 const nav = vi.hoisted(() => ({ navigate: vi.fn() }));
 const sheetsApi = vi.hoisted(() => ({ fetchEditableSheets: vi.fn(), addSheetEntry: vi.fn() }));
@@ -38,6 +38,7 @@ beforeEach(() => {
   api.fetchCampaign.mockResolvedValue({ id: "c1", game_system_ref: { key: "pf2e" } });
   packsApi.listPacks.mockImplementation(({ scope }) => Promise.resolve(scope === "instance" ? [PACK, { ...PACK, id: "p2", system_key: "dnd5e" }] : []));
   sheetsApi.fetchEditableSheets.mockResolvedValue([]);
+  packsApi.fetchRuleKinds.mockResolvedValue({ kinds: [], packs: [], gm_only_total: 0 });
   rulesApi.searchRules.mockImplementation((key, cid, q) =>
     Promise.resolve(!q ? [SLOWED] : q === "harpoon" ? [] : [SLOWED, VIPER]),
   );

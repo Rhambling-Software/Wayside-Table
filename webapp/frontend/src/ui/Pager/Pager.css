@@ -1,0 +1,30 @@
+/* Numbered pages (#1240): the kit's buttons in a wrapping row. */
+.pager__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pager .btn {
+  min-width: 24px;
+  min-height: 24px;
+}
+.pager__gap {
+  padding: 0 var(--sp-1);
+  color: var(--ink-faint);
+}
+.pager .pager__n--now {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+@media (pointer: coarse) {
+  .pager .btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

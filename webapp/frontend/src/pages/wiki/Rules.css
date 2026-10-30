@@ -129,3 +129,116 @@
   font-size: var(--step--1);
   color: var(--ink-soft);
 }
+
+/* Browsing the rules (#1240, drawn in lane6e.html). */
+.rk {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.rk__b {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rk__b:hover {
+  border-color: var(--accent);
+}
+.rk__b b {
+  font-weight: 600;
+}
+.rk__n {
+  font: 500 var(--step--1) / 1 var(--mono);
+  color: var(--ink-soft);
+}
+.rk__note {
+  margin: var(--sp-2) 0 0;
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+.rk__back {
+  margin: var(--sp-4) 0 0;
+}
+.rkhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-3);
+  margin-top: var(--sp-4);
+}
+.rkhead h2 {
+  margin: 0;
+  font-size: var(--step-1);
+}
+.rkf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-3);
+  margin: var(--sp-3) 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--paper-sunk);
+}
+.rkf .form__row {
+  margin: 0;
+  min-width: 0;
+}
+.rkf__lvl {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.rkf__lvl select {
+  width: auto;
+}
+.rkf__q {
+  flex: 1 1 14rem;
+}
+.rkf__packs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.rkf__packs .btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.rlmore {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin: var(--sp-3) 0 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+/* Stacked on a phone: the search's flex-basis would become its height. */
+@media (max-width: 640px) {
+  .rk {
+    grid-template-columns: 1fr 1fr;
+  }
+  .rkf {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .rkf__q {
+    flex: none;
+  }
+}
