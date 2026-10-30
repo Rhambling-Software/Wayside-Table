@@ -7051,6 +7051,82 @@ content is there for a system this instance does not have" is "none".
 
 ---
 
+### `GET /api/game-systems/{system_key}/reference/kinds`
+
+The kinds of record the caller can browse for one game system, with counts
+(#1240). Same visibility as the search above: active instance packs, plus the
+campaign's own active packs when `campaign_id` is given and the caller is a
+member; `visibility: "gm"` records are counted only for that campaign's GM.
+One grouped query.
+
+**Query parameters:** `campaign_id` (uuid, optional; membership is checked) and
+`pack_id` (uuid, optional; restricts the counts to that pack, while `packs`
+below still lists every visible pack).
+
+**Response `200`:** kinds with a count of 0 are omitted, and kinds come in the
+system's order: spells, creatures, feats, equipment, actions, conditions,
+ancestries, heritages, backgrounds, classes, hazards, rules, other. `label` is
+the plural name to show (`dnd5e` calls `ancestry` "Species"). `gm_only` and
+`gm_only_total` count the GM-only records within the counts, and are always `0`
+for a caller who is not that campaign's GM. `packs` are the visible active packs
+with at least one visible record for the system, by name.
+```json
+{
+  "kinds": [
+    { "kind": "spell", "label": "Spells", "count": 1486, "gm_only": 0 }
+  ],
+  "packs": [
+    { "id": "uuid", "name": "Emberhollow Bestiary", "scope": "instance | campaign" }
+  ],
+  "gm_only_total": 0
+}
+```
+
+An unknown `system_key` returns empty lists. **Error responses:** `403` when the
+caller is not a member of `campaign_id`.
+
+---
+
+### `GET /api/game-systems/{system_key}/reference/page`
+
+One numbered page of the reference content (#1240), for browsing a kind.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `kind` | string | No | One of the record kinds |
+| `q` | string | No | Free text, ≤ 200 chars |
+| `level_min` / `level_max` | number | No | Inclusive |
+| `campaign_id` | uuid | No | Adds that campaign's packs. Membership is checked |
+| `pack_id` | uuid | No | Only records of that pack |
+| `page` | integer | No | From 1 (default 1) |
+| `per_page` | integer | No | 1 to 100 (default 50) |
+
+Without `q` the list is A–Z and every page is reachable, however long the kind
+is; `total` is the full count and `capped` is `false`. With `q` it is the ranked
+search, of which only the best 500 matches are reachable: `total` is
+`min(matches, 500)` and `capped` is `true` when there were more. A page past the
+end returns `items: []` and the true `total`. `level_range` is the lowest and
+highest `level` among the visible records of `kind` (and `pack_id`), ignoring
+`q` and the level filter; both are `null` when no `kind` is given or the kind has
+no levels.
+
+**Response `200`:** `items` have the shape of the search route's results.
+```json
+{
+  "total": 1486,
+  "page": 1,
+  "per_page": 50,
+  "capped": false,
+  "level_range": { "min": 0, "max": 9 },
+  "items": [ { "id": "uuid", "kind": "spell", "…": "…" } ]
+}
+```
+
+**Error responses:** `403` when the caller is not a member of `campaign_id`;
+`422` for `page` < 1 or `per_page` outside 1 to 100.
+
+---
+
 ### `GET /api/reference/{entry_id}`
 
 One full record: `body_md`, `stats`, the per-record `licence` (falling back to

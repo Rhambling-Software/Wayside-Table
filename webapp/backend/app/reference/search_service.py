@@ -101,6 +101,7 @@ async def _matching(
     campaign_id: uuid.UUID | None,
     user: User | None,
     extra: Sequence[Any] = (),
+    pack_id: uuid.UUID | None = None,
 ):
     """What *user* may see that matches: the ``WHERE`` that :func:`search` and
     :func:`count` both run, so the number and the list are never answers to
@@ -152,6 +153,8 @@ async def _matching(
         conditions.append(ReferenceEntry.level >= level_min)
     if level_max is not None:
         conditions.append(ReferenceEntry.level <= level_max)
+    if pack_id is not None:
+        conditions.append(ReferenceEntry.pack_id == pack_id)
     conditions.extend(extra)
     return conditions, rank, prefix_rank, query_text
 
@@ -166,6 +169,7 @@ async def count(
     level_max: float | None = None,
     campaign_id: uuid.UUID | None = None,
     user: User | None = None,
+    pack_id: uuid.UUID | None = None,
 ) -> int:
     """How many records :func:`search` would return if nothing cut it (#1033).
 
@@ -181,6 +185,7 @@ async def count(
         level_max=level_max,
         campaign_id=campaign_id,
         user=user,
+        pack_id=pack_id,
     )
     if matching is None:
         return 0
@@ -208,13 +213,17 @@ async def search(
     ceiling: int = MAX_LIMIT,
     extra: Sequence[Any] = (),
     offset: int = 0,
+    pack_id: uuid.UUID | None = None,
+    uncapped_offset: bool = False,
 ) -> list[dict]:
     """Return matching reference entries, best first. See the module docstring.
 
     *ceiling* is the most *limit* may ask for: :data:`MAX_LIMIT` unless the
     caller says otherwise — the campaign search's results page lists every
     match up to a bound of its own (#1033) — and never past
-    :data:`CANDIDATES`, which is all that is read to be ranked. *offset* pages
+    :data:`CANDIDATES`, which is all that is read to be ranked. *uncapped_offset*
+    lifts the cap on *offset* for a no-query read (browsing, #1240), where the
+    SQL's own offset reaches every record. *offset* pages
     on: a caller that filters what comes back asks for the next page until it
     has enough or a page comes back short. With a query the ranked candidates
     (at most :data:`CANDIDATES`) are read once and *offset* only slices them.
@@ -229,11 +238,14 @@ async def search(
         campaign_id=campaign_id,
         user=user,
         extra=extra,
+        pack_id=pack_id,
     )
     if matching is None:
         return []
     conditions, rank, prefix_rank, query_text = matching
-    offset = max(0, min(int(offset or 0), CANDIDATES))
+    offset = max(0, int(offset or 0))
+    if query_text or not uncapped_offset:
+        offset = min(offset, CANDIDATES)
     ceiling = max(1, min(int(ceiling or MAX_LIMIT), CANDIDATES))
     limit = max(1, min(int(limit or DEFAULT_LIMIT), ceiling))
 
@@ -396,3 +408,117 @@ async def get_entry(
             "scope": pack.scope,
         },
     }
+
+
+async def kind_counts(
+    db: AsyncSession,
+    *,
+    system_key: str,
+    campaign_id: uuid.UUID | None = None,
+    user: User | None = None,
+    pack_id: uuid.UUID | None = None,
+) -> list[tuple[str, int, int]]:
+    """``(kind, count, gm_only)`` per kind, one grouped query (#1240).
+
+    Same visibility as :func:`search`; ``gm_only`` is the GM-only records among
+    the count, which is always 0 for a caller who may not see them.
+    """
+    matching = await _matching(
+        db,
+        system_key=system_key,
+        q=None,
+        kind=None,
+        level_min=None,
+        level_max=None,
+        campaign_id=campaign_id,
+        user=user,
+        pack_id=pack_id,
+    )
+    if matching is None:
+        return []
+    rows = (
+        await db.execute(
+            select(
+                ReferenceEntry.kind,
+                func.count(),
+                func.count().filter(ReferenceEntry.visibility == "gm"),
+            )
+            .select_from(ReferenceEntry)
+            .join(ContentPack, ContentPack.id == ReferenceEntry.pack_id)
+            .where(and_(*matching[0]))
+            .group_by(ReferenceEntry.kind)
+        )
+    ).all()
+    return [(r[0], int(r[1]), int(r[2])) for r in rows]
+
+
+async def visible_packs(
+    db: AsyncSession,
+    *,
+    system_key: str,
+    campaign_id: uuid.UUID | None = None,
+    user: User | None = None,
+) -> list[dict]:
+    """The visible active packs with at least one visible record (#1240)."""
+    matching = await _matching(
+        db,
+        system_key=system_key,
+        q=None,
+        kind=None,
+        level_min=None,
+        level_max=None,
+        campaign_id=campaign_id,
+        user=user,
+    )
+    if matching is None:
+        return []
+    rows = (
+        await db.execute(
+            select(ContentPack.id, ContentPack.name, ContentPack.scope)
+            .select_from(ReferenceEntry)
+            .join(ContentPack, ContentPack.id == ReferenceEntry.pack_id)
+            .where(and_(*matching[0]))
+            .group_by(ContentPack.id, ContentPack.name, ContentPack.scope)
+            .order_by(ContentPack.name.asc(), ContentPack.id.asc())
+        )
+    ).all()
+    return [{"id": r[0], "name": r[1], "scope": r[2]} for r in rows]
+
+
+async def level_range(
+    db: AsyncSession,
+    *,
+    system_key: str,
+    kind: str | None,
+    campaign_id: uuid.UUID | None = None,
+    user: User | None = None,
+    pack_id: uuid.UUID | None = None,
+) -> tuple[float | None, float | None]:
+    """Lowest and highest level among the visible records of *kind*, ignoring
+    any level filter and any query. ``(None, None)`` with no kind (#1240)."""
+    if not kind:
+        return None, None
+    matching = await _matching(
+        db,
+        system_key=system_key,
+        q=None,
+        kind=kind,
+        level_min=None,
+        level_max=None,
+        campaign_id=campaign_id,
+        user=user,
+        pack_id=pack_id,
+    )
+    if matching is None:
+        return None, None
+    row = (
+        await db.execute(
+            select(func.min(ReferenceEntry.level), func.max(ReferenceEntry.level))
+            .select_from(ReferenceEntry)
+            .join(ContentPack, ContentPack.id == ReferenceEntry.pack_id)
+            .where(and_(*matching[0]))
+        )
+    ).one()
+    lo = float(row[0]) if row[0] is not None else None
+    hi = float(row[1]) if row[1] is not None else None
+    return lo, hi
