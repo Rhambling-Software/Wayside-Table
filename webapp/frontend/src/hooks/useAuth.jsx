@@ -18,6 +18,10 @@ const isSignedOut = (err) => err?.status === 401;
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  // The first check of who is signed in failed for a reason other than a 401
+  // and is being tried again: the wait says so, rather than "Signing you in…"
+  // for as long as the server is down.
+  const [retrying, setRetrying] = useState(false);
   const navigate = useNavigate();
 
   // Only a 401 from `/api/me` means "signed out". A 5xx or a dropped
@@ -34,15 +38,18 @@ export function AuthProvider({ children }) {
         .then((me) => {
           if (cancelled) return;
           setUser(me);
+          setRetrying(false);
           setLoading(false);
         })
         .catch((err) => {
           if (cancelled) return;
           if (isSignedOut(err)) {
             setUser(null);
+            setRetrying(false);
             setLoading(false);
             return;
           }
+          setRetrying(true);
           timer = setTimeout(probe, delay);
           delay = Math.min(delay * 2, RETRY_MAX_MS);
         });
@@ -79,7 +86,7 @@ export function AuthProvider({ children }) {
       });
 
   return (
-    <AuthContext.Provider value={{ user, loading, setUser, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, retrying, setUser, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

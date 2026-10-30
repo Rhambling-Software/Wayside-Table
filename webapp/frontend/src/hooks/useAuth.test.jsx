@@ -127,10 +127,11 @@ describe("session expiry redirect", () => {
 
 describe("a struggling server is not a signed-out user (#1239)", () => {
   function LoadingProbe() {
-    const { user, loading } = useAuth();
+    const { user, loading, retrying } = useAuth();
     return (
       <div>
         <span data-testid="loading">{loading ? "loading" : "done"}</span>
+        <span data-testid="retrying">{retrying ? "retrying" : "not retrying"}</span>
         <span data-testid="who">{user ? user.display_name : "anonymous"}</span>
       </div>
     );
@@ -160,10 +161,12 @@ describe("a struggling server is not a signed-out user (#1239)", () => {
     await waitFor(() => expect(calls).toBe(1));
     expect(screen.getByTestId("loading")).toHaveTextContent("loading");
     expect(screen.getByTestId("who")).toHaveTextContent("anonymous");
+    await waitFor(() => expect(screen.getByTestId("retrying")).toHaveTextContent("retrying"));
     await waitFor(() => expect(screen.getByTestId("who")).toHaveTextContent("Test User"), {
       timeout: 4000,
     });
     expect(screen.getByTestId("loading")).toHaveTextContent("done");
+    expect(screen.getByTestId("retrying")).toHaveTextContent("not retrying");
     expect(calls).toBe(2);
   });
 
