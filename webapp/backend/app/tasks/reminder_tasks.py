@@ -2719,7 +2719,11 @@ async def _auto_complete_sessions_async() -> None:
                     bot_key=bot_key,
                     attended=attended_names,
                     absent=absent_names,
-                    post_extra=played_facts(session, campaign),
+                    post_extra={
+                        **played_facts(session, campaign),
+                        # One star, one wish, asked in the channel too (#1255).
+                        **await session_feedback_service.discord_ask(db, session),
+                    },
                 )
 
 
@@ -8519,6 +8523,90 @@ async def _unstick_lost_tasks_async(
 #: A day is past all of them, so by then an import has landed (and the row
 #: exists) or died.
 ORPHAN_MEDIA_MIN_AGE_HOURS = 24
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.purge_stale_sheet_creations",
+)
+def purge_stale_sheet_creations() -> None:
+    """Delete character creations idle for 30 days (Q7, #1206). Runs daily
+    via Celery Beat; the creations list only hides them. Idempotent."""
+    import asyncio
+
+    asyncio.run(_purge_stale_sheet_creations_async())
+
+
+async def _purge_stale_sheet_creations_async() -> int:
+    """Separated for testing. Returns the number deleted."""
+    import logging
+
+    from app.database import task_session
+    from app.services import sheet_creation
+
+    async with task_session() as db:
+        removed = await sheet_creation.purge_all_stale(db)
+        await db.commit()
+    if removed:
+        logging.getLogger(__name__).info(
+            "purge_stale_sheet_creations: removed %d", removed
+        )
+    return removed
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.sweep_legacy_lore_images",
+)
+def sweep_legacy_lore_images() -> None:
+    """Move pictures stored publicly before #894 into the private store and
+    point their ``image_url`` at the authorised route (#1206). Runs daily via
+    Celery Beat. Idempotent: a second run finds nothing to do."""
+    import asyncio
+
+    asyncio.run(_sweep_legacy_lore_images_async())
+
+
+async def _sweep_legacy_lore_images_async() -> dict[str, int]:
+    """Separated for testing. Returns ``moved`` (files) and ``rewritten``
+    (image_url values)."""
+    import logging
+
+    from sqlalchemy import select
+
+    from app.config import settings
+    from app.database import task_session
+    from app.models.lore_entry import LoreEntry
+    from app.services import image_service
+
+    totals = {"moved": 0, "rewritten": 0}
+    prefix = settings.media_url.rstrip("/") + "/campaigns/"
+    async with task_session() as db:
+        entries = (
+            (
+                await db.execute(
+                    select(LoreEntry).where(LoreEntry.image_url.startswith(prefix))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for entry in entries:
+            try:
+                if image_service.move_legacy_image(entry.campaign_id, entry.id):
+                    totals["moved"] += 1
+            except OSError:
+                logging.getLogger(__name__).warning(
+                    "sweep_legacy_lore_images: could not move the picture of %s",
+                    entry.id,
+                    exc_info=True,
+                )
+                continue
+            if image_service.private_image_relative(entry.campaign_id, entry.id):
+                entry.image_url = image_service.image_route_url(
+                    entry.campaign_id, entry.id, "1"
+                )
+                totals["rewritten"] += 1
+        await db.commit()
+    return totals
 
 
 @celery_app.task(

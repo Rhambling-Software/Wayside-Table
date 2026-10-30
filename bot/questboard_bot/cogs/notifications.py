@@ -86,7 +86,9 @@ extra fields by event_type:
     session_completed   — title: str, campaign_name: str,
                           attended: list[str], absent: list[str] (no longer
                           shown), duration_s: int (optional, the recording's
-                          length)
+                          length), stars_wishes: {url, closes_at, gm_name}
+                          (optional, #1255: Home is asking the players for one
+                          star and one wish; absent when it asks nobody)
     session_at_risk     — title: str, campaign_name: str,
                           confirmed_time: ISO-8601 str, likely_attendance: int,
                           quorum: int

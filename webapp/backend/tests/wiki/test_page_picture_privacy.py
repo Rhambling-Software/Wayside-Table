@@ -4,8 +4,8 @@ Before #894 every page picture was written to the public media store and
 served by nginx's ``/media/`` to anyone with its URL, whatever the page's
 audience. Now it is stored under ``private/`` and served only through
 ``GET /lore/{id}/image``, which checks the reader on every request; a legacy
-public picture is moved into the private store the first time it is read,
-and its old address serves nothing.
+public picture is served where it is and moved into the private store by a
+daily sweep (a GET never writes, #1206), and its old address serves nothing.
 """
 
 from __future__ import annotations
@@ -73,17 +73,30 @@ async def test_a_page_with_no_picture_is_a_404(api, world, media_root):
     assert response.status_code == 404
 
 
-async def test_a_legacy_public_picture_moves_private_on_first_read(
-    api, world, db, png, media_root
+async def test_a_legacy_public_picture_is_served_in_place_and_moved_by_the_sweep(
+    api, world, db, png, media_root, same_task_session
 ):
+    """A GET only reads (#1206): the picture is served where it is, nothing is
+    moved or rewritten; the daily sweep does that, and is safe to repeat."""
+    from app.tasks.reminder_tasks import _sweep_legacy_lore_images_async
+
     entry = world.secret_quest
     legacy_dir = (
         media_root / "campaigns" / str(world.campaign.id) / "lore" / str(entry.id)
     )
     legacy_dir.mkdir(parents=True)
     (legacy_dir / "image.png").write_bytes(png)
-    entry.image_url = f"/media/campaigns/{world.campaign.id}/lore/{entry.id}/image.png"
+    legacy_url = f"/media/campaigns/{world.campaign.id}/lore/{entry.id}/image.png"
+    entry.image_url = legacy_url
     await db.commit()
+    private = (
+        media_root
+        / "private"
+        / "campaigns"
+        / str(world.campaign.id)
+        / "lore"
+        / str(entry.id)
+    )
 
     # Read, the page already names the route rather than the dead address.
     page = await api("dana", "GET", _url(world, f"/lore/{entry.id}"))
@@ -98,18 +111,25 @@ async def test_a_legacy_public_picture_moves_private_on_first_read(
 
     served = await api("dana", "GET", _url(world, f"/lore/{entry.id}/image"))
     assert served.status_code == 200
+    assert served.content == png
+    # The GET moved nothing and rewrote nothing.
+    assert (legacy_dir / "image.png").is_file()
+    assert not private.exists()
+    await db.refresh(entry)
+    assert entry.image_url == legacy_url
+
+    # The sweep moves it and rewrites the address.
+    assert await _sweep_legacy_lore_images_async() == {"moved": 1, "rewritten": 1}
     assert not (legacy_dir / "image.png").exists()
-    private = (
-        media_root
-        / "private"
-        / "campaigns"
-        / str(world.campaign.id)
-        / "lore"
-        / str(entry.id)
-    )
     assert (private / "image.png").is_file()
     await db.refresh(entry)
     assert entry.image_url == _url(world, f"/lore/{entry.id}/image?v=1")
+
+    # Idempotent, and still served (now through the private store).
+    assert await _sweep_legacy_lore_images_async() == {"moved": 0, "rewritten": 0}
+    served = await api("dana", "GET", _url(world, f"/lore/{entry.id}/image"))
+    assert served.status_code == 200
+    assert served.headers["X-Accel-Redirect"].endswith(f"{entry.id}/image.png")
 
 
 async def test_removing_a_picture_removes_a_legacy_copy_too(

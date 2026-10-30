@@ -28,7 +28,7 @@ import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -66,16 +66,22 @@ def _serve(relative: str) -> Response:
     return resp
 
 
-def _content_relative(f: StoredFile) -> str:
-    """Where to serve *f*'s full file from, moving a picture stored publicly
-    before #894 into the private store on the way (as the page's own route
-    does)."""
+def _content_response(f: StoredFile) -> Response:
+    """The full file of *f*. A picture stored publicly before #894 is not
+    moved here (a GET never writes, #1206): it is served from where it is
+    until the daily sweep moves it."""
     relative = f.relative
     if relative is None and f.source == stored_files.SOURCE_PAGE_PICTURE:
         relative = image_service.private_image_relative(f.campaign_id, f.entry_id)
+        if relative is None:
+            legacy = image_service.legacy_image_path(f.campaign_id, f.entry_id)
+            if legacy is not None:
+                resp = FileResponse(legacy)
+                resp.headers["Cache-Control"] = "private, no-store"
+                return resp
     if relative is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-    return relative
+    return _serve(relative)
 
 
 async def _thumbnail_response(f: StoredFile) -> Response:
@@ -218,7 +224,7 @@ async def campaign_file_content(
         f = await stored_files.resolve(db, campaign_id, file_id)
     except StoredFileError as exc:
         raise _fail(exc) from None
-    return _serve(_content_relative(f))
+    return _content_response(f)
 
 
 @router.delete("/campaigns/{campaign_id}/stored-files/{file_id}", response_model=None)
@@ -416,7 +422,7 @@ async def opened_file_content(
     """The full file an admin opened (the ``open`` audit row was written when
     the address was made)."""
     f = await _opened(token, admin, db, needs_open=True)
-    return _serve(_content_relative(f))
+    return _content_response(f)
 
 
 @router.get("/admin/files/opened/{token}/thumbnail")
