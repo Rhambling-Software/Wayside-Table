@@ -207,10 +207,21 @@ describe("a kind, opened", () => {
   });
 
   it("hides the level when the kind has none", async () => {
-    packsApi.fetchRulesPage.mockResolvedValue(PAGE({ level_range: null }));
+    // What the server sends for a kind with no levels: both ends null.
+    packsApi.fetchRulesPage.mockResolvedValue(PAGE({ level_range: { min: null, max: null } }));
     renderPage("/?kind=creature");
     await screen.findByRole("button", { name: "Animated broom" });
     expect(screen.queryByLabelText("Lowest level")).not.toBeInTheDocument();
+  });
+
+  it("offers whole numbers for a 5e challenge rating, and takes in a fraction under the top one", async () => {
+    const user = userEvent.setup();
+    packsApi.fetchRulesPage.mockImplementation(() => Promise.resolve(PAGE({ level_range: { min: 0.125, max: 2.5 } })));
+    renderPage("/?kind=creature");
+    const to = await screen.findByLabelText("Highest level");
+    expect(within(to).getAllByRole("option").map((o) => o.textContent)).toEqual(["Any", "0", "1", "2", "3"]);
+    await user.selectOptions(to, "0");
+    await waitFor(() => expect(lastPageCall()[2]).toMatchObject({ levelMax: 0.999 }));
   });
 
   it("says what a search found nothing for", async () => {

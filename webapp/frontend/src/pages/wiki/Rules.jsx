@@ -230,6 +230,14 @@ function KindsGrid({ kinds, gm, onRetry, onOpen }) {
 
 /* ── Browse: a kind, opened ───────────────────────────────────────────── */
 
+/** The server's level range as whole numbers for the selects, or null when
+    the kind has no levels (it answers `{min: null, max: null}`). A 5e
+    challenge rating of ⅛ is offered as 0. */
+function wholeRange(r) {
+  if (!r || r.min == null || r.max == null) return null;
+  return { min: Math.floor(r.min), max: Math.ceil(r.max) };
+}
+
 function LevelSelect({ label, value, range, onChange }) {
   const id = useId();
   const nums = [];
@@ -568,14 +576,16 @@ export default function Rules() {
       kind,
       q: kindQ,
       levelMin: lvlMin,
-      levelMax: lvlMax,
+      // "to 3" takes in everything below 4: a 5e challenge rating can be ½,
+      // and the selects offer whole numbers. Whole-number levels are unchanged.
+      levelMax: lvlMax != null ? lvlMax + 0.999 : lvlMax,
       packId,
       page: pageNo,
       signal: ctrl.signal,
     })
       .then((data) => {
         setPageAnswer({ key: pageKey, data, failed: false });
-        setRange({ kind, value: data.level_range ?? null });
+        setRange({ kind, value: wholeRange(data.level_range) });
         // A page past the end (a stale link) is the first page, not an empty list.
         if (!data.items.length && data.total > 0 && pageNo > 1) setBrowse({ page: null });
       })
