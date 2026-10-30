@@ -26,7 +26,7 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { mapImageUrl, mapTileTemplate } from "../../api/maps.js";
+import { mapImageUrl, mapThumbUrl, mapTileTemplate } from "../../api/maps.js";
 import { isPressKey, pressedMarker } from "./mapHit.js";
 
 export const KIND_NAME = {
@@ -102,7 +102,8 @@ function iconFor({ kind, label, gm, selected, quiet, opens }) {
 
 /**
  * props:
- *   campaignId, map              the map (width, height, tiles_status, has_image)
+ *   campaignId, map              the map (width, height, tiles_status, has_image,
+ *                                tiles_min_zoom: its lowest level of tiles, #1282)
  *   markers                      the markers to draw (already filtered)
  *   selected                     the selected marker's id, "here", or "trail:<key>"
  *   onSelect(id)
@@ -160,12 +161,20 @@ export default function MapCanvas({
       maxBounds: bounds.pad(0.5),
     });
     if (map.tiles_status === "ready") {
+      // The thumbnail first, under the tiles (#1282): the whole map is on
+      // screen at once, soft, and sharpens as the tiles arrive. A map with no
+      // thumbnail yet simply goes without.
+      const thumb = L.imageOverlay(mapThumbUrl(campaignId, map.id), bounds, { interactive: false }).addTo(lm);
+      thumb.on("error", () => thumb.remove());
       L.tileLayer(mapTileTemplate(campaignId, map.id), {
         tileSize: 256,
         // The layer's own minZoom defaults to 0, and a whole map fits at a
         // negative zoom: without this it hides itself and asks for nothing.
         minZoom: -6,
-        minNativeZoom: 0,
+        // The lowest level the worker cut (#1282): zoomed out, the page reads
+        // that level's few tiles, not every native tile scaled down (an
+        // 8192 × 6144 map was 768 of them). 0 for a map cut before levels.
+        minNativeZoom: Math.min(0, map.tiles_min_zoom ?? 0),
         maxNativeZoom: 0,
         noWrap: true,
         bounds,
@@ -197,7 +206,7 @@ export default function MapCanvas({
     };
     // onReady is read once per map, like the map itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campaignId, map?.id, map?.tiles_status, drawable, w, h]);
+  }, [campaignId, map?.id, map?.tiles_status, map?.tiles_min_zoom, drawable, w, h]);
 
   // What is drawn on it: redrawn whenever the markers, the selection, the
   // party or the trail change.

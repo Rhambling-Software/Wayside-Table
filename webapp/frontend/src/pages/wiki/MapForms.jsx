@@ -258,8 +258,9 @@ const MARKERS_SHOWN = 8;
 /**
  * A marker found by searching its name (#1271), or a spot on the map. The
  * value is null, `{ marker }` or `{ spot: true }`. Every kind is offered; a
- * marker on another map says which. A result is its name, as text, and
- * pressing it chooses it. *verb* begins each result's name for a screen
+ * marker on another map says which. Nothing is listed until something is
+ * typed, so the form stays short (#1283), except a portal's *linked* exits. A
+ * result is its name, as text, and pressing it chooses it. *verb* begins each result's name for a screen
  * reader, so two searches in one form do not offer two buttons of one name.
  */
 function MarkerSearch({ label, markers, value, onChange, mapNameOf, currentMapId, verb = "Choose", linked = null }) {
@@ -274,7 +275,9 @@ function MarkerSearch({ label, markers, value, onChange, mapNameOf, currentMapId
         (b.map_id === currentMapId) - (a.map_id === currentMapId) ||
         a.label.localeCompare(b.label),
     )
-    .filter((m) => !query || m.label.toLocaleLowerCase().includes(query));
+    // Nothing is listed until something is typed (#1283), but a portal's
+    // linked exits: they are the likely answer.
+    .filter((m) => (query ? m.label.toLocaleLowerCase().includes(query) : linked?.has(m.id)));
   const shown = matching.slice(0, MARKERS_SHOWN);
   const more = matching.length - shown.length;
   const where = (m) =>
@@ -309,7 +312,7 @@ function MarkerSearch({ label, markers, value, onChange, mapNameOf, currentMapId
         ))}
         <li>
           <button type="button" className="qmap__markeropt" aria-label={`${verb} a spot on the map`} onClick={() => onChange({ spot: true })}>
-            A spot on the map…
+            {shown.length ? "Or a spot on the map…" : "Or choose a spot on the map…"}
           </button>
         </li>
       </ul>

@@ -202,6 +202,11 @@ def _map_out(m: Map, roster) -> dict:
         "tiles_status": m.tiles_status,
         "tiles_failure_reason": m.tiles_failure_reason,
         "has_image": m.image_path is not None,
+        # The lowest zoom level whose tiles are complete (#1282): 0 until the
+        # worker (or the backfill) has cut the levels below.
+        "tiles_min_zoom": files_service.map_lowest_zoom(m.campaign_id, m.id)
+        if m.tiles_status == "ready"
+        else 0,
         "audience": to_wire(map_audience.map_audience(m), roster),
     }
 
@@ -635,7 +640,7 @@ async def download_map_tile(
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(current_user.id)
     m, _atlas = await _viewable_map(db, campaign_id, map_id, viewer)
-    if m.tiles_status != "ready":
+    if m.tiles_status != "ready" or not (-16 <= z <= 0) or x < 0 or y < 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
 
     relative = files_service.map_tile_relative(campaign_id, map_id, z, x, y)

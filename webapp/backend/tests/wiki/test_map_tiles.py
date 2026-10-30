@@ -68,8 +68,9 @@ async def test_cutting_tiles_writes_a_pyramid_and_marks_ready(
     result = await _cut_map_tiles_async(str(m.id))
 
     assert result["status"] == "ready"
-    # 300px at 256px tiles -> two columns, two rows.
-    assert result["tiles"] == 4
+    # 300px at 256px tiles -> two columns, two rows; and at half size (#1282),
+    # 150 px, one tile.
+    assert result["tiles"] == 5
 
     from app.services import files_service
 
@@ -83,8 +84,65 @@ async def test_cutting_tiles_writes_a_pyramid_and_marks_ready(
     with Image.open(tile_dir / "0" / "1" / "1.jpg") as edge:
         assert edge.size == (256, 256)
 
+    assert (tile_dir / "-1" / "0" / "0.jpg").is_file()
+    assert files_service.map_lowest_zoom(m.campaign_id, m.id) == -1
+
     await task_db.refresh(m)
     assert m.tiles_status == "ready"
+
+
+def test_the_lowest_level_is_the_one_where_the_map_fits_one_tile():
+    """#1282: the largest map a server takes, 8192 × 6144, goes down five
+    levels, to 256 × 192."""
+    from app.tasks.map_tiles import lowest_zoom
+
+    assert lowest_zoom(8192, 6144) == -5
+    assert lowest_zoom(1024, 768) == -2
+    assert lowest_zoom(257, 10) == -1
+    assert lowest_zoom(256, 256) == 0
+    assert lowest_zoom(100, 40) == 0
+
+
+def test_each_lower_level_is_half_the_one_above_cut_into_full_tiles():
+    from PIL import Image
+
+    from app.tasks.map_tiles import cut_lower_levels
+
+    img = Image.new("RGB", (1024, 768), color=(10, 20, 30))
+    tiles = list(cut_lower_levels(img))
+    # z = -1 is 512 × 384: 2 × 2 tiles; z = -2 is 256 × 192: one tile.
+    assert sorted((z, c, r) for z, c, r, _ in tiles) == [
+        (-2, 0, 0),
+        (-1, 0, 0),
+        (-1, 0, 1),
+        (-1, 1, 0),
+        (-1, 1, 1),
+    ]
+    import io
+
+    for *_, data in tiles:
+        with Image.open(io.BytesIO(data)) as t:
+            assert t.size == (256, 256)
+
+
+def test_a_map_whose_levels_are_unfinished_or_unreadable_is_read_at_zoom_0(
+    tmp_path, monkeypatch
+):
+    """A map cut before #1282, or whose levels were cut part of the way, has
+    no (readable) ``levels.json``: the page then asks for zoom 0 only."""
+    from app.services import files_service
+
+    monkeypatch.setattr(files_service.settings, "media_root", str(tmp_path))
+    cid, mid = uuid.uuid4(), uuid.uuid4()
+    assert files_service.map_lowest_zoom(cid, mid) == 0
+    tile_dir = files_service.map_tile_dir(cid, mid)
+    tile_dir.mkdir(parents=True)
+    (tile_dir / "levels.json").write_text("not json")
+    assert files_service.map_lowest_zoom(cid, mid) == 0
+    (tile_dir / "levels.json").write_text('{"min_zoom": -99}')
+    assert files_service.map_lowest_zoom(cid, mid) == -16
+    (tile_dir / "levels.json").write_text('{"min_zoom": -3}')
+    assert files_service.map_lowest_zoom(cid, mid) == -3
 
 
 async def test_a_map_with_no_image_fails_cleanly(task_db, world):
@@ -171,9 +229,41 @@ async def test_the_backfill_writes_the_thumbnail_of_a_map_cut_before_there_were_
     binned.deleted_at = datetime.now(timezone.utc)
     await task_db.flush()
 
-    assert await _backfill_map_thumbs() == {"written": 1, "failed": 0, "busy": 0}
+    assert await _backfill_map_thumbs() == {
+        "written": 1,
+        "levels": 1,
+        "failed": 0,
+        "busy": 0,
+    }
     assert files_service.map_thumb_path(m.campaign_id, m.id).is_file()
+    # Its zoom levels too (#1282): 600 × 300 goes down two.
+    assert files_service.map_lowest_zoom(m.campaign_id, m.id) == -2
     assert not files_service.map_thumb_path(other.campaign_id, other.id).exists()
     assert not files_service.map_thumb_path(binned.campaign_id, binned.id).exists()
     # Again: nothing to do.
-    assert await _backfill_map_thumbs() == {"written": 0, "failed": 0, "busy": 0}
+    assert await _backfill_map_thumbs() == {
+        "written": 0,
+        "levels": 0,
+        "failed": 0,
+        "busy": 0,
+    }
+
+
+async def test_the_backfill_cuts_the_levels_of_a_map_that_has_its_thumbnail(
+    task_db, world, tmp_path, monkeypatch
+):
+    """A map cut in 4.6.2-rc1 or rc2 has a thumbnail and no levels (#1282)."""
+    from app.services import files_service
+    from app.tasks.map_tiles import _backfill_map_thumbs
+
+    m = await _map_with_image(task_db, world, tmp_path, monkeypatch, size=(600, 300))
+    m.tiles_status = "ready"
+    thumb = files_service.map_thumb_path(m.campaign_id, m.id)
+    thumb.parent.mkdir(parents=True, exist_ok=True)
+    thumb.write_bytes(b"already here")
+    await task_db.flush()
+
+    counts = await _backfill_map_thumbs()
+    assert (counts["written"], counts["levels"]) == (0, 1)
+    assert thumb.read_bytes() == b"already here"
+    assert files_service.map_lowest_zoom(m.campaign_id, m.id) == -2
