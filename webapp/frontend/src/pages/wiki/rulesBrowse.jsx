@@ -18,6 +18,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import ReactMarkdown from "react-markdown";
 import { Busy, Button, Chip, Field, Icon, InlineError, KV, Pager } from "../../ui/index.js";
 import "./Rules.css";
 
@@ -103,10 +104,7 @@ export function EntryOpen({ hit, entry: source }) {
   const values = e.stats && typeof e.stats.values === "object" ? e.stats.values : null;
   const stats = values ? Object.entries(values).filter(([, v]) => v != null && v !== "") : [];
   const creature = e.kind === "creature" && stats.length > 0;
-  const paragraphs = String(e.body_md || e.summary || "")
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  const body = String(e.body_md || e.summary || "").trim();
   const actions = source.actions ? source.actions(e) : null;
   return (
     <div className={creature ? "rule-open rule-open--creature" : "rule-open"}>
@@ -128,11 +126,45 @@ export function EntryOpen({ hit, entry: source }) {
           <KV rows={stats.map(([k, v]) => [humanKey(k), statValue(v)])} />
         </div>
       ) : null}
-      {paragraphs.map((p, i) => (
-        <p key={i}>{p}</p>
-      ))}
+      {body && <RuleText>{body}</RuleText>}
       <p className="faint rule-open__src">{sourceLine(e)}</p>
       {actions && <div className="rule-open__acts">{actions}</div>}
+    </div>
+  );
+}
+
+/* ── A record's text (#1301) ──────────────────────────────────────────── */
+
+/**
+ * A pack's text is markdown: bold names of abilities, `---` between them,
+ * lists. It was drawn as plain paragraphs, markup and all. react-markdown
+ * draws it with no raw HTML (a `<script>` in a pack is shown as words, never
+ * run) and no pictures: a picture's address in a pack would be fetched by
+ * every reader's browser from wherever it points, the same leak D297 closed
+ * for wiki pages, so one is drawn as its alt text. Headings in a pack's text
+ * sit under this page's own, so they come down to bold paragraphs.
+ */
+const RULE_TEXT_COMPONENTS = {
+  img: ({ alt }) => (alt ? <span>{alt}</span> : null),
+  h1: ({ children }) => <p><b>{children}</b></p>,
+  h2: ({ children }) => <p><b>{children}</b></p>,
+  h3: ({ children }) => <p><b>{children}</b></p>,
+  h4: ({ children }) => <p><b>{children}</b></p>,
+  h5: ({ children }) => <p><b>{children}</b></p>,
+  h6: ({ children }) => <p><b>{children}</b></p>,
+  a: ({ href, children }) => (
+    <a className="textlink" href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  ),
+};
+
+export function RuleText({ children }) {
+  return (
+    <div className="rule-open__text">
+      <ReactMarkdown skipHtml components={RULE_TEXT_COMPONENTS}>
+        {children}
+      </ReactMarkdown>
     </div>
   );
 }
