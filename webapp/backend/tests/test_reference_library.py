@@ -31,9 +31,7 @@ async def _seed(db):
 
 async def _join_as_player(db, campaign, user):
     db.add(
-        CampaignMember(
-            campaign_id=campaign.id, user_id=user.id, role=MemberRole.player
-        )
+        CampaignMember(campaign_id=campaign.id, user_id=user.id, role=MemberRole.player)
     )
     await db.flush()
 

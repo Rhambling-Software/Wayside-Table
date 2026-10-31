@@ -894,7 +894,9 @@ async def reference_library(
                 packs=[],
                 gm_visible=await search_service.library_gm(db, current_user, system.id),
             )
-        systems[system.id].packs.append(ReferenceLibraryPack(id=pack_id, name=pack_name))
+        systems[system.id].packs.append(
+            ReferenceLibraryPack(id=pack_id, name=pack_name)
+        )
     return ReferenceLibraryResponse(systems=list(systems.values()))
 
 
