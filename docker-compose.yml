@@ -52,7 +52,8 @@ services:
   # were gone. So this runs before `db` and before `migrate`, and refuses to let
   # either start when the old volume holds a cluster and the new one holds none.
   #
-  #   old volume has a cluster, new has none -> exit 1: run `make pg-upgrade`
+  #   old volume has anything in it, new has no cluster -> exit 1: run `make pg-upgrade`
+  #   (anything, not just PG_VERSION at the top: a PGDATA subdirectory hides it)
   #   neither has data (a fresh install)     -> pass
   #   new volume has a cluster (upgraded)    -> pass
   #
@@ -69,10 +70,11 @@ services:
         old="$${GUARD_OLD:-/old}"
         new="$${GUARD_NEW:-/new}"
         old_version=$$(cat "$$old/PG_VERSION" 2>/dev/null || true)
+        old_any=$$(ls -A "$$old" 2>/dev/null | head -n 1)
         new_cluster=$$(ls "$$new"/*/docker/PG_VERSION 2>/dev/null || true)
-        if [ -n "$$old_version" ] && [ -z "$$new_cluster" ]; then
+        if [ -n "$$old_any" ] && [ -z "$$new_cluster" ]; then
           echo "pg-upgrade-guard: STOP. This install still keeps its database in the old"
-          echo "volume (postgres_data, PostgreSQL $$old_version) and the PostgreSQL 18 volume"
+          echo "volume (postgres_data, PostgreSQL $${old_version:-of unknown version}) and the PostgreSQL 18 volume"
           echo "(postgres18_data) is empty. Starting now would create an empty database."
           echo "Run 'make pg-upgrade' first (see docs/OPERATIONS.md, 'Upgrading PostgreSQL"
           echo "16 to 18'), then start the stack again. No data has been changed."

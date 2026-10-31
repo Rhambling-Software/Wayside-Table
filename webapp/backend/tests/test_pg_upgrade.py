@@ -115,6 +115,37 @@ def test_a_new_volume_with_no_cluster_in_it_does_not_count_as_upgraded(volumes):
     assert _run_guard(old, new).returncode != 0
 
 
+def test_an_old_cluster_in_a_pgdata_subdirectory_still_stops_the_stack(volumes):
+    """PGDATA=/var/lib/postgresql/data/pgdata hides PG_VERSION one level down.
+
+    Passing would let 18 initdb an empty cluster and migrate an empty schema,
+    the very failure the guard exists for, so anything in the old volume counts.
+    """
+    old, new = volumes
+    (old / "pgdata").mkdir()
+    _old_cluster(old / "pgdata")
+
+    result = _run_guard(old, new)
+
+    assert result.returncode != 0
+    assert "make pg-upgrade" in result.stdout
+
+
+def test_the_script_refuses_one_volume_for_both():
+    text = _SCRIPT.read_text(encoding="utf-8")
+    assert '[ "$OLD_VOLUME" != "$NEW_VOLUME" ]' in text
+
+
+def test_a_failure_before_postgres_18_starts_leaves_the_old_db_alone():
+    """Cleanup removes db only once step 5 has started the 18 one (review of #1299)."""
+    text = _SCRIPT.read_text(encoding="utf-8")
+    cleanup = text[text.index("cleanup() {"):text.index("volume_cat() {")]
+    assert 'if [ "$NEW_DB_STARTED" = "1" ]; then' in cleanup
+    assert cleanup.index('NEW_DB_STARTED" = "1"') < cleanup.index("rm -sf db")
+    main = text[text.index("main() {"):]
+    assert main.index("NEW_DB_STARTED=1") > main.index('step "5/7')
+
+
 def test_the_guard_is_found_in_the_compose_file():
     script = _guard_script()
     assert "PG_VERSION" in script and "make pg-upgrade" in script

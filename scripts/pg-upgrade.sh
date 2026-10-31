@@ -33,7 +33,8 @@
 # Run from the repository root, from the NEW release's checkout. COMPOSE_FILE,
 # COMPOSE_PROJECT_NAME and .env are read by compose as usual.
 #   OLD_VOLUME / NEW_VOLUME  override the volume names
-#                            (default <project>_postgres_data / <project>_postgres18_data)
+#                            (default <project>_postgres_data / <project>_postgres18_data);
+#                            NEW_VOLUME must be the volume compose mounts on db
 #   BACKUP_DIR               where the pre-upgrade dump goes (default ./backups)
 #   OLD_IMAGE                the image that opens the old cluster (default postgres:16-alpine)
 #   FORCE=1                  proceed even though the new volume already holds a
@@ -52,6 +53,8 @@ OLD_CONTAINER=""
 OLD_VOLUME=""
 NEW_VOLUME=""
 NEW_VOLUME_IS_OURS=0
+NEW_DB_STARTED=0
+APP_STOPPED=0
 DONE=0
 
 step() {
@@ -84,7 +87,7 @@ project_name() {
 }
 
 # Count every table in the public schema, exactly: "table<TAB>rows", sorted.
-COUNT_SQL="select table_name || E'\t' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1"
+COUNT_SQL="select table_name || E'\t' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1 collate \"C\""
 
 cleanup() {
     status=$?
@@ -93,10 +96,20 @@ cleanup() {
         docker stop -t 60 "$OLD_CONTAINER" >/dev/null 2>&1 || true
         docker rm "$OLD_CONTAINER" >/dev/null 2>&1 || true
     fi
-    if [ "$status" != "0" ] && [ "$DONE" != "1" ] && [ "$NEW_VOLUME_IS_OURS" = "1" ]; then
-        printf '\nUndoing this run: removing db and the new volume %s, which was empty when the run began.\nThe old volume %s was not touched.\n' "$NEW_VOLUME" "$OLD_VOLUME" >&2
-        $COMPOSE rm -sf db pg-upgrade-guard >/dev/null 2>&1 || true
-        docker volume rm "$NEW_VOLUME" >/dev/null 2>&1 || true
+    if [ "$status" != "0" ] && [ "$DONE" != "1" ]; then
+        # Only the 18 db this run started is removed. Before step 5 the db
+        # container is still the old release's 16 one, and is left alone.
+        if [ "$NEW_DB_STARTED" = "1" ]; then
+            $COMPOSE rm -sf db pg-upgrade-guard >/dev/null 2>&1 || true
+        fi
+        if [ "$NEW_VOLUME_IS_OURS" = "1" ]; then
+            printf '\nUndoing this run: removing the new volume %s, which was empty when the run began.\n' "$NEW_VOLUME" >&2
+            docker volume rm "$NEW_VOLUME" >/dev/null 2>&1 || true
+        fi
+        printf 'The old volume %s was not touched.\n' "$OLD_VOLUME" >&2
+        if [ "$APP_STOPPED" = "1" ]; then
+            printf 'The app is stopped. To run the old release again: git checkout <previous tag> && %s up -d\n' "$COMPOSE" >&2
+        fi
     fi
     exit "$status"
 }
@@ -133,15 +146,19 @@ main() {
     [ -n "$PGUSER_" ] && [ -n "$PGDB_" ] || fail "could not read POSTGRES_USER / POSTGRES_DB for the db service (is .env in place?)"
     OLD_VOLUME="${OLD_VOLUME:-${project}_postgres_data}"
     NEW_VOLUME="${NEW_VOLUME:-${project}_postgres18_data}"
+    [ "$OLD_VOLUME" != "$NEW_VOLUME" ] || fail "OLD_VOLUME and NEW_VOLUME are both $OLD_VOLUME; they must be different volumes"
 
     step "1/7 Checking the volumes ($OLD_VOLUME -> $NEW_VOLUME)"
     docker volume inspect "$OLD_VOLUME" >/dev/null 2>&1 \
         || fail "the old volume $OLD_VOLUME does not exist. Nothing to upgrade: on a fresh install just run 'docker compose up -d'."
     old_version=$(volume_cat "$OLD_VOLUME" PG_VERSION)
     [ -n "$old_version" ] \
-        || fail "the old volume $OLD_VOLUME holds no PostgreSQL cluster. Nothing to upgrade."
+        || fail "the old volume $OLD_VOLUME has no PG_VERSION at its top level. If it is empty, this is a fresh install: just run 'docker compose up -d'. If your .env sets PGDATA to a subdirectory, this script does not handle that layout: see OPERATIONS.md, 'Upgrading PostgreSQL 16 to 18'."
     [ "$old_version" = "16" ] \
         || fail "the old volume holds PostgreSQL $old_version, not 16. This script upgrades 16 to 18 only."
+    if docker volume inspect "$NEW_VOLUME" >/dev/null 2>&1 && [ -n "$(volume_cat "$NEW_VOLUME" PG_VERSION)" ]; then
+        fail "the new volume $NEW_VOLUME holds a cluster at its top level, the old layout: it looks like the old volume, not the PostgreSQL 18 one"
+    fi
     new_state=empty
     if docker volume inspect "$NEW_VOLUME" >/dev/null 2>&1 && new_volume_has_cluster "$NEW_VOLUME"; then
         [ "$FORCE" = "1" ] \
@@ -161,6 +178,7 @@ main() {
     fi
 
     step "3/7 Stopping the app services and the old db"
+    APP_STOPPED=1
     $COMPOSE stop frontend bot worker beat backend migrate db || fail "could not stop the services"
 
     mkdir -p "$BACKUP_DIR" 2>/dev/null || true
@@ -187,6 +205,7 @@ main() {
     docker stop -t 60 "$OLD_CONTAINER" >/dev/null && docker rm "$OLD_CONTAINER" >/dev/null && OLD_CONTAINER=""
 
     step "5/7 Starting PostgreSQL 18 on $NEW_VOLUME"
+    NEW_DB_STARTED=1
     $COMPOSE up -d --no-deps db || fail "could not start db"
     # The entrypoint's temporary server listens on the socket only, so a plain
     # pg_isready can pass while init.sh is still running. Ask over TCP.

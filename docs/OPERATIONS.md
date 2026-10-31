@@ -1367,14 +1367,39 @@ docker compose up -d
 
 It leaves the new `db` running and the app stopped. If any step fails, the new
 volume is removed again (it was empty when the run began), so the guard still
-protects you and `make pg-upgrade` can simply be run again. The old volume is
+protects you and `make pg-upgrade` can simply be run again. A failure before
+step 5 leaves the old release's 16 `db` container alone. Once step 3 has stopped
+the app, the script says so: to go back to the old release while you look into
+it, `git checkout <previous tag> && docker compose up -d`. The old volume is
 never changed beyond being opened by PostgreSQL 16, and is never removed by the
 script.
 
-Environment: `FORCE=1` allows a new volume that already holds a cluster (for
-example, to re-run after a restore you want to repeat). The restore then
-**replaces** the database in it. `BACKUP_DIR`, `OLD_VOLUME` and `NEW_VOLUME`
-override the dump location and the volume names.
+**Before the window, check two things on the host:**
+
+- `docker compose exec db printenv PGDATA` prints nothing or
+  `/var/lib/postgresql/data`. A subdirectory (`.../data/pgdata`) is a layout the
+  script does not handle: it stops at step 1. The guard still stops the stack,
+  because it treats anything in the old volume as data.
+- Roles. The restore stops (`--exit-on-error`) on an object owned by, or
+  granted to, a role `init.sh` does not create, such as a hand-made reporting
+  role. List them with `docker compose exec db psql -U "$POSTGRES_USER" -d
+  "$POSTGRES_DB" -c '\du'`. For any role beyond `questboard_admin`,
+  `questboard_migrate` and `questboard`: when the run stops, create the role in
+  the 18 db, remove the new volume and run `make pg-upgrade` again.
+
+**Running it again after a failed or rolled-back upgrade:** remove the new
+volume (`docker compose down`, then `docker volume rm <project>_postgres18_data`)
+and run `make pg-upgrade`. Do not use `FORCE=1` for this. If 4.7.0's migrations
+ran on 18 before a rollback, a forced restore into that volume keeps their new
+tables beside an older Alembic revision, and the next `up` fails with "relation
+already exists".
+
+Environment: `FORCE=1` allows a new volume that already holds a cluster, and
+the restore then **replaces** the database in it. It is only for repeating a
+restore into a volume that nothing has written to since. `BACKUP_DIR` and
+`OLD_VOLUME` override the dump location and the old volume's name.
+`NEW_VOLUME` must name the volume compose mounts on `db`. The script refuses
+the same name for both, and a "new" volume laid out like the old one.
 
 **Verify afterwards:**
 
