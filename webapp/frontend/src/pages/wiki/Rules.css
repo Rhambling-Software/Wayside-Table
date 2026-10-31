@@ -215,7 +215,8 @@
   flex-wrap: wrap;
   gap: var(--sp-1);
 }
-.rkf__packs .btn[aria-pressed="true"] {
+.rkf__packs .btn[aria-pressed="true"],
+.libsys .btn[aria-pressed="true"] {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent-ink);
