@@ -84,7 +84,7 @@ describe("the open row", () => {
   it("opens nothing for a row that is not on the page", async () => {
     renderPage("/?kind=creature&open=gone");
     await screen.findByRole("button", { name: "Animated broom" });
-    expect(screen.getAllByRole("button", { expanded: true })).toHaveLength(0);
+    expect(screen.queryAllByRole("button", { expanded: true })).toHaveLength(0);
   });
 
   it("writes a row opened, and closed, to the URL", async () => {
