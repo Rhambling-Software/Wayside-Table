@@ -47,6 +47,7 @@ from app.models.user import User
 from app.reference import adapters as adapter_registry
 from app.reference.adapters.open5e import SRD_2024_NOTICE
 from app.reference import affirmation as affirmation_module
+from app.reference import browse as reference_browse
 from app.reference import export_service, import_service, pack_sheets, search_service
 from app.services import audit_service
 from app.version import APP_VERSION
@@ -192,6 +193,39 @@ class ReferenceSearchResult(BaseModel):
     visibility: str
     has_stats: bool
     source: dict
+
+
+class ReferenceKindCount(BaseModel):
+    kind: str
+    label: str
+    count: int
+    gm_only: int
+
+
+class ReferencePackOption(BaseModel):
+    id: uuid.UUID
+    name: str
+    scope: str
+
+
+class ReferenceKindsResponse(BaseModel):
+    kinds: list[ReferenceKindCount]
+    packs: list[ReferencePackOption]
+    gm_only_total: int
+
+
+class ReferenceLevelRange(BaseModel):
+    min: float | None
+    max: float | None
+
+
+class ReferencePageResponse(BaseModel):
+    total: int
+    page: int
+    per_page: int
+    capped: bool
+    level_range: ReferenceLevelRange
+    items: list[ReferenceSearchResult]
 
 
 class ReferenceEntryResponse(BaseModel):
@@ -669,6 +703,118 @@ async def search_reference(
         limit=limit,
     )
     return [ReferenceSearchResult(**row) for row in results]
+
+
+@router.get(
+    "/game-systems/{system_key}/reference/kinds",
+    response_model=ReferenceKindsResponse,
+    tags=["content-packs"],
+)
+async def reference_kinds(
+    system_key: str,
+    campaign_id: uuid.UUID | None = Query(default=None),
+    pack_id: uuid.UUID | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ReferenceKindsResponse:
+    """The kinds of reference record this caller can browse, with counts (#1240)."""
+    if campaign_id is not None:
+        await _require_membership(db, campaign_id, current_user)
+    counts = await search_service.kind_counts(
+        db,
+        system_key=system_key,
+        campaign_id=campaign_id,
+        user=current_user,
+        pack_id=pack_id,
+    )
+    packs = await search_service.visible_packs(
+        db, system_key=system_key, campaign_id=campaign_id, user=current_user
+    )
+    counts.sort(key=lambda row: reference_browse.kind_sort_key(row[0]))
+    return ReferenceKindsResponse(
+        kinds=[
+            ReferenceKindCount(
+                kind=kind,
+                label=reference_browse.kind_label(system_key, kind),
+                count=n,
+                gm_only=gm,
+            )
+            for kind, n, gm in counts
+            if n > 0
+        ],
+        packs=[ReferencePackOption(**p) for p in packs],
+        gm_only_total=sum(gm for _k, _n, gm in counts),
+    )
+
+
+@router.get(
+    "/game-systems/{system_key}/reference/page",
+    response_model=ReferencePageResponse,
+    tags=["content-packs"],
+)
+async def reference_page(
+    system_key: str,
+    q: str | None = Query(default=None, max_length=200),
+    kind: str | None = Query(default=None, max_length=40),
+    level_min: float | None = Query(default=None),
+    level_max: float | None = Query(default=None),
+    campaign_id: uuid.UUID | None = Query(default=None),
+    pack_id: uuid.UUID | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=50, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ReferencePageResponse:
+    """One numbered page of a kind, A-Z, or of a ranked search (#1240).
+
+    Without a query every record is reachable; with one, only the best
+    ``search_service.CANDIDATES`` are, and ``capped`` says so.
+    """
+    if campaign_id is not None:
+        await _require_membership(db, campaign_id, current_user)
+    has_query = bool((q or "").split())
+    filters = dict(
+        system_key=system_key,
+        q=q,
+        kind=kind,
+        level_min=level_min,
+        level_max=level_max,
+        campaign_id=campaign_id,
+        user=current_user,
+        pack_id=pack_id,
+    )
+    matched = await search_service.count(db, **filters)
+    capped = has_query and matched > search_service.CANDIDATES
+    total = min(matched, search_service.CANDIDATES) if has_query else matched
+    offset = (page - 1) * per_page
+    results = (
+        await search_service.search(
+            db,
+            **filters,
+            limit=per_page,
+            ceiling=per_page,
+            offset=offset,
+            uncapped_offset=True,
+        )
+        if offset < total
+        else []
+    )
+    lo, hi = await search_service.level_range(
+        db,
+        system_key=system_key,
+        kind=kind,
+        campaign_id=campaign_id,
+        user=current_user,
+        pack_id=pack_id,
+    )
+    return ReferencePageResponse(
+        total=total,
+        page=page,
+        per_page=per_page,
+        capped=capped,
+        level_range=ReferenceLevelRange(min=lo, max=hi),
+        items=[ReferenceSearchResult(**row) for row in results],
+    )
 
 
 @router.get(

@@ -4056,6 +4056,7 @@ _Today:_ rules and reference entries (#553)
 - **Also settled (lane 6d, 2026-09-19):** the rules are a chapter of the wiki with their own search, and every hit is tagged as rules so it never passes for the story. With no content pack loaded, the page says where a GM loads one. "Ask the rules" (`IS-189`) stays out.
 - **Decided (D64, 2026-09-20):** the licence line at the foot of the chapter (`IS-178`) is where a pack's required attribution is shown to the people who read the content, and the only place outside Settings (`IS-392`).
 - **Decided (D79, 2026-09-21):** a rules result offers Add to a sheet, listing the characters and blocks the reader may edit (`IS-433`).
+- **Built (#1240, 2026-10-30; drawn in `lane6e.html`, WIKI-15b):** with the search box empty the chapter lists **the kinds** in the game system's own order, each with its count (a GM is told how many entries only GMs see); a kind opens as an A to Z list **a numbered page at a time** (Previous, numbers with ellipses, Next), with one filter row (level from/to where the kind has levels, pack buttons when more than one pack is loaded, and a search inside the kind). Rows are the search hits' rows plus a "GMs only" chip. Kind, page, level, pack and search live in the URL. States: loading, empty (with "Clear the level"), failed (filters kept, Try again), more than 500 matches (best 500, narrow it). Typing with no kind open still searches everything (`IS-171`, `IS-065`).
 
 **Built on the server, no screen yet** (2)
 
@@ -4071,7 +4072,7 @@ _Today:_ rules and reference entries (#553)
 | IS-067 | Wiki gets a Rules section/chapter | member | #593 | — |
 | IS-068 | "Make it mine": copy a rules entry into an editable campaign article that remembers its source | GM | #593 | — |
 | IS-069 | House rules kept as ordinary articles | GM | #593 | — |
-| IS-171 | Search rules and creatures of the campaign's game system | GM | #553 | empty / results · also: PREP-2, TABLE-1 |
+| IS-171 | Search rules and creatures of the campaign's game system; browse by kind, a numbered page at a time, with level and pack filters (#1240) | GM | #553, #1240 | empty / results / kinds / a kind opened / failed / capped · also: PREP-2, TABLE-1 |
 | IS-175 | A rules hit renders as a structured stat block | GM | #553 | — |
 | IS-176 | A rules hit renders as a rule/condition/action, with its source cited | member | #553 | — |
 | IS-178 | Licence attribution shown alongside rules content | member | #553 | — |

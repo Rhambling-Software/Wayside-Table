@@ -61,6 +61,7 @@ export { OnThisPage, slug } from "./OnThisPage/index.jsx";
 export { Table } from "./Table/index.jsx";
 export { Picker } from "./Picker/index.jsx";
 export { StepStrip } from "./StepStrip/index.jsx";
+export { Pager } from "./Pager/index.jsx";
 
 // The character sheet's pieces (lane 11, #737)
 export { Derivation } from "./Derivation/index.jsx";
