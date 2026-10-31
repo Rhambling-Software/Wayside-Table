@@ -84,7 +84,7 @@ it("names the pack, its status and what it is, with a way back to the list", asy
   expect(screen.getByText("Admin · Content packs")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Content packs/ })).toHaveAttribute("href", "/admin/packs");
   expect(screen.getByText("In use")).toBeInTheDocument();
-  expect(await screen.findByText(/Pathfinder 2e · ORC licence · 5,157 records · loaded 26 October by Dana/)).toBeInTheDocument();
+  expect(await screen.findByText(/Pathfinder 2e · ORC licence · 5,157 records · loaded October 26 by Dana/)).toBeInTheDocument();
   expect(screen.queryByText("This pack is switched off")).not.toBeInTheDocument();
 });
 
