@@ -470,6 +470,7 @@ All twelve are recorded here with the rest.
 | [WIKI-17](#wiki-17) | Recent changes | 0 | 0 | 1 | 0 |
 | [WIKI-18](#wiki-18) | Deleted articles (wiki trash) | 0 | 2 | 0 | 0 |
 | [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 45 | 1 |
+| [LIB-1](#lib-1) | The rules library | 0 | 0 | 0 | 0 |
 | [ADMIN-1](#admin-1) | Users | 17 | 0 | 2 | 1 |
 | [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 6 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
@@ -481,6 +482,7 @@ All twelve are recorded here with the rest.
 | [ADMIN-9](#admin-9) | Import campaign | 5 | 0 | 1 | 5 |
 | [ADMIN-10](#admin-10) | Audit log | 8 | 0 | 0 | 0 |
 | [ADMIN-11](#admin-11) | Content packs (instance) | 30 | 0 | 4 | 7 |
+| [ADMIN-11b](#admin-11b) | Browsing a pack | 0 | 0 | 0 | 0 |
 | [ADMIN-12](#admin-12) | Plans & entitlements | 0 | 0 | 1 | 0 |
 | [ADMIN-13](#admin-13) | Content notices & takedowns | 0 | 6 | 0 | 1 |
 | [ADMIN-14](#admin-14) | Instance health | 0 | 2 | 0 | 0 |
@@ -4081,6 +4083,20 @@ _Today:_ rules and reference entries (#553)
 
 **Also shown or reached here** (5): IS-035 (WIKI-3), IS-065 (WIKI-1), IS-123 (WIKI-3), IS-134 (WIKI-3), IS-433 (WIKI-19)
 
+<a id="lib-1"></a>
+### LIB-1 · The rules library
+
+_Today:_ new (#1241, D305 to D309; drawn in `lane6f.html`)
+
+- **Who:** anyone signed in to this server (D305). GM-only records, and their counts, are in it for an administrator and for anyone who runs a campaign of that game system (D306); everyone else sees the library without them. On no public page (D64).
+- **Devices:** one column on a phone, where Home's menu is a sheet and there is no rail; a rail beside it on a desktop.
+- **Reached from:** Home's menu → This instance → Rules library (everyone); "The whole library" under the kinds on a campaign's Rules page (WIKI-15); a copied link to one record (`/rules?system=…&kind=…&q=…&open=…`).
+- **In Design A:** not drawn; `lane6f.html` sections `library`, `record` and `libstates`.
+- **States to mock:** two game systems (a pressed button each) and one (none); the kinds with counts; a kind opened with its filters and numbered pages; a record opened in place (a creature as a stat block, a spell as text); "Use it in a campaign…" with campaigns, and with none; Link copied, and the address shown to copy by hand; nothing loaded, for an admin (with the link to Content packs) and for anyone else.
+- **Opens:** "Use it in a campaign…" (a dialog listing the user's live campaigns that play the system, each saying "You run it" or "You play", each leading to that campaign's Rules page with the record open); "Copy a link to it".
+- **Watch for:** the library lists the server's packs only, never a campaign's own, so a customised pack never shows here; "Make it ours" and "Add to a sheet" need a campaign and are offered only there (D308).
+- **Built (#1241, 2026-10-31):** stage 1's kinds, filters, numbered list and in-kind search (`pages/wiki/rulesBrowse.jsx`, shared with the campaign page and ADMIN-11b) over `GET /api/reference/library` and the game-system reference routes called with no campaign. The `open` row is in the URL here and on the campaign's Rules page.
+
 <a id="wiki-16"></a>
 ### WIKI-16 · Wiki health
 
@@ -4654,6 +4670,20 @@ _Today:_ Admin tab (#553)
 | IS-187 | Rightsholder notice / takedown handling surface | admin | #553 (#555) | follow-up noted: notices screen still pending |
 
 **Also shown or reached here** (7): AD-151 (PUB-6), API-022 (ADMIN-13), CA-110 (CAMP-15), IS-181 (CAMP-15), IS-182 (CAMP-15), IS-315 (CAMP-15), IS-430 (WIKI-19)
+
+<a id="admin-11b"></a>
+### ADMIN-11b · Browsing a pack
+
+_Today:_ new (#1241, D307; drawn in `lane6f.html` section `packbrowse`)
+
+- **Who:** instance admins.
+- **Devices:** desktop first; one column on a phone.
+- **Reached from:** Admin → Content packs → Browse on a pack row (any pack that has finished loading, a switched-off one included).
+- **In Design A:** not drawn; `lane6f.html` section `packbrowse`.
+- **States to mock:** a pack in use ("In use"); a pack switched off ("Switched off", with the warning and "Switch it on"); the kinds with counts, GM-only entries counted; a kind opened with the library's list, level filter and search; a record opened with no actions; the pack not loading, with Try again.
+- **Opens:** a kind, as the library's list does; a record, in place.
+- **Watch for:** this is for checking an import ("did the feats come through?"), so it shows GM-only records and a switched-off pack, and says plainly that nothing from a switched-off pack shows anywhere else. Import warnings are not kept on a pack, so there is nothing here to link to beyond the import's own report.
+- **Built (#1241, 2026-10-31):** `GET /api/admin/content-packs/{id}/browse/kinds`, `/browse/page` and `/browse/{entry_id}`; the pack's own details and "Switch it on" (`enablePack`) are the existing routes.
 
 <a id="admin-12"></a>
 ### ADMIN-12 · Plans & entitlements

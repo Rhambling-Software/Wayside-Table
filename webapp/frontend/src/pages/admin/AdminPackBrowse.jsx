@@ -19,8 +19,8 @@ import { Banner, Busy, Button, Chip, InlineError } from "../../ui/index.js";
 import { fetchAdminUsers } from "../../api/auth.js";
 import { fetchGameSystems } from "../../api/gameSystems.js";
 import { enablePack, fetchPackEntry, fetchPackKinds, fetchPackPage, getPack } from "../../api/contentPacks.js";
-import { KindOpen, KindsGrid, useRulesBrowse } from "../wiki/rulesBrowse.jsx";
-import { STATUS, onDay, plural } from "../contentPacksShared.jsx";
+import { KindOpen, KindsGrid, fmt, useRulesBrowse } from "../wiki/rulesBrowse.jsx";
+import { STATUS, onDay } from "../contentPacksShared.jsx";
 import { AdminDoc } from "./AdminDoc.jsx";
 import "../wiki/Rules.css";
 
@@ -87,7 +87,7 @@ export default function AdminPackBrowse() {
     ? [
         system ? system.short_name || system.name : p.system_key,
         p.licence?.name || p.licence?.id || null,
-        typeof p.counts?.records === "number" ? plural(p.counts.records, "record") : null,
+        typeof p.counts?.records === "number" ? `${fmt(p.counts.records)} ${p.counts.records === 1 ? "record" : "records"}` : null,
         p.imported_at
           ? `loaded ${onDay(p.imported_at)}${names[p.imported_by] ? ` by ${names[p.imported_by]}` : ""}`
           : null,
