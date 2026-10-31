@@ -326,8 +326,8 @@ describe("Content packs · the load form, in each of its states", () => {
   it("offers two choices of who can look things up, and GM only is the default (CA-117, replaced)", async () => {
     renderPage();
     const group = await screen.findByRole("radiogroup", { name: "Who can look things up in it" });
-    expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(["GM only", "Everyone here"]);
-    expect(within(group).getByRole("radio", { name: "GM only" })).toHaveAttribute("aria-checked", "true");
+    expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(["GMs only", "Everyone here"]);
+    expect(within(group).getByRole("radio", { name: "GMs only" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("says it is fetching the affirmation, whose words are the server's (CA-118)", async () => {

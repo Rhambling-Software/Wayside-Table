@@ -204,16 +204,16 @@ describe("SearchResults — its states", () => {
     await screen.findByRole("heading", { level: 2, name: "Sessions · 2" });
     const spoken = screen.getByRole("link", { name: /The tide has turned/ });
     expect(within(spoken).getByText("Spoken")).toHaveClass("chip");
-    expect(within(spoken).getByText("GM only")).toHaveClass("chip--gm");
+    expect(within(spoken).getByText("GMs only")).toHaveClass("chip--gm");
     expect(spoken).toHaveAttribute("href", "/sessions/s12#t=19");
-    expect(within(screen.getByRole("link", { name: /Ferryman/ })).getByText("GM only")).toBeInTheDocument();
+    expect(within(screen.getByRole("link", { name: /Ferryman/ })).getByText("GMs only")).toBeInTheDocument();
   });
 
   it("draws a player whatever the server sent a player, and no more", async () => {
     api.searchCampaign.mockResolvedValue(answer([SESSION, WIKI]));
     renderAt("?q=tide", { me: PLAYER });
     await screen.findByRole("heading", { level: 2, name: "Wiki · 1" });
-    expect(screen.queryByText("GM only")).not.toBeInTheDocument();
+    expect(screen.queryByText("GMs only")).not.toBeInTheDocument();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
 });

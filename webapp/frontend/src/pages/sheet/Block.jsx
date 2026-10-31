@@ -68,7 +68,7 @@ function RowCells({ stats, line, cells }) {
         {hidden ? (
           <span className="sb__gm">
             {withCosts(text)}
-            <span className="sr-only"> (GM only)</span>
+            <span className="sr-only"> (GMs only)</span>
           </span>
         ) : (
           withCosts(text)
@@ -95,9 +95,9 @@ function Adjusted({ line }) {
 /** The mark of a line the party does not read: an icon, and the words for a screen reader (never colour alone). */
 function GmOnly() {
   return (
-    <span className="sb__gmtag" title="GM only">
+    <span className="sb__gmtag" title="GMs only">
       <Icon name="gm-only" />
-      <span className="sr-only"> (GM only)</span>
+      <span className="sr-only"> (GMs only)</span>
     </span>
   );
 }

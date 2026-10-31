@@ -46,7 +46,7 @@ export default function RulePeek({ rule, campaignId, onClose }) {
           rule.gm ? (
             <div>
               <Chip kind="gm" icon="gm-only">
-                GM only
+                GMs only
               </Chip>
             </div>
           ) : null

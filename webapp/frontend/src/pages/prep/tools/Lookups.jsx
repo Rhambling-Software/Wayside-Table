@@ -67,7 +67,7 @@ function Keep({ item, state, words, onKeep }) {
 }
 
 function Hit({ item, state, words, onKeep, onPeek }) {
-  const meta = [capital(kindOf(item.line)), item.gm ? "GM only" : null].filter(Boolean).join(" · ");
+  const meta = [capital(kindOf(item.line)), item.gm ? "GMs only" : null].filter(Boolean).join(" · ");
   return (
     <li className="lk">
       <div>
@@ -165,7 +165,7 @@ function Lookup({ kind, label, placeholder, groupsOf, bodyOf }) {
               <Keep item={peek} state={kept[peek.id]} words={words} onKeep={() => keep(peek)} />
               {peek.gm && (
                 <Chip kind="gm" icon="gm-only">
-                  GM only
+                  GMs only
                 </Chip>
               )}
             </div>

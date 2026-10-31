@@ -47,7 +47,7 @@ it("lists changes newest first, with the GM's own GM-only lines marked", async (
     "href",
     "/campaigns/campaign-1/wiki/entry-1",
   );
-  expect(screen.getByText(/GM only/)).toBeInTheDocument();
+  expect(screen.getByText(/GMs only/)).toBeInTheDocument();
   // The GM gets a Deleted filter; a player does not.
   expect(screen.getByRole("button", { name: "Deleted" })).toBeInTheDocument();
 });

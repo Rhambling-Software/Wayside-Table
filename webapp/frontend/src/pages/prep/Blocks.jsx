@@ -97,7 +97,7 @@ export function ItemBlock({ item, session, campaignId, scenes, busy, routed, on 
         {item.snapshot?.source && (
           <span className={cx("pack", item.snapshot.scope && `pack--${item.snapshot.scope}`)}>
             {item.snapshot.source}
-            {item.snapshot.gm ? " · GM only" : ""}
+            {item.snapshot.gm ? " · GMs only" : ""}
           </span>
         )}
       </>
