@@ -1,0 +1,559 @@
+/**
+ * The rules, browsed (#1240, #1241): the pieces a campaign's Rules page
+ * (`Rules.jsx`), the server's rules library (`pages/library/RulesLibrary.jsx`)
+ * and Admin's browse of one pack (`pages/admin/AdminPackBrowse.jsx`) share.
+ *
+ * The three differ in where the data comes from and in what an opened record
+ * offers, and in nothing else, so those are the two parameters:
+ *
+ *   - a data source: `fetchKinds(signal)`, `fetchPage(args)` and, for a record,
+ *     `load(id, signal)` — each page closes over its own campaign, game system
+ *     or pack;
+ *   - `actions(entry)`: the buttons under an opened record, or nothing.
+ *
+ * The state is in the URL (kind, page, lvlmin, lvlmax, pack, q, open), so Back
+ * and a link return to the same place. `keep` names the params a page owns
+ * besides (the library's `system`) that opening a kind must not drop.
+ */
+
+import { useEffect, useId, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { Busy, Button, Chip, Field, Icon, InlineError, KV, Pager } from "../../ui/index.js";
+import "./Rules.css";
+
+export const DEBOUNCE_MS = 250;
+
+/** The newest `fn`, for an effect that must not re-run when only the closure changes. */
+function useLatest(fn) {
+  const ref = useRef(fn);
+  useEffect(() => {
+    ref.current = fn;
+  });
+  return ref;
+}
+
+/** "Creature 2", "Condition", "Skill action". */
+export function kindWord(r) {
+  const k = String(r.kind ?? "").replace(/_/g, " ");
+  const word = k ? k[0].toUpperCase() + k.slice(1) : "Rule";
+  return r.level != null ? `${word} ${r.level}` : word;
+}
+
+export const fmt = (n) => Number(n).toLocaleString("en-GB");
+
+/** "A", "A and B", "A, B and C". */
+export const listNames = (names) =>
+  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+
+/** A whole number from the URL, or null. */
+export const intParam = (v) => {
+  const n = parseInt(v ?? "", 10);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** The empty-list sentence for a kind: the level filter first, else the search. */
+function noneSentence(lower, lvlMin, lvlMax, q) {
+  if (lvlMin != null && lvlMax != null)
+    return lvlMin === lvlMax ? `No ${lower} at level ${lvlMin}.` : `No ${lower} between level ${lvlMin} and ${lvlMax}.`;
+  if (lvlMin != null) return `No ${lower} at level ${lvlMin} or higher.`;
+  if (lvlMax != null) return `No ${lower} at level ${lvlMax} or lower.`;
+  if (q) return `No ${lower} match “${q}”.`;
+  return `No ${lower}.`;
+}
+
+/* ── One entry, open ──────────────────────────────────────────────────── */
+
+function statValue(v) {
+  if (Array.isArray(v)) return v.join(", ");
+  if (v && typeof v === "object") return Object.entries(v).map(([k, x]) => `${k} ${x}`).join(", ");
+  return String(v);
+}
+
+const humanKey = (key) => {
+  const s = String(key).replace(/_/g, " ");
+  return s.length <= 3 ? s.toUpperCase() : s[0].toUpperCase() + s.slice(1);
+};
+
+function sourceLine(entry) {
+  const ref = entry.source_ref ?? {};
+  const book = ref.book || ref.title || ref.source || null;
+  const page = ref.page != null ? `p. ${ref.page}` : null;
+  return [book, page, entry.source?.pack_name].filter(Boolean).join(" · ");
+}
+
+/** A record, opened in place. `entry` is `{load(id, signal), actions(entry)?}`. */
+export function EntryOpen({ hit, entry: source }) {
+  const [state, setState] = useState({ id: null, entry: null, failed: false });
+  const load = useLatest(source.load);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    load
+      .current(hit.id, ctrl.signal)
+      .then((entry) => setState({ id: hit.id, entry, failed: false }))
+      .catch((err) => {
+        if (err?.name !== "AbortError") setState({ id: hit.id, entry: null, failed: true });
+      });
+    return () => ctrl.abort();
+  }, [source.scope, hit.id]);
+
+  if (state.id !== hit.id) return <Busy>Opening it…</Busy>;
+  if (state.failed) return <p className="muted">It did not open. Close it and try again.</p>;
+  const e = state.entry;
+  // A stat envelope, `{system, schema_version, values}` (reference/adapters).
+  const values = e.stats && typeof e.stats.values === "object" ? e.stats.values : null;
+  const stats = values ? Object.entries(values).filter(([, v]) => v != null && v !== "") : [];
+  const creature = e.kind === "creature" && stats.length > 0;
+  const paragraphs = String(e.body_md || e.summary || "")
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const actions = source.actions ? source.actions(e) : null;
+  return (
+    <div className={creature ? "rule-open rule-open--creature" : "rule-open"}>
+      {creature ? (
+        <div className="statblock">
+          <div className="statblock__head">
+            <b>{e.name}</b>
+            <span>{kindWord(e)}</span>
+          </div>
+          {e.traits?.length > 0 && (
+            <div className="statblock__traits">
+              {e.traits.map((t) => (
+                <span key={t} className="statblock__trait">
+                  {t}
+                </span>
+              ))}
+            </div>
+          )}
+          <KV rows={stats.map(([k, v]) => [humanKey(k), statValue(v)])} />
+        </div>
+      ) : null}
+      {paragraphs.map((p, i) => (
+        <p key={i}>{p}</p>
+      ))}
+      <p className="faint rule-open__src">{sourceLine(e)}</p>
+      {actions && <div className="rule-open__acts">{actions}</div>}
+    </div>
+  );
+}
+
+/* ── One hit, a row: the search's and a kind's list alike ─────────────── */
+
+export function Hit({ r, open, onToggle, entry }) {
+  return (
+    <li className="rules__hit">
+      <div className="rules__top">
+        <button
+          type="button"
+          className="linkish rules__name"
+          aria-expanded={open}
+          onClick={() => onToggle(open ? null : r.id)}
+        >
+          {r.name}
+        </button>
+        <Chip kind="on">Rules</Chip>
+        <Chip>{kindWord(r)}</Chip>
+        {r.visibility === "gm" && <Chip kind="gm">GMs only</Chip>}
+      </div>
+      {r.summary && <p className="rules__sum">{r.summary}</p>}
+      <p className="faint rules__src">{r.source?.pack_name}</p>
+      {open && <EntryOpen hit={r} entry={entry} />}
+    </li>
+  );
+}
+
+/* ── Browse: the kinds, with nothing typed ────────────────────────────── */
+
+/** `children` sit between the tiles and the GM note (a door to somewhere else). */
+export function KindsGrid({ kinds, gm, onRetry, onOpen, heading = "Browse", children }) {
+  if (kinds.status === "busy") return <Busy>Loading the kinds…</Busy>;
+  if (kinds.status === "failed") return <InlineError onRetry={onRetry}>The kinds did not load.</InlineError>;
+  const { kinds: list = [], packs = [], gm_only_total: gmOnly = 0 } = kinds.data ?? {};
+  if (!list.length) return null;
+  return (
+    <>
+      <div className="rkhead">
+        <h2>{heading}</h2>
+        {packs.length > 0 && <span className="faint">{listNames(packs.map((p) => p.name))}</span>}
+      </div>
+      <ul className="rk">
+        {list.map((k) => (
+          <li key={k.kind}>
+            <button type="button" className="rk__b" onClick={() => onOpen(k.kind)}>
+              <b>{k.label}</b>
+              <span className="rk__n">{fmt(k.count)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {children}
+      {gm && gmOnly > 0 && (
+        <p className="rk__note">
+          Counts include {fmt(gmOnly)} {gmOnly === 1 ? "entry" : "entries"} only GMs see.
+        </p>
+      )}
+    </>
+  );
+}
+
+/* ── Browse: a kind, opened ───────────────────────────────────────────── */
+
+/** The server's level range as whole numbers for the selects, or null when
+    the kind has no levels (it answers `{min: null, max: null}`). A 5e
+    challenge rating of ⅛ is offered as 0. */
+export function wholeRange(r) {
+  if (!r || r.min == null || r.max == null) return null;
+  return { min: Math.floor(r.min), max: Math.ceil(r.max) };
+}
+
+function LevelSelect({ label, value, range, onChange }) {
+  const id = useId();
+  const nums = [];
+  if (range) for (let n = range.min; n <= range.max; n++) nums.push(n);
+  if (value != null && !nums.includes(value)) nums.push(value);
+  nums.sort((a, b) => a - b);
+  return (
+    <>
+      <label className="sr-only" htmlFor={id}>
+        {label}
+      </label>
+      <select className="field" id={id} value={value ?? ""} onChange={(e) => onChange(intParam(e.target.value))}>
+        <option value="">Any</option>
+        {nums.map((n) => (
+          <option key={n} value={n}>
+            {n}
+          </option>
+        ))}
+      </select>
+    </>
+  );
+}
+
+export function KindOpen({
+  kind,
+  kindInfo,
+  packs,
+  filters,
+  range,
+  qInput,
+  onQInput,
+  onFilter,
+  onPage,
+  answer,
+  answered,
+  onRetry,
+  open,
+  onToggle,
+  entry,
+  headingRef,
+  backSearch = "",
+}) {
+  const searchId = useId();
+  const raw = kindInfo?.label ?? String(kind).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+  const lower = raw.toLowerCase();
+  const { lvlMin, lvlMax, packId, q } = filters;
+  const data = answered && !answer.failed ? answer.data : null;
+  const pages = data ? Math.max(1, Math.ceil(data.total / (data.per_page || 50))) : 1;
+  const hasLevel = lvlMin != null || lvlMax != null;
+
+  let body;
+  if (!answered) body = <Busy>Loading {lower}…</Busy>;
+  else if (answer.failed)
+    body = (
+      <InlineError onRetry={onRetry}>The {lower} didn’t load. Your filters are kept.</InlineError>
+    );
+  else if (!data.items.length)
+    body = (
+      <p className="rules__none" role="status">
+        {noneSentence(lower, lvlMin, lvlMax, q)}{" "}
+        {hasLevel && (
+          <Button variant="ghost" size="sm" onClick={() => onFilter({ lvlmin: null, lvlmax: null })}>
+            Clear the level
+          </Button>
+        )}
+      </p>
+    );
+  else
+    body = (
+      <>
+        <ul className="rules__hits">
+          {data.items.map((r) => (
+            <Hit key={r.id} r={r} open={open === r.id} onToggle={onToggle} entry={entry} />
+          ))}
+        </ul>
+        {data.capped && (
+          <p className="rlmore" role="status">
+            The search shows the best 500. Narrow it with a level, a pack or a word.
+          </p>
+        )}
+        {pages > 1 && (
+          <div className="rlmore rlmore--pages">
+            <span>
+              Page {data.page} of {pages}
+            </span>
+            <Pager page={data.page} pages={pages} onPage={onPage} />
+          </div>
+        )}
+      </>
+    );
+
+  return (
+    <>
+      <p className="rk__back">
+        <Link className="textlink" to={{ search: backSearch }}>
+          ‹ All kinds
+        </Link>
+      </p>
+      <div className="rkhead">
+        <h2 ref={headingRef} tabIndex={-1}>
+          {raw}
+        </h2>
+        {data && <span className="rk__n">{fmt(data.total)}</span>}
+      </div>
+      <div className="rkf" role="group" aria-label={`Filter ${lower}`}>
+        {(range || hasLevel) && (
+          <div className="form__row">
+            <span className="label">Level</span>
+            <div className="rkf__lvl">
+              <LevelSelect label="Lowest level" value={lvlMin} range={range} onChange={(v) => onFilter({ lvlmin: v, ...(v != null && lvlMax != null && v > lvlMax ? { lvlmax: v } : {}) })} />
+              <span>to</span>
+              <LevelSelect label="Highest level" value={lvlMax} range={range} onChange={(v) => onFilter({ lvlmax: v, ...(v != null && lvlMin != null && v < lvlMin ? { lvlmin: v } : {}) })} />
+            </div>
+          </div>
+        )}
+        {packs.length > 1 && (
+          <div className="form__row">
+            <span className="label">Pack</span>
+            <div className="rkf__packs" role="group" aria-label="Pack">
+              <Button size="sm" aria-pressed={!packId} onClick={() => onFilter({ pack: null })}>
+                All packs
+              </Button>
+              {packs.map((p) => (
+                <Button key={p.id} size="sm" aria-pressed={packId === p.id} onClick={() => onFilter({ pack: p.id })}>
+                  {p.name}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+        <Field
+          className="rkf__q"
+          id={searchId}
+          type="search"
+          label={
+            <>
+              <Icon name="search" /> Search {lower}
+            </>
+          }
+          placeholder="A name, or a word from the text"
+          value={qInput}
+          onChange={(e) => onQInput(e.target.value)}
+        />
+      </div>
+      <div aria-live="polite">{body}</div>
+    </>
+  );
+}
+
+/* ── The search, with no kind open ────────────────────────────────────── */
+
+/** A debounced search over everything, for a box with 2+ characters in it.
+ *  `run(query, signal)` answers a list. `scope` changes when the source does. */
+export function useRulesSearch({ enabled, scope, value, run }) {
+  const query = value.trim();
+  const asking = enabled && query.length >= 2;
+  const [tryN, setTryN] = useState(0);
+  const [answer, setAnswer] = useState({ key: null, items: [], failed: false });
+  const key = asking ? `${scope}|${query}|${tryN}` : null;
+  const runRef = useLatest(run);
+  useEffect(() => {
+    if (!asking) return undefined;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      runRef
+        .current(query, ctrl.signal)
+        .then((items) => setAnswer({ key, items: Array.isArray(items) ? items : [], failed: false }))
+        .catch((err) => {
+          if (err?.name !== "AbortError") setAnswer({ key, items: [], failed: true });
+        });
+    }, DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [asking, query, key]);
+  return { query, asking, answered: key != null && answer.key === key, answer, retry: () => setTryN((n) => n + 1) };
+}
+
+/* ── The URL's browse state, and what it fetches ──────────────────────── */
+
+/**
+ * `enabled` is false until the page knows there is something to browse;
+ * `scope` is a string that changes with the source (system, campaign, pack);
+ * `fetchKinds(signal)` and `fetchPage(args)` (args: kind, q, levelMin, levelMax,
+ * packId, page, signal) answer the stage 1 shapes.
+ */
+export function useRulesBrowse({ enabled, scope, fetchKinds, fetchPage, keep = [] }) {
+  const [params, setParams] = useSearchParams();
+  const kind = params.get("kind") || null;
+  const pageNo = Math.max(1, intParam(params.get("page")) ?? 1);
+  const lvlMin = intParam(params.get("lvlmin"));
+  const lvlMax = intParam(params.get("lvlmax"));
+  const packId = params.get("pack") || null;
+  const kindQ = (params.get("q") || "").trim();
+  const open = params.get("open") || null;
+
+  const keptParams = () => {
+    const kept = new URLSearchParams();
+    for (const k of keep) if (params.get(k)) kept.set(k, params.get(k));
+    return kept;
+  };
+  const backSearch = keptParams().toString() ? `?${keptParams().toString()}` : "";
+
+  /** Open or close a row: `open` in the URL, replacing the entry. */
+  const setOpen = (id) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (id) next.set("open", id);
+        else next.delete("open");
+        return next;
+      },
+      { replace: true },
+    );
+
+  /** Change the URL's browse state. A filter or a search goes back to page 1
+   *  (unless `page` is in `changes`); a page or a kind is a new history entry. */
+  const setBrowse = (changes, { push = false } = {}) => {
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("open");
+        if (!("page" in changes)) next.delete("page");
+        for (const [k, v] of Object.entries(changes)) {
+          if (v == null || v === "") next.delete(k);
+          else next.set(k, String(v));
+        }
+        return next;
+      },
+      { replace: !push },
+    );
+  };
+  const openKind = (k) => {
+    const next = keptParams();
+    next.set("kind", k);
+    setParams(next);
+  };
+
+  const kindsFn = useLatest(fetchKinds);
+  const pageFn = useLatest(fetchPage);
+
+  const [kindsAnswer, setKindsAnswer] = useState({ key: null, data: null, failed: false });
+  const [kindsTry, setKindsTry] = useState(0);
+  const kindsKey = enabled ? `${scope}|${kindsTry}` : null;
+  useEffect(() => {
+    if (!kindsKey) return undefined;
+    const ctrl = new AbortController();
+    kindsFn
+      .current(ctrl.signal)
+      .then((data) => setKindsAnswer({ key: kindsKey, data, failed: false }))
+      .catch((err) => {
+        if (err?.name !== "AbortError") setKindsAnswer({ key: kindsKey, data: null, failed: true });
+      });
+    return () => ctrl.abort();
+  }, [kindsKey]);
+  const kinds =
+    kindsAnswer.key !== kindsKey
+      ? { status: "busy", data: null }
+      : { status: kindsAnswer.failed ? "failed" : "done", data: kindsAnswer.data };
+
+  // The box follows the URL (Back, a link, a new kind), but never rewrites what
+  // is being typed: "drown " and "drown" are the same search.
+  const [qInput, setQInput] = useState(kindQ);
+  const [seenQ, setSeenQ] = useState(kindQ);
+  if (seenQ !== kindQ) {
+    setSeenQ(kindQ);
+    if (qInput.trim() !== kindQ) setQInput(kindQ);
+  }
+  useEffect(() => {
+    if (qInput.trim() === kindQ) return undefined;
+    const timer = setTimeout(() => setBrowse({ q: qInput.trim() }), DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qInput, kindQ]);
+
+  const [pageTry, setPageTry] = useState(0);
+  const [pageAnswer, setPageAnswer] = useState({ key: null, data: null, failed: false });
+  const [range, setRange] = useState({ kind: null, value: null });
+  const pageKey = kind && enabled ? [scope, kind, kindQ, lvlMin, lvlMax, packId, pageNo, pageTry].join("|") : null;
+  useEffect(() => {
+    if (!pageKey) return undefined;
+    const ctrl = new AbortController();
+    pageFn
+      .current({
+        kind,
+        q: kindQ,
+        levelMin: lvlMin,
+        // "to 3" takes in everything below 4: a 5e challenge rating can be ½,
+        // and the selects offer whole numbers. Whole-number levels are unchanged.
+        levelMax: lvlMax != null ? lvlMax + 0.999 : lvlMax,
+        packId,
+        page: pageNo,
+        signal: ctrl.signal,
+      })
+      .then((data) => {
+        setPageAnswer({ key: pageKey, data, failed: false });
+        setRange({ kind, value: wholeRange(data.level_range) });
+        // A page past the end (a stale link) is the first page, not an empty list.
+        if (!data.items.length && data.total > 0 && pageNo > 1) setBrowse({ page: null });
+      })
+      .catch((err) => {
+        if (err?.name !== "AbortError") setPageAnswer({ key: pageKey, data: null, failed: true });
+      });
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageKey]);
+  const pageAnswered = pageKey != null && pageAnswer.key === pageKey;
+
+  // After a page turn the list changes under the pager: put focus at its head.
+  const headingRef = useRef(null);
+  const focusHead = useRef(false);
+  useEffect(() => {
+    if (pageAnswered && focusHead.current) {
+      focusHead.current = false;
+      headingRef.current?.focus();
+    }
+  }, [pageAnswered]);
+  const turnPage = (n) => {
+    focusHead.current = true;
+    setBrowse({ page: n > 1 ? n : null }, { push: true });
+  };
+
+  return {
+    kind,
+    open,
+    setOpen,
+    openKind,
+    kinds,
+    retryKinds: () => setKindsTry((n) => n + 1),
+    /** Spread onto `KindOpen` (add `entry`). */
+    kindOpen: {
+      kind,
+      kindInfo: kinds.data?.kinds?.find((k) => k.kind === kind),
+      packs: kinds.data?.packs ?? [],
+      filters: { lvlMin, lvlMax, packId, q: kindQ },
+      range: range.kind === kind ? range.value : null,
+      qInput,
+      onQInput: setQInput,
+      onFilter: (changes) => setBrowse(changes),
+      onPage: turnPage,
+      answer: pageAnswer,
+      answered: pageAnswered,
+      onRetry: () => setPageTry((n) => n + 1),
+      open,
+      onToggle: setOpen,
+      headingRef,
+      backSearch,
+    },
+  };
+}

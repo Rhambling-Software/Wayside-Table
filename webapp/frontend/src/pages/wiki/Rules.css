@@ -242,3 +242,19 @@
     flex: none;
   }
 }
+
+/* A door out of the kinds, to the server's whole library (#1241). */
+.rklib {
+  margin: var(--sp-3) 0 0;
+  font-size: var(--step--1);
+}
+.rklib .textlink {
+  display: inline-block;
+  min-block-size: 24px;
+}
+
+/* The library's game systems, a pressed button each (#1241). */
+.libsys {
+  margin-top: var(--sp-4);
+  gap: var(--sp-1);
+}
