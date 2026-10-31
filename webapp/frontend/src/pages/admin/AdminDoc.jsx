@@ -40,8 +40,11 @@ function Strayed() {
  * `index` skips the "‹ Admin" back bar (there is nowhere shorter to go back
  * to) and reads the "This instance" eyebrow the drawing gives the index alone
  * rather than "Admin · <section>".
+ *
+ * A page below a section (a pack's browse, #1241) passes its own `title` and a
+ * `back` link to the section; the eyebrow stays "Admin · <section>".
  */
-export function AdminDoc({ section, lead, index = false, children }) {
+export function AdminDoc({ section, lead, index = false, title, back, children }) {
   const { user } = useAuth();
 
   // Unknown yet (`user` still loading) draws nothing rather than flashing the
@@ -57,14 +60,14 @@ export function AdminDoc({ section, lead, index = false, children }) {
       before={
         !index && (
           <div className="leafbar">
-            <Link className="btn btn--ghost btn--sm leafbar__back" to="/admin">
-              <Icon name="back" /> Admin
+            <Link className="btn btn--ghost btn--sm leafbar__back" to={back?.to ?? "/admin"}>
+              <Icon name="back" /> {back?.label ?? "Admin"}
             </Link>
           </div>
         )
       }
       label={index ? "This instance" : `Admin · ${section}`}
-      title={index ? "Admin" : section}
+      title={index ? "Admin" : (title ?? section)}
       lead={lead}
     >
       {children}
