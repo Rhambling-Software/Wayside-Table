@@ -42,21 +42,68 @@
 # on the running containers, whichever way the value got there).
 
 services:
+  # One-shot hard stop for an upgrade that has not been run (#1245).
+  #
+  # PostgreSQL 18 keeps its cluster in a NEW volume (`postgres18_data`), because
+  # the 18 image moved the data directory to /var/lib/postgresql/18/docker.
+  # Pointing it at the old volume would not fail: it would find nothing at the
+  # new path, run initdb, and give an empty database in the old volume, and
+  # `migrate` would build an empty schema. The app would look as if its data
+  # were gone. So this runs before `db` and before `migrate`, and refuses to let
+  # either start when the old volume holds a cluster and the new one holds none.
+  #
+  #   old volume has a cluster, new has none -> exit 1: run `make pg-upgrade`
+  #   neither has data (a fresh install)     -> pass
+  #   new volume has a cluster (upgraded)    -> pass
+  #
+  # `make pg-upgrade` starts `db` with `--no-deps`, which is how it gets past
+  # this. Both mounts are read-only. The script is inline rather than a mounted
+  # file on purpose: a bind-mounted file is a directory on a host that does not
+  # have the repository (the journeys runner), the failure #726 hit.
+  # Removable in a later release, once every host is known to be upgraded.
+  pg-upgrade-guard:
+    image: postgres:18-alpine
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        old="$${GUARD_OLD:-/old}"
+        new="$${GUARD_NEW:-/new}"
+        old_version=$$(cat "$$old/PG_VERSION" 2>/dev/null || true)
+        new_cluster=$$(ls "$$new"/*/docker/PG_VERSION 2>/dev/null || true)
+        if [ -n "$$old_version" ] && [ -z "$$new_cluster" ]; then
+          echo "pg-upgrade-guard: STOP. This install still keeps its database in the old"
+          echo "volume (postgres_data, PostgreSQL $$old_version) and the PostgreSQL 18 volume"
+          echo "(postgres18_data) is empty. Starting now would create an empty database."
+          echo "Run 'make pg-upgrade' first (see docs/OPERATIONS.md, 'Upgrading PostgreSQL"
+          echo "16 to 18'), then start the stack again. No data has been changed."
+          exit 1
+        fi
+        echo "pg-upgrade-guard: ok"
+    volumes:
+      - postgres_data:/old:ro
+      - postgres18_data:/new:ro
+    restart: "no"
+
   db:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     env_file: .env
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # The 18 image's data directory is /var/lib/postgresql/18/docker, so the
+      # volume is mounted one level up. A new volume: see pg-upgrade-guard.
+      - postgres18_data:/var/lib/postgresql
       - ./webapp/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
+    depends_on:
+      pg-upgrade-guard:
+        condition: service_completed_successfully
     restart: ${RESTART_POLICY:-unless-stopped}
 
   redis:
@@ -287,7 +334,11 @@ services:
     restart: ${RESTART_POLICY:-unless-stopped}
 
 volumes:
+  # The PostgreSQL 16 cluster. Nothing writes to it any more; it is kept as the
+  # rollback and archive until the operator removes it (docs/OPERATIONS.md,
+  # "Upgrading PostgreSQL 16 to 18").
   postgres_data:
+  postgres18_data:
   redis_data:
   audio_temp:
   media:

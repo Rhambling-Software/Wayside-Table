@@ -65,7 +65,7 @@ services:
   # so Docker made an empty directory of it and postgres exited 126 with
   # "bad interpreter"-shaped confusion. Built instead, with the script baked in
   # (Dockerfile → `e2e-db`), and `image:` renamed so the build cannot be tagged
-  # over the official `postgres:16-alpine`.
+  # over the official `postgres:18-alpine`.
   db:
     image: questboard-e2e-db:latest
     build:
@@ -74,7 +74,7 @@ services:
       target: e2e-db
     env_file: !override [.env.e2e]
     volumes: !override
-      - postgres_data:/var/lib/postgresql/data
+      - postgres18_data:/var/lib/postgresql
 
   migrate:
     env_file: !override [.env.e2e]

@@ -50,7 +50,7 @@ The bot exposes a small aiohttp HTTP server (default port 8080) for inbound call
 
 | Service | Dockerfile target | Purpose |
 |---------|-------------------|---------|
-| `db` | `postgres:16-alpine` | Primary data store |
+| `db` | `postgres:18-alpine` | Primary data store |
 | `redis` | `redis:7-alpine` | Session store, Celery broker & result backend, bot state |
 | `backend` | `backend-prod` | FastAPI REST API |
 | `worker` | `backend-prod` | Celery task executor (reminders, notifications, audio transcription/summarisation) |
@@ -72,7 +72,8 @@ All services are built from the root `Dockerfile`. Development targets (`backend
 
 | Volume | Purpose |
 |--------|---------|
-| `postgres_data` | PostgreSQL data directory |
+| `postgres18_data` | PostgreSQL 18 data directory (`/var/lib/postgresql`) |
+| `postgres_data` | The old PostgreSQL 16 cluster, kept as the rollback until removed (see [OPERATIONS.md](docs/OPERATIONS.md#upgrading-postgresql-16--18)) |
 | `redis_data` | Redis persistence |
 | `audio_temp` | Bot writes MP3s here; backend worker reads them for transcription (planned — see [Recording Pipeline](#recording-pipeline)) |
 

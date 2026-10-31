@@ -1,6 +1,6 @@
 # Quest Board — convenience targets for common operations
 
-.PHONY: help up down logs migrate migrate-safe backup-now set-admin check-versions changelog changelog-check conformance conformance-live synthetic-session journeys journeys-up journeys-down
+.PHONY: help up down logs migrate migrate-safe pg-upgrade backup-now set-admin check-versions changelog changelog-check conformance conformance-live synthetic-session journeys journeys-up journeys-down
 
 help:
 	@echo ""
@@ -12,6 +12,7 @@ help:
 	@echo "  make migrate                 Run Alembic migrations"
 	@echo "  make backup-now              Write an immediate pg_dump snapshot"
 	@echo "  make migrate-safe            Fetch the new release, then preflight, back up, migrate from it"
+	@echo "  make pg-upgrade              Move the database from PostgreSQL 16 to 18 (dump and restore, once)"
 	@echo "  make set-admin EMAIL=x@x.x   Grant admin status to a user by email"
 	@echo "  make check-versions          Verify bot/backend version constants agree"
 	@echo "  make changelog               Gather changelog.d/ fragments into CHANGELOG.md"
@@ -126,6 +127,14 @@ backup-now:
 # from it in throwaway containers (#1045). See scripts/migrate-safe.sh.
 migrate-safe:
 	sh scripts/migrate-safe.sh
+
+# One-time move of the database from PostgreSQL 16 to 18 (#1245): dump the old
+# cluster, restore into the new postgres18_data volume, verify row counts. Run
+# it from the new release's checkout before `docker compose up -d`; the
+# pg-upgrade-guard service stops the stack until it has been. See
+# scripts/pg-upgrade.sh and docs/OPERATIONS.md, "Upgrading PostgreSQL 16 to 18".
+pg-upgrade:
+	sh scripts/pg-upgrade.sh
 
 set-admin:
 ifndef EMAIL

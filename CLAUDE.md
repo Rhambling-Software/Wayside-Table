@@ -268,7 +268,7 @@ only copy: do not restate them elsewhere.
     ```powershell
     docker build --target backend-dev -t qb-backend-test:local "<repo>"
     docker network create qb-test-<suffix>
-    docker run -d --name qb-pg-<suffix> --network qb-test-<suffix> -e POSTGRES_USER=questboard -e POSTGRES_PASSWORD=questboard -e POSTGRES_DB=questboard_test postgres:16
+    docker run -d --name qb-pg-<suffix> --network qb-test-<suffix> -e POSTGRES_USER=questboard -e POSTGRES_PASSWORD=questboard -e POSTGRES_DB=questboard_test postgres:18
     docker run --rm --network qb-test-<suffix> -v "<repo>:/repo" -w /repo/webapp/backend `
       -e SECRET_KEY=ci-dummy-secret-key-0000000000000000000000000000000000 `
       -e TEST_DATABASE_URL="postgresql+asyncpg://questboard:questboard@qb-pg-<suffix>:5432/questboard_test" `
@@ -278,7 +278,7 @@ only copy: do not restate them elsewhere.
     ```powershell
     docker build --target backend-dev -t qb-backend-test:local "<repo>"
     docker network create qb-test-<suffix>
-    docker run -d --name qb-pg-<suffix> --network qb-test-<suffix> -e POSTGRES_USER=questboard -e POSTGRES_PASSWORD=questboard -e POSTGRES_DB=questboard_test postgres:16
+    docker run -d --name qb-pg-<suffix> --network qb-test-<suffix> -e POSTGRES_USER=questboard -e POSTGRES_PASSWORD=questboard -e POSTGRES_DB=questboard_test postgres:18
     docker run --rm --network qb-test-<suffix> -v "<repo>:/repo" -w /repo/webapp/backend `
       -e SECRET_KEY=ci-dummy-secret-key-0000000000000000000000000000000000 `
       -e TEST_DATABASE_URL="postgresql+asyncpg://questboard:questboard@qb-pg-<suffix>:5432/questboard_test" `

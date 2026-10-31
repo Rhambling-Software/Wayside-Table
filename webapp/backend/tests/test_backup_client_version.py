@@ -123,3 +123,37 @@ def test_the_image_and_the_compose_db_agree():
         f"The e2e stack's db is postgres:{e2e_db.group(1)} but the real one is "
         f"postgres:{db_image.group(1)}. Move both (#726, #429)."
     )
+
+
+def test_the_db_mounts_the_new_data_directory_layout():
+    """postgres 18's image keeps the cluster in /var/lib/postgresql/18/docker.
+
+    The volume is therefore mounted at /var/lib/postgresql, and it is a NEW
+    volume, because 18 finds nothing at that path in a 16 volume, runs initdb,
+    and leaves an empty database where the data used to be (#1245). The e2e
+    stack, which replaces the db service's volumes, must agree with the real one.
+    """
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[3]
+    compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
+    e2e = (root / "docker-compose.e2e.yml").read_text(encoding="utf-8")
+
+    mount = r"- postgres18_data:/var/lib/postgresql\s*$"
+    db = compose.split("\n  db:\n", 1)[1].split("\n  redis:\n", 1)[0]
+    assert re.search(
+        mount, db, re.MULTILINE
+    ), "the db service must mount postgres18_data at /var/lib/postgresql"
+    assert "/var/lib/postgresql/data" not in db, (
+        "the 18 image's PGDATA is /var/lib/postgresql/18/docker; mounting the "
+        "volume at .../data starts an empty cluster"
+    )
+    assert re.search(
+        mount, e2e, re.MULTILINE
+    ), "the e2e stack's db must mount postgres18_data at /var/lib/postgresql too"
+    # The old volume stays declared: the guard reads it, and it is the rollback.
+    assert re.search(r"^  postgres_data:\s*$", compose, re.MULTILINE)
+    assert re.search(r"^  postgres18_data:\s*$", compose, re.MULTILINE)
+    # db and migrate start only after the guard has passed.
+    assert "pg-upgrade-guard:\n        condition: service_completed_successfully" in db
