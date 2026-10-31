@@ -139,10 +139,10 @@ def test_the_script_refuses_one_volume_for_both():
 def test_a_failure_before_postgres_18_starts_leaves_the_old_db_alone():
     """Cleanup removes db only once step 5 has started the 18 one (review of #1299)."""
     text = _SCRIPT.read_text(encoding="utf-8")
-    cleanup = text[text.index("cleanup() {"):text.index("volume_cat() {")]
+    cleanup = text[text.index("cleanup() {") : text.index("volume_cat() {")]
     assert 'if [ "$NEW_DB_STARTED" = "1" ]; then' in cleanup
     assert cleanup.index('NEW_DB_STARTED" = "1"') < cleanup.index("rm -sf db")
-    main = text[text.index("main() {"):]
+    main = text[text.index("main() {") :]
     assert main.index("NEW_DB_STARTED=1") > main.index('step "5/7')
 
 
