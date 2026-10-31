@@ -1300,6 +1300,168 @@ Notes:
 
 ---
 
+## Upgrading PostgreSQL 16 → 18
+
+Release 4.7.0 moves the database from PostgreSQL 16 to 18 (#1245). **An
+existing install must run `make pg-upgrade` before it starts the new release.**
+A fresh install needs nothing.
+
+**Why a new volume.** The 18 image keeps its cluster in
+`/var/lib/postgresql/18/docker`, so the compose file mounts the volume at
+`/var/lib/postgresql`, and it is a **new** volume, `postgres18_data`. Pointed at
+the old `postgres_data`, 18 would find nothing at that path, run `initdb`, and
+start an empty database in the old volume: the app would come up looking as if
+its data were gone.
+
+**Why dump and restore, not `pg_upgrade`.** The old cluster may have been
+initialised by a glibc (Debian) or a musl (alpine) image. `pg_upgrade` keeps
+the on-disk indexes, so a change of C library can leave text indexes silently
+out of order. A restore rebuilds every index on the new server.
+
+### The guard
+
+A one-shot service, `pg-upgrade-guard`, runs before `db` and `migrate`. It
+**fails the start**, with a message that says to run `make pg-upgrade`, when the
+old volume holds a PostgreSQL cluster and the new one holds none:
+
+| `postgres_data` | `postgres18_data` | The guard |
+|---|---|---|
+| has a cluster | empty | **stops** the stack |
+| empty | empty (a fresh install) | passes |
+| any | has a cluster (upgraded) | passes |
+
+So `docker compose up -d` on the new release before the upgrade stops with
+`pg-upgrade-guard: STOP` and changes no data. (`docker compose ps -a` shows the
+guard exited 1. If `db` was already running, Compose recreates it for the new
+image before the guard fails, so it is left stopped: run `make pg-upgrade`, or
+check out the previous tag to go back.) Do not look for a way round it: start `db` by hand and you get
+the empty database described above.
+
+### Upgrading (existing install)
+
+Needs a downtime window: the app is stopped from step 3 until the end. At the
+size of one table it is minutes; the dump and restore time scale with the
+database.
+
+```bash
+git fetch --tags && git checkout vX.Y.Z      # the release that moves to 18
+docker compose pull                          # image host: the new images
+make pg-upgrade
+docker compose up -d
+```
+
+`make pg-upgrade` (`scripts/pg-upgrade.sh`) prints each step:
+
+1. Checks the volumes: the old one must hold a PostgreSQL 16 cluster and the
+   new one none. It refuses otherwise (see below).
+2. Runs `backup_now` from the running stack, if it is up.
+3. Stops the app services and the old `db`.
+4. Opens the old volume with a throwaway `postgres:16-alpine` container and dumps
+   it with **that** container's `pg_dump`, to
+   `./backups/pre-pg18-upgrade_<timestamp>.dump`. It counts every table.
+5. Starts `db` on the new volume (`--no-deps`, which is how it passes the
+   guard); `init.sh` creates the roles.
+6. `pg_restore` (18), then `vacuumdb --analyze-only`.
+7. Counts every table again and compares each one, and the Alembic revision.
+   Any difference stops it.
+
+It leaves the new `db` running and the app stopped. If any step fails, the new
+volume is removed again (it was empty when the run began), so the guard still
+protects you and `make pg-upgrade` can simply be run again. A failure before
+step 5 leaves the old release's 16 `db` container alone. Once step 3 has stopped
+the app, the script says so: to go back to the old release while you look into
+it, `git checkout <previous tag> && docker compose up -d`. The old volume is
+never changed beyond being opened by PostgreSQL 16, and is never removed by the
+script.
+
+**Before the window, check two things on the host:**
+
+- `docker compose exec db printenv PGDATA` prints nothing or
+  `/var/lib/postgresql/data`. A subdirectory (`.../data/pgdata`) is a layout the
+  script does not handle: it stops at step 1. The guard still stops the stack,
+  because it treats anything in the old volume as data.
+- Roles. The restore stops (`--exit-on-error`) on an object owned by, or
+  granted to, a role `init.sh` does not create, such as a hand-made reporting
+  role. List them with `docker compose exec db psql -U "$POSTGRES_USER" -d
+  "$POSTGRES_DB" -c '\du'`. For any role beyond `questboard_admin`,
+  `questboard_migrate` and `questboard`: when the run stops, create the role in
+  the 18 db, remove the new volume and run `make pg-upgrade` again.
+
+**Running it again after a failed or rolled-back upgrade:** remove the new
+volume (`docker compose down`, then `docker volume rm <project>_postgres18_data`)
+and run `make pg-upgrade`. Do not use `FORCE=1` for this. If 4.7.0's migrations
+ran on 18 before a rollback, a forced restore into that volume keeps their new
+tables beside an older Alembic revision, and the next `up` fails with "relation
+already exists".
+
+Environment: `FORCE=1` allows a new volume that already holds a cluster, and
+the restore then **replaces** the database in it. It is only for repeating a
+restore into a volume that nothing has written to since. `BACKUP_DIR` and
+`OLD_VOLUME` override the dump location and the old volume's name.
+`NEW_VOLUME` must name the volume compose mounts on `db`. The script refuses
+the same name for both, and a "new" volume laid out like the old one.
+
+**Verify afterwards:**
+
+```bash
+docker compose ps                                   # every service running or healthy
+docker compose exec backend alembic current         # at head
+curl -fsS http://localhost:${FRONTEND_HTTP_PORT:-80}/api/meta
+make backup-now                                     # the first backup written by pg_dump 18
+docker compose exec db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c 'select version()'
+```
+
+Until the upgrade is done the new backend image (client 18) refuses to back up
+against a 16 server (`check_dump_client_compatibility`), so `make migrate-safe`
+fails safe. Do not `up -d` before `make pg-upgrade`; the guard enforces it.
+
+### Production, as part of the 4.7.0 deploy
+
+Only on the owner's say, in the agreed downtime window, after the same
+upgrade has been rehearsed on the dev host with the release candidate.
+
+1. `make backup-now`, and copy the newest dump and `.env` somewhere off the host.
+2. `git fetch --tags && git checkout v4.7.0 && docker compose pull`.
+3. `make pg-upgrade`. Read the per-table counts it prints.
+4. `docker compose up -d`. The guard passes, `migrate` finds nothing to do (the
+   restored schema is already at the Alembic revision of the old release) or
+   applies 4.7.0's pending migrations, and the app starts.
+5. Verify as above, and sign in.
+
+### Rollback
+
+The old volume is untouched, so before you have taken any new data on 18:
+
+```bash
+docker compose down
+git checkout <previous tag>                  # its compose file mounts postgres_data again
+docker compose pull && docker compose up -d
+```
+
+Anything written on 18 after the upgrade is **not** in the old volume. After the
+app has been used on 18, going back means restoring a 18 backup into 16, which a
+16 `pg_restore` cannot read: take the data forward instead of back.
+
+### The archive, and removing it
+
+Keep the old volume and `./backups/pre-pg18-upgrade_*.dump` for as long as you
+want a way back. The volume is plain disk; nothing reads it any more. When you
+are satisfied (a few weeks of normal use and several 18 backups), remove it
+yourself:
+
+```bash
+docker compose down
+docker volume ls | grep postgres_data               # e.g. quest-board_postgres_data
+docker volume rm quest-board_postgres_data          # your project name may differ
+```
+
+Keep the `pre-pg18-upgrade_*.dump` file with your other backups; it is a normal
+custom-format dump of the 16 database, readable by `pg_restore` 16 or newer.
+`postgres_data` stays declared in `docker-compose.yml` for the guard; an empty
+volume of that name is created again and is harmless.
+
+---
+
 ## Backups and Migration Safety
 
 ### Where backups go, and what they cover
@@ -1478,9 +1640,10 @@ let out and what was deleted.
 > **Client and server versions must match.** `pg_dump` writes an archive format
 > that only an equal-or-newer `pg_restore` can read, and the dump is written
 > from the **backend** image while the restore runs against the **db** image.
-> The backend image therefore pins `postgresql-client-16` (`ARG PG_MAJOR` in the
-> `Dockerfile`) to match `postgres:16-alpine` in `docker-compose.yml`. **Move
-> those two together** — a test asserts they agree.
+> The backend image therefore pins `postgresql-client-18` (`ARG PG_MAJOR` in the
+> `Dockerfile`) to match `postgres:18-alpine` in `docker-compose.yml`. **Move
+> those two together** — a test asserts they agree. (Moving the major also
+> needs a data move: see "Upgrading PostgreSQL 16 → 18".)
 >
 > This was not always so: the image previously took Debian's default client,
 > which is 17, so every dump it wrote was rejected by the server's own
@@ -1553,7 +1716,7 @@ way. End to end:
 
 ### Off-host backup copies
 
-The `backups` volume lives on the **same host and disk** as `postgres_data`, so
+The `backups` volume lives on the **same host and disk** as `postgres18_data`, so
 a single disk/host failure loses the database *and* every backup of it.
 
 #### Built in: ship with rclone (recommended)
@@ -2975,7 +3138,7 @@ A quest keeps its own limit of 50 objectives and a sheet its 2,000 rows and
 200 rolls; one over those was refused before #1105 and still is.
 
 **What a file at the bounds costs.** Measured with the worker's own task
-(`read_import`) in a container of 1 GB against PostgreSQL 16, on a busy host.
+(`read_import`) in a container of 1 GB against PostgreSQL 16 (before 4.7.0 moved to 18), on a busy host.
 "Growth" is the peak of the reading process above where it stood when the
 import began, which is what the 400 MB stop watches; the process starts at
 about 170 MB.

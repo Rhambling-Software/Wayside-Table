@@ -14,6 +14,21 @@
       "/^bot/requirements\\.txt$/"
     ]
   },
+  "customManagers": [
+    {
+      "description": "ARG PG_MAJOR in the Dockerfile is the version of the PostgreSQL client tools (pg_dump) the backend image installs, and it must equal the db image's major (#429, #1245). Renovate cannot see an ARG, so #627 bumped three of the four postgres pins and left this one, and failed. Reading it as the postgres Docker image makes the next major arrive as one complete pull request, grouped by the rule below.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG PG_MAJOR=(?<currentValue>\\d+)"
+      ],
+      "depNameTemplate": "postgres",
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    }
+  ],
   "schedule": [
     "before 9am on monday"
   ],
@@ -139,6 +154,13 @@
         "discord-ext-voice-recv"
       ],
       "enabled": false
+    },
+    {
+      "description": "Move every PostgreSQL pin in one pull request: the db image in docker-compose.yml, the e2e-db stage in the Dockerfile, ARG PG_MAJOR (read by the custom manager above) and the postgres service in the CI workflow. They must agree (test_backup_client_version.py), so a PR that moves only some of them cannot pass. A new major also needs a data move (see docs/OPERATIONS.md, 'Upgrading PostgreSQL'); the PR is where that gets noticed. Majors are not held (#1245).",
+      "matchPackageNames": [
+        "postgres"
+      ],
+      "groupName": "postgres"
     },
     {
       "description": "Move the Playwright Docker image with @playwright/test in one PR. The image ships the browsers that exact version expects, so a PR that bumps only the package fails every journey with 'Executable doesn't exist' (#1132). The image is pinned in the Dockerfile (e2e-playwright stage) and pulled in ci.yml.",

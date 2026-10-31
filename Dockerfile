@@ -27,15 +27,15 @@ RUN groupadd -r appuser && useradd -r -g appuser appuser
 #
 # pg_dump writes an archive format that only an equal-or-newer pg_restore can
 # read. Debian's `postgresql-client` metapackage tracks the distro (trixie ships
-# 17), while the db service is pinned to postgres:16-alpine — so the default
+# 17), while the db service was pinned to postgres:16-alpine — so the default
 # produced dumps that the server's own pg_restore refused outright with
 # "unsupported version (1.16) in file header". The backup job exited zero,
 # backup_logs recorded success, and the files were unrestorable by anything on
 # the host that made them.
 #
 # Hence the explicit major and the PGDG repo, which is the only source carrying
-# 16 for this base image. Move this and the compose `db` image together.
-ARG PG_MAJOR=16
+# 18 for this base image. Move this and the compose `db` image together.
+ARG PG_MAJOR=18
 
 # ffmpeg is used by the audio worker for VAD silence trimming (silencedetect +
 # per-span cutting) before transcription. libmagic1 is for upload sniffing.
@@ -221,14 +221,14 @@ CMD ["python", "-m", "questboard_bot.main"]
 
 # The database, with its init script baked in rather than mounted.
 #
-# postgres:16-alpine is a THIRD place this repository pins the PostgreSQL major
+# postgres:18-alpine is a THIRD place this repository pins the PostgreSQL major
 # — the others are the `db` service in docker-compose.yml and ARG PG_MAJOR
 # above. All three must move together, and
 # `tests/test_backup_client_version.py::test_the_image_and_the_compose_db_agree`
 # is what enforces it: a backend writing dumps its own server cannot restore is
 # #429, and a mismatch here would put that back in the one stack meant to catch
 # such things.
-FROM postgres:16-alpine AS e2e-db
+FROM postgres:18-alpine AS e2e-db
 
 # `--chmod` so the mode does not depend on how the build context was checked
 # out. The entrypoint executes an executable `*.sh` and sources a
