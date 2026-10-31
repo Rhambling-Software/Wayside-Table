@@ -8,12 +8,16 @@ import LoadingScreen from "./LoadingScreen.jsx";
  * then redirects to /login if the user is not authenticated.
  */
 export default function AuthGuard({ children }) {
-  const { user, loading } = useAuth();
+  const { user, loading, retrying } = useAuth();
 
   // `SH-030`: the wait before any page of your own is drawn says which wait it
-  // is, rather than the same "Loading…" a page chunk shows.
+  // is, rather than the same "Loading…" a page chunk shows. When the server
+  // could not be reached it says that instead, and keeps trying (#1239): a
+  // server error is not a sign-out.
   if (loading) {
-    return <LoadingScreen>Signing you in…</LoadingScreen>;
+    return (
+      <LoadingScreen>{retrying ? "Quest Board can’t reach its server just now. Trying again…" : "Signing you in…"}</LoadingScreen>
+    );
   }
 
   if (!user) {

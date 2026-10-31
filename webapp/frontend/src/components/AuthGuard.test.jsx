@@ -31,6 +31,19 @@ describe("AuthGuard", () => {
     vi.clearAllMocks();
   });
 
+  it("says the server can't be reached while the sign-in check is retried (#1239)", () => {
+    mockAuth = { user: null, loading: true, retrying: true };
+    renderGuarded();
+    expect(screen.getByText("Quest Board can’t reach its server just now. Trying again…")).toBeInTheDocument();
+    expect(screen.queryByText("Login page")).toBeNull();
+  });
+
+  it("says it is signing you in on the first check", () => {
+    mockAuth = { user: null, loading: true, retrying: false };
+    renderGuarded();
+    expect(screen.getByText("Signing you in…")).toBeInTheDocument();
+  });
+
   it("renders children when user is authenticated", () => {
     mockAuth = { user: { id: "user-1", display_name: "Alice" }, loading: false };
 

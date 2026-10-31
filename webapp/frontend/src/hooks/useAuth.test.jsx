@@ -124,3 +124,65 @@ describe("session expiry redirect", () => {
     expect(screen.getByText("Home Page")).toBeInTheDocument();
   });
 });
+
+describe("a struggling server is not a signed-out user (#1239)", () => {
+  function LoadingProbe() {
+    const { user, loading, retrying } = useAuth();
+    return (
+      <div>
+        <span data-testid="loading">{loading ? "loading" : "done"}</span>
+        <span data-testid="retrying">{retrying ? "retrying" : "not retrying"}</span>
+        <span data-testid="who">{user ? user.display_name : "anonymous"}</span>
+      </div>
+    );
+  }
+
+  function renderProbe() {
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <LoadingProbe />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  const me = () => jsonResponse({ id: "u1", display_name: "Test User" });
+
+  it("keeps loading and retries after a 503, then signs the user in", async () => {
+    let calls = 0;
+    global.fetch = vi.fn(() => {
+      calls += 1;
+      return calls === 1
+        ? Promise.resolve(jsonResponse({ detail: "busy" }, { status: 503 }))
+        : Promise.resolve(me());
+    });
+    renderProbe();
+    await waitFor(() => expect(calls).toBe(1));
+    expect(screen.getByTestId("loading")).toHaveTextContent("loading");
+    expect(screen.getByTestId("who")).toHaveTextContent("anonymous");
+    await waitFor(() => expect(screen.getByTestId("retrying")).toHaveTextContent("retrying"));
+    await waitFor(() => expect(screen.getByTestId("who")).toHaveTextContent("Test User"), {
+      timeout: 4000,
+    });
+    expect(screen.getByTestId("loading")).toHaveTextContent("done");
+    expect(screen.getByTestId("retrying")).toHaveTextContent("not retrying");
+    expect(calls).toBe(2);
+  });
+
+  it("treats a network failure the same way", async () => {
+    let calls = 0;
+    global.fetch = vi.fn(() => {
+      calls += 1;
+      return calls === 1
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : Promise.resolve(me());
+    });
+    renderProbe();
+    await waitFor(() => expect(calls).toBe(1));
+    expect(screen.getByTestId("loading")).toHaveTextContent("loading");
+    await waitFor(() => expect(screen.getByTestId("who")).toHaveTextContent("Test User"), {
+      timeout: 4000,
+    });
+  });
+});
