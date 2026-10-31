@@ -254,6 +254,12 @@
 <style>
 .libsys { margin-top: var(--sp-4); gap: var(--sp-1); }
 .libsys .btn[aria-pressed="true"], .pgr .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.rlo { grid-column: 1 / -1; margin: var(--sp-2) 0 var(--sp-1); padding: var(--sp-3) var(--sp-4); background: var(--raised, var(--paper)); border: 1px solid var(--rule); border-radius: var(--r-2); }
+.rlo > p { margin: var(--sp-2) 0 0; max-width: 68ch; }
+.rlo .qbw-sb { margin: 0; }
+.rlo__meta { font-size: var(--step--1); }
+.rlo__src { font-size: var(--step--1); }
+.rlo__acts { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; margin-top: var(--sp-3); }
 .libuse { grid-column: 1 / -1; margin-top: var(--sp-2); padding: var(--sp-3); border: 1px dashed var(--rule); border-radius: var(--r-2); }
 .pgr { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
 </style>
@@ -282,6 +288,7 @@
 
   <nav class="jump" aria-label="Sections">
     <a href="#library">The rules library</a>
+    <a href="#record">A record, opened</a>
     <a href="#packbrowse">Browsing a pack, in Admin</a>
     <a href="#libstates">On a phone, and with nothing loaded</a>
     <a href="#open">For you to decide</a>
@@ -313,6 +320,7 @@
         &ldquo;the whole library&rdquo;.</li>
       <li><b>Make it ours / Add to a sheet.</b> Both need a campaign, so the library offers <b>&ldquo;Use it in a
         campaign&hellip;&rdquo;</b>: your campaigns that play the system, and it opens there. The other choice is no action at all.</li>
+      <li><b>A link to a record.</b> Drawn: &ldquo;Copy a link to it&rdquo; opens the library with that row open, for people signed in here. The other choice is a page of its own for each record, which stage 1 doesn&rsquo;t have in a campaign either.</li>
     </ul>
     <p class="prose">Nothing here is built. After your sign-off: the server lists the instance&rsquo;s packs only (never a
       campaign&rsquo;s), a switched-off pack is listed as switched off with its records out of the library, access follows
@@ -537,7 +545,7 @@ function libDoc(s, o) {
   }
   const rows = CREATURES.filter(r => r[3] === CORE).map(r => {
     const opened = o.open && r[0] === o.open;
-    return `<li><span class="rl__name">${ruleA(r[0])}</span><span class="rl__lvl">Creature ${r[1]}</span><span class="rl__sub">${esc(r[2])}</span>${opened ? `<div class="libuse"><p class="faint" style="margin: 0 0 var(--sp-2)">The stat block opens here, as it does in a campaign.</p>${b(`${ic('campaigns')} Use it in a campaign…`)}</div>` : ''}</li>`;
+    return `<li><span class="rl__name">${ruleA(r[0])}</span><span class="rl__lvl">Creature ${r[1]}</span><span class="rl__sub">${esc(r[2])}</span>${opened ? libOpen('creature') : ''}</li>`;
   }).join('');
   return `<div class="doc">${head}${sysTabs('pf2e')}
     <p style="margin: var(--sp-4) 0 0"><button type="button" class="linkish">‹ All kinds</button></p>
@@ -548,6 +556,40 @@ function libDoc(s, o) {
     </div>
     <ul class="rl">${rows}</ul>
     <div class="rlmore"><span>Page 1 of 23</span><nav class="pgr" aria-label="Pages">${b('Previous', { disabled: true })}${b('1', { pressed: true })}${b('2')}${b('3')}<span aria-hidden="true">…</span>${b('23')}${b('Next')}</nav></div></div>`;
+}
+
+
+/* A record, opened in place: the same block a campaign's Rules page opens (Rules.jsx EntryOpen),
+   with the one action that works outside a campaign. */
+const KELP = `<section class="qbw qbw-sb" aria-label="Stat block: Kelp strangler">
+  <div class="qbw-sb__bar"><span class="qbw-sb__name">Kelp strangler</span><span class="qbw-sb__lvl">Creature 4</span></div>
+  <div class="qbw-sb__traits"><span class="qbw-trait qbw-trait--size">Large</span><span class="qbw-trait">Plant</span><span class="qbw-trait">Aquatic</span></div>
+  <p class="qbw-sb__line"><b>Perception</b> +10; tremorsense (imprecise) 30 feet</p>
+  <p class="qbw-sb__line"><b>Skills</b> Athletics +13, Stealth +12 (+15 in water)</p>
+  <p class="qbw-sb__line qbw-sb__abil"><b>Str</b> +5, <b>Dex</b> +2, <b>Con</b> +4, <b>Int</b> −5, <b>Wis</b> +2, <b>Cha</b> −4</p>
+  <hr class="qbw-sb__rule">
+  <p class="qbw-sb__line"><b>AC</b> 20; <b>Fort</b> +14, <b>Ref</b> +8, <b>Will</b> +10</p>
+  <p class="qbw-sb__line"><b>HP</b> 75; <b>Weaknesses</b> fire 5</p>
+  <hr class="qbw-sb__rule">
+  <p class="qbw-sb__line"><b>Speed</b> 10 feet, swim 30 feet</p>
+  <p class="qbw-sb__line"><b>Melee</b> ◆ frond +13 (reach 15 feet), <b>Damage</b> 2d8+5 bludgeoning plus Grab</p>
+  <p class="qbw-sb__line qbw-sb__ab"><b>Drag Under</b> ◆ The strangler swims up to half its Speed with a creature it has grabbed, pulling it below the surface.</p>
+</section>`;
+function libOpen(kind) {
+  const body = kind === 'creature'
+    ? `${KELP}<p>A mass of fronds that lies flat on the water until something swims through it. Fishing crews call a bed of them a quiet patch.</p>`
+    : `<p class="rlo__meta"><b>Spell 2</b> · Arcane, Primal · <span class="faint">Cast</span> ◆◆ · <span class="faint">Range</span> 120 feet · <span class="faint">Area</span> 20-foot burst</p>
+       <p>Brine rises from the ground in the area and clings to every creature there. Each creature in the area must attempt a Reflex save.</p>
+       <p><b>Critical Success</b> Unaffected. <b>Success</b> Clumsy 1 for 1 round. <b>Failure</b> Clumsy 1 and Slowed 1 for 1 round.</p>`;
+  return `<div class="rlo">${body}
+    <p class="faint rlo__src">${kind === 'creature' ? 'Monster Core, p. 214' : 'Player Core, p. 331'} · ${esc(CORE)}</p>
+    <div class="rlo__acts">${b(`${ic('campaigns')} Use it in a campaign…`, { sm: true })}<button type="button" class="linkish">Copy a link to it</button></div></div>`;
+}
+const SPELLS = [['Acid grip', 2, 'Arcane, Primal'], ['Brine snare', 2, 'Arcane, Primal'], ['Calm', 2, 'Divine, Occult, Primal'], ['Clear mind', 2, 'Divine, Occult']];
+function spellBed(phone) {
+  const rows = SPELLS.map(r => `<li><span class="rl__name">${ruleA(r[0])}</span><span class="rl__lvl">Spell ${r[1]}</span><span class="rl__sub">${esc(r[2])}</span>${r[0] === 'Brine snare' ? libOpen('spell') : ''}</li>`).join('');
+  return `<div class="doc"><p style="margin: 0"><button type="button" class="linkish">‹ All kinds</button></p>
+    <div class="rkhead"><h2>Spells</h2><span class="rk__n">${fmt(1486)}</span></div><ul class="rl">${rows}</ul></div>`;
 }
 
 /* Admin → Content packs → a pack → Browse. */
@@ -576,8 +618,24 @@ SECTIONS.push(`<section class="screen" id="library">
     ${shot('Dana, signed in', 'Two systems loaded: a tab each.', libPage({ sys: 'Pathfinder 2e' }, libDoc({ idp: 'l1' })), 'shot--page')}
   </div>
   <div class="grid grid--pair">
-    ${shot('A kind opened, a row opened', 'No “Make it ours” or “Add to a sheet” here: both need a campaign. “Use it in a campaign…” takes you to it there.', bed(libDoc({ idp: 'l2' }, { kind: true, open: 'Kelp strangler' })))}
+    ${shot('A kind opened', 'Stage 1’s list and filters; a row opens in place (below).', bed(libDoc({ idp: 'l2' }, { kind: true })))}
     ${shot('Use it in a campaign…', 'Your campaigns that play this system; it opens there.', useModal)}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="record">
+  <div class="screen__head"><span class="sid">LIB-1</span><h2>A record, opened</h2></div>
+  <p class="screen__cap">A row opens in place, under itself, exactly as it does on a campaign&rsquo;s Rules page today: a
+    creature as its stat block, anything else as its text, then the book and page it came from and the pack. What changes
+    outside a campaign is only the actions: <b>&ldquo;Use it in a campaign&hellip;&rdquo;</b> in place of &ldquo;Make it
+    ours&rdquo; and &ldquo;Add to a sheet&rdquo;, and <b>&ldquo;Copy a link to it&rdquo;</b>, so a record can be sent to
+    someone (the link opens the library with that row open). Opening another row closes this one.</p>
+  <div class="grid grid--full">
+    ${shot('A creature', 'Dana opens Kelp strangler from Creatures.', libPage({ sys: 'Pathfinder 2e' }, libDoc({ idp: 'l5' }, { kind: true, open: 'Kelp strangler' })), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('A spell', 'No stat block: its line of particulars, then its text.', bed(spellBed()))}
+    ${shot('On a phone', 'The same, full width.', libPage({ phone: true }, spellBed(true)), 'shot--phone shot--page')}
   </div>
 </section>`);
 
