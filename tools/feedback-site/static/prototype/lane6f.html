@@ -260,6 +260,7 @@
 .rlo__meta { font-size: var(--step--1); }
 .rlo__src { font-size: var(--step--1); }
 .rlo__acts { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; margin-top: var(--sp-3); }
+.rklib { margin: var(--sp-3) 0 0; font-size: var(--step--1); }
 .libuse { grid-column: 1 / -1; margin-top: var(--sp-2); padding: var(--sp-3); border: 1px dashed var(--rule); border-radius: var(--r-2); }
 .pgr { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
 </style>
@@ -291,7 +292,7 @@
     <a href="#record">A record, opened</a>
     <a href="#packbrowse">Browsing a pack, in Admin</a>
     <a href="#libstates">On a phone, and with nothing loaded</a>
-    <a href="#open">For you to decide</a>
+    <a href="#open">Decided</a>
   </nav>
 
   <div class="bar">
@@ -309,22 +310,17 @@
   <main data-lane></main>
 
   <section class="screen" id="open">
-    <div class="screen__head"><h2>For you to decide</h2></div>
+    <div class="screen__head"><h2>Decided</h2></div>
+    <p class="prose">Your answers, 31 October (Q194&ndash;Q198), recorded as D305&ndash;D309:</p>
     <ul class="prose">
-      <li><b>Who may open the library.</b> Drawn for <b>anyone signed in</b> to this server: members already read these rules
-        inside their campaigns, and D64 keeps them off public pages, not away from members. The other choice is admins only.</li>
-      <li><b>GM-only entries in the server&rsquo;s packs.</b> A campaign shows them to its GMs. Outside a campaign there is no
-        GM, so drawn as: <b>admins, and anyone who runs a campaign</b> playing that system, see them.</li>
-      <li><b>Where its door is.</b> Drawn under <b>This server</b> in Home&rsquo;s menu (beside Admin, for an admin), and as
-        <b>Browse</b> on each pack in Admin &rarr; Content packs. A campaign&rsquo;s Rules page could also link to
-        &ldquo;the whole library&rdquo;.</li>
-      <li><b>Make it ours / Add to a sheet.</b> Both need a campaign, so the library offers <b>&ldquo;Use it in a
-        campaign&hellip;&rdquo;</b>: your campaigns that play the system, and it opens there. The other choice is no action at all.</li>
-      <li><b>A link to a record.</b> Drawn: &ldquo;Copy a link to it&rdquo; opens the library with that row open, for people signed in here. The other choice is a page of its own for each record, which stage 1 doesn&rsquo;t have in a campaign either.</li>
+      <li><b>Who may open it</b> (D305): anyone signed in to this server. It is on no public page (D64).</li>
+      <li><b>GM-only entries</b> (D306): admins, and anyone who runs a campaign of that game system, see them.</li>
+      <li><b>Its doors</b> (D307): Home&rsquo;s menu &rarr; This server &rarr; Rules library; Browse on each pack in Admin;
+        and &ldquo;The whole library&rdquo; on each campaign&rsquo;s Rules page.</li>
+      <li><b>What you can do with an entry</b> (D308): &ldquo;Use it in a campaign&hellip;&rdquo;, which opens it in one of
+        your campaigns that play the system.</li>
+      <li><b>A link to an entry</b> (D309): &ldquo;Copy a link to it&rdquo; opens the library with that entry open in its list.</li>
     </ul>
-    <p class="prose">Nothing here is built. After your sign-off: the server lists the instance&rsquo;s packs only (never a
-      campaign&rsquo;s), a switched-off pack is listed as switched off with its records out of the library, access follows
-      your answer above, and the catalogue gets ADMIN-11b and a new LIB-1 row, with tests for each.</p>
   </section>
 
   <p class="intro" style="margin-top: var(--sp-6)">
@@ -468,6 +464,7 @@ function browseDoc(s, o) {
       ${search('Search the rules', '', 'A name, or a word from the text')}
       <div class="rkhead"><h2>Browse</h2><span class="faint">${o.two ? `${esc(CORE)} and ${esc(OURS)}` : esc(CORE)}</span></div>
       <ul class="rk">${tiles}</ul>
+      ${o.lib ? `<p class="rklib"><a href="#">The whole library &rsaquo;</a> <span class="faint">everything this server has loaded for Pathfinder 2e, without this campaign&rsquo;s own pack</span></p>` : ''}
       ${gm ? `<p class="rk__note">Counts include ${KINDS.reduce((t, x) => t + (x.gm || 0), 0)} entries only GMs see.</p>` : ''}
       <section class="sec"><h2>House rules</h2><ul class="qbw qbw-rows"><li class="qbw-row"><span class="qbw-row__main"><a href="#">Hero points carry over</a> <span class="faint">Lore</span><span class="qbw-row__sum">An ordinary page, written by Dana (IS-069).</span></span></li></ul></section>
       ${licence(o.two)}</div>`;
@@ -613,13 +610,16 @@ SECTIONS.push(`<section class="screen" id="library">
   <div class="screen__head"><span class="sid">LIB-1</span><h2>The rules library</h2></div>
   <p class="screen__cap">#1241, stage 2 of 4. Everything the server has loaded, one game system at a time, outside any
     campaign: stage 1&rsquo;s kinds, filters and numbered list, with only the server&rsquo;s own packs, never a
-    campaign&rsquo;s. Its door is under <b>This server</b> in Home&rsquo;s menu, beside Admin.</p>
+    campaign&rsquo;s. Its doors are under <b>This server</b> in Home&rsquo;s menu, beside Admin, and &ldquo;The whole library&rdquo; on each campaign&rsquo;s Rules page.</p>
   <div class="grid grid--full">
     ${shot('Dana, signed in', 'Two systems loaded: a tab each.', libPage({ sys: 'Pathfinder 2e' }, libDoc({ idp: 'l1' })), 'shot--page')}
   </div>
   <div class="grid grid--pair">
     ${shot('A kind opened', 'Stage 1’s list and filters; a row opens in place (below).', bed(libDoc({ idp: 'l2' }, { kind: true })))}
     ${shot('Use it in a campaign…', 'Your campaigns that play this system; it opens there.', useModal)}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A third door: a campaign’s Rules page', 'RL3 (b): under the kinds, “The whole library”. It lists the server’s packs only, so this campaign’s own pack is not in it.', bed(browseDoc(GM, { two: true, lib: true })))}
   </div>
 </section>`);
 
