@@ -9,8 +9,11 @@ own active packs are visible to that campaign's members. A disabled pack
 vanishes from results entirely and immediately — that is the property #555
 depends on, because "we have taken it down" has to mean it stopped being
 findable, not that a flag changed. Records marked ``gm`` are shown only to the
-GM of the campaign in whose context the search was made; a GM searching with no
-campaign in hand is, for this purpose, a player.
+GM of the campaign in whose context the search was made. With no campaign in
+hand (the rules library, #1241) they are shown to an admin and to anyone who is
+a GM of a live campaign of that record's game system, and to nobody else
+(D306); see :func:`library_gm`. An admin browsing one pack (``admin_pack_id``)
+sees it whole: any status, any scope, GM records included.
 
 **Which result comes first** is the name match, then full-text rank, then
 name. Typing "gloom" should offer *Gloomfen Warden* before a creature whose
@@ -86,6 +89,32 @@ async def campaign_standing(
     return True, role == MemberRole.gm
 
 
+async def library_gm(db: AsyncSession, user: User | None, system_id: uuid.UUID) -> bool:
+    """May *user* see GM-only records of *system_id* outside a campaign? (D306)
+
+    An admin, or a GM of at least one live (not trashed) campaign that plays
+    this game system.
+    """
+    if user is None:
+        return False
+    if user.is_admin:
+        return True
+    from app.models.campaign import Campaign
+
+    found = await db.scalar(
+        select(CampaignMember.user_id)
+        .join(Campaign, Campaign.id == CampaignMember.campaign_id)
+        .where(
+            CampaignMember.user_id == user.id,
+            CampaignMember.role == MemberRole.gm,
+            Campaign.deleted_at.is_(None),
+            Campaign.game_system_id == system_id,
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
 def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -102,18 +131,32 @@ async def _matching(
     user: User | None,
     extra: Sequence[Any] = (),
     pack_id: uuid.UUID | None = None,
+    admin_pack_id: uuid.UUID | None = None,
 ):
     """What *user* may see that matches: the ``WHERE`` that :func:`search` and
     :func:`count` both run, so the number and the list are never answers to
     two different questions. ``None`` when the game system is not one we have.
 
+    With *admin_pack_id* the caller is an administrator browsing that one pack:
+    the pack's own system, any status, any scope, GM records included.
+
     Returns ``(conditions, rank, prefix_rank, query_text)``.
     """
-    system = await resolve_system(db, system_key)
-    if system is None:
-        return None
-
-    is_member, is_gm = await campaign_standing(db, campaign_id, user)
+    admin_pack: ContentPack | None = None
+    if admin_pack_id is not None:
+        admin_pack = await db.get(ContentPack, admin_pack_id)
+        if admin_pack is None:
+            return None
+        system_id = admin_pack.system_id
+        is_member = is_gm = False
+    else:
+        system = await resolve_system(db, system_key)
+        if system is None:
+            return None
+        system_id = system.id
+        is_member, is_gm = await campaign_standing(db, campaign_id, user)
+        if campaign_id is None:
+            is_gm = await library_gm(db, user, system.id)
 
     pack_visible = [ContentPack.scope == "instance"]
     if campaign_id is not None and is_member:
@@ -139,14 +182,21 @@ async def _matching(
         prefix_rank = literal(0)
         text_filter = literal(True)
 
-    conditions = [
-        ContentPack.status == "active",
-        ReferenceEntry.system_id == system.id,
-        or_(*pack_visible),
-        text_filter,
-    ]
-    if not is_gm:
-        conditions.append(ReferenceEntry.visibility == "members")
+    if admin_pack is not None:
+        conditions = [
+            ReferenceEntry.pack_id == admin_pack.id,
+            ReferenceEntry.system_id == system_id,
+            text_filter,
+        ]
+    else:
+        conditions = [
+            ContentPack.status == "active",
+            ReferenceEntry.system_id == system_id,
+            or_(*pack_visible),
+            text_filter,
+        ]
+        if not is_gm:
+            conditions.append(ReferenceEntry.visibility == "members")
     if kind:
         conditions.append(ReferenceEntry.kind == kind)
     if level_min is not None:
@@ -170,6 +220,7 @@ async def count(
     campaign_id: uuid.UUID | None = None,
     user: User | None = None,
     pack_id: uuid.UUID | None = None,
+    admin_pack_id: uuid.UUID | None = None,
 ) -> int:
     """How many records :func:`search` would return if nothing cut it (#1033).
 
@@ -186,6 +237,7 @@ async def count(
         campaign_id=campaign_id,
         user=user,
         pack_id=pack_id,
+        admin_pack_id=admin_pack_id,
     )
     if matching is None:
         return 0
@@ -215,6 +267,7 @@ async def search(
     offset: int = 0,
     pack_id: uuid.UUID | None = None,
     uncapped_offset: bool = False,
+    admin_pack_id: uuid.UUID | None = None,
 ) -> list[dict]:
     """Return matching reference entries, best first. See the module docstring.
 
@@ -239,6 +292,7 @@ async def search(
         user=user,
         extra=extra,
         pack_id=pack_id,
+        admin_pack_id=admin_pack_id,
     )
     if matching is None:
         return []
@@ -355,8 +409,12 @@ async def get_entry(
     *,
     user: User | None,
     campaign_id: uuid.UUID | None = None,
+    admin_pack_id: uuid.UUID | None = None,
 ) -> dict | None:
     """Return one full record if *user* may see it, else None.
+
+    With *admin_pack_id* only a record of that pack is returned, whatever its
+    status, scope or visibility; the caller has already checked for an admin.
 
     Visibility is decided the same way as :func:`search`, with one addition: a
     ``gm`` record in a *campaign* pack is visible to that pack's own campaign
@@ -373,15 +431,20 @@ async def get_entry(
     if row is None:
         return None
     entry, pack = row
-    if pack.status != "active":
+    if admin_pack_id is not None:
+        if pack.id != admin_pack_id:
+            return None
+        is_gm = True
+    elif pack.status != "active":
         return None
-
-    if pack.scope == "campaign":
+    elif pack.scope == "campaign":
         is_member, is_gm = await campaign_standing(db, pack.campaign_id, user)
         if not is_member:
             return None
     else:
         _member, is_gm = await campaign_standing(db, campaign_id, user)
+        if campaign_id is None:
+            is_gm = await library_gm(db, user, entry.system_id)
 
     if entry.visibility == "gm" and not is_gm:
         return None
@@ -417,6 +480,7 @@ async def kind_counts(
     campaign_id: uuid.UUID | None = None,
     user: User | None = None,
     pack_id: uuid.UUID | None = None,
+    admin_pack_id: uuid.UUID | None = None,
 ) -> list[tuple[str, int, int]]:
     """``(kind, count, gm_only)`` per kind, one grouped query (#1240).
 
@@ -433,6 +497,7 @@ async def kind_counts(
         campaign_id=campaign_id,
         user=user,
         pack_id=pack_id,
+        admin_pack_id=admin_pack_id,
     )
     if matching is None:
         return []
@@ -493,6 +558,7 @@ async def level_range(
     campaign_id: uuid.UUID | None = None,
     user: User | None = None,
     pack_id: uuid.UUID | None = None,
+    admin_pack_id: uuid.UUID | None = None,
 ) -> tuple[float | None, float | None]:
     """Lowest and highest level among the visible records of *kind*, ignoring
     any level filter and any query. ``(None, None)`` with no kind (#1240)."""
@@ -508,6 +574,7 @@ async def level_range(
         campaign_id=campaign_id,
         user=user,
         pack_id=pack_id,
+        admin_pack_id=admin_pack_id,
     )
     if matching is None:
         return None, None
