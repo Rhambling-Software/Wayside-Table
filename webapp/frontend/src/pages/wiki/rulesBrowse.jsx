@@ -23,6 +23,15 @@ import "./Rules.css";
 
 export const DEBOUNCE_MS = 250;
 
+/** The newest `fn`, for an effect that must not re-run when only the closure changes. */
+function useLatest(fn) {
+  const ref = useRef(fn);
+  useEffect(() => {
+    ref.current = fn;
+  });
+  return ref;
+}
+
 /** "Creature 2", "Condition", "Skill action". */
 export function kindWord(r) {
   const k = String(r.kind ?? "").replace(/_/g, " ");
@@ -75,8 +84,7 @@ function sourceLine(entry) {
 /** A record, opened in place. `entry` is `{load(id, signal), actions(entry)?}`. */
 export function EntryOpen({ hit, entry: source }) {
   const [state, setState] = useState({ id: null, entry: null, failed: false });
-  const load = useRef(source.load);
-  load.current = source.load;
+  const load = useLatest(source.load);
   useEffect(() => {
     const ctrl = new AbortController();
     load
@@ -357,8 +365,7 @@ export function useRulesSearch({ enabled, scope, value, run }) {
   const [tryN, setTryN] = useState(0);
   const [answer, setAnswer] = useState({ key: null, items: [], failed: false });
   const key = asking ? `${scope}|${query}|${tryN}` : null;
-  const runRef = useRef(run);
-  runRef.current = run;
+  const runRef = useLatest(run);
   useEffect(() => {
     if (!asking) return undefined;
     const ctrl = new AbortController();
@@ -438,10 +445,8 @@ export function useRulesBrowse({ enabled, scope, fetchKinds, fetchPage, keep = [
     setParams(next);
   };
 
-  const kindsFn = useRef(fetchKinds);
-  kindsFn.current = fetchKinds;
-  const pageFn = useRef(fetchPage);
-  pageFn.current = fetchPage;
+  const kindsFn = useLatest(fetchKinds);
+  const pageFn = useLatest(fetchPage);
 
   const [kindsAnswer, setKindsAnswer] = useState({ key: null, data: null, failed: false });
   const [kindsTry, setKindsTry] = useState(0);

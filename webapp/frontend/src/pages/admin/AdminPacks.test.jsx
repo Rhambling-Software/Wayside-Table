@@ -257,3 +257,22 @@ describe("sheet definitions", () => {
     await waitFor(() => expect(sheetsApi.fetchAdminSheetDefinitions).toHaveBeenCalledTimes(2));
   });
 });
+
+/* ── Browse (ADMIN-11b, #1241) ────────────────────────────────────────────── */
+
+describe("Browse", () => {
+  it("is a link on each pack, active or switched off, to that pack's records", async () => {
+    packsApi.listPacks.mockResolvedValue([PLAYER_CORE, { ...PLAYER_CORE, id: "p-off", name: "Old pack", status: "disabled" }]);
+    renderPage();
+    const rows = await screen.findAllByTestId("pack-row");
+    expect(within(rows[0]).getByRole("link", { name: "Browse" })).toHaveAttribute("href", "/admin/packs/p-core/browse");
+    expect(within(rows[1]).getByRole("link", { name: "Browse" })).toHaveAttribute("href", "/admin/packs/p-off/browse");
+  });
+
+  it("is not offered for a pack that is still loading", async () => {
+    packsApi.listPacks.mockResolvedValue([{ ...PLAYER_CORE, status: "importing" }]);
+    renderPage();
+    const row = await screen.findByTestId("pack-row");
+    expect(within(row).queryByRole("link", { name: "Browse" })).not.toBeInTheDocument();
+  });
+});
