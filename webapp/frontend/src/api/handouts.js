@@ -63,7 +63,9 @@ export const fetchWikiSettings = (campaignId, options = {}) =>
 
 /** Search the campaign's loaded rules (`GET /game-systems/{key}/reference`). */
 export const searchRules = (systemKey, campaignId, q, { limit = 25, signal } = {}) => {
-  const params = new URLSearchParams({ campaign_id: campaignId, limit: String(limit) });
+  const params = new URLSearchParams({ limit: String(limit) });
+  // No campaign is the library: the server's packs alone (#1241).
+  if (campaignId) params.set("campaign_id", campaignId);
   if (q) params.set("q", q);
   return request(`/api/game-systems/${encodeURIComponent(systemKey)}/reference?${params}`, { signal });
 };

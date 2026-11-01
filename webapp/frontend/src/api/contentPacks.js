@@ -221,6 +221,39 @@ export const fetchRulesPage = (
     { signal },
   );
 
+// ── The rules library (#1241) ─────────────────────────────────────────────────
+
+/** The game systems this server has packs loaded for, by name:
+ *  `{systems: [{id, key, name, packs: [{id, name}], gm_visible}]}`. The kinds,
+ *  page and entry reads above, called with no `campaignId`, are the library. */
+export const fetchRulesLibrary = ({ signal } = {}) => request("/api/reference/library", { signal });
+
+// ── Browsing one pack, in Admin (#1241) ───────────────────────────────────────
+// The same shapes as the reads above, for one pack of any status, GM-only
+// records included.
+
+/** The kinds one pack holds, with counts. */
+export const fetchPackKinds = (packId, { signal } = {}) =>
+  request(`${ADMIN_BASE}/${packId}/browse/kinds`, { signal });
+
+/** One numbered page of a kind in one pack. */
+export const fetchPackPage = (packId, { kind, q, levelMin, levelMax, page = 1, perPage = 50, signal } = {}) =>
+  request(
+    `${ADMIN_BASE}/${packId}/browse/page?${queryOf({
+      kind,
+      q,
+      level_min: levelMin,
+      level_max: levelMax,
+      page,
+      per_page: perPage,
+    })}`,
+    { signal },
+  );
+
+/** One record of a pack in full. */
+export const fetchPackEntry = (packId, entryId, { signal } = {}) =>
+  request(`${ADMIN_BASE}/${packId}/browse/${entryId}`, { signal });
+
 // ── Errors ────────────────────────────────────────────────────────────────────
 
 /**

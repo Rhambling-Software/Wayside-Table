@@ -43,6 +43,7 @@ from app.database import get_db
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.content_pack import ContentPack, utcnow
 from app.models.game_system import GameSystem
+from app.models.reference_entry import ReferenceEntry
 from app.models.user import User
 from app.reference import adapters as adapter_registry
 from app.reference.adapters.open5e import SRD_2024_NOTICE
@@ -243,6 +244,23 @@ class ReferenceEntryResponse(BaseModel):
     source_ref: dict
     licence: dict
     source: dict
+
+
+class ReferenceLibraryPack(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class ReferenceLibrarySystem(BaseModel):
+    id: uuid.UUID
+    key: str
+    name: str
+    packs: list[ReferenceLibraryPack]
+    gm_visible: bool
+
+
+class ReferenceLibraryResponse(BaseModel):
+    systems: list[ReferenceLibrarySystem]
 
 
 class DisableRequest(BaseModel):
@@ -772,8 +790,8 @@ async def reference_page(
     """
     if campaign_id is not None:
         await _require_membership(db, campaign_id, current_user)
-    has_query = bool((q or "").split())
-    filters = dict(
+    return await _build_reference_page(
+        db,
         system_key=system_key,
         q=q,
         kind=kind,
@@ -782,7 +800,24 @@ async def reference_page(
         campaign_id=campaign_id,
         user=current_user,
         pack_id=pack_id,
+        page=page,
+        per_page=per_page,
     )
+
+
+async def _build_reference_page(
+    db: AsyncSession,
+    *,
+    page: int,
+    per_page: int,
+    admin_pack_id: uuid.UUID | None = None,
+    **filters: Any,
+) -> ReferencePageResponse:
+    """The numbered page both the reference route and the admin's browse of one
+    pack return, so the paging and capping rules are one piece of code."""
+    has_query = bool((filters.get("q") or "").split())
+    if admin_pack_id is not None:
+        filters["admin_pack_id"] = admin_pack_id
     matched = await search_service.count(db, **filters)
     capped = has_query and matched > search_service.CANDIDATES
     total = min(matched, search_service.CANDIDATES) if has_query else matched
@@ -801,11 +836,12 @@ async def reference_page(
     )
     lo, hi = await search_service.level_range(
         db,
-        system_key=system_key,
-        kind=kind,
-        campaign_id=campaign_id,
-        user=current_user,
-        pack_id=pack_id,
+        system_key=filters["system_key"],
+        kind=filters.get("kind"),
+        campaign_id=filters.get("campaign_id"),
+        user=filters.get("user"),
+        pack_id=filters.get("pack_id"),
+        admin_pack_id=admin_pack_id,
     )
     return ReferencePageResponse(
         total=total,
@@ -815,6 +851,53 @@ async def reference_page(
         level_range=ReferenceLevelRange(min=lo, max=hi),
         items=[ReferenceSearchResult(**row) for row in results],
     )
+
+
+@router.get(
+    "/reference/library",
+    response_model=ReferenceLibraryResponse,
+    tags=["content-packs"],
+)
+async def reference_library(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ReferenceLibraryResponse:
+    """The server's rules library (#1241, D305): each game system with an active
+    instance pack that holds a record, and those packs. Never a campaign's pack.
+    ``gm_visible`` says whether this caller sees that system's GM-only records
+    (D306). Declared before ``/reference/{entry_id}`` so the literal wins."""
+    has_records = (
+        select(ReferenceEntry.id)
+        .where(ReferenceEntry.pack_id == ContentPack.id)
+        .exists()
+    )
+    rows = (
+        await db.execute(
+            select(GameSystem, ContentPack.id, ContentPack.name)
+            .join(ContentPack, ContentPack.system_id == GameSystem.id)
+            .where(
+                GameSystem.is_active.is_(True),
+                ContentPack.scope == "instance",
+                ContentPack.status == "active",
+                has_records,
+            )
+            .order_by(GameSystem.name, GameSystem.id, ContentPack.name, ContentPack.id)
+        )
+    ).all()
+    systems: dict[uuid.UUID, ReferenceLibrarySystem] = {}
+    for system, pack_id, pack_name in rows:
+        if system.id not in systems:
+            systems[system.id] = ReferenceLibrarySystem(
+                id=system.id,
+                key=system.key,
+                name=system.name,
+                packs=[],
+                gm_visible=await search_service.library_gm(db, current_user, system.id),
+            )
+        systems[system.id].packs.append(
+            ReferenceLibraryPack(id=pack_id, name=pack_name)
+        )
+    return ReferenceLibraryResponse(systems=list(systems.values()))
 
 
 @router.get(
@@ -972,6 +1055,102 @@ async def import_instance_pack(
         user=current_user,
         default_visibility="members",
     )
+
+
+# ── Admin browsing of one pack (#1241, D307) ──────────────────────────────────
+
+
+async def _pack_system_key(db: AsyncSession, pack: ContentPack) -> str:
+    system = await db.get(GameSystem, pack.system_id)
+    return system.key if system is not None else ""
+
+
+@router.get(
+    "/admin/content-packs/{pack_id}/browse/kinds",
+    response_model=ReferenceKindsResponse,
+    tags=["content-packs"],
+)
+async def admin_browse_kinds(
+    pack_id: uuid.UUID,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ReferenceKindsResponse:
+    """The kinds in one pack, with counts: any status, GM-only records included."""
+    pack = await _get_pack_or_404(db, pack_id)
+    system_key = await _pack_system_key(db, pack)
+    counts = await search_service.kind_counts(
+        db, system_key=system_key, admin_pack_id=pack.id
+    )
+    counts.sort(key=lambda row: reference_browse.kind_sort_key(row[0]))
+    return ReferenceKindsResponse(
+        kinds=[
+            ReferenceKindCount(
+                kind=kind,
+                label=reference_browse.kind_label(system_key, kind),
+                count=n,
+                gm_only=gm,
+            )
+            for kind, n, gm in counts
+            if n > 0
+        ],
+        packs=[ReferencePackOption(id=pack.id, name=pack.name, scope=pack.scope)],
+        gm_only_total=sum(gm for _k, _n, gm in counts),
+    )
+
+
+@router.get(
+    "/admin/content-packs/{pack_id}/browse/page",
+    response_model=ReferencePageResponse,
+    tags=["content-packs"],
+)
+async def admin_browse_page(
+    pack_id: uuid.UUID,
+    q: str | None = Query(default=None, max_length=200),
+    kind: str | None = Query(default=None, max_length=40),
+    level_min: float | None = Query(default=None),
+    level_max: float | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=50, ge=1, le=100),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ReferencePageResponse:
+    """One numbered page of one pack, as ``/reference/page`` pages."""
+    pack = await _get_pack_or_404(db, pack_id)
+    return await _build_reference_page(
+        db,
+        system_key=await _pack_system_key(db, pack),
+        q=q,
+        kind=kind,
+        level_min=level_min,
+        level_max=level_max,
+        user=current_user,
+        page=page,
+        per_page=per_page,
+        admin_pack_id=pack.id,
+    )
+
+
+@router.get(
+    "/admin/content-packs/{pack_id}/browse/{entry_id}",
+    response_model=ReferenceEntryResponse,
+    tags=["content-packs"],
+)
+async def admin_browse_entry(
+    pack_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ReferenceEntryResponse:
+    """One full record of one pack, whatever the pack's status."""
+    pack = await _get_pack_or_404(db, pack_id)
+    entry = await search_service.get_entry(
+        db, entry_id, user=current_user, admin_pack_id=pack.id
+    )
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Reference entry not found"
+        )
+    return ReferenceEntryResponse(**entry)
 
 
 @router.get(

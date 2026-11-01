@@ -205,11 +205,13 @@ function youGroup({ pathname, billing }) {
 /* ── Home ────────────────────────────────────────────────────────────────── */
 
 /**
- * "This instance", Admin's own group (D21, lane 9 page 4a) — there only for an
- * administrator, exactly as `you` is there only on Profile's own pages: an
- * administrator is also a player on their own campaigns most of the time, and
- * a permanent second cupboard in every Contents would outweigh how rarely it
- * is opened. Its sub-list is `adminSections.js`'s built sections, the same
+ * "This instance", Admin's own group (D21, lane 9 page 4a). It holds the
+ * server's Rules library for everyone (D305, #1241) and, for an administrator
+ * alone, Admin under it: an administrator is also a player on their own
+ * campaigns most of the time, and a permanent second cupboard in every
+ * Contents would outweigh how rarely it is opened. `AppFrame.jsx` reads this
+ * group's label to keep the phone sheet's account rows from naming Admin
+ * twice, which still only ever happens for an administrator. Admin's sub-list is `adminSections.js`'s built sections, the same
  * list the index draws rows for, so the two can never disagree about what
  * exists yet.
  *
@@ -220,26 +222,26 @@ function youGroup({ pathname, billing }) {
  * `GROUPS` applies to the index itself, so the two can still never disagree.
  */
 function adminGroup({ isAdmin, at, hosted }) {
-  if (!isAdmin) return null;
-  return {
-    label: "This instance",
-    items: [
-      {
-        id: "admin",
-        label: "Admin",
-        icon: "settings",
-        href: "/admin",
-        // Current for every section under it (`IS-310`'s rule, as Settings'
-        // own entry is), which is what puts the sub-list on screen.
-        prefix: true,
-        sub: BUILT_ADMIN_SECTIONS.filter((s) => !s.hostedOnly || hosted).map((s) => ({
-          id: s.id,
-          label: s.label,
-          href: at(`/admin/${s.id}`),
-        })),
-      },
-    ],
-  };
+  // The server's rules library is for everyone signed in (D305, #1241), so the
+  // group is too; Admin and its sub-list are still an administrator's alone.
+  const items = [{ id: "library", label: "Rules library", icon: "rules", href: "/rules" }];
+  if (isAdmin) {
+    items.push({
+      id: "admin",
+      label: "Admin",
+      icon: "settings",
+      href: "/admin",
+      // Current for every section under it (`IS-310`'s rule, as Settings'
+      // own entry is), which is what puts the sub-list on screen.
+      prefix: true,
+      sub: BUILT_ADMIN_SECTIONS.filter((s) => !s.hostedOnly || hosted).map((s) => ({
+        id: s.id,
+        label: s.label,
+        href: at(`/admin/${s.id}`),
+      })),
+    });
+  }
+  return { label: "This instance", items };
 }
 
 /**
@@ -679,6 +681,7 @@ const OUTSIDE = {
   "/profile/notifications": [YOU, NOTIFICATIONS],
   "/profile/plan": [YOU, PLAN_AND_BILLING],
   "/campaigns/new": [NEW_CAMPAIGN],
+  "/rules": ["Rules library"],
 };
 
 /**
@@ -689,7 +692,7 @@ const OUTSIDE = {
  * address rather than from `toGroups`' notion of "current".
  */
 function adminTrail(pathname) {
-  const m = /^\/admin(?:\/([^/]+))?$/.exec(pathname);
+  const m = /^\/admin(?:\/([^/]+)(?:\/.*)?)?$/.exec(pathname);
   if (!m) return null;
   const here = { label: "Admin", href: "/admin" };
   const section = m[1] ? adminSection(m[1]) : null;

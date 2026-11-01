@@ -102,6 +102,7 @@ const AdminRecording = lazy(() => import("./pages/admin/AdminRecording.jsx"));
 const AdminFiles = lazy(() => import("./pages/admin/AdminFiles.jsx"));
 const AdminBackup = lazy(() => import("./pages/admin/AdminBackup.jsx"));
 const AdminPacks = lazy(() => import("./pages/admin/AdminPacks.jsx"));
+const AdminPackBrowse = lazy(() => import("./pages/admin/AdminPackBrowse.jsx"));
 const AdminNotices = lazy(() => import("./pages/admin/AdminNotices.jsx"));
 const AdminAi = lazy(() => import("./pages/admin/AdminAi.jsx"));
 const AdminUsage = lazy(() => import("./pages/admin/AdminUsage.jsx"));
@@ -169,6 +170,8 @@ const WikiMapPage = lazy(() => import("./pages/wiki/Map.jsx"));
 // Handouts and Rules & bestiary (WIKI-14, WIKI-15, lane 8 page P6, #734).
 const WikiHandoutsPage = lazy(() => import("./pages/wiki/Handouts.jsx"));
 const WikiRulesPage = lazy(() => import("./pages/wiki/Rules.jsx"));
+// The server's rules library, outside any campaign (LIB-1, #1241).
+const RulesLibrary = lazy(() => import("./pages/library/RulesLibrary.jsx"));
 // Storyline: the story and the timeline (D47, CAMP-6, lane 3).
 const CampaignStoryline = lazy(() => import("./pages/CampaignStoryline.jsx"));
 // Members & characters (CAMP-8, lane 3). #656 took it out of Settings, where
@@ -486,6 +489,7 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/wiki/map" element={<WikiMapPage />} />
       <Route path="/campaigns/:id/wiki/handouts" element={<WikiHandoutsPage />} />
       <Route path="/campaigns/:id/wiki/rules" element={<WikiRulesPage />} />
+      <Route path="/rules" element={<RulesLibrary />} />
       <Route path="/campaigns/:id/wiki/new" element={<WikiEditorPage />} />
       <Route path="/campaigns/:id/wiki/name/:title" element={<WikiNamePage />} />
       <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiEditorPage key="edit" />} />
@@ -514,6 +518,7 @@ export const routes = createRoutesFromElements(
       <Route path="/admin/files" element={<AdminFiles />} />
       <Route path="/admin/backup" element={<AdminBackup />} />
       <Route path="/admin/packs" element={<AdminPacks />} />
+      <Route path="/admin/packs/:packId/browse" element={<AdminPackBrowse />} />
       <Route path="/admin/notices" element={<AdminNotices />} />
       <Route path="/admin/ai" element={<AdminAi />} />
       <Route path="/admin/usage" element={<AdminUsage />} />

@@ -24,6 +24,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router";
 import {
   Banner,
   Busy,
@@ -192,6 +193,11 @@ export function PackRow({ pack, campaignId, admin, systemName, importer, turning
           <Button variant="ghost" size="sm" onClick={onTurnOff} aria-expanded={turningOff}>
             Turn off
           </Button>
+        )}
+        {admin && !campaignId && settled && (
+          <Link className="btn btn--ghost btn--sm" to={`/admin/packs/${pack.id}/browse`}>
+            Browse
+          </Link>
         )}
         {settled && licensed && (
           // A link, not a fetch: the zip's filename comes with it, and a pack

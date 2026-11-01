@@ -12,12 +12,34 @@ import { barFor, campaignContents, homeContents, titleFor } from "./useContents.
 function adminItems(billing) {
   const { defs } = homeContents({ name: "Dana", pathname: "/dashboard", billing, isAdmin: true });
   const admin = defs.find((g) => g.label === "This instance");
-  return admin.items[0].sub.map((s) => s.id);
+  return admin.items.find((i) => i.id === "admin").sub.map((s) => s.id);
 }
 
-it("is absent entirely for a non-administrator", () => {
+it("holds the Rules library alone for a non-administrator (D305, #1241)", () => {
   const { defs } = homeContents({ name: "Priya", pathname: "/dashboard", billing: false, isAdmin: false });
-  expect(defs.find((g) => g.label === "This instance")).toBeUndefined();
+  const group = defs.find((g) => g.label === "This instance");
+  expect(group.items).toEqual([{ id: "library", label: "Rules library", icon: "rules", href: "/rules" }]);
+});
+
+it("holds the Rules library, then Admin with its sections, for an administrator", () => {
+  const { defs } = homeContents({ name: "Dana", pathname: "/dashboard", billing: false, isAdmin: true });
+  const group = defs.find((g) => g.label === "This instance");
+  expect(group.items.map((i) => i.id)).toEqual(["library", "admin"]);
+  expect(group.items[0]).toMatchObject({ label: "Rules library", icon: "rules", href: "/rules" });
+  expect(group.items[1].sub.length).toBeGreaterThan(0);
+});
+
+it("marks the Rules library current at /rules, and titles the bar for it", () => {
+  const { groups, defs } = homeContents({ name: "Priya", pathname: "/rules", billing: false, isAdmin: false });
+  const library = groups.find((g) => g.label === "This instance").items[0];
+  expect(library.current).toBe(true);
+  const bar = barFor({ pathname: "/rules", defs });
+  expect(bar.title).toBe("Rules library");
+});
+
+it("trails a pack's browse page under Admin, Content packs", () => {
+  const bar = barFor({ pathname: "/admin/packs/p1/browse", defs: [] });
+  expect(bar.crumb.map((c) => c.label)).toEqual(["Home", "Admin", "Content packs"]);
 });
 
 it("lists every built section except Plans & entitlements on a self-hosted instance", () => {
