@@ -76,8 +76,12 @@ export function AppBar({
           </>
         );
         return brandHref ? (
-          <a className="appbar__brand" href={brandHref} aria-label={`${brand}, home`}>
+          // Named by its own text, not an aria-label: on a phone the words'
+          // tails are hidden and "QB" is what shows, and a label of "Quest
+          // Board, home" would not contain it (WCAG 2.5.3, #1302).
+          <a className="appbar__brand" href={brandHref}>
             {mark}
+            <span className="sr-only">, home</span>
           </a>
         ) : (
           <span className="appbar__brand">{mark}</span>

@@ -27,7 +27,10 @@ describe("AppBar", () => {
 
   it("is a link home, named for where it goes, when it is given an address (#1020)", () => {
     const { container } = render(<AppBar brandHref="/dashboard" />);
-    const brand = screen.getByRole("link", { name: "Quest Board, home" });
+    // Named by its own text now, not an aria-label (#1302). A browser keeps
+    // the space at the end of "uest "; jsdom's name computation drops it, so
+    // the space is optional here. On a phone the name is "QB, home".
+    const brand = screen.getByRole("link", { name: /^Quest ?Board, home$/ });
     expect(brand).toHaveAttribute("href", "/dashboard");
     expect(brand).toHaveClass("appbar__brand");
     // Still the same mark inside it, for the container query to shrink.
