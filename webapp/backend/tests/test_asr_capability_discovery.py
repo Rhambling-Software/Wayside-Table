@@ -80,7 +80,8 @@ async def test_a_v2_server_gets_words_and_vocabulary(monkeypatch):
     caps = await probe_local_whisper_capabilities(ENDPOINT)
 
     assert caps.word_timestamps is True
-    assert caps.vocabulary is VocabularyStyle.INITIAL_PROMPT
+    # It declares hotwords, and hotwords are the default since #1315.
+    assert caps.vocabulary is VocabularyStyle.HOTWORDS
     assert caps.max_vocabulary_terms == 100
     assert caps.concurrency_limit == 1
 
@@ -120,7 +121,7 @@ async def test_a_v2_server_that_disclaims_alignment_is_believed(monkeypatch):
 
     assert caps.word_timestamps is False
     # Vocabulary is a separate flag and is still honoured.
-    assert caps.vocabulary is VocabularyStyle.INITIAL_PROMPT
+    assert caps.vocabulary is VocabularyStyle.HOTWORDS
 
 
 async def test_a_v2_server_reports_its_own_concurrency_limit(monkeypatch):
