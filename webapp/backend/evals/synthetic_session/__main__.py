@@ -708,9 +708,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--asr-provider", default=os.environ.get("QB_SYNTH_ASR_PROVIDER", "")
     )
     p.add_argument("--asr-model", default=os.environ.get("QB_SYNTH_ASR_MODEL", ""))
-    p.add_argument(
-        "--vocabulary", default="none", metavar="{none,markers,file:<path>}"
-    )
+    p.add_argument("--vocabulary", default="none", metavar="{none,markers,file:<path>}")
     p.add_argument("--vocabulary-mechanism", default=None, choices=asr_leg_mechanisms())
     p.add_argument(
         "--provider",

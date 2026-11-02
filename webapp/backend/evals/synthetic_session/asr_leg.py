@@ -179,7 +179,9 @@ def pinned_vocabulary_mechanism(mechanism: str | None):
     from app.providers import asr
 
     style = (
-        MECHANISM_HOTWORDS if mechanism == MECHANISM_HOTWORDS else MECHANISM_INITIAL_PROMPT
+        MECHANISM_HOTWORDS
+        if mechanism == MECHANISM_HOTWORDS
+        else MECHANISM_INITIAL_PROMPT
     )
     original_post = httpx.AsyncClient.post
 
