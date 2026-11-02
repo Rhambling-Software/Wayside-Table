@@ -178,7 +178,19 @@
           "key": "category",
           "label": "Category",
           "type": "choice",
-          "from": "fields.category"
+          "from": "fields.category",
+          "values": [
+            "general",
+            "origin",
+            {
+              "value": "fighting_style",
+              "label": "Fighting style"
+            },
+            {
+              "value": "epic_boon",
+              "label": "Epic boon"
+            }
+          ]
         }
       ],
       "sorts": []

@@ -97,7 +97,7 @@ async def filters_response(
         )
 
     # Which facets any visible record has, ignoring every filter.
-    keys = func.jsonb_object_keys(ReferenceEntry.facets).table_valued("key").lateral()
+    keys = func.jsonb_object_keys(ReferenceEntry.facets).table_valued("key").render_derived().lateral()
     present = {
         row[0]
         for row in (
@@ -175,6 +175,7 @@ async def _choices(
         elements = (
             func.jsonb_array_elements_text(ReferenceEntry.facets[flt.key])
             .table_valued("value")
+            .render_derived()
             .lateral()
         )
         value = elements.c.value
