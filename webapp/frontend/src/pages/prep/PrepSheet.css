@@ -876,3 +876,13 @@ ul.plan__list {
     padding: var(--sp-3) var(--sp-4);
   }
 }
+
+/* Rules & bestiary: the Search | Browse switch and the kinds in a narrow drawer (#1243). */
+.qb-prep .drawer .drw__tabs {
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+
+.qb-prep .drawer .rk {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
