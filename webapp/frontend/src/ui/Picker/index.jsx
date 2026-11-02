@@ -4,7 +4,7 @@
  * under the shell's phone query), and `footer` is the room under the card for
  * the Add button.
  *
- * `results`: `[{ id, name, kind, note? }]`. `selected` is an id. The list is a
+ * `results`: `[{ id, name, kind, note?, muted? }]` (`muted` greys the row; it can still be read). `selected` is an id. The list is a
  * list of buttons, the chosen one `aria-pressed`. `renderCard(result)` draws
  * the card; nothing chosen draws none. `kinds` (`[{ value, label }]`, with
  * `kind` and `onKind`) is optional. The result count is announced politely.
@@ -47,7 +47,7 @@ export function Picker({
         ) : (
           <ul className="list">
             {results.map((r) => (
-              <li key={r.id} className={r.id === selected ? "is-on" : undefined}>
+              <li key={r.id} className={[r.id === selected && "is-on", r.muted && "is-muted"].filter(Boolean).join(" ") || undefined}>
                 <button type="button" className="picker__row" aria-pressed={r.id === selected} onClick={() => onSelect?.(r.id)}>
                   <span>{r.name}</span>
                   <span className="k">{r.note ? `${r.kind} · ${r.note}` : r.kind}</span>

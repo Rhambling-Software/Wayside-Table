@@ -114,7 +114,7 @@ export function AddFromContent({ campaignId, sheetId, definition, field = null, 
     error: fit.error ? (fit.error.message ?? "The search did not answer.") : null,
   };
 
-  const results = found.results.map((r) => ({ ...r, id: r.entry_id, note: r.source?.pack_name ?? undefined, kind: capitalise(r.kind), rawKind: r.kind }));
+  const results = found.results.map((r) => ({ ...r, id: r.entry_id, note: r.eligible === false && r.why ? r.why : (r.source?.pack_name ?? undefined), muted: r.eligible === false, kind: capitalise(r.kind), rawKind: r.kind }));
   const chosen = found.results.find((r) => r.entry_id === selected) ?? null;
   const kinds = found.accepts.length > 1 ? [{ value: "", label: "Any" }, ...found.accepts.map((k) => ({ value: k, label: capitalise(k) }))] : null;
   const rowFields = chosen ? rowFieldsFor(definition, chosen.kind) : [];
@@ -180,7 +180,7 @@ export function AddFromContent({ campaignId, sheetId, definition, field = null, 
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" busy={busy} why={chosen ? undefined : "Choose one from the list first."} onClick={add}>
+          <Button variant="primary" busy={busy} why={chosen ? (chosen.eligible === false ? (chosen.why ?? "This one cannot be added.") : undefined) : "Choose one from the list first."} onClick={add}>
             {chosen ? `Add the ${chosen.name.toLowerCase()}` : "Add it"}
           </Button>
         </>

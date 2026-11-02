@@ -100,10 +100,11 @@ function ossianPreview(body) {
   };
 }
 
-const GENERAL_OPTIONS = [
+const GENERAL_ROWS = [
   { entry_id: FLEET, name: "Fleet", kind: "feat", level: 1, summary: "Your Speed increases by 5 feet.", fields: { category: "general" }, source: { pack_name: "Player Core", licence: { id: "orc", name: "ORC License" } }, eligible: true },
   { entry_id: TOUGHNESS, name: "Toughness", kind: "feat", level: 1, summary: "Gain extra Hit Points.", fields: { category: "general" }, source: { pack_name: "Player Core" }, eligible: true },
 ];
+const GENERAL_OPTIONS = { results: GENERAL_ROWS, fits: {}, filters: { filters: [], sorts: [] }, total: 2 };
 
 describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
   beforeEach(() => {
@@ -178,9 +179,9 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
   });
 
   it("lists only feats that can be taken now, and says so when there are none (D291)", async () => {
-    sheets.fetchLevelOptions.mockResolvedValue([
+    sheets.fetchLevelOptions.mockResolvedValue({ results: [
       { entry_id: "feat-gang-up", name: "Gang Up", kind: "feat", level: 4, summary: "Flank with ease.", fields: { category: "class" }, source: { pack_name: "Player Core" }, eligible: true },
-    ]);
+    ] });
     const user = userEvent.setup();
     renderAt();
     await screen.findByRole("heading", { level: 1, name: "Hit points" }, WAIT);
@@ -194,7 +195,7 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
   });
 
   it("says in one line when nothing can be taken", async () => {
-    sheets.fetchLevelOptions.mockResolvedValue([]);
+    sheets.fetchLevelOptions.mockResolvedValue({ results: [] });
     const user = userEvent.setup();
     renderAt();
     await screen.findByRole("heading", { level: 1, name: "Hit points" }, WAIT);
@@ -498,9 +499,9 @@ describe("Level up · D&D 5e, Tam reaches level 4", () => {
     sheets.fetchSheet.mockResolvedValue(TAM);
     sheets.previewLevelUp.mockImplementation(async (_c, _s, body) => tamPreview(body));
     sheets.rollForSheet.mockResolvedValue({ roll: ROLL, reroll_allowed: false });
-    sheets.fetchLevelOptions.mockResolvedValue([
+    sheets.fetchLevelOptions.mockResolvedValue({ results: [
       { entry_id: GRAPPLER, name: "Grappler", kind: "feat", level: null, summary: "Grapple well.", fields: { category: "general" }, source: { pack_name: "SRD 5.2.1" }, eligible: true },
-    ]);
+    ] });
   });
   afterEach(() => vi.clearAllMocks());
 

@@ -31,8 +31,8 @@ const canon = (o) =>
       .sort(([a], [b]) => (a < b ? -1 : 1)),
   );
 
-/** The result list of an answer: today's field for each route, or a bare array (the older level options). */
-export const listOf = (r) => (Array.isArray(r) ? r : (r?.results ?? r?.options ?? r?.items ?? []));
+/** The result list of an answer: `results`, on the picker and on the level options alike. */
+export const listOf = (r) => r?.results ?? [];
 
 const plural = (word) => {
   const w = String(word ?? "").trim();
@@ -77,20 +77,23 @@ export function useFitSearch({ ask, extraKey = "", wait = 0 }) {
         Promise.resolve(askRef.current(params, { signal: ctl.signal }))
           .then((r) => {
             if (ctl.signal.aborted) return;
+            const fits = r?.fits && typeof r.fits === "object" ? r.fits : {};
+            // With no f_*, the counts in `filters` leave out the narrowing the
+            // total has. When there is a fit, go straight on to asking with it
+            // and draw only that answer, so counts and total agree.
+            if (!adopted.current && !a && s === null && Object.keys(fits).length) {
+              adopted.current = true;
+              quick.current = true;
+              setState((was) => (was.sel === null ? { ...was, sel: fits } : was));
+              return;
+            }
+            adopted.current = true;
             setResp(r);
             setError(null);
             const list = listOf(r);
             if (p === 1 && !sized.current && r?.total > list.length) {
               sized.current = true;
               setPageSize(list.length);
-            }
-            if (!adopted.current) {
-              adopted.current = true;
-              const fits = r?.fits && typeof r.fits === "object" ? r.fits : {};
-              if (!a && s === null && Object.keys(fits).length) {
-                quick.current = true;
-                setState((was) => (was.sel === null ? { ...was, sel: fits } : was));
-              }
             }
           })
           .catch((e) => {

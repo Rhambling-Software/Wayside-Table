@@ -114,6 +114,26 @@ describe.each(SUITES)("Fit filters · $name", ({ mock, show }) => {
     expect(screen.getByRole("heading", { level: 3, name: "Feats" })).toBeInTheDocument();
   });
 
+  it("draws only the answer asked with the fit, so the counts and the total agree", async () => {
+    mock()
+      .mockResolvedValueOnce(answer({ total: 99, filters: FILTERS() }))
+      .mockResolvedValue(answer({ total: 7 }));
+    await show();
+    await screen.findByText("7");
+    expect(screen.queryByText("99")).toBeNull();
+    expect(fParams(mock().mock.calls[1])).toEqual({ f_type: "class", f_level: "..6" });
+  });
+
+  it("shows a row that cannot be taken greyed with its reason, and will not choose it", async () => {
+    mock().mockResolvedValue(answer({ results: [{ ...feat("f9", "Shatter Defenses"), eligible: false, why: "Needs level 6." }] }));
+    const user = userEvent.setup();
+    await show();
+    const rowBtn = await screen.findByRole("button", { name: /Shatter Defenses/ });
+    expect(rowBtn).toHaveTextContent("Needs level 6.");
+    await user.click(rowBtn);
+    expect(rowBtn.closest("li")).toHaveClass("is-muted");
+  });
+
   it("renders each choice's count", async () => {
     mock().mockResolvedValue(answer());
     await show();

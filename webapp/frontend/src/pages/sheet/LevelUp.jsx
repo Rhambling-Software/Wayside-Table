@@ -171,6 +171,7 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
     id: r.entry_id,
     name: r.name,
     kind: capitalise(String(r.fields?.category ?? r.kind).replace(/_/g, " ")),
+    ...(r.eligible === false ? { muted: true, note: r.why } : {}),
   }));
   const chosen = found.find((r) => r.entry_id === selected) ?? null;
   const typedId = useId();
@@ -208,6 +209,7 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
             <Button
               variant="primary"
               aria-pressed={value?.entry_id === chosen.entry_id}
+              why={chosen.eligible === false ? (chosen.why ?? "This one cannot be taken yet.") : undefined}
               onClick={() => onChoose({ entry_id: chosen.entry_id })}
             >
               {value?.entry_id === chosen.entry_id ? `${chosen.name} is chosen` : `Choose ${chosen.name}`}

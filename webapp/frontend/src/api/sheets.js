@@ -229,7 +229,9 @@ export const deleteStartedCharacter = (campaignId, sheetId, options = {}) =>
 
 /**
  * Route #26: the feats a level's step may take — `{step?, category?, level?, q?}`.
- * → `[{entry_id, name, kind, level, summary, fields, source, eligible, why?}]`.
+ * → `{results: [{entry_id, name, kind, level, summary, fields, source, eligible, why?}],
+ * fits, fits_label, filters, sorts, total, page, per_page}`; also `f_<key>`, `sort`, `page`,
+ * `per_page` and `all=1` (#1243). A row with `eligible: false` carries its `why`.
  */
 export const fetchLevelOptions = (campaignId, sheetId, params = {}, options = {}) => {
   const q = new URLSearchParams();
