@@ -21,7 +21,9 @@ the loop:
 What it does **not** do is call an LLM. The summary half of the pipeline is a
 separate leg (the eval harness's ``--provider live``), because mixing them makes
 ASR-induced degradation and model variance impossible to tell apart. Leg 3 minus
-leg 2 is the number worth having, and it needs the two run separately.
+leg 2 is the number worth having, and it needs the two run separately; the
+``summary-leg`` command (``summary_leg.py``) chains this leg into the same
+summarisation and scoring code leg 2 runs, still reporting the two apart.
 
 Needs the live Whisper server and ffmpeg. Never runs in CI.
 """
@@ -29,6 +31,7 @@ Needs the live Whisper server and ffmpeg. Never runs in CI.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 import subprocess
@@ -86,6 +89,15 @@ class LegResult:
     #: fixture, which lists no misspellings — a non-empty entry means the scene
     #: grew one, or that the step is reaching into text it should not be.
     name_snaps: dict[str, int] = dataclass_field(default_factory=dict)
+    #: Which field the vocabulary was sent in: what the run *asked* for
+    #: (``initial_prompt`` | ``hotwords`` | ``both``, or ``""`` for "whatever the
+    #: product's ``QB_ASR_VOCABULARY_STYLE`` says") and what the adapter
+    #: *resolved* after reading the server's ``/health``. They can differ -- the
+    #: adapter falls back to ``initial_prompt`` on a server that does not declare
+    #: hotwords -- and a comparison that records only the request would present a
+    #: fallback as the other arm.
+    vocabulary_mechanism: str = ""
+    vocabulary_style_resolved: str = ""
 
 
 def measure_vad_kept(wav_path: Path, cfg: VadConfig) -> float:
@@ -124,6 +136,80 @@ def measure_vad_kept(wav_path: Path, cfg: VadConfig) -> float:
     silences = audio_service.parse_silencedetect(proc.stderr or "", total)
     spans = audio_service.compute_speech_spans(silences, total)
     return sum(b - a for a, b in spans)
+
+
+MECHANISM_INITIAL_PROMPT = "initial_prompt"
+MECHANISM_HOTWORDS = "hotwords"
+#: Harness-only. The product sends exactly one field (see
+#: ``app.providers.asr._LOCAL_VOCABULARY_FIELD``), so this arm cannot be reached
+#: through the adapter's own switch; it is added on the wire by
+#: :func:`pinned_vocabulary_mechanism` so the question "does a request carrying both
+#: differ from initial_prompt alone?" can be measured rather than assumed.
+MECHANISM_BOTH = "both"
+MECHANISMS = (MECHANISM_INITIAL_PROMPT, MECHANISM_HOTWORDS, MECHANISM_BOTH)
+
+
+@contextlib.contextmanager
+def pinned_vocabulary_mechanism(mechanism: str | None):
+    """Pin which field the product adapter sends the vocabulary in.
+
+    ``None`` changes nothing: the adapter follows ``QB_ASR_VOCABULARY_STYLE``,
+    which is the configuration a deployment actually has. The other values set
+    the same switch the operator would (``settings.asr_vocabulary_style``) and
+    drop the adapter's probe cache so the new choice is the one resolved, then
+    restore both on exit. The provider code is not touched.
+
+    ``both`` sets the switch to ``initial_prompt`` and has the harness copy the
+    prompt into a ``hotwords`` form field on the outgoing ``/transcribe``
+    request.
+    """
+    if mechanism is None:
+        yield
+        return
+    if mechanism not in MECHANISMS:
+        raise ValueError(
+            f"unknown vocabulary mechanism {mechanism!r}: expected one of "
+            f"{', '.join(MECHANISMS)}"
+        )
+    from unittest import mock
+
+    import httpx
+
+    from app.config import settings
+    from app.providers import asr
+
+    style = (
+        MECHANISM_HOTWORDS if mechanism == MECHANISM_HOTWORDS else MECHANISM_INITIAL_PROMPT
+    )
+    original_post = httpx.AsyncClient.post
+
+    async def post_with_both(self, url, *args, **kwargs):
+        data = kwargs.get("data")
+        if str(url).endswith("/transcribe") and isinstance(data, dict):
+            prompt = data.get(MECHANISM_INITIAL_PROMPT)
+            if prompt:
+                kwargs["data"] = {**data, MECHANISM_HOTWORDS: prompt}
+        return await original_post(self, url, *args, **kwargs)
+
+    asr.reset_capability_cache()
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(mock.patch.object(settings, "asr_vocabulary_style", style))
+        if mechanism == MECHANISM_BOTH:
+            stack.enter_context(
+                mock.patch.object(httpx.AsyncClient, "post", post_with_both)
+            )
+        try:
+            yield
+        finally:
+            asr.reset_capability_cache()
+
+
+def resolved_vocabulary_style(endpoint: str) -> str:
+    """What the adapter decided for *endpoint* on its last probe, or ``""``."""
+    from app.providers import asr
+
+    cached = asr._capability_cache.get(endpoint.rstrip("/"))
+    return cached.capabilities.vocabulary.value if cached else ""
 
 
 VOCABULARY_NONE = "none"
@@ -235,6 +321,7 @@ async def run_leg(
     asr_model: str = "",
     vocabulary: Sequence[str] = (),
     vocabulary_mode: str = VOCABULARY_NONE,
+    mechanism: str | None = None,
 ) -> LegResult:
     """Transcribe *session_dir* through the production path.
 
@@ -275,19 +362,21 @@ async def run_leg(
     kept_by_track = {t.owner_id: measure_vad_kept(t.path, cfg) for t in speaking}
 
     started = time.monotonic()
-    (
-        segments,
-        original_seconds,
-        kept_seconds,
-    ) = await audio_service.transcribe_with_optional_vad(
-        speaking,
-        endpoint,
-        api_key,
-        cfg,
-        asr_provider=asr_provider or None,
-        asr_model=asr_model,
-        vocabulary=terms,
-    )
+    with pinned_vocabulary_mechanism(mechanism):
+        (
+            segments,
+            original_seconds,
+            kept_seconds,
+        ) = await audio_service.transcribe_with_optional_vad(
+            speaking,
+            endpoint,
+            api_key,
+            cfg,
+            asr_provider=asr_provider or None,
+            asr_model=asr_model,
+            vocabulary=terms,
+        )
+        resolved = resolved_vocabulary_style(endpoint)
     elapsed = time.monotonic() - started
 
     audio_service.check_transcript_covers_session(segments, duration, speaking)
@@ -334,10 +423,14 @@ async def run_leg(
         asr_model=asr_model,
         vocabulary_mode=vocabulary_mode,
         vocabulary=terms,
+        vocabulary_mechanism=mechanism or "",
+        vocabulary_style_resolved=resolved,
     )
 
 
-def artifact_stem(assembly: str, vocabulary_mode: str) -> str:
+def artifact_stem(
+    assembly: str, vocabulary_mode: str, mechanism: str | None = None
+) -> str:
     """The filename stem for one run's artifacts.
 
     The vocabulary mode is in the name so a with-bias run cannot silently
@@ -346,7 +439,10 @@ def artifact_stem(assembly: str, vocabulary_mode: str) -> str:
     transcripts.
     """
     mode = (vocabulary_mode or VOCABULARY_NONE).replace(":", "_")
-    return assembly if mode == VOCABULARY_NONE else f"{assembly}.vocab-{mode}"
+    if mode == VOCABULARY_NONE:
+        return assembly
+    suffix = f"+{mechanism}" if mechanism else ""
+    return f"{assembly}.vocab-{mode}{suffix}"
 
 
 def run(
@@ -360,6 +456,7 @@ def run(
     asr_model: str = "",
     vocabulary: Sequence[str] = (),
     vocabulary_mode: str = VOCABULARY_NONE,
+    mechanism: str | None = None,
 ) -> LegResult:
     """Assemble, transcribe, score-ready. Writes the artifacts under *out_dir*."""
     manifest = manifest if manifest is not None else assemble.load_manifest()
@@ -382,11 +479,12 @@ def run(
             asr_model=asr_model,
             vocabulary=vocabulary,
             vocabulary_mode=vocabulary_mode,
+            mechanism=mechanism,
         )
     )
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    stem = artifact_stem(assembly, leg.vocabulary_mode)
+    stem = artifact_stem(assembly, leg.vocabulary_mode, leg.vocabulary_mechanism)
     (out_dir / f"{stem}.segments.json").write_text(
         json.dumps(leg.segments, indent=2), encoding="utf-8"
     )
