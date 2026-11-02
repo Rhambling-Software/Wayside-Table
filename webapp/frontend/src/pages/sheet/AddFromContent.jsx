@@ -11,11 +11,12 @@
  * typed kept.
  */
 
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Button, Chip, InlineError, KV, Modal, Picker } from "../../ui/index.js";
 import { addSheetEntry, fetchSheetPicker } from "../../api/sheets.js";
 import { ADD_TO_THE_SHEET } from "../../vocabulary.js";
 import { ValueControl } from "./EditFields.jsx";
+import { FitControls, FitPager, useFitSearch } from "./fitFilters.jsx";
 import { hotColumns } from "./hot.js";
 import { bulkText, capitalise, plain, traitText } from "./model.js";
 
@@ -91,7 +92,6 @@ function rowFieldsFor(definition, kind) {
 export function AddFromContent({ campaignId, sheetId, definition, field = null, filter = null, onAdded, onBeforeAdd, onClose }) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("");
-  const [found, setFound] = useState({ key: null, accepts: [], results: [], error: null });
   const [selected, setSelected] = useState(null);
   const [values, setValues] = useState({});
   const [busy, setBusy] = useState(false);
@@ -99,22 +99,20 @@ export function AddFromContent({ campaignId, sheetId, definition, field = null, 
   const formId = useId();
 
   const searchKey = JSON.stringify({ q: query.trim(), kind, field, extra: filter?.params ?? {} });
-  useEffect(() => {
-    let live = true;
-    const t = setTimeout(
-      () => {
-        const { q, kind: k, field: f, extra } = JSON.parse(searchKey);
-        fetchSheetPicker(campaignId, sheetId, { q, kind: k, field: f, ...extra, limit: 20 })
-          .then((r) => live && setFound({ key: searchKey, accepts: r?.accepts ?? [], results: r?.results ?? [], error: null }))
-          .catch((e) => live && setFound({ key: searchKey, accepts: [], results: [], error: e?.message ?? "The search did not answer." }));
-      },
-      query ? SEARCH_WAIT : 0,
-    );
-    return () => {
-      live = false;
-      clearTimeout(t);
-    };
-  }, [campaignId, sheetId, searchKey, query]);
+  const fit = useFitSearch({
+    extraKey: searchKey,
+    wait: query ? SEARCH_WAIT : 0,
+    ask: (fitParams, options) => {
+      const { q, kind: k, field: f, extra } = JSON.parse(searchKey);
+      return fetchSheetPicker(campaignId, sheetId, { q, kind: k, field: f, ...extra, limit: 20, ...fitParams }, options);
+    },
+  });
+  const found = {
+    key: fit.loaded ? searchKey : null,
+    accepts: fit.resp?.accepts ?? [],
+    results: fit.list,
+    error: fit.error ? (fit.error.message ?? "The search did not answer.") : null,
+  };
 
   const results = found.results.map((r) => ({ ...r, id: r.entry_id, note: r.source?.pack_name ?? undefined, kind: capitalise(r.kind), rawKind: r.kind }));
   const chosen = found.results.find((r) => r.entry_id === selected) ?? null;
@@ -189,6 +187,7 @@ export function AddFromContent({ campaignId, sheetId, definition, field = null, 
       }
     >
       {filter?.none && found.key !== null && !found.error && !found.results.length && !query.trim() && <p className="faint">{filter.none}</p>}
+      <FitControls fit={fit} title={kind || (found.accepts.length === 1 ? found.accepts[0] : "")} />
       <Picker
         label="Search the loaded content"
         query={query}
@@ -209,6 +208,7 @@ export function AddFromContent({ campaignId, sheetId, definition, field = null, 
         renderCard={(r) => <EntryCard result={found.results.find((x) => x.entry_id === r.id) ?? r} />}
         footer={footer}
       />
+      <FitPager fit={fit} />
       {found.error && <InlineError>{found.error}</InlineError>}
     </Modal>
   );

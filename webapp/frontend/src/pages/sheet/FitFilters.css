@@ -1,0 +1,15 @@
+/* The head above the sheet pickers' list (#1243, lane6h.html "sheet"). */
+.fitshead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0;
+}
+.fitshead h3 {
+  margin: 0;
+  font-size: var(--step-1);
+}
+.fitctl {
+  margin-bottom: var(--sp-2);
+}
