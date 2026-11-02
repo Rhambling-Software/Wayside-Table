@@ -227,7 +227,7 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     await user.keyboard(" ");
     expect(screen.getByRole("button", { name: "Choose Fleet" })).toBeInTheDocument();
 
-    await act(async () => answer(GENERAL_OPTIONS.filter((o) => o.name === "Fleet")));
+    await act(async () => answer({ ...GENERAL_OPTIONS, results: GENERAL_ROWS.filter((o) => o.name === "Fleet") }));
     expect(screen.getByRole("button", { name: /^Fleet/ })).toBe(row);
     expect(row).toHaveFocus();
     expect(screen.queryByRole("button", { name: /Toughness/ })).toBeNull();
