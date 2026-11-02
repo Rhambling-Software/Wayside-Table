@@ -58,7 +58,8 @@ export function useFitSearch({ ask, extraKey = "", wait = 0 }) {
   });
   const adopted = useRef(false);
   const quick = useRef(true);
-  const pageSize = useRef(null);
+  const [pageSize, setPageSize] = useState(null);
+  const sized = useRef(false);
 
   // Anything but the filters changing sends you back to page 1.
   if (state.extraKey !== extraKey) setState((s) => ({ ...s, extraKey, page: 1 }));
@@ -79,7 +80,10 @@ export function useFitSearch({ ask, extraKey = "", wait = 0 }) {
             setResp(r);
             setError(null);
             const list = listOf(r);
-            if (p === 1 && !pageSize.current && r?.total > list.length) pageSize.current = list.length;
+            if (p === 1 && !sized.current && r?.total > list.length) {
+              sized.current = true;
+              setPageSize(list.length);
+            }
             if (!adopted.current) {
               adopted.current = true;
               const fits = r?.fits && typeof r.fits === "object" ? r.fits : {};
@@ -127,7 +131,7 @@ export function useFitSearch({ ask, extraKey = "", wait = 0 }) {
   const selection = sel ?? {};
   const filters = resp?.filters?.filters ?? [];
   const total = typeof resp?.total === "number" ? resp.total : null;
-  const size = resp?.per_page || pageSize.current || 0;
+  const size = resp?.per_page || pageSize || 0;
   return {
     resp,
     list,

@@ -24,6 +24,9 @@ const sheets = vi.hoisted(() => ({
   fetchLevelOptions: vi.fn(),
   rollForSheet: vi.fn(),
 }));
+// The picker asks with an abort signal as its fourth argument (#1243).
+const SIGNAL = { signal: expect.anything() };
+
 vi.mock("../../api/sheets.js", async (importOriginal) => ({ ...(await importOriginal()), ...sheets }));
 
 const WAIT = { timeout: 3000 };
@@ -153,7 +156,7 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     expect(screen.queryByRole("button", { name: /^General feat/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Next: class features" }));
     await user.click(screen.getByRole("button", { name: "Next: general feat" }));
-    await waitFor(() => expect(sheets.fetchLevelOptions).toHaveBeenCalledWith("c1", "sheet-ossian", { step: "feat_general", level: 7, q: "" }));
+    await waitFor(() => expect(sheets.fetchLevelOptions).toHaveBeenCalledWith("c1", "sheet-ossian", { step: "feat_general", level: 7, q: "" }, SIGNAL));
 
     // A feat whose prerequisite is unmet is not listed at all (D291, Q167).
     await screen.findByRole("button", { name: /^Fleet/ });
@@ -213,7 +216,7 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     sheets.fetchLevelOptions.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
     await user.type(screen.getByRole("searchbox", { name: "Search the loaded content" }), "Fleet");
     await waitFor(() =>
-      expect(sheets.fetchLevelOptions).toHaveBeenLastCalledWith("c1", "sheet-ossian", { step: "feat_general", level: 7, q: "Fleet" }),
+      expect(sheets.fetchLevelOptions).toHaveBeenLastCalledWith("c1", "sheet-ossian", { step: "feat_general", level: 7, q: "Fleet" }, SIGNAL),
     );
 
     // The row is the same element, so focus and a key pressed on it are kept.
@@ -573,7 +576,7 @@ describe("Level up · D&D 5e, Tam reaches level 4", () => {
         hp: { method: "fixed" },
       }),
     );
-    expect(sheets.fetchLevelOptions).toHaveBeenCalledWith("c1", "sheet-tam", { step: "asi_or_feat", level: 4, q: "" });
+    expect(sheets.fetchLevelOptions).toHaveBeenCalledWith("c1", "sheet-tam", { step: "asi_or_feat", level: 4, q: "" }, SIGNAL);
   });
 });
 
