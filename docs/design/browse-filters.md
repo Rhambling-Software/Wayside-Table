@@ -173,9 +173,9 @@ From what the starter packs carry (the #1242 report):
 | 5e | item | category (rarity and attunement are declared, and hidden until a pack has them) |
 | 5e | feat | category |
 
-## 5. Questions for the owner
+## 5. Decided
 
-To be asked with the drawing:
+The owner answered Q199–Q202 on 2 Nov, all as drawn and recorded as D310–D313. The questions were:
 
 1. **Which filters, per kind.** The table above: anything missing, or anything
    that would only be clutter?
