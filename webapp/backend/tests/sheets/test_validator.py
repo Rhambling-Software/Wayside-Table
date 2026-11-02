@@ -61,6 +61,8 @@ def test_the_generic_definitions_validate_clean(kind):
 
 def test_every_builtin_definition_and_its_fixtures_pass():
     for path in sorted(BUILTIN_DIR.glob("*/*.json")):
+        if path.name == "browse.json":
+            continue  # the rules browser's filters (#1242), not a sheet definition
         definition = json.loads(path.read_text(encoding="utf-8"))
         fixtures = {
             p.name: json.loads(p.read_text(encoding="utf-8"))
