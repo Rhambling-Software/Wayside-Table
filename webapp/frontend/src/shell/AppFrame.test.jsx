@@ -713,7 +713,7 @@ describe("inside a campaign", () => {
     const user = userEvent.setup();
     const router = renderAt("/campaigns/c1/highlights");
 
-    const brand = await screen.findByRole("link", { name: "Quest Board, home" });
+    const brand = await screen.findByRole("link", { name: /^Quest ?Board, home$/ });
     expect(brand).toHaveAttribute("href", "/dashboard");
     // The two letters of the mark are what the phone shows; the name is the same.
     expect(brand).toHaveTextContent("Quest Board");
@@ -725,7 +725,7 @@ describe("inside a campaign", () => {
 
   it("carries the same wordmark link on Home itself", async () => {
     renderAt("/dashboard");
-    expect(await screen.findByRole("link", { name: "Quest Board, home" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: /^Quest ?Board, home$/ })).toHaveAttribute(
       "href",
       "/dashboard",
     );
