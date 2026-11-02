@@ -57,6 +57,7 @@ from app.models.reference_entry import ReferenceEntry
 from app.models.user import User
 from app.reference import adapters as adapter_registry
 from app.reference import affirmation as affirmation_module
+from app.reference import browse_defs
 from app.reference import fields as reference_fields
 from app.reference import pack_sheets
 from app.reference import sanitize
@@ -437,6 +438,7 @@ def _normalise_records(
     """The synchronous, database-free body of :func:`normalise`."""
     outcome = NormalisedPack(meta=meta)
     seen: set[tuple[str, str]] = set()
+    browse = browse_defs.definition_for(system.key)
 
     for record in records:
         if len(outcome.rows) >= MAX_RECORDS:
@@ -500,29 +502,29 @@ def _normalise_records(
 
         visibility = "gm" if record.visibility == "gm" else default_visibility
 
-        outcome.rows.append(
-            {
-                "kind": kind,
-                "slug": slug,
-                "name": sanitize.sanitize_summary(record.name) or record.name[:200],
-                "level": record.level,
-                "traits": [
-                    trait
-                    for trait in (
-                        sanitize.sanitize_trait(t) for t in (record.traits or [])
-                    )
-                    if trait
-                ],
-                "summary": sanitize.sanitize_summary(record.summary),
-                "body_md": body,
-                "stats": stats,
-                "fields": fields,
-                "extra": extra,
-                "visibility": visibility,
-                "source_ref": record.source_ref or {},
-                "licence": _licence_dict(record.licence),
-            }
-        )
+        row = {
+            "kind": kind,
+            "slug": slug,
+            "name": sanitize.sanitize_summary(record.name) or record.name[:200],
+            "level": record.level,
+            "traits": [
+                trait
+                for trait in (sanitize.sanitize_trait(t) for t in (record.traits or []))
+                if trait
+            ],
+            "summary": sanitize.sanitize_summary(record.summary),
+            "body_md": body,
+            "stats": stats,
+            "fields": fields,
+            "extra": extra,
+            "visibility": visibility,
+            "source_ref": record.source_ref or {},
+            "licence": _licence_dict(record.licence),
+        }
+        # The values the rules browser's filters query (#1242), from the same
+        # definition that reads them, so stored values and filters cannot drift.
+        row["facets"] = browse_defs.facets_for(browse, kind, row)
+        outcome.rows.append(row)
         outcome.by_kind[kind] = outcome.by_kind.get(kind, 0) + 1
 
     _collect_adapter_warnings(outcome, meta)

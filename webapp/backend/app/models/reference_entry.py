@@ -109,6 +109,17 @@ class ReferenceEntry(Base):
         default=dict,
         server_default=text("'{}'::jsonb"),
     )
+    #: The values the rules browser's filters query (#1242), computed from the
+    #: system's browse definition by ``app.reference.browse_defs.facets_for``;
+    #: ``_v`` is the definition version they came from, so a changed definition
+    #: finds its stale rows. Kept apart from ``fields`` because unpacking
+    #: ``fields`` (the whole description) for every row was the slow part.
+    facets: Mapped[dict] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
     visibility: Mapped[str] = mapped_column(
         Text, nullable=False, default="members", server_default=text("'members'")
     )
@@ -157,6 +168,12 @@ class ReferenceEntry(Base):
             "ix_reference_entries_search_vector",
             "search_vector",
             postgresql_using="gin",
+        ),
+        Index(
+            "ix_reference_entries_facets",
+            "facets",
+            postgresql_using="gin",
+            postgresql_ops={"facets": "jsonb_path_ops"},
         ),
         Index("ix_reference_entries_system_id_kind", "system_id", "kind"),
         Index(

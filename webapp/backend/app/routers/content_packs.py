@@ -49,7 +49,14 @@ from app.reference import adapters as adapter_registry
 from app.reference.adapters.open5e import SRD_2024_NOTICE
 from app.reference import affirmation as affirmation_module
 from app.reference import browse as reference_browse
-from app.reference import export_service, import_service, pack_sheets, search_service
+from app.reference import (
+    browse_defs,
+    export_service,
+    facet_service,
+    import_service,
+    pack_sheets,
+    search_service,
+)
 from app.services import audit_service
 from app.version import APP_VERSION
 
@@ -227,6 +234,38 @@ class ReferencePageResponse(BaseModel):
     capped: bool
     level_range: ReferenceLevelRange
     items: list[ReferenceSearchResult]
+
+
+class ReferenceFilterChoice(BaseModel):
+    value: str
+    label: str
+    count: int
+
+
+class ReferenceFilterRange(BaseModel):
+    min: float | None
+    max: float | None
+
+
+class ReferenceFilter(BaseModel):
+    key: str
+    label: str
+    type: str  # range | choice | multi | flag
+    unit: str | None
+    replaces: str | None
+    choices: list[ReferenceFilterChoice] | None
+    range: ReferenceFilterRange | None
+    count: int | None
+
+
+class ReferenceSort(BaseModel):
+    key: str
+    label: str
+
+
+class ReferenceFiltersResponse(BaseModel):
+    filters: list[ReferenceFilter]
+    sorts: list[ReferenceSort]
 
 
 class ReferenceEntryResponse(BaseModel):
@@ -765,12 +804,71 @@ async def reference_kinds(
     )
 
 
+def _selection(
+    request: Request, system_key: str, kind: str | None, sort: str | None
+) -> browse_defs.Selection:
+    """The request's ``f_<key>`` filters and ``sort``, validated against the
+    kind's browse definition (#1242). A filter the kind does not have, or a
+    value that is not of its shape, is a 400 with a plain sentence."""
+    params = {
+        key[2:]: value
+        for key, value in request.query_params.items()
+        if key.startswith("f_")
+    }
+    try:
+        return browse_defs.parse_selection(system_key, kind, params, sort)
+    except browse_defs.BrowseError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@router.get(
+    "/game-systems/{system_key}/reference/filters",
+    response_model=ReferenceFiltersResponse,
+    tags=["content-packs"],
+)
+async def reference_filters(
+    request: Request,
+    system_key: str,
+    kind: str = Query(max_length=40),
+    q: str | None = Query(default=None, max_length=200),
+    level_min: float | None = Query(default=None),
+    level_max: float | None = Query(default=None),
+    campaign_id: uuid.UUID | None = Query(default=None),
+    pack_id: uuid.UUID | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ReferenceFiltersResponse:
+    """The game system's own filters for one kind, with counts (#1242, D310-D311).
+
+    Takes the query, the level and the ``f_*`` that ``/page`` takes. A choice's
+    count leaves out its own filter; a filter no visible record can fill is
+    left out.
+    """
+    if campaign_id is not None:
+        await _require_membership(db, campaign_id, current_user)
+    selection = _selection(request, system_key, kind, None)
+    body = await facet_service.filters_response(
+        db,
+        system_key=system_key,
+        kind=kind,
+        selection=selection,
+        q=q,
+        level_min=level_min,
+        level_max=level_max,
+        campaign_id=campaign_id,
+        user=current_user,
+        pack_id=pack_id,
+    )
+    return ReferenceFiltersResponse(**body)
+
+
 @router.get(
     "/game-systems/{system_key}/reference/page",
     response_model=ReferencePageResponse,
     tags=["content-packs"],
 )
 async def reference_page(
+    request: Request,
     system_key: str,
     q: str | None = Query(default=None, max_length=200),
     kind: str | None = Query(default=None, max_length=40),
@@ -778,6 +876,7 @@ async def reference_page(
     level_max: float | None = Query(default=None),
     campaign_id: uuid.UUID | None = Query(default=None),
     pack_id: uuid.UUID | None = Query(default=None),
+    sort: str | None = Query(default=None, max_length=40),
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=50, ge=1, le=100),
     current_user: User = Depends(get_current_user),
@@ -786,10 +885,12 @@ async def reference_page(
     """One numbered page of a kind, A-Z, or of a ranked search (#1240).
 
     Without a query every record is reachable; with one, only the best
-    ``search_service.CANDIDATES`` are, and ``capped`` says so.
+    ``search_service.CANDIDATES`` are, and ``capped`` says so. ``f_<key>`` and
+    ``sort`` apply the game system's own filters and sorts (#1242).
     """
     if campaign_id is not None:
         await _require_membership(db, campaign_id, current_user)
+    selection = _selection(request, system_key, kind, sort)
     return await _build_reference_page(
         db,
         system_key=system_key,
@@ -802,6 +903,7 @@ async def reference_page(
         pack_id=pack_id,
         page=page,
         per_page=per_page,
+        selection=selection,
     )
 
 
@@ -1099,16 +1201,51 @@ async def admin_browse_kinds(
 
 
 @router.get(
+    "/admin/content-packs/{pack_id}/browse/filters",
+    response_model=ReferenceFiltersResponse,
+    tags=["content-packs"],
+)
+async def admin_browse_filters(
+    request: Request,
+    pack_id: uuid.UUID,
+    kind: str = Query(max_length=40),
+    q: str | None = Query(default=None, max_length=200),
+    level_min: float | None = Query(default=None),
+    level_max: float | None = Query(default=None),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ReferenceFiltersResponse:
+    """The filters of one kind in one pack, as ``/reference/filters`` (#1242)."""
+    pack = await _get_pack_or_404(db, pack_id)
+    system_key = await _pack_system_key(db, pack)
+    selection = _selection(request, system_key, kind, None)
+    body = await facet_service.filters_response(
+        db,
+        system_key=system_key,
+        kind=kind,
+        selection=selection,
+        q=q,
+        level_min=level_min,
+        level_max=level_max,
+        user=current_user,
+        admin_pack_id=pack.id,
+    )
+    return ReferenceFiltersResponse(**body)
+
+
+@router.get(
     "/admin/content-packs/{pack_id}/browse/page",
     response_model=ReferencePageResponse,
     tags=["content-packs"],
 )
 async def admin_browse_page(
+    request: Request,
     pack_id: uuid.UUID,
     q: str | None = Query(default=None, max_length=200),
     kind: str | None = Query(default=None, max_length=40),
     level_min: float | None = Query(default=None),
     level_max: float | None = Query(default=None),
+    sort: str | None = Query(default=None, max_length=40),
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=50, ge=1, le=100),
     current_user: User = Depends(require_admin),
@@ -1116,9 +1253,12 @@ async def admin_browse_page(
 ) -> ReferencePageResponse:
     """One numbered page of one pack, as ``/reference/page`` pages."""
     pack = await _get_pack_or_404(db, pack_id)
+    system_key = await _pack_system_key(db, pack)
+    selection = _selection(request, system_key, kind, sort)
     return await _build_reference_page(
         db,
-        system_key=await _pack_system_key(db, pack),
+        system_key=system_key,
+        selection=selection,
         q=q,
         kind=kind,
         level_min=level_min,

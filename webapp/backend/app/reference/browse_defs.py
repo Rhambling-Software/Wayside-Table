@@ -1,0 +1,460 @@
+"""Browse definitions: each game system's own filters, as data (#1242, D310).
+
+``app/sheets/builtin/<system>/browse.json`` declares, per kind of reference
+record, the filters the rules browser offers (a spell's tradition and rank, a
+creature's size, an item's price) and the sorts beyond A-Z. It is data, not
+code, for the reason D76 gave for sheet definitions: a third system needs a
+file, not a release. ``app/sheets/browse.schema.json`` is generated from the
+models below (``python -m app.reference.browse_defs``) and a test fails when it
+is stale, exactly as for ``definition.schema.json``.
+
+Three things read the definition, and they must agree, so they share this
+module:
+
+* :func:`facets_for` turns a record into its ``facets`` (the small JSONB column
+  the filters query), at import and when a definition's ``version`` changes;
+* :func:`parse_selection` turns the ``f_<key>`` / ``sort`` query parameters
+  into a validated :class:`Selection`;
+* the search and counting code builds its SQL from that selection.
+
+Stored values are raw, with one rule: text is stored lower-case, so
+``f_size=medium`` matches however the source capitalised it. ``scale`` is for
+display only: a price stored in copper is *shown* in gold, and a range typed in
+gold is divided back by the scale to compare against what is stored.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+BUILTIN_DIR = Path(__file__).resolve().parent.parent / "sheets" / "builtin"
+SCHEMA_PATH = Path(__file__).resolve().parent.parent / "sheets" / "browse.schema.json"
+
+#: The key under which a record's facets carry the definition version they were
+#: computed from. Filter keys may not use it.
+VERSION_KEY = "_v"
+
+NAME_SORT = "name"
+NAME_SORT_LABEL = "A–Z"
+
+_KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+_SYSTEM_KEY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+#: The columns a ``from`` path may start at, besides the JSON columns.
+_COLUMNS = ("level", "traits", "name", "summary")
+_JSON_COLUMNS = ("fields", "stats", "extra")
+
+
+class BrowseError(ValueError):
+    """A filter or sort the request named is not one we can apply (a 400)."""
+
+
+# ── The document ──────────────────────────────────────────────────────────────
+
+
+class Meta(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=80)
+    system: str = Field(pattern=_SYSTEM_KEY.pattern)
+    version: int = Field(ge=1)
+
+
+class ValueChoice(BaseModel):
+    """A choice with a label of its own, where the value is not how it reads."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: str = Field(min_length=1, max_length=80)
+    label: str = Field(min_length=1, max_length=80)
+
+
+class FilterDef(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    key: str = Field(pattern=_KEY.pattern)
+    label: str = Field(min_length=1, max_length=60)
+    type: Literal["range", "choice", "multi", "flag"]
+    from_: str = Field(alias="from", min_length=1, max_length=120)
+    #: The choices and their order (choice, multi).
+    values: list[str | ValueChoice] | None = None
+    #: What a record without the field has (choice).
+    absent: str | None = Field(default=None, min_length=1, max_length=80)
+    #: Only these count (choice, multi), for a value that is only a trait.
+    only: list[str] | None = None
+    #: These never count (choice, multi).
+    exclude: list[str] | None = None
+    #: Stored number x scale = displayed number (range). Copper to gold: 0.01.
+    scale: float | None = Field(default=None, gt=0)
+    unit: str | None = Field(default=None, max_length=20)
+    #: The generic level filter this one takes the place of (range).
+    replaces: Literal["level"] | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "FilterDef":
+        if self.key == VERSION_KEY:
+            raise ValueError(f"filter key {self.key!r} is reserved")
+        listy = self.type in ("choice", "multi")
+        for name in ("values", "absent", "only", "exclude"):
+            if getattr(self, name) is not None and not listy:
+                raise ValueError(f"{self.key}: {name} is for choice and multi filters")
+        if self.absent is not None and self.type != "choice":
+            raise ValueError(f"{self.key}: absent is for choice filters")
+        if self.scale is not None and self.type != "range":
+            raise ValueError(f"{self.key}: scale is for range filters")
+        if self.replaces is not None and self.type != "range":
+            raise ValueError(f"{self.key}: replaces is for range filters")
+        root = self.from_.split(".")[0]
+        if root not in _COLUMNS and root not in _JSON_COLUMNS:
+            raise ValueError(
+                f"{self.key}: from must start at one of "
+                + ", ".join(_COLUMNS + _JSON_COLUMNS)
+            )
+        if root in _JSON_COLUMNS and "." not in self.from_:
+            raise ValueError(f"{self.key}: from {self.from_!r} needs a path inside it")
+        seen: set[str] = set()
+        for choice in self.values or []:
+            value = (choice if isinstance(choice, str) else choice.value).lower()
+            if value in seen:
+                raise ValueError(f"{self.key}: value {value!r} is listed twice")
+            seen.add(value)
+        return self
+
+    # -- What the stored facet and the page need ------------------------------
+
+    def choice_values(self) -> list[tuple[str, str]]:
+        """``[(value, label)]`` in the declared order."""
+        out: list[tuple[str, str]] = []
+        for choice in self.values or []:
+            if isinstance(choice, str):
+                value, label = choice.lower(), None
+            else:
+                value, label = choice.value.lower(), choice.label
+            out.append((value, label or label_for(value)))
+        return out
+
+    def label_of(self, value: str) -> str:
+        for known, label in self.choice_values():
+            if known == value:
+                return label
+        return label_for(value)
+
+
+class SortDef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    #: ``name`` (A-Z), ``level`` (the column), or the key of a range filter.
+    key: str = Field(pattern=_KEY.pattern)
+    label: str = Field(min_length=1, max_length=40)
+
+
+class KindDef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    filters: list[FilterDef] = Field(default_factory=list)
+    sorts: list[SortDef] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check(self) -> "KindDef":
+        keys = [f.key for f in self.filters]
+        if len(set(keys)) != len(keys):
+            raise ValueError("a filter key is used twice")
+        ranges = {f.key for f in self.filters if f.type == "range"}
+        sort_keys = [s.key for s in self.sorts]
+        if len(set(sort_keys)) != len(sort_keys):
+            raise ValueError("a sort key is used twice")
+        for sort in self.sorts:
+            if sort.key not in ranges and sort.key not in (NAME_SORT, "level"):
+                raise ValueError(
+                    f"sort {sort.key!r} is not name, level or a range filter's key"
+                )
+        return self
+
+
+class BrowseDefinition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    browse: Meta
+    kinds: dict[str, KindDef]
+
+    @property
+    def version(self) -> int:
+        return self.browse.version
+
+
+def label_for(value: str) -> str:
+    """The value with its first letter capitalised (and the rest left alone)."""
+    return value[:1].upper() + value[1:]
+
+
+def json_schema() -> dict:
+    return BrowseDefinition.model_json_schema(by_alias=True)
+
+
+def write_schema(path: Path = SCHEMA_PATH) -> None:
+    path.write_text(
+        json.dumps(json_schema(), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+
+def parse_definition(document: Any) -> BrowseDefinition:
+    """Validate *document*; raises ``pydantic.ValidationError`` with the reason."""
+    return BrowseDefinition.model_validate(document)
+
+
+# ── Loading ───────────────────────────────────────────────────────────────────
+
+
+@lru_cache(maxsize=32)
+def definition_for(system_key: str) -> BrowseDefinition | None:
+    """The shipped browse definition of *system_key*, or None (cached)."""
+    key = (system_key or "").strip().lower()
+    if not _SYSTEM_KEY.match(key):
+        return None
+    path = BUILTIN_DIR / key / "browse.json"
+    if not path.is_file():
+        return None
+    return parse_definition(json.loads(path.read_text(encoding="utf-8")))
+
+
+def filters_for(system_key: str, kind: str | None) -> list[FilterDef]:
+    definition = definition_for(system_key)
+    if definition is None or not kind:
+        return []
+    kind_def = definition.kinds.get(kind)
+    return list(kind_def.filters) if kind_def else []
+
+
+def sorts_for(system_key: str, kind: str | None) -> list[SortDef]:
+    """The kind's sorts with A-Z always first."""
+    out = [SortDef(key=NAME_SORT, label=NAME_SORT_LABEL)]
+    definition = definition_for(system_key)
+    if definition is None or not kind:
+        return out
+    kind_def = definition.kinds.get(kind)
+    if kind_def:
+        out.extend(s for s in kind_def.sorts if s.key != NAME_SORT)
+    return out
+
+
+# ── Facets: what is stored per record ─────────────────────────────────────────
+
+
+def _get(row: Any, name: str) -> Any:
+    if isinstance(row, Mapping):
+        return row.get(name)
+    return getattr(row, name, None)
+
+
+def resolve(row: Any, path: str) -> Any:
+    """The value at *path* (``level``, ``fields.rank``, ``stats.values.size``)."""
+    parts = path.split(".")
+    current = _get(row, parts[0])
+    for part in parts[1:]:
+        if isinstance(current, Mapping) and part in current:
+            current = current[part]
+        else:
+            return None
+    return current
+
+
+def to_number(value: Any) -> int | float | None:
+    """A finite number from a number or numeric text, else None."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = Decimal(str(value).strip()) if not isinstance(value, Decimal) else value
+    except (InvalidOperation, ValueError):
+        return None
+    if not number.is_finite():
+        return None
+    if number == number.to_integral_value():
+        return int(number)
+    return float(number)
+
+
+def _texts(value: Any) -> list[str]:
+    """Lower-case, trimmed text from a string or a list of them."""
+    items = value if isinstance(value, (list, tuple)) else [value]
+    out: list[str] = []
+    for item in items:
+        if isinstance(item, bool) or item is None:
+            continue
+        if isinstance(item, (str, int, float)):
+            text = str(item).strip().lower()
+            if text:
+                out.append(text)
+    return out
+
+
+def _facet(flt: FilterDef, row: Any) -> Any:
+    """The stored value of one filter for one record, or None for no value."""
+    raw = resolve(row, flt.from_)
+    if flt.type == "range":
+        return to_number(raw)
+    if flt.type == "flag":
+        return raw if isinstance(raw, bool) else None
+    items = _texts(raw)
+    only = {v.lower() for v in flt.only} if flt.only is not None else None
+    drop = {v.lower() for v in flt.exclude or []}
+    declared = {v for v, _ in flt.choice_values()}
+    items = [i for i in items if (only is None or i in only) and i not in drop]
+    items = list(dict.fromkeys(items))
+    if declared:
+        # Canonical spelling is the declared one; both are lower-case already.
+        items = [i for i in items if i in declared] + [
+            i for i in items if i not in declared
+        ]
+    if flt.type == "choice":
+        if items:
+            return items[0]
+        return flt.absent.lower() if flt.absent else None
+    return items or None
+
+
+def facets_for(
+    definition: BrowseDefinition | None, kind: str, row: Any
+) -> dict[str, Any]:
+    """The facets of one record: each declared filter's value, where it has one,
+    and ``_v``, the definition version they were computed from.
+
+    *row* is anything with the reference columns as keys or attributes: the
+    importer's row dict or a ``ReferenceEntry``. A system with no definition
+    has none, and its records are left as they are (``{}``).
+    """
+    if definition is None:
+        return {}
+    facets: dict[str, Any] = {VERSION_KEY: definition.version}
+    kind_def = definition.kinds.get(kind)
+    for flt in kind_def.filters if kind_def else []:
+        value = _facet(flt, row)
+        if value is not None:
+            facets[flt.key] = value
+    return facets
+
+
+# ── A request's filters ───────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class FilterSelection:
+    """One filter the request set. ``lo`` and ``hi`` are in stored units."""
+
+    filter: FilterDef
+    values: tuple[str, ...] = ()
+    lo: Decimal | None = None
+    hi: Decimal | None = None
+    flag: bool = False
+
+
+@dataclass(frozen=True)
+class Selection:
+    """The validated ``f_*`` and ``sort`` of a request."""
+
+    kind: str | None = None
+    filters: tuple[FilterSelection, ...] = ()
+    sort: str = NAME_SORT
+    #: The kind's filters, for the counts (all of them, set or not).
+    declared: tuple[FilterDef, ...] = field(default_factory=tuple)
+
+    def __bool__(self) -> bool:
+        return bool(self.filters) or self.sort != NAME_SORT
+
+
+def _decimal(text: str, key: str) -> Decimal | None:
+    text = text.strip()
+    if not text:
+        return None
+    try:
+        number = Decimal(text)
+    except InvalidOperation:
+        raise BrowseError(
+            f"The {key} filter needs numbers, like 1..5, 3.. or ..5."
+        ) from None
+    if not number.is_finite():
+        raise BrowseError(f"The {key} filter needs numbers, like 1..5, 3.. or ..5.")
+    return number
+
+
+def _select(flt: FilterDef, raw: str) -> FilterSelection | None:
+    raw = raw.strip()
+    if flt.type == "flag":
+        if raw.lower() in ("1", "true"):
+            return FilterSelection(flt, flag=True)
+        if not raw:
+            return None
+        raise BrowseError(f"The {flt.key} filter takes 1, to show only those.")
+    if flt.type == "range":
+        if not raw:
+            return None
+        if ".." not in raw or raw.count("..") != 1:
+            raise BrowseError(
+                f"The {flt.key} filter needs a range like 1..5, 3.. or ..5."
+            )
+        lo_text, hi_text = raw.split("..")
+        lo, hi = _decimal(lo_text, flt.key), _decimal(hi_text, flt.key)
+        if lo is None and hi is None:
+            raise BrowseError(
+                f"The {flt.key} filter needs a range like 1..5, 3.. or ..5."
+            )
+        scale = Decimal(str(flt.scale)) if flt.scale else Decimal(1)
+        return FilterSelection(
+            flt,
+            lo=lo / scale if lo is not None else None,
+            hi=hi / scale if hi is not None else None,
+        )
+    values = tuple(dict.fromkeys(v.strip().lower() for v in raw.split(",") if v.strip()))
+    return FilterSelection(flt, values=values) if values else None
+
+
+def parse_selection(
+    system_key: str,
+    kind: str | None,
+    params: Mapping[str, str],
+    sort: str | None = None,
+) -> Selection:
+    """Validate the ``f_<key>`` values (*params*, keyed without the prefix) and
+    the sort against the kind's declared filters. Raises :class:`BrowseError`
+    with the sentence to show."""
+    declared = filters_for(system_key, kind)
+    by_key = {f.key: f for f in declared}
+    chosen: list[FilterSelection] = []
+    for key, raw in params.items():
+        flt = by_key.get(key)
+        if flt is None:
+            raise BrowseError(f"No such filter: {key}")
+        picked = _select(flt, raw)
+        if picked is not None:
+            chosen.append(picked)
+    sort_key = (sort or NAME_SORT).strip().lower() or NAME_SORT
+    if sort_key != NAME_SORT and sort_key not in {
+        s.key for s in sorts_for(system_key, kind)
+    }:
+        raise BrowseError(f"No such sort: {sort_key}")
+    order = {f.key: i for i, f in enumerate(declared)}
+    chosen.sort(key=lambda c: order[c.filter.key])
+    return Selection(
+        kind=kind, filters=tuple(chosen), sort=sort_key, declared=tuple(declared)
+    )
+
+
+def display(flt: FilterDef, stored: Any) -> float | int | None:
+    """A stored number as the page shows it (copper to gold)."""
+    if stored is None:
+        return None
+    number = Decimal(str(stored)) * Decimal(str(flt.scale or 1))
+    number = number.quantize(Decimal("0.000001")).normalize()
+    return int(number) if number == number.to_integral_value() else float(number)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    write_schema()
+    print(f"wrote {SCHEMA_PATH}")

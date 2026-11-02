@@ -1,0 +1,187 @@
+{
+  "browse": {
+    "id": "dnd5e-browse",
+    "system": "dnd5e",
+    "version": 1
+  },
+  "kinds": {
+    "spell": {
+      "filters": [
+        {
+          "key": "school",
+          "label": "School",
+          "type": "choice",
+          "from": "fields.school",
+          "values": [
+            "abjuration",
+            "conjuration",
+            "divination",
+            "enchantment",
+            "evocation",
+            "illusion",
+            "necromancy",
+            "transmutation"
+          ]
+        },
+        {
+          "key": "class",
+          "label": "Class",
+          "type": "multi",
+          "from": "fields.classes",
+          "values": [
+            "bard",
+            "cleric",
+            "druid",
+            "paladin",
+            "ranger",
+            "sorcerer",
+            "warlock",
+            "wizard"
+          ]
+        },
+        {
+          "key": "ritual",
+          "label": "Ritual",
+          "type": "flag",
+          "from": "fields.ritual"
+        },
+        {
+          "key": "concentration",
+          "label": "Concentration",
+          "type": "flag",
+          "from": "fields.concentration"
+        }
+      ],
+      "sorts": [
+        {
+          "key": "name",
+          "label": "A–Z"
+        },
+        {
+          "key": "level",
+          "label": "Level"
+        }
+      ]
+    },
+    "creature": {
+      "filters": [
+        {
+          "key": "cr",
+          "label": "CR",
+          "type": "range",
+          "from": "level",
+          "replaces": "level"
+        },
+        {
+          "key": "type",
+          "label": "Type",
+          "type": "choice",
+          "from": "stats.values.creature_type",
+          "values": [
+            "aberration",
+            "beast",
+            "celestial",
+            "construct",
+            "dragon",
+            "elemental",
+            "fey",
+            "fiend",
+            "giant",
+            "humanoid",
+            "monstrosity",
+            "ooze",
+            "plant",
+            "undead"
+          ]
+        },
+        {
+          "key": "size",
+          "label": "Size",
+          "type": "choice",
+          "from": "stats.values.size",
+          "values": [
+            {
+              "value": "tiny",
+              "label": "Tiny"
+            },
+            {
+              "value": "small",
+              "label": "Small"
+            },
+            {
+              "value": "medium",
+              "label": "Medium"
+            },
+            {
+              "value": "large",
+              "label": "Large"
+            },
+            {
+              "value": "huge",
+              "label": "Huge"
+            },
+            {
+              "value": "gargantuan",
+              "label": "Gargantuan"
+            }
+          ]
+        }
+      ],
+      "sorts": [
+        {
+          "key": "name",
+          "label": "A–Z"
+        },
+        {
+          "key": "cr",
+          "label": "CR"
+        }
+      ]
+    },
+    "item": {
+      "filters": [
+        {
+          "key": "category",
+          "label": "Category",
+          "type": "choice",
+          "from": "fields.category"
+        },
+        {
+          "key": "rarity",
+          "label": "Rarity",
+          "type": "choice",
+          "from": "fields.rarity",
+          "values": [
+            "common",
+            "uncommon",
+            "rare",
+            {
+              "value": "very-rare",
+              "label": "Very rare"
+            },
+            "legendary",
+            "artifact"
+          ]
+        },
+        {
+          "key": "attunement",
+          "label": "Requires attunement",
+          "type": "flag",
+          "from": "fields.attunement"
+        }
+      ],
+      "sorts": []
+    },
+    "feat": {
+      "filters": [
+        {
+          "key": "category",
+          "label": "Category",
+          "type": "choice",
+          "from": "fields.category"
+        }
+      ],
+      "sorts": []
+    }
+  }
+}

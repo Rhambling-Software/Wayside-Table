@@ -38,7 +38,18 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import Float, Integer, and_, case, cast, func, literal, or_, select
+from sqlalchemy import (
+    Float,
+    Integer,
+    Numeric,
+    and_,
+    case,
+    cast,
+    func,
+    literal,
+    or_,
+    select,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import CampaignMember, MemberRole
@@ -46,6 +57,7 @@ from app.models.content_pack import ContentPack
 from app.models.game_system import GameSystem
 from app.models.reference_entry import ReferenceEntry
 from app.models.user import User
+from app.reference import browse_defs
 from app.services import search_rank
 
 DEFAULT_LIMIT = 20
@@ -119,6 +131,61 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def facet_number(key: str):
+    """A range facet as a number, for comparing and sorting. The key is bound
+    as a parameter, never spliced into the SQL."""
+    return cast(ReferenceEntry.facets[key].astext, Numeric)
+
+
+def facet_conditions(
+    selection: browse_defs.Selection | None, exclude: str | None = None
+) -> list[Any]:
+    """The ``WHERE`` terms of a request's filters (#1242), leaving out the
+    filter *exclude* (standard faceting: a filter's own choices are counted
+    without its own selection, D311).
+
+    Multi: a record having any of the values (``facets @> {"k": [v]}``, OR-ed).
+    Choice: any of the values. Flag: true. Range: between, in stored units.
+    """
+    if selection is None:
+        return []
+    out: list[Any] = []
+    for chosen in selection.filters:
+        flt = chosen.filter
+        if flt.key == exclude:
+            continue
+        if flt.type == "multi":
+            out.append(
+                or_(
+                    *(ReferenceEntry.facets.contains({flt.key: [v]}) for v in chosen.values)
+                )
+            )
+        elif flt.type == "choice":
+            out.append(
+                or_(
+                    *(ReferenceEntry.facets.contains({flt.key: v}) for v in chosen.values)
+                )
+            )
+        elif flt.type == "flag":
+            out.append(ReferenceEntry.facets.contains({flt.key: True}))
+        else:
+            number = facet_number(flt.key)
+            if chosen.lo is not None:
+                out.append(number >= chosen.lo)
+            if chosen.hi is not None:
+                out.append(number <= chosen.hi)
+    return out
+
+
+def sort_expression(selection: browse_defs.Selection | None):
+    """The numeric column a non-A-Z sort orders by, or None."""
+    if selection is None or selection.sort == browse_defs.NAME_SORT:
+        return None
+    if selection.sort == "level":
+        return ReferenceEntry.level
+    return facet_number(selection.sort)
+
+
 async def _matching(
     db: AsyncSession,
     *,
@@ -132,6 +199,7 @@ async def _matching(
     extra: Sequence[Any] = (),
     pack_id: uuid.UUID | None = None,
     admin_pack_id: uuid.UUID | None = None,
+    selection: browse_defs.Selection | None = None,
 ):
     """What *user* may see that matches: the ``WHERE`` that :func:`search` and
     :func:`count` both run, so the number and the list are never answers to
@@ -206,6 +274,7 @@ async def _matching(
     if pack_id is not None:
         conditions.append(ReferenceEntry.pack_id == pack_id)
     conditions.extend(extra)
+    conditions.extend(facet_conditions(selection))
     return conditions, rank, prefix_rank, query_text
 
 
@@ -221,6 +290,7 @@ async def count(
     user: User | None = None,
     pack_id: uuid.UUID | None = None,
     admin_pack_id: uuid.UUID | None = None,
+    selection: browse_defs.Selection | None = None,
 ) -> int:
     """How many records :func:`search` would return if nothing cut it (#1033).
 
@@ -238,6 +308,7 @@ async def count(
         user=user,
         pack_id=pack_id,
         admin_pack_id=admin_pack_id,
+        selection=selection,
     )
     if matching is None:
         return 0
@@ -268,6 +339,7 @@ async def search(
     pack_id: uuid.UUID | None = None,
     uncapped_offset: bool = False,
     admin_pack_id: uuid.UUID | None = None,
+    selection: browse_defs.Selection | None = None,
 ) -> list[dict]:
     """Return matching reference entries, best first. See the module docstring.
 
@@ -293,10 +365,12 @@ async def search(
         extra=extra,
         pack_id=pack_id,
         admin_pack_id=admin_pack_id,
+        selection=selection,
     )
     if matching is None:
         return []
     conditions, rank, prefix_rank, query_text = matching
+    sort_by = sort_expression(selection)
     offset = max(0, int(offset or 0))
     if query_text or not uncapped_offset:
         offset = min(offset, CANDIDATES)
@@ -322,6 +396,9 @@ async def search(
             cast(prefix_rank, Integer).label("prefix_rank"),
             cast(rank, Float).label("rank"),
             case((ContentPack.scope == "campaign", 0), else_=1).label("scope_rank"),
+            (sort_by if sort_by is not None else literal(None, Numeric)).label(
+                "sort_value"
+            ),
         )
         .join(ContentPack, ContentPack.id == ReferenceEntry.pack_id)
         .where(and_(*conditions))
@@ -355,10 +432,22 @@ async def search(
     # search follows, and it is applied below, before the limit. The SQL only
     # has to hand it enough rows that the limit can't have dropped a name
     # match, so it leads with the two name matches it can see for itself.
+    #
+    # A sort other than A-Z (#1242, D313) leads the order when there is no
+    # query: the facet as a number, records without it last, then the A-Z
+    # tail below. With a query the best candidates are chosen by relevance as
+    # before and re-ordered by the sort afterwards, so a sort never pushes the
+    # name matches out of the candidates.
+    lead = (
+        [group.c.sort_value.asc().nulls_last()]
+        if sort_by is not None and not query_text
+        else []
+    )
     rows = (
         await db.execute(
             select(group)
             .order_by(
+                *lead,
                 group.c.group_prefix.asc(),
                 group.c.group_rank.desc(),
                 group.c.group_name.asc(),
@@ -378,7 +467,17 @@ async def search(
             query_text,
             name=lambda row: row.name,
             group=lambda row: (row.kind, row.slug),
-        )[offset : offset + limit]
+        )
+        if sort_by is not None:
+            rows = sorted(
+                rows,
+                key=lambda row: (
+                    row.sort_value is None,
+                    row.sort_value if row.sort_value is not None else 0,
+                    row.name.lower(),
+                ),
+            )
+        rows = rows[offset : offset + limit]
 
     return [
         {
