@@ -27,12 +27,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Banner, Busy, Button, Chip, Icon } from "../../ui/index.js";
 import { fetchLoreEntry } from "../../api/campaigns.js";
 import { fetchReferenceEntry } from "../../api/contentPacks.js";
-import { titleOf, displayTitle } from "./cardKinds.js";
 import { addShelfCard } from "../../api/shelf.js";
 import { CardFace } from "./CardFace.jsx";
 import { isBlock } from "../sheet/Block.jsx";
 import { SHOW_THE_TABLE } from "../../vocabulary.js";
-import { displayTitle, kindOf } from "./cardKinds.js";
+import { displayTitle, kindOf, titleOf } from "./cardKinds.js";
 
 /** A raw lore entry, shaped the way `_lore_snapshot` would shape it. */
 function loreToSnapshot(entry) {
