@@ -87,7 +87,11 @@ SHARE_KEYS = _parse_share_keys(SHARE_KEY, os.environ.get("SHARE_KEYS", ""))
 ROUND_AUDIENCES = ("players", "gms", "round2")
 NAMES_AUDIENCE = "names"
 AUDIENCES = (*ROUND_AUDIENCES, NAMES_AUDIENCE)
-NAME_STYLES = ("hearth", "elf", "dwarf", "town", "inn")
+NAME_STYLES = (
+    "hearth", "elf", "dwarf", "town", "inn",
+    # Added 2 Nov (#1257): more kinds to score.
+    "sun", "north", "halfling", "gnome", "orc", "goblin", "geo", "realm", "org", "ship",
+)
 NAMES_MAX_VOTES = 3000
 CONCEPTS = ("C0", "C1", "C2", "C3", "C4", "C5", "C6", "C7")
 
