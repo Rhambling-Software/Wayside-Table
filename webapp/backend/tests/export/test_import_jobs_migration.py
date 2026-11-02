@@ -34,12 +34,13 @@ def _module():
 
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (it moved here from
-    ``tests/sheets/test_level_waiting_migration.py`` with ``d1054a2b3c4e``)."""
+    ``tests/sheets/test_level_waiting_migration.py`` with ``d1054a2b3c4e``;
+    the head is now ``b1242c0d1e2f``, browse facets, #1242)."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["a1269b0c1d2e"]
+    assert list(scripts.get_heads()) == ["b1242c0d1e2f"]
     assert scripts.get_revision("d1054a2b3c4e").down_revision == "c1007a1b2c3d"
 
 
