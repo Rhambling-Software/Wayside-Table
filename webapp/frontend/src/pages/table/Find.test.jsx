@@ -3,7 +3,7 @@
  * and the rules.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { Find } from "./Find.jsx";
@@ -203,9 +203,9 @@ describe("Find", () => {
     const browse = () => screen.getByRole("button", { name: "Browse the rules ›" });
 
     it("is offered with nothing typed, and not without a rules system", () => {
-      const { unmount } = renderFind({ systemKey: "pf2e" });
+      renderFind({ systemKey: "pf2e" });
       expect(browse()).toBeInTheDocument();
-      unmount();
+      cleanup();
       renderFind({ systemKey: null });
       expect(screen.queryByRole("button", { name: "Browse the rules ›" })).not.toBeInTheDocument();
     });
