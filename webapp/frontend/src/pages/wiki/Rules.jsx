@@ -33,7 +33,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Banner, Busy, Button, Doc, Field, Icon, InlineError, Label, Modal, Section } from "../../ui/index.js";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
 import { fetchCampaign } from "../../api/campaigns.js";
-import { fetchReferenceEntry, fetchRuleKinds, fetchRulesPage, listPacks } from "../../api/contentPacks.js";
+import { fetchReferenceEntry, fetchRuleKinds, fetchRulesFilters, fetchRulesPage, listPacks } from "../../api/contentPacks.js";
 import { makeRuleOurs, searchRules } from "../../api/handouts.js";
 import { CONTENT_PACKS, RULES_AND_BESTIARY } from "../../vocabulary.js";
 import { AddToSheet } from "./AddToSheet.jsx";
@@ -160,6 +160,7 @@ export default function Rules() {
     scope: `${setup.systemKey}|${campaignId}`,
     fetchKinds: (signal) => fetchRuleKinds(setup.systemKey, campaignId, { signal }),
     fetchPage: ({ signal, ...args }) => fetchRulesPage(setup.systemKey, campaignId, { ...args, signal }),
+    fetchFilters: ({ signal, ...args }) => fetchRulesFilters(setup.systemKey, campaignId, { ...args, signal }),
   });
   const { kind, open, setOpen } = browse;
 
