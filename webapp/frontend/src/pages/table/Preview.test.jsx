@@ -209,3 +209,48 @@ describe("Preview", () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
+
+describe("Add another (D318)", () => {
+  const GOBLIN = {
+    id: "c-gob",
+    card_kind: "rule",
+    reference_entry_id: "ref-gob",
+    copy_number: 1,
+    snapshot: { kind: "rule", title: "Goblin", entry_kind: "creature", summary: "" },
+  };
+
+  it("is offered only for a rule already on the shelf", async () => {
+    fetchReferenceEntry.mockResolvedValue({ name: "Goblin", kind: "creature", summary: "", level: 1, traits: [], stats: null });
+    const { unmount } = render(
+      <Preview target={{ kind: "rule", id: "ref-gob" }} cards={[]} campaignId="camp1" sessionId="s-14" sceneId={null} statLabel={() => null} onAdded={vi.fn()} onStage={vi.fn()} onShowTable={vi.fn()} onClose={vi.fn()} />,
+    );
+    expect(await screen.findByRole("button", { name: /Add to the shelf/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add another/ })).not.toBeInTheDocument();
+    unmount();
+    renderPreview({ target: { kind: "rule", id: "ref-gob" }, cards: [GOBLIN] });
+    expect(screen.getByText("On the shelf")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add another Goblin" })).toBeInTheDocument();
+  });
+
+  it("sends another: true, adds the copy and announces it by number", async () => {
+    const copy = { ...GOBLIN, id: "c-gob2", copy_number: 2 };
+    addShelfCard.mockResolvedValue(copy);
+    const { onAdded } = renderPreview({ target: { kind: "rule", id: "ref-gob" }, cards: [GOBLIN], sceneId: "sc-ferry" });
+    await userEvent.click(screen.getByRole("button", { name: "Add another Goblin" }));
+    expect(addShelfCard).toHaveBeenCalledWith("s-14", {
+      card_kind: "rule",
+      reference_entry_id: "ref-gob",
+      another: true,
+      scene_id: "sc-ferry",
+    });
+    expect(onAdded).toHaveBeenCalledWith(copy);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Goblin 2 added to the shelf."));
+  });
+
+  it("says an add that failed did not happen", async () => {
+    addShelfCard.mockRejectedValue(new Error("no"));
+    renderPreview({ target: { kind: "rule", id: "ref-gob" }, cards: [GOBLIN] });
+    await userEvent.click(screen.getByRole("button", { name: "Add another Goblin" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("It was not added to the shelf");
+  });
+});

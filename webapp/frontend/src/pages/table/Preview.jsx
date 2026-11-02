@@ -31,7 +31,7 @@ import { addShelfCard } from "../../api/shelf.js";
 import { CardFace } from "./CardFace.jsx";
 import { isBlock } from "../sheet/Block.jsx";
 import { SHOW_THE_TABLE } from "../../vocabulary.js";
-import { displayTitle, kindOf } from "./cardKinds.js";
+import { displayTitle, kindOf, titleOf } from "./cardKinds.js";
 
 /** A raw lore entry, shaped the way `_lore_snapshot` would shape it. */
 function loreToSnapshot(entry) {
@@ -221,6 +221,7 @@ export function Preview({
 
   const [busy, setBusy] = useState(null);
   const [actError, setActError] = useState(null);
+  const [said, setSaid] = useState("");
 
   const ensure = useCallback(async () => {
     if (already) return already;
@@ -235,6 +236,29 @@ export function Preview({
     onAdded(card);
     return card;
   }, [already, sessionId, kind, id, sceneId, spotForNew, onAdded]);
+
+  // D318: another copy of a rule already on the shelf, announced by its number.
+  const addAnother = async () => {
+    setBusy("another");
+    setActError(null);
+    setSaid("");
+    try {
+      const position = spotForNew?.() ?? null;
+      const card = await addShelfCard(sessionId, {
+        card_kind: "rule",
+        reference_entry_id: id,
+        another: true,
+        ...(sceneId ? { scene_id: sceneId } : {}),
+        ...(position ? { position } : {}),
+      });
+      onAdded(card);
+      setSaid(`${displayTitle(card)} added to the shelf.`);
+    } catch {
+      setActError("It was not added to the shelf. Try again.");
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const act = (which, after) => async () => {
     setBusy(which);
@@ -271,16 +295,31 @@ export function Preview({
               <Icon name="reveal" /> {isBlock(snapshot.stats) ? SHOW_THE_TABLE : "Show the table"}
             </Button>
             {already ? (
-              <Chip kind="on" icon="good">
-                On the shelf
-              </Chip>
+              <>
+                <Chip kind="on" icon="good">
+                  On the shelf
+                </Chip>
+                {kind === "rule" && (
+                  <Button
+                    size="sm"
+                    busy={busy === "another"}
+                    aria-label={`Add another ${titleOf(already) || "copy"}`}
+                    onClick={addAnother}
+                  >
+                    <Icon name="add" /> Add another
+                  </Button>
+                )}
+              </>
             ) : (
               <Button size="sm" busy={busy === "add"} onClick={act("add")}>
                 <Icon name="add" /> Add to the shelf
               </Button>
             )}
           </div>
-          {!already && actError && (
+          <p className="sr-only" role="status" aria-live="polite">
+            {said}
+          </p>
+          {actError && (
             <p className="form__hint" role="alert">
               <Icon name="warning" /> {actError}
             </p>

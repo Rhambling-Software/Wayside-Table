@@ -83,7 +83,16 @@ export function titleOf(card) {
   return card?.snapshot?.title?.trim() || "";
 }
 
-export const displayTitle = (card) => titleOf(card) || "Untitled";
+/**
+ * A card's title as drawn anywhere (D318): the second and later copies of a
+ * rule are numbered ("Goblin 2"); copy 1, and any card without a number, is
+ * its plain title. The stored title is never changed.
+ */
+export function displayTitle(card) {
+  const title = titleOf(card) || "Untitled";
+  const n = Number(card?.copy_number);
+  return n > 1 ? `${title} ${n}` : title;
+}
 
 /**
  * A card's text, flattened: what Find searches and what the stage shows for

@@ -16,7 +16,7 @@ export function targetsLine(targets) {
   return (targets ?? []).map((t) => TARGET_WORDS[t] ?? t).join(" · ");
 }
 
-export function ShownStrip({ reveals, cardIds, takingId, failed, onTakeBack, onRetry }) {
+export function ShownStrip({ reveals, cardIds, cardTitles, takingId, failed, onTakeBack, onRetry }) {
   if (failed) {
     return (
       <section className="shown" aria-label="Shown to the table">
@@ -48,7 +48,7 @@ export function ShownStrip({ reveals, cardIds, takingId, failed, onTakeBack, onR
           const gone = r.shelf_card_id && !cardIds.has(r.shelf_card_id);
           return (
             <li key={r.id}>
-              <span id={`shown-${r.id}`}>{r.title}</span>
+              <span id={`shown-${r.id}`}>{(r.shelf_card_id && cardTitles?.get(r.shelf_card_id)) || r.title}</span>
               <span className="faint">
                 {targetsLine(r.targets)}
                 {gone && " · its card has been removed"}
