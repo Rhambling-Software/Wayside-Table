@@ -174,6 +174,28 @@ describe("a rules card keeps its own (D207)", () => {
     await waitFor(() => expect(HAND.onCardResources).toHaveBeenCalledWith("c-adder", { hp: { current: 20 } }));
   });
 
+  it("two copies of one rule change their hit points independently (D318)", async () => {
+    postShelfCardResources.mockResolvedValue({ resources: { hp: { current: 20 } }, hp_max: 30 });
+    const user = userEvent.setup();
+    const copy2 = { ...ADDER_CARD, id: "c-adder-2", copy_number: 2 };
+    atTheTable(
+      <>
+        <div data-testid="one">
+          <CardFace card={ADDER_CARD} />
+        </div>
+        <div data-testid="two">
+          <CardFace card={copy2} />
+        </div>
+      </>,
+    );
+    await user.click(within(screen.getByTestId("two")).getByRole("button", { name: "−5 HP" }));
+    expect(postShelfCardResources).toHaveBeenCalledWith("s-14", "c-adder-2", [{ path: "hp", op: "add", value: -5 }]);
+    expect(await within(screen.getByTestId("two")).findByText("20")).toBeInTheDocument();
+    expect(within(screen.getByTestId("one")).getByText("25")).toBeInTheDocument();
+    expect(within(screen.getByTestId("one")).queryByText("20")).not.toBeInTheDocument();
+    await waitFor(() => expect(HAND.onCardResources).toHaveBeenCalledWith("c-adder-2", { hp: { current: 20 } }));
+  });
+
   it("heals a rules card to full with Full HP (route #19)", async () => {
     postShelfCardResources.mockResolvedValue({ resources: { hp: { current: 30 } }, hp_max: 30 });
     const user = userEvent.setup();
