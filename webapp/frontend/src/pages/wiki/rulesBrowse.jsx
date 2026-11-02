@@ -34,11 +34,31 @@ function useLatest(fn) {
   return ref;
 }
 
-/** "Creature 2", "Condition", "Skill action". */
+/** "Creature 2", "Condition", "Skill action"; a PF2e cantrip is "Cantrip 7",
+ * as the books print it: its level is the rank it heightens to, and "Spell 7"
+ * read as a seventh-rank spell (#1242 render check). */
 export function kindWord(r) {
   const k = String(r.kind ?? "").replace(/_/g, " ");
-  const word = k ? k[0].toUpperCase() + k.slice(1) : "Rule";
+  const cantrip = k === "spell" && (r.traits ?? []).some((t) => String(t).toLowerCase() === "cantrip");
+  const word = cantrip ? "Cantrip" : k ? k[0].toUpperCase() + k.slice(1) : "Rule";
   return r.level != null ? `${word} ${r.level}` : word;
+}
+
+/**
+ * A summary as one plain line. Pack text is markdown (#1301) and a row's
+ * summary is cut from it, so "**Area** 1 cubic foot" showed its asterisks;
+ * a list row has no room for formatting, so the marks are dropped.
+ */
+export function plainSummary(text) {
+  return String(text ?? "")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, " ")
+    .replace(/\*\*(.+?)\*\*|__(.+?)__/g, "$1$2")
+    .replace(/(^|[^*\w])\*(?!\s)(.+?)\*(?!\w)/g, "$1$2")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export const fmt = (n) => Number(n).toLocaleString("en-GB");
@@ -188,7 +208,7 @@ export function Hit({ r, open, onToggle, entry }) {
         <Chip>{kindWord(r)}</Chip>
         {r.visibility === "gm" && <Chip kind="gm">GMs only</Chip>}
       </div>
-      {r.summary && <p className="rules__sum">{r.summary}</p>}
+      {r.summary && <p className="rules__sum">{plainSummary(r.summary)}</p>}
       <p className="faint rules__src">{r.source?.pack_name}</p>
       {open && <EntryOpen hit={r} entry={entry} />}
     </li>
