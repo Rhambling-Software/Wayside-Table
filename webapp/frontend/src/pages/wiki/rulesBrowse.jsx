@@ -219,20 +219,23 @@ export function Hit({ r, open, onToggle, entry }) {
 
 /** `children` sit between the tiles and the GM note (a door to somewhere else). */
 export function KindsGrid({ kinds, gm, onRetry, onOpen, heading = "Browse", children }) {
+  // `heading={null}` leaves the head off (the prep drawer, whose tabs say it).
   if (kinds.status === "busy") return <Busy>Loading the kinds…</Busy>;
   if (kinds.status === "failed") return <InlineError onRetry={onRetry}>The kinds did not load.</InlineError>;
   const { kinds: list = [], packs = [], gm_only_total: gmOnly = 0 } = kinds.data ?? {};
   if (!list.length) return null;
   return (
     <>
-      <div className="rkhead">
-        <h2>{heading}</h2>
-        {packs.length > 0 && <span className="faint">{listNames(packs.map((p) => p.name))}</span>}
-      </div>
+      {heading && (
+        <div className="rkhead">
+          <h2>{heading}</h2>
+          {packs.length > 0 && <span className="faint">{listNames(packs.map((p) => p.name))}</span>}
+        </div>
+      )}
       <ul className="rk">
         {list.map((k) => (
           <li key={k.kind}>
-            <button type="button" className="rk__b" onClick={() => onOpen(k.kind)}>
+            <button type="button" className="rk__b" data-kind={k.kind} onClick={() => onOpen(k.kind)}>
               <b>{k.label}</b>
               <span className="rk__n">{fmt(k.count)}</span>
             </button>
@@ -303,6 +306,12 @@ export function KindOpen({
   fvals = {},
   sort = null,
   sysFilters = null,
+  // The prep drawer's (#1243): its own rows, a Back that is a button (its state
+  // is not in the address), the filters always folded, and a note for the head.
+  renderRow = null,
+  onBack = null,
+  alwaysFold = false,
+  note = null,
 }) {
   const searchId = useId();
   const foldId = useId();
@@ -331,7 +340,7 @@ export function KindOpen({
     onFilter({ lvlmin: null, lvlmax: null, q: null, ...Object.fromEntries(fvalKeys.map((k) => [`f_${k}`, null])) });
   // Folded on a phone: how many of the folded filters are set.
   const foldSet = rest.filter((f) => fvals[f.key] != null).length;
-  const folds = narrow && rest.length > 0;
+  const folds = (narrow || alwaysFold) && rest.length > 0;
   const sortOn = sort ?? "name";
 
   let body;
@@ -375,9 +384,13 @@ export function KindOpen({
           </div>
         )}
         <ul className="rules__hits">
-          {data.items.map((r) => (
-            <Hit key={r.id} r={r} open={open === r.id} onToggle={onToggle} entry={entry} />
-          ))}
+          {data.items.map((r) =>
+            renderRow ? (
+              renderRow(r)
+            ) : (
+              <Hit key={r.id} r={r} open={open === r.id} onToggle={onToggle} entry={entry} />
+            ),
+          )}
         </ul>
         {data.capped && (
           <p className="rlmore" role="status">
@@ -398,15 +411,22 @@ export function KindOpen({
   return (
     <>
       <p className="rk__back">
-        <Link className="textlink" to={{ search: backSearch }}>
-          ‹ All kinds
-        </Link>
+        {onBack ? (
+          <button type="button" className="linkish" onClick={onBack}>
+            ‹ All kinds
+          </button>
+        ) : (
+          <Link className="textlink" to={{ search: backSearch }}>
+            ‹ All kinds
+          </Link>
+        )}
       </p>
       <div className="rkhead">
         <h2 ref={headingRef} tabIndex={-1}>
           {raw}
         </h2>
         {data && <span className="rk__n">{fmt(data.total)}</span>}
+        {note && <span className="faint">· {note}</span>}
         {showSet && (
           <>
             <span className="faint">· {setCount} set</span>
@@ -531,6 +551,14 @@ export function useRulesSearch({ enabled, scope, value, run }) {
   return { query, asking, answered: key != null && answer.key === key, answer, retry: () => setTryN((n) => n + 1) };
 }
 
+/** `useSearchParams`' shape, held in state: `[params, setParams]`. */
+function useMemoryParams() {
+  const [params, set] = useState(() => new URLSearchParams());
+  const setParams = (next) =>
+    set((prev) => new URLSearchParams(typeof next === "function" ? next(new URLSearchParams(prev)) : next));
+  return [params, setParams];
+}
+
 /* ── The URL's browse state, and what it fetches ──────────────────────── */
 
 /**
@@ -539,8 +567,12 @@ export function useRulesSearch({ enabled, scope, value, run }) {
  * `fetchKinds(signal)` and `fetchPage(args)` (args: kind, q, levelMin, levelMax,
  * packId, page, signal) answer the stage 1 shapes.
  */
-export function useRulesBrowse({ enabled, scope, fetchKinds, fetchPage, fetchFilters, keep = [] }) {
-  const [params, setParams] = useSearchParams();
+export function useRulesBrowse({ enabled, scope, fetchKinds, fetchPage, fetchFilters, keep = [], memory = false }) {
+  // `memory` holds the same state in the component instead of the address (the
+  // prep drawer, #1243: the page owns its URL). Same shape, same code below.
+  const routed = useSearchParams();
+  const held = useMemoryParams();
+  const [params, setParams] = memory ? held : routed;
   const kind = params.get("kind") || null;
   const pageNo = Math.max(1, intParam(params.get("page")) ?? 1);
   const lvlMin = intParam(params.get("lvlmin"));
@@ -590,11 +622,15 @@ export function useRulesBrowse({ enabled, scope, fetchKinds, fetchPage, fetchFil
       { replace: !push },
     );
   };
-  const openKind = (k) => {
+  /** `presets` are params the kind opens with (the prep drawer's party range). */
+  const openKind = (k, presets = {}) => {
     const next = keptParams();
     next.set("kind", k);
+    for (const [pk, pv] of Object.entries(presets)) if (pv != null && pv !== "") next.set(pk, String(pv));
     setParams(next);
   };
+  /** Back to the kinds. */
+  const closeKind = () => setParams(keptParams());
 
   const kindsFn = useLatest(fetchKinds);
   const pageFn = useLatest(fetchPage);
@@ -717,6 +753,7 @@ export function useRulesBrowse({ enabled, scope, fetchKinds, fetchPage, fetchFil
     open,
     setOpen,
     openKind,
+    closeKind,
     kinds,
     retryKinds: () => setKindsTry((n) => n + 1),
     /** Spread onto `KindOpen` (add `entry`). */
