@@ -6,6 +6,8 @@
                       test, and the way to compare two CPUs
     verify            structural checks that need no network and no GPU
     asr-leg           the live transcription leg (needs the Whisper server)
+    summary-leg       leg 3 in one command: audio -> ASR -> merged transcript ->
+                      LLM summary -> scores (#506); --provider stub is offline
     asr-leg --record  the same, writing calibration.json — the record the band
                       constants in scorers.py cite — and appending a line per
                       assembly to evals/results/history.jsonl
@@ -250,6 +252,12 @@ def _run_provenance(leg) -> dict:
         # a non-empty entry is the scene having grown one or the step reaching
         # into text it should not be.
         "name_snaps": dict(leg.name_snaps),
+        # Which field the vocabulary went in (#577): what this run asked for
+        # ("" = the product's own QB_ASR_VOCABULARY_STYLE) and what the adapter
+        # resolved from the server's /health. A fallback to initial_prompt on a
+        # server without hotwords shows up as the two disagreeing.
+        "vocabulary_mechanism": leg.vocabulary_mechanism or "(product default)",
+        "vocabulary_style_resolved": leg.vocabulary_style_resolved or "(not probed)",
     }
 
 
@@ -320,6 +328,8 @@ def asr_history_records(
                 "model": run.get("asr_model"),
                 "vocabulary_mode": run.get("vocabulary_mode"),
                 "vocabulary_terms": run.get("vocabulary_terms"),
+                "vocabulary_mechanism": run.get("vocabulary_mechanism"),
+                "vocabulary_style_resolved": run.get("vocabulary_style_resolved"),
                 "marker_detection": record["markers"]["session_detection_rate"],
                 "markers_detected": record["markers"]["detected"],
                 "markers_total": record["markers"]["total"],
@@ -375,6 +385,153 @@ def _git_sha() -> str:
         return "unknown"
 
 
+def _calibration_key(vocabulary_mode: str, mechanism: str | None) -> str:
+    """The ``vocabulary_legs`` key: the mode, plus the mechanism when one was pinned.
+
+    A pinned run is a different experiment from the same list under the
+    product's default, so it gets its own key rather than overwriting it.
+    """
+    if _is_control(vocabulary_mode) or not mechanism:
+        return vocabulary_mode
+    return f"{vocabulary_mode}+{mechanism}"
+
+
+def _score_leg(leg, manifest: dict, name: str):
+    """Score one finished ASR leg and build its JSON record.
+
+    Shared by ``asr-leg`` and ``summary-leg`` so the transcript leg 3 summarises
+    is scored by exactly the code that scores leg 1.
+    """
+    from evals.synthetic_session import scorers
+
+    score = scorers.score_asr_leg(manifest, leg.segments, name)
+    record = score.as_dict()
+    record["kept_seconds_by_owner"] = {
+        k: round(v, 2) for k, v in sorted(leg.kept_seconds.items())
+    }
+    record["silent_dropped"] = leg.silent_dropped
+    record["elapsed_s"] = round(leg.elapsed_s, 1)
+    # Additive, and stored next to the numbers rather than only in the
+    # filename: marker detection is not a property of the fixture alone, it
+    # is a property of the fixture *and* the configuration that transcribed
+    # it. "72.2%" with no note of the vocabulary mode is exactly the sort of
+    # figure that gets quoted for a year against the wrong hypothesis.
+    record["run"] = _run_provenance(leg)
+    return score, record
+
+
+def _cmd_summary_leg(args: argparse.Namespace) -> int:
+    """Leg 3: audio -> ASR -> merged transcript -> summary -> scores (#506)."""
+    from datetime import datetime, timezone
+
+    from evals.providers import LiveProvider, ProviderError, StubProvider
+    from evals.runner import DEFAULT_CONTEXT_TOKENS, append_history
+    from evals.synthetic_session import asr_client, asr_leg, summary_leg
+
+    manifest = assemble.load_manifest()
+    fixture = summary_leg.load_leg2_fixture(args.fixture)
+    name = args.assembly
+    out = args.out or asr_leg.default_out_dir()
+    out.mkdir(parents=True, exist_ok=True)
+
+    provider = None
+    if args.provider == "live":
+        try:
+            provider = LiveProvider.from_env()
+        except ProviderError as exc:
+            print(str(exc))
+            return 2
+    context_tokens = (
+        args.context_tokens
+        or (provider.target.context_tokens if provider else None)
+        or DEFAULT_CONTEXT_TOKENS
+    )
+    if provider is not None:
+        provider = provider.with_window(context_tokens)
+
+    asr_record = None
+    provenance = None
+    if args.transcript:
+        transcript = args.transcript.read_text(encoding="utf-8")
+        source = f"file:{args.transcript.name}"
+        stem = args.transcript.name.split(".")[0] or name
+    else:
+        if not asr_client.is_reachable(args.endpoint):
+            print(
+                f"the Whisper server at "
+                f"{args.endpoint or asr_client.endpoint_from_env()} is not reachable"
+            )
+            return 2
+        try:
+            vocabulary_mode, vocabulary = asr_leg.resolve_vocabulary(
+                args.vocabulary, manifest
+            )
+        except (ValueError, OSError) as exc:
+            print(f"  {exc}")
+            return 2
+        leg = asr_leg.run(
+            name,
+            out,
+            manifest=manifest,
+            endpoint=args.endpoint,
+            asr_provider=args.asr_provider,
+            asr_model=args.asr_model,
+            vocabulary=vocabulary,
+            vocabulary_mode=vocabulary_mode,
+            mechanism=args.vocabulary_mechanism,
+        )
+        _, asr_record = _score_leg(leg, manifest, name)
+        provenance = asr_record["run"]
+        transcript = leg.transcript
+        source = "asr"
+        stem = asr_leg.artifact_stem(
+            name, leg.vocabulary_mode, leg.vocabulary_mechanism or None
+        )
+
+    def stub_or_live(fx):
+        return provider if provider is not None else StubProvider(fx.stub_beats)
+
+    asr_fx = summary_leg.asr_fixture(fixture, transcript)
+    asr_result = summary_leg.run_summary(asr_fx, stub_or_live(asr_fx), context_tokens)
+    golden_result = None
+    if args.baseline:
+        golden_result = summary_leg.run_summary(
+            fixture, stub_or_live(fixture), context_tokens
+        )
+
+    record = summary_leg.build_record(
+        asr_result=asr_result,
+        asr_record=asr_record,
+        golden_result=golden_result,
+        provenance=provenance,
+        transcript_source=source,
+    )
+    target = out / f"{stem}.summary-leg.json"
+    target.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(record, indent=2))
+    print()
+    print(summary_leg.render_table(record))
+    print(f"wrote {target}")
+
+    if args.record and record["summary_leg"]:
+        line = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "git_sha": _git_sha(),
+            "leg": summary_leg.LEG_NAME,
+            **record["summary_leg"],
+            "transcript_source": source,
+            "vocabulary_mode": (provenance or {}).get("vocabulary_mode"),
+            "vocabulary_mechanism": (provenance or {}).get("vocabulary_mechanism"),
+            "asr_session_wer": (asr_record or {}).get("wer", {}).get("session"),
+            "marker_detection": (asr_record or {})
+            .get("markers", {})
+            .get("session_detection_rate"),
+        }
+        append_history([line])
+        print(f"appended 1 line to {paths.RESULTS_DIR / 'history.jsonl'}")
+    return 1 if record["skipped_reason"] else 0
+
+
 def _cmd_asr_leg(args: argparse.Namespace) -> int:
     from evals.synthetic_session import asr_client, asr_leg, scorers
 
@@ -412,20 +569,9 @@ def _cmd_asr_leg(args: argparse.Namespace) -> int:
             asr_model=args.asr_model,
             vocabulary=vocabulary,
             vocabulary_mode=vocabulary_mode,
+            mechanism=args.vocabulary_mechanism,
         )
-        score = scorers.score_asr_leg(manifest, leg.segments, name)
-        record = score.as_dict()
-        record["kept_seconds_by_owner"] = {
-            k: round(v, 2) for k, v in sorted(leg.kept_seconds.items())
-        }
-        record["silent_dropped"] = leg.silent_dropped
-        record["elapsed_s"] = round(leg.elapsed_s, 1)
-        # Additive, and stored next to the numbers rather than only in the
-        # filename: marker detection is not a property of the fixture alone, it
-        # is a property of the fixture *and* the configuration that transcribed
-        # it. "72.2%" with no note of the vocabulary mode is exactly the sort of
-        # figure that gets quoted for a year against the wrong hypothesis.
-        record["run"] = _run_provenance(leg)
+        score, record = _score_leg(leg, manifest, name)
         records.append(record)
         print(json.dumps(record, indent=2))
         # Checked here as well as in the tests, because this is the command
@@ -443,7 +589,9 @@ def _cmd_asr_leg(args: argparse.Namespace) -> int:
             endpoint=args.endpoint or asr_client.endpoint_from_env(),
             health=asr_client.health(args.endpoint),
             manifest=manifest,
-            vocabulary_mode=vocabulary_mode,
+            vocabulary_mode=_calibration_key(
+                vocabulary_mode, args.vocabulary_mechanism
+            ),
         )
         print(f"recorded {paths.CALIBRATION_PATH}")
         history = paths.RESULTS_DIR / "history.jsonl"
@@ -458,6 +606,18 @@ def _cmd_asr_leg(args: argparse.Namespace) -> int:
             "new measurement in hand and the reason written down."
         )
     return 1 if failures else 0
+
+
+def asr_leg_mechanisms() -> list[str]:
+    from evals.synthetic_session import asr_leg
+
+    return list(asr_leg.MECHANISMS)
+
+
+def _summary_assemblies() -> list[str]:
+    from evals.synthetic_session import summary_leg
+
+    return list(summary_leg.SUPPORTED_ASSEMBLIES)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -524,9 +684,61 @@ def build_parser() -> argparse.ArgumentParser:
             "ever be; 'file:<path>' reads one term per line"
         ),
     )
+    p.add_argument(
+        "--vocabulary-mechanism",
+        default=None,
+        choices=asr_leg_mechanisms(),
+        help=(
+            "which request field carries the vocabulary (#577). Default: leave "
+            "the product's QB_ASR_VOCABULARY_STYLE alone. 'both' is harness-only: "
+            "the adapter sends exactly one field, so the harness adds the other"
+        ),
+    )
     p.add_argument("--out", type=Path, default=None)
     p.add_argument("--record", action="store_true")
     p.set_defaults(func=_cmd_asr_leg)
+
+    p = sub.add_parser(
+        "summary-leg",
+        help="leg 3: audio -> ASR -> transcript -> LLM summary -> scores",
+    )
+    p.add_argument("--assembly", default="full", choices=_summary_assemblies())
+    p.add_argument("--endpoint", default=None, help="the Whisper server")
+    p.add_argument(
+        "--asr-provider", default=os.environ.get("QB_SYNTH_ASR_PROVIDER", "")
+    )
+    p.add_argument("--asr-model", default=os.environ.get("QB_SYNTH_ASR_MODEL", ""))
+    p.add_argument("--vocabulary", default="none", metavar="{none,markers,file:<path>}")
+    p.add_argument("--vocabulary-mechanism", default=None, choices=asr_leg_mechanisms())
+    p.add_argument(
+        "--provider",
+        choices=["stub", "live"],
+        default="stub",
+        help=(
+            "the summariser, as in `python -m evals`: 'stub' is offline and "
+            "returns the fixture's canned beats; 'live' calls the LLM named by "
+            "QB_EVAL_ENDPOINT / QB_EVAL_MODEL / QB_EVAL_PROVIDER"
+        ),
+    )
+    p.add_argument("--context-tokens", type=int, default=None)
+    p.add_argument(
+        "--transcript",
+        type=Path,
+        default=None,
+        help=(
+            "summarise this transcript file instead of running the ASR "
+            "(e.g. a saved <assembly>.asr.transcript.txt); needs no Whisper server"
+        ),
+    )
+    p.add_argument(
+        "--baseline",
+        action="store_true",
+        help="also run leg 2 (the golden transcript) and report leg 3 minus leg 2",
+    )
+    p.add_argument("--fixture", type=Path, default=None, help="leg-2 fixture JSON")
+    p.add_argument("--out", type=Path, default=None)
+    p.add_argument("--record", action="store_true")
+    p.set_defaults(func=_cmd_summary_leg)
 
     return parser
 

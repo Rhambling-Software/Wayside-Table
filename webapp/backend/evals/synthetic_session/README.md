@@ -361,6 +361,99 @@ Run-to-run spread: `markers` was run twice and came back **identical on every
 scored field**, as did the control against its 2026-09-04 record. Every run is
 in `../../results/history.jsonl` under its own `QB_EVAL_GIT_SHA`.
 
+#### Vocabulary mechanism matrix: `initial_prompt` vs `hotwords` vs both (#506, 2026-11-02)
+
+The table above was all `initial_prompt`. The bundled WhisperX server also
+declares `hotwords` in `/health`, and the product adapter can send either
+(#577).
+
+**What the adapter does today.** `LocalWhisperProvider.submit` sends **exactly
+one** field. `QB_ASR_VOCABULARY_STYLE` (default `initial_prompt`) says which;
+`_local_vocabulary_style` honours `hotwords` only if the server declares it and
+otherwise logs a warning and falls back to `initial_prompt`. The choice is
+recorded on the summarisation run (`vocabulary_style`). The comment on
+`_LOCAL_VOCABULARY_FIELD` says the two share one slot and a request carrying
+both is served as `initial_prompt` alone. The harness pins the mechanism with
+`--vocabulary-mechanism {initial_prompt,hotwords,both}`, which sets that same
+switch (`settings.asr_vocabulary_style`) for the run and restores it after. The
+provider code is untouched. `both` is harness-only: it adds a `hotwords` form
+field to the outgoing request. Each run's record carries the mechanism asked
+for and the style the adapter resolved.
+
+Same audio, same three vocabularies (`none`, `markers` = 24 terms, the 100-term
+diluted `vocabulary.realistic.txt`, rebuilt from `calibration.json`), one run
+per cell, run one after another on the shared GPU box. `none` is the control
+and does not depend on the mechanism; it reproduced its 2026-09-04 record
+exactly (367 / 275 segments, 3.73% / 3.32%). Marker detection over
+`full`'s 54 and `ic_only`'s 50 occurrences. Foreign markers and out-of-position
+markers were **0** in every cell, and no band or exact assertion failed.
+
+| Vocabulary | Mechanism | `full` markers | `full` WER | `full` segs | `ic_only` markers | `ic_only` WER | `ic_only` segs |
+|---|---|---|---|---|---|---|---|
+| `none` | n/a | 72.2% (39/54) | 3.73% | 367 | 70.0% (35/50) | 3.32% | 275 |
+| `markers` (24) | `initial_prompt` | 96.3% (52/54) | 3.70% | 303 | 96.0% (48/50) | 2.56% | 222 |
+| `markers` (24) | `hotwords` | 96.3% (52/54) | 3.70% | 303 | 96.0% (48/50) | 2.56% | 222 |
+| `markers` (24) | both | 96.3% (52/54) | 3.70% | 323 | 96.0% (48/50) | 2.56% | 244 |
+| diluted (100) | `initial_prompt` | 81.5% (44/54) | 3.39% | 326 | 80.0% (40/50) | 2.78% | 242 |
+| diluted (100) | `hotwords` | **88.9%** (48/54) | **3.13%** | 342 | **90.0%** (45/50) | **2.56%** | 253 |
+| diluted (100) | both | **HTTP 500** | | | **HTTP 500** | | |
+
+What it says:
+
+- **On the 24-term ceiling list the two mechanisms are the same** on every
+  scored field, segment for segment.
+- **On the realistic 100-term list `hotwords` is better**: +7.4 pp (`full`) and
+  +10.0 pp (`ic_only`) of proper-noun recall over `initial_prompt`, and WER
+  lower in both (3.39% to 3.13%, 2.78% to 2.56%). Onset p95 is 0.775 s for both
+  mechanisms on `full`; unmatched utterances are 1 for both. The plausible
+  reason is that a long comma list read as the previous text drifts the model
+  toward list-like or prose-like output, while hotwords are a bias term, but
+  the harness does not show the cause.
+- **Both is not `initial_prompt` alone.** The docstring says a request with both
+  is served as the prompt only. At 24 terms it is not: 323 segments against 303
+  and 244 against 222, with the same recall and WER. So the server does read
+  the hotwords field when both are present. At 100 terms it is worse: the
+  server answers **500** to every `/transcribe` request, including the
+  language-detection probes, and the run aborts ("Transcription failed for 66 of
+  66 speech spans on 'GM'"). Reproduced twice, and on a single 5 s clip with
+  curl (100 terms in both fields: 500; in either field alone, or 24 terms in
+  both: 200). The likely cause is the two lists together overflowing Whisper's
+  224-token prompt slot. Do not send both.
+- The runs were not `--record`ed, so `calibration.json` and `history.jsonl` are
+  unchanged. Wall time is not comparable across cells: the box was shared and
+  the same run took 59 s to 144 s.
+- One scene, one run per cell. Decoding was reproducible before (see the
+  run-to-run note above), but a difference of a few occurrences is not a trend.
+
+**Recommendation.** Prefer `hotwords` when the server declares it, keep
+`initial_prompt` as the fallback for servers that do not, and keep the adapter's
+send-exactly-one rule, since both is at best a different result and at worst a
+500. The evidence is the realistic list, which is the case that matches a wiki
+vocabulary: +7 to +10 pp of recall and lower WER, with no cost seen and nothing
+manufactured. It is one synthetic scene, so before the adapter's default changes
+(`QB_ASR_VOCABULARY_STYLE`, today `initial_prompt`) the owner should have it
+run on the dev host against a real campaign's vocabulary; the #577 provenance
+column already records which arm each summary used.
+
+**Leg 3 on the best and worst cells** (`summary-leg`, live LLM `gemma4` on the
+GPU box, `full` assembly, one sample each). Leg 3 reads the ASR transcript, leg 2
+the golden one; higher is better; precision is `n/a` because the fixture pins no
+forbidden claims.
+
+| Metric | `none` (worst) | diluted + `hotwords` (best) | golden (leg 2) |
+|---|---|---|---|
+| Coverage | 0.600 | 0.600 | 0.600 |
+| Attribution | 0.333 | 0.000 | 0.667 |
+| Chronology (normalised) | 0.333 | 0.000 | 0.333 |
+| Beat validation rate | 0.929 | 0.893 | 0.912 |
+
+This does **not** show that better recall helps the summary, and it does not
+show that it hurts. The fixture has six events, so one event moves coverage or
+attribution by 0.17 to 0.33, and a sampled LLM moves them on its own (#423):
+attribution is lowest on the cell with the best transcript, which is noise, not
+a finding. Settling it needs `--repeat`-style repetition of `summary-leg`,
+which the command does not do yet.
+
 ### Exact assertions, and why each earns exactness
 
 | Assertion | Why not a threshold |
@@ -542,6 +635,27 @@ python -m evals.synthetic_session asr-leg --vocabulary file:/tmp/terms.txt
 python -m evals.synthetic_session asr-leg \
   --asr-provider local_whisper --asr-model large-v3-turbo
 
+# Which request field carries the vocabulary (#506). Unset leaves the product's
+# own QB_ASR_VOCABULARY_STYLE alone; `hotwords` and `initial_prompt` set that
+# same switch for the run, and `both` (harness-only) sends the two fields.
+python -m evals.synthetic_session asr-leg --vocabulary markers \
+  --vocabulary-mechanism hotwords
+
+# Leg 3 (#506): audio -> ASR -> merged transcript -> LLM summary -> scores, in
+# one command. It runs the ASR leg, then hands the transcript to the same
+# `evals.runner.run_fixture` that scores leg 2, on the committed
+# `eval/halloway_reach.json` events (`full` assembly only). `--baseline` also
+# runs leg 2 and prints leg 3 minus leg 2. Writes <out>/<stem>.summary-leg.json
+# (the history-record shape plus the ASR record and its provenance) and prints
+# a short table; `--record` appends a line to ../../results/history.jsonl.
+python -m evals.synthetic_session summary-leg --provider stub        # offline
+QB_EVAL_ENDPOINT=http://10.3.0.28:8090 QB_EVAL_PROVIDER=llamacpp QB_EVAL_MODEL=gemma4 \
+  python -m evals.synthetic_session summary-leg --provider live --baseline \
+  --vocabulary markers --vocabulary-mechanism hotwords --record
+# Re-score a saved transcript without the Whisper server:
+python -m evals.synthetic_session summary-leg --provider stub --baseline \
+  --transcript evals/results/synthetic_session/full.asr.transcript.txt
+
 # Seed a dev database with the campaign, members, links and characters.
 python -m evals.synthetic_session.seed_db --print-sql
 DATABASE_URL=... python -m evals.synthetic_session.seed_db \
@@ -691,16 +805,18 @@ truth), `clips/` (218 `.opus`), `golden/` (two transcripts), `screening.json`,
 
 ## Known gaps
 
-- **No live LLM leg is automated.** `--provider live` over
-  `evals/fixtures/synthetic_session/eval` scores the summary half on the golden
-  transcript; scoring it on the ASR transcript needs that transcript written as
-  a sibling fixture. Leg 3 minus leg 2 is the number worth having and it is not
-  wired up yet.
+- **Leg 3 is one command now (#506), but only for `full`, and nothing runs it
+  in CI.** `summary-leg` chains the ASR leg into the leg-2 summariser and
+  scorers. `--provider stub` is offline and is what the tests cover; the stub
+  returns the fixture's canned beats whatever the transcript says, so it proves
+  the plumbing and the beat-validation effect of a damaged transcript, not what
+  a model makes of it. A live run needs both GPU-box services, so it stays a
+  manual command. `ic_only` has no events fixture, so it is refused.
 - **The `full` vs `ic_only` summary comparison is not scored end to end.**
   `score_table_talk` computes leakage and IC coverage from a summary string, but
-  nothing yet runs both assemblies through an LLM and differences them. That is
-  the experimental rig for trying filtering approaches, and it needs the live
-  LLM leg above.
+  nothing yet runs both assemblies through an LLM and differences them. The
+  leg-3 command is the rig it needs, but it would want an `ic_only` events
+  fixture first.
 - **`#432` is not pinned as a failing test.** `narrow_speakers_to_captured` is
   exercised directly in `test_synthetic_session_guards.py`, but the end-to-end
   attendance path it feeds is not, so the fixture does not yet fail on the
@@ -719,7 +835,8 @@ truth), `clips/` (218 `.opus`), `golden/` (two transcripts), `screening.json`,
   `calibration.json` under `vocabulary_legs["file:..."].run.vocabulary`, so the
   run is reproducible, but re-running it means rebuilding the file by hand. If a
   second dilution ratio is ever wanted, that list should become a fixture.
-- **Nothing measures what vocabulary bias buys the *summary*.** Leg 2 improved;
-  whether a transcript that spells `Farrowgate` correctly produces a better
-  summary than one that spells it phonetically is leg 3's question, and leg 3 is
-  not automated (above).
+- **Nothing yet measures, with confidence, what vocabulary bias buys the
+  *summary*.** Leg 3 is a command now (#506) and has been run once on the best
+  and worst vocabulary cells (see the mechanism matrix), but with one sample each
+  on a six-event fixture the LLM's own variance swamps the difference.
+  `summary-leg` has no `--repeat`; add it before drawing a conclusion.
