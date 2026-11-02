@@ -190,6 +190,7 @@ export function AddFromContent({ campaignId, sheetId, definition, field = null, 
       <FitControls fit={fit} title={kind || (found.accepts.length === 1 ? found.accepts[0] : "")} />
       <Picker
         label="Search the loaded content"
+        pending={!fit.loaded}
         query={query}
         onQuery={(q) => setQuery(q)}
         kinds={kinds}

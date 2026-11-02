@@ -26,6 +26,9 @@ export function Picker({
   renderCard,
   footer,
   label = "Search",
+  // True while the first answer is still coming: "Searching…", not a
+  // "Nothing matches." that flashes before the list arrives (#1243).
+  pending = false,
   className,
   ...rest
 }) {
@@ -40,10 +43,10 @@ export function Picker({
       <div className="picker__body">
       <div className="picker__find">
         <p className="sr-only" role="status">
-          {n === 0 ? "Nothing matches" : `${n} ${n === 1 ? "result" : "results"}`}
+          {n === 0 ? (pending ? "Searching" : "Nothing matches") : `${n} ${n === 1 ? "result" : "results"}`}
         </p>
         {n === 0 ? (
-          <p className="picker__none faint">Nothing matches.</p>
+          <p className="picker__none faint">{pending ? "Searching…" : "Nothing matches."}</p>
         ) : (
           <ul className="list">
             {results.map((r) => (

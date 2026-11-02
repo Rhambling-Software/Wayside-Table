@@ -87,6 +87,18 @@ async def test_pf2e_item_fits_the_level_and_the_gold_on_the_sheet(api, world, db
     assert body["total"] > 0
 
 
+async def test_no_gold_on_the_sheet_sets_no_price(api, world, db):
+    """A new character's wealth is 0 until someone fills it in; capping the list
+    at 0 gp offered only free items (#1243 render check). No price, then."""
+    zero = {"wealth.pp": 0, "wealth.gp": 0, "wealth.sp": 0, "wealth.cp": 0}
+    sheet, _ = await _caster(api, world, db, **zero)
+    body = await _get(
+        api, "priya", world, sheet, "picker", kind="item", field="inventory"
+    )
+    assert "price" not in body["fits"]
+    assert body["fits"]["level"] == "..6"
+
+
 async def _caster(api, world, db, **extra):
     ids = await _import(db, "pf2e")
     data = {

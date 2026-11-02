@@ -2647,7 +2647,11 @@ async def fit_facts(
             n = have(f"wealth.{k}")
             if isinstance(n, (int, float)) and not isinstance(n, bool):
                 total += n * rate
-        facts["character.gold"] = round(total, 2)
+        # No gold recorded is not "can afford nothing": a new character's
+        # wealth starts at 0 until someone fills it in, and capping the list at
+        # 0 gp offered only free items (#1243 render check). Leave it out.
+        if total > 0:
+            facts["character.gold"] = round(total, 2)
     return facts
 
 

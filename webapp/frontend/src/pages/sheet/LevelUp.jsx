@@ -187,6 +187,7 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
       <FitControls fit={fit} title="feat" />
       <Picker
         label="Search the loaded content"
+        pending={!fit.loaded}
         query={query}
         onQuery={setQuery}
         results={results}
