@@ -2300,6 +2300,16 @@ async def picker(
     owner_rules: dict | None = None,
     offset: int = 0,
     extra: list | None = None,
+    selection: Any = None,
+    widen: bool = False,
+    level_min: float | None = None,
+    browse: bool = False,
+    f_params: Mapping[str, str] | None = None,
+    sort: str | None = None,
+    show_all: bool = False,
+    step_category: Any = None,
+    step_level: int | None = None,
+    sheet_state: dict | None = None,
 ) -> dict[str, Any]:
     """Route #12: rules records this sheet can take, from the campaign's
     system and the packs this campaign may use.
@@ -2307,7 +2317,11 @@ async def picker(
     *category*, *ancestry_id* and *class_id* narrow it to what belongs to this
     character (D291): feats on their category and the ancestry or class they
     are a trait of, heritages on their ancestry. An id that names no record
-    (a class typed by hand, D250) narrows nothing."""
+    (a class typed by hand, D250) narrows nothing.
+
+    With *widen* (an ``f_*`` or ``all=1``, #1243) that narrowing is skipped and
+    the request's *selection* applies instead. With *browse* the answer also
+    carries ``fits``, ``fits_label``, ``filters`` and ``total`` (D314)."""
     from app.reference import search_service
     from app.services import sheet_levelup
 
@@ -2351,16 +2365,15 @@ async def picker(
             422,
             [{"path": "kind", "message": f"is one of: {', '.join(accepts)}"}],
         )
-    system_key = ctx.ref.system_key
-    if ctx.campaign.game_system_id is not None:
-        system_key = (
-            await db.scalar(
-                select(GameSystem.key).where(
-                    GameSystem.id == ctx.campaign.game_system_id
-                )
-            )
-        ) or system_key
+    system_key = await system_key_of(db, ctx)
     one_kind = kind or (accepts[0] if len(accepts) == 1 else None)
+    if f_params is not None:
+        # The browse request (#1243): the route's f_* and all=1.
+        browse = True
+        widen = bool(f_params) or show_all
+        selection, level_min, hi = parse_browse(system_key, one_kind, f_params, sort)
+        if hi is not None:
+            level_max = hi
     ancestry = (
         await visible_record(db, ctx, _as_uuid(ancestry_id)) if ancestry_id else None
     )
@@ -2374,23 +2387,29 @@ async def picker(
     if owner_rules is not None:
         ancestry_rule = owner_rules.get("ancestry")
         class_rule = owner_rules.get("class")
-    narrow = _picker_narrowing(
-        categories or ([category] if category else None),
-        ancestry,
-        ancestry_rule,
-        class_rule,
-    )
+    if widen:
+        narrow, extra = [], []
+    else:
+        narrow = _picker_narrowing(
+            categories or ([category] if category else None),
+            ancestry,
+            ancestry_rule,
+            class_rule,
+        )
     found = await search_service.search(
         db,
         system_key=system_key,
         q=q,
         kind=one_kind,
+        level_min=level_min,
         level_max=level_max,
         campaign_id=ctx.campaign.id,
         user=ctx.user,
         limit=limit if one_kind or not accepts else search_service.MAX_LIMIT,
         extra=[*narrow, *(extra or [])],
         offset=offset,
+        selection=selection,
+        uncapped_offset=browse,
     )
     if accepts and kind is not None and kind not in accepts:
         accepts = [kind]
@@ -2408,7 +2427,26 @@ async def picker(
                 )
             ).all()
         )
+    extras: dict[str, Any] = {}
+    if browse:
+        extras = await _browse_extras(
+            db,
+            ctx,
+            system_key=system_key,
+            kind=one_kind,
+            q=q,
+            selection=selection,
+            level_min=level_min,
+            level_max=level_max,
+            extra=[*narrow, *(extra or [])],
+            category=step_category if step_category is not None else category,
+            field_spec=(lists.get(field) or named.get(field)) if field else None,
+            level=step_level,
+            cls=cls,
+            ancestry=ancestry,
+        )
     return {
+        **extras,
         "accepts": accepts,
         "results": [
             {
@@ -2428,6 +2466,193 @@ async def picker(
             for r in found
         ],
     }
+
+
+async def system_key_of(db: AsyncSession, ctx: Ctx) -> str:
+    """The key of the campaign's game system (else the sheet definition's)."""
+    system_key = ctx.ref.system_key
+    if ctx.campaign.game_system_id is not None:
+        system_key = (
+            await db.scalar(
+                select(GameSystem.key).where(
+                    GameSystem.id == ctx.campaign.game_system_id
+                )
+            )
+        ) or system_key
+    return system_key
+
+
+def parse_browse(
+    system_key: str, kind: str | None, f_params: Mapping[str, str], sort: str | None
+) -> tuple[Any, float | None, float | None]:
+    """``(selection, level_min, level_max)`` from a request's ``f_*`` (without
+    the prefix) and ``sort``; ``f_level`` is the generic level range. A bad
+    one is a 400 with the sentence stage 3 uses."""
+    from app.reference import browse_defs
+
+    rest, level_text = browse_defs.split_level(f_params)
+    try:
+        selection = browse_defs.parse_selection(system_key, kind, rest, sort)
+        lo, hi = browse_defs.parse_level(level_text)
+    except browse_defs.BrowseError as exc:
+        raise SheetError(str(exc), 400) from None
+    return selection, lo, hi
+
+
+async def _browse_extras(
+    db: AsyncSession,
+    ctx: Ctx,
+    *,
+    system_key: str,
+    kind: str | None,
+    q: str | None,
+    selection: Any,
+    level_min: float | None,
+    level_max: float | None,
+    extra: list,
+    category: Any,
+    field_spec: Mapping[str, Any] | None,
+    level: int | None,
+    cls: Any = None,
+    ancestry: Any = None,
+) -> dict[str, Any]:
+    """``fits``, ``fits_label``, ``filters`` and ``total`` of the sheet's
+    pickers (#1243, D314)."""
+    from app.reference import browse_defs, facet_service, search_service
+
+    facts = await fit_facts(
+        db,
+        ctx,
+        category=category,
+        field_spec=field_spec,
+        level=level,
+        cls=cls,
+        ancestry=ancestry,
+    )
+    fits = browse_defs.fits_for(system_key, kind, facts)
+    label = str((ctx.sheet.data or {}).get("name") or "").strip() or None
+    out: dict[str, Any] = {
+        "fits": fits,
+        "fits_label": label,
+        "filters": [],
+        "sorts": [],
+        "total": 0,
+    }
+    if not kind:
+        return out
+    # The counts follow the same scope as the list: the narrowing in force
+    # (none when widened) is applied to the total, the selection to both.
+    out["total"] = await search_service.count(
+        db,
+        system_key=system_key,
+        q=q,
+        kind=kind,
+        level_min=level_min,
+        level_max=level_max,
+        campaign_id=ctx.campaign.id,
+        user=ctx.user,
+        extra=extra,
+        selection=selection,
+    )
+    body = await facet_service.filters_response(
+        db,
+        system_key=system_key,
+        kind=kind,
+        selection=selection or browse_defs.Selection(kind=kind),
+        q=q,
+        level_min=level_min,
+        level_max=level_max,
+        campaign_id=ctx.campaign.id,
+        user=ctx.user,
+    )
+    out["filters"], out["sorts"] = body["filters"], body["sorts"]
+    return out
+
+
+async def fit_facts(
+    db: AsyncSession,
+    ctx: Ctx,
+    *,
+    category: Any = None,
+    field_spec: Mapping[str, Any] | None = None,
+    level: int | None = None,
+    cls: Any = None,
+    ancestry: Any = None,
+) -> dict[str, Any]:
+    """The facts a browse definition's ``fits`` rules read
+    (``browse_defs.FACTS``). A fact the sheet cannot give is absent."""
+    import re
+
+    from app.services import sheet_levelup
+
+    resolved = await resolve_entries(db, ctx.campaign.id, ctx.sheet.entries or [])
+    values = run(ctx, _state(ctx.sheet), resolved).get("values") or {}
+    data = ctx.sheet.data or {}
+
+    def have(path: str) -> Any:
+        return values.get(path, data.get(path))
+
+    facts: dict[str, Any] = {}
+    character_level = sheet_levelup.current_level(ctx, values)
+    facts["character.level"] = character_level
+    facts["step.level"] = level if level is not None else character_level
+    cats = category if isinstance(category, (list, tuple)) else [category]
+    cats = [c for c in cats if isinstance(c, str) and c.strip()]
+    if not cats and field_spec and isinstance(field_spec.get("category"), str):
+        cats = [field_spec["category"]]
+    if cats:
+        facts["step.category"] = cats
+    if cls is None:
+        cls = await sheet_levelup.class_record(db, ctx, resolved)
+    if ancestry is None:
+        ancestry = await sheet_levelup.class_record(db, ctx, resolved, "ancestry")
+    cls_name = str((cls or {}).get("name") or "").strip().lower()
+    ancestry_name = str((ancestry or {}).get("name") or "").strip().lower()
+    if cls_name:
+        facts["character.class"] = cls_name
+    if ancestry_name:
+        facts["character.ancestry"] = ancestry_name
+    owner = {"class": cls_name, "ancestry": ancestry_name}.get(cats[0] if cats else "")
+    if owner:
+        facts["step.owner"] = owner
+    tradition = have("spellcasting.tradition")
+    if isinstance(tradition, str) and tradition.strip():
+        facts["character.tradition"] = tradition.strip().lower()
+        ranks = [
+            int(m.group(1))
+            for path, v in values.items()
+            if (m := re.fullmatch(r"slots\.(\d+)\.count", path))
+            and isinstance(v, (int, float))
+            and v > 0
+        ]
+        if ranks:
+            facts["character.highest_rank"] = max(ranks)
+        elif isinstance(values.get("spellcasting.cantrip_rank"), (int, float)):
+            facts["character.highest_rank"] = int(values["spellcasting.cantrip_rank"])
+    slots = [
+        int(m.group(1))
+        for path, v in values.items()
+        if (m := re.fullmatch(r"spell_slots\.(\d+)\.max", path))
+        and isinstance(v, (int, float))
+        and v > 0
+    ]
+    if isinstance(values.get("pact_slot_level"), (int, float)):
+        slots.append(int(values["pact_slot_level"]))
+    if slots:
+        facts["character.highest_slot"] = max(slots)
+    coin = {"pp": 10, "gp": 1, "sp": 0.1, "cp": 0.01}
+    if any(f"wealth.{k}" in ctx.fields for k in coin):
+        total = 0.0
+        for k, rate in coin.items():
+            n = have(f"wealth.{k}")
+            if isinstance(n, (int, float)) and not isinstance(n, bool):
+                total += n * rate
+        # No gold recorded is not "can afford nothing": a new character's
+        # wealth starts at 0 until someone fills it in, and capping the list at
+        # 0 gp offered only free items (#1243 render check). Leave it out.
+        if total > 0:
+            facts["character.gold"] = round(total, 2)
+    return facts
 
 
 # ── Today's stat blocks (D205, lane 11 PR 7) ─────────────────────────────────

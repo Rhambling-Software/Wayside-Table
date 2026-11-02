@@ -29,6 +29,9 @@ const sheets = vi.hoisted(() => ({
   fetchSheetPicker: vi.fn(),
 }));
 
+// The picker asks with an abort signal as its fourth argument (#1243).
+const SIGNAL = { signal: expect.anything() };
+
 vi.mock("../../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
 vi.mock("../../api/sheets.js", async (importOriginal) => ({ ...(await importOriginal()), ...sheets }));
 vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: { id: "u-priya" } }) }));
@@ -614,7 +617,7 @@ describe("PF2e ancestry step: what was chosen, and only what fits (D291)", () =>
     expect(screen.queryByRole("list", { name: "Chosen: ancestry feat" })).toBeNull();
     await userEvent.click(addButton());
     await waitFor(() =>
-      expect(sheets.fetchSheetPicker).toHaveBeenCalledWith("campaign-1", "sheet-new", expect.objectContaining({ field: "feats", category: "ancestry", level_max: 1 })),
+      expect(sheets.fetchSheetPicker).toHaveBeenCalledWith("campaign-1", "sheet-new", expect.objectContaining({ field: "feats", category: "ancestry", level_max: 1 }), SIGNAL),
     );
   });
 

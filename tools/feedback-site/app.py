@@ -543,6 +543,12 @@ async def prototype_lane6g() -> FileResponse:
     return _asset("prototype", "lane6g.html", media_type="text/html; charset=utf-8")
 
 
+@app.api_route("/prototype/lane6h", **ASSET, response_class=HTMLResponse)
+async def prototype_lane6h() -> FileResponse:
+    """Lane 6h (#1243): browsing the rules, stage 4 -- browse where it is used, WIKI-15d."""
+    return _asset("prototype", "lane6h.html", media_type="text/html; charset=utf-8")
+
+
 @app.api_route("/prototype/lane7", **ASSET, response_class=HTMLResponse)
 async def prototype_lane7() -> FileResponse:
     """Lane 7 (#659): Admin -- ADMIN-1 to ADMIN-14."""

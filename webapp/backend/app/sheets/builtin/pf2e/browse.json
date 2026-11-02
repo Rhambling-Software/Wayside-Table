@@ -67,6 +67,17 @@
           "key": "rank",
           "label": "Rank"
         }
+      ],
+      "fits": [
+        {
+          "filter": "tradition",
+          "is": "character.tradition"
+        },
+        {
+          "filter": "rank",
+          "range_from": 1,
+          "range_to": "character.highest_rank"
+        }
       ]
     },
     "creature": {
@@ -213,6 +224,16 @@
           "key": "price",
           "label": "Price"
         }
+      ],
+      "fits": [
+        {
+          "filter": "level",
+          "range_to": "character.level"
+        },
+        {
+          "filter": "price",
+          "range_to": "character.gold"
+        }
       ]
     },
     "feat": {
@@ -333,6 +354,20 @@
         {
           "key": "level",
           "label": "Level"
+        }
+      ],
+      "fits": [
+        {
+          "filter": "type",
+          "is": "step.category"
+        },
+        {
+          "filter": "class_or_ancestry",
+          "is": "step.owner"
+        },
+        {
+          "filter": "level",
+          "range_to": "step.level"
         }
       ]
     },

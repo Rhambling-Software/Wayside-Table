@@ -47,6 +47,7 @@ import { LEVEL_UP, OPEN_THE_SHEET, WHAT_CHANGES, WIKI, reachLevel } from "../../
 import { cardLines } from "./AddFromContent.jsx";
 import { stripSteps } from "./creation.js";
 import { capitalise } from "./model.js";
+import { FitControls, FitPager, useFitSearch } from "./fitFilters.jsx";
 import "./Sheet.css";
 
 const shell = "qb qb-wiki charsheet sc lu";
@@ -157,23 +158,20 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(value?.entry_id ?? null);
   const [typed, setTyped] = useState("");
-  const search = useAsync((q) => fetchLevelOptions(campaignId, sheetId, { step: step.id, level: toLevel, q }));
-  const { run } = search;
-  useEffect(() => {
-    const t = setTimeout(() => run(query.trim()), query ? 250 : 0);
-    return () => clearTimeout(t);
-  }, [run, query]);
-  // The last answer stays in the list while the next is asked for (#1030).
-  // `useAsync` holds no result while it is busy, and reading it straight
-  // emptied the list on every search: "Nothing matches" was announced for the
-  // length of the request, and a row somebody had just reached was taken out
-  // from under them and put back, losing its focus and the key pressed on it.
-  const [found, setFound] = useState([]);
-  if (search.result && search.result !== found) setFound(search.result);
+  const fit = useFitSearch({
+    extraKey: query.trim(),
+    wait: query ? 250 : 0,
+    ask: (fitParams, options) => fetchLevelOptions(campaignId, sheetId, { step: step.id, level: toLevel, q: query.trim(), ...fitParams }, options),
+  });
+  // The last answer stays in the list while the next is asked for (#1030):
+  // the hook keeps it until the next arrives, so a row somebody has just
+  // reached is not taken out from under them and put back.
+  const found = fit.list;
   const results = found.map((r) => ({
     id: r.entry_id,
     name: r.name,
     kind: capitalise(String(r.fields?.category ?? r.kind).replace(/_/g, " ")),
+    ...(r.eligible === false ? { muted: true, note: r.why } : {}),
   }));
   const chosen = found.find((r) => r.entry_id === selected) ?? null;
   const typedId = useId();
@@ -185,9 +183,11 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
           Chosen: <b>{current}</b>
         </p>
       )}
-      {search.result && !found.length && !query.trim() && <p className="faint">No feats to take at this level in the loaded content.</p>}
+      {fit.resp && !found.length && !query.trim() && !fit.setCount && <p className="faint">No feats to take at this level in the loaded content.</p>}
+      <FitControls fit={fit} title="feat" />
       <Picker
         label="Search the loaded content"
+        pending={!fit.loaded}
         query={query}
         onQuery={setQuery}
         results={results}
@@ -210,6 +210,7 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
             <Button
               variant="primary"
               aria-pressed={value?.entry_id === chosen.entry_id}
+              why={chosen.eligible === false ? (chosen.why ?? "This one cannot be taken yet.") : undefined}
               onClick={() => onChoose({ entry_id: chosen.entry_id })}
             >
               {value?.entry_id === chosen.entry_id ? `${chosen.name} is chosen` : `Choose ${chosen.name}`}
@@ -217,7 +218,8 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
           ) : null
         }
       />
-      {search.failed && <InlineError onRetry={search.retry}>{search.error?.message ?? "The search did not answer."}</InlineError>}
+      <FitPager fit={fit} />
+      {fit.error && <InlineError onRetry={fit.retry}>{fit.error?.message ?? "The search did not answer."}</InlineError>}
       <form
         className="sc__typed"
         onSubmit={(e) => {

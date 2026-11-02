@@ -4,7 +4,7 @@
  * under the shell's phone query), and `footer` is the room under the card for
  * the Add button.
  *
- * `results`: `[{ id, name, kind, note? }]`. `selected` is an id. The list is a
+ * `results`: `[{ id, name, kind, note?, muted? }]` (`muted` greys the row; it can still be read). `selected` is an id. The list is a
  * list of buttons, the chosen one `aria-pressed`. `renderCard(result)` draws
  * the card; nothing chosen draws none. `kinds` (`[{ value, label }]`, with
  * `kind` and `onKind`) is optional. The result count is announced politely.
@@ -26,6 +26,9 @@ export function Picker({
   renderCard,
   footer,
   label = "Search",
+  // True while the first answer is still coming: "Searching…", not a
+  // "Nothing matches." that flashes before the list arrives (#1243).
+  pending = false,
   className,
   ...rest
 }) {
@@ -40,14 +43,14 @@ export function Picker({
       <div className="picker__body">
       <div className="picker__find">
         <p className="sr-only" role="status">
-          {n === 0 ? "Nothing matches" : `${n} ${n === 1 ? "result" : "results"}`}
+          {n === 0 ? (pending ? "Searching" : "Nothing matches") : `${n} ${n === 1 ? "result" : "results"}`}
         </p>
         {n === 0 ? (
-          <p className="picker__none faint">Nothing matches.</p>
+          <p className="picker__none faint">{pending ? "Searching…" : "Nothing matches."}</p>
         ) : (
           <ul className="list">
             {results.map((r) => (
-              <li key={r.id} className={r.id === selected ? "is-on" : undefined}>
+              <li key={r.id} className={[r.id === selected && "is-on", r.muted && "is-muted"].filter(Boolean).join(" ") || undefined}>
                 <button type="button" className="picker__row" aria-pressed={r.id === selected} onClick={() => onSelect?.(r.id)}>
                   <span>{r.name}</span>
                   <span className="k">{r.note ? `${r.kind} · ${r.note}` : r.kind}</span>

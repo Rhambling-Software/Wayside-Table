@@ -104,7 +104,9 @@ async def _options(api, who, world, sheet, status=200, **params):
         who, "GET", f"{_base(world)}/sheets/{sheet['id']}/options", params=params
     )
     assert r.status_code == status, r.text
-    return r.json()
+    body = r.json()
+    # The list is `results` since #1243 (beside fits, filters and total).
+    return body["results"] if status == 200 else body
 
 
 def _step(preview: dict, step_id: str) -> dict:

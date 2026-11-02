@@ -24,6 +24,9 @@ const sheets = vi.hoisted(() => ({
   fetchLevelOptions: vi.fn(),
   rollForSheet: vi.fn(),
 }));
+// The picker asks with an abort signal as its fourth argument (#1243).
+const SIGNAL = { signal: expect.anything() };
+
 vi.mock("../../api/sheets.js", async (importOriginal) => ({ ...(await importOriginal()), ...sheets }));
 
 const WAIT = { timeout: 3000 };
@@ -97,10 +100,11 @@ function ossianPreview(body) {
   };
 }
 
-const GENERAL_OPTIONS = [
+const GENERAL_ROWS = [
   { entry_id: FLEET, name: "Fleet", kind: "feat", level: 1, summary: "Your Speed increases by 5 feet.", fields: { category: "general" }, source: { pack_name: "Player Core", licence: { id: "orc", name: "ORC License" } }, eligible: true },
   { entry_id: TOUGHNESS, name: "Toughness", kind: "feat", level: 1, summary: "Gain extra Hit Points.", fields: { category: "general" }, source: { pack_name: "Player Core" }, eligible: true },
 ];
+const GENERAL_OPTIONS = { results: GENERAL_ROWS, fits: {}, filters: { filters: [], sorts: [] }, total: 2 };
 
 describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
   beforeEach(() => {
@@ -153,7 +157,7 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     expect(screen.queryByRole("button", { name: /^General feat/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Next: class features" }));
     await user.click(screen.getByRole("button", { name: "Next: general feat" }));
-    await waitFor(() => expect(sheets.fetchLevelOptions).toHaveBeenCalledWith("c1", "sheet-ossian", { step: "feat_general", level: 7, q: "" }));
+    await waitFor(() => expect(sheets.fetchLevelOptions).toHaveBeenCalledWith("c1", "sheet-ossian", { step: "feat_general", level: 7, q: "" }, SIGNAL));
 
     // A feat whose prerequisite is unmet is not listed at all (D291, Q167).
     await screen.findByRole("button", { name: /^Fleet/ });
@@ -175,9 +179,9 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
   });
 
   it("lists only feats that can be taken now, and says so when there are none (D291)", async () => {
-    sheets.fetchLevelOptions.mockResolvedValue([
+    sheets.fetchLevelOptions.mockResolvedValue({ results: [
       { entry_id: "feat-gang-up", name: "Gang Up", kind: "feat", level: 4, summary: "Flank with ease.", fields: { category: "class" }, source: { pack_name: "Player Core" }, eligible: true },
-    ]);
+    ] });
     const user = userEvent.setup();
     renderAt();
     await screen.findByRole("heading", { level: 1, name: "Hit points" }, WAIT);
@@ -191,7 +195,7 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
   });
 
   it("says in one line when nothing can be taken", async () => {
-    sheets.fetchLevelOptions.mockResolvedValue([]);
+    sheets.fetchLevelOptions.mockResolvedValue({ results: [] });
     const user = userEvent.setup();
     renderAt();
     await screen.findByRole("heading", { level: 1, name: "Hit points" }, WAIT);
@@ -213,7 +217,7 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     sheets.fetchLevelOptions.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
     await user.type(screen.getByRole("searchbox", { name: "Search the loaded content" }), "Fleet");
     await waitFor(() =>
-      expect(sheets.fetchLevelOptions).toHaveBeenLastCalledWith("c1", "sheet-ossian", { step: "feat_general", level: 7, q: "Fleet" }),
+      expect(sheets.fetchLevelOptions).toHaveBeenLastCalledWith("c1", "sheet-ossian", { step: "feat_general", level: 7, q: "Fleet" }, SIGNAL),
     );
 
     // The row is the same element, so focus and a key pressed on it are kept.
@@ -223,7 +227,7 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     await user.keyboard(" ");
     expect(screen.getByRole("button", { name: "Choose Fleet" })).toBeInTheDocument();
 
-    await act(async () => answer(GENERAL_OPTIONS.filter((o) => o.name === "Fleet")));
+    await act(async () => answer({ ...GENERAL_OPTIONS, results: GENERAL_ROWS.filter((o) => o.name === "Fleet") }));
     expect(screen.getByRole("button", { name: /^Fleet/ })).toBe(row);
     expect(row).toHaveFocus();
     expect(screen.queryByRole("button", { name: /Toughness/ })).toBeNull();
@@ -495,9 +499,9 @@ describe("Level up · D&D 5e, Tam reaches level 4", () => {
     sheets.fetchSheet.mockResolvedValue(TAM);
     sheets.previewLevelUp.mockImplementation(async (_c, _s, body) => tamPreview(body));
     sheets.rollForSheet.mockResolvedValue({ roll: ROLL, reroll_allowed: false });
-    sheets.fetchLevelOptions.mockResolvedValue([
+    sheets.fetchLevelOptions.mockResolvedValue({ results: [
       { entry_id: GRAPPLER, name: "Grappler", kind: "feat", level: null, summary: "Grapple well.", fields: { category: "general" }, source: { pack_name: "SRD 5.2.1" }, eligible: true },
-    ]);
+    ] });
   });
   afterEach(() => vi.clearAllMocks());
 
@@ -573,7 +577,7 @@ describe("Level up · D&D 5e, Tam reaches level 4", () => {
         hp: { method: "fixed" },
       }),
     );
-    expect(sheets.fetchLevelOptions).toHaveBeenCalledWith("c1", "sheet-tam", { step: "asi_or_feat", level: 4, q: "" });
+    expect(sheets.fetchLevelOptions).toHaveBeenCalledWith("c1", "sheet-tam", { step: "asi_or_feat", level: 4, q: "" }, SIGNAL);
   });
 });
 

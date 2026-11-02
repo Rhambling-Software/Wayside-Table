@@ -74,6 +74,12 @@ describe("Picker", () => {
     expect(screen.getByRole("status")).toHaveTextContent("2 results");
   });
 
+  it("says it is searching, not that nothing matches, while the first answer comes", () => {
+    setup({ results: [], pending: true });
+    expect(screen.getByText("Searching…")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing matches/)).toBeNull();
+  });
+
   it("says so when nothing matches", () => {
     setup({ results: [] });
     expect(screen.getAllByText(/Nothing matches/).length).toBeGreaterThan(0);

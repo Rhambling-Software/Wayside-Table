@@ -33,6 +33,9 @@ const sheets = vi.hoisted(() => ({
   addSheetEntry: vi.fn(),
 }));
 
+// The picker asks with an abort signal as its fourth argument (#1243).
+const SIGNAL = { signal: expect.anything() };
+
 vi.mock("../../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
 vi.mock("../../api/sheets.js", async (importOriginal) => ({ ...(await importOriginal()), ...sheets }));
 vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: { id: "u-priya" } }) }));
@@ -580,7 +583,7 @@ describe("Add to the sheet", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Add from the loaded content: Inventory" }));
     const dialog = await screen.findByRole("dialog", { name: "Add to the sheet" });
     await userEvent.type(within(dialog).getByLabelText("Search the loaded content"), "long");
-    await waitFor(() => expect(sheets.fetchSheetPicker).toHaveBeenLastCalledWith("campaign-1", sheet.id, { q: "long", kind: "", field: "inventory", limit: 20 }), WAIT);
+    await waitFor(() => expect(sheets.fetchSheetPicker).toHaveBeenLastCalledWith("campaign-1", sheet.id, { q: "long", kind: "", field: "inventory", limit: 20 }, SIGNAL), WAIT);
     await userEvent.click(within(dialog).getByRole("button", { name: /^Longsword/ }));
     const card = dialog.querySelector(".picker__card");
     expect(card).toHaveTextContent("1d8 slashing");
