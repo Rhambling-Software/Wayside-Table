@@ -38,7 +38,7 @@ const FILTERS = () => ({
     {
       key: "type",
       label: "Type",
-      type: "choice",
+      type: "multi",
       choices: [
         { value: "class", label: "Class", count: 61 },
         { value: "general", label: "General", count: 12 },
@@ -144,7 +144,7 @@ describe.each(SUITES)("Fit filters · $name", ({ mock, show }) => {
     await waitFor(() => expect(fParams(mock().mock.calls.at(-1))).toEqual({ all: 1 }), WAIT);
     expect(screen.queryByText(/fit Ossian/)).toBeNull();
     expect(screen.queryByText(/ set$/)).toBeNull();
-    expect(screen.getByRole("button", { name: /^Class/ })).toHaveAttribute("aria-pressed", "false");
+    expect(within(screen.getByRole("group", { name: "Filter feats" })).getByRole("button", { name: /^Class/ })).toHaveAttribute("aria-pressed", "false");
   });
 
   it("pages when there is more than one page, and goes back to page 1 after a filter", async () => {
