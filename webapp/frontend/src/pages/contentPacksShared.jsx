@@ -73,9 +73,21 @@ export const STATUS = {
 };
 
 export const plural = (n, word) => {
-  const many = /(s|x|ch|sh)$/.test(word) ? `${word}es` : `${word}s`;
+  // "ancestry" is "ancestries", not "ancestrys" (#1302); "day" stays "days".
+  const many = /(s|x|ch|sh)$/.test(word)
+    ? `${word}es`
+    : /[^aeiou]y$/.test(word)
+      ? `${word.slice(0, -1)}ies`
+      : `${word}s`;
   return `${n} ${n === 1 ? word : many}`;
 };
+
+/**
+ * "v1.2" for a bare number, and the version as given otherwise: a pack built
+ * from "pf2e-8.6.1" or "v2026-10-17" already says what it is, and "vpf2e-8.6.1"
+ * read as a typo (#1302).
+ */
+export const versionLabel = (version) => (/^\d/.test(String(version)) ? `v${version}` : String(version));
 
 /** "214 creatures, 40 hazards" — or the record count, when that is all there is. */
 export function whatsInIt(counts) {
@@ -128,7 +140,7 @@ export function Licence({ licence }) {
       {licence.url && (
         <>
           {" · "}
-          <a href={licence.url} target="_blank" rel="noreferrer noopener">
+          <a className="textlink" href={licence.url} target="_blank" rel="noreferrer noopener">
             terms
           </a>
         </>
@@ -154,7 +166,7 @@ export function PackRow({ pack, campaignId, admin, systemName, importer, turning
       <div className="pk__main">
         <div className="pk__top">
           <span className="pk__name">{pack.name}</span>
-          {pack.version && <span className="faint">v{pack.version}</span>}
+          {pack.version && <span className="faint">{versionLabel(pack.version)}</span>}
           <Chip kind={status.kind}>{status.label}</Chip>
         </div>
         <div className="pk__meta">
