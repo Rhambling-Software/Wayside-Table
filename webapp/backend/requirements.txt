@@ -2,7 +2,7 @@
 # Regenerate with: pip-compile requirements.in
 
 # ── Web framework ──────────────────────────────────────────────────────────────
-fastapi==0.143.0
+fastapi==0.162.0
 uvicorn[standard]==0.52.4
 python-multipart==0.0.33
 
