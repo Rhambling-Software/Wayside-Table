@@ -309,9 +309,8 @@ async def test_local_provider_declares_its_interpolation(tmp_path, fake_http):
 
 @pytest.mark.asyncio
 @pytest.mark.real_asr_probe
-async def test_local_provider_sends_vocabulary_as_initial_prompt(
-    tmp_path, fake_http_v2
-):
+async def test_local_provider_sends_vocabulary_as_hotwords(tmp_path, fake_http_v2):
+    """The v2 server declares hotwords, the default since #1315."""
     audio = tmp_path / "track.wav"
     audio.write_bytes(b"RIFF....")
     provider = LocalWhisperProvider("http://whisper.lan:9000")
@@ -324,7 +323,8 @@ async def test_local_provider_sends_vocabulary_as_initial_prompt(
     )
 
     form = fake_http_v2.captured["data"]
-    assert form["initial_prompt"] == "Quillfeather, Bramblewick"
+    assert form["hotwords"] == "Quillfeather, Bramblewick"
+    assert "initial_prompt" not in form
 
 
 @pytest.mark.asyncio
@@ -365,7 +365,7 @@ async def test_vocabulary_is_truncated_to_the_declared_limit(tmp_path, fake_http
         provider, track_id="t1", audio_path=audio, vocabulary=terms
     )
 
-    sent = fake_http_v2.captured["data"]["initial_prompt"].split(", ")
+    sent = fake_http_v2.captured["data"]["hotwords"].split(", ")
     assert len(sent) == limit
 
 
