@@ -157,13 +157,19 @@ def facet_conditions(
         if flt.type == "multi":
             out.append(
                 or_(
-                    *(ReferenceEntry.facets.contains({flt.key: [v]}) for v in chosen.values)
+                    *(
+                        ReferenceEntry.facets.contains({flt.key: [v]})
+                        for v in chosen.values
+                    )
                 )
             )
         elif flt.type == "choice":
             out.append(
                 or_(
-                    *(ReferenceEntry.facets.contains({flt.key: v}) for v in chosen.values)
+                    *(
+                        ReferenceEntry.facets.contains({flt.key: v})
+                        for v in chosen.values
+                    )
                 )
             )
         elif flt.type == "flag":

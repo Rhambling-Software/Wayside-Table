@@ -406,9 +406,7 @@ async def test_a_sort_is_by_the_number_nulls_last_then_name(
         level=2,
         fields={"rank": 2, "traditions": ["arcane"]},
     )
-    ranked = await gm_client.get(
-        f"{PF}/page", params={"kind": "spell", "sort": "rank"}
-    )
+    ranked = await gm_client.get(f"{PF}/page", params={"kind": "spell", "sort": "rank"})
     assert names(ranked.json()) == [
         "alder",  # 1
         "ash",  # 2, then by name
@@ -533,9 +531,7 @@ async def test_a_malformed_value_is_a_400_with_a_sentence(
 
 
 async def test_an_unknown_sort_is_a_400(gm_client: AsyncClient, db, game_systems):
-    resp = await gm_client.get(
-        f"{PF}/page", params={"kind": "spell", "sort": "price"}
-    )
+    resp = await gm_client.get(f"{PF}/page", params={"kind": "spell", "sort": "price"})
     assert resp.status_code == 400
     assert resp.json() == {"detail": "No such sort: price"}
 
@@ -667,9 +663,7 @@ async def test_the_admin_browse_of_one_pack_filters_whatever_its_status(
         fields={"traditions": ["divine"], "rank": 7},
     )
     base = f"/api/admin/content-packs/{pack.id}/browse"
-    body = (
-        await admin_client.get(f"{base}/filters", params={"kind": "spell"})
-    ).json()
+    body = (await admin_client.get(f"{base}/filters", params={"kind": "spell"})).json()
     assert counts(by_key(body)["tradition"]) == {
         "arcane": 1,
         "divine": 1,
@@ -687,7 +681,9 @@ async def test_the_admin_browse_of_one_pack_filters_whatever_its_status(
     )
     assert bad.status_code == 400
     assert bad.json() == {"detail": "No such filter: nope"}
-    bad = await admin_client.get(f"{base}/filters", params={"kind": "spell", "f_nope": "1"})
+    bad = await admin_client.get(
+        f"{base}/filters", params={"kind": "spell", "f_nope": "1"}
+    )
     assert bad.status_code == 400
 
 
@@ -772,7 +768,9 @@ def test_facets_for_numbers_are_numbers_and_prices_stay_in_copper():
     assert got["bulk"] == 0.1
     assert got["category"] == "gear"
     assert browse_defs.facets_for(_pf(), "item", dict(item, fields={"bulk": True}))
-    assert "bulk" not in browse_defs.facets_for(_pf(), "item", dict(item, fields={"bulk": True}))
+    assert "bulk" not in browse_defs.facets_for(
+        _pf(), "item", dict(item, fields={"bulk": True})
+    )
 
 
 def test_facets_for_reads_a_column_and_accepts_a_decimal_level():
@@ -808,7 +806,9 @@ async def test_refill_recomputes_only_the_stale_rows(db, game_systems):
     plain = await make_entry(db, generic, slug="g", name="G", kind="spell")
     await db.flush()
     before = (
-        await db.execute(select(ReferenceEntry.updated_at).where(ReferenceEntry.id == stale.id))
+        await db.execute(
+            select(ReferenceEntry.updated_at).where(ReferenceEntry.id == stale.id)
+        )
     ).scalar_one()
 
     found = await facet_service.refill_facets(db)
@@ -921,7 +921,8 @@ async def test_an_import_fills_facets_from_the_definition(
 
     # And the browser finds them through the filters straight away.
     page = await admin_client.get(
-        f"{D5}/page", params={"kind": "spell", "f_class": "bard", "f_concentration": "1"}
+        f"{D5}/page",
+        params={"kind": "spell", "f_class": "bard", "f_concentration": "1"},
     )
     assert names(page.json()) == ["ember-lantern"]
 
@@ -960,7 +961,7 @@ def _doc(**filter_overrides):
     "overrides,reason",
     [
         ({"type": "slider"}, "type"),
-        ({"key": "_v"}, "reserved"),
+        ({"key": "_v"}, "match pattern"),
         ({"key": "Bad Key"}, "key"),
         ({"scale": 0.5}, "scale is for range"),
         ({"absent": "x", "type": "multi"}, "absent is for choice"),
@@ -1014,7 +1015,10 @@ def test_the_migration_adds_the_column_and_one_gin_index_and_undoes_both():
     assert len(scripts.get_heads()) == 1
 
     source = (
-        BACKEND_ROOT / "alembic" / "versions" / "b1242c0d1e2f_reference_entries_facets.py"
+        BACKEND_ROOT
+        / "alembic"
+        / "versions"
+        / "b1242c0d1e2f_reference_entries_facets.py"
     ).read_text("utf-8")
     assert "USING gin (facets jsonb_path_ops)" in source
     assert "server_default=sa.text(\"'{}'::jsonb\")" in source

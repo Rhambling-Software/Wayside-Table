@@ -40,7 +40,7 @@ BUILTIN_DIR = Path(__file__).resolve().parent.parent / "sheets" / "builtin"
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / "sheets" / "browse.schema.json"
 
 #: The key under which a record's facets carry the definition version they were
-#: computed from. Filter keys may not use it.
+#: computed from. Filter keys cannot collide with it: they start with a letter.
 VERSION_KEY = "_v"
 
 NAME_SORT = "name"
@@ -100,8 +100,6 @@ class FilterDef(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> "FilterDef":
-        if self.key == VERSION_KEY:
-            raise ValueError(f"filter key {self.key!r} is reserved")
         listy = self.type in ("choice", "multi")
         for name in ("values", "absent", "only", "exclude"):
             if getattr(self, name) is not None and not listy:
@@ -213,10 +211,13 @@ def parse_definition(document: Any) -> BrowseDefinition:
 # ── Loading ───────────────────────────────────────────────────────────────────
 
 
-@lru_cache(maxsize=32)
 def definition_for(system_key: str) -> BrowseDefinition | None:
     """The shipped browse definition of *system_key*, or None (cached)."""
-    key = (system_key or "").strip().lower()
+    return _load((system_key or "").strip().lower())
+
+
+@lru_cache(maxsize=32)
+def _load(key: str) -> BrowseDefinition | None:
     if not _SYSTEM_KEY.match(key):
         return None
     path = BUILTIN_DIR / key / "browse.json"
@@ -271,7 +272,9 @@ def to_number(value: Any) -> int | float | None:
     if value is None or isinstance(value, bool):
         return None
     try:
-        number = Decimal(str(value).strip()) if not isinstance(value, Decimal) else value
+        number = (
+            Decimal(str(value).strip()) if not isinstance(value, Decimal) else value
+        )
     except (InvalidOperation, ValueError):
         return None
     if not number.is_finite():
@@ -411,7 +414,9 @@ def _select(flt: FilterDef, raw: str) -> FilterSelection | None:
             lo=lo / scale if lo is not None else None,
             hi=hi / scale if hi is not None else None,
         )
-    values = tuple(dict.fromkeys(v.strip().lower() for v in raw.split(",") if v.strip()))
+    values = tuple(
+        dict.fromkeys(v.strip().lower() for v in raw.split(",") if v.strip())
+    )
     return FilterSelection(flt, values=values) if values else None
 
 

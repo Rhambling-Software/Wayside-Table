@@ -27,7 +27,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from sqlalchemy import and_, bindparam, func, select
+from sqlalchemy import and_, bindparam, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.content_pack import ContentPack
@@ -61,7 +61,10 @@ async def filters_response(
     admin_pack_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """The body of ``ReferenceFiltersResponse`` as a dict."""
-    sorts = [{"key": s.key, "label": s.label} for s in browse_defs.sorts_for(system_key, kind)]
+    sorts = [
+        {"key": s.key, "label": s.label}
+        for s in browse_defs.sorts_for(system_key, kind)
+    ]
     empty = {"filters": [], "sorts": sorts[:1]}
     declared = browse_defs.filters_for(system_key, kind)
     if not declared:
@@ -89,14 +92,20 @@ async def filters_response(
     narrowed_where = list(narrowed[0]) if narrowed else []
 
     def others(key: str):
-        return and_(*narrowed_where, *search_service.facet_conditions(selection, exclude=key))
+        return and_(
+            *narrowed_where, *search_service.facet_conditions(selection, exclude=key)
+        )
 
     # Which facets any visible record has, ignoring every filter.
-    key_col = func.jsonb_object_keys(ReferenceEntry.facets).column_valued("fk")
+    keys = func.jsonb_object_keys(ReferenceEntry.facets).table_valued("key").lateral()
     present = {
         row[0]
         for row in (
-            await db.execute(_from_entries(select(key_col).distinct()).where(scope_where))
+            await db.execute(
+                _from_entries(select(keys.c.key).distinct())
+                .join(keys, true())
+                .where(scope_where)
+            )
         ).all()
     }
 
@@ -163,16 +172,25 @@ async def _choices(
 ) -> list[dict[str, Any]]:
     """Every value of a choice or multi filter with its count."""
     if flt.type == "multi":
-        value = func.jsonb_array_elements_text(
-            ReferenceEntry.facets[flt.key]
-        ).column_valued("v")
+        elements = (
+            func.jsonb_array_elements_text(ReferenceEntry.facets[flt.key])
+            .table_valued("value")
+            .lateral()
+        )
+        value = elements.c.value
+        inner = (
+            _from_entries(select(value.label("v"), others.label("m")))
+            .join(elements, true())
+            .where(scope_where)
+            .subquery()
+        )
     else:
         value = ReferenceEntry.facets[flt.key].astext
-    inner = (
-        _from_entries(select(value.label("v"), others.label("m")))
-        .where(scope_where)
-        .subquery()
-    )
+        inner = (
+            _from_entries(select(value.label("v"), others.label("m")))
+            .where(scope_where)
+            .subquery()
+        )
     rows = (
         await db.execute(
             select(inner.c.v, func.count().filter(inner.c.m))
@@ -185,17 +203,19 @@ async def _choices(
     declared = flt.choice_values()
     seen = {v for v, _ in declared}
     ordered = [(v, label) for v, label in declared]
-    extra = sorted(
-        (v for v in counts if v not in seen), key=lambda v: (-counts[v], v)
-    )
+    extra = sorted((v for v in counts if v not in seen), key=lambda v: (-counts[v], v))
     if declared:
         ordered += [(v, flt.label_of(v)) for v in extra]
     else:
         ordered = [(v, flt.label_of(v)) for v in extra]
-    return [{"value": v, "label": label, "count": counts.get(v, 0)} for v, label in ordered]
+    return [
+        {"value": v, "label": label, "count": counts.get(v, 0)} for v, label in ordered
+    ]
 
 
-async def refill_facets(db: AsyncSession, system_key: str | None = None) -> dict[str, int]:
+async def refill_facets(
+    db: AsyncSession, system_key: str | None = None
+) -> dict[str, int]:
     """Recompute ``facets`` where ``_v`` is not the system's definition version.
 
     Idempotent, and cheap when nothing is stale (one indexed-free scan of
