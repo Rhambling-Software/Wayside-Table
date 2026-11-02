@@ -23,6 +23,7 @@ import {
   fetchReferenceEntry,
   fetchRuleKinds,
   fetchRulesLibrary,
+  fetchRulesFilters,
   fetchRulesPage,
   listPacks,
 } from "../../api/contentPacks.js";
@@ -107,13 +108,17 @@ function UseInCampaign({ entry, system, onClose }) {
 /* ── Copy a link to it ────────────────────────────────────────────────── */
 
 /** The address that opens this page with `entry` open. */
-export const libraryLink = (system, entry) =>
-  `${window.location.origin}/rules?${new URLSearchParams({
+export const libraryLink = (system, entry, current = new URLSearchParams()) => {
+  const link = new URLSearchParams({
     system: system.key,
     kind: entry.kind,
     q: entry.name,
     open: entry.id,
-  })}`;
+  });
+  // The system's filters and the sort in force carry too (#1242).
+  for (const [k, v] of current) if ((k.startsWith("f_") || k === "sort") && v) link.set(k, v);
+  return `${window.location.origin}/rules?${link}`;
+};
 
 /* ── The page ─────────────────────────────────────────────────────────── */
 
@@ -152,7 +157,7 @@ export default function RulesLibrary() {
   const { query, asking, answered, answer } = search;
 
   const copyLink = async (e) => {
-    const link = libraryLink(system, e);
+    const link = libraryLink(system, e, params);
     try {
       await navigator.clipboard.writeText(link);
       setCopied({ id: e.id, fallback: null });
@@ -194,6 +199,7 @@ export default function RulesLibrary() {
     keep: ["system"],
     fetchKinds: (signal) => fetchRuleKinds(systemKey, null, { signal }),
     fetchPage: ({ signal, ...args }) => fetchRulesPage(systemKey, null, { ...args, signal }),
+    fetchFilters: ({ signal, ...args }) => fetchRulesFilters(systemKey, null, { ...args, signal }),
   });
   const { kind, open, setOpen } = browse;
 

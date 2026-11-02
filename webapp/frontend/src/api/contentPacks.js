@@ -195,6 +195,16 @@ const queryOf = (values) => {
   return params;
 };
 
+/** A system's own filters as query params: `{tradition: "occult,arcane"}` is
+ *  `f_tradition=occult,arcane` (#1242), and `sort` is left out when it is the
+ *  default A to Z. */
+const systemParams = (fvals, sort) => {
+  const out = {};
+  for (const [k, v] of Object.entries(fvals ?? {})) if (v != null && v !== "") out[`f_${k}`] = v;
+  if (sort && sort !== "name") out.sort = sort;
+  return out;
+};
+
 /** The kinds the campaign's packs hold, in the system's order, with counts:
  *  `{kinds: [{kind, label, count, gm_only}], packs: [{id, name, scope}], gm_only_total}`. */
 export const fetchRuleKinds = (systemKey, campaignId, { packId, signal } = {}) =>
@@ -205,7 +215,7 @@ export const fetchRuleKinds = (systemKey, campaignId, { packId, signal } = {}) =
 export const fetchRulesPage = (
   systemKey,
   campaignId,
-  { kind, q, levelMin, levelMax, packId, page = 1, perPage = 50, signal } = {},
+  { kind, q, levelMin, levelMax, packId, fvals, sort, page = 1, perPage = 50, signal } = {},
 ) =>
   request(
     `${referenceBase(systemKey)}/page?${queryOf({
@@ -215,8 +225,31 @@ export const fetchRulesPage = (
       level_min: levelMin,
       level_max: levelMax,
       pack_id: packId,
+      ...systemParams(fvals, sort),
       page,
       per_page: perPage,
+    })}`,
+    { signal },
+  );
+
+/** The filters a kind offers, and its sorts, for the filters already set (#1242):
+ *  `{filters: [{key, label, type: range|choice|multi|flag, unit, replaces,
+ *  choices: [{value, label, count}] | null, range: {min, max} | null, count}],
+ *  sorts: [{key, label}]}`. Choice counts are with the other filters applied. */
+export const fetchRulesFilters = (
+  systemKey,
+  campaignId,
+  { kind, q, levelMin, levelMax, packId, fvals, signal } = {},
+) =>
+  request(
+    `${referenceBase(systemKey)}/filters?${queryOf({
+      campaign_id: campaignId,
+      kind,
+      q,
+      level_min: levelMin,
+      level_max: levelMax,
+      pack_id: packId,
+      ...systemParams(fvals),
     })}`,
     { signal },
   );
@@ -237,15 +270,32 @@ export const fetchPackKinds = (packId, { signal } = {}) =>
   request(`${ADMIN_BASE}/${packId}/browse/kinds`, { signal });
 
 /** One numbered page of a kind in one pack. */
-export const fetchPackPage = (packId, { kind, q, levelMin, levelMax, page = 1, perPage = 50, signal } = {}) =>
+export const fetchPackPage = (
+  packId,
+  { kind, q, levelMin, levelMax, fvals, sort, page = 1, perPage = 50, signal } = {},
+) =>
   request(
     `${ADMIN_BASE}/${packId}/browse/page?${queryOf({
       kind,
       q,
       level_min: levelMin,
       level_max: levelMax,
+      ...systemParams(fvals, sort),
       page,
       per_page: perPage,
+    })}`,
+    { signal },
+  );
+
+/** The filters and sorts of a kind in one pack (#1242); see `fetchRulesFilters`. */
+export const fetchPackFilters = (packId, { kind, q, levelMin, levelMax, fvals, signal } = {}) =>
+  request(
+    `${ADMIN_BASE}/${packId}/browse/filters?${queryOf({
+      kind,
+      q,
+      level_min: levelMin,
+      level_max: levelMax,
+      ...systemParams(fvals),
     })}`,
     { signal },
   );
