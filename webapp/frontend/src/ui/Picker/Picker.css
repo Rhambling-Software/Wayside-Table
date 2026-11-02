@@ -71,3 +71,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* A row that cannot be taken: still readable, and says why in its note (#1243). */
+.picker .list li.is-muted .picker__row {
+  opacity: 0.6;
+}
