@@ -23,6 +23,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Icon, Modal, marked } from "../../ui/index.js";
 import { searchCampaign } from "../../api/search.js";
 import { displayTitle, kindOf } from "./cardKinds.js";
+import { FindBrowse } from "./FindBrowse.jsx";
 
 const DEBOUNCE_MS = 250;
 const SECTION_LABEL = { shelf: "On the shelf", wiki: "In the wiki", rule: "In the rules" };
@@ -39,8 +40,13 @@ function shelfItems(cards, needle, numbers) {
   });
 }
 
-export function Find({ cards, numbers, campaignId, onPickCard, onOpenEntry, onClose }) {
+export function Find({ cards, numbers, campaignId, systemKey = null, onPickCard, onOpenEntry, onClose }) {
   const [value, setValue] = useState("");
+  // Browse the rules (#1243, D316): the same dialog, another view. The query
+  // and the highlighted row live here, so Back puts the search back as it was.
+  const [browsing, setBrowsing] = useState(false);
+  const browseBtnRef = useRef(null);
+  const cameBack = useRef(false);
   const [answer, setAnswer] = useState({ key: null, items: [], failed: false });
   const inputRef = useRef(null);
   const listboxId = useId();
@@ -48,6 +54,13 @@ export function Find({ cards, numbers, campaignId, onPickCard, onOpenEntry, onCl
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  // Back from browse: onto "Browse the rules ›", or the box when it is not drawn.
+  useEffect(() => {
+    if (browsing || !cameBack.current) return;
+    cameBack.current = false;
+    (browseBtnRef.current ?? inputRef.current)?.focus();
+  }, [browsing]);
 
   const query = value.trim();
   const asking = Boolean(campaignId) && query.length >= 2;
@@ -99,6 +112,28 @@ export function Find({ cards, numbers, campaignId, onPickCard, onOpenEntry, onCl
     onClose();
   };
 
+  const backToSearch = () => {
+    cameBack.current = true;
+    setBrowsing(false);
+  };
+  // Escape: out of browse first, out of the dialog second.
+  const escape = () => (browsing ? backToSearch() : onClose());
+
+  const browseButton = (
+    <button ref={browseBtnRef} type="button" className="linkish find__browsebtn"
+      onClick={() => setBrowsing(true)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          onClose();
+        }
+      }}
+    >
+      Browse the rules ›
+    </button>
+  );
+  const hasRules = items.some((i) => i.type === "rule");
+
   const onKeyDown = (e) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -111,14 +146,26 @@ export function Find({ cards, numbers, campaignId, onPickCard, onOpenEntry, onCl
       activate(items[selected]);
     } else if (e.key === "Escape") {
       e.preventDefault();
-      onClose();
+      escape();
     }
   };
 
   let lastType = null;
 
   return (
-    <Modal open onClose={onClose} className="modal--wide find" title={<span className="sr-only">Find</span>}>
+    <Modal open onClose={escape} className="modal--wide find" title={<span className="sr-only">Find</span>}>
+      {browsing ? (
+        <FindBrowse
+          campaignId={campaignId}
+          systemKey={systemKey}
+          onBack={backToSearch}
+          onPick={(r) => {
+            onOpenEntry({ kind: "rule", id: r.id, title: r.name });
+            onClose();
+          }}
+        />
+      ) : (
+        <>
       <div className="find__box">
         <Icon name="search" />
         <input
@@ -154,6 +201,7 @@ export function Find({ cards, numbers, campaignId, onPickCard, onOpenEntry, onCl
               {heading && (
                 <p className="label find__group" role="presentation">
                   {heading}
+                  {item.type === "rule" && systemKey && browseButton}
                 </p>
               )}
               {/* A composite widget's option: the input carries the keyboard
@@ -181,7 +229,12 @@ export function Find({ cards, numbers, campaignId, onPickCard, onOpenEntry, onCl
           );
         })}
       </div>
-      <p className="find__foot">↑↓ to move · Enter to open · Esc to close</p>
+      {systemKey && !hasRules && <p className="find__browse-line">{browseButton}</p>}
+        </>
+      )}
+      <p className="find__foot">
+        {browsing ? "Esc to go back to the search" : "↑↓ to move · Enter to open · Esc to close"}
+      </p>
     </Modal>
   );
 }
