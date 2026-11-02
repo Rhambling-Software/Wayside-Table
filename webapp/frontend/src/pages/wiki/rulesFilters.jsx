@@ -147,7 +147,12 @@ function ChoiceButtons({ f, value, onSet }) {
             onClick={() => toggle(c.value)}
           >
             {c.label}
-            {c.count != null && <span className="fch__n"> {fmt(c.count)}</span>}
+            {c.count != null && (
+              <>
+                {" "}
+                <span className="fch__n">{fmt(c.count)}</span>
+              </>
+            )}
           </button>
         ))}
       </div>

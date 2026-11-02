@@ -148,7 +148,7 @@ beforeEach(() => {
   api.fetchCampaign.mockResolvedValue({ id: "c1", game_system_ref: { key: "pf2e" } });
   packsApi.listPacks.mockResolvedValue([]);
   sheetsApi.fetchEditableSheets.mockResolvedValue([]);
-  rulesApi.searchRules.mockResolvedValue([]);
+  rulesApi.searchRules.mockResolvedValue([{ id: "s-calm", kind: "spell", name: "Calm", source: { pack_name: CORE.name } }]);
   packsApi.fetchRuleKinds.mockResolvedValue(KINDS);
   packsApi.fetchRulesPage.mockImplementation(() => Promise.resolve(PAGE()));
   packsApi.fetchRulesFilters.mockImplementation((s, c, { kind }) =>
