@@ -18,7 +18,7 @@ import { useParams } from "react-router";
 import { Banner, Busy, Button, Chip, InlineError } from "../../ui/index.js";
 import { fetchAdminUsers } from "../../api/auth.js";
 import { fetchGameSystems } from "../../api/gameSystems.js";
-import { enablePack, fetchPackEntry, fetchPackKinds, fetchPackPage, getPack } from "../../api/contentPacks.js";
+import { enablePack, fetchPackEntry, fetchPackFilters, fetchPackKinds, fetchPackPage, getPack } from "../../api/contentPacks.js";
 import { KindOpen, KindsGrid, fmt, useRulesBrowse } from "../wiki/rulesBrowse.jsx";
 import { STATUS, onDay } from "../contentPacksShared.jsx";
 import { AdminDoc } from "./AdminDoc.jsx";
@@ -63,6 +63,7 @@ export default function AdminPackBrowse() {
     scope: packId,
     fetchKinds: (signal) => fetchPackKinds(packId, { signal }),
     fetchPage: ({ signal, ...args }) => fetchPackPage(packId, { ...args, signal }),
+    fetchFilters: ({ signal, ...args }) => fetchPackFilters(packId, { ...args, signal }),
   });
   const entry = { scope: packId, load: (id, signal) => fetchPackEntry(packId, id, { signal }) };
 

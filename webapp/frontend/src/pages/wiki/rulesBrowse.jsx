@@ -20,6 +20,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import ReactMarkdown from "react-markdown";
 import { Busy, Button, Chip, Field, Icon, InlineError, KV, Pager } from "../../ui/index.js";
+import { FilterControl, FilterControls, useNarrow } from "./rulesFilters.jsx";
 import "./Rules.css";
 
 export const DEBOUNCE_MS = 250;
@@ -33,11 +34,31 @@ function useLatest(fn) {
   return ref;
 }
 
-/** "Creature 2", "Condition", "Skill action". */
+/** "Creature 2", "Condition", "Skill action"; a PF2e cantrip is "Cantrip 7",
+ * as the books print it: its level is the rank it heightens to, and "Spell 7"
+ * read as a seventh-rank spell (#1242 render check). */
 export function kindWord(r) {
   const k = String(r.kind ?? "").replace(/_/g, " ");
-  const word = k ? k[0].toUpperCase() + k.slice(1) : "Rule";
+  const cantrip = k === "spell" && (r.traits ?? []).some((t) => String(t).toLowerCase() === "cantrip");
+  const word = cantrip ? "Cantrip" : k ? k[0].toUpperCase() + k.slice(1) : "Rule";
   return r.level != null ? `${word} ${r.level}` : word;
+}
+
+/**
+ * A summary as one plain line. Pack text is markdown (#1301) and a row's
+ * summary is cut from it, so "**Area** 1 cubic foot" showed its asterisks;
+ * a list row has no room for formatting, so the marks are dropped.
+ */
+export function plainSummary(text) {
+  return String(text ?? "")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, " ")
+    .replace(/\*\*(.+?)\*\*|__(.+?)__/g, "$1$2")
+    .replace(/(^|[^*\w])\*(?!\s)(.+?)\*(?!\w)/g, "$1$2")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export const fmt = (n) => Number(n).toLocaleString("en-GB");
@@ -187,7 +208,7 @@ export function Hit({ r, open, onToggle, entry }) {
         <Chip>{kindWord(r)}</Chip>
         {r.visibility === "gm" && <Chip kind="gm">GMs only</Chip>}
       </div>
-      {r.summary && <p className="rules__sum">{r.summary}</p>}
+      {r.summary && <p className="rules__sum">{plainSummary(r.summary)}</p>}
       <p className="faint rules__src">{r.source?.pack_name}</p>
       {open && <EntryOpen hit={r} entry={entry} />}
     </li>
@@ -279,8 +300,16 @@ export function KindOpen({
   entry,
   headingRef,
   backSearch = "",
+  fvals = {},
+  sort = null,
+  sysFilters = null,
 }) {
   const searchId = useId();
+  const foldId = useId();
+  const sortId = useId();
+  const toggleRef = useRef(null);
+  const narrow = useNarrow();
+  const [folded, setFolded] = useState(false);
   const raw = kindInfo?.label ?? String(kind).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
   const lower = raw.toLowerCase();
   const { lvlMin, lvlMax, packId, q } = filters;
@@ -288,12 +317,30 @@ export function KindOpen({
   const pages = data ? Math.max(1, Math.ceil(data.total / (data.per_page || 50))) : 1;
   const hasLevel = lvlMin != null || lvlMax != null;
 
+  // The system's own filters (#1242). A range that `replaces` level (Rank, CR)
+  // takes level's place; the rest follow, in the order the API gives.
+  const sys = sysFilters?.filters ?? [];
+  const sorts = sysFilters?.sorts ?? [];
+  const repl = sys.find((f) => f.replaces === "level") ?? null;
+  const rest = sys.filter((f) => f !== repl);
+  const onSet = (key, value) => onFilter({ [`f_${key}`]: value });
+  const fvalKeys = Object.keys(fvals);
+  const setCount = fvalKeys.length + (hasLevel && !repl ? 1 : 0) + (q ? 1 : 0);
+  const showSet = setCount > 0 && (sys.length > 0 || fvalKeys.length > 0);
+  const clearAll = () =>
+    onFilter({ lvlmin: null, lvlmax: null, q: null, ...Object.fromEntries(fvalKeys.map((k) => [`f_${k}`, null])) });
+  // Folded on a phone: how many of the folded filters are set.
+  const foldSet = rest.filter((f) => fvals[f.key] != null).length;
+  const folds = narrow && rest.length > 0;
+  const sortOn = sort ?? "name";
+
   let body;
   if (!answered) body = <Busy>Loading {lower}…</Busy>;
   else if (answer.failed)
     body = (
       <InlineError onRetry={onRetry}>The {lower} didn’t load. Your filters are kept.</InlineError>
     );
+  else if (folds && folded) body = null;
   else if (!data.items.length)
     body = (
       <p className="rules__none" role="status">
@@ -308,6 +355,25 @@ export function KindOpen({
   else
     body = (
       <>
+        {sorts.length > 1 && (
+          <div className="fsortrow">
+            <label className="fsort" htmlFor={sortId}>
+              Sort
+              <select
+                className="field"
+                id={sortId}
+                value={sortOn}
+                onChange={(e) => onFilter({ sort: e.target.value === "name" ? null : e.target.value })}
+              >
+                {sorts.map((o) => (
+                  <option key={o.key} value={o.key}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
         <ul className="rules__hits">
           {data.items.map((r) => (
             <Hit key={r.id} r={r} open={open === r.id} onToggle={onToggle} entry={entry} />
@@ -341,9 +407,18 @@ export function KindOpen({
           {raw}
         </h2>
         {data && <span className="rk__n">{fmt(data.total)}</span>}
+        {showSet && (
+          <>
+            <span className="faint">· {setCount} set</span>
+            <Button variant="ghost" size="sm" onClick={clearAll}>
+              Clear them
+            </Button>
+          </>
+        )}
       </div>
-      <div className="rkf" role="group" aria-label={`Filter ${lower}`}>
-        {(range || hasLevel) && (
+      <div className={sys.length ? "rkf rkf--sys" : "rkf"} role="group" aria-label={`Filter ${lower}`}>
+        {repl && <FilterControl f={repl} fvals={fvals} onSet={onSet} />}
+        {!repl && (range || hasLevel) && (
           <div className="form__row">
             <span className="label">Level</span>
             <div className="rkf__lvl">
@@ -368,6 +443,7 @@ export function KindOpen({
             </div>
           </div>
         )}
+        {!folds && <FilterControls filters={rest} fvals={fvals} onSet={onSet} />}
         <Field
           className="rkf__q"
           id={searchId}
@@ -381,7 +457,45 @@ export function KindOpen({
           value={qInput}
           onChange={(e) => onQInput(e.target.value)}
         />
+        {folds && (
+          <div>
+            <Button
+              ref={toggleRef}
+              size="sm"
+              aria-expanded={folded}
+              aria-controls={foldId}
+              onClick={() => setFolded((v) => !v)}
+            >
+              {`Filters (${foldSet})`}
+            </Button>
+          </div>
+        )}
       </div>
+      {folds && folded && (
+        <div className="ffold" id={foldId} role="group" aria-label="Filters">
+          <div className="spread">
+            <b>Filters</b>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setFolded(false);
+                toggleRef.current?.focus();
+              }}
+            >
+              Done
+            </Button>
+          </div>
+          <FilterControls filters={rest} fvals={fvals} onSet={onSet} />
+          {showSet && (
+            <p className="ffold__clear">
+              <Button variant="ghost" size="sm" onClick={clearAll}>
+                Clear them
+              </Button>
+            </p>
+          )}
+        </div>
+      )}
       <div aria-live="polite">{body}</div>
     </>
   );
@@ -425,7 +539,7 @@ export function useRulesSearch({ enabled, scope, value, run }) {
  * `fetchKinds(signal)` and `fetchPage(args)` (args: kind, q, levelMin, levelMax,
  * packId, page, signal) answer the stage 1 shapes.
  */
-export function useRulesBrowse({ enabled, scope, fetchKinds, fetchPage, keep = [] }) {
+export function useRulesBrowse({ enabled, scope, fetchKinds, fetchPage, fetchFilters, keep = [] }) {
   const [params, setParams] = useSearchParams();
   const kind = params.get("kind") || null;
   const pageNo = Math.max(1, intParam(params.get("page")) ?? 1);
@@ -434,6 +548,11 @@ export function useRulesBrowse({ enabled, scope, fetchKinds, fetchPage, keep = [
   const packId = params.get("pack") || null;
   const kindQ = (params.get("q") || "").trim();
   const open = params.get("open") || null;
+  // The system's own filters and the sort, in the address (#1242): `f_tradition=occult`.
+  const fvals = {};
+  for (const [k, v] of params) if (k.startsWith("f_") && k.length > 2 && v) fvals[k.slice(2)] = v;
+  const fvalsKey = JSON.stringify(fvals);
+  const sort = params.get("sort") || null;
 
   const keptParams = () => {
     const kept = new URLSearchParams();
@@ -517,7 +636,8 @@ export function useRulesBrowse({ enabled, scope, fetchKinds, fetchPage, keep = [
   const [pageTry, setPageTry] = useState(0);
   const [pageAnswer, setPageAnswer] = useState({ key: null, data: null, failed: false });
   const [range, setRange] = useState({ kind: null, value: null });
-  const pageKey = kind && enabled ? [scope, kind, kindQ, lvlMin, lvlMax, packId, pageNo, pageTry].join("|") : null;
+  const pageKey =
+    kind && enabled ? [scope, kind, kindQ, lvlMin, lvlMax, packId, fvalsKey, sort, pageNo, pageTry].join("|") : null;
   useEffect(() => {
     if (!pageKey) return undefined;
     const ctrl = new AbortController();
@@ -530,6 +650,8 @@ export function useRulesBrowse({ enabled, scope, fetchKinds, fetchPage, keep = [
         // and the selects offer whole numbers. Whole-number levels are unchanged.
         levelMax: lvlMax != null ? lvlMax + 0.999 : lvlMax,
         packId,
+        fvals,
+        sort,
         page: pageNo,
         signal: ctrl.signal,
       })
@@ -546,6 +668,35 @@ export function useRulesBrowse({ enabled, scope, fetchKinds, fetchPage, keep = [
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageKey]);
   const pageAnswered = pageKey != null && pageAnswer.key === pageKey;
+
+  // What the kind offers for the filters set so far: the controls, their
+  // counts and the sorts. A superseded request is aborted; the last answer
+  // stays on screen meanwhile so the row does not jump. A failure leaves the
+  // kind as stage 1 drew it.
+  const filtersFn = useLatest(fetchFilters ?? (() => Promise.resolve(null)));
+  const [filtersAnswer, setFiltersAnswer] = useState({ kind: null, data: null });
+  const filtersKey =
+    kind && enabled && fetchFilters ? [scope, kind, kindQ, lvlMin, lvlMax, packId, fvalsKey].join("|") : null;
+  useEffect(() => {
+    if (!filtersKey) return undefined;
+    const ctrl = new AbortController();
+    filtersFn
+      .current({
+        kind,
+        q: kindQ,
+        levelMin: lvlMin,
+        levelMax: lvlMax != null ? lvlMax + 0.999 : lvlMax,
+        packId,
+        fvals,
+        signal: ctrl.signal,
+      })
+      .then((data) => setFiltersAnswer({ kind, data: data && Array.isArray(data.filters) ? data : null }))
+      .catch((err) => {
+        if (err?.name !== "AbortError") setFiltersAnswer((prev) => (prev.kind === kind ? prev : { kind, data: null }));
+      });
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtersKey]);
 
   // After a page turn the list changes under the pager: put focus at its head.
   const headingRef = useRef(null);
@@ -586,6 +737,9 @@ export function useRulesBrowse({ enabled, scope, fetchKinds, fetchPage, keep = [
       onToggle: setOpen,
       headingRef,
       backSearch,
+      fvals,
+      sort,
+      sysFilters: filtersAnswer.kind === kind ? filtersAnswer.data : null,
     },
   };
 }

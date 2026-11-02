@@ -1,0 +1,263 @@
+{
+  "$defs": {
+    "FilterDef": {
+      "additionalProperties": false,
+      "properties": {
+        "absent": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Absent"
+        },
+        "exclude": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exclude"
+        },
+        "from": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "From",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 60,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "only": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Only"
+        },
+        "replaces": {
+          "anyOf": [
+            {
+              "const": "level",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replaces"
+        },
+        "scale": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scale"
+        },
+        "type": {
+          "enum": [
+            "range",
+            "choice",
+            "multi",
+            "flag"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "maxLength": 20,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/$defs/ValueChoice"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "type",
+        "from"
+      ],
+      "title": "FilterDef",
+      "type": "object"
+    },
+    "KindDef": {
+      "additionalProperties": false,
+      "properties": {
+        "filters": {
+          "items": {
+            "$ref": "#/$defs/FilterDef"
+          },
+          "title": "Filters",
+          "type": "array"
+        },
+        "sorts": {
+          "items": {
+            "$ref": "#/$defs/SortDef"
+          },
+          "title": "Sorts",
+          "type": "array"
+        }
+      },
+      "title": "KindDef",
+      "type": "object"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "system": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "System",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "system",
+        "version"
+      ],
+      "title": "Meta",
+      "type": "object"
+    },
+    "SortDef": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Key",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "label"
+      ],
+      "title": "SortDef",
+      "type": "object"
+    },
+    "ValueChoice": {
+      "additionalProperties": false,
+      "description": "A choice with a label of its own, where the value is not how it reads.",
+      "properties": {
+        "label": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ],
+      "title": "ValueChoice",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "browse": {
+      "$ref": "#/$defs/Meta"
+    },
+    "kinds": {
+      "additionalProperties": {
+        "$ref": "#/$defs/KindDef"
+      },
+      "title": "Kinds",
+      "type": "object"
+    }
+  },
+  "required": [
+    "browse",
+    "kinds"
+  ],
+  "title": "BrowseDefinition",
+  "type": "object"
+}

@@ -6,6 +6,7 @@ Usage (from the project root):
     docker compose exec backend python -m app.cli set_owner --email user@example.com
     docker compose exec backend python -m app.cli db_preflight
     docker compose exec backend python -m app.cli backup_now
+    docker compose exec backend python -m app.cli refill_facets [--system pf2e]
 
 Or via make:
     make set-admin EMAIL=user@example.com
@@ -81,6 +82,21 @@ async def _db_preflight() -> None:
         sys.exit(1)
 
     print("Database preflight passed.")
+
+
+async def _refill_facets(system_key: str | None) -> None:
+    """Recompute the rules browser's filter values (#1242) for the records whose
+    browse definition has changed. The worker runs the same pass at start."""
+    from app.database import AsyncSessionLocal
+    from app.reference import facet_service
+
+    async with AsyncSessionLocal() as db:
+        found = await facet_service.refill_facets(db, system_key)
+        await db.commit()
+    print(
+        f"Refilled {found['refilled']} record(s) "
+        f"({found['checked_systems']} game system(s) with a browse definition)."
+    )
 
 
 async def _backup_now(destination_subpath: str = "") -> None:
@@ -389,6 +405,17 @@ def main() -> None:
         help="Check that the database schema looks sane before a production migration",
     )
 
+    refill_parser = subparsers.add_parser(
+        "refill_facets",
+        help=(
+            "Recompute the rules browser's filter values for records whose "
+            "browse definition has changed (the worker does this at start)"
+        ),
+    )
+    refill_parser.add_argument(
+        "--system", default=None, help="Only this game system key (e.g. pf2e)"
+    )
+
     backup_parser = subparsers.add_parser(
         "backup_now",
         help="Write an immediate pg_dump snapshot under /app/backups",
@@ -429,6 +456,8 @@ def main() -> None:
             sys.exit(1)
     elif args.command == "db_preflight":
         asyncio.run(_db_preflight())
+    elif args.command == "refill_facets":
+        asyncio.run(_refill_facets(args.system))
     elif args.command == "backup_now":
         asyncio.run(_backup_now(args.destination_subpath))
 

@@ -1,0 +1,351 @@
+{
+  "browse": {
+    "id": "pf2e-browse",
+    "system": "pf2e",
+    "version": 1
+  },
+  "kinds": {
+    "spell": {
+      "filters": [
+        {
+          "key": "tradition",
+          "label": "Tradition",
+          "type": "multi",
+          "from": "fields.traditions",
+          "values": [
+            "arcane",
+            "divine",
+            "occult",
+            "primal"
+          ]
+        },
+        {
+          "key": "rank",
+          "label": "Rank",
+          "type": "range",
+          "from": "fields.rank",
+          "replaces": "level"
+        },
+        {
+          "key": "cantrip",
+          "label": "Cantrips",
+          "type": "flag",
+          "from": "fields.cantrip"
+        },
+        {
+          "key": "focus",
+          "label": "Focus spells",
+          "type": "flag",
+          "from": "fields.focus"
+        },
+        {
+          "key": "rarity",
+          "label": "Rarity",
+          "type": "choice",
+          "from": "traits",
+          "only": [
+            "common",
+            "uncommon",
+            "rare",
+            "unique"
+          ],
+          "absent": "common",
+          "values": [
+            "common",
+            "uncommon",
+            "rare",
+            "unique"
+          ]
+        }
+      ],
+      "sorts": [
+        {
+          "key": "name",
+          "label": "A–Z"
+        },
+        {
+          "key": "rank",
+          "label": "Rank"
+        }
+      ]
+    },
+    "creature": {
+      "filters": [
+        {
+          "key": "size",
+          "label": "Size",
+          "type": "choice",
+          "from": "stats.values.size",
+          "values": [
+            {
+              "value": "tiny",
+              "label": "Tiny"
+            },
+            {
+              "value": "small",
+              "label": "Small"
+            },
+            {
+              "value": "medium",
+              "label": "Medium"
+            },
+            {
+              "value": "large",
+              "label": "Large"
+            },
+            {
+              "value": "huge",
+              "label": "Huge"
+            },
+            {
+              "value": "gargantuan",
+              "label": "Gargantuan"
+            }
+          ]
+        },
+        {
+          "key": "traits",
+          "label": "Traits",
+          "type": "multi",
+          "from": "traits",
+          "exclude": [
+            "common",
+            "uncommon",
+            "rare",
+            "unique"
+          ]
+        },
+        {
+          "key": "rarity",
+          "label": "Rarity",
+          "type": "choice",
+          "from": "traits",
+          "only": [
+            "common",
+            "uncommon",
+            "rare",
+            "unique"
+          ],
+          "absent": "common",
+          "values": [
+            "common",
+            "uncommon",
+            "rare",
+            "unique"
+          ]
+        }
+      ],
+      "sorts": [
+        {
+          "key": "name",
+          "label": "A–Z"
+        },
+        {
+          "key": "level",
+          "label": "Level"
+        }
+      ]
+    },
+    "item": {
+      "filters": [
+        {
+          "key": "price",
+          "label": "Price",
+          "type": "range",
+          "from": "fields.price_cp",
+          "scale": 0.01,
+          "unit": "gp"
+        },
+        {
+          "key": "bulk",
+          "label": "Bulk",
+          "type": "range",
+          "from": "fields.bulk"
+        },
+        {
+          "key": "category",
+          "label": "Category",
+          "type": "choice",
+          "from": "fields.category"
+        },
+        {
+          "key": "traits",
+          "label": "Traits",
+          "type": "multi",
+          "from": "traits",
+          "exclude": [
+            "common",
+            "uncommon",
+            "rare",
+            "unique"
+          ]
+        },
+        {
+          "key": "rarity",
+          "label": "Rarity",
+          "type": "choice",
+          "from": "traits",
+          "only": [
+            "common",
+            "uncommon",
+            "rare",
+            "unique"
+          ],
+          "absent": "common",
+          "values": [
+            "common",
+            "uncommon",
+            "rare",
+            "unique"
+          ]
+        }
+      ],
+      "sorts": [
+        {
+          "key": "name",
+          "label": "A–Z"
+        },
+        {
+          "key": "level",
+          "label": "Level"
+        },
+        {
+          "key": "price",
+          "label": "Price"
+        }
+      ]
+    },
+    "feat": {
+      "filters": [
+        {
+          "key": "type",
+          "label": "Type",
+          "type": "choice",
+          "from": "fields.category",
+          "values": [
+            "ancestry",
+            "class",
+            "general",
+            "skill"
+          ]
+        },
+        {
+          "key": "class_or_ancestry",
+          "label": "Class or ancestry",
+          "type": "multi",
+          "from": "traits",
+          "only": [
+            "alchemist",
+            "animist",
+            "barbarian",
+            "bard",
+            "champion",
+            "cleric",
+            "commander",
+            "druid",
+            "exemplar",
+            "fighter",
+            "gunslinger",
+            "inventor",
+            "investigator",
+            "kineticist",
+            "magus",
+            "monk",
+            "oracle",
+            "psychic",
+            "ranger",
+            "rogue",
+            "sorcerer",
+            "summoner",
+            "swashbuckler",
+            "thaumaturge",
+            "witch",
+            "wizard",
+            "aasimar",
+            "android",
+            "anadi",
+            "automaton",
+            "azarketi",
+            "catfolk",
+            "changeling",
+            "conrasu",
+            "dhampir",
+            "duskwalker",
+            "dwarf",
+            "elf",
+            "fetchling",
+            "fleshwarp",
+            "ghoran",
+            "gnome",
+            "goblin",
+            "goloma",
+            "halfling",
+            "half-elf",
+            "half-orc",
+            "hobgoblin",
+            "human",
+            "kashrishi",
+            "kholo",
+            "kitsune",
+            "kobold",
+            "leshy",
+            "lizardfolk",
+            "nagaji",
+            "orc",
+            "ratfolk",
+            "shisk",
+            "shoony",
+            "skeleton",
+            "sprite",
+            "strix",
+            "tengu",
+            "tiefling",
+            "tripkee",
+            "vanara",
+            "vishkanya"
+          ]
+        },
+        {
+          "key": "rarity",
+          "label": "Rarity",
+          "type": "choice",
+          "from": "traits",
+          "only": [
+            "common",
+            "uncommon",
+            "rare",
+            "unique"
+          ],
+          "absent": "common",
+          "values": [
+            "common",
+            "uncommon",
+            "rare",
+            "unique"
+          ]
+        }
+      ],
+      "sorts": [
+        {
+          "key": "name",
+          "label": "A–Z"
+        },
+        {
+          "key": "level",
+          "label": "Level"
+        }
+      ]
+    },
+    "heritage": {
+      "filters": [
+        {
+          "key": "ancestry",
+          "label": "Ancestry",
+          "type": "choice",
+          "from": "fields.ancestry"
+        }
+      ],
+      "sorts": []
+    }
+  }
+}

@@ -266,3 +266,88 @@
 .rule-open__text hr { border: 0; border-top: 1px solid var(--rule); margin: var(--sp-3) 0; }
 .rule-open__text ul,
 .rule-open__text ol { margin: var(--sp-2) 0 0; padding-left: 1.25rem; }
+
+/* A system's own filters (#1242, drawn in lane6g.html, WIKI-15c). */
+.rkf--sys {
+  align-items: flex-start;
+}
+.fgrp {
+  min-width: 0;
+}
+.fch__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  align-items: center;
+}
+.fch {
+  min-height: 32px;
+}
+.fch[aria-pressed="true"],
+.rkf .btn[aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.fch__n {
+  font: 500 var(--step--2) / 1 var(--mono);
+  color: var(--ink-faint);
+  margin-left: 2px;
+}
+.fch[aria-pressed="true"] .fch__n {
+  color: inherit;
+}
+.frng {
+  width: 5.5rem;
+}
+.fflag {
+  display: inline-flex;
+  gap: var(--sp-1);
+  align-items: center;
+  min-height: 32px;
+  margin-right: var(--sp-3);
+}
+.ftag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.ftag__x {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  min-width: 24px;
+  min-height: 24px;
+  color: inherit;
+}
+.ftrait {
+  width: 9rem;
+}
+.fsortrow {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 var(--sp-2);
+}
+.fsort {
+  display: inline-flex;
+  gap: var(--sp-2);
+  align-items: center;
+  font-size: var(--step--1);
+}
+.fsort select {
+  width: auto;
+}
+.ffold {
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--sp-3);
+  margin: var(--sp-2) 0;
+  display: grid;
+  gap: var(--sp-3);
+}
+.ffold .form__row {
+  margin: 0;
+}
+.ffold__clear {
+  margin: 0;
+}

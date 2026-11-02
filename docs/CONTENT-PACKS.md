@@ -30,6 +30,7 @@ operator can actually act from when a rightsholder writes in.
 - [The record fields](#the-record-fields)
 - [What happens on import](#what-happens-on-import)
 - [Searching](#searching)
+- [Browse definitions](#browse-definitions)
 - [Export, and what it withholds](#export-and-what-it-withholds)
 - [Disabling and removing](#disabling-and-removing)
 - [Limits](#limits)
@@ -413,6 +414,67 @@ silently hiding one would make "why can't I find it" unanswerable.
 
 A disabled pack disappears from search and from `GET /api/reference/{id}`
 immediately.
+
+## Browse definitions
+
+The rules browser filters each kind by the game system's own properties: a
+PF2e spell's tradition and rank, a creature's size, an item's price, a 5e
+spell's classes (#1242). Which filters a system has is **data**, in
+`webapp/backend/app/sheets/builtin/<system>/browse.json`, checked against
+`app/sheets/browse.schema.json` (generated from `app/reference/browse_defs.py`
+with `python -m app.reference.browse_defs`; a test fails when it is stale). A
+third system needs a file, not a release. `docs/design/browse-filters.md` has
+the reasoning.
+
+```json
+{
+  "browse": { "id": "pf2e-browse", "system": "pf2e", "version": 1 },
+  "kinds": {
+    "spell": {
+      "filters": [
+        { "key": "tradition", "label": "Tradition", "type": "multi",
+          "from": "fields.traditions", "values": ["arcane", "divine", "occult", "primal"] },
+        { "key": "rank", "label": "Rank", "type": "range",
+          "from": "fields.rank", "replaces": "level" }
+      ],
+      "sorts": [ { "key": "name", "label": "A\u2013Z" }, { "key": "rank", "label": "Rank" } ]
+    }
+  }
+}
+```
+
+A filter has a `key` (its name in `facets` and in `f_<key>`), a `label`, a
+`type` (`range`, `choice`, `multi` or `flag`) and `from`, where the value is: a
+column (`level`, `traits`) or a path (`fields.rank`, `stats.values.size`).
+Optional:
+
+- `values`: the choices, in order, as strings or `{"value", "label"}`. Without
+  it the choices are the values the loaded packs hold, most records first.
+- `absent`: what a record without the field has (PF2e marks rarity only when it
+  is not common, so `"absent": "common"`).
+- `only` / `exclude`: for a `multi` or `choice` over a list such as `traits`,
+  the entries that count, and the ones that never do.
+- `scale` and `unit`: a stored number times `scale` is what the page shows (a
+  price stored in copper, `0.01`, shown as `gp`).
+- `replaces`: `"level"`, when the system's own range takes the generic level
+  filter's place.
+
+A kind's `sorts` may be `name`, `level` (the column) or the key of one of its
+range filters. Text is stored lower-case.
+
+**Facets.** The import writes each record's filter values to
+`reference_entries.facets` (JSONB, one GIN index) with `_v`, the definition's
+`version`. Raise `version` when a definition changes; the worker refills the
+stale rows at start (`app.tasks.content_pack_tasks.refill_facets`), and
+`python -m app.cli refill_facets [--system pf2e]` does the same by hand. A
+filter that no visible record of the kind can fill is not offered.
+
+**The API.** `GET /api/game-systems/{key}/reference/filters?kind=…` (and, for
+one pack, `GET /api/admin/content-packs/{id}/browse/filters`) returns the
+filters with their choices and counts. `/reference/page` and the admin
+`/browse/page` take `f_<key>` (`a,b` for a choice or multi, `lo..hi` for a
+range in the units the page shows, `1` for a flag) and `sort=<key>`. An unknown
+filter or a malformed value is a 400.
 
 ## Export, and what it withholds
 

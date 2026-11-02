@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — each system’s filters</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid--full { grid-template-columns: minmax(0, 1fr); }
+.grid--four { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.grid--four { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.shot--page.shot--short .app { height: 780px; overflow: hidden; }
+.artimg { margin: 0; display: grid; gap: var(--sp-1); }
+.artimg__pic { aspect-ratio: 4 / 3; border-radius: var(--r-3); border: 1px solid var(--rule); display: grid; place-items: center;
+  background: linear-gradient(160deg, var(--accent-soft), var(--paper-sunk)); font: 600 3.5rem/1 var(--serif); color: var(--accent-ink); }
+.artimg figcaption { font-size: var(--step--1); }
+.wfig { margin: var(--sp-4) 0; max-width: 22rem; }
+.wfig .artimg__pic { aspect-ratio: 16 / 9; font-size: 2.5rem; }
+.wfig figcaption { margin-top: var(--sp-1); font-size: var(--step--1); color: var(--ink-soft); font-style: italic; }
+.pstack .artimg__pic { aspect-ratio: 16 / 7; font-size: 2.5rem; }
+.artimg--add { width: 100%; min-height: 6rem; display: flex; align-items: center; justify-content: center; gap: .35rem; cursor: pointer;
+  border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); background: none; color: var(--ink-soft); font: 600 var(--step--1)/1 var(--sans); }
+.refs { list-style: none; counter-reset: ref; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.refs li { counter-increment: ref; display: grid; grid-template-columns: 1.6rem 1.1rem minmax(0, 1fr); gap: var(--sp-2); align-items: baseline; }
+.refs li::before { content: counter(ref) "."; font: 600 var(--step--1)/1 var(--mono); color: var(--ink-faint); }
+.refs__ext { text-align: center; color: var(--ink-soft); }
+.fnref { font: 600 .7em/1 var(--mono); color: var(--accent); margin-left: .1em; }
+.privblock .qbw-gm__label { text-transform: none; letter-spacing: 0; }
+.mirror__row { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--step--1); margin-top: var(--sp-2); }
+.custody { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.custody li { display: flex; gap: var(--sp-3); align-items: baseline; }
+.sg { display: grid; gap: var(--sp-3); justify-items: center; font-size: var(--step--1); }
+.sg__row { display: flex; flex-wrap: wrap; gap: var(--sp-3); justify-content: center; position: relative; padding-top: var(--sp-3); border-top: 1px solid var(--rule-strong); }
+.sg__box { display: grid; gap: .15rem; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule-strong); border-radius: var(--r-2); background: var(--paper-raised); text-align: center; }
+.sg__box--me { border-color: var(--accent); background: var(--accent-soft); }
+.sg__box--rival { border-color: var(--warn); }
+.sg__box--ally { border-color: var(--good); }
+.sg__rel { font: 600 .65rem/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); }
+.hcstill { position: static; animation: none; max-width: 22rem; margin: 0 auto; }
+.owners { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-2); }
+.owner { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; }
+.owner__who { flex: 1 1 12rem; display: grid; gap: .1rem; }
+.owner__who .faint { font-size: var(--step--1); }
+.field--sm { width: auto; padding: .3rem .5rem; font-size: var(--step--1); }
+.drop { display: grid; justify-items: center; gap: var(--sp-2); padding: var(--sp-4); border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); font-size: var(--step--1); }
+.drop .artimg__pic { width: 9rem; font-size: 2.5rem; }
+.vers { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; }
+.ver { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.ver + .ver { border-top: 1px solid var(--rule); }
+.ver__pick { padding-top: .2rem; }
+.ver__main { flex: 1; min-width: 0; display: grid; gap: .2rem; }
+.ver__top { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; font-size: var(--step--1); }
+.ver__prev { font-size: var(--step--1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.cmp__side { border: 1px solid var(--rule); border-radius: var(--r-3); padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.cmp__h { font-size: var(--step--1); margin-bottom: var(--sp-2); }
+.cmp__l { margin: 0; padding: .2rem .4rem; border-radius: var(--r-1); font-size: var(--step--1); }
+.cmp__l--del { background: var(--warn-soft); text-decoration: line-through; }
+.cmp__l--ins { background: var(--good-soft, var(--accent-soft)); }
+.bedlabel { display: block; padding: var(--sp-3) var(--sp-5) 0; font: 600 var(--step--1)/1 var(--sans); color: var(--ink-soft); }
+.grid + .grid, .ask + .grid, .found + .grid { margin-top: var(--sp-6); }
+.grid + .screen__cap, .grid + .ask, .grid + .found { margin-top: var(--sp-5); }
+.screen > h3 { margin-top: var(--sp-6); }
+.screen > h3 + .grid, .screen > h3 + .screen__cap, .screen__cap + .grid { margin-top: var(--sp-3); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+.panelbed .menu { position: static; width: 100%; max-width: 22rem; margin: 0 auto; box-shadow: none; }
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+.typemap { border-collapse: collapse; font-size: var(--step--1); margin: var(--sp-2) 0 0; }
+.typemap th, .typemap td { text-align: left; padding: .35rem var(--sp-3) .35rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.typemap th { font-weight: 600; white-space: nowrap; }
+.edfields { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--sp-2) var(--sp-4); margin: var(--sp-3) 0 var(--sp-4); align-items: start; }
+.edfields .form__row { margin: 0; }
+.edfields__wide { grid-column: 1 / -1; }
+.chiprow { gap: var(--sp-2); align-items: center; }
+.chip__x { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 0 0 .2rem; font: inherit; }
+.edtbl { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+.edtbl th { text-align: left; font-weight: 600; color: var(--ink-soft); padding: 0 var(--sp-2) var(--sp-1) 0; }
+.edtbl td { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; vertical-align: middle; }
+.edtbl .field { width: 100%; }
+.edtbl tr.qbw-gmrow td { background: var(--gm-soft); }
+.statgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-3) var(--sp-4); }
+.statgrp { border: 1px solid var(--rule); border-radius: var(--r-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); margin: 0; min-width: 0; }
+.statgrp legend { font: 600 var(--step--1)/1 var(--sans); padding: 0 .3rem; }
+.statgrp .form__row { margin: var(--sp-2) 0 0; }
+.rows { display: grid; gap: var(--sp-1); }
+.lsug { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.lsug li { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; justify-content: space-between; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); }
+.srcsnip { margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-sunk); font: var(--step--1)/1.6 var(--mono); white-space: pre-wrap; }
+.drop { display: grid; justify-items: center; gap: var(--sp-1); padding: var(--sp-4); border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); font-size: var(--step--1); }
+.cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.cmp__side { min-width: 0; }
+.cmp2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); }
+.cmp2__side { min-width: 0; border: 1px solid var(--rule); border-radius: var(--r-3); padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.cmp2__h { margin: 0 0 var(--sp-2); font-size: var(--step-0); }
+.cmp2__read { max-height: 24rem; overflow: hidden; font-size: var(--step--1); -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
+@container app (max-width: 760px) { .cmp, .cmp2 { grid-template-columns: minmax(0, 1fr); } }
+.props, .relrows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+.prop { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--rule); border-radius: var(--r-3); background: var(--paper-raised); display: grid; gap: var(--sp-1); }
+.prop--busy { opacity: .85; }
+.prop__top { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.prop__note, .prop__src { margin: 0; font-size: var(--step--1); }
+.prop__body { margin: 0; }
+.prop__acts { margin-top: var(--sp-2); }
+.propedit { margin-top: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--rule); }
+.relrow { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); }
+.stages { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin: var(--sp-3) 0; font-size: var(--step--1); }
+.plate { border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; background: var(--paper-sunk); }
+.plate--empty { display: grid; place-items: center; min-height: 12rem; padding: var(--sp-5); }
+.inlineform { gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; }
+.inlineform--block { display: block; padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); margin-bottom: var(--sp-3); }
+.lootled td { padding: var(--sp-2) var(--sp-2) var(--sp-2) 0; border-top: 1px solid var(--rule); }
+.rowacts { white-space: nowrap; text-align: right; }
+.lootled th { white-space: nowrap; }
+@container app (max-width: 640px) {
+  .lootled thead { display: none; }
+  .lootled, .lootled tbody { display: block; }
+  .lootled tr { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); padding: var(--sp-2) 0; border-top: 1px solid var(--rule); }
+  .lootled td { border: 0; padding: 0; }
+  .lootled td:first-child { flex-basis: 100%; font-weight: 600; }
+  .lootled td:empty { display: none; }
+  .lootled td:nth-child(n+3):not(.rowacts):not(:empty)::before { content: '· '; color: var(--ink-faint); }
+  .lootled td.rowacts { flex-basis: 100%; text-align: left; }
+  .lootled td[colspan] { flex-basis: 100%; }
+}
+.rowacts .linkish + .linkish { margin-left: var(--sp-2); }
+.ledgerlist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); font-size: var(--step--1); }
+.ledgerlist li { display: flex; gap: var(--sp-2); align-items: baseline; flex-wrap: wrap; }
+.ledgerlist .linkish { margin-left: auto; }
+.good { color: var(--good); } .bad { color: var(--warn); }
+.dts { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.dt { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); align-items: center; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); font-size: var(--step--1); }
+.dt--wait { border-color: var(--accent); }
+.dt__who { display: grid; }
+.dt__state { display: flex; gap: var(--sp-2); }
+@container app (max-width: 640px) { .dt { grid-template-columns: minmax(0, 1fr); } }
+.objed { list-style: none; margin: 0 0 var(--sp-2); padding: 0; display: grid; gap: var(--sp-2); }
+.objed li { display: flex; gap: var(--sp-2); align-items: center; }
+.objed .field { flex: 1; }
+.pdfprev { border: 1px solid var(--rule); border-radius: var(--r-2); overflow: hidden; }
+.pdfprev__page { aspect-ratio: 3 / 2; display: grid; place-items: center; text-align: center; font: 600 var(--step-1)/1.3 var(--serif); letter-spacing: .08em; background: #f4efe3; color: #2b2418; padding: var(--sp-4); }
+.pdfprev__page span { display: block; font: italic 400 var(--step--1)/1.4 var(--serif); letter-spacing: 0; }
+.pdfprev__bar { display: flex; justify-content: space-between; align-items: center; padding: var(--sp-2) var(--sp-3); background: var(--paper-raised); font-size: var(--step--1); }
+.pieces { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.pieces li { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); }
+.pieces li .faint { flex: 1; font-size: var(--step--1); }
+/* ── Browse the rules (#1240): drawn here, not yet in the kit ─────────── */
+.rk { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--sp-2); margin: var(--sp-3) 0 0; padding: 0; list-style: none; }
+.rk__b { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); width: 100%; min-height: 44px;
+  padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised);
+  color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.rk__b:hover { border-color: var(--accent); }
+.rk__b b { font-weight: 600; }
+.rk__n { font: 500 var(--step--1)/1 var(--mono); color: var(--ink-soft); }
+.rk__note { font-size: var(--step--1); color: var(--ink-faint); margin: var(--sp-2) 0 0; }
+.rkhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); margin-top: var(--sp-4); }
+.rkhead h2 { margin: 0; font-size: var(--step-1); }
+.rkf { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); margin: var(--sp-3) 0; padding: var(--sp-3);
+  border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-sunk); }
+.rkf .form__row { margin: 0; min-width: 0; }
+.rkf__lvl { display: flex; align-items: center; gap: var(--sp-1); }
+.rkf__lvl select { width: auto; }
+.rkf__q { flex: 1 1 14rem; }
+.rkf__packs { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.rl { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.rl li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--sp-3); padding: var(--sp-2) 0; border-bottom: 1px solid var(--rule); }
+.rl__name { min-width: 0; overflow-wrap: anywhere; }
+.rl__lvl { font: 500 var(--step--1)/1.6 var(--mono); color: var(--ink-soft); white-space: nowrap; }
+.rl__sub { grid-column: 1 / -1; font-size: var(--step--1); color: var(--ink-faint); }
+.rl__gm { margin-left: var(--sp-1); }
+.rlmore { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-3); font-size: var(--step--1); color: var(--ink-soft); }
+.rkf__packs .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+/* Stacked on a phone: the search's flex-basis would become its height. */
+@media (max-width: 640px) { .rk { grid-template-columns: 1fr 1fr; } .rkf { flex-direction: column; align-items: stretch; } .rkf__q { flex: none; } }
+.shot--phone .rk { grid-template-columns: 1fr 1fr; }
+.shot--phone .rkf { flex-direction: column; align-items: stretch; }
+.shot--phone .rkf__q { flex: none; }
+
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+<style>
+.libsys { margin-top: var(--sp-4); gap: var(--sp-1); }
+.libsys .btn[aria-pressed="true"], .pgr .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.rlo { grid-column: 1 / -1; margin: var(--sp-2) 0 var(--sp-1); padding: var(--sp-3) var(--sp-4); background: var(--raised, var(--paper)); border: 1px solid var(--rule); border-radius: var(--r-2); }
+.rlo > p { margin: var(--sp-2) 0 0; max-width: 68ch; }
+.rlo .qbw-sb { margin: 0; }
+.rlo__meta { font-size: var(--step--1); }
+.rlo__src { font-size: var(--step--1); }
+.rlo__acts { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; margin-top: var(--sp-3); }
+.rklib { margin: var(--sp-3) 0 0; font-size: var(--step--1); }
+.libuse { grid-column: 1 / -1; margin-top: var(--sp-2); padding: var(--sp-3); border: 1px dashed var(--rule); border-radius: var(--r-2); }
+.pgr { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+</style>
+<style>
+.rkf--sys { align-items: flex-start; }
+.fgrp { min-width: 0; }
+.fch__row { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.fch[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.fch__n { font: 500 var(--step--2)/1 var(--mono); color: var(--ink-faint); margin-left: 2px; }
+.fch[aria-pressed="true"] .fch__n { color: inherit; }
+.frng { width: 5.5rem; }
+.fflag { display: inline-flex; gap: var(--sp-1); align-items: center; min-height: 32px; margin-right: var(--sp-3); }
+.ftag { display: inline-flex; align-items: center; gap: 2px; }
+.ftag__x { border: 0; background: none; cursor: pointer; min-width: 24px; min-height: 24px; color: inherit; }
+.ftrait { width: 9rem; }
+.fsortrow { display: flex; justify-content: flex-end; margin: 0 0 var(--sp-2); }
+.fsort { display: inline-flex; gap: var(--sp-2); align-items: center; font-size: var(--step--1); }
+.fsort select { width: auto; }
+.ffold { border: 1px solid var(--rule); border-radius: var(--r-2); padding: var(--sp-3); margin: var(--sp-2) 0; }
+.pgr { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.pgr .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+</style>
+
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · v4.7.0 · Browse the rules, stage 3 of 4 (#1242)</span>
+      <h1>Each system&rsquo;s own filters</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">Stages 1 and 2 (<a href="lane6e">6e</a>, <a href="lane6f">6f</a>, built) filter every kind by level and
+    search. Real browsing goes by the system&rsquo;s own properties: a spell&rsquo;s tradition and rank, a creature&rsquo;s
+    size and traits, an item&rsquo;s price, a 5e spell&rsquo;s class. Each system declares its filters in a browse
+    definition, data like its sheet definitions, so a third system needs a file rather than a release. The same row
+    appears in a campaign, in the library and in Admin&rsquo;s Browse.</p>
+  <p class="intro">Counts follow the sizes of the starter packs, with the other filters applied; the rows are made up.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#pf2e">Pathfinder 2e</a>
+    <a href="#dnd5e">D&amp;D 5e</a>
+    <a href="#phone">On a phone</a>
+    <a href="#open">Decided</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Decided</h2></div>
+    <p class="prose">Your answers, 2 November (Q199&ndash;Q202), recorded as D310&ndash;D313: the filters as drawn (D310);
+      counts on the choices (D311); the system&rsquo;s filters folded behind &ldquo;Filters (n)&rdquo; on a phone (D312);
+      A&ndash;Z plus level, rank, price or CR where a kind has one (D313).</p>
+  </section>
+
+  <p class="intro" style="margin-top: var(--sp-6)">
+    Also here: <a href="lane6e">6e, stage 1</a> · <a href="lane6f">6f, stage 2</a> · <a href=".">the prototype index</a>.
+  </p>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/wiki.js"></script>
+<script src="shared/shell.js"></script>
+<script src="shared/talk.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, appbar2, rail, footer, sheet } = window.QBS;
+const QB = window.QB, W = window.QBW;
+
+/* The Contents, as lanes 1, 2 and 6a left it. */
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', viewer === 'player' ? 2 : 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', viewer === 'player' ? null : 2, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-Events', 'Events'], ['w-Lore', 'Lore'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+
+/* ── Stills ─────────────────────────────────────────────────────────────── */
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+const wikiCrumb = (...parts) => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Wiki</span>${parts.filter(Boolean).map(p => `<span>›</span><span>${esc(p)}</span>`).join('')}`;
+function appPage(o, doc) {
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? (o.where || 'Wiki') : (o.crumb || wikiCrumb(...(o.parts || []))));
+  window.QBS.config.sections = sectionsFor(o.viewer === 'player' ? 'player' : 'gm');
+  if (o.phone) {
+    const sh = o.sheet ? sheet(o.active || 'wiki', o).replace(' hidden>', '>') : '';
+    return `<div class="app" style="position: relative">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div>${sh}</div>`;
+  }
+  const r = rail(o.active || 'wiki', o);
+  return `<div class="app">${bar}<div class="book book--rail">${r}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}${o && o.danger ? ' btn--danger' : ''}"${o && o.disabled ? ' disabled' : ''}${o && o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}>${t}</button>`;
+const banner = (cls, icon, t, d, acts) => `<div class="banner ${cls}">${ic(icon)}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const quiet = (t, d, acts, icon) => banner('banner--quiet', icon || 'good', t, d, acts);
+const warn = (t, d, acts) => banner('banner--warn', 'warning', t, d, acts);
+const modal = (title, body, acts) => `<div class="panelbed panelbed--pad"><div class="modal">${title ? `<h3>${title}</h3>` : ''}${body}<div class="modal__acts">${acts}</div></div></div>`;
+const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
+const menuBed = inner => `<div class="panelbed panelbed--full">${inner}</div>`;
+const spin = t => `<p class="save"><span class="spin" aria-hidden="true"></span>${t}</p>`;
+const DANA = QB.gm.name;
+const SECTIONS = [];
+
+/* ── The wiki's furniture (Design A's, as look.html ported it) ─────────── */
+const WIKI_GROUPS = ['People', 'Places', 'Groups', 'Things', 'Events', 'Lore', 'Quests'];
+const KIND_GROUPS = new Set(['people', 'places', 'groups', 'things', 'events', 'lore']);
+const GROUP_ICON = { People: 'people', Places: 'places', Groups: 'groups', Things: 'things', Events: 'events', Lore: 'lore', Quests: 'quests' };
+const GROUP_LEAD = {
+  People: 'Everyone the party has met, travelled with, or only heard of.', Places: 'Towns and roads, and the places under them.',
+  Groups: 'Companies, offices and families, and how the party stands with each.', Things: 'What the party carries, has found, or is looking for.',
+  Events: 'What happened, by both clocks: when it happened, and when you learned it.', Lore: 'Handouts, creatures, and what the party has read.',
+};
+const ONE = { People: 'person', Places: 'place', Groups: 'group', Things: 'thing', Events: 'event', Lore: 'page' };
+/* The thirteen built types (WK-119 to WK-131), and the group each sorts into. */
+const TYPE_GROUP = [['People', 'Player character, NPC, Deity'], ['Places', 'Settlement, Country, Geography'],
+  ['Groups', 'Organization, Business'], ['Things', 'Artifact'], ['Events', 'Historical event'], ['Lore', 'Creature, Concept, Document']];
+const artVis = a => a.handout ? (a.handout.reveal ? (a.handout.reveal.to === 'everyone' ? 'all' : { only: a.handout.reveal.to }) : 'gm') : (a.vis || 'all');
+const isGM = st => st.viewer !== 'player';
+const wo = (st, extra) => Object.assign({ view: isGM(st) ? 'gm' : 'player', viewer: st.wviewer || 'Ossian Vale', compact: !!st.phone, idPrefix: st.idp }, extra || {});
+const sees = (a, st) => !!a && W.can(artVis(a), wo(st));
+const wsec = (label, html, head) => `<section class="sec"><div class="sec__head"><h2>${label}</h2>${head || ''}</div>${html}</section>`;
+const GM = { viewer: 'gm', idp: 'g' }, PRIYA = { viewer: 'player', wviewer: 'Ossian Vale', idp: 'p' };
+const st = (base, extra) => Object.assign({}, base, extra || {});
+
+/* ══ The party's world: pieces the sections share ══════════════════════ */
+const artById = id => QB.wiki.articles.find(a => a.id === id) || null;
+const T = window.QBT;
+const PARTY = 'lowmoor-irregulars';
+const first = html => html.replace('<section class="sec">', '<section class="sec sec--first">');
+const pageHead = (label, h, lead, extra) => `<span class="label">${label}</span><div class="spread" style="align-items: flex-start; flex-wrap: wrap"><h1>${h}</h1>${extra || ''}</div><p class="doc__lead">${lead}</p>`;
+const err = t => `<p class="form__err" style="margin: var(--sp-2) 0 0">${ic('warning')} <span>${t}</span></p>`;
+
+/* ══ WIKI-15b · browsing the rules (#1240) ═════════════════════════════ */
+/* Counts and rows are made up for the drawing: the real ones are whatever
+   the campaign's packs hold. `gm` is how many of a kind only a GM sees. */
+const CORE = 'Pathfinder 2e core (ORC)', OURS = 'The Amberwake Accord’s own';
+const KINDS = [
+  { k: 'Spells', n: 1486 }, { k: 'Creatures', n: 1152, gm: 3, ours: 4 }, { k: 'Feats', n: 1830 },
+  { k: 'Equipment', n: 1032, ours: 2 }, { k: 'Actions', n: 210 }, { k: 'Conditions', n: 43 },
+  { k: 'Ancestries', n: 46 }, { k: 'Heritages', n: 254 }, { k: 'Backgrounds', n: 96 },
+  { k: 'Classes', n: 27 }, { k: 'Rules', n: 118 },
+];
+const CREATURES = [
+  ['Animated broom', -1, 'Construct · Mindless', CORE], ['Blackfen adder', 3, 'Animal · Amphibious', OURS, true],
+  ['Bog mummy', 5, 'Undead · Mummy', CORE], ['Brine shark', 3, 'Animal · Aquatic', CORE],
+  ['Cinder mephit', 1, 'Elemental · Fire', CORE], ['Drowned sailor', 2, 'Undead · Aquatic', OURS, true],
+  ['Giant marsh leech', 1, 'Animal · Amphibious', CORE], ['Harbour rat swarm', 1, 'Animal · Swarm', CORE],
+  ['Kelp strangler', 4, 'Plant · Aquatic', CORE], ['Mud elemental', 5, 'Elemental · Earth · Water', CORE],
+  ['Reef drake', 6, 'Dragon · Amphibious', CORE], ['Salt wight', 7, 'Undead · Wight', OURS, true],
+  ['Tidecaller hag', 9, 'Hag · Humanoid', OURS], ['Wreck golem', 11, 'Construct · Golem · Mindless', CORE],
+];
+const fmt = n => n.toLocaleString('en-GB');
+const ruleA = name => `<a href="#" class="qbw-link qbw-link--rules">${esc(name)}<span class="qbw-rtag" aria-hidden="true">Rules</span><span class="qbw-vh"> (rules entry)</span></a>`;
+const gmChip = `<span class="chip chip--gm rl__gm">GMs only</span>`;
+const lvlSel = (id, label, v) => `<label class="qbw-vh" for="${id}">${label}</label><select class="field" id="${id}"><option>${v}</option></select>`;
+const licence = two => `<p class="faint" style="font-size: var(--step--1); margin-top: var(--sp-4)">${esc(CORE)} &middot; used under the ORC licence: &ldquo;This product uses material from the Pathfinder Second Edition Remaster Core, under the ORC License.&rdquo;${two ? ` ${esc(OURS)} is this campaign&rsquo;s, made by Dana.` : ''} Shown here, to members, and on no public page (D64). <button type="button" class="linkish">Licences &amp; notices</button></p>`;
+
+/* The page. o.kind: a kind opened (else the kinds); o.two: two packs loaded;
+   o.state: 'none' | 'empty' | 'failed'; o.q: typed in the search box. */
+function browseDoc(s, o) {
+  o = o || {};
+  const gm = isGM(s), id = s.idp + (o.kind ? 'k' : 'b');
+  const head = pageHead('The wiki · Rules & bestiary', 'Rules & bestiary',
+    o.two ? `The game system’s rules and creatures, from ${esc(CORE)} and this campaign’s own pack, and this table’s house rules.`
+      : 'The game system’s rules and creatures, from its content pack, and this table’s house rules.',
+    gm ? b(`${ic('add')} A house rule`, { ghost: true }) : '');
+  if (o.state === 'none') {
+    return `<div class="doc">${head}<p class="muted" style="margin: var(--sp-4) 0 0">No rules loaded yet. A GM loads a game system’s content pack in Settings → Content packs.</p></div>`;
+  }
+  const search = (label, value, ph) => `<div class="wsearch" style="margin-top: var(--sp-4)"><label class="label" for="q${id}">${ic('search')} ${label}</label><input class="field" id="q${id}" value="${esc(value || '')}" placeholder="${ph}"></div>`;
+  if (!o.kind) {
+    const tiles = KINDS.map(x => {
+      const n = gm ? x.n : x.n - (x.gm || 0);
+      return `<li><button type="button" class="rk__b"><b>${x.k}</b><span class="rk__n">${fmt(n)}</span></button></li>`;
+    }).join('');
+    return `<div class="doc">${head}
+      ${search('Search the rules', '', 'A name, or a word from the text')}
+      <div class="rkhead"><h2>Browse</h2><span class="faint">${o.two ? `${esc(CORE)} and ${esc(OURS)}` : esc(CORE)}</span></div>
+      <ul class="rk">${tiles}</ul>
+      ${o.lib ? `<p class="rklib"><a href="#">The whole library &rsaquo;</a> <span class="faint">everything this server has loaded for Pathfinder 2e, without this campaign&rsquo;s own pack</span></p>` : ''}
+      ${gm ? `<p class="rk__note">Counts include ${KINDS.reduce((t, x) => t + (x.gm || 0), 0)} entries only GMs see.</p>` : ''}
+      <section class="sec"><h2>House rules</h2><ul class="qbw qbw-rows"><li class="qbw-row"><span class="qbw-row__main"><a href="#">Hero points carry over</a> <span class="faint">Lore</span><span class="qbw-row__sum">An ordinary page, written by Dana (IS-069).</span></span></li></ul></section>
+      ${licence(o.two)}</div>`;
+  }
+  /* A kind opened: creatures, A–Z. */
+  const seen = CREATURES.filter(r => gm || !r[4]).filter(r => o.two || r[3] === CORE);
+  const kind = KINDS.find(x => x.k === 'Creatures');
+  const total = (gm ? kind.n : kind.n - kind.gm) - (o.two ? 0 : kind.ours);
+  const q = (o.q || '').toLowerCase();
+  const rows = q ? seen.filter(r => r[0].toLowerCase().includes(q)) : seen;
+  const packs = o.two ? `<div class="form__row"><span class="label">Pack</span><div class="rkf__packs" role="group" aria-label="Pack">${b('Both', { pressed: true })}${b(esc(CORE), { pressed: false })}${b(esc(OURS), { pressed: false })}</div></div>` : '';
+  const filters = `<div class="rkf" role="group" aria-label="Filter creatures">
+      <div class="form__row"><span class="label">Level</span><div class="rkf__lvl">${lvlSel(`lf${id}`, 'Lowest level', o.state === 'empty' ? '21' : 'Any')}<span>to</span>${lvlSel(`lt${id}`, 'Highest level', o.state === 'empty' ? '25' : 'Any')}</div></div>
+      ${packs}
+      <div class="form__row rkf__q"><label class="label" for="q${id}">${ic('search')} Search creatures</label><input class="field" id="q${id}" value="${esc(o.q || '')}" placeholder="A name, or a word from the text"></div>
+    </div>`;
+  let body;
+  if (o.state === 'failed') {
+    body = `<div class="rlmore" role="alert">${ic('warning')} <span>The creatures didn’t load. Your filters are kept.</span> ${b('Try again')}</div>`;
+  } else if (o.state === 'empty') {
+    body = `<p class="qbw-empty" role="status">No creatures between level 21 and 25. ${b('Clear the level', { ghost: true })}</p>`;
+  } else {
+    const list = rows.map(r => `<li><span class="rl__name">${ruleA(r[0])}${r[4] ? gmChip : ''}</span><span class="rl__lvl">Creature ${r[1]}</span><span class="rl__sub">${esc(r[2])}${o.two ? ` · ${esc(r[3])}` : ''}</span></li>`).join('');
+    const more = q ? `<span role="status">${rows.length === 1 ? 'One creature matches' : `${rows.length} creatures match`} “${esc(o.q)}”.</span>`
+      : `<span>Showing ${rows.length} of ${fmt(total)}, A to Z.</span>${b('Show more')}`;
+    body = `<ul class="rl">${list}</ul><div class="rlmore">${more}</div>`;
+  }
+  return `<div class="doc">${head}
+    <p style="margin: var(--sp-4) 0 0"><button type="button" class="linkish">‹ All kinds</button></p>
+    <div class="rkhead"><h2>Creatures</h2><span class="rk__n">${fmt(total)}</span></div>
+    ${filters}${body}
+    ${licence(o.two)}</div>`;
+}
+const bed = html => docBed(html.replace('<div class="doc">', '<div>'));
+
+/* ══ WIKI-15c · each system's own filters (#1242) ══════════════════════ */
+/* Counts follow the starter packs' sizes (the #1242 report), with the other filters applied; rows are made up. */
+const SECTIONS6G = [];
+const chip = (label, n, on) => `<button type="button" class="btn btn--sm fch" aria-pressed="${on ? 'true' : 'false'}">${esc(label)}${n != null ? ` <span class="fch__n">${fmt(n)}</span>` : ''}</button>`;
+const chips = (label, items, id) => `<div class="form__row fgrp"><span class="label" id="${id}">${label}</span><div class="fch__row" role="group" aria-labelledby="${id}">${items.map(([l, n, on]) => chip(l, n, on)).join('')}</div></div>`;
+const range = (label, id, lo, hi, unit) => `<div class="form__row fgrp"><span class="label">${label}</span><div class="rkf__lvl"><label class="qbw-vh" for="${id}a">Lowest</label><input class="field frng" id="${id}a" value="${lo}" inputmode="decimal"><span>to</span><label class="qbw-vh" for="${id}b">Highest</label><input class="field frng" id="${id}b" value="${hi}" inputmode="decimal">${unit ? `<span class="faint">${unit}</span>` : ''}</div></div>`;
+const flag = (label, on) => `<label class="fflag"><input type="checkbox"${on ? ' checked' : ''}> ${label}</label>`;
+const flags = (items) => `<div class="form__row fgrp"><span class="label">Only</span><div class="fch__row">${items.map(([l, on]) => flag(l, on)).join('')}</div></div>`;
+const sortSel = (id, opts) => `<label class="fsort"><span class="faint">Sort</span> <select class="field" id="${id}">${opts.map(o => `<option>${o}</option>`).join('')}</select></label>`;
+const qBox = (id, kind) => `<div class="form__row rkf__q"><label class="label" for="${id}">${ic('search')} Search ${kind}</label><input class="field" id="${id}" placeholder="A name, or a word from the text"></div>`;
+const traitPick = (id, picked) => `<div class="form__row fgrp"><label class="label" for="${id}">Traits</label><div class="fch__row">${picked.map(t => `<span class="chip ftag">${esc(t)} <button type="button" class="ftag__x" aria-label="Remove ${esc(t)}">×</button></span>`).join('')}<input class="field ftrait" id="${id}" placeholder="Add a trait"></div></div>`;
+const listOf = (rows, lvlWord) => `<ul class="rl">${rows.map(r => `<li><span class="rl__name">${ruleA(r[0])}</span><span class="rl__lvl">${lvlWord} ${r[1]}</span><span class="rl__sub">${esc(r[2])}</span></li>`).join('')}</ul>`;
+const pager = (shown, total, word) => `<div class="rlmore"><span>Page 1 of ${Math.max(1, Math.ceil(total / 50))} &middot; ${fmt(total)} ${word}</span><nav class="pgr" aria-label="Pages">${b('Previous', { disabled: true })}${b('1', { pressed: true })}${total > 50 ? b('2') + b('Next') : b('Next', { disabled: true })}</nav></div>`;
+function kindDoc(o) {
+  const set = o.set ? ` <span class="faint">&middot; ${o.set} set</span> ${b('Clear them', { ghost: true })}` : '';
+  return `<div class="doc"><p style="margin: 0"><button type="button" class="linkish">‹ All kinds</button></p>
+    <div class="rkhead"><h2>${o.title}</h2><span class="rk__n">${fmt(o.total)}</span>${set}</div>
+    <div class="rkf rkf--sys" role="group" aria-label="Filter ${o.title.toLowerCase()}">${o.filters}</div>
+    <div class="fsortrow">${o.sort || ''}</div>
+    ${o.body}</div>`;
+}
+const SPELLS_PF = [['Befuddle', 1, 'Occult · Arcane · Mental'], ['Blood vendetta', 2, 'Occult · Arcane, Divine · Curse'], ['Calm', 2, 'Occult · Divine, Primal · Emotion'], ['Charm', 1, 'Occult · Arcane, Primal · Incapacitation'], ['Command', 1, 'Occult · Arcane, Divine · Auditory'], ['Fear', 1, 'Occult · Arcane, Divine, Primal · Emotion'], ['Mind reading', 3, 'Occult · Arcane · Uncommon']];
+const pfSpells = (id) => kindDoc({ title: 'Spells', total: 211, set: 2,
+  filters: range('Rank', id + 'r', '1', '3') + chips('Tradition', [['Arcane', 263], ['Divine', 171], ['Occult', 211, true], ['Primal', 198]], id + 't')
+    + flags([['Cantrips', false], ['Focus spells', false]]) + chips('Rarity', [['Common', 189], ['Uncommon', 20], ['Rare', 2], ['Unique', 0]], id + 'y') + qBox(id + 'q', 'spells'),
+  sort: sortSel(id + 's', ['A–Z', 'Rank']), body: listOf(SPELLS_PF, 'Spell') + pager(7, 211, 'spells') });
+const CREAT_PF = [['Bog mummy', 5, 'Medium · Undead · Mummy'], ['Drowned sailor', 3, 'Medium · Undead · Aquatic'], ['Ghoul', 3, 'Medium · Undead · Ghoul'], ['Salt wight', 7, 'Medium · Undead · Wight'], ['Zombie brute', 4, 'Medium · Undead · Zombie · Mindless']];
+const pfCreatures = (id) => kindDoc({ title: 'Creatures', total: 14, set: 3,
+  filters: range('Level', id + 'l', '3', '8') + chips('Size', [['Tiny', 0], ['Small', 2], ['Medium', 14, true], ['Large', 6], ['Huge', 1], ['Gargantuan', 0]], id + 'z')
+    + traitPick(id + 'tr', ['Undead']) + chips('Rarity', [['Common', 12], ['Uncommon', 2], ['Rare', 0], ['Unique', 0]], id + 'y') + qBox(id + 'q', 'creatures'),
+  sort: sortSel(id + 's', ['A–Z', 'Level']), body: listOf(CREAT_PF, 'Creature') + pager(5, 14, 'creatures') });
+const ITEMS_PF = [['Climbing kit', 0, '0.5 gp · Bulk 1 · Gear'], ['Healer’s toolkit', 0, '5 gp · Bulk 1 · Gear'], ['Silver dagger', 0, '2 gp · Bulk L · Weapon'], ['Thieves’ toolkit', 0, '3 gp · Bulk L · Gear']];
+const pfItems = (id) => kindDoc({ title: 'Equipment', total: 38, set: 2,
+  filters: range('Level', id + 'l', 'Any', 'Any') + range('Price', id + 'p', '0', '5', 'gp') + `<div class="form__row fgrp"><label class="label" for="${id}b">Bulk, at most</label><select class="field" id="${id}b"><option>Any</option><option>L (light)</option><option selected>1</option><option>2</option></select></div>`
+    + chips('Category', [['Armor', 2], ['Consumable', 41], ['Gear', 38, true], ['Shield', 3], ['Weapon', 30], ['Worn', 4]], id + 'c') + chips('Rarity', [['Common', 37], ['Uncommon', 1], ['Rare', 0]], id + 'y') + qBox(id + 'q', 'equipment'),
+  sort: sortSel(id + 's', ['A–Z', 'Level', 'Price']), body: listOf(ITEMS_PF, 'Item') + pager(4, 38, 'items') });
+const SPELLS_5E = [['Chromatic orb', 1, 'Evocation · Sorcerer, Wizard · Concentration? no'], ['Detect magic', 1, 'Divination · Ritual · Concentration'], ['Hold person', 2, 'Enchantment · Concentration'], ['Invisibility', 2, 'Illusion · Concentration'], ['Fly', 3, 'Transmutation · Concentration']].map(r => [r[0], r[1], r[2].replace(' · Concentration? no', '')]);
+const dndSpells = (id) => kindDoc({ title: 'Spells', total: 41, set: 3,
+  filters: range('Level', id + 'l', '1', '3') + `<div class="form__row fgrp"><label class="label" for="${id}sc">School</label><select class="field" id="${id}sc"><option>Any</option><option>Abjuration</option><option>Divination</option><option>Evocation</option></select></div>`
+    + chips('Class', [['Bard', 22], ['Cleric', 19], ['Druid', 21], ['Paladin', 9], ['Ranger', 10], ['Sorcerer', 33], ['Warlock', 14], ['Wizard', 41, true]], id + 'c')
+    + flags([['Ritual', false], ['Concentration', true]]) + qBox(id + 'q', 'spells'),
+  sort: sortSel(id + 's', ['A–Z', 'Level']), body: listOf(SPELLS_5E, 'Level') + pager(5, 41, 'spells') });
+const dndItems = (id) => kindDoc({ title: 'Equipment', total: 203,
+  filters: chips('Category', [['Armor', 13], ['Consumable', 6], ['Gear', 91], ['Mount', 8], ['Tool', 39], ['Weapon', 44], ['Wondrous', 2]], id + 'c') + qBox(id + 'q', 'equipment'),
+  body: listOf([['Abacus', '', 'Gear · 2 gp'], ['Acid (vial)', '', 'Consumable · 25 gp'], ['Alchemist’s supplies', '', 'Tool · 50 gp']], '') + pager(3, 203, 'items') });
+function phoneDoc(open) {
+  const fold = open
+    ? `<div class="ffold ffold--open"><div class="spread"><b>Filters</b>${b('Done', { primary: true })}</div>${chips('Tradition', [['Arcane', 263], ['Divine', 171], ['Occult', 211, true], ['Primal', 198]], 'pht') + flags([['Cantrips', false], ['Focus spells', false]]) + chips('Rarity', [['Common', 189], ['Uncommon', 20], ['Rare', 2], ['Unique', 0]], 'phy')}<p style="margin: var(--sp-3) 0 0">${b('Clear them', { ghost: true })}</p></div>`
+    : '';
+  return `<div class="doc"><p style="margin: 0"><button type="button" class="linkish">‹ All kinds</button></p>
+    <div class="rkhead"><h2>Spells</h2><span class="rk__n">211</span></div>
+    <div class="rkf">${range('Rank', 'phr', '1', '3')}${qBox('phq', 'spells')}<div>${b(`Filters (1)`, { pressed: open })}</div></div>
+    ${fold}${open ? '' : listOf(SPELLS_PF.slice(0, 5), 'Spell') + pager(5, 211, 'spells')}</div>`;
+}
+
+SECTIONS6G.push(`<section class="screen" id="pf2e">
+  <div class="screen__head"><span class="sid">WIKI-15c</span><h2>Pathfinder 2e: a kind&rsquo;s own filters</h2></div>
+  <p class="screen__cap">#1242, stage 3 of 4. An open kind&rsquo;s filter row gains the system&rsquo;s own filters, in the
+    order the system&rsquo;s browse definition gives them. Choices show how many records each would leave, with the other
+    filters applied; a choice that would leave none reads 0 and stays, so the row doesn&rsquo;t jump. Everything set is in
+    the address, so a filtered list can be linked.</p>
+  <div class="grid grid--full">
+    ${shot('Spells: occult, rank 1 to 3', 'Rank takes the place of Level: one number, one range. Two set; “Clear them” resets both.', appPage({ viewer: 'gm', active: 'w-rules', parts: ['Rules & bestiary', 'Spells'] }, pfSpells('g1')), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Creatures: Medium undead, level 3 to 8', 'Traits are picked by typing (there are 111); Size runs Tiny to Gargantuan, not A–Z.', bed(pfCreatures('g2')))}
+    ${shot('Equipment: gear under 5 gp, Bulk 1 or less', 'Price shows in gold (it is stored in copper); L is light Bulk.', bed(pfItems('g3')))}
+  </div>
+</section>`);
+
+SECTIONS6G.push(`<section class="screen" id="dnd5e">
+  <div class="screen__head"><span class="sid">WIKI-15c</span><h2>D&amp;D 5e: the same row, its own filters</h2></div>
+  <p class="screen__cap">The same parts, declared differently. A filter whose field no loaded record has is not shown:
+    the SRD pack has no magic items, so Equipment offers no Rarity or Attunement until a pack that has them is loaded.</p>
+  <div class="grid grid--pair">
+    ${shot('Spells: wizard, concentration, level 1 to 3', 'Class lists and the ritual and concentration marks are the 5e pack’s own.', bed(dndSpells('g4')))}
+    ${shot('Equipment: category only', 'Rarity and Attunement are declared, and hidden: no record here has them.', bed(dndItems('g5')))}
+  </div>
+</section>`);
+
+SECTIONS6G.push(`<section class="screen" id="phone">
+  <div class="screen__head"><span class="sid">WIKI-15c</span><h2>On a phone</h2></div>
+  <p class="screen__cap">Level (or Rank) and search stay out; the system&rsquo;s filters fold behind &ldquo;Filters (1)&rdquo;,
+    counting how many are set.</p>
+  <div class="grid">
+    ${shot('Folded', '', appPage({ viewer: 'gm', active: 'w-rules', parts: ['Rules & bestiary', 'Spells'], phone: true }, phoneDoc(false)), 'shot--phone shot--page')}
+    ${shot('Open', '“Done” shows the list.', appPage({ viewer: 'gm', active: 'w-rules', parts: ['Rules & bestiary', 'Spells'], phone: true }, phoneDoc(true)), 'shot--phone shot--page')}
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS6G.join('');
+
+/* ── Reviewer's controls ─────────────────────────────────────────────── */
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) {
+    document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {}
+    sync(); return;
+  }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) {
+    document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {}
+    window.__qbMode(); sync();
+  }
+});
+sync();
+W.mount(document.querySelector('[data-lane]'));
+})();
+</script>
+</body>
+</html>

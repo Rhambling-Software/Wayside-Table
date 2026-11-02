@@ -23,10 +23,44 @@ import logging
 import uuid
 from pathlib import Path
 
+from celery.signals import worker_ready
+
 from app.database import task_session
 from app.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
+
+
+@celery_app.task(name="app.tasks.content_pack_tasks.refill_facets")
+def refill_facets() -> dict:
+    """Recompute the browse ``facets`` of any record whose ``_v`` is not its
+    game system's browse-definition version (#1242).
+
+    Queued once at worker start (:func:`_on_worker_ready`), so an install fills
+    the column by itself after the upgrade and a changed definition reaches
+    old rows. Idempotent and cheap when nothing is stale: several workers each
+    queuing it cost one scan.
+    """
+    return asyncio.run(_refill_facets_async())
+
+
+async def _refill_facets_async() -> dict:
+    from app.reference import facet_service
+
+    async with task_session() as db:
+        found = await facet_service.refill_facets(db)
+        await db.commit()
+    if found["refilled"]:
+        logger.info("Browse facets: refilled %s record(s)", found["refilled"])
+    return found
+
+
+@worker_ready.connect
+def _on_worker_ready(**_kwargs) -> None:
+    try:
+        refill_facets.delay()
+    except Exception:  # a broker hiccup must never stop a worker starting
+        logger.warning("Could not queue the browse-facets refill", exc_info=True)
 
 
 @celery_app.task(name="app.tasks.content_pack_tasks.import_content_pack")

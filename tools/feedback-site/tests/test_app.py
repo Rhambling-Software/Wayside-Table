@@ -252,6 +252,7 @@ def test_every_shared_file_a_mockup_loads_has_a_route(client, app_module):
     ("/prototype/lane6d", "text/html; charset=utf-8"),
     ("/prototype/lane6e", "text/html; charset=utf-8"),
     ("/prototype/lane6f", "text/html; charset=utf-8"),
+    ("/prototype/lane6g", "text/html; charset=utf-8"),
     ("/prototype/lane7", "text/html; charset=utf-8"),
     ("/prototype/lane8", "text/html; charset=utf-8"),
     ("/prototype/lane9", "text/html; charset=utf-8"),
