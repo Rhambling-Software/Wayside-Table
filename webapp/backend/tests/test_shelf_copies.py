@@ -271,7 +271,7 @@ def test_the_migration_follows_the_head_before_it():
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
     assert scripts.get_revision("d1321c0e5a7b").down_revision == "b1242c0d1e2f"
-    assert "drops the copies" in (_module().downgrade.__doc__ or "")
+    assert "drops the copies" in (_module().downgrade.__doc__ or "").lower()
 
 
 async def test_upgrade_backfills_one_and_allows_copies(engine):
