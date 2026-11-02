@@ -114,6 +114,15 @@ describe.each(SUITES)("Fit filters · $name", ({ mock, show }) => {
     expect(screen.getByRole("heading", { level: 3, name: "Feats" })).toBeInTheDocument();
   });
 
+  it("reads the sheet routes' shape: filters as a list, sorts beside it", async () => {
+    // What /picker and /options really send (#1243 render check): the row was
+    // empty when only the nested /reference/filters shape was read.
+    mock().mockResolvedValue(answer({ filters: FILTERS().filters, sorts: [] }));
+    await show();
+    const row = await screen.findByRole("group", { name: "Filter feats" });
+    expect(within(row).getByRole("button", { name: /^Class/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("draws only the answer asked with the fit, so the counts and the total agree", async () => {
     mock()
       .mockResolvedValueOnce(answer({ total: 99, filters: FILTERS() }))

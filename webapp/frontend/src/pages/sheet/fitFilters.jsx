@@ -132,7 +132,10 @@ export function useFitSearch({ ask, extraKey = "", wait = 0 }) {
   const list = error ? [] : listOf(resp);
   const fits = resp?.fits && typeof resp.fits === "object" ? resp.fits : {};
   const selection = sel ?? {};
-  const filters = resp?.filters?.filters ?? [];
+  // The sheet's routes send `filters` as the list itself, with `sorts` beside
+  // it; `/reference/filters` nests them (`{filters, sorts}`). Read either, so
+  // the row is never silently empty (the #1243 render check found it was).
+  const filters = Array.isArray(resp?.filters) ? resp.filters : (resp?.filters?.filters ?? []);
   const total = typeof resp?.total === "number" ? resp.total : null;
   const size = resp?.per_page || pageSize || 0;
   return {
