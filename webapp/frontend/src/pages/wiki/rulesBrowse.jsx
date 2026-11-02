@@ -339,9 +339,27 @@ export function KindOpen({
   const clearAll = () =>
     onFilter({ lvlmin: null, lvlmax: null, q: null, ...Object.fromEntries(fvalKeys.map((k) => [`f_${k}`, null])) });
   // Folded on a phone: how many of the folded filters are set.
-  const foldSet = rest.filter((f) => fvals[f.key] != null).length;
-  const folds = (narrow || alwaysFold) && rest.length > 0;
+  // In a narrow place (Find, Prep's drawer) the pack choice folds too: two
+  // long pack names took two whole lines above the list (#1243 render check).
+  const packsFold = alwaysFold && packs.length > 1;
+  const foldSet = rest.filter((f) => fvals[f.key] != null).length + (packsFold && packId ? 1 : 0);
+  const folds = (narrow || alwaysFold) && (rest.length > 0 || packsFold);
   const sortOn = sort ?? "name";
+  const packRow = (
+    <div className="form__row">
+      <span className="label">Pack</span>
+      <div className="rkf__packs" role="group" aria-label="Pack">
+        <Button size="sm" aria-pressed={!packId} onClick={() => onFilter({ pack: null })}>
+          All packs
+        </Button>
+        {packs.map((p) => (
+          <Button key={p.id} size="sm" aria-pressed={packId === p.id} onClick={() => onFilter({ pack: p.id })}>
+            {p.name}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
 
   let body;
   if (!answered) body = <Busy>Loading {lower}…</Busy>;
@@ -448,21 +466,7 @@ export function KindOpen({
             </div>
           </div>
         )}
-        {packs.length > 1 && (
-          <div className="form__row">
-            <span className="label">Pack</span>
-            <div className="rkf__packs" role="group" aria-label="Pack">
-              <Button size="sm" aria-pressed={!packId} onClick={() => onFilter({ pack: null })}>
-                All packs
-              </Button>
-              {packs.map((p) => (
-                <Button key={p.id} size="sm" aria-pressed={packId === p.id} onClick={() => onFilter({ pack: p.id })}>
-                  {p.name}
-                </Button>
-              ))}
-            </div>
-          </div>
-        )}
+        {packs.length > 1 && !packsFold && packRow}
         {!folds && <FilterControls filters={rest} fvals={fvals} onSet={onSet} />}
         <Field
           className="rkf__q"
@@ -506,6 +510,7 @@ export function KindOpen({
               Done
             </Button>
           </div>
+          {packsFold && packRow}
           <FilterControls filters={rest} fvals={fvals} onSet={onSet} />
           {showSet && (
             <p className="ffold__clear">
