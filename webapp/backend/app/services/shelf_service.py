@@ -18,7 +18,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -275,8 +275,12 @@ def _view(
     entry: LoreEntry | None,
     revealed: bool = False,
     scene: Scene | None = None,
+    copies: int | None = None,
 ) -> dict:
     """Build the API view for a card: live lore snapshot + carry-forward flags.
+
+    ``copies`` is how many cards of its rule the session has (D318); it is
+    only carried by a rule card.
 
     A card filed in a deleted scene reads as Unfiled (``scene_id`` and
     ``scene`` both null) while it keeps the pointer, so the scene's undo files
@@ -294,6 +298,8 @@ def _view(
         "generation_result_id": card.generation_result_id,
         "lore_entry_id": card.lore_entry_id,
         "reference_entry_id": card.reference_entry_id,
+        "copy_number": card.copy_number or 1,
+        "copies": copies if card.reference_entry_id is not None else None,
         "snapshot": snapshot,
         "position": card.position,
         "tonight_notes": card.tonight_notes,
@@ -354,11 +360,31 @@ async def card_view(db: AsyncSession, card: ShelfCard) -> dict:
         entry = await db.get(LoreEntry, card.lore_entry_id)
     revealed = _is_revealed(card, await _live_reveal_card_ids(db, card.session_id))
     scene = await db.get(Scene, card.scene_id) if card.scene_id else None
-    view = _view(card, pin, entry, revealed, scene)
+    copies = None
+    if card.reference_entry_id is not None:
+        copies = await _rule_copies(db, card.session_id, card.reference_entry_id)
+    view = _view(card, pin, entry, revealed, scene, copies)
     owner = await db.get(Session, card.session_id)
     if owner is not None:
         await _attach_links(db, owner.campaign_id, [view])
     return view
+
+
+async def _rule_copies(
+    db: AsyncSession, session_id: uuid.UUID, reference_entry_id: uuid.UUID
+) -> int:
+    """How many cards of this rule are on the shelf (removed ones not counted)."""
+    return (
+        await db.scalar(
+            select(func.count())
+            .select_from(ShelfCard)
+            .where(
+                ShelfCard.session_id == session_id,
+                ShelfCard.reference_entry_id == reference_entry_id,
+                ShelfCard.removed_at.is_(None),
+            )
+        )
+    ) or 0
 
 
 async def _attach_links(
@@ -418,6 +444,13 @@ async def list_shelf(db: AsyncSession, session: Session) -> list[dict]:
         rows = await db.execute(select(Scene).where(Scene.id.in_(scene_ids)))
         scenes = {s.id: s for s in rows.scalars()}
 
+    rule_copies: dict[uuid.UUID, int] = {}
+    for c in cards:
+        if c.reference_entry_id:
+            rule_copies[c.reference_entry_id] = (
+                rule_copies.get(c.reference_entry_id, 0) + 1
+            )
+
     views = [
         _view(
             c,
@@ -425,6 +458,7 @@ async def list_shelf(db: AsyncSession, session: Session) -> list[dict]:
             entries.get(c.lore_entry_id),
             _is_revealed(c, revealed),
             scenes.get(c.scene_id),
+            rule_copies.get(c.reference_entry_id),
         )
         for c in cards
     ]
@@ -518,7 +552,12 @@ def _pins_arriving(
     """
     have_pin = {c.pin_id for c in cards if c.pin_id}
     by_lore = {c.lore_entry_id: c for c in cards if c.lore_entry_id}
-    by_rule = {c.reference_entry_id: c for c in cards if c.reference_entry_id}
+    # A rule can have copies (D318): the pin meets the lowest-numbered card
+    # of it, copy 1 unless that one was taken off, and never an arbitrary one.
+    by_rule: dict[uuid.UUID, ShelfCard] = {}
+    for c in sorted(cards, key=lambda c: c.copy_number or 1):
+        if c.reference_entry_id:
+            by_rule.setdefault(c.reference_entry_id, c)
     by_gen = {c.generation_result_id: c for c in cards if c.generation_result_id}
     adopted: set[uuid.UUID] = set()
 
@@ -649,11 +688,12 @@ def source_card(
     reference_entry_id: uuid.UUID | None = None,
     generation_result_id: uuid.UUID | None = None,
 ) -> ShelfCard | None:
-    """The card among *cards* that is this pin's, or holds this source."""
+    """The card among *cards* that is this pin's, or holds this source. Of a
+    rule's copies (D318) that is the lowest-numbered."""
     for card in cards:
         if pin_id is not None and card.pin_id == pin_id:
             return card
-    for card in cards:
+    for card in sorted(cards, key=lambda c: c.copy_number or 1):
         if (
             (lore_entry_id is not None and card.lore_entry_id == lore_entry_id)
             or (
@@ -861,12 +901,15 @@ async def add_card(
     different campaign than the session, or for a scene the card can't be
     filed in. Adding a wiki entry or a rule already on this session's shelf is
     idempotent — the existing card is returned (one card per source per
-    session). If the GM had taken that card off the shelf, adding it again
+    session). A rule with ``another`` set is added as a new copy instead
+    (D318): ``copy_number`` is one past the highest the session has, taken-off
+    copies included, and its HP starts fresh. If the GM had taken that card off the shelf, adding it again
     puts it back as it was (filed in ``scene_id`` when one is given).
     """
     scene_id = await _scene_to_add_into(db, session, payload.scene_id)
 
     existing = None
+    copy_number = 1
     if payload.card_kind == SHELF_CARD_KIND_LORE and payload.lore_entry_id:
         existing = await db.scalar(
             select(ShelfCard).where(
@@ -875,12 +918,22 @@ async def add_card(
             )
         )
     elif payload.card_kind == SHELF_CARD_KIND_RULE and payload.reference_entry_id:
-        existing = await db.scalar(
-            select(ShelfCard).where(
+        # A rule can be on the shelf more than once (D318). Without "another"
+        # the card already there comes back: a card on the shelf before one
+        # that was taken off, then the lowest number.
+        held = await db.scalars(
+            select(ShelfCard)
+            .where(
                 ShelfCard.session_id == session.id,
                 ShelfCard.reference_entry_id == payload.reference_entry_id,
             )
+            .order_by(ShelfCard.removed_at.is_not(None), ShelfCard.copy_number)
         )
+        held = list(held)
+        if held and not payload.another:
+            existing = held[0]
+        elif held:
+            copy_number = max(c.copy_number or 1 for c in held) + 1
     if existing is not None:
         if existing.removed_at is not None:
             existing.removed_at = None
@@ -918,6 +971,7 @@ async def add_card(
     card = ShelfCard(
         session_id=session.id,
         card_kind=payload.card_kind,
+        copy_number=copy_number,
         generation_result_id=payload.generation_result_id,
         lore_entry_id=payload.lore_entry_id,
         reference_entry_id=payload.reference_entry_id,

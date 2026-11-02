@@ -25,7 +25,16 @@ type migration.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, func, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -80,6 +89,12 @@ class ShelfCard(Base):
         ForeignKey("reference_entries.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
+    )
+    # Which of a rule's cards on this shelf this is (D318, #1321): 1 for a
+    # first card and for every card that is not a rule's. "Goblin 2" is drawn
+    # from it; the stored title is never changed.
+    copy_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
     )
     # Self-sufficient content captured at add time (e.g. {title, summary, kind}).
     snapshot: Mapped[dict] = mapped_column(
@@ -162,11 +177,13 @@ class ShelfCard(Base):
             postgresql_where=text("lore_entry_id IS NOT NULL"),
         ),
         # The same for a pack's record (lane 5): Find's "add, then act" adds
-        # what may already be on the shelf.
+        # what may already be on the shelf. A copy (D318) is a card of its own,
+        # so the key carries ``copy_number``.
         Index(
             "uq_shelf_cards_session_reference",
             "session_id",
             "reference_entry_id",
+            "copy_number",
             unique=True,
             postgresql_where=text("reference_entry_id IS NOT NULL"),
         ),

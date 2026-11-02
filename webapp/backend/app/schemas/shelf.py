@@ -48,6 +48,9 @@ class ShelfCardCreate(BaseModel):
     title: str | None = Field(default=None, max_length=NOTE_TITLE_MAX)
     text: str | None = Field(default=None, max_length=NOTE_TEXT_MAX)
     scene_id: uuid.UUID | None = None
+    # A rule card only (D318): add another copy even when the rule is already
+    # on the shelf. Without it, the card already there comes back.
+    another: bool = False
 
     @model_validator(mode="after")
     def _require_source(self) -> "ShelfCardCreate":
@@ -222,6 +225,12 @@ class ShelfCardOut(BaseModel):
     # A rule card's record; null once the pack is re-imported or removed (the
     # snapshot keeps the card readable).
     reference_entry_id: uuid.UUID | None = None
+    # Which copy of its rule this is on the shelf (D318); 1 for a first card
+    # and for every card that is not a rule's.
+    copy_number: int = 1
+    # A rule card: how many cards of that rule the session has, removed ones
+    # not counted. Null on any other card.
+    copies: int | None = None
     # For lore cards this is the *live* entry content (with the entry's
     # ``pronouns`` and ``stats``); generated and rule cards stay frozen to the
     # snapshot captured at add time (#254). A note's is ``{kind, title?,
