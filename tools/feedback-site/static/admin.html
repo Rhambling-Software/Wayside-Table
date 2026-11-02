@@ -83,6 +83,8 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
   <section role="tabpanel" id="p-names" aria-labelledby="tab-names">
     <h2>Name sampler</h2>
     <p class="eyebrow" id="nmsummary">Nothing loaded.</p>
+    <h3>Who has rated</h3>
+    <div class="tblwrap"><table id="nmraters"><thead><tr><th>Name they gave</th><th>Link</th><th>Marks</th><th>Styles marked</th><th>Last saved</th></tr></thead><tbody><tr><td colspan="5" class="empty">Nothing loaded.</td></tr></tbody></table></div>
     <div class="tabs sub" role="tablist" aria-label="Generator" data-tabs="style" id="nmtabs"></div>
     <div id="nmpanels"><p class="empty">Nothing loaded.</p></div>
   </section>
@@ -243,6 +245,20 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
     summary.textContent = rows.length
       ? rows.length + ' rater' + (rows.length === 1 ? '' : 's') + ' · ' + marks + ' mark' + (marks === 1 ? '' : 's')
       : 'No ratings yet.';
+    // Who has rated, and what (asked for on 2 Nov): one row per rater, so it is
+    // plain whether several "raters" are one person on several devices. The
+    // name is whatever they typed; the link is which share key saved it.
+    var whenText = function(t){ if(!t) return '—'; var d = new Date(t); return isNaN(d) ? esc(t) : d.toLocaleString(undefined, {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}); };
+    var raterRows = rows.slice().sort(function(a, b){ return String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')); }).map(function(d){
+      var per = {};
+      (d.votes || []).forEach(function(v){ per[v.style] = (per[v.style] || 0) + 1; });
+      Object.keys(d.notes || {}).forEach(function(k){ if(d.notes[k] && !per[k]) per[k] = 0; });
+      var styles = Object.keys(NM_STYLES).filter(function(k){ return k in per; }).map(function(k){
+        return esc(NM_STYLES[k]) + ' ' + per[k] + (d.notes && d.notes[k] ? ' + note' : '');
+      }).join(' · ');
+      return '<tr><td>' + esc(d.name || '(no name)') + '</td><td>' + srcBadge(d) + '</td><td>' + (d.votes || []).length + '</td><td>' + (styles || '—') + '</td><td>' + whenText(d.updatedAt) + '</td></tr>';
+    });
+    document.querySelector('#nmraters tbody').innerHTML = raterRows.length ? raterRows.join('') : '<tr><td colspan="5" class="empty">No ratings yet.</td></tr>';
     tabsHost.innerHTML = ''; host.innerHTML = '';
     Object.keys(NM_STYLES).forEach(function(st){
       var tally = {}, count = 0;
@@ -277,7 +293,9 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
       var panel = document.createElement('section');
       panel.setAttribute('role', 'tabpanel'); panel.id = 'p-st-' + st; panel.setAttribute('aria-labelledby', tab.id);
       var share = ups + downs ? Math.round(ups / (ups + downs) * 100) + '% liked' : 'no marks yet';
+      var by = rows.map(function(d){ var n = (d.votes || []).filter(function(v){ return v.style === st; }).length; return n ? esc(d.name || '(no name)') + srcBadge(d) + ' ' + n : null; }).filter(Boolean);
       panel.innerHTML = '<p class="liked">' + ups + ' liked · ' + downs + ' disliked · ' + share + '</p>'
+        + '<p class="eyebrow">Rated by: ' + (by.length ? by.join(' · ') : 'nobody yet') + '</p>'
         + '<div class="verdicts"><div><h3>👍 Sounds right<span class="n">' + ups + '</span></h3>' + items(liked) + '</div>'
         + '<div><h3>👎 Sounds wrong<span class="n">' + downs + '</span></h3>' + items(disliked) + '</div></div>'
         + '<h2>Notes</h2>' + (withNotes.length
