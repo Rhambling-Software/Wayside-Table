@@ -972,8 +972,25 @@
   margin: 0 0 var(--sp-2);
 }
 .tm .find__browse {
-  max-height: 26rem;
+  /* Tall enough that a kind's list shows under its filters (#1243 render
+     check: at 26rem the filter box filled the dialog and the rows began
+     below the fold). */
+  max-height: min(72vh, 46rem);
   overflow-y: auto;
+}
+/* The filter box, compact: level, packs and search on as few lines as fit. */
+.tm .find__browse .rkf {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--sp-2) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+}
+.tm .find__browse .rkf .form__row {
+  margin: 0;
+}
+.tm .find__browse .rkf__q {
+  flex: 1 1 14rem;
 }
 .tm .find__bit {
   list-style: none;
