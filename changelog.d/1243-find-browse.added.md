@@ -1,0 +1,1 @@
+- **[webapp] Table mode's Find can browse the rules (#1243).** "Browse the rules ›" in Find opens the kinds and a kind's list inside the same dialog; choosing a row opens it in the table's preview, where it can be added to the shelf. "‹ Back to the search" and Escape return to the search as it was.

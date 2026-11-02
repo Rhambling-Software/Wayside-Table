@@ -120,7 +120,10 @@ export function Find({ cards, numbers, campaignId, systemKey = null, onPickCard,
   const escape = () => (browsing ? backToSearch() : onClose());
 
   const browseButton = (
-    <button ref={browseBtnRef} type="button" className="linkish find__browsebtn"
+    <button
+      ref={browseBtnRef}
+      type="button"
+      className="linkish find__browsebtn"
       onClick={() => setBrowsing(true)}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
