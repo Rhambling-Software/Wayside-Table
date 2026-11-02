@@ -177,7 +177,9 @@ def _transcribe_form(mechanism, tmp_path):
         # harness's own post wrapper is what sits on the class.
         with asr_leg.pinned_vocabulary_mechanism(mechanism):
             with mock.patch("app.providers.asr.httpx.AsyncClient", MockedClient):
-                await provider.submit(audio_path=wav, track_id="t", vocabulary=("Marlgate", "Viq"))
+                await provider.submit(
+                    audio_path=wav, track_id="t", vocabulary=("Marlgate", "Viq")
+                )
 
     asyncio.run(go())
     body = seen[0].decode("latin-1")
