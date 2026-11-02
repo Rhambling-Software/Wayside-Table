@@ -14,10 +14,11 @@ audio, its model and its campaign's names. Nothing in the codebase can answer
 it, so this is a switch plus a record of which arm each run was on, and what
 these tests pin is the three things that make such a comparison trustworthy:
 
-1. **The default is not a new behaviour.** Unset, a v2 server gets the same
-   ``initial_prompt`` request it got before #577 — even though it now declares
-   ``hotwords`` too. A switch whose default quietly moved would invalidate the
-   before half of every comparison.
+1. **The default is a decision, and it is pinned.** Since 4.7.0 unset means
+   ``hotwords`` where the server declares it (the owner's call on #506's
+   measurement, Q203), and the prompt where it does not, quietly. A default
+   that moved again without a test failing would invalidate every comparison
+   read back off ``summarisation_runs.vocabulary_style``.
 2. **A fallback is loud.** Asking for hotwords from a server that does not
    declare them is a comparison that never ran, and it warns rather than
    silently transcribing on the other arm.
@@ -95,6 +96,9 @@ def style(monkeypatch):
 
     def _set(value: str) -> None:
         monkeypatch.setattr(settings, "asr_vocabulary_style", value)
+        # As compose would: the adapter tells a chosen style from the default
+        # by the environment variable being there.
+        monkeypatch.setenv("QB_ASR_VOCABULARY_STYLE", value)
 
     return _set
 
@@ -115,10 +119,8 @@ def _install(monkeypatch, body):
 # ── 1. What the switch resolves to, against what the server declares ──────────
 
 
-async def test_the_default_is_the_initial_prompt_even_when_hotwords_are_offered(
-    monkeypatch,
-):
-    """The whole of "unset changes nothing".
+async def test_the_default_is_hotwords_when_the_server_offers_them(monkeypatch):
+    """Unset, a server that declares both gets hotwords (#506, Q203).
 
     The live server declares *both* mechanisms, so nothing about the server
     decides this — only the default does. If this ever fails, every deployment
@@ -128,8 +130,20 @@ async def test_the_default_is_the_initial_prompt_even_when_hotwords_are_offered(
 
     caps = await probe_local_whisper_capabilities(ENDPOINT)
 
-    assert caps.vocabulary is VocabularyStyle.INITIAL_PROMPT
+    assert caps.vocabulary is VocabularyStyle.HOTWORDS
     assert caps.max_vocabulary_terms == 100
+
+
+async def test_the_default_falls_back_to_the_prompt_quietly(monkeypatch, caplog):
+    """An older server without hotwords gets the prompt, as every earlier
+    release sent it, and no warning: nobody asked for hotwords on purpose."""
+    _install(monkeypatch, V2_HEALTH_NO_HOTWORDS)
+
+    with caplog.at_level(logging.WARNING, logger="app.providers.asr"):
+        caps = await probe_local_whisper_capabilities(ENDPOINT)
+
+    assert caps.vocabulary is VocabularyStyle.INITIAL_PROMPT
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING], caplog.text
 
 
 async def test_asking_for_hotwords_gets_hotwords_when_the_server_declares_them(
@@ -204,7 +218,7 @@ def test_an_unreadable_setting_falls_back_rather_than_raising(monkeypatch):
 
     monkeypatch.setattr(settings, "asr_vocabulary_style", "keyterms-please")
 
-    assert configured_vocabulary_style() is VocabularyStyle.INITIAL_PROMPT
+    assert configured_vocabulary_style() is VocabularyStyle.HOTWORDS
 
 
 # ── 2. The switch is validated at boot ────────────────────────────────────────
@@ -310,7 +324,19 @@ async def _submit(tmp_path: Path):
     )
 
 
-async def test_the_default_sends_the_prompt_and_not_hotwords(tmp_path, recorded):
+async def test_the_default_sends_hotwords_and_not_the_prompt(tmp_path, recorded):
+    await _submit(tmp_path)
+
+    (form,) = recorded.requests
+    assert form["hotwords"] == JOINED
+    assert "initial_prompt" not in form
+
+
+async def test_the_prompt_mode_sends_the_prompt_and_not_hotwords(
+    tmp_path, recorded, style
+):
+    style("initial_prompt")
+
     await _submit(tmp_path)
 
     (form,) = recorded.requests
@@ -352,6 +378,7 @@ async def test_the_terms_are_joined_the_same_way_in_both_fields(
     """
     from app.providers.asr import reset_capability_cache
 
+    style("initial_prompt")
     await _submit(tmp_path)
     default_form = recorded.requests[-1]
 

@@ -271,10 +271,15 @@ class Settings(BaseSettings):
     # WhisperX server in. See the constants above for why this is a switch and
     # not a decision.
     #
-    #   initial_prompt  (default) — exactly what every release before this did.
-    #   hotwords        — faster-whisper's dedicated bias, when the server
-    #                     declares it. It does not, on an older image, and the
-    #                     adapter then falls back to initial_prompt and says so.
+    #   hotwords        (default since 4.7.0) — faster-whisper's dedicated
+    #                     bias, when the server declares it. On an older image
+    #                     that does not, the adapter falls back to
+    #                     initial_prompt: quietly when this is the default,
+    #                     with a warning when an operator set it on purpose.
+    #                     The owner's call on #506's measurement (Q203): on a
+    #                     realistic 100-name list hotwords got 89-90% of the
+    #                     names right against 80-82% for the prompt.
+    #   initial_prompt  — what every release before 4.7.0 sent.
     #   none            — send no vocabulary at all. The control arm of a
     #                     comparison, and genuinely free: the wiki is not even
     #                     queried, because nothing would read the answer.
@@ -289,7 +294,7 @@ class Settings(BaseSettings):
     # ``ai_profile`` is: it is read through a resolver, where
     # ``settings.asr_vocabulary_style`` is the clearer half of the sentence.
     asr_vocabulary_style: str = Field(
-        default=ASR_VOCABULARY_INITIAL_PROMPT,
+        default=ASR_VOCABULARY_HOTWORDS,
         validation_alias="QB_ASR_VOCABULARY_STYLE",
     )
 

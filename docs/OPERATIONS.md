@@ -504,8 +504,10 @@ campaign's names, and nothing in the software can answer it. So it is a switch,
 and the runs record which arm they were on:
 
 ```bash
-# .env — unset is initial_prompt, which is what every earlier release sent
-QB_ASR_VOCABULARY_STYLE=hotwords     # or: initial_prompt (default) / none
+# .env — unset is hotwords since 4.7.0 (#506: 89-90% of names right against
+# 80-82% for the prompt on a 100-name list); a server without hotwords gets the
+# prompt, quietly. initial_prompt is what every release before 4.7.0 sent.
+QB_ASR_VOCABULARY_STYLE=initial_prompt     # or: hotwords (default) / none
 ```
 
 `none` sends no vocabulary at all — the control arm of a comparison, and
@@ -516,9 +518,10 @@ are getting, but its suggested fix — update the bundled server — is not the 
 here; unset this instead.
 
 `hotwords` needs a server that declares it (`"hotwords": true` in the
-capabilities block above). One that does not gets the initial prompt instead,
-and the worker log says so on every capability probe rather than quietly running
-your comparison on the arm you were trying to move off.
+capabilities block above). One that does not gets the initial prompt instead.
+If you set `hotwords` yourself, the worker log says so on every capability probe
+rather than quietly running your comparison on the arm you were trying to move
+off; as the default, it falls back quietly.
 
 Changing this needs a restart of `backend` and `worker`, like the other `QB_*`
 settings, and it takes effect on sessions transcribed afterwards — nothing is

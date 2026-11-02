@@ -738,7 +738,24 @@ def configured_vocabulary_style() -> VocabularyStyle:
     try:
         return VocabularyStyle(settings.asr_vocabulary_style)
     except (AttributeError, ValueError):
-        return VocabularyStyle.INITIAL_PROMPT
+        return VocabularyStyle.HOTWORDS
+
+
+def _vocabulary_style_was_chosen() -> bool:
+    """Did the operator set ``QB_ASR_VOCABULARY_STYLE``, or is it the default?
+
+    Only a chosen ``hotwords`` that the server cannot honour is worth a warning:
+    the operator is running a comparison that is not the one they think. The
+    default falling back on an older server is ordinary, and a warning on every
+    probe of every such deployment would teach operators to ignore the log.
+
+    Read from the environment, which is where compose puts ``.env``: whether the
+    ``Settings`` field was set is not a stable signal, since anything assigning
+    to it (a test, a script) marks it set for good.
+    """
+    import os
+
+    return bool(os.environ.get("QB_ASR_VOCABULARY_STYLE", "").strip())
 
 
 def _local_vocabulary_style(declared: dict) -> VocabularyStyle:
@@ -765,6 +782,12 @@ def _local_vocabulary_style(declared: dict) -> VocabularyStyle:
     if wanted is VocabularyStyle.HOTWORDS:
         if hotwords:
             return VocabularyStyle.HOTWORDS
+        if not _vocabulary_style_was_chosen():
+            log.info(
+                "This transcription server does not declare hotwords support, "
+                "so campaign names go in initial_prompt (#506)."
+            )
+            return VocabularyStyle.INITIAL_PROMPT if prompts else VocabularyStyle.NONE
         # Once per probe, so once per ten minutes per endpoint rather than once
         # per VAD span — and it keeps saying so until the server is updated,
         # which is right: the operator asked for a mechanism they are not
