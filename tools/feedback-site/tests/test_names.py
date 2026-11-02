@@ -93,13 +93,13 @@ def test_the_source_is_set_by_the_server(client):
 @pytest.mark.parametrize(
     "bad",
     [
-        {"votes": [{"style": "orc", "name": "Grish", "vote": "up"}]},
+        {"votes": [{"style": "vampire", "name": "Grish", "vote": "up"}]},
         {"votes": [{"style": "elf", "name": "Lia", "vote": "meh"}]},
         {"votes": [{"style": "elf", "name": "", "vote": "up"}]},
         {"votes": [{"style": "elf", "name": "x" * 121, "vote": "up"}]},
         {"votes": [{"style": "elf", "name": "Lia", "vote": "up"}, {"style": "elf", "name": "Lia", "vote": "down"}]},
         {"votes": [{"style": "elf", "name": f"N{i}", "vote": "up"} for i in range(3001)]},
-        {"notes": {"orc": "hello"}},
+        {"notes": {"vampire": "hello"}},
         {"notes": {"elf": "x" * 2001}},
         {"name": ""},
         {"name": "x" * 121},
@@ -151,3 +151,14 @@ def test_the_saved_file_is_plain_json(client, tmp_path):
     client.put(URL, json=doc(), headers=share())
     saved = json.loads((tmp_path / "names-abc12345.json").read_text(encoding="utf-8"))
     assert saved["audience"] == "names"
+
+
+
+def test_the_styles_added_for_more_scoring_are_accepted(client):
+    """Marks and notes on every style the page offers save (#1257, 2 Nov)."""
+    added = ["sun", "north", "halfling", "gnome", "orc", "goblin", "geo", "realm", "org", "ship"]
+    votes = [{"style": s, "name": f"Name {i}", "vote": "up"} for i, s in enumerate(added)]
+    res = client.put(URL, json=doc(votes=votes, notes={"orc": "Harsh in a good way"}), headers=share())
+    assert res.status_code == 200, res.text
+    back = client.get(URL, headers=share()).json()
+    assert {v["style"] for v in back["votes"]} == set(added)
