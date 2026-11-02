@@ -1986,9 +1986,20 @@ async def options(
     level: int | None,
     step: str | None,
     q: str | None,
-) -> list[dict[str, Any]]:
+    f_params: Mapping[str, str] | None = None,
+    sort: str | None = None,
+    show_all: bool = False,
+    page: int = 1,
+    per_page: int = 20,
+) -> dict[str, Any]:
     """The feats a level's step may take, each with ``eligible`` and, when
-    not, ``why`` (its level, its prerequisites, already on the sheet)."""
+    not, ``why`` (its level, its prerequisites, already on the sheet).
+
+    ``results`` is that list; ``fits``, ``fits_label``, ``filters`` and
+    ``total`` come with it (#1243, D314). With *widen* (an ``f_*`` or
+    ``all=1``) the step's own narrowing is skipped and the request's
+    *selection* applies, one page of it: every row says whether it can be
+    taken, and the apply still refuses one that cannot (D291)."""
     S._editor(ctx)
     resolved = await S.resolve_entries(db, ctx.campaign.id, ctx.sheet.entries or [])
     evaluation = S.run(ctx, S._state(ctx.sheet), resolved)
@@ -2015,6 +2026,61 @@ async def options(
             422,
             [{"path": "kind", "message": "is feat"}],
         )
+    if bool(f_params) or show_all:
+        found = await S.picker(
+            db,
+            ctx,
+            q=q,
+            kind=FEAT,
+            field=None,
+            level_max=None,
+            limit=per_page,
+            offset=(page - 1) * per_page,
+            f_params=dict(f_params or {}),
+            sort=sort,
+            show_all=show_all,
+            step_category=accepts,
+            step_level=n,
+            owner_rules=None,
+        )
+        results = []
+        for r in found["results"]:
+            fields = r.get("fields") or {}
+            record = {
+                "entry_id": str(r["entry_id"]),
+                "name": r["name"],
+                "kind": r["kind"],
+                "level": r["level"],
+                "fields": fields,
+                "traits": r.get("traits") or [],
+                "slug": None,
+            }
+            why = feat_why(
+                ctx,
+                record,
+                level=n,
+                accepts=accepts,
+                values=values,
+                data=ctx.sheet.data or {},
+                entries=list(ctx.sheet.entries or []),
+                by_class=by_class,
+                by_ancestry=by_ancestry,
+            )
+            results.append(
+                {
+                    "entry_id": r["entry_id"],
+                    "name": r["name"],
+                    "kind": r["kind"],
+                    "level": r["level"],
+                    "summary": r["summary"],
+                    "fields": fields,
+                    "source": r["source"],
+                    "eligible": why is None,
+                    **({"why": why} if why else {}),
+                }
+            )
+        extras = {k: v for k, v in found.items() if k not in ("accepts", "results")}
+        return {"results": results, "page": page, "per_page": per_page, **extras}
     # Only what can be taken now is listed (D291, Q167). The owner and
     # category narrowing is in the query; level, prerequisites and "already on
     # the sheet" are decided here, so pages are read until the list is full or
@@ -2087,4 +2153,20 @@ async def options(
             break
         offset += page_size
     out.sort(key=lambda o: (not o["eligible"], str(o["name"]).casefold()))
-    return out
+    # What fits, and the filters and count for it; the list above is unchanged.
+    system_key = await S.system_key_of(db, ctx)
+    extras = await S._browse_extras(
+        db,
+        ctx,
+        system_key=system_key,
+        kind=FEAT,
+        q=q,
+        selection=None,
+        level_min=None,
+        level_max=None,
+        extra=[*S._picker_narrowing(accepts, None, by_ancestry, by_class), *cheap],
+        category=accepts,
+        field_spec=None,
+        level=n,
+    )
+    return {"results": out, **extras}

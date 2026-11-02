@@ -43,6 +43,10 @@ SCHEMA_PATH = Path(__file__).resolve().parent.parent / "sheets" / "browse.schema
 #: computed from. Filter keys cannot collide with it: they start with a letter.
 VERSION_KEY = "_v"
 
+#: The generic level filter: a column, not a declared filter, so the sheet's
+#: routes take it as ``f_level`` too (the page sends level_min/level_max).
+LEVEL_KEY = "level"
+
 NAME_SORT = "name"
 NAME_SORT_LABEL = "A–Z"
 
@@ -154,17 +158,90 @@ class SortDef(BaseModel):
     label: str = Field(min_length=1, max_length=40)
 
 
+#: The facts a sheet can give a ``fits`` rule (#1243, D314). The sheet side
+#: (``sheet_service.fit_facts``) fills in those it can; one it cannot is simply
+#: missing, and the rule that needs it is left out of what fits.
+FACTS: dict[str, str] = {
+    "character.level": "The character's level.",
+    "character.class": "The character's class, lower-case (the record's name).",
+    "character.ancestry": "The character's ancestry, lower-case.",
+    "character.tradition": "The sheet's spellcasting tradition (PF2e).",
+    "character.highest_rank": (
+        "The highest spell rank the character has slots for (PF2e); the "
+        "cantrip rank (half the level, rounded up) when no slot is set."
+    ),
+    "character.highest_slot": (
+        "The highest spell slot level (5e: a slot table's top level, or the "
+        "Pact Magic slot level)."
+    ),
+    "character.gold": (
+        "The coin on the sheet in gold pieces (platinum x10, silver /10, copper /100)."
+    ),
+    "step.level": (
+        "The level being reached at Level up; the character's level elsewhere."
+    ),
+    "step.category": (
+        "The feat category of the step (or of the list field) being filled."
+    ),
+    "step.owner": (
+        "Whose feat a class or ancestry feat is: the character's class at a "
+        "class step, their ancestry at an ancestry step; none at any other."
+    ),
+}
+
+
+class FitDef(BaseModel):
+    """One filter's value for "what fits this character at this step" (D314).
+
+    ``is`` takes a fact as the value (a choice or multi filter); ``range_to``
+    makes a range from ``range_from`` (a number, default open) up to a fact.
+    """
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    filter: str = Field(pattern=_KEY.pattern)
+    is_: str | None = Field(default=None, alias="is")
+    range_to: str | None = None
+    range_from: float | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "FitDef":
+        if (self.is_ is None) == (self.range_to is None):
+            raise ValueError(f"{self.filter}: give exactly one of is, range_to")
+        if self.range_from is not None and self.range_to is None:
+            raise ValueError(f"{self.filter}: range_from needs range_to")
+        for fact in (self.is_, self.range_to):
+            if fact is not None and fact not in FACTS:
+                raise ValueError(
+                    f"{self.filter}: {fact!r} is not a fact the sheet gives "
+                    f"({', '.join(sorted(FACTS))})"
+                )
+        return self
+
+
 class KindDef(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     filters: list[FilterDef] = Field(default_factory=list)
     sorts: list[SortDef] = Field(default_factory=list)
+    #: What fits a character at a step, by filter (#1243, D314).
+    fits: list[FitDef] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check(self) -> "KindDef":
         keys = [f.key for f in self.filters]
         if len(set(keys)) != len(keys):
             raise ValueError("a filter key is used twice")
+        replaced = any(f.replaces == "level" for f in self.filters)
+        fit_keys = [f.filter for f in self.fits]
+        if len(set(fit_keys)) != len(fit_keys):
+            raise ValueError("a fits rule is given twice for one filter")
+        for fit in self.fits:
+            if fit.filter == LEVEL_KEY:
+                if replaced:
+                    raise ValueError("level fits, but a range filter replaces level")
+            elif fit.filter not in keys:
+                raise ValueError(f"fits names {fit.filter!r}, which is no filter")
         ranges = {f.key for f in self.filters if f.type == "range"}
         sort_keys = [s.key for s in self.sorts]
         if len(set(sort_keys)) != len(sort_keys):
@@ -448,6 +525,60 @@ def parse_selection(
     chosen.sort(key=lambda c: order[c.filter.key])
     return Selection(
         kind=kind, filters=tuple(chosen), sort=sort_key, declared=tuple(declared)
+    )
+
+
+# ── What fits a character (#1243, D314) ───────────────────────────────────────
+
+
+def _number_text(number: Any) -> str:
+    value = to_number(number)
+    if value is None:
+        return ""
+    if isinstance(value, float):
+        return format(Decimal(str(round(value, 2))).normalize(), "f")
+    return str(value)
+
+
+def fits_for(
+    system_key: str, kind: str | None, facts: Mapping[str, Any]
+) -> dict[str, str]:
+    """``{filter key: value as an f_ parameter}`` for the kind's ``fits`` rules,
+    from *facts* (see :data:`FACTS`). A rule whose fact is missing is left out
+    rather than guessed."""
+    definition = definition_for(system_key)
+    kind_def = definition.kinds.get(kind or "") if definition else None
+    out: dict[str, str] = {}
+    for rule in kind_def.fits if kind_def else []:
+        if rule.is_ is not None:
+            texts = _texts(facts.get(rule.is_))
+            if texts:
+                out[rule.filter] = ",".join(texts)
+            continue
+        top = _number_text(facts.get(rule.range_to or ""))
+        if top:
+            low = _number_text(rule.range_from) if rule.range_from is not None else ""
+            out[rule.filter] = f"{low}..{top}"
+    return out
+
+
+def split_level(params: Mapping[str, str]) -> tuple[dict[str, str], str | None]:
+    """*params* without the generic ``level``, and that value if it was given."""
+    rest = {k: v for k, v in params.items() if k != LEVEL_KEY}
+    return rest, params.get(LEVEL_KEY)
+
+
+def parse_level(text: str | None) -> tuple[float | None, float | None]:
+    """``(level_min, level_max)`` from an ``f_level`` range like ``..6``."""
+    if text is None or not text.strip():
+        return None, None
+    flt = FilterDef(key=LEVEL_KEY, label="Level", type="range", **{"from": "level"})
+    picked = _select(flt, text)
+    if picked is None:
+        return None, None
+    return (
+        float(picked.lo) if picked.lo is not None else None,
+        float(picked.hi) if picked.hi is not None else None,
     )
 
 

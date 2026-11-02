@@ -476,6 +476,46 @@ filters with their choices and counts. `/reference/page` and the admin
 range in the units the page shows, `1` for a flag) and `sort=<key>`. An unknown
 filter or a malformed value is a 400.
 
+**What fits (#1243, D314).** The character sheet's pickers open on what fits
+the character at that step, by the same filters. A kind may carry a `fits` list
+saying, per filter, a value taken from a *fact* the sheet gives:
+
+```json
+"fits": [
+  { "filter": "type", "is": "step.category" },
+  { "filter": "class_or_ancestry", "is": "step.owner" },
+  { "filter": "level", "range_to": "step.level" },
+  { "filter": "rank", "range_from": 1, "range_to": "character.highest_rank" }
+]
+```
+
+`is` makes the value (a choice or multi filter); `range_to` makes `from..to`
+(`range_from` is a number, open when left out) in the units the page shows (gold,
+for a price). `filter` is one of the kind's filter keys, or `level` for the
+generic level when no range filter replaces it. A rule whose fact the sheet does
+not have is left out of the answer, never guessed. The facts
+(`browse_defs.FACTS`; the sheet side is `sheet_service.fit_facts`):
+
+| Fact | Where it comes from |
+|---|---|
+| `character.level` | the sheet's level field |
+| `step.level` | the level being reached at Level up; else `character.level` |
+| `step.category` | the feat step's category (a general slot also takes skill), or the list field's `category` |
+| `step.owner` | the class (class step) or ancestry (ancestry step), lower-case; none at another step |
+| `character.class`, `character.ancestry` | the class or ancestry record on the sheet (an `entries` row, or the enum's record), lower-case name |
+| `character.tradition` | `spellcasting.tradition` (PF2e) |
+| `character.highest_rank` | the highest `slots.N.count` above 0, else `spellcasting.cantrip_rank` (PF2e, with a tradition) |
+| `character.highest_slot` | the highest `spell_slots.N.max` above 0, or `pact_slot_level` (5e) |
+| `character.gold` | `wealth.pp`/`gp`/`sp`/`cp`, in gold pieces |
+
+`GET /api/campaigns/{cid}/sheets/{sid}/picker` and `.../options` answer `fits`,
+`fits_label` (the character's name), `filters` and `sorts` (as
+`/reference/filters`, counted against the current selection) and `total`. With
+no `f_<key>` and no `all=1` they list what belongs to the character (D291); with
+either, that narrowing is skipped and the selection applies (`f_level` is the
+generic level range; `all=1` is every record of the kind the sheet takes). Both
+take `page` and `per_page` (default 20, at most 100) and `sort`.
+
 ## Export, and what it withholds
 
 `GET …/content-packs/{id}/export` writes a native `.qbpack`. It is not a

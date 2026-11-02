@@ -443,8 +443,18 @@ async def export_sheet(
 # ── #12 The picker ───────────────────────────────────────────────────────────
 
 
+def _f_params(request: Request) -> dict[str, str]:
+    """The request's ``f_<key>`` filters, keyed without the prefix (stage 3)."""
+    return {
+        key[2:]: value
+        for key, value in request.query_params.items()
+        if key.startswith("f_")
+    }
+
+
 @router.get("/{campaign_id}/sheets/{sheet_id}/picker")
 async def sheet_picker(
+    request: Request,
     campaign_id: uuid.UUID,
     sheet_id: uuid.UUID,
     q: str | None = Query(default=None, max_length=200),
@@ -455,9 +465,17 @@ async def sheet_picker(
     ancestry_id: uuid.UUID | None = Query(default=None),
     class_id: uuid.UUID | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
+    per_page: int | None = Query(default=None, ge=1, le=100),
+    page: int = Query(default=1, ge=1),
+    sort: str | None = Query(default=None, max_length=40),
+    all_: bool = Query(default=False, alias="all"),
     user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
+    """Route #12. Without ``f_*`` and ``all`` it lists what belongs to this
+    character (D291); with either, stage 3's filters apply instead (#1243).
+    Always answers ``fits``, ``fits_label``, ``filters`` and ``total``."""
+    size = per_page or limit
     try:
         ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
         out = await sheet_service.picker(
@@ -467,11 +485,16 @@ async def sheet_picker(
             kind=kind,
             field=field,
             level_max=level_max,
-            limit=limit,
+            limit=size,
             category=category,
             ancestry_id=ancestry_id,
             class_id=class_id,
+            offset=(page - 1) * size,
+            f_params=_f_params(request),
+            sort=sort,
+            show_all=all_,
         )
+        out = {**out, "page": page, "per_page": size}
     except SheetError as exc:
         return _error(exc)
     return _json(out)
@@ -683,6 +706,7 @@ async def delete_creation(
 
 @router.get("/{campaign_id}/sheets/{sheet_id}/options")
 async def level_options(
+    request: Request,
     campaign_id: uuid.UUID,
     sheet_id: uuid.UUID,
     kind: str | None = Query(default=None, max_length=40),
@@ -690,15 +714,32 @@ async def level_options(
     level: int | None = Query(default=None, ge=1, le=30),
     step: str | None = Query(default=None, max_length=60),
     q: str | None = Query(default=None, max_length=200),
+    per_page: int = Query(default=20, ge=1, le=100),
+    page: int = Query(default=1, ge=1),
+    sort: str | None = Query(default=None, max_length=40),
+    all_: bool = Query(default=False, alias="all"),
     user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Route #26: the feats a level's step may take, each ``eligible`` or
-    with ``why`` not (its level, its prerequisites, already taken)."""
+    with ``why`` not (its level, its prerequisites, already taken), as
+    ``results`` with ``fits``, ``fits_label``, ``filters`` and ``total``.
+    ``f_*`` or ``all=1`` list a page of the whole kind instead (#1243)."""
     try:
         ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
         out = await sheet_levelup.options(
-            db, ctx, kind=kind, category=category, level=level, step=step, q=q
+            db,
+            ctx,
+            kind=kind,
+            category=category,
+            level=level,
+            step=step,
+            q=q,
+            f_params=_f_params(request),
+            sort=sort,
+            show_all=all_,
+            page=page,
+            per_page=per_page,
         )
     except SheetError as exc:
         return _error(exc)

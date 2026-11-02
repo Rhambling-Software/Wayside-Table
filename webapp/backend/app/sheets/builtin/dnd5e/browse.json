@@ -61,6 +61,17 @@
           "key": "level",
           "label": "Level"
         }
+      ],
+      "fits": [
+        {
+          "filter": "class",
+          "is": "character.class"
+        },
+        {
+          "filter": "level",
+          "range_from": 1,
+          "range_to": "character.highest_slot"
+        }
       ]
     },
     "creature": {
@@ -193,7 +204,13 @@
           ]
         }
       ],
-      "sorts": []
+      "sorts": [],
+      "fits": [
+        {
+          "filter": "category",
+          "is": "step.category"
+        }
+      ]
     }
   }
 }

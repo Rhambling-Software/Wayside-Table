@@ -297,6 +297,7 @@ async def count(
     pack_id: uuid.UUID | None = None,
     admin_pack_id: uuid.UUID | None = None,
     selection: browse_defs.Selection | None = None,
+    extra: Sequence[Any] = (),
 ) -> int:
     """How many records :func:`search` would return if nothing cut it (#1033).
 
@@ -315,6 +316,7 @@ async def count(
         pack_id=pack_id,
         admin_pack_id=admin_pack_id,
         selection=selection,
+        extra=extra,
     )
     if matching is None:
         return 0

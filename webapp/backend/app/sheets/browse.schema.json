@@ -145,6 +145,58 @@
       "title": "FilterDef",
       "type": "object"
     },
+    "FitDef": {
+      "additionalProperties": false,
+      "description": "One filter's value for \"what fits this character at this step\" (D314).\n\n``is`` takes a fact as the value (a choice or multi filter); ``range_to``\nmakes a range from ``range_from`` (a number, default open) up to a fact.",
+      "properties": {
+        "filter": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Filter",
+          "type": "string"
+        },
+        "is": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Is"
+        },
+        "range_from": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Range From"
+        },
+        "range_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Range To"
+        }
+      },
+      "required": [
+        "filter"
+      ],
+      "title": "FitDef",
+      "type": "object"
+    },
     "KindDef": {
       "additionalProperties": false,
       "properties": {
@@ -153,6 +205,13 @@
             "$ref": "#/$defs/FilterDef"
           },
           "title": "Filters",
+          "type": "array"
+        },
+        "fits": {
+          "items": {
+            "$ref": "#/$defs/FitDef"
+          },
+          "title": "Fits",
           "type": "array"
         },
         "sorts": {
