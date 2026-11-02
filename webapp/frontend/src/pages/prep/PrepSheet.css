@@ -882,6 +882,13 @@ ul.plan__list {
   gap: var(--sp-2);
   margin-bottom: var(--sp-2);
 }
+/* Which of Search and Browse is open shows, not only to a screen reader
+   (#1243 render check): the pressed look the Rules page's buttons have. */
+.qb-prep .drawer .drw__tabs .btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
 
 .qb-prep .drawer .rk {
   grid-template-columns: repeat(2, minmax(0, 1fr));
