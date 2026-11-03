@@ -49,16 +49,20 @@ import {
 import { useIsGm } from "../../hooks/useCampaignRole.js";
 import {
   approveLoreEntry,
+  applyFactSuggestion,
   approveRelationship,
   deleteLoreEntry,
   deleteRelationship,
   discardLoreDraft,
+  dismissFactSuggestion,
+  fetchFactSuggestions,
   fetchLoreEntries,
   fetchLoreProposals,
   fetchLoreSuggestions,
   fetchMembers,
   fetchRelationshipProposals,
   startLoreDraft,
+  undoFactSuggestion,
   updateLoreEntry,
 } from "../../api/campaigns.js";
 import { fetchSession, fetchSessions } from "../../api/sessions.js";
@@ -66,6 +70,7 @@ import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { WikiText } from "../../wiki/WikiText.jsx";
 import { WIKI_GROUPS, groupOfType, typesInGroup } from "../../wiki/entryGroups.js";
 import { HAS_PRONOUNS } from "../../wiki/editorText.js";
+import { FactQuote, STATUS_VALUES, factsMayHaveChanged } from "../../wiki/FactSuggestions.jsx";
 import { SUGGESTED_WIKI_UPDATES } from "../../vocabulary.js";
 import "./Suggestions.css";
 
@@ -101,7 +106,12 @@ async function readStages(campaignId) {
     .filter((s) => s.status !== "completed" && s.status !== "cancelled" && !s.has_summary)
     .sort((a, b) => a.number - b.number)[0];
   const detail = await Promise.all(played.map((s) => fetchSession(s.id)));
-  return [...detail, ...(next ? [next] : [])].map((s) => ({ id: s.id, number: s.number, stage: stageOf(s) }));
+  return [...detail, ...(next ? [next] : [])].map((s) => ({
+    id: s.id,
+    number: s.number,
+    stage: stageOf(s),
+    facts: s.fact_suggestions_waiting ?? 0,
+  }));
 }
 
 function Stages({ stages }) {
@@ -111,6 +121,12 @@ function Stages({ stages }) {
       {stages.map((s) => (
         <li key={s.id}>
           <b>Session {s.number}</b> <span className={s.stage.tone === "faint" ? "faint" : undefined}>{s.stage.text}</span>
+          {s.facts > 0 && (
+            <>
+              {" · "}
+              <span className="sugg-stages__facts">{factsMayHaveChanged(s.facts)}</span>
+            </>
+          )}
         </li>
       ))}
     </ul>
@@ -204,6 +220,19 @@ export default function Suggestions() {
   const [editing, setEditing] = useState(null);
   const [receipt, setReceipt] = useState(null); // {id, title, group}
   const [asking, setAsking] = useState(null); // {kind: "page"|"suggestion"|"rel", item}
+  const [facts, setFacts] = useState([]); // fact suggestions, each with phase "pending" | "used"
+  const [changing, setChanging] = useState(null); // {id, value}
+  const [focusKey, setFocusKey] = useState(null);
+
+  // After a button that replaces itself, put focus on the thing that took its place.
+  useEffect(() => {
+    if (!focusKey) return;
+    const el = document.querySelector(`[data-focus-key="${focusKey}"]`);
+    if (el) {
+      el.focus();
+      setFocusKey(null);
+    }
+  }, [focusKey, facts, changing]);
 
   useEffect(() => {
     if (!known || !gm) return undefined;
@@ -213,15 +242,17 @@ export default function Suggestions() {
       fetchLoreProposals(campaignId),
       fetchLoreSuggestions(campaignId),
       fetchRelationshipProposals(campaignId),
+      fetchFactSuggestions(campaignId),
       fetchLoreEntries(campaignId).catch(() => []),
       fetchMembers(campaignId).catch(() => []),
       fetchSessions(campaignId).catch(() => []),
     ])
-      .then(([p, s, r, entries, members, sessions]) => {
+      .then(([p, s, r, f, entries, members, sessions]) => {
         if (!live) return;
         setProposals(p ?? []);
         setSuggestions(s ?? []);
         setRels(r ?? []);
+        setFacts((f?.suggestions ?? []).map((x) => ({ ...x, phase: "pending" })));
         setLoaded({ key, status: "done", entries: entries ?? [], members: members ?? [], sessions: sessions ?? [] });
       })
       .catch(() => live && setLoaded({ key, status: "failed" }));
@@ -272,7 +303,8 @@ export default function Suggestions() {
     );
   }
 
-  const total = proposals.length + suggestions.length + rels.length;
+  const waitingFacts = facts.filter((f) => f.phase === "pending");
+  const total = proposals.length + suggestions.length + rels.length + waitingFacts.length;
   const pages = proposals.length + suggestions.length;
   const nameOf = (userId) => {
     const m = (loaded.members ?? []).find((x) => x.user_id === userId);
@@ -302,6 +334,9 @@ export default function Suggestions() {
       add: "It was not added. The suggestion is still here; try again.",
       merge: "The merge did not start. The suggestion is still here; try again.",
       discard: "It was not discarded. Try again.",
+      use: "It was not written. The suggestion is still here; try again.",
+      undo: "It was not undone. Try again.",
+      dismiss: "It was not set aside. Try again.",
     }[f.action];
     return (
       <InlineError>
@@ -346,6 +381,180 @@ export default function Suggestions() {
       await approveRelationship(campaignId, r.id);
       setRels((prev) => prev.filter((x) => x.id !== r.id));
     });
+
+  const patchFact = (id, patch) => setFacts((prev) => prev.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+
+  const writeFact = (f, value) =>
+    run(f.id, "use", async () => {
+      await applyFactSuggestion(campaignId, f.id, value);
+      patchFact(f.id, { phase: "used", usedValue: value ?? f.value });
+      setChanging(null);
+      setFocusKey(`${f.id}:undo`);
+    });
+
+  const undoFact = (f) =>
+    run(f.id, "undo", async () => {
+      await undoFactSuggestion(campaignId, f.id);
+      patchFact(f.id, { phase: "pending", usedValue: undefined });
+      setFocusKey(`${f.id}:use`);
+    });
+
+  const dismissFact = (f) =>
+    run(f.id, "dismiss", async () => {
+      await dismissFactSuggestion(campaignId, f.id);
+      const at = facts.findIndex((x) => x.id === f.id);
+      const next = facts.find((x, i) => i > at && x.phase === "pending") ?? facts.find((x, i) => i < at && x.phase === "pending");
+      setFacts((prev) => prev.filter((x) => x.id !== f.id));
+      setChanging(null);
+      setFocusKey(next ? `${next.id}:use` : "facts-group");
+    });
+
+  const factRow = (f) => {
+    const who = `${f.label} ${f.value} for ${f.entry.title}`;
+    if (f.phase === "used") {
+      return (
+        <li key={f.id} className="fsug-row fsug-row--done">
+          <p role="status">
+            {f.label} is now <b>{f.usedValue}</b>.
+          </p>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`Undo: ${f.label} ${f.usedValue} for ${f.entry.title}`}
+            data-focus-key={`${f.id}:undo`}
+            onClick={() => undoFact(f)}
+            busy={isBusy(f.id, "undo")}
+            disabled={off && !isBusy(f.id, "undo")}
+          >
+            Undo
+          </Button>
+          {failure(f.id)}
+        </li>
+      );
+    }
+    const editingThis = changing?.id === f.id;
+    return (
+      <li key={f.id} className={`fsug-row${busy?.id === f.id ? " sugg-prop--busy" : ""}`}>
+        <div className="fsug-row__fact">{f.label}</div>
+        <div className="fsug-row__main">
+          <div className="fsug-row__val">
+            {f.old_value ? (
+              <span className="fsug-row__old">{f.old_value}</span>
+            ) : (
+              <span className="fsug-row__old faint" aria-label="empty">
+                —
+              </span>
+            )}
+            <span className="faint" aria-hidden="true">
+              →
+            </span>
+            <span className="fsug-row__new">{f.value}</span>
+          </div>
+          {f.written && f.old_value && <div className="faint fsug-row__wrote">You wrote “{f.old_value}”.</div>}
+          <FactQuote suggestion={f} sessionHref={f.session ? `/sessions/${f.session.id}` : undefined} />
+          {editingThis ? (
+            <form
+              className="fsug-edit"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const v = changing.value.trim();
+                if (v) writeFact(f, v);
+              }}
+            >
+              {f.label.toLowerCase() === "status" ? (
+                <Select
+                  label={f.label}
+                  value={changing.value}
+                  onChange={(e) => setChanging({ id: f.id, value: e.target.value })}
+                  data-focus-key={`${f.id}:edit`}
+                >
+                  {STATUS_VALUES.map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <Field
+                  label={f.label}
+                  value={changing.value}
+                  onChange={(e) => setChanging({ id: f.id, value: e.target.value })}
+                  data-focus-key={`${f.id}:edit`}
+                />
+              )}
+              <Button
+                type="submit"
+                size="sm"
+                variant="primary"
+                aria-label={`Save: ${f.label} for ${f.entry.title}`}
+                busy={isBusy(f.id, "use")}
+                disabled={(off && !isBusy(f.id, "use")) || !changing.value.trim()}
+              >
+                Save
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`Cancel: ${f.label} for ${f.entry.title}`}
+                disabled={off}
+                onClick={() => {
+                  setChanging(null);
+                  setFocusKey(`${f.id}:change`);
+                }}
+              >
+                Cancel
+              </Button>
+            </form>
+          ) : (
+            <div className="row-wrap fsug-row__acts">
+              <Button
+                size="sm"
+                variant="primary"
+                aria-label={`Use it: ${who}`}
+                data-focus-key={`${f.id}:use`}
+                onClick={() => writeFact(f)}
+                busy={isBusy(f.id, "use")}
+                disabled={off && !isBusy(f.id, "use")}
+              >
+                Use it
+              </Button>
+              <Button
+                size="sm"
+                aria-label={`Change it…: ${f.label} for ${f.entry.title}`}
+                data-focus-key={`${f.id}:change`}
+                onClick={() => {
+                  setChanging({ id: f.id, value: f.value });
+                  setFocusKey(`${f.id}:edit`);
+                }}
+                disabled={off}
+              >
+                Change it…
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`Not this one: ${who}`}
+                onClick={() => dismissFact(f)}
+                busy={isBusy(f.id, "dismiss")}
+                disabled={off && !isBusy(f.id, "dismiss")}
+              >
+                Not this one
+              </Button>
+            </div>
+          )}
+          {failure(f.id)}
+        </div>
+      </li>
+    );
+  };
+
+  // One card per page, in the order the server sent them.
+  const factCards = [];
+  for (const f of facts) {
+    let card = factCards.find((c) => c.entry.id === f.entry.id);
+    if (!card) factCards.push((card = { entry: f.entry, rows: [] }));
+    card.rows.push(f);
+  }
 
   const pageLink = (id, fallback) =>
     entryById[id] ? (
@@ -496,7 +705,7 @@ export default function Suggestions() {
         </Banner>
       )}
 
-      {total === 0 ? (
+      {total === 0 && facts.length === 0 ? (
         <p className="muted sugg-empty">
           Nothing suggested. Suggestions arrive when a session’s recording is summarised or a player suggests a change.
         </p>
@@ -509,6 +718,25 @@ export default function Suggestions() {
                 {suggestions.map(suggestionRow)}
               </ul>
             </Section>
+          )}
+          {facts.length > 0 && (
+            <div tabIndex={-1} data-focus-key="facts-group" className="fsug-group">
+              <Section title={waitingFacts.length ? `Facts that may have changed · ${waitingFacts.length}` : "Facts that may have changed"}>
+                <ul className="fsug-cards">
+                  {factCards.map((c) => (
+                    <li key={c.entry.id} className="fsug-card">
+                      <div className="fsug-card__top">
+                        <Link className="linkish fsug-card__name" to={at(`/wiki/${c.entry.id}`)}>
+                          {c.entry.title}
+                        </Link>
+                        <span className="faint">{c.entry.type_label}</span>
+                      </div>
+                      <ul className="fsug-rows">{c.rows.map(factRow)}</ul>
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            </div>
           )}
           {rels.length > 0 && (
             <Section title={`Relationships · ${rels.length}`}>

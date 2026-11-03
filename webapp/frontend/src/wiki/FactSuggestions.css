@@ -1,0 +1,46 @@
+/* Facts the session may have changed (#1280): the quote, and a suggestion under a fact in the editor. */
+
+.fsug-quote {
+  margin: 0;
+  max-width: 70ch;
+  padding-left: var(--sp-3);
+  border-left: 3px solid var(--rule-strong);
+  font: italic var(--step--1) / 1.5 var(--serif);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.fsug-quote p {
+  margin: 0;
+}
+
+.fsug-quote__who {
+  font: normal var(--step--2) / 1.4 var(--sans);
+  color: var(--ink-soft);
+}
+
+/* The editor's facts panel: a pending suggestion under its fact's row. */
+.fsug-pend {
+  list-style: none;
+  margin: -0.2rem 0 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--accent);
+  border-top: 0;
+  border-radius: 0 0 var(--r-2) var(--r-2);
+  background: var(--accent-soft);
+  display: grid;
+  gap: 0.35rem;
+  font-size: var(--step--1);
+  color: var(--accent-ink);
+}
+
+.fsug-pend__line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+.fsug-pend .fsug-quote {
+  border-left-color: var(--accent);
+}

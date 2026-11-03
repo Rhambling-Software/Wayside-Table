@@ -204,3 +204,128 @@
   margin-top: var(--sp-5);
   font-size: var(--step--1);
 }
+
+/* ── Facts that may have changed (#1280, lane 6j) ─────────────────────── */
+
+.sugg-stages__facts {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.fsug-group:focus {
+  outline: none;
+}
+
+.fsug-cards,
+.fsug-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fsug-cards {
+  display: grid;
+  gap: var(--sp-3);
+}
+
+.fsug-card {
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  background: var(--paper-raised);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.fsug-card__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--rule);
+}
+
+.fsug-card__name {
+  font: 600 var(--step-1) / 1.2 var(--serif);
+}
+
+.fsug-row {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--rule);
+  align-items: start;
+}
+
+.fsug-row:first-child {
+  border-top: 0;
+}
+
+.fsug-row__fact {
+  font: 600 var(--step--1) / 1.4 var(--sans);
+  color: var(--ink-soft);
+}
+
+.fsug-row__main {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.fsug-row__val {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.5rem;
+}
+
+.fsug-row__old {
+  color: var(--ink-soft);
+}
+
+.fsug-row__new {
+  font-weight: 600;
+}
+
+.fsug-row__wrote {
+  font-size: var(--step--2);
+}
+
+.fsug-row__acts {
+  margin-top: 0.2rem;
+}
+
+.fsug-row--done {
+  grid-template-columns: minmax(0, 1fr) auto;
+  background: var(--paper-sunk);
+  align-items: center;
+}
+
+.fsug-row--done p {
+  margin: 0;
+  font-size: var(--step--1);
+}
+
+.fsug-row--done .form__err {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.fsug-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: end;
+}
+
+.fsug-edit > :first-child {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+@media (max-width: 40rem) {
+  .fsug-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

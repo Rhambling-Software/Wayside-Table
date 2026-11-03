@@ -46,6 +46,7 @@ import {
   Field,
   Fold,
   Icon,
+  InlineError,
   Section,
   Select,
   toWire,
@@ -57,8 +58,10 @@ import { useIsGm } from "../../hooks/useCampaignRole.js";
 import { useRoster } from "../discussions/useTalk.js";
 import { usePhone } from "../table/usePhone.js";
 import {
+  applyFactSuggestion,
   createLoreEntry,
   deleteLoreImage,
+  dismissFactSuggestion,
   fetchSuggestedFacts,
   fetchLoreEntries,
   fetchLoreEntry,
@@ -83,6 +86,7 @@ import {
 } from "../../wiki/editorText.js";
 import { OPEN_THE_SHEET, WIKI } from "../../vocabulary.js";
 import { WorldCell, useWorldContext } from "../../wiki/TimelineWorld.jsx";
+import { FactQuote } from "../../wiki/FactSuggestions.jsx";
 import EditorPane from "./EditorPane.jsx";
 import { LinkSuggestions, OwnerManager, PagePicture, RelationshipManager, RowsEditor } from "./EditorParts.jsx";
 import { afterRowsChange, changeKindFacts, dismissedLabels, filledCount, withArticle } from "../../wiki/infobox.js";
@@ -242,6 +246,11 @@ export default function Editor() {
   const loadKey = `${campaignId}|${entryId ?? "new"}|${sectionIndex ?? ""}|${me ?? ""}`;
   const [entry, setEntry] = useState(null); // the base this edit started from
   const [relationships, setRelationships] = useState([]);
+  // Facts a session may have changed (#1280): this page's pending ones, a GM's.
+  const [factSugg, setFactSugg] = useState([]);
+  const [factWork, setFactWork] = useState(null); // {id, action}
+  const [factErr, setFactErr] = useState({}); // {[id]: sentence}
+  const [focusRow, setFocusRow] = useState(null); // {row, col}
   const [section, setSection] = useState(null); // {index, title, text, version_id}
   const [draft, setDraft] = useState(null);
   const [entries, setEntries] = useState([]);
@@ -347,6 +356,8 @@ export default function Editor() {
       const base = { ...draftFrom(e), text: answer.sec ? answer.sec.text : e.text ?? "" };
       setEntry(e);
       setRelationships(answer.data.relationships ?? []);
+      setFactSugg(isGm ? (e.fact_suggestions ?? []) : []);
+      setFactErr({});
       setSection(answer.sec);
       setDraft(base);
       setSavedAt(null);
@@ -416,6 +427,110 @@ export default function Editor() {
   }, [createdId, campaignId, navigate]);
 
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
+
+  /* ── Facts a session may have changed (#1280) ──────────────────────────── */
+
+  useEffect(() => {
+    if (!focusRow) return;
+    const el = document.querySelector(`[data-row="${focusRow.row}"][data-col="${focusRow.col}"]`);
+    if (el) el.focus();
+    setFocusRow(null);
+  }, [focusRow]);
+
+  // The server writes the fact; this sets that row to what it wrote and moves
+  // the base version on, so the next Save does not clash. Everything else
+  // typed into the form is kept.
+  const writeFactHere = async (s) => {
+    if (factWork) return;
+    setFactWork({ id: s.id, action: "use" });
+    setFactErr((m) => ({ ...m, [s.id]: null }));
+    try {
+      const res = await applyFactSuggestion(campaignId, s.id);
+      const want = s.label.trim().toLowerCase();
+      const written = (res?.sidebar_fields ?? []).find((r) => String(r.label ?? "").trim().toLowerCase() === want);
+      const draftRows = draftRef.current?.sidebarFields ?? [];
+      const hit = draftRows.find((r) => String(r.label ?? "").trim().toLowerCase() === want);
+      setEntry((e) => (e ? { ...e, sidebar_fields: res?.sidebar_fields ?? e.sidebar_fields, version_id: res?.version_id ?? e.version_id } : e));
+      setSection((sec) => (sec && res?.version_id ? { ...sec, version_id: res.version_id } : sec));
+      if (written) {
+        setDraft((d) => {
+          const has = d.sidebarFields.some((r) => String(r.label ?? "").trim().toLowerCase() === want);
+          const rows = has
+            ? d.sidebarFields.map((r) =>
+                String(r.label ?? "").trim().toLowerCase() === want
+                  ? { ...r, value: written.value, audience: written.audience ?? r.audience, _picked: undefined }
+                  : r,
+              )
+            : [...d.sidebarFields, written];
+          return { ...d, sidebarFields: rows };
+        });
+      }
+      setFactSugg((list) => list.filter((x) => x.id !== s.id));
+      setFocusRow({ row: hit?.id ?? written?.id, col: "value" });
+    } catch (err) {
+      setFactErr((m) => ({
+        ...m,
+        [s.id]: `It was not written. The suggestion is still here; try again.${err?.status && err.status < 500 && err.message ? ` (${err.message})` : ""}`,
+      }));
+    } finally {
+      setFactWork(null);
+    }
+  };
+
+  const setFactAside = async (s, rowId) => {
+    if (factWork) return;
+    setFactWork({ id: s.id, action: "dismiss" });
+    setFactErr((m) => ({ ...m, [s.id]: null }));
+    try {
+      await dismissFactSuggestion(campaignId, s.id);
+      setFactSugg((list) => list.filter((x) => x.id !== s.id));
+      setFocusRow({ row: rowId, col: "value" });
+    } catch {
+      setFactErr((m) => ({ ...m, [s.id]: "It was not set aside. Try again." }));
+    } finally {
+      setFactWork(null);
+    }
+  };
+
+  const factAfter = (row) => {
+    const want = String(row.label ?? "").trim().toLowerCase();
+    const s = want ? factSugg.find((x) => String(x.label).trim().toLowerCase() === want) : null;
+    if (!s) return null;
+    const working = factWork?.id === s.id;
+    return (
+      <li key={`sugg-${s.id}`} className="fsug-pend">
+        <div role="group" aria-label={`Suggestion for ${s.label}`} className="fsug-pend__body">
+          <div className="fsug-pend__line">
+            <span>
+              <b>Session {s.session?.number}</b> suggests “{s.value}”
+            </span>
+            <Button
+              size="sm"
+              variant="primary"
+              aria-label={`Use it: ${s.label} ${s.value}`}
+              busy={working && factWork.action === "use"}
+              disabled={Boolean(factWork) && !(working && factWork.action === "use")}
+              onClick={() => writeFactHere(s)}
+            >
+              Use it
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`Not this one: ${s.label} ${s.value}`}
+              busy={working && factWork.action === "dismiss"}
+              disabled={Boolean(factWork) && !(working && factWork.action === "dismiss")}
+              onClick={() => setFactAside(s, row.id)}
+            >
+              Not this one
+            </Button>
+          </div>
+          <FactQuote suggestion={s} />
+          {factErr[s.id] && <InlineError>{factErr[s.id]}</InlineError>}
+        </div>
+      </li>
+    );
+  };
 
   /* ── The kind's suggested facts (#1279, D320) ──────────────────────────── */
 
@@ -985,6 +1100,7 @@ export default function Editor() {
             }
             note={kindNote}
             quiet="Empty facts aren't shown."
+            after={factSugg.length ? factAfter : undefined}
             columns={FACT_COLUMNS}
             roster={roster}
             isGm={isGm}

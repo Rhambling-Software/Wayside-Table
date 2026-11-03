@@ -45,7 +45,7 @@ const TABLE = { kind: "table" };
  * row only an audience that includes her (the picker offers no "GMs only"
  * to her, and the server checks it again).
  */
-export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster, isGm, extra, sub, note, quiet }) {
+export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster, isGm, extra, after, sub, note, quiet }) {
   const set = (id, patch) => onChange(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   return (
     <Section title={title} className="ed-rows" head={sub ? <span className="ed-rows__sub">{sub}</span> : undefined}>
@@ -74,6 +74,8 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
                         value={row[c.key] ?? ""}
                         placeholder={withKnown ? known.value : undefined}
                         aria-describedby={withKnown ? tagId : undefined}
+                        data-row={row.id}
+                        data-col={c.key}
                         onChange={(e) => set(row.id, { [c.key]: e.target.value })}
                       />
                       {withKnown && (
@@ -105,6 +107,7 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
                 </button>
                 {extra?.(row, (next) => onChange(rows.map((r) => (r.id === row.id ? next : r))))}
               </li>
+              {after?.(row)}
               </Fragment>
             );
           })}

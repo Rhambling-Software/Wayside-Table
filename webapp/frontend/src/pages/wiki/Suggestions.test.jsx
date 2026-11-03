@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   fetchLoreProposals: vi.fn(),
   fetchLoreSuggestions: vi.fn(),
   fetchRelationshipProposals: vi.fn(),
+  fetchFactSuggestions: vi.fn(),
   approveLoreEntry: vi.fn(),
   deleteLoreEntry: vi.fn(),
   updateLoreEntry: vi.fn(),
@@ -82,6 +83,7 @@ beforeEach(() => {
   api.fetchLoreProposals.mockResolvedValue([NEW_PAGE, UPDATE]);
   api.fetchLoreSuggestions.mockResolvedValue([PRIYAS]);
   api.fetchRelationshipProposals.mockResolvedValue([REL]);
+  api.fetchFactSuggestions.mockResolvedValue({ suggestions: [] });
   sessionsApi.fetchSessions.mockResolvedValue([
     { id: "s-12", number: 12, status: "completed", has_summary: true },
     { id: "s-13", number: 13, status: "completed", has_summary: true },
