@@ -143,15 +143,15 @@ describe("Article — the infobox", () => {
     expect(b.querySelector(".ib__map img").getAttribute("src")).toBe("/api/campaigns/campaign-1/maps/m1/image");
   });
 
-  it("shows a GM only fact to a GM with its tag, and nothing to a player whose copy left it out", async () => {
+  it("shows a GMs-only fact to a GM with its tag, and nothing to a player whose copy left it out", async () => {
     const gm = { id: "g", label: "True allegiance", value: "The Saltborn", audience: { kind: "gm" } };
     const { unmount } = setup({ role: "gm", entry: { sidebar_fields: [gm], facts: { type_label: "NPC", suggested: [] } } });
     const b = await box();
-    expect(within(b).getByText("GM only")).toBeInTheDocument();
+    expect(within(b).getByText("GMs only")).toBeInTheDocument();
     unmount();
     setup({ role: "player", entry: { sidebar_fields: [], facts: { type_label: "NPC", suggested: [] } } });
     const p = await box();
     expect(within(p).queryByText("True allegiance")).toBeNull();
-    expect(within(p).queryByText("GM only")).toBeNull();
+    expect(within(p).queryByText("GMs only")).toBeNull();
   });
 });

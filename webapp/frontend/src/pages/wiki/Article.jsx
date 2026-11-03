@@ -376,7 +376,7 @@ function Infobox({ campaignId, entry, typeLabel, isGm, links }) {
             <div key={r.key} className={`ib__row${isGm && r.gm ? " ib__row--gm" : ""}`}>
               <dt>
                 {r.label}
-                {isGm && r.gm && <Chip kind="gm">GM only</Chip>}
+                {isGm && r.gm && <Chip kind="gm">GMs only</Chip>}
               </dt>
               <dd>
                 <InfoValue row={r} links={links} />
