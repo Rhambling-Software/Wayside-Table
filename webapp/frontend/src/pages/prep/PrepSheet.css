@@ -188,18 +188,15 @@
 .qb-prep .drawer__foot {
   font-size: var(--step--1);
 }
+/* One under the other: the Prep margin is narrow, and side by side a style
+   such as "Human: Hearthland" was cut off (#1257 render check). */
 .qb-prep .names__pick {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 0 var(--sp-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-2) var(--sp-3);
 }
 .qb-prep .names__pick select {
   width: 100%;
-}
-@media (max-width: 640px) {
-  .qb-prep .names__pick {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 .qb-prep .names__rows {
   gap: 0;

@@ -54,11 +54,13 @@ def run_label(run: GenerationResult, session: Session | None) -> str:
     if tool == "description":
         label = params.get("subject") or output.get("one_liner") or ""
     elif tool == "names":
-        # Runs made before #1257 carry ``category``; newer ones ``kind``.
-        category = str(params.get("kind") or params.get("category") or "").replace(
-            "_", " "
-        )
-        label = f"{category} names" if category else "Names"
+        # Runs made before #1257 carry ``category``; newer ones ``kind``. Said
+        # as the page type is ("NPC names", not "Npc names").
+        from app.services.wiki_facts import TYPE_LABELS
+
+        kind = str(params.get("kind") or params.get("category") or "")
+        word = TYPE_LABELS.get(kind, kind.replace("_", " "))
+        label = f"{word} names" if word else "Names"
     elif tool == "instant_npc":
         npcs = output.get("npcs") if isinstance(output.get("npcs"), list) else []
         if len(npcs) == 1 and isinstance(npcs[0], dict):
