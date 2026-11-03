@@ -54,7 +54,10 @@ def run_label(run: GenerationResult, session: Session | None) -> str:
     if tool == "description":
         label = params.get("subject") or output.get("one_liner") or ""
     elif tool == "names":
-        category = str(params.get("category") or "").replace("_", " ")
+        # Runs made before #1257 carry ``category``; newer ones ``kind``.
+        category = str(params.get("kind") or params.get("category") or "").replace(
+            "_", " "
+        )
         label = f"{category} names" if category else "Names"
     elif tool == "instant_npc":
         npcs = output.get("npcs") if isinstance(output.get("npcs"), list) else []

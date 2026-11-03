@@ -1,0 +1,76 @@
+"""Drawing a set of names (#1257): n names, no repeats, none already offered."""
+
+import random
+import re
+from collections.abc import Iterable
+
+from app.names.catalog import STYLE_ROWS
+from app.names.engine import MAKERS, Gen
+from app.names.filters import ok
+
+#: id → (label, kind, blurb), in the catalogue's order.
+STYLES: dict[str, tuple[str, str, str]] = {
+    sid: (label, kind, blurb) for sid, label, kind, blurb in STYLE_ROWS
+}
+
+_MAX_TRIES = 4000
+_VARIETY_TRIES = 3000
+
+
+def name_key(name: str) -> str:
+    """A name as compared for "have we offered this": case-folded, punctuation
+    gone, runs of space collapsed."""
+    s = re.sub(r"[^\w\s]", "", name.casefold())
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def generate(
+    style: str,
+    n: int = 10,
+    *,
+    rng: random.Random,
+    exclude: Iterable[str] = (),
+    place: str | None = None,
+) -> list[str]:
+    """Up to *n* names of *style*.
+
+    No two share a first letter or the last three letters of their first word
+    where that can be helped (the rule is dropped after a few thousand tries,
+    never the no-repeat rule); none repeats or is in *exclude*, compared by
+    :func:`name_key`. *place* is the place a pattern that names one (a guild's
+    town, a house's seat, a company's region) should use; with none it makes
+    its own. Returns fewer than *n* only if the style is truly exhausted.
+    """
+    if style not in MAKERS or style not in STYLES:
+        raise ValueError(f"Unknown name style: {style}")
+    kind = STYLES[style][1]
+    make = MAKERS[style]
+    g = Gen(rng, place)
+    taken = {name_key(x) for x in exclude}
+    supplied = g.supplied_place
+    out: list[str] = []
+    firsts: set[str] = set()
+    ends: set[str] = set()
+    for tries in range(1, _MAX_TRIES + 1):
+        if len(out) >= n:
+            break
+        name = make(g)
+        if not name:
+            continue
+        # A place the GM supplied is theirs: it is not held to the filters.
+        checked = name.replace(supplied, "") if supplied else name
+        if not ok(checked, kind):
+            continue
+        key = name_key(name)
+        if key in taken:
+            continue
+        core = re.sub(r"^The ", "", name)
+        first = core[:1].lower()
+        end = core.split(" ")[0][-3:].lower()
+        if tries < _VARIETY_TRIES and (first in firsts or end in ends):
+            continue
+        firsts.add(first)
+        ends.add(end)
+        taken.add(key)
+        out.append(name)
+    return out

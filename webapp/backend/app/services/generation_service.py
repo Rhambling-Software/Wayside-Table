@@ -287,6 +287,9 @@ class ToolDef:
     prefetchable: bool = False
     json_mode: bool = True
     pool_field: str | None = None
+    # False for a tool that never calls a model (names, #1257): its route does
+    # not ask for an LLM endpoint.
+    needs_llm: bool = True
     # The JSON the tool answers with (lane 6), passed to the transport as
     # ``json_schema``: a decoding grammar on llama.cpp and Ollama, so a small
     # local model can't answer with prose, and what the e2e fake AI answers
@@ -394,38 +397,62 @@ def _campaign_system_key(campaign: Campaign | None) -> str | None:
     return ref.key if ref is not None else None
 
 
-# ── Tool: names (migrated) ─────────────────────────────────────────────────────
+# ── Tool: names (#1257) ────────────────────────────────────────────────────────
 #
-# Custom runner delegating to ``audio_service.generate_name_options`` so the
-# output — including the #137 per-system category-hint overrides — stays
-# byte-identical to the pre-Workbench name generator, and the existing
-# name-generation tests (which mock at the ``audio_service`` seam) keep passing.
+# A names run draws from the built-in generator (``app.names``): no model, no
+# tokens, so it works in a campaign with no AI. The run is still a
+# ``generation_results`` row, so Insert, the shelf and History treat it as they
+# do any other tool's.
 
 
-class NamesParams(BaseModel):
-    """Params for the ``names`` tool (mirrors the legacy NameGenerationRequest)."""
+class NameStyleRef(BaseModel):
+    """A kind of wiki page and one of the name styles (checked, not cross-matched)."""
 
-    category: str = Field(min_length=1, max_length=50)
-    prompt: str | None = Field(default=None, max_length=500)
-    count: int = Field(default=6, ge=3, le=10)
+    kind: str = Field(min_length=1, max_length=50)
+    style: str = Field(min_length=1, max_length=50)
+
+    @field_validator("kind")
+    @classmethod
+    def _known_kind(cls, v: str) -> str:
+        from app.names import styles_for_kind
+
+        v = v.strip().lower()
+        if styles_for_kind(v) is None:
+            raise ValueError("is not a kind of wiki page")
+        return v
+
+    @field_validator("style")
+    @classmethod
+    def _known_style(cls, v: str) -> str:
+        from app.names import STYLES
+
+        if v not in STYLES:
+            raise ValueError("is not a name style")
+        return v
+
+
+class NamesParams(NameStyleRef):
+    """Params for the ``names`` tool: a kind of page, a style, how many."""
+
+    count: int = Field(default=10, ge=1, le=10)
+    # A place the names that name one (a guild's town, a house's seat) should
+    # use, in place of one made up (D330).
+    place: str | None = Field(default=None, max_length=80)
 
 
 async def _run_names(
     db: AsyncSession, campaign: Campaign | None, params: dict, llm_cfg
 ) -> ToolResult:
-    system_context = (
-        await game_system_service.resolve_system_prompt_context(db, campaign)
-        if campaign is not None
-        else None
-    )
-    options = await audio_service.generate_name_options(
-        category=params["category"],
-        prompt=params.get("prompt"),
-        campaign_name=campaign.name if campaign is not None else "Quest Board",
-        game_system=system_context,
-        target=llm_cfg,
-        count=params.get("count", 6),
-        system_key=_campaign_system_key(campaign),
+    from app.services import name_service
+
+    if campaign is None:
+        raise RuntimeError("Names are drawn for a campaign.")
+    options = await name_service.draw(
+        db,
+        campaign.id,
+        params["style"],
+        params.get("count", 10),
+        place=params.get("place"),
     )
     return ToolResult(output={"options": options})
 
@@ -1798,13 +1825,12 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
     "names": ToolDef(
         tool_id="names",
         input_model=NamesParams,
-        # Documented for parity; the runner delegates to generate_name_options,
-        # which applies this prompt (and the per-system hint overrides) itself.
-        system_prompt=audio_service._NAME_GENERATOR_SYSTEM_PROMPT,
-        context_builders=(campaign_context,),
+        # No model is asked (#1257): the prompt is unused.
+        system_prompt="",
         runner=_run_names,
         sync_allowed=True,
-        prefetchable=True,
+        needs_llm=False,
+        prefetchable=False,
         json_mode=True,
     ),
     "description": ToolDef(

@@ -64,6 +64,12 @@ PAGE_TITLES = {
         1,
         "the page beside its suggestion; only GM routes build it",
     ),
+    # The Names drawer (#1257): a draw leaves out every page's name, so the
+    # GM never gets a name the wiki already holds. Compared, never shown.
+    ("services/name_service.py", "excluded_keys", "LoreEntry"): (
+        1,
+        "a comparison key; the result is never shown and the drawer is the GMs'",
+    ),
     # The readers themselves.
     ("services/wiki_audience.py", "title_for", "entry"): (1, "the reader"),
     ("services/wiki_audience.py", "table_title", "entry"): (1, "the table's"),
