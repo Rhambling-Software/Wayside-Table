@@ -106,6 +106,13 @@ describe("Editor — suggested facts", () => {
     expect(within(s).getAllByRole("textbox", { name: /^Value/ })[0]).toHaveValue("Captain");
   });
 
+  it("names no system for a Generic campaign", async () => {
+    setup({ entry: { facts: { ...NPC_FACTS, system: "generic", system_label: "Generic" } } });
+    const s = await facts();
+    expect(within(s).getByText("Suggested for an NPC")).toBeInTheDocument();
+    expect(within(s).queryByText(/in Generic/)).toBeNull();
+  });
+
   it("shows a known value as the placeholder with its source tag, and typing replaces it", async () => {
     api.updateLoreEntry.mockResolvedValue({ ...ENTRY, version_id: "v2" });
     setup();

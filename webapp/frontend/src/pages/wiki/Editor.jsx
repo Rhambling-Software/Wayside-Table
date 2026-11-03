@@ -440,7 +440,7 @@ export default function Editor() {
           : {
               ...d,
               sidebarFields: rows,
-              factsMeta: { system_label: found?.system_label ?? null, type_label: found?.type_label ?? null },
+              factsMeta: { system: found?.system ?? null, system_label: found?.system_label ?? null, type_label: found?.type_label ?? null },
             },
       );
       if (announce && suggested.length) {
@@ -980,7 +980,7 @@ export default function Editor() {
             }
             sub={
               draft.factsMeta?.type_label
-                ? `Suggested for ${withArticle(draft.factsMeta.type_label)}${draft.factsMeta.system_label ? ` in ${draft.factsMeta.system_label}` : ""}`
+                ? `Suggested for ${withArticle(draft.factsMeta.type_label)}${draft.factsMeta.system_label && draft.factsMeta.system !== "generic" ? ` in ${draft.factsMeta.system_label}` : ""}`
                 : undefined
             }
             note={kindNote}

@@ -415,7 +415,7 @@ export function draftFrom(entry) {
     text: entry.text ?? "",
     sidebarFields: composeFacts(entry.sidebar_fields, entry.facts?.suggested),
     factsDismissed: entry.facts?.dismissed ?? [],
-    factsMeta: entry.facts ? { system_label: entry.facts.system_label ?? null, type_label: entry.facts.type_label ?? null } : null,
+    factsMeta: entry.facts ? { system: entry.facts.system ?? null, system_label: entry.facts.system_label ?? null, type_label: entry.facts.type_label ?? null } : null,
     imageCaption: entry.image_caption ?? "",
     pictureKind: entry.image_map ? "map" : "pic",
     imageMapId: entry.image_map?.id ?? null,
