@@ -95,7 +95,10 @@ async def _run(db, step: str | None = None, fn=None):
             if step == "downgrade":
                 later.downgrade()
             result = getattr(module, step)()
-            if step == "upgrade":
+            # This migration's upgrade does not make maps again, so the
+            # later foreign key comes back only where maps is there.
+            maps = sync_conn.exec_driver_sql("SELECT to_regclass('maps')").scalar()
+            if step == "upgrade" and maps is not None:
                 later.upgrade()
             return result
 

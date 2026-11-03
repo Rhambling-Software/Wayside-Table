@@ -433,7 +433,7 @@ async def facts_out(
     return {
         "system": system,
         "system_label": SYSTEM_LABELS[system],
-        "type_label": TYPE_LABELS.get(entry_type, entry_type.replace("_", " ").title()),
+        "type_label": TYPE_LABELS.get(entry_type, " ".join(w.capitalize() for w in entry_type.split("_"))),
         "suggested": suggested,
         "dismissed": list(dismissed or []),
     }
