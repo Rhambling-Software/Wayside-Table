@@ -82,6 +82,17 @@ describe("Find", () => {
     expect(screen.getByText("On the shelf")).toBeInTheDocument();
   });
 
+  it("finds a numbered copy of a rule by its number (D318)", async () => {
+    const goblins = [
+      { id: "g1", copy_number: 1, snapshot: { kind: "rule", title: "Goblin", entry_kind: "creature", summary: "" } },
+      { id: "g2", copy_number: 2, snapshot: { kind: "rule", title: "Goblin", entry_kind: "creature", summary: "" } },
+    ];
+    renderFind({ cards: goblins });
+    await userEvent.type(screen.getByRole("combobox"), "goblin 2");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    expect(screen.getByRole("option")).toHaveAccessibleName(/Goblin 2/);
+  });
+
   it("filters shelf cards by the query, locally and at once", async () => {
     renderFind();
     await userEvent.type(screen.getByRole("combobox"), "raven");
