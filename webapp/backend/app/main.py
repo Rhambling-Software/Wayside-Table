@@ -18,6 +18,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
@@ -297,6 +299,26 @@ app.mount(
     _PublicMedia(directory=settings.media_root),
     name="media",
 )
+
+
+# ── Redis briefly unreachable (#1326) ─────────────────────────────────────────
+# A Redis restart refused connections for about a third of a second, and every
+# signed-in request in that window was a 500 from the session read. It is a
+# moment's outage, not a fault: 503 with Retry-After says "try again", and it is
+# never a 401, which would sign people out of a session Redis still holds.
+@app.exception_handler(RedisConnectionError)
+@app.exception_handler(RedisTimeoutError)
+async def redis_unavailable_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.warning(
+        "Redis unavailable on %s %s: %s", request.method, request.url.path, exc
+    )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "Quest Board is briefly unavailable. Try again in a moment."
+        },
+        headers={"Retry-After": "2"},
+    )
 
 
 # ── Global exception handler ───────────────────────────────────────────────────
