@@ -6,7 +6,9 @@
  * The rules are the campaign's packs, as Find reads them (`search-all`,
  * `kinds=rule`), grouped as the drawing groups them: Bestiary for creatures,
  * Rules for everything else. Asking the rules a question (IS-189) is still
- * speculative, so this is search only. There is no "Convert stat blocks in
+ * speculative, so this is search only. **Rules & bestiary also browses**
+ * (#1243, `DrawerBrowse.jsx`): a Search | Browse switch, the kinds, then a kind
+ * as a list; a row there previews and inserts exactly as a search result does. There is no "Convert stat blocks in
  * bulk" link (P9): conversion is lane 11's, between sheets.
  *
  * **A result can be read before it is inserted** (#1020, IS-472). Its title is
@@ -22,9 +24,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Busy, Button, Chip } from "../../../ui/index.js";
 import { searchCampaign } from "../../../api/search.js";
+import { kindWord, plainSummary } from "../../wiki/rulesBrowse.jsx";
 import { Peek } from "../../table/Preview.jsx";
 import { Done } from "./ResultActions.jsx";
 import { keepWords, usePrepTools } from "./PrepTools.jsx";
+import { DrawerBrowse } from "./DrawerBrowse.jsx";
 
 const DEBOUNCE = 250;
 
@@ -66,8 +70,9 @@ function Keep({ item, state, words, onKeep }) {
   );
 }
 
-function Hit({ item, state, words, onKeep, onPeek }) {
-  const meta = [capital(kindOf(item.line)), item.gm ? "GMs only" : null].filter(Boolean).join(" · ");
+function Hit({ item, state, words, onKeep, onPeek, meta: metaText, line }) {
+  const meta = metaText ?? [capital(kindOf(item.line)), item.gm ? "GMs only" : null].filter(Boolean).join(" · ");
+  const rest = line ?? restOf(item.line);
   return (
     <li className="lk">
       <div>
@@ -83,14 +88,14 @@ function Hit({ item, state, words, onKeep, onPeek }) {
           {item.title}
         </button>
         <div className="lk__meta">{meta}</div>
-        {restOf(item.line) && <div className="lk__line">{restOf(item.line)}</div>}
+        {rest && <div className="lk__line">{rest}</div>}
       </div>
       <Keep item={item} state={state} words={words} onKeep={onKeep} />
     </li>
   );
 }
 
-function Lookup({ kind, label, placeholder, groupsOf, bodyOf }) {
+function Lookup({ kind, label, placeholder, groupsOf, bodyOf, browsable = false }) {
   const ctx = usePrepTools();
   const { campaignId, insert } = ctx;
   const words = keepWords(ctx);
@@ -99,6 +104,11 @@ function Lookup({ kind, label, placeholder, groupsOf, bodyOf }) {
   // than on the row, so the preview and the row say the same thing.
   const [peek, setPeek] = useState(null);
   const [kept, setKept] = useState({});
+  // Search or Browse (rules only). Browse is mounted on first use and then
+  // kept, so going back to Search and again to Browse finds the same place.
+  const [mode, setMode] = useState("search");
+  const [browsed, setBrowsed] = useState(false);
+  const browsing = browsable && mode === "browse";
   const root = useRef(null);
   const backTo = useRef(null);
   const found = useSearch(campaignId, kind, q);
@@ -130,17 +140,57 @@ function Lookup({ kind, label, placeholder, groupsOf, bodyOf }) {
 
   return (
     <div className="lookup" ref={root}>
-      <input
-        className="field"
-        type="search"
-        aria-label={label}
-        placeholder={placeholder}
-        value={q}
-        onChange={(e) => {
-          setQ(e.target.value);
-          setPeek(null);
-        }}
-      />
+      {browsable && (
+        <div className="row-wrap drw__tabs" role="group" aria-label="Rules">
+          {["search", "browse"].map((m) => (
+            <Button
+              key={m}
+              size="sm"
+              aria-pressed={mode === m}
+              onClick={() => {
+                if (m === mode) return;
+                setMode(m);
+                setPeek(null);
+                if (m === "browse") setBrowsed(true);
+              }}
+            >
+              {m === "search" ? "Search" : "Browse"}
+            </Button>
+          ))}
+        </div>
+      )}
+      <div hidden={browsing}>
+        <input
+          className="field"
+          type="search"
+          aria-label={label}
+          placeholder={placeholder}
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setPeek(null);
+          }}
+        />
+      </div>
+      {browsable && browsed && (
+        <div hidden={!browsing || Boolean(peek)}>
+          <DrawerBrowse
+            campaignId={campaignId}
+            renderRow={(r) => (
+              <Hit
+                key={r.id}
+                item={{ id: r.id, title: r.name, gm: r.visibility === "gm" }}
+                meta={[kindWord(r), r.visibility === "gm" ? "GMs only" : null].filter(Boolean).join(" · ")}
+                line={plainSummary(r.summary)}
+                state={kept[r.id]}
+                words={words}
+                onKeep={() => keep({ id: r.id, title: r.name, gm: r.visibility === "gm" })}
+                onPeek={() => setPeek({ id: r.id, title: r.name, gm: r.visibility === "gm" })}
+              />
+            )}
+          />
+        </div>
+      )}
       {peek ? (
         <Peek
           target={{ kind, id: peek.id }}
@@ -171,7 +221,7 @@ function Lookup({ kind, label, placeholder, groupsOf, bodyOf }) {
             </div>
           )}
         </Peek>
-      ) : (
+      ) : browsing ? null : (
         <>
           {found.asking && !found.answered && <Busy>Searching…</Busy>}
           {found.failed && (
@@ -226,6 +276,7 @@ export function RulesDrawer() {
         return groups;
       }}
       bodyOf={(item) => ({ kind: "rule", reference_entry_id: item.id })}
+      browsable
     />
   );
 }
