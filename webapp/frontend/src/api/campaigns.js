@@ -471,7 +471,36 @@ export const fetchSuggestedFacts = (campaignId, type, entryId, { signal } = {}) 
   return request(`${BASE}/${campaignId}/wiki/suggested-facts?${params.toString()}`, { signal });
 };
 
-export const deleteLoreEntry = (campaignId, entryId) =>
+/**
+ * Facts the sessions may have changed (#1280, D323 to D326), GM only.
+ * `{suggestions: [{id, label, old_value, value, quote, speaker, at_seconds,
+ * status, written, entry: {id, title, entry_type, type_label}, session: {id,
+ * number, title}}]}`, pending only, newest session first.
+ */
+export const fetchFactSuggestions = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/wiki/fact-suggestions`, { ...options, cache: false });
+
+/**
+ * Write the fact as the GM's own (D324). `value` is the GM's own wording
+ * ("Change it…"); leave it out to use the suggestion as it stands. Answers
+ * `{suggestion, sidebar_fields, version_id}`: the page's facts and version
+ * after the write, so an open editor can carry on without a conflict.
+ */
+export const applyFactSuggestion = (campaignId, suggestionId, value) =>
+  request(`${BASE}/${campaignId}/wiki/fact-suggestions/${suggestionId}/use`, {
+    method: "POST",
+    body: JSON.stringify(value === undefined ? {} : { value }),
+  });
+
+/** Take a used suggestion back (409 when the fact was edited since). */
+export const undoFactSuggestion = (campaignId, suggestionId) =>
+  request(`${BASE}/${campaignId}/wiki/fact-suggestions/${suggestionId}/undo`, { method: "POST" });
+
+/** "Not this one": set the suggestion aside for good. */
+export const dismissFactSuggestion = (campaignId, suggestionId) =>
+  request(`${BASE}/${campaignId}/wiki/fact-suggestions/${suggestionId}/dismiss`, { method: "POST" });
+
+export const deleteLoreEntry =(campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}`, { method: "DELETE" });
 
 export const fetchLoreProposals = (campaignId, options = {}) =>
