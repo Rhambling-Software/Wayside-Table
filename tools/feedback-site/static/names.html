@@ -155,7 +155,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
     river: L("Wend Arle Colne Darrow Esk Fenn Hale Isk Kenn Lodd Merrow Nene Orrin Pell Quill Rill Severn Tamm Ure Wyle Yarrow Brede Calder Dove Evenlode")
   };
   var INN = {
-    adj: L("Golden Silver Copper Iron Crooked Laughing Sleeping Drowned Wandering Prancing Lucky Merry Weary Painted Gilded Rusty Lonely Bold Blind Bashful Hungry Thirsty Dancing Singing Whistling Grinning Howling Leaping Limping Jolly Red Green Blue Black White Grey Scarlet Amber Velvet Brass Oaken Hollow Broken Burning Frozen Sunken Hidden Wise Foolish Fat Lean Tall Little Old Young Wild Tame Proud Humble Honest Wicked Sly Hidden Muddy Salty Smoky Gentle Restless Patient Second Last Lost Rolling Stubborn Mended Twisted Wooden Shining Brazen Cheerful Grumbling Sober Tipsy Sleepy Nimble Clumsy Bright Quiet Noisy Silent Spotted Striped Feathered Horned Hooded Crowned Three-Legged One-Eyed Barefoot Bearded Bald"),
+    adj: L("Golden Silver Copper Iron Crooked Laughing Sleeping Drowned Wandering Lucky Merry Weary Painted Gilded Rusty Lonely Bold Blind Bashful Hungry Thirsty Dancing Singing Whistling Grinning Howling Leaping Limping Jolly Red Green Blue Black White Grey Scarlet Amber Velvet Brass Oaken Hollow Broken Burning Frozen Sunken Hidden Wise Foolish Fat Lean Tall Little Old Young Wild Tame Proud Humble Honest Wicked Sly Hidden Muddy Salty Smoky Gentle Restless Patient Second Last Lost Rolling Stubborn Mended Twisted Wooden Shining Brazen Cheerful Grumbling Sober Tipsy Sleepy Nimble Clumsy Bright Quiet Noisy Silent Spotted Striped Feathered Horned Hooded Crowned Three-Legged One-Eyed Barefoot Bearded Bald"),
     noun: L("Stag Boar Hound Fox Badger Otter Hare Crow Raven Rook Owl Heron Swan Goose Duck Hen Pig Ox Bull Goat Ram Ewe Mare Pony Wyvern Griffin Dragon Mermaid Giant Ogre Gnome Pixie Knight Bishop Abbot Miller Tinker Piper Fiddler Drover Ferryman Sailor Pilgrim Beggar Lantern Kettle Anvil Barrel Tankard Flagon Ladle Spoon Plough Harrow Sickle Wheel Bell Candle Crown Mitre Shield Helm Anchor Compass Quill Thimble Needle Spindle Loom Ladder Bucket Bridge Gate Well Mill Oak Ash Elm Yew Thorn Rose Thistle Acorn Apple Pear Plum Barley Hops Cask Pipe Drum Horn Harp Moon Star Sun Comet Kraken Eel Pike Trout Salmon Badger Weasel Magpie Wren Lark Nightingale Bear Wolf Lion Unicorn Hart Hedgehog Toad Frog Snail Beetle Bee Moth Lamb Calf"),
     num: L("Two Three Four Five Six Seven Nine"),
     keep: L("Rest Hearth Table Lodging Respite Haven Retreat Den Cellar Taproom"),
@@ -749,7 +749,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
       make: function () {
         var r = Math.random();
         if (r < 0.2) return "The " + pick(MOUNTAIN.adj) + " " + pick(MOUNTAIN.feat);
-        if (r < 0.62) { var p = placeWord(); return p && p + " " + pick(MOUNTAIN.named); }
+        if (r < 0.62) { var p = placeWord(function (w) { return !/side$/.test(w); }); return p && p + " " + pick(MOUNTAIN.named); }
         if (r < 0.88) return "Mount " + pick(MOUNTAIN.mount);
         return "The " + pick(MOUNTAIN.who) + " " + pick(MOUNTAIN.part);
       }
