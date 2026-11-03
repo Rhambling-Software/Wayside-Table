@@ -515,6 +515,9 @@ class SessionResponse(BaseModel):
     # ``wiki_suggestion_count`` — "3 suggested wiki updates ready": the entries
     # proposed from this session still waiting, counted as the bell counts them.
     wiki_suggestion_count: int | None = None
+    # ``fact_suggestions_waiting`` (#1280): facts a session may have changed,
+    # waiting for a GM. The GM's alone, on ``GET /sessions/{id}``.
+    fact_suggestions_waiting: int | None = None
     # The checklist's pre-approval read of the recap email (D162, #871), filled
     # only by ``GET /sessions/{id}``, only for a GM, and only while
     # ``post_session_tasks`` has no ``recap_email`` entry yet — once it does,

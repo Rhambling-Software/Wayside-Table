@@ -3670,6 +3670,15 @@ def process_audio(
                 # Replaced wholesale on a reprocess, because they describe this
                 # transcription run — unlike the transcript and summary, which
                 # may carry GM edits and are guarded separately (#397).
+                #
+                # A fact suggestion names its quote's lines by ``seq`` (#1280),
+                # and the new rows are numbered afresh, so the old links would
+                # point at the wrong lines and a later erasure could miss them.
+                # Its quote goes with the old lines; the run after this one
+                # suggests again from the new.
+                from app.services import fact_suggestions as _facts
+
+                await _facts.forget_transcript(db, [session.id])
                 await db.execute(
                     _delete(TranscriptSegment).where(
                         TranscriptSegment.session_id == session.id
@@ -4073,6 +4082,23 @@ def process_audio(
                 await pst.record_fanout(
                     db, session.id, first_time=True, failed=enqueue_failures
                 )
+
+                # Facts the session may have changed (#1280): its own task,
+                # queued last and outside the fan-out, so that nothing about
+                # it can fail or slow the summarisation that has just
+                # finished. A broker that refuses it is logged and ignored;
+                # the backfill finds the session later.
+                try:
+                    from app.tasks.fact_tasks import suggest_fact_changes
+
+                    suggest_fact_changes.delay(session_id_str)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "process_audio: could not queue fact suggestions for "
+                        "session=%s: %s",
+                        session_id_str,
+                        exc,
+                    )
 
                 # Nothing goes to Discord here (D96). The summary reaches the
                 # campaign's channel when a GM approves it — the approve
@@ -5414,6 +5440,11 @@ async def _enforce_retention_async() -> None:
                 )
             )
             cache_rows += result.rowcount or 0
+            # Facts the session may have changed (#1280) quote the transcript:
+            # the waiting ones go, the decided ones lose their quote.
+            from app.services import fact_suggestions as _facts
+
+            await _facts.forget_transcript(db, [session.id])
             logger.info(
                 "Retention: bin grace elapsed, transcript deleted for session=%s",
                 session.id,
@@ -5859,6 +5890,14 @@ async def run_member_erasure(
             )
         if scrub.changed:
             _apply_session_scrub(scrub)
+            # A suggestion quoting the erased lines goes with them (#1280).
+            from app.services import fact_suggestions as _facts
+
+            # Exactly the lines the scrub redacted, by whatever identity it
+            # matched them (track owner or name): their ``seq``.
+            await _facts.forget_speakers(
+                db, scrub.session.id, seqs={r.seq for r in scrub.redact}
+            )
             scrub.session.transcript_updated_at = _dt.now(_tz.utc)
             scrubbed_ids.add(scrub.session.id)
             affected_ids.add(scrub.session.id)

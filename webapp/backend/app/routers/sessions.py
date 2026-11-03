@@ -317,6 +317,11 @@ async def get_session(
         response.wiki_suggestion_count = await session_service.wiki_suggestion_count(
             db, session.id
         )
+        from app.services import fact_suggestions
+
+        response.fact_suggestions_waiting = (
+            await fact_suggestions.pending_count_for_session(db, session.id)
+        )
         # The recap email's pre-approval read (D162, #871): once it has a
         # record — queued the moment a GM approves — that record is the
         # truth and the checklist row reads it instead (see

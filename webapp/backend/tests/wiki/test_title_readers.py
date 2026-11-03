@@ -44,6 +44,26 @@ APP = Path(__file__).resolve().parents[2] / "app"
 #: (module, function, what ``.title`` is read from) → (how many times, why
 #: it may). Every one of these is, or carries, a wiki page's title.
 PAGE_TITLES = {
+    # Facts the session may have changed (#1280): the GMs' alone. The worker
+    # sorts the pages and matches and names them to the campaign's own LLM
+    # (the types asked about, NPCs to businesses, have no unidentified page),
+    # and the GM-only routes name the page the suggestion is for.
+    ("services/fact_suggestions.py", "suggest_for_session", "LoreEntry"): (
+        1,
+        "sorts the pages asked about",
+    ),
+    ("services/fact_suggestions.py", "suggest_for_session", "entry"): (
+        2,
+        "the page's name and its mentions, for the campaign's own model",
+    ),
+    ("services/fact_suggestions.py", "list_pending", "LoreEntry"): (
+        1,
+        "a sort key; the route is the GMs'",
+    ),
+    ("services/fact_suggestions.py", "suggestion_out", "entry"): (
+        1,
+        "the page beside its suggestion; only GM routes build it",
+    ),
     # The readers themselves.
     ("services/wiki_audience.py", "title_for", "entry"): (1, "the reader"),
     ("services/wiki_audience.py", "table_title", "entry"): (1, "the table's"),
@@ -530,6 +550,8 @@ NOT_A_PAGE = {
     ("services/usage_service.py", "_load_rows", "Session"),
     # A session's title for an infobox's First met / Last seen (#1279).
     ("services/wiki_facts.py", "_session_value", "session"),
+    # A session's title beside a fact suggestion (#1280).
+    ("services/fact_suggestions.py", "_session_part", "session"),
     # A link as written in a page's text: the name typed, not a page's title.
     ("services/wiki_links.py", "index_page", "link"),
     ("services/wiki_links.py", "links_for", "link"),

@@ -101,6 +101,17 @@ SEGMENT_USES = {
         "its one caller, the GM's speakers route, answers [] for a binned one"
     ),
     ("models/session.py", "<module>"): "the relationship's annotation",
+    # Facts the session may have changed (#1280).
+    ("services/fact_suggestions.py", "suggest_for_session"): (
+        "rows are read only after readable_transcript(session) is not None"
+    ),
+    ("services/fact_suggestions.py", "sessions_to_backfill"): (
+        "an EXISTS on the rows, filtered on transcript_trashed_at IS NULL"
+    ),
+    ("services/fact_suggestions.py", "excerpts_for"): "a type annotation",
+    ("services/fact_suggestions.py", "match_quote"): "a type annotation",
+    ("services/fact_suggestions.py", "build_prompt"): "a type annotation",
+    ("services/fact_suggestions.py", "validate_changes"): "a type annotation",
 }
 
 
