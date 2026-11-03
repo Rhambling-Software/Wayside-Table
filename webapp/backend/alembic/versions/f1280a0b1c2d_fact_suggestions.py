@@ -12,8 +12,8 @@ one, the quote with the speaker and second **of the matched transcript line**
 ``rejected``: TEXT with a CHECK, not a PG enum). ``quote`` and ``speaker`` are
 copies of the transcript, so they follow its life: NULL once the transcript is
 destroyed or the speaker erased (the rows of a decision stay, for the counts);
-``source_owner_ids`` are the Discord track owners of the lines the quote came
-from, which is what an erasure matches on. ``previous_row`` keeps the
+``segment_seqs`` are the ``seq`` of the transcript line(s) the quote came
+from (a JSON list of ints), which is what an erasure matches on. ``previous_row`` keeps the
 page's sidebar row as it was before *Use it*, for Undo. One pending suggestion
 per session, page and label.
 
@@ -55,7 +55,7 @@ def upgrade() -> None:
             quote TEXT,
             speaker TEXT,
             at_seconds DOUBLE PRECISION,
-            source_owner_ids JSONB,
+            segment_seqs JSONB,
             status TEXT NOT NULL DEFAULT 'pending',
             used_value TEXT,
             previous_row JSONB,

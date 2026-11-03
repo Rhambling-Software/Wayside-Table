@@ -5155,7 +5155,6 @@ async def use_fact_suggestion(
             user_id=current_user.id,
         )
     except fact_suggestions.FactSuggestionError as exc:
-        await db.rollback()
         raise _fact_error(exc) from None
     return await _fact_result(db, campaign_id, s, entry, made, current_user)
 
@@ -5172,7 +5171,6 @@ async def undo_fact_suggestion(
         s = await fact_suggestions.get_suggestion(db, campaign_id, suggestion_id)
         entry, made = await fact_suggestions.undo(db, s, user_id=current_user.id)
     except fact_suggestions.FactSuggestionError as exc:
-        await db.rollback()
         raise _fact_error(exc) from None
     return await _fact_result(db, campaign_id, s, entry, made, current_user)
 
@@ -5191,10 +5189,12 @@ async def dismiss_fact_suggestion(
         s = await fact_suggestions.get_suggestion(db, campaign_id, suggestion_id)
         await fact_suggestions.dismiss(db, s, user_id=current_user.id)
     except fact_suggestions.FactSuggestionError as exc:
-        await db.rollback()
         raise _fact_error(exc) from None
     session = await db.get(SessionModel, s.session_id)
-    return {"suggestion": fact_suggestions.suggestion_out(s, session=session)}
+    entry = await db.get(LoreEntry, s.lore_entry_id)
+    return {
+        "suggestion": fact_suggestions.suggestion_out(s, session=session, entry=entry)
+    }
 
 
 class LinkMentionIn(BaseModel):

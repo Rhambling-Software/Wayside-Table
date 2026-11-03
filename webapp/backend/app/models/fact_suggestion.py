@@ -65,8 +65,8 @@ class FactSuggestion(Base):
     # Both from the matched transcript segment.
     speaker: Mapped[str | None] = mapped_column(Text, nullable=True)
     at_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
-    # The track owners of the line(s) the quote came from (an erasure's key).
-    source_owner_ids: Mapped[list | None] = mapped_column(
+    # The ``seq`` of the transcript line(s) the quote came from (an erasure's key).
+    segment_seqs: Mapped[list | None] = mapped_column(
         JSONB(none_as_null=True), nullable=True
     )
     status: Mapped[str] = mapped_column(

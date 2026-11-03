@@ -363,10 +363,12 @@ async def get_attention_items(
     for row in await db.execute(
         select(FactSuggestion.campaign_id, func.count().label("n"))
         .join(LoreEntry, LoreEntry.id == FactSuggestion.lore_entry_id)
+        .join(Session, Session.id == FactSuggestion.session_id)
         .where(
             FactSuggestion.campaign_id.in_(gm_ids),
             FactSuggestion.status == "pending",
             LoreEntry.deleted_at.is_(None),
+            Session.transcript_trashed_at.is_(None),
         )
         .group_by(FactSuggestion.campaign_id)
     ):

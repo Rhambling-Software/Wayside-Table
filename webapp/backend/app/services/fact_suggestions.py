@@ -25,8 +25,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import delete, func, or_, select, update
-from sqlalchemy.dialects.postgresql import array
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -223,7 +222,7 @@ def match_quote(
     for i in range(len(excerpts) - 1):
         if excerpts[i + 1].seq != excerpts[i].seq + 1:
             continue
-        if q in f"{texts[i]} {texts[i + 1]}":
+        if q in normalise(f"{excerpts[i].text} {excerpts[i + 1].text}"):
             return excerpts[i], [excerpts[i], excerpts[i + 1]]
     return None
 
@@ -298,9 +297,7 @@ def validate_changes(
                 "quote": quote[:MAX_QUOTE],
                 "speaker": seg.speaker_label,
                 "at_seconds": float(seg.start_seconds),
-                "source_owner_ids": sorted(
-                    {str(x.track_owner_id) for x in involved if x.track_owner_id}
-                ),
+                "segment_seqs": [int(x.seq) for x in involved],
             }
         )
     return out
@@ -486,7 +483,9 @@ async def sessions_to_backfill(
         )
         .where(Session.transcript.is_not(None), Session.transcript != "")
         .order_by(
-            func.coalesce(Session.started_at, Session.confirmed_time).desc().nulls_last(),
+            func.coalesce(Session.started_at, Session.confirmed_time)
+            .desc()
+            .nulls_last(),
             Session.number.desc().nulls_last(),
         )
     )
@@ -508,6 +507,7 @@ def suggestion_out(
     *,
     session: Session,
     entry: LoreEntry | None = None,
+    include_entry: bool = True,
 ) -> dict:
     out: dict[str, Any] = {
         "id": s.id,
@@ -522,12 +522,13 @@ def suggestion_out(
     }
     if entry is not None:
         etype = wiki_facts.type_value(entry.entry_type)
-        out["entry"] = {
-            "id": entry.id,
-            "title": entry.title,
-            "entry_type": etype,
-            "type_label": wiki_facts.TYPE_LABELS.get(etype, etype),
-        }
+        if include_entry:
+            out["entry"] = {
+                "id": entry.id,
+                "title": entry.title,
+                "entry_type": etype,
+                "type_label": wiki_facts.TYPE_LABELS.get(etype, etype),
+            }
         out["written"] = bool(stored_value(entry.sidebar_fields, s.label))
     return out
 
@@ -559,7 +560,9 @@ async def list_pending(db: AsyncSession, campaign_id: uuid.UUID) -> list[dict]:
 async def pending_for_entry(
     db: AsyncSession, campaign_id: uuid.UUID, entry_id: uuid.UUID
 ) -> list[dict]:
-    """One page's pending suggestions (the article read, GM only)."""
+    """One page's pending suggestions (the article read, GM only): the list's
+    shape without ``entry``."""
+    entry = await db.get(LoreEntry, entry_id)
     rows = (
         await db.execute(
             select(FactSuggestion, Session)
@@ -573,7 +576,10 @@ async def pending_for_entry(
             .order_by(Session.number.desc().nulls_last(), FactSuggestion.label)
         )
     ).all()
-    return [suggestion_out(s, session=sess) for s, sess in rows]
+    return [
+        suggestion_out(s, session=sess, entry=entry, include_entry=False)
+        for s, sess in rows
+    ]
 
 
 async def pending_count_for_session(db: AsyncSession, session_id: uuid.UUID) -> int:
@@ -616,38 +622,41 @@ async def forget_transcript(db: AsyncSession, session_ids) -> None:
     await db.execute(
         update(FactSuggestion)
         .where(FactSuggestion.session_id.in_(ids))
-        .values(quote=None, speaker=None, source_owner_ids=None)
+        .values(quote=None, speaker=None, segment_seqs=None)
     )
 
 
 async def forget_speakers(
-    db: AsyncSession,
-    session_id: uuid.UUID,
-    *,
-    owner_ids: set[str],
-    labels: set[str],
+    db: AsyncSession, session_id: uuid.UUID, *, seqs: set[int]
 ) -> int:
     """A member's words were erased from this session (#118): the suggestions
-    whose quote came from their track (or, for lines the erasure matched by
-    name, their label) go the same way. Returns how many were touched."""
-    clauses = []
-    owners = sorted(o for o in owner_ids if o)
-    if owners:
-        clauses.append(FactSuggestion.source_owner_ids.has_any(array(owners)))
-    if labels:
-        clauses.append(FactSuggestion.speaker.in_(sorted(labels)))
-    if not clauses:
+    whose quote came from any of the erased lines (their ``seq``, the rows the
+    erasure redacted, whatever matched them: track owner or name) go the same
+    way. Returns how many were touched."""
+    if not seqs:
         return 0
-    mine = (FactSuggestion.session_id == session_id) & or_(*clauses)
-    gone = await db.execute(
-        delete(FactSuggestion).where(mine, FactSuggestion.status == PENDING)
-    )
-    blanked = await db.execute(
-        update(FactSuggestion)
-        .where(mine, FactSuggestion.quote.is_not(None))
-        .values(quote=None, speaker=None, source_owner_ids=None)
-    )
-    return (gone.rowcount or 0) + (blanked.rowcount or 0)
+    rows = (
+        await db.execute(
+            select(
+                FactSuggestion.id, FactSuggestion.status, FactSuggestion.segment_seqs
+            ).where(
+                FactSuggestion.session_id == session_id,
+                FactSuggestion.segment_seqs.is_not(None),
+            )
+        )
+    ).all()
+    hit = [r for r in rows if seqs & {int(x) for x in r.segment_seqs or []}]
+    pending = [r.id for r in hit if r.status == PENDING]
+    decided = [r.id for r in hit if r.status != PENDING]
+    if pending:
+        await db.execute(delete(FactSuggestion).where(FactSuggestion.id.in_(pending)))
+    if decided:
+        await db.execute(
+            update(FactSuggestion)
+            .where(FactSuggestion.id.in_(decided))
+            .values(quote=None, speaker=None, segment_seqs=None)
+        )
+    return len(hit)
 
 
 # ── Deciding ─────────────────────────────────────────────────────────────────
@@ -664,7 +673,9 @@ NO_SUCH = "There is no such suggestion."
 ALREADY_DECIDED = "That suggestion has already been decided."
 PAGE_GONE = "That page is no longer there."
 EDITED_SINCE = "This fact was changed after it was used, so it can't be undone."
-NEWER_WAITING = "A newer suggestion for this fact is waiting, so this one can't be put back."
+NEWER_WAITING = (
+    "A newer suggestion for this fact is waiting, so this one can't be put back."
+)
 NOT_USED = "That suggestion has not been used."
 VALUE_MISSING = "A fact needs a value."
 VALUE_TOO_LONG = f"A fact's value can be at most {MAX_VALUE} characters."

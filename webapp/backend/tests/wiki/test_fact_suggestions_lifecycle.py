@@ -22,7 +22,6 @@ from app.models.fact_suggestion import FactSuggestion
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import Session
 from app.models.transcript_segment import TranscriptSegment
-from app.services import fact_suggestions
 from app.tasks.reminder_tasks import _enforce_retention_async, run_member_erasure
 from tests.test_member_erasure import _DISCORD_ID, _seed as _erasure_seed
 from tests.test_transcript_bin import (  # noqa: F401 - clock is a fixture
@@ -71,7 +70,11 @@ async def _npc(db, campaign_id, title="Captain Harrow") -> LoreEntry:
 
 
 async def test_the_sweep_that_destroys_the_transcript_takes_the_quotes(
-    db, campaign, gm_user, same_task_session, clock
+    db,
+    campaign,
+    gm_user,
+    same_task_session,
+    clock,  # noqa: F811
 ):
     _keeps_for_a_month(campaign)
     session = await _binned_seed(db, campaign, gm_user)
@@ -85,7 +88,7 @@ async def test_the_sweep_that_destroys_the_transcript_takes_the_quotes(
         label="Allegiances",
         value="The Tidewatch",
         used_value="The Tidewatch",
-        source_owner_ids=["111000111000111000"],
+        segment_seqs=[0],
     )
     db.add_all([waiting, decided])
     await db.flush()
@@ -107,7 +110,7 @@ async def test_the_sweep_that_destroys_the_transcript_takes_the_quotes(
     assert [r.id for r in left] == [decided.id]
     await db.refresh(decided)
     assert decided.quote is None and decided.speaker is None
-    assert decided.source_owner_ids is None
+    assert decided.segment_seqs is None
     # What the decision was stays, for the counts and the page's history.
     assert (decided.status, decided.label, decided.value, decided.used_value) == (
         "used",
@@ -121,18 +124,30 @@ async def test_the_sweep_that_destroys_the_transcript_takes_the_quotes(
 
 
 async def test_while_the_transcript_is_binned_no_read_has_them(
-    db, api, world, model  # noqa: F811
+    db,
+    api,
+    world,
+    model,  # noqa: F811
 ):
     session, page, s = await _one(db, world, model)
     page.audience_kind = "table"
     await db.flush()
-    assert len(fact_suggestions_list := (await api("dana", "GET", _url(world))).json()["suggestions"]) == 1
+    assert (
+        len(
+            fact_suggestions_list := (await api("dana", "GET", _url(world))).json()[
+                "suggestions"
+            ]
+        )
+        == 1
+    )
     assert fact_suggestions_list[0]["id"] == str(s.id)
 
     session.transcript_trashed_at = datetime.now(timezone.utc)
     await db.flush()
     assert (await api("dana", "GET", _url(world))).json() == {"suggestions": []}
-    article = await api("dana", "GET", f"/api/campaigns/{world.campaign.id}/lore/{page.id}")
+    article = await api(
+        "dana", "GET", f"/api/campaigns/{world.campaign.id}/lore/{page.id}"
+    )
     assert article.json()["entry"]["fact_suggestions"] == []
     assert "Harrow is dead" not in article.text
     read = await api("dana", "GET", f"/api/sessions/{session.id}")
@@ -141,13 +156,16 @@ async def test_while_the_transcript_is_binned_no_read_has_them(
     from app.services import attention_service
 
     items = await attention_service.get_attention_items(db, world.id("dana"))
-    assert not [i for i in items if i.kind == "wiki_suggestions"]
+    (row,) = [i for i in items if i.kind == "wiki_suggestions"]
+    assert row.count == 1  # the world's bot proposal, not the suggestion
 
     # A restore brings them back.
     session.transcript_trashed_at = None
     await db.flush()
     assert len((await api("dana", "GET", _url(world))).json()["suggestions"]) == 1
-    article = await api("dana", "GET", f"/api/campaigns/{world.campaign.id}/lore/{page.id}")
+    article = await api(
+        "dana", "GET", f"/api/campaigns/{world.campaign.id}/lore/{page.id}"
+    )
     assert len(article.json()["entry"]["fact_suggestions"]) == 1
     read = await api("dana", "GET", f"/api/sessions/{session.id}")
     assert read.json()["fact_suggestions_waiting"] == 1
@@ -156,16 +174,8 @@ async def test_while_the_transcript_is_binned_no_read_has_them(
 # ── 3. A member's erasure ────────────────────────────────────────────────────
 
 
-async def test_erasing_a_member_takes_the_suggestions_quoting_their_lines(db):
-    data = await _erasure_seed(db)
-    campaign, session = data["campaign"], data["session"]
-    for seq, (owner, label, text) in enumerate(
-        [
-            (_DISCORD_ID, "Bob", "He is dead now, I saw it."),
-            ("alice-track", "Alice", "Watch out for the trap."),
-            ("alice-track", "Alice", "Nicely done everyone."),
-        ]
-    ):
+async def _lines(db, session, rows):
+    for seq, (owner, label, text) in enumerate(rows):
         db.add(
             TranscriptSegment(
                 session_id=session.id,
@@ -177,10 +187,25 @@ async def test_erasing_a_member_takes_the_suggestions_quoting_their_lines(db):
                 text=text,
             )
         )
+    await db.flush()
+
+
+async def test_erasing_a_member_takes_the_suggestions_quoting_their_lines(db):
+    data = await _erasure_seed(db)
+    campaign, session = data["campaign"], data["session"]
+    await _lines(
+        db,
+        session,
+        [
+            (_DISCORD_ID, "Bob", "He is dead now, I saw it."),
+            ("alice-track", "Alice", "Watch out for the trap."),
+            ("alice-track", "Alice", "Nicely done everyone."),
+        ],
+    )
     page = await _npc(db, campaign.id)
     other = await _npc(db, campaign.id, "Mother Quill")
     members_waiting = _suggestion(
-        campaign.id, page, session, speaker="Bob", source_owner_ids=[_DISCORD_ID]
+        campaign.id, page, session, speaker="Bob", segment_seqs=[0]
     )
     members_decided = _suggestion(
         campaign.id,
@@ -189,16 +214,11 @@ async def test_erasing_a_member_takes_the_suggestions_quoting_their_lines(db):
         status="rejected",
         label="Allegiances",
         speaker="Bob",
-        source_owner_ids=[_DISCORD_ID],
+        segment_seqs=[0],
     )
     # Quoted across a line of theirs and one of Alice's: also theirs.
     across = _suggestion(
-        campaign.id,
-        other,
-        session,
-        label="Status",
-        speaker="Alice",
-        source_owner_ids=["alice-track", _DISCORD_ID],
+        campaign.id, other, session, speaker="Alice", segment_seqs=[1, 0]
     )
     alices = _suggestion(
         campaign.id,
@@ -208,7 +228,7 @@ async def test_erasing_a_member_takes_the_suggestions_quoting_their_lines(db):
         value="The Tidewatch",
         quote="Watch out for the trap",
         speaker="Alice",
-        source_owner_ids=["alice-track"],
+        segment_seqs=[1],
     )
     db.add_all([members_waiting, members_decided, across, alices])
     await db.flush()
@@ -225,6 +245,46 @@ async def test_erasing_a_member_takes_the_suggestions_quoting_their_lines(db):
     await db.refresh(kept)
     assert kept.quote == "Watch out for the trap" and kept.speaker == "Alice"
     assert kept.status == "pending"
+
+
+async def test_a_mixed_erasure_clears_the_owned_line_and_the_label_only_one(db):
+    """No linked Discord account: the scrub goes by name, and the lines it
+    redacts are an owned one and one with no track owner at all. The
+    suggestions are matched on the lines redacted, not on the identity."""
+    from tests.test_member_erasure import _CHAR_WORD, _DISPLAY_WORD
+
+    data = await _erasure_seed(db, with_discord=False)
+    campaign, session = data["campaign"], data["session"]
+    await _lines(
+        db,
+        session,
+        [
+            ("track-of-bob", f"Bob {_DISPLAY_WORD}", "He is dead now, I saw it."),
+            ("", f"Thoradin {_CHAR_WORD}", "The captain is missing."),
+            ("alice-track", "Alice", "Watch out for the trap."),
+        ],
+    )
+    owned_page = await _npc(db, campaign.id)
+    label_page = await _npc(db, campaign.id, "Mother Quill")
+    alice_page = await _npc(db, campaign.id, "Old Sourpuss")
+    owned = _suggestion(campaign.id, owned_page, session, segment_seqs=[0])
+    label_only = _suggestion(
+        campaign.id, label_page, session, status="used", segment_seqs=[1]
+    )
+    alices = _suggestion(campaign.id, alice_page, session, segment_seqs=[2])
+    db.add_all([owned, label_only, alices])
+    await db.flush()
+
+    await run_member_erasure(db, campaign.id, data["member"].id)
+
+    rows = {r.id: r for r in (await db.execute(select(FactSuggestion))).scalars()}
+    assert owned.id not in rows  # pending: deleted
+    gone = rows[label_only.id]
+    await db.refresh(gone)
+    assert (gone.quote, gone.speaker) == (None, None) and gone.status == "used"
+    kept = rows[alices.id]
+    await db.refresh(kept)
+    assert kept.quote == "He is dead now" and kept.status == "pending"
 
 
 # ── 4. Deleting the session or the campaign ──────────────────────────────────
@@ -248,13 +308,17 @@ async def test_deleting_a_session_or_a_campaign_takes_the_suggestions(db, world)
     )
     assert len((await db.execute(select(FactSuggestion))).scalars().all()) == 1
 
-    await db.execute(delete(LoreEntry).where(LoreEntry.campaign_id == world.other_campaign.id))
+    await db.execute(
+        delete(LoreEntry).where(LoreEntry.campaign_id == world.other_campaign.id)
+    )
     assert (await db.execute(select(FactSuggestion))).scalars().all() == []
 
     # The campaign's own delete, the third foreign key.
     third = await _npc(db, world.other_campaign.id, "Third NPC")
     db.add(_suggestion(world.other_campaign.id, third, other_session))
     await db.flush()
-    await db.execute(delete(Session).where(Session.campaign_id == world.other_campaign.id))
+    await db.execute(
+        delete(Session).where(Session.campaign_id == world.other_campaign.id)
+    )
     await db.execute(delete(Campaign).where(Campaign.id == world.other_campaign.id))
     assert (await db.execute(select(FactSuggestion))).scalars().all() == []

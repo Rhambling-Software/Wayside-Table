@@ -22,7 +22,7 @@ from sqlalchemy import select
 from app.models.fact_suggestion import FactSuggestion
 from app.models.lore_entry import LoreEntry, LoreSessionAppearance, LoreType
 from app.models.lore_entry_version import LoreEntryVersion
-from app.models.session import Session, SessionStatus
+from app.models.session import SessionStatus
 from app.models.session_beat import SummarisationRun
 from app.models.transcript_segment import TranscriptSegment
 from app.providers.llm import LLMConfig
@@ -42,7 +42,7 @@ CFG = LLMConfig(
 LINES = [
     ("Ossian", 0.0, "We reached the dock at dawn."),
     ("Wren", 12.5, "Captain Harrow was waiting there."),
-    ("Dana", 20.0, "The tide took him last night. Harrow is dead."),
+    ("Dana", 20.0, "The tide took him last night. Captain Harrow is dead."),
     ("Ossian", 31.0, "We should tell the harbour."),
     ("Wren", 40.0, "We rested."),
     ("Dana", 50.0, "The dragon sleeps under the hill."),
@@ -168,7 +168,6 @@ async def _pending(db, session=None):
 
 async def test_the_request_carries_the_prompt_and_the_schema(db, world, model):
     session, page, _run = await _setup(db, world)
-    page.aliases  # noqa: B018 - loaded by the service
     await fact_suggestions.suggest_for_session(db, session.id)
 
     assert len(model.calls) == 1
@@ -180,7 +179,10 @@ async def test_the_request_carries_the_prompt_and_the_schema(db, world, model):
     assert "- Status (one of Alive, Dead, Missing, Unknown): Alive" in prompt
     assert "- Allegiances: (empty)" in prompt
     assert "[0:00:12] Wren: Captain Harrow was waiting there." in prompt
-    assert "[0:00:20] Dana: The tide took him last night. Harrow is dead." in prompt
+    assert (
+        "[0:00:20] Dana: The tide took him last night. Captain Harrow is dead."
+        in prompt
+    )
     # One line either side of a mention; nothing beyond that.
     assert "We reached the dock" in prompt and "We should tell the harbour" in prompt
     assert "dragon" not in prompt
@@ -270,9 +272,7 @@ async def test_a_quote_in_the_transcript_is_kept_with_the_lines_speaker_and_time
     assert run.fact_suggestions == counts
 
 
-async def test_a_quote_across_two_adjacent_lines_takes_the_first_ones(
-    db, world, model
-):
+async def test_a_quote_across_two_adjacent_lines_takes_the_first_ones(db, world, model):
     session, *_ = await _setup(db, world)
     model.reply = {
         "changes": [_change(quote="was waiting there. The tide took him last night")]
@@ -280,6 +280,7 @@ async def test_a_quote_across_two_adjacent_lines_takes_the_first_ones(
     await fact_suggestions.suggest_for_session(db, session.id)
     (s,) = await _pending(db, session)
     assert (s.speaker, s.at_seconds) == ("Wren", 12.5)
+    assert s.segment_seqs == [1, 2]
 
 
 async def test_a_quote_not_in_the_excerpt_is_dropped_and_counted(db, world, model):
@@ -399,7 +400,7 @@ async def test_it_skips_quietly_without_an_llm(db, world, monkeypatch):
 
 async def test_it_skips_a_session_with_no_transcript_lines(db, world, model):
     session = world.played
-    page = await _page(db, world, session)
+    await _page(db, world, session)
     assert await fact_suggestions.suggest_for_session(db, session.id) is None
     assert model.calls == []
 
@@ -482,7 +483,6 @@ async def test_the_list_is_newest_session_first_then_title(db, api, world, model
     session, *_ = await _setup(db, world)
     older = world.upcoming
     await _transcribe(db, older, [("Dana", 1.0, "Bastian rules Kettlebridge.")])
-    keep = lambda *a, **k: None  # noqa: E731
     await _page(db, world, older, title="Kettlebridge", entry_type="settlement")
     model.reply = {"changes": [_change()]}
     await fact_suggestions.suggest_for_session(db, session.id)
@@ -491,7 +491,9 @@ async def test_the_list_is_newest_session_first_then_title(db, api, world, model
     }
     await fact_suggestions.suggest_for_session(db, older.id)
     r = await api("dana", "GET", _url(world))
-    got = [(i["session"]["number"], i["entry"]["title"]) for i in r.json()["suggestions"]]
+    got = [
+        (i["session"]["number"], i["entry"]["title"]) for i in r.json()["suggestions"]
+    ]
     assert got == sorted(got, key=lambda g: -g[0]) and len(got) == 2
     assert world.played.number != older.number
 
@@ -506,10 +508,16 @@ async def test_a_decided_one_is_not_listed(db, api, world, model):
 async def test_use_it_updates_the_row_and_keeps_its_audience(db, api, world, model):
     _s, page, s = await _one(db, world, model)
     before = (
-        await db.execute(
-            select(LoreEntryVersion).where(LoreEntryVersion.lore_entry_id == page.id)
+        (
+            await db.execute(
+                select(LoreEntryVersion).where(
+                    LoreEntryVersion.lore_entry_id == page.id
+                )
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     r = await api("dana", "POST", _url(world, s.id, "use"), json={})
     assert r.status_code == 200, r.text
     body = r.json()
@@ -523,10 +531,16 @@ async def test_use_it_updates_the_row_and_keeps_its_audience(db, api, world, mod
     assert str(page.version_id) == body["version_id"]
     # Through the ordinary update: the page as it was is in its history.
     after = (
-        await db.execute(
-            select(LoreEntryVersion).where(LoreEntryVersion.lore_entry_id == page.id)
+        (
+            await db.execute(
+                select(LoreEntryVersion).where(
+                    LoreEntryVersion.lore_entry_id == page.id
+                )
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert len(after) == len(before) + 1
     assert any(
         v.sidebar_fields and v.sidebar_fields[0]["value"] == "Alive" for v in after
@@ -697,6 +711,7 @@ async def test_the_article_read_carries_the_pages_pending_ones_for_a_gm_only(
     (item,) = got
     assert item["id"] == str(s.id) and item["value"] == "Dead"
     assert "entry" not in item and item["session"]["id"] == str(s.session_id)
+    assert item["written"] is True
     for who in ("priya", "marcus"):
         r = await api(who, "GET", f"{_base(world)}/lore/{page.id}")
         assert r.status_code == 200, r.text
@@ -713,8 +728,9 @@ async def test_a_list_read_and_a_player_session_read_have_none(db, api, world, m
     await db.flush()
     r = await api("priya", "GET", f"{_base(world)}/lore")
     assert r.status_code == 200
-    assert "fact_suggestions" not in r.text or '"fact_suggestions":null' in r.text.replace(
-        " ", ""
+    assert (
+        "fact_suggestions" not in r.text
+        or '"fact_suggestions":null' in r.text.replace(" ", "")
     )
     assert "Harrow is dead" not in r.text
     r = await api("priya", "GET", f"/api/sessions/{session.id}")
@@ -733,10 +749,13 @@ async def test_the_session_line_counts_the_waiting_ones(db, api, world, model):
 
 
 async def test_attention_counts_the_waiting_ones_in_the_wiki_row(db, world, model):
+    # The world has one bot proposal waiting already.
+    before = await attention_service.get_attention_items(db, world.id("dana"))
+    (base,) = [i for i in before if i.kind == "wiki_suggestions"]
     await _one(db, world, model)
     items = await attention_service.get_attention_items(db, world.id("dana"))
     (row,) = [i for i in items if i.kind == "wiki_suggestions"]
-    assert row.count == 1 and row.campaign_id == world.campaign.id
+    assert row.count == base.count + 1 and row.campaign_id == world.campaign.id
     # Not a player's.
     items = await attention_service.get_attention_items(db, world.id("priya"))
     assert not [i for i in items if i.kind == "wiki_suggestions"]
@@ -745,9 +764,7 @@ async def test_attention_counts_the_waiting_ones_in_the_wiki_row(db, world, mode
 # ── The backfill ─────────────────────────────────────────────────────────────
 
 
-async def test_the_backfill_goes_newest_first_and_skips_what_is_done(
-    db, world, model
-):
+async def test_the_backfill_goes_newest_first_and_skips_what_is_done(db, world, model):
     from datetime import datetime, timedelta, timezone
 
     now = datetime.now(timezone.utc)
@@ -771,9 +788,7 @@ async def test_the_backfill_goes_newest_first_and_skips_what_is_done(
     await db.flush()
     again = await fact_suggestions.sessions_to_backfill(db)
     assert new.id not in again and old.id in again
-    assert await fact_suggestions.sessions_to_backfill(
-        db, uuid.uuid4()
-    ) == []
+    assert await fact_suggestions.sessions_to_backfill(db, uuid.uuid4()) == []
 
 
 async def test_the_backfill_asks_one_session_at_a_time_and_is_repeatable(

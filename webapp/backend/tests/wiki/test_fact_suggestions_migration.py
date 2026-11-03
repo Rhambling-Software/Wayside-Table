@@ -125,7 +125,8 @@ async def test_up_down_up(engine):
             await nested.rollback()
             # A decided one does not count against it.
             await conn.execute(
-                insert, {**args, "id": uuid.uuid4(), "label": "Status", "status": "used"}
+                insert,
+                {**args, "id": uuid.uuid4(), "label": "Status", "status": "used"},
             )
             nested = await conn.begin_nested()
             with pytest.raises(IntegrityError):
