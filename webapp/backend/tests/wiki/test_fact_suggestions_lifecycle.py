@@ -322,3 +322,20 @@ async def test_deleting_a_session_or_a_campaign_takes_the_suggestions(db, world)
     )
     await db.execute(delete(Campaign).where(Campaign.id == world.other_campaign.id))
     assert (await db.execute(select(FactSuggestion))).scalars().all() == []
+
+
+def test_a_reprocess_forgets_the_suggestions_before_it_renumbers_the_lines():
+    """A reprocess deletes the session's transcript rows and numbers the new
+    ones afresh, so a suggestion's ``segment_seqs`` would name the wrong lines
+    and a later erasure could miss its quote. ``forget_transcript`` must run
+    on that path, before the delete. Read from the source, because driving a
+    whole reprocess is the audio pipeline's own test."""
+    from pathlib import Path
+
+    source = (
+        Path(__file__).resolve().parents[2] / "app" / "tasks" / "reminder_tasks.py"
+    ).read_text(encoding="utf-8")
+    renumber = source.index("_delete(TranscriptSegment).where(")
+    forget = source.rfind("_facts.forget_transcript(db, [session.id])", 0, renumber)
+    assert forget != -1, "the reprocess path must forget the fact suggestions"
+    assert renumber - forget < 400, "and right before it deletes the lines"

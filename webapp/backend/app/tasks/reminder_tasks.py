@@ -3670,6 +3670,15 @@ def process_audio(
                 # Replaced wholesale on a reprocess, because they describe this
                 # transcription run — unlike the transcript and summary, which
                 # may carry GM edits and are guarded separately (#397).
+                #
+                # A fact suggestion names its quote's lines by ``seq`` (#1280),
+                # and the new rows are numbered afresh, so the old links would
+                # point at the wrong lines and a later erasure could miss them.
+                # Its quote goes with the old lines; the run after this one
+                # suggests again from the new.
+                from app.services import fact_suggestions as _facts
+
+                await _facts.forget_transcript(db, [session.id])
                 await db.execute(
                     _delete(TranscriptSegment).where(
                         TranscriptSegment.session_id == session.id
