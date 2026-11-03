@@ -3435,14 +3435,18 @@ deploying:
 - [ ] `docker compose ps` shows `worker`, `beat`, `backend`, `bot`, and
       `frontend` all reaching `healthy` (not stuck `starting`) within a
       couple of minutes of `docker compose up -d`.
-- [ ] Worker healthcheck detects a dead worker: `docker compose exec worker
-      kill -STOP 1` (or pause the container with `docker compose pause
-      worker`), wait past `start_period` + a couple of `interval`s, confirm
-      `docker compose ps` shows `worker` as `unhealthy`; then `docker
-      compose unpause worker` (or `kill -CONT`) and confirm it recovers.
-- [ ] Beat healthcheck detects a dead beat process the same way (pause/kill
-      -STOP, expect `unhealthy` once `/tmp/beat-heartbeat` goes stale past 3
-      minutes, then recovers after unpausing).
+- [ ] Worker healthcheck detects a dead worker: stop its main process from
+      the host with `docker kill --signal=SIGSTOP <worker container>`, wait
+      about 90 s (three failed probes, 30 s apart), and confirm `docker compose
+      ps` shows `worker` as `unhealthy`; then `docker kill --signal=SIGCONT
+      <worker container>` and confirm it recovers on the next probe. Two ways
+      that look right and are not (#1326): `docker compose exec worker kill
+      -STOP 1` fails, as the image has no `kill`, and `docker compose pause`
+      proves nothing, because Docker marks a paused container unhealthy itself
+      without running the probe.
+- [ ] Beat healthcheck detects a dead beat process the same way (SIGSTOP from
+      the host, expect `unhealthy` once `/tmp/beat-heartbeat` goes stale past 3
+      minutes, then recovers after SIGCONT).
 - [ ] Redis AOF survives a restart: log in to create a session, then `docker
       compose restart redis`, confirm the session is still valid (no forced
       re-login) and any queued Celery tasks are still listed by `docker
