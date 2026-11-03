@@ -162,3 +162,53 @@ def test_the_styles_added_for_more_scoring_are_accepted(client):
     assert res.status_code == 200, res.text
     back = client.get(URL, headers=share()).json()
     assert {v["style"] for v in back["votes"]} == set(added)
+
+
+def test_old_marks_save_alongside_the_split_styles(client):
+    """A rater who marked Organisations before the 3 Nov split, and Companies
+    after, saves both: the retired style stays valid (#1257)."""
+    votes = [
+        {"style": "org", "name": "The Ninefold Company", "vote": "up"},
+        {"style": "company", "name": "Hask & Daughters", "vote": "up"},
+        {"style": "inn", "name": "The Bald Wyvern", "vote": "down"},
+        {"style": "lodging", "name": "The Wayfarer's Rest", "vote": "up"},
+    ]
+    notes = {"org": "Too many orders", "company": "Spot on"}
+    res = client.put(URL, json=doc(votes=votes, notes=notes), headers=share())
+    assert res.status_code == 200, res.text
+    back = client.get(URL, headers=share()).json()
+    assert {v["style"] for v in back["votes"]} == {"org", "company", "inn", "lodging"}
+    assert back["notes"] == notes
+
+
+def _js_ids(var: str) -> list[str]:
+    import re
+
+    src = (Path(__file__).resolve().parent.parent / "static" / "name-styles.js").read_text(encoding="utf-8")
+    block = src.split(f"window.{var} = [", 1)[1].split("];", 1)[0]
+    return re.findall(r'id: "([a-z]+)"', block)
+
+
+def test_the_page_list_and_the_server_list_agree(client):
+    import app as mod
+
+    offered, retired = _js_ids("QB_NAME_STYLES"), _js_ids("QB_NAME_RETIRED")
+    assert len(offered) == len(set(offered))
+    assert set(retired) == set(mod.RETIRED_NAME_STYLES)
+    assert set(offered) | set(retired) == set(mod.NAME_STYLES)
+    assert not set(offered) & set(retired)
+
+
+def test_every_offered_style_has_a_generator():
+    import re
+
+    html = (Path(__file__).resolve().parent.parent / "static" / "names.html").read_text(encoding="utf-8")
+    made = set(re.findall(r'^      id: "([a-z]+)", kind:', html, flags=re.M))
+    assert made == set(_js_ids("QB_NAME_STYLES"))
+
+
+def test_the_style_list_is_served(client):
+    r = client.get("/name-styles.js")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("application/javascript")
+    assert "QB_NAME_STYLES" in r.text

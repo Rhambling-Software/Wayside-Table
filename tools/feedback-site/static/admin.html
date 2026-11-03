@@ -50,6 +50,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
 .tabs [role=tab][aria-selected=true]{background:var(--surface);color:var(--ink);border-color:var(--line)}
 .tabs.sub{margin-top:16px}
 .tabs.sub [role=tab]{font-size:14.5px;padding:6px 12px}
+.tabs .retired-h{flex-basis:100%;font-family:var(--mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);margin:10px 0 2px}
 .tabs .n{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--ink-2);margin-left:6px}
 [role=tabpanel]{padding-top:4px}
 [role=tabpanel] > h2:first-child{margin-top:20px}
@@ -112,6 +113,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
     </section>
   </section>
 </div>
+<script src="name-styles.js"></script>
 <script>
 (function(){
   var NAMES = {C0:"Today, as built",C1:"Campaign Desk",C2:"Session First",C3:"Console & Companion",C4:"The Feed",C5:"Command Deck",C6:"Book & Table",C7:"Timeline"};
@@ -235,7 +237,11 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
       host.appendChild(div);
     });
   }
-  var NM_STYLES = {hearth:"Human: Hearthland", elf:"Elvish", dwarf:"Dwarvish", town:"Settlements", inn:"Taverns & inns", sun:"Human: Sunreach", north:"Human: Northmarch", halfling:"Halfling", gnome:"Gnomish", orc:"Orcish", goblin:"Goblin", geo:"Landscape", realm:"Countries & realms", org:"Organisations", ship:"Ships"};
+  // Labels from name-styles.js, shared with the names page (#1257). The
+  // styles retired by the 3 Nov splits keep their tallies, listed last.
+  var NM_STYLES = {}, NM_RETIRED = {};
+  (window.QB_NAME_STYLES || []).forEach(function(s){ NM_STYLES[s.id] = s.label; });
+  (window.QB_NAME_RETIRED || []).forEach(function(s){ NM_STYLES[s.id] = s.label; NM_RETIRED[s.id] = true; });
   function renderNames(){
     // The names page (#1257): its own documents, never mixed into the rounds.
     // One sub-tab per generator style, holding its tally and its notes.
@@ -254,7 +260,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
       (d.votes || []).forEach(function(v){ per[v.style] = (per[v.style] || 0) + 1; });
       Object.keys(d.notes || {}).forEach(function(k){ if(d.notes[k] && !per[k]) per[k] = 0; });
       var styles = Object.keys(NM_STYLES).filter(function(k){ return k in per; }).map(function(k){
-        return esc(NM_STYLES[k]) + ' ' + per[k] + (d.notes && d.notes[k] ? ' + note' : '');
+        return esc(NM_STYLES[k]) + (NM_RETIRED[k] ? ' (retired)' : '') + ' ' + per[k] + (d.notes && d.notes[k] ? ' + note' : '');
       }).join(' · ');
       return '<tr><td>' + esc(d.name || '(no name)') + '</td><td>' + srcBadge(d) + '</td><td>' + (d.votes || []).length + '</td><td>' + (styles || '—') + '</td><td>' + whenText(d.updatedAt) + '</td></tr>';
     });
@@ -286,6 +292,11 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
         ? '<ul>' + xs.map(function(x){ return '<li>' + esc(x.name) + (x.n > 1 ? '<span class="x">×' + x.n + '</span>' : '') + '</li>'; }).join('') + '</ul>'
         : '<p class="empty">None yet.</p>'; };
       var withNotes = rows.filter(function(d){ return d.notes && d.notes[st]; });
+      if(NM_RETIRED[st] && !tabsHost.querySelector('.retired-h')){
+        var rh = document.createElement('span'); rh.className = 'retired-h'; rh.setAttribute('role', 'presentation');
+        rh.textContent = 'Retired (before the split, 3 Nov)';
+        tabsHost.appendChild(rh);
+      }
       var tab = document.createElement('button');
       tab.setAttribute('role', 'tab'); tab.id = 'tab-st-' + st; tab.setAttribute('aria-controls', 'p-st-' + st); tab.setAttribute('data-tab', st);
       tab.innerHTML = esc(NM_STYLES[st]) + '<span class="n">' + count + '</span>';
