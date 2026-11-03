@@ -124,6 +124,7 @@ from app.services import (
     timeline_service,
     wiki_audience,
     wiki_edit,
+    fact_suggestions,
     wiki_facts,
     wiki_feed,
     wiki_health,
@@ -321,6 +322,9 @@ class LoreEntryResponse(BaseModel):
     image_caption: str | None = None
     image_map: dict | None = None
     facts: dict | None = None
+    # The GM's: this page's pending fact suggestions (#1280). ``None`` for
+    # anyone else, and on a list read.
+    fact_suggestions: list[dict] | None = None
     session_appearance_ids: list[uuid.UUID] = Field(default_factory=list)
     linked_session_id: uuid.UUID | None
     proposed_for_entry_id: uuid.UUID | None = None
@@ -1109,6 +1113,10 @@ async def _with_infobox(
         roster=reader.roster,
         user=user,
     )
+    if reader.is_gm:
+        out.fact_suggestions = await fact_suggestions.pending_for_entry(
+            db, entry.campaign_id, entry.id
+        )
 
 
 def _legacy_view(entry, reader: _PageReader, stored_text: str | None = None):
@@ -5082,6 +5090,111 @@ async def get_suggested_facts(
     )
     out.pop("dismissed")
     return out
+
+
+class FactSuggestionUse(BaseModel):
+    value: str | None = Field(default=None, max_length=1000)
+
+
+def _fact_error(exc: fact_suggestions.FactSuggestionError) -> HTTPException:
+    return HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+async def _fact_result(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    s,
+    entry,
+    made: dict,
+    user: User,
+) -> dict:
+    """The suggestion as it stands, with the page's new sidebar rows and
+    version (the editor sets its row and its base version from these)."""
+    from app.models.session import Session as SessionModel
+
+    session = await db.get(SessionModel, s.session_id)
+    await sheet_service.refresh_projections(db, [entry])
+    reader = await _page_reader(db, campaign_id, user.id)
+    return {
+        "suggestion": fact_suggestions.suggestion_out(s, session=session, entry=entry),
+        "sidebar_fields": wiki_audience.visible_items(
+            reader.viewer, entry.sidebar_fields or [], entry
+        ),
+        "version_id": made.get("version_id") or entry.version_id,
+    }
+
+
+@router.get("/{campaign_id}/wiki/fact-suggestions")
+async def list_fact_suggestions(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Facts the sessions may have changed, waiting for a GM (#1280, D323):
+    pending only, newest session first, then the page's name."""
+    return {"suggestions": await fact_suggestions.list_pending(db, campaign_id)}
+
+
+@router.post("/{campaign_id}/wiki/fact-suggestions/{suggestion_id}/use")
+async def use_fact_suggestion(
+    campaign_id: uuid.UUID,
+    suggestion_id: uuid.UUID,
+    data: FactSuggestionUse | None = None,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """*Use it* / *Change it...*: write the fact as this GM's own, through the
+    page's ordinary update (so its history records it), with the suggested
+    value or the one sent."""
+    try:
+        s = await fact_suggestions.get_suggestion(db, campaign_id, suggestion_id)
+        entry, made = await fact_suggestions.use(
+            db,
+            s,
+            value=data.value if data else None,
+            user_id=current_user.id,
+        )
+    except fact_suggestions.FactSuggestionError as exc:
+        await db.rollback()
+        raise _fact_error(exc) from None
+    return await _fact_result(db, campaign_id, s, entry, made, current_user)
+
+
+@router.post("/{campaign_id}/wiki/fact-suggestions/{suggestion_id}/undo")
+async def undo_fact_suggestion(
+    campaign_id: uuid.UUID,
+    suggestion_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Put the fact back as it was; 409 if it was edited since."""
+    try:
+        s = await fact_suggestions.get_suggestion(db, campaign_id, suggestion_id)
+        entry, made = await fact_suggestions.undo(db, s, user_id=current_user.id)
+    except fact_suggestions.FactSuggestionError as exc:
+        await db.rollback()
+        raise _fact_error(exc) from None
+    return await _fact_result(db, campaign_id, s, entry, made, current_user)
+
+
+@router.post("/{campaign_id}/wiki/fact-suggestions/{suggestion_id}/dismiss")
+async def dismiss_fact_suggestion(
+    campaign_id: uuid.UUID,
+    suggestion_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """*Not this one*."""
+    from app.models.session import Session as SessionModel
+
+    try:
+        s = await fact_suggestions.get_suggestion(db, campaign_id, suggestion_id)
+        await fact_suggestions.dismiss(db, s, user_id=current_user.id)
+    except fact_suggestions.FactSuggestionError as exc:
+        await db.rollback()
+        raise _fact_error(exc) from None
+    session = await db.get(SessionModel, s.session_id)
+    return {"suggestion": fact_suggestions.suggestion_out(s, session=session)}
 
 
 class LinkMentionIn(BaseModel):

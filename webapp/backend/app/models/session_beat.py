@@ -353,6 +353,16 @@ class SummarisationRun(Base):
     otherwise keeps counts, never text.
     """
 
+    fact_suggestions: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    """What the fact-suggestion pass did after this run (#1280): ``{pages_asked,
+    suggested, dropped_no_quote, dropped_same, failed_calls}``. Counts only, no
+    text. NULL means nobody has asked about this session (every run before
+    #1280), which is what the backfill looks for; written on the session's
+    newest run.
+    """
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         # clock_timestamp(), not now(): now() is transaction-start time, so two

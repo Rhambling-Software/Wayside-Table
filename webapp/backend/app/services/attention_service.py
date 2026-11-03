@@ -32,6 +32,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.fact_suggestion import FactSuggestion
 from app.models.lore_entry import LoreEntry
 from app.models.session import (
     AudioProcessingStatus,
@@ -346,6 +347,7 @@ async def get_attention_items(
     # number is, so one row per campaign with a count beats forty rows.
     # `deleted_at IS NULL` matches what the proposals page itself lists, so the
     # number here is the number the GM will find there.
+    waiting: dict[uuid.UUID, int] = {}
     for row in await db.execute(
         select(LoreEntry.campaign_id, func.count().label("n"))
         .where(
@@ -355,15 +357,30 @@ async def get_attention_items(
         )
         .group_by(LoreEntry.campaign_id)
     ):
+        waiting[row.campaign_id] = int(row.n)
+    # Facts a session may have changed (#1280) wait on the same page, so they
+    # join the same row: no new kind of notice.
+    for row in await db.execute(
+        select(FactSuggestion.campaign_id, func.count().label("n"))
+        .join(LoreEntry, LoreEntry.id == FactSuggestion.lore_entry_id)
+        .where(
+            FactSuggestion.campaign_id.in_(gm_ids),
+            FactSuggestion.status == "pending",
+            LoreEntry.deleted_at.is_(None),
+        )
+        .group_by(FactSuggestion.campaign_id)
+    ):
+        waiting[row.campaign_id] = waiting.get(row.campaign_id, 0) + int(row.n)
+    for campaign_id, n in waiting.items():
         items.append(
             AttentionItem(
                 kind="wiki_suggestions",
-                campaign_id=row.campaign_id,
-                campaign_name=_name(row.campaign_id),
-                title=_name(row.campaign_id),
-                href=f"/campaigns/{row.campaign_id}/wiki/proposals",
-                count=int(row.n),
-                timezone=_tz(row.campaign_id),
+                campaign_id=campaign_id,
+                campaign_name=_name(campaign_id),
+                title=_name(campaign_id),
+                href=f"/campaigns/{campaign_id}/wiki/proposals",
+                count=n,
+                timezone=_tz(campaign_id),
             )
         )
 

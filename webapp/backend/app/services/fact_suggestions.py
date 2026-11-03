@@ -1,0 +1,756 @@
+"""Facts the session may have changed, suggested for a GM to approve (#1280).
+
+After a session is summarised, the worker asks the campaign's own LLM one
+narrow, schema-constrained question per page that appeared in the session:
+did any of this page's allowed facts change? (D323.) A suggested change is
+kept only if its quote is found in the transcript; its speaker and second are
+taken from the transcript line that matched, never from the model. Everything
+here is the GMs': nothing is on a player's read, in an export or in Discord.
+
+The allowed facts (D323), by page type:
+
+* ``Status`` (``Alive``, ``Dead``, ``Missing``, ``Unknown``): NPC, player
+  character, creature, deity;
+* ``Allegiances`` (free text): NPC;
+* ``Ruler``: settlement, country; ``Leader``: organization; ``Owner``:
+  business.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.models.fact_suggestion import (
+    CHANGED,
+    PENDING,
+    REJECTED,
+    USED,
+    FactSuggestion,
+)
+from app.models.lore_entry import LoreEntry, LoreSessionAppearance
+from app.models.session import Session
+from app.models.session_beat import SummarisationRun
+from app.models.transcript_segment import TranscriptSegment
+from app.services import wiki_facts
+
+logger = logging.getLogger(__name__)
+
+STATUS_LABEL = "Status"
+STATUS_VALUES = ("Alive", "Dead", "Missing", "Unknown")
+
+#: The facts a page of each type may be suggested a change to (D323), in the
+#: order the prompt lists them.
+ALLOWED_FACTS: dict[str, tuple[str, ...]] = {
+    "npc": (STATUS_LABEL, "Allegiances"),
+    "player_character": (STATUS_LABEL,),
+    "creature": (STATUS_LABEL,),
+    "deity": (STATUS_LABEL,),
+    "settlement": ("Ruler",),
+    "country": ("Ruler",),
+    "organization": ("Leader",),
+    "business": ("Owner",),
+}
+
+#: Most transcript lines one page's question is given (the newest are dropped
+#: first), and the longest value a fact holds (the sidebar's own limit).
+MAX_EXCERPT_SEGMENTS = 40
+MAX_VALUE = 300
+MAX_QUOTE = 600
+
+SYSTEM_PROMPT = (
+    "You check a tabletop role-playing campaign's wiki against the transcript "
+    "of one session. Reply with JSON only, in the shape asked for. Never invent "
+    "a change: report one only when the transcript lines clearly say that the "
+    "fact changed, and quote the words that say so exactly as they appear."
+)
+
+COUNT_KEYS = (
+    "pages_asked",
+    "suggested",
+    "dropped_no_quote",
+    "dropped_same",
+    "failed_calls",
+)
+
+
+def new_counts() -> dict[str, int]:
+    return {k: 0 for k in COUNT_KEYS}
+
+
+def allowed_for(entry_type: str) -> tuple[str, ...]:
+    return ALLOWED_FACTS.get(entry_type, ())
+
+
+# ── The question ─────────────────────────────────────────────────────────────
+
+
+def build_schema(entry_type: str) -> dict:
+    """The JSON schema the answer is constrained to, for a page of this type."""
+    labels = list(allowed_for(entry_type))
+    value: dict[str, Any] = {"type": "string"}
+    if labels == [STATUS_LABEL]:
+        value = {"type": "string", "enum": list(STATUS_VALUES)}
+    return {
+        "type": "object",
+        "properties": {
+            "changes": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "fact": {"type": "string", "enum": labels},
+                        "value": value,
+                        "quote": {"type": "string"},
+                        "at_seconds": {"type": "number"},
+                    },
+                    "required": ["fact", "value", "quote", "at_seconds"],
+                },
+            }
+        },
+        "required": ["changes"],
+    }
+
+
+def _clock(seconds: float) -> str:
+    s = int(max(seconds, 0))
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
+
+
+def build_prompt(
+    *,
+    title: str,
+    type_label: str,
+    aliases: list[str],
+    entry_type: str,
+    current: dict[str, str],
+    excerpts: list[TranscriptSegment],
+) -> str:
+    """The question for one page: its name, type, other names, the values it
+    holds now for the facts in question, and the transcript lines that
+    mention it."""
+    lines = [
+        f"Page: {title}",
+        f"Type: {type_label}",
+        "Also called: " + (", ".join(aliases) if aliases else "(no other names)"),
+        "",
+        "Facts that may be reported, and what the page says now:",
+    ]
+    for label in allowed_for(entry_type):
+        now = current.get(label.casefold(), "")
+        extra = f" (one of {', '.join(STATUS_VALUES)})" if label == STATUS_LABEL else ""
+        lines.append(f"- {label}{extra}: {now or '(empty)'}")
+    lines += [
+        "",
+        "Transcript lines that mention the page:",
+    ]
+    for seg in excerpts:
+        lines.append(f"[{_clock(seg.start_seconds)}] {seg.speaker_label}: {seg.text}")
+    lines += [
+        "",
+        'Answer {"changes": [...]}. Return an empty list unless these lines clearly '
+        "say that one of the facts above changed in this session. For each change "
+        "give the fact's name, its new value, the exact words from the lines above "
+        "that say so, and the second they were said.",
+    ]
+    return "\n".join(lines)
+
+
+# ── Reading the transcript ───────────────────────────────────────────────────
+
+_EDGE = " \t\r\n.,;:!?\"'`“”‘’«»()[]{}-–—…"
+
+
+def normalise(text: str) -> str:
+    """Casefolded, whitespace collapsed, curly quotes straightened and the
+    surrounding punctuation and quotes stripped."""
+    t = (
+        (text or "")
+        .replace("’", "'")
+        .replace("‘", "'")
+        .replace("“", '"')
+        .replace("”", '"')
+    )
+    return re.sub(r"\s+", " ", t).casefold().strip(_EDGE)
+
+
+def mention_pattern(names: list[str]) -> re.Pattern | None:
+    names = sorted({n.strip() for n in names if n and len(n.strip()) >= 2})
+    if not names:
+        return None
+    body = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(rf"(?<!\w)(?:{body})(?!\w)", re.IGNORECASE)
+
+
+def excerpts_for(
+    segments: list[TranscriptSegment], pattern: re.Pattern | None
+) -> list[TranscriptSegment]:
+    """The lines that mention the page, one either side of each, in order,
+    at most :data:`MAX_EXCERPT_SEGMENTS` (the newest are dropped first)."""
+    if pattern is None:
+        return []
+    hit = {i for i, s in enumerate(segments) if pattern.search(s.text or "")}
+    if not hit:
+        return []
+    keep = set()
+    for i in hit:
+        keep.update(j for j in (i - 1, i, i + 1) if 0 <= j < len(segments))
+    return [segments[i] for i in sorted(keep)][:MAX_EXCERPT_SEGMENTS]
+
+
+def match_quote(
+    quote: str, excerpts: list[TranscriptSegment]
+) -> TranscriptSegment | None:
+    """The excerpt line the quote is found in (D323): inside one line, or
+    across two adjacent ones (then the line it starts in). ``None`` when it is
+    in neither."""
+    q = normalise(quote)
+    if not q:
+        return None
+    texts = [normalise(s.text) for s in excerpts]
+    for seg, text in zip(excerpts, texts):
+        if q in text:
+            return seg
+    for i in range(len(excerpts) - 1):
+        if excerpts[i + 1].seq != excerpts[i].seq + 1:
+            continue
+        if q in f"{texts[i]} {texts[i + 1]}":
+            return excerpts[i]
+    return None
+
+
+def clean_value(label: str, raw: Any) -> str | None:
+    """The value as it is stored, or ``None`` if it is not one the fact
+    takes (an empty or over-long one, or a Status outside the four)."""
+    value = re.sub(r"\s+", " ", str(raw or "")).strip()
+    if not value or len(value) > MAX_VALUE:
+        return None
+    if label == STATUS_LABEL:
+        for allowed in STATUS_VALUES:
+            if value.casefold() == allowed.casefold():
+                return allowed
+        return None
+    return value
+
+
+def stored_value(sidebar_fields: list | None, label: str) -> str:
+    """The page's filled row with this label (any audience), or ``""``."""
+    for row in sidebar_fields or []:
+        if (
+            isinstance(row, dict)
+            and str(row.get("label") or "").strip().casefold() == label.casefold()
+            and str(row.get("value") or "").strip()
+        ):
+            return str(row["value"]).strip()
+    return ""
+
+
+def validate_changes(
+    raw: Any,
+    *,
+    entry_type: str,
+    sidebar_fields: list | None,
+    excerpts: list[TranscriptSegment],
+    counts: dict[str, int],
+) -> list[dict]:
+    """The model's ``changes`` that survive D323's checks, each with the
+    speaker and second of the line its quote was found in. One per fact (the
+    first wins). Drops are counted on *counts*."""
+    labels = {label.casefold(): label for label in allowed_for(entry_type)}
+    if not isinstance(raw, list):
+        return []
+    out: list[dict] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        label = labels.get(str(item.get("fact") or "").strip().casefold())
+        if label is None or label.casefold() in seen:
+            continue
+        value = clean_value(label, item.get("value"))
+        if value is None:
+            continue
+        quote = re.sub(r"\s+", " ", str(item.get("quote") or "")).strip()
+        seg = match_quote(quote, excerpts)
+        if seg is None:
+            counts["dropped_no_quote"] += 1
+            continue
+        old = stored_value(sidebar_fields, label)
+        if old and old.casefold() == value.casefold():
+            counts["dropped_same"] += 1
+            continue
+        seen.add(label.casefold())
+        out.append(
+            {
+                "label": label,
+                "old_value": old or None,
+                "value": value,
+                "quote": quote[:MAX_QUOTE],
+                "speaker": seg.speaker_label,
+                "at_seconds": float(seg.start_seconds),
+            }
+        )
+    return out
+
+
+# ── The pass over one session ────────────────────────────────────────────────
+
+
+async def _newest_run(db: AsyncSession, session_id: uuid.UUID):
+    return await db.scalar(
+        select(SummarisationRun)
+        .where(SummarisationRun.session_id == session_id)
+        .order_by(SummarisationRun.created_at.desc())
+        .limit(1)
+    )
+
+
+async def suggest_for_session(
+    db: AsyncSession, session_id: uuid.UUID
+) -> dict[str, int] | None:
+    """Ask about every page of the session and keep what survives. Returns the
+    counts, or ``None`` when it was skipped (no LLM, no transcript lines)."""
+    from app.retention import readable_transcript
+    from app.services import llm_service, settings_service
+
+    session = await db.get(Session, session_id)
+    if session is None:
+        return None
+    # A transcript in the bin is sent to no model (#680).
+    if readable_transcript(session) is None:
+        return None
+    segments = list(
+        (
+            await db.execute(
+                select(TranscriptSegment)
+                .where(TranscriptSegment.session_id == session_id)
+                .order_by(TranscriptSegment.seq)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not segments:
+        return None
+    try:
+        llm_cfg = await settings_service.require_llm_config(
+            db, campaign_id=session.campaign_id
+        )
+    except settings_service.LlmNotConfiguredError:
+        return None
+
+    entries = list(
+        (
+            await db.execute(
+                select(LoreEntry)
+                .join(
+                    LoreSessionAppearance,
+                    LoreSessionAppearance.lore_entry_id == LoreEntry.id,
+                )
+                .options(selectinload(LoreEntry.aliases))
+                .where(
+                    LoreSessionAppearance.session_id == session_id,
+                    LoreEntry.campaign_id == session.campaign_id,
+                    LoreEntry.deleted_at.is_(None),
+                    LoreEntry.proposed_by_bot.is_(False),
+                )
+                .order_by(LoreEntry.title)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    entries = [e for e in entries if allowed_for(wiki_facts.type_value(e.entry_type))]
+
+    counts = new_counts()
+    for entry in entries:
+        etype = wiki_facts.type_value(entry.entry_type)
+        aliases = [a.alias for a in entry.aliases if a.alias]
+        excerpts = excerpts_for(
+            segments, mention_pattern([entry.title or "", *aliases])
+        )
+        keep: list[dict] = []
+        if excerpts:
+            counts["pages_asked"] += 1
+            current = {
+                label.casefold(): stored_value(entry.sidebar_fields, label)
+                for label in allowed_for(etype)
+            }
+            prompt = build_prompt(
+                title=entry.title,
+                type_label=wiki_facts.TYPE_LABELS.get(etype, etype),
+                aliases=aliases,
+                entry_type=etype,
+                current=current,
+                excerpts=excerpts,
+            )
+            try:
+                raw = await llm_service.generate_structured_text(
+                    prompt,
+                    llm_cfg,
+                    system_prompt=SYSTEM_PROMPT,
+                    max_tokens=1024,
+                    json_schema=build_schema(etype),
+                )
+                payload = _parse(raw)
+            except Exception as exc:  # noqa: BLE001 - one page must not stop the rest
+                logger.warning(
+                    "suggest_fact_changes: call failed session=%s entry=%s: %s",
+                    session_id,
+                    entry.id,
+                    exc,
+                )
+                counts["failed_calls"] += 1
+                # The page's earlier suggestions stand: nothing was learned.
+                continue
+            keep = validate_changes(
+                payload.get("changes"),
+                entry_type=etype,
+                sidebar_fields=entry.sidebar_fields,
+                excerpts=excerpts,
+                counts=counts,
+            )
+            counts["suggested"] += len(keep)
+        # A re-run replaces this page's pending ones, never a decided one.
+        await db.execute(
+            delete(FactSuggestion).where(
+                FactSuggestion.session_id == session_id,
+                FactSuggestion.lore_entry_id == entry.id,
+                FactSuggestion.status == PENDING,
+            )
+        )
+        for change in keep:
+            db.add(
+                FactSuggestion(
+                    campaign_id=session.campaign_id,
+                    lore_entry_id=entry.id,
+                    session_id=session_id,
+                    **change,
+                )
+            )
+        await db.commit()
+
+    run = await _newest_run(db, session_id)
+    if run is not None:
+        run.fact_suggestions = dict(counts)
+        await db.commit()
+    return counts
+
+
+def _parse(raw: str) -> dict:
+    from app.services.audio_service import extract_json_object
+
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        data = extract_json_object(raw)
+    if not isinstance(data, dict):
+        raise ValueError("The answer was not a JSON object.")
+    return data
+
+
+async def sessions_to_backfill(
+    db: AsyncSession, campaign_id: uuid.UUID | None = None
+) -> list[uuid.UUID]:
+    """Processed sessions (a transcript) newest first whose newest run has no
+    ``fact_suggestions`` yet."""
+    newest = (
+        select(
+            SummarisationRun.session_id,
+            func.max(SummarisationRun.created_at).label("at"),
+        )
+        .group_by(SummarisationRun.session_id)
+        .subquery()
+    )
+    stmt = (
+        select(Session.id, SummarisationRun.fact_suggestions)
+        .select_from(Session)
+        .outerjoin(newest, newest.c.session_id == Session.id)
+        .outerjoin(
+            SummarisationRun,
+            (SummarisationRun.session_id == Session.id)
+            & (SummarisationRun.created_at == newest.c.at),
+        )
+        .where(Session.transcript.is_not(None), Session.transcript != "")
+        .order_by(
+            func.coalesce(Session.started_at, Session.confirmed_time).desc().nulls_last(),
+            Session.number.desc().nulls_last(),
+        )
+    )
+    if campaign_id is not None:
+        stmt = stmt.where(Session.campaign_id == campaign_id)
+    rows = (await db.execute(stmt)).all()
+    return [sid for sid, done in rows if done is None]
+
+
+# ── Reading them ─────────────────────────────────────────────────────────────
+
+
+def _session_part(session: Session) -> dict:
+    return {"id": session.id, "number": session.number, "title": session.title}
+
+
+def suggestion_out(
+    s: FactSuggestion,
+    *,
+    session: Session,
+    entry: LoreEntry | None = None,
+) -> dict:
+    out: dict[str, Any] = {
+        "id": s.id,
+        "label": s.label,
+        "old_value": s.old_value,
+        "value": s.value,
+        "quote": s.quote,
+        "speaker": s.speaker,
+        "at_seconds": s.at_seconds,
+        "status": s.status,
+        "session": _session_part(session),
+    }
+    if entry is not None:
+        etype = wiki_facts.type_value(entry.entry_type)
+        out["entry"] = {
+            "id": entry.id,
+            "title": entry.title,
+            "entry_type": etype,
+            "type_label": wiki_facts.TYPE_LABELS.get(etype, etype),
+        }
+        out["written"] = bool(stored_value(entry.sidebar_fields, s.label))
+    return out
+
+
+async def list_pending(db: AsyncSession, campaign_id: uuid.UUID) -> list[dict]:
+    """The campaign's pending suggestions, newest session first, then the
+    page's title."""
+    rows = (
+        await db.execute(
+            select(FactSuggestion, Session, LoreEntry)
+            .join(Session, Session.id == FactSuggestion.session_id)
+            .join(LoreEntry, LoreEntry.id == FactSuggestion.lore_entry_id)
+            .where(
+                FactSuggestion.campaign_id == campaign_id,
+                FactSuggestion.status == PENDING,
+                LoreEntry.deleted_at.is_(None),
+            )
+            .order_by(
+                Session.number.desc().nulls_last(),
+                func.lower(LoreEntry.title),
+                FactSuggestion.label,
+            )
+        )
+    ).all()
+    return [suggestion_out(s, session=sess, entry=e) for s, sess, e in rows]
+
+
+async def pending_for_entry(
+    db: AsyncSession, campaign_id: uuid.UUID, entry_id: uuid.UUID
+) -> list[dict]:
+    """One page's pending suggestions (the article read, GM only)."""
+    rows = (
+        await db.execute(
+            select(FactSuggestion, Session)
+            .join(Session, Session.id == FactSuggestion.session_id)
+            .where(
+                FactSuggestion.campaign_id == campaign_id,
+                FactSuggestion.lore_entry_id == entry_id,
+                FactSuggestion.status == PENDING,
+            )
+            .order_by(Session.number.desc().nulls_last(), FactSuggestion.label)
+        )
+    ).all()
+    return [suggestion_out(s, session=sess) for s, sess in rows]
+
+
+async def pending_count_for_session(db: AsyncSession, session_id: uuid.UUID) -> int:
+    return int(
+        await db.scalar(
+            select(func.count())
+            .select_from(FactSuggestion)
+            .join(LoreEntry, LoreEntry.id == FactSuggestion.lore_entry_id)
+            .where(
+                FactSuggestion.session_id == session_id,
+                FactSuggestion.status == PENDING,
+                LoreEntry.deleted_at.is_(None),
+            )
+        )
+        or 0
+    )
+
+
+# ── Deciding ─────────────────────────────────────────────────────────────────
+
+
+class FactSuggestionError(Exception):
+    def __init__(self, status: int, detail: str):
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+NO_SUCH = "There is no such suggestion."
+ALREADY_DECIDED = "That suggestion has already been decided."
+PAGE_GONE = "That page is no longer there."
+EDITED_SINCE = "This fact was changed after it was used, so it can't be undone."
+NEWER_WAITING = "A newer suggestion for this fact is waiting, so this one can't be put back."
+NOT_USED = "That suggestion has not been used."
+VALUE_MISSING = "A fact needs a value."
+VALUE_TOO_LONG = f"A fact's value can be at most {MAX_VALUE} characters."
+VALUE_NOT_A_STATUS = "Status is one of Alive, Dead, Missing or Unknown."
+
+
+async def get_suggestion(
+    db: AsyncSession, campaign_id: uuid.UUID, suggestion_id: uuid.UUID
+) -> FactSuggestion:
+    s = await db.scalar(
+        select(FactSuggestion)
+        .where(
+            FactSuggestion.id == suggestion_id,
+            FactSuggestion.campaign_id == campaign_id,
+        )
+        .with_for_update()
+    )
+    if s is None:
+        raise FactSuggestionError(404, NO_SUCH)
+    return s
+
+
+async def _live_entry(db: AsyncSession, s: FactSuggestion) -> LoreEntry:
+    entry = await db.scalar(
+        select(LoreEntry)
+        .where(
+            LoreEntry.id == s.lore_entry_id,
+            LoreEntry.campaign_id == s.campaign_id,
+            LoreEntry.deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if entry is None:
+        raise FactSuggestionError(409, PAGE_GONE)
+    return entry
+
+
+def _row_index(rows: list, label: str) -> int | None:
+    for i, row in enumerate(rows):
+        if (
+            isinstance(row, dict)
+            and str(row.get("label") or "").strip().casefold() == label.casefold()
+        ):
+            return i
+    return None
+
+
+def _checked_value(label: str, raw: str | None, default: str) -> str:
+    if raw is None:
+        return default
+    value = re.sub(r"\s+", " ", raw).strip()
+    if not value:
+        raise FactSuggestionError(422, VALUE_MISSING)
+    if len(value) > MAX_VALUE:
+        raise FactSuggestionError(422, VALUE_TOO_LONG)
+    if label == STATUS_LABEL:
+        fixed = clean_value(label, value)
+        if fixed is None:
+            raise FactSuggestionError(422, VALUE_NOT_A_STATUS)
+        return fixed
+    return value
+
+
+async def use(
+    db: AsyncSession,
+    s: FactSuggestion,
+    *,
+    value: str | None,
+    user_id: uuid.UUID,
+) -> tuple[LoreEntry, dict]:
+    """Write the fact as the GM's own through the ordinary page update, so
+    the page's history records it (D324). Returns the page and the update's
+    ``made`` (``version_id``)."""
+    from app.services import lore_service
+
+    if s.status != PENDING:
+        raise FactSuggestionError(409, ALREADY_DECIDED)
+    entry = await _live_entry(db, s)
+    final = _checked_value(s.label, value, s.value)
+    rows = [dict(r) if isinstance(r, dict) else r for r in entry.sidebar_fields or []]
+    at = _row_index(rows, s.label)
+    if at is None:
+        s.previous_row = None
+        rows.append(
+            {
+                "id": str(uuid.uuid4()),
+                "label": s.label,
+                "value": final,
+                "audience": {"kind": "table"},
+            }
+        )
+    else:
+        s.previous_row = dict(rows[at])
+        rows[at] = {**rows[at], "value": final}
+    s.used_value = final
+    s.status = USED if final == s.value else CHANGED
+    s.decided_by_id = user_id
+    s.decided_at = datetime.now(timezone.utc)
+    made: dict = {}
+    # One commit, inside the update, for the page and the suggestion.
+    await lore_service.update_lore_entry(
+        db, entry, {"sidebar_fields": rows}, editor_id=user_id, made=made
+    )
+    return entry, made
+
+
+async def undo(
+    db: AsyncSession, s: FactSuggestion, *, user_id: uuid.UUID
+) -> tuple[LoreEntry, dict]:
+    """Put the sidebar row back as it was, and the suggestion to pending.
+    Refused when the fact was edited since."""
+    from app.services import lore_service
+
+    if s.status not in (USED, CHANGED):
+        raise FactSuggestionError(409, NOT_USED)
+    entry = await _live_entry(db, s)
+    rows = [dict(r) if isinstance(r, dict) else r for r in entry.sidebar_fields or []]
+    at = _row_index(rows, s.label)
+    if at is None or str(rows[at].get("value") or "").strip() != (s.used_value or ""):
+        raise FactSuggestionError(409, EDITED_SINCE)
+    other = await db.scalar(
+        select(FactSuggestion.id).where(
+            FactSuggestion.session_id == s.session_id,
+            FactSuggestion.lore_entry_id == s.lore_entry_id,
+            func.lower(FactSuggestion.label) == s.label.lower(),
+            FactSuggestion.status == PENDING,
+            FactSuggestion.id != s.id,
+        )
+    )
+    if other is not None:
+        raise FactSuggestionError(409, NEWER_WAITING)
+    if s.previous_row is None:
+        del rows[at]
+    else:
+        rows[at] = dict(s.previous_row)
+    s.status = PENDING
+    s.used_value = None
+    s.previous_row = None
+    s.decided_by_id = None
+    s.decided_at = None
+    made: dict = {}
+    await lore_service.update_lore_entry(
+        db, entry, {"sidebar_fields": rows}, editor_id=user_id, made=made
+    )
+    return entry, made
+
+
+async def dismiss(db: AsyncSession, s: FactSuggestion, *, user_id: uuid.UUID) -> None:
+    if s.status != PENDING:
+        raise FactSuggestionError(409, ALREADY_DECIDED)
+    s.status = REJECTED
+    s.decided_by_id = user_id
+    s.decided_at = datetime.now(timezone.utc)
+    await db.commit()

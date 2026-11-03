@@ -4074,6 +4074,23 @@ def process_audio(
                     db, session.id, first_time=True, failed=enqueue_failures
                 )
 
+                # Facts the session may have changed (#1280): its own task,
+                # queued last and outside the fan-out, so that nothing about
+                # it can fail or slow the summarisation that has just
+                # finished. A broker that refuses it is logged and ignored;
+                # the backfill finds the session later.
+                try:
+                    from app.tasks.fact_tasks import suggest_fact_changes
+
+                    suggest_fact_changes.delay(session_id_str)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "process_audio: could not queue fact suggestions for "
+                        "session=%s: %s",
+                        session_id_str,
+                        exc,
+                    )
+
                 # Nothing goes to Discord here (D96). The summary reaches the
                 # campaign's channel when a GM approves it — the approve
                 # endpoint is the first and only post — and until then the

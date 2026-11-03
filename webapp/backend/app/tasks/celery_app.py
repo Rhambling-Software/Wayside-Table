@@ -44,6 +44,7 @@ celery_app = Celery(
         "app.tasks.map_tiles",
         "app.tasks.sheet_tasks",
         "app.tasks.import_jobs",
+        "app.tasks.fact_tasks",
     ],
 )
 
