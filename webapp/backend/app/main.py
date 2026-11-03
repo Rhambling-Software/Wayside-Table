@@ -314,7 +314,9 @@ async def redis_unavailable_handler(request: Request, exc: Exception) -> JSONRes
     )
     return JSONResponse(
         status_code=503,
-        content={"detail": "Quest Board is briefly unavailable. Try again in a moment."},
+        content={
+            "detail": "Quest Board is briefly unavailable. Try again in a moment."
+        },
         headers={"Retry-After": "2"},
     )
 
