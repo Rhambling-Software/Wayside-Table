@@ -71,7 +71,7 @@ function Name({ opt, kind, style, campaignId, sessionId, canDescribe, onDescript
             type="button"
             className="linkish"
             disabled={state.wiki === "busy"}
-            aria-label={state.wiki === "failed" ? `Not saved. Try again: ${opt.name}` : `Save ${opt.name} to the wiki`}
+            aria-label={state.wiki === "failed" ? `Not saved. Try again: ${opt.name}` : `Save to the wiki: ${opt.name}`}
             onClick={save}
           >
             {state.wiki === "failed" ? "Not saved. Try again" : "Save to the wiki"}
@@ -82,7 +82,7 @@ function Name({ opt, kind, style, campaignId, sessionId, canDescribe, onDescript
             type="button"
             className="linkish"
             disabled={state.line === "busy"}
-            aria-label={lineLabel ? `${lineLabel}: ${opt.name}` : `Describe ${opt.name}`}
+            aria-label={lineLabel ? `${lineLabel}: ${opt.name}` : `Describe: ${opt.name}`}
             onClick={describe}
           >
             {lineLabel ?? "Describe"}
@@ -103,7 +103,7 @@ function Name({ opt, kind, style, campaignId, sessionId, canDescribe, onDescript
               type="button"
               className="linkish"
               disabled={state.line === "busy"}
-              aria-label={`${lineLabel ?? "Another description"} of ${opt.name}`}
+              aria-label={`${lineLabel ?? "Another description"}: ${opt.name}`}
               onClick={describe}
             >
               {lineLabel ?? "Another description"}
@@ -165,7 +165,8 @@ export function NamesDrawer({ reopen }) {
   // Styles belong to the kind they were fetched for; until they arrive for this one, it is loading.
   const styles = stylesFor.kind === kind ? stylesFor : { status: "loading", list: [] };
   const none = styles.status === "ready" && styles.list.length === 0;
-  const kindWord = (ENTRY_TYPE_LABELS[kind] ?? "this kind").toLowerCase();
+  // The two kinds with no names yet, said in the plural (lane 6l).
+  const kindWord = { concept: "concepts", quest: "quests" }[kind] ?? (ENTRY_TYPE_LABELS[kind] ?? "this kind").toLowerCase();
   const styleOptions = none
     ? [{ value: "", label: "None yet" }]
     : styles.status === "loading"

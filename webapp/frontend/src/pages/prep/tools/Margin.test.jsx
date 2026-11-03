@@ -437,11 +437,11 @@ describe("Names (IS-343, #1257)", () => {
     renderAt();
     const drawer = await openDrawer("Names");
     await userEvent.click(await within(drawer).findByRole("button", { name: "Get names" }));
-    await userEvent.click(await within(drawer).findByRole("button", { name: "Describe Wenna Stroud" }));
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Describe: Wenna Stroud" }));
     expect(namesApi.describeName).toHaveBeenCalledWith("c-1", { kind: "npc", style: "human-hearth", name: "Wenna Stroud" });
     expect(await within(drawer).findByDisplayValue("Keeps a tally stick.")).toBeInTheDocument();
-    expect(within(drawer).getByRole("button", { name: "Another description of Wenna Stroud" })).toBeInTheDocument();
-    expect(within(drawer).getByRole("button", { name: "Describe Hunstan Lorimer" })).toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Another description: Wenna Stroud" })).toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Describe: Hunstan Lorimer" })).toBeInTheDocument();
   });
 
   it("has no Describe button when the campaign has no AI", async () => {
@@ -449,7 +449,7 @@ describe("Names (IS-343, #1257)", () => {
     renderAt();
     const drawer = await openDrawer("Names");
     await userEvent.click(await within(drawer).findByRole("button", { name: "Get names" }));
-    expect(await within(drawer).findByRole("button", { name: "Save Wenna Stroud to the wiki" })).toBeInTheDocument();
+    expect(await within(drawer).findByRole("button", { name: "Save to the wiki: Wenna Stroud" })).toBeInTheDocument();
     expect(within(drawer).queryByRole("button", { name: /^Describe/ })).not.toBeInTheDocument();
   });
 
@@ -458,7 +458,7 @@ describe("Names (IS-343, #1257)", () => {
     renderAt();
     const drawer = await openDrawer("Names");
     await userEvent.click(await within(drawer).findByRole("button", { name: "Get names" }));
-    await userEvent.click(await within(drawer).findByRole("button", { name: "Describe Wenna Stroud" }));
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Describe: Wenna Stroud" }));
     await waitFor(() => expect(within(drawer).queryByRole("button", { name: /Describe/ })).not.toBeInTheDocument());
   });
 
@@ -467,7 +467,7 @@ describe("Names (IS-343, #1257)", () => {
     renderAt();
     const drawer = await openDrawer("Names");
     await userEvent.click(await within(drawer).findByRole("button", { name: "Get names" }));
-    await userEvent.click(await within(drawer).findByRole("button", { name: "Save Wenna Stroud to the wiki" }));
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Save to the wiki: Wenna Stroud" }));
     expect(planningApi.saveCanonicalName).toHaveBeenCalledWith(
       "s-14",
       expect.objectContaining({ category: "npc", selected_name: "Wenna Stroud" }),
@@ -482,7 +482,7 @@ describe("Names (IS-343, #1257)", () => {
     renderAt();
     const drawer = await openDrawer("Names");
     await userEvent.selectOptions(await within(drawer).findByRole("combobox", { name: "Kind of name" }), "concept");
-    expect(await within(drawer).findByText("Quest Board has no names for concept yet.")).toBeInTheDocument();
+    expect(await within(drawer).findByText("Quest Board has no names for concepts yet.")).toBeInTheDocument();
     expect(within(drawer).queryByRole("button", { name: "Get names" })).not.toBeInTheDocument();
   });
 
