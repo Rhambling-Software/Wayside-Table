@@ -257,7 +257,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
     who: ["Giant's", "Crone's", "King's", "Widow's", "Old Man's", "Hermit's", "Dragon's", "Bishop's", "Shepherd's", "Witch's", "Wyrm's", "Saint's"],
     part: L("Tooth Chair Crown Thumb Seat Back Knuckle Spine Brow Fist Anvil Table Grave"),
     named: L("Fells Hills Pike Tor Fell Edge Crags Heights"),
-    mount: L("Arren Brannoch Carrow Dunmore Fellan Gorran Harrow Ister Kellan Loddon Mardale Orrin Pellam Sorrow Thane Ulden Varrow Wendle Corrie Ashmore Bryndle Caddon Eskin Grimmond Haldor Kestrel Morven Ravel Skelling Tarn Vellan")
+    mount: L("Arren Brannoch Carrow Dunmore Fellan Gorran Harrow Ister Kellan Loddon Mardale Orrin Pellam Sorrow Thane Ulden Varrow Wendle Corrie Ashmore Bryndle Caddon Eskin Grimmond Haldor Kestrel Morven Ravel Skelling Vellan")
   };
   var CAVE = {
     adj: L("Echoing Weeping Glittering Black Blind Drowned Crystal Bone Hollow Whispering Dripping Sunless Shivering Forgotten Lightless Sleeping Grinning Bottomless Singing Cold Red Glow-worm Salt Silver"),
@@ -877,7 +877,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
         if (r < 0.52) return "The " + pick(WARSHIP.fierce) + " " + pick(WARSHIP.beast);
         if (r < 0.62) return pick(WARSHIP.lone);
         if (r < 0.78) return "The " + pick(WARSHIP.fleet) + " " + pick(WARSHIP.virtue);
-        if (r < 0.92) { var n = tidy(pick(REALM.root) + pick(REALM.suf)); return /[aeiouy]{3}/i.test(n) ? null : n + "'s " + pick(WARSHIP.wrath); }
+        if (r < 0.92) { var n = word(pick(REALM.root), pick(REALM.suf)); return !n || /[aeiouy]{3}/i.test(n) ? null : n + "'s " + pick(WARSHIP.wrath); }
         return "Sovereign of the " + pick(WARSHIP.waters);
       }
     },
