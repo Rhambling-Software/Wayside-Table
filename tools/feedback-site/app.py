@@ -87,11 +87,24 @@ SHARE_KEYS = _parse_share_keys(SHARE_KEY, os.environ.get("SHARE_KEYS", ""))
 ROUND_AUDIENCES = ("players", "gms", "round2")
 NAMES_AUDIENCE = "names"
 AUDIENCES = (*ROUND_AUDIENCES, NAMES_AUDIENCE)
+# Every style a names mark or note may name. static/name-styles.js holds the
+# same ids with their labels (tests/test_names.py checks the two agree).
 NAME_STYLES = (
-    "hearth", "elf", "dwarf", "town", "inn",
+    "hearth", "elf", "dwarf",
     # Added 2 Nov (#1257): more kinds to score.
-    "sun", "north", "halfling", "gnome", "orc", "goblin", "geo", "realm", "org", "ship",
+    "sun", "north", "halfling", "gnome", "orc", "goblin", "realm",
+    # Added 3 Nov: the owner's splits (Organisations, Taverns & inns, Ships,
+    # Landscape, Settlements) and the kinds asked for in Q219.
+    "kobold", "leshy", "catfolk", "ratfolk", "kitsune", "tengu", "dragonborn", "tiefling",
+    "village", "towns", "city", "tavern", "lodging",
+    "forest", "mountain", "cave", "water", "coast", "wild",
+    "street", "temple", "house", "guild", "company", "order", "deity",
+    "boat", "merchant", "warship", "animal", "book", "item", "battle", "festival",
+    # Retired 3 Nov by those splits: no longer offered, but marks and notes
+    # already given on them stay valid and are still counted.
+    "town", "inn", "geo", "org", "ship",
 )
+RETIRED_NAME_STYLES = ("town", "inn", "geo", "org", "ship")
 NAMES_MAX_VOTES = 3000
 CONCEPTS = ("C0", "C1", "C2", "C3", "C4", "C5", "C6", "C7")
 
@@ -385,6 +398,13 @@ async def gms() -> FileResponse:
 @app.api_route("/names", **PAGE)
 async def names_page() -> FileResponse:
     return _page("names")
+
+
+# The names page's style list, shared by the page and the admin readout
+# (#1257). Linked relatively ("name-styles.js"), so it resolves beside them.
+@app.api_route("/name-styles.js", **ASSET)
+async def name_styles_js() -> FileResponse:
+    return _asset("name-styles.js", media_type="application/javascript; charset=utf-8")
 
 
 @app.api_route("/admin", **PAGE)
