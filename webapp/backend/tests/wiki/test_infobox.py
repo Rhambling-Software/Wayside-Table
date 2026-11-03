@@ -717,3 +717,34 @@ async def test_a_gm_only_stored_fact_never_lets_the_known_value_stand_in(
     gm = await _read(api, "dana", npc)
     assert [f["value"] for f in gm["sidebar_fields"]] == ["Session 99"]
     assert "Last seen" not in _known(gm)
+
+
+async def test_a_written_label_gets_no_known_value_from_a_source_another_label_shares(
+    api, world, db, monkeypatch
+):
+    monkeypatch.setattr(
+        wiki_facts,
+        "list_for",
+        lambda system, entry_type: [
+            {"label": "First met", "known": "sessions.first"},
+            {"label": "Met first", "known": "sessions.first"},
+        ],
+    )
+    npc = await _page(db, world, "Ysolde Marsh", LoreType.npc)
+    db.add(LoreSessionAppearance(lore_entry_id=npc.id, session_id=world.played.id))
+    await db.flush()
+    r = await api(
+        "dana",
+        "PATCH",
+        f"{_base(world)}/lore/{npc.id}",
+        json={
+            "sidebar_fields": [
+                {"label": "First met", "value": "A secret", "visibility": "gm"}
+            ]
+        },
+    )
+    assert r.status_code == 200, r.text
+    for who in ("marcus", "dana"):
+        known = _known(await _read(api, who, npc))
+        assert "First met" not in known, who
+        assert "Met first" in known, who

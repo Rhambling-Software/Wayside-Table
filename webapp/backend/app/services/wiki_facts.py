@@ -406,6 +406,7 @@ async def facts_out(
         i for i in list_for(system, entry_type) if i["label"].casefold() not in gone
     ]
     known: dict[str, dict] = {}
+    written: set[str] = set()
     if entry is not None:
         # A stored, filled row with this label, whoever may read it, means the
         # GM has written the value: a live value must never stand in for one a
@@ -422,7 +423,11 @@ async def facts_out(
     suggested = []
     for item in items:
         row: dict[str, Any] = {"label": item["label"]}
-        if item.get("known") and item["known"] in known:
+        if (
+            item.get("known")
+            and item["known"] in known
+            and item["label"].casefold() not in written
+        ):
             row["known"] = known[item["known"]]
         suggested.append(row)
     return {
