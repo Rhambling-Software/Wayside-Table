@@ -791,6 +791,27 @@ async def test_the_backfill_goes_newest_first_and_skips_what_is_done(db, world, 
     assert await fact_suggestions.sessions_to_backfill(db, uuid.uuid4()) == []
 
 
+async def test_the_backfill_leaves_a_binned_transcript_alone(db, world, model):
+    """A transcript in the bin (#680) is never handed to a model, so the
+    backfill doesn't pick its session; a restore brings it back."""
+    from datetime import datetime, timezone
+
+    s = world.played
+    s.status = SessionStatus.completed
+    await _transcribe(db, s, [("Dana", 1.0, "Captain Harrow is dead.")])
+    db.add(SummarisationRun(session_id=s.id))
+    await db.flush()
+    assert s.id in await fact_suggestions.sessions_to_backfill(db)
+
+    s.transcript_trashed_at = datetime.now(timezone.utc)
+    await db.flush()
+    assert s.id not in await fact_suggestions.sessions_to_backfill(db)
+
+    s.transcript_trashed_at = None
+    await db.flush()
+    assert s.id in await fact_suggestions.sessions_to_backfill(db)
+
+
 async def test_the_backfill_asks_one_session_at_a_time_and_is_repeatable(
     db, world, model, monkeypatch
 ):

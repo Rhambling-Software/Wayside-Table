@@ -462,8 +462,8 @@ def _parse(raw: str) -> dict:
 async def sessions_to_backfill(
     db: AsyncSession, campaign_id: uuid.UUID | None = None
 ) -> list[uuid.UUID]:
-    """Processed sessions (a transcript) newest first whose newest run has no
-    ``fact_suggestions`` yet."""
+    """Processed sessions (transcript lines, not binned) newest first whose
+    newest run has no ``fact_suggestions`` yet."""
     newest = (
         select(
             SummarisationRun.session_id,
@@ -481,7 +481,14 @@ async def sessions_to_backfill(
             (SummarisationRun.session_id == Session.id)
             & (SummarisationRun.created_at == newest.c.at),
         )
-        .where(Session.transcript.is_not(None), Session.transcript != "")
+        # Sessions with transcript lines, not in the bin (#680): the task
+        # would skip a binned one anyway, and the text itself is never read.
+        .where(
+            Session.transcript_trashed_at.is_(None),
+            select(TranscriptSegment.id)
+            .where(TranscriptSegment.session_id == Session.id)
+            .exists(),
+        )
         .order_by(
             func.coalesce(Session.started_at, Session.confirmed_time)
             .desc()
