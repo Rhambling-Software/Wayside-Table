@@ -470,7 +470,7 @@ SOCIETY = ns(
     noun=L(
         "Hand Circle Lantern Rose Key Quill Compass Thorn Star Eye Coin Anchor Crown Chain Candle Mask Feather Sword Owl Wheel Tower Bridge Oak Sparrow Knot Lamp Veil Gate Mirror Serpent Hourglass Lily Raven Flame Seal Scale Thread Moth Door"
     ),
-    body=L(
+    group=L(
         "Circle Lodge Covenant Brotherhood Sisterhood Fellowship Society Watch Concord Syndicate Assembly Chapter Conclave Cabal Brethren Hand Court Choir Vigil"
     ),
     who=[

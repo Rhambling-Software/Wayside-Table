@@ -504,7 +504,7 @@ def make_order(g):
     if r < 0.24:
         return f"The Order of the {g.pick(SOCIETY.adj)} {g.pick(SOCIETY.noun)}"
     if r < 0.46:
-        return f"The {g.pick(SOCIETY.adj)} {g.pick(SOCIETY.body)}"
+        return f"The {g.pick(SOCIETY.adj)} {g.pick(SOCIETY.group)}"
     if r < 0.62:
         adj = g.pick(SOCIETY.adj) + " " if g.r() < 0.5 else ""
         return f"The {g.pick(SOCIETY.who)} of the {adj}{g.pick(SOCIETY.noun)}"
