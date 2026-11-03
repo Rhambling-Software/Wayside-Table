@@ -58,6 +58,8 @@ import { useRoster } from "../discussions/useTalk.js";
 import { usePhone } from "../table/usePhone.js";
 import {
   createLoreEntry,
+  deleteLoreImage,
+  fetchSuggestedFacts,
   fetchLoreEntries,
   fetchLoreEntry,
   fetchLoreOwners,
@@ -83,6 +85,7 @@ import { OPEN_THE_SHEET, WIKI } from "../../vocabulary.js";
 import { WorldCell, useWorldContext } from "../../wiki/TimelineWorld.jsx";
 import EditorPane from "./EditorPane.jsx";
 import { LinkSuggestions, OwnerManager, PagePicture, RelationshipManager, RowsEditor } from "./EditorParts.jsx";
+import { afterRowsChange, changeKindFacts, dismissedLabels, filledCount, withArticle } from "../../wiki/infobox.js";
 import "./Editor.css";
 
 const FACT_COLUMNS = [
@@ -330,6 +333,11 @@ export default function Editor() {
         pronouns: "",
         text: start,
         sidebarFields: [],
+        factsDismissed: [],
+        factsMeta: null,
+        imageCaption: "",
+        pictureKind: "pic",
+        imageMapId: null,
         timelineEvents: [],
         audience: TABLE,
         fromTemplate: start,
@@ -409,6 +417,47 @@ export default function Editor() {
 
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
 
+  /* ── The kind's suggested facts (#1279, D320) ──────────────────────────── */
+
+  // `announce`: the writer changed the kind, so say what happened to the rows.
+  const [kindNote, setKindNote] = useState(null);
+  const applyKindFacts = useCallback(
+    async (kind, announce) => {
+      let found;
+      try {
+        found = await fetchSuggestedFacts(campaignId, kind, entryId);
+      } catch {
+        return; // the facts stay as they are; nothing is lost
+      }
+      const current = draftRef.current;
+      if (!current || current.entryType !== kind) return;
+      const gone = new Set((current.factsDismissed ?? []).map((l) => l.trim().toLowerCase()));
+      const suggested = (found?.suggested ?? []).filter((x) => !gone.has(x.label.trim().toLowerCase()));
+      const { rows } = changeKindFacts(current.sidebarFields, suggested, found?.type_label ?? "");
+      setDraft((d) =>
+        d.entryType !== kind
+          ? d
+          : {
+              ...d,
+              sidebarFields: rows,
+              factsMeta: { system_label: found?.system_label ?? null, type_label: found?.type_label ?? null },
+            },
+      );
+      if (announce && suggested.length) {
+        const kept = filledCount(current.sidebarFields);
+        setKindNote(
+          `${found.type_label} suggests ${suggested.length} fact${suggested.length === 1 ? "" : "s"}.` +
+            (kept ? ` Your ${kept} filled fact${kept === 1 ? "" : "s"} stay${kept === 1 ? "s" : ""}.` : ""),
+        );
+      } else setKindNote(null);
+    },
+    [campaignId, entryId],
+  );
+  // A new page starts with its kind's facts, empty.
+  useEffect(() => {
+    if (isNew && initFor && draftRef.current) applyKindFacts(draftRef.current.entryType, false);
+  }, [isNew, initFor, applyKindFacts]);
+
   /* ── Save (an existing page) ───────────────────────────────────────────── */
 
   const save = useCallback(
@@ -444,6 +493,12 @@ export default function Editor() {
           return;
         }
         setEntry(res);
+        // A map chosen as the picture clears the uploaded one (D321).
+        if (!sec && body.image_map_id && res.image_url) {
+          deleteLoreImage(campaignId, entryId)
+            .then(() => setEntry((e) => ({ ...e, image_url: null })))
+            .catch(() => {});
+        }
         if (sec) {
           const fresh = await fetchLoreSection(campaignId, entryId, sec.index).catch(() => null);
           setSection(fresh ?? { ...sec, text: current.text, version_id: res.version_id });
@@ -536,6 +591,8 @@ export default function Editor() {
         sidebar_fields: rowsOnWire(draft.sidebarFields, ["label", "value"]),
         timeline_events: rowsOnWire(draft.timelineEvents, ["title", "details"]),
       };
+      const dismissed = dismissedLabels(draft);
+      if (dismissed.length) body.facts_dismissed = dismissed;
       // Who sees a page is a GM's to say (D166); the server refuses it from
       // anyone else.
       if (isGm && draft.audience && draft.audience.kind !== "table") body.audience = toWire(draft.audience);
@@ -816,6 +873,8 @@ export default function Editor() {
             const tpl = (templates ?? []).find((t) => t.entry_type === v)?.text;
             if (isNew && tpl != null && draft.text === draft.fromTemplate) set({ entryType: v, text: tpl, fromTemplate: tpl });
             else set({ entryType: v });
+            draftRef.current = { ...draftRef.current, entryType: v };
+            applyKindFacts(v, true);
           }} />
           <Field
             label="Name"
@@ -912,7 +971,20 @@ export default function Editor() {
             noun="fact"
             empty="No facts yet. A fact is a line in the margin: where it is, who runs it, what it costs."
             rows={draft.sidebarFields}
-            onChange={(rows) => set({ sidebarFields: rows })}
+            onChange={(rows) =>
+              setDraft((d) => ({
+                ...d,
+                sidebarFields: rows,
+                factsDismissed: afterRowsChange(d.sidebarFields, rows, d.factsDismissed),
+              }))
+            }
+            sub={
+              draft.factsMeta?.type_label
+                ? `Suggested for ${withArticle(draft.factsMeta.type_label)}${draft.factsMeta.system_label ? ` in ${draft.factsMeta.system_label}` : ""}`
+                : undefined
+            }
+            note={kindNote}
+            quiet="Empty facts aren't shown."
             columns={FACT_COLUMNS}
             roster={roster}
             isGm={isGm}
@@ -968,6 +1040,14 @@ export default function Editor() {
               isGm={isGm}
               mayAdd={mayAddPictures}
               onChanged={(url) => setEntry((e) => ({ ...e, image_url: url }))}
+              picture={{ kind: draft.pictureKind, mapId: draft.imageMapId, caption: draft.imageCaption }}
+              onPicture={(patch) =>
+                set({
+                  ...("kind" in patch ? { pictureKind: patch.kind } : {}),
+                  ...("mapId" in patch ? { imageMapId: patch.mapId } : {}),
+                  ...("caption" in patch ? { imageCaption: patch.caption } : {}),
+                })
+              }
             />
           )}
           {entry.can_edit_relationships && (
