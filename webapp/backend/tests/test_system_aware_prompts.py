@@ -119,86 +119,9 @@ async def test_never_crashes_on_unloaded_game_system_ref(
 # test_process_audio_system_context.py.
 
 
-# ── generate_name_options() call site: POST /sessions/{id}/name-options ────
-
-
-@patch("app.services.audio_service.generate_name_options", new_callable=AsyncMock)
-@patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
-async def test_generate_name_options_gets_hint_and_system_key_for_linked_campaign(
-    mock_llm_config,
-    mock_generate,
-    gm_client: AsyncClient,
-    dnd5e_campaign: Campaign,
-    gm_user: User,
-    db: AsyncSession,
-):
-    from datetime import datetime, timedelta, timezone
-
-    mock_llm_config.return_value = LLMConfig(
-        endpoint_url="https://api.openai.com/v1/chat/completions",
-        api_key="test-key",
-        model="gpt-4o-mini",
-        context_tokens=128_000,
-        provider="",
-    )
-    mock_generate.return_value = [
-        {"name": "A", "description": ""},
-        {"name": "B", "description": ""},
-        {"name": "C", "description": ""},
-    ]
-
-    s = Session(
-        campaign_id=dnd5e_campaign.id,
-        title="Linked Session",
-        scheduling_mode=SchedulingMode.direct,
-        status=SessionStatus.confirmed,
-        confirmed_time=datetime.now(timezone.utc) + timedelta(days=1),
-        created_by=gm_user.id,
-    )
-    db.add(s)
-    await db.flush()
-
-    resp = await gm_client.post(
-        f"/api/sessions/{s.id}/name-options/generate",
-        json={"category": "npc", "prompt": None, "count": 3},
-    )
-    assert resp.status_code == 200
-
-    kwargs = mock_generate.call_args.kwargs
-    assert "D&D 5th Edition characters" in kwargs["game_system"]
-    assert kwargs["system_key"] == "dnd5e"
-
-
-@patch("app.services.audio_service.generate_name_options", new_callable=AsyncMock)
-@patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
-async def test_generate_name_options_unchanged_for_free_form_campaign(
-    mock_llm_config,
-    mock_generate,
-    gm_client: AsyncClient,
-    confirmed_session: Session,
-):
-    mock_llm_config.return_value = LLMConfig(
-        endpoint_url="https://api.openai.com/v1/chat/completions",
-        api_key="test-key",
-        model="gpt-4o-mini",
-        context_tokens=128_000,
-        provider="",
-    )
-    mock_generate.return_value = [
-        {"name": "A", "description": ""},
-        {"name": "B", "description": ""},
-        {"name": "C", "description": ""},
-    ]
-
-    resp = await gm_client.post(
-        f"/api/sessions/{confirmed_session.id}/name-options/generate",
-        json={"category": "npc", "prompt": None, "count": 3},
-    )
-    assert resp.status_code == 200
-
-    kwargs = mock_generate.call_args.kwargs
-    assert kwargs["game_system"] == "D&D 5e"
-    assert kwargs["system_key"] is None
+# The session route no longer calls generate_name_options (#1257): names are
+# drawn without a model, and the system picks the order of styles instead
+# (tests/test_names_routes.py).
 
 
 # ── pf2e per-category hint override (direct unit test) ─────────────────────

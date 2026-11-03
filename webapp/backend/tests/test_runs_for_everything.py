@@ -1,10 +1,11 @@
 """Names and warm Instant NPC draws leave a run (lane 6 PR 2, #732, #693).
 
-Until now two tools could put something in front of a GM without a
-``generation_results`` row: a names set served from the cache, and an NPC
-drawn from a warm pool. Without a run nothing can be inserted into a sheet,
-pinned, or found in History (IS-343). Each now records one, spending no
-tokens (``token_usage`` stays empty), and says which in ``result_id``.
+An NPC drawn from a warm pool, and a set of names, put something in front of a
+GM; without a ``generation_results`` row nothing can be inserted into a sheet,
+pinned, or found in History (IS-343). Each records one, spending no tokens
+(``token_usage`` stays empty), and says which in ``result_id``. (Names are
+drawn by the built-in generator since #1257, so the old ready-made cache is
+gone and a names run is the draw itself.)
 
 Every name here is invented for this file.
 """
@@ -41,20 +42,6 @@ _NPC = {
 }
 
 
-class _Cached:
-    async def get(self, key):
-        return json.dumps([{"name": "Blackwake", "description": "A cove."}])
-
-    async def set(self, key, value, ex=None):
-        pass
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-
 async def _session(db: AsyncSession, campaign: Campaign, gm_user: User) -> Session:
     session = Session(
         campaign_id=campaign.id,
@@ -76,26 +63,26 @@ async def _runs(db: AsyncSession, campaign: Campaign) -> list[GenerationResult]:
     return list(rows.all())
 
 
-async def test_cached_names_leave_a_run_for_the_session(
+async def test_names_leave_a_run_for_the_session(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
 ):
     session = await _session(db, campaign, gm_user)
-    with patch("redis.asyncio.from_url", return_value=_Cached()):
-        resp = await gm_client.post(
-            f"/api/campaigns/{campaign.id}/planning/names/settlement",
-            params={"session_id": str(session.id)},
-        )
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/workbench/names/generate",
+        json={"kind": "settlement", "style": "village"},
+        params={"session_id": str(session.id)},
+    )
 
     assert resp.status_code == 200
     body = resp.json()
-    assert body["cached"] is True
     (run,) = await _runs(db, campaign)
-    assert body["result_id"] == str(run.id)
+    assert body["id"] == str(run.id)
     assert run.tool_id == "names"
     assert run.status == "ready"
     assert run.session_id == session.id
-    assert run.params["category"] == "settlement"
-    assert run.output == {"options": [{"name": "Blackwake", "description": "A cove."}]}
+    assert run.params["kind"] == "settlement"
+    assert run.params["style"] == "village"
+    assert len(run.output["options"]) == 10
     assert run.token_usage is None
 
 
@@ -106,11 +93,11 @@ async def test_a_session_of_another_campaign_is_refused(
     db.add(other)
     await db.flush()
     elsewhere = await _session(db, other, gm_user)
-    with patch("redis.asyncio.from_url", return_value=_Cached()):
-        resp = await gm_client.post(
-            f"/api/campaigns/{campaign.id}/planning/names/settlement",
-            params={"session_id": str(elsewhere.id)},
-        )
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/workbench/names/generate",
+        json={"kind": "settlement", "style": "village"},
+        params={"session_id": str(elsewhere.id)},
+    )
     assert resp.status_code == 404
 
 
@@ -179,19 +166,3 @@ async def test_a_cold_draw_leaves_the_batch_and_the_one_it_served(
     served = runs[uuid.UUID(body["result_id"])]
     assert served.output["npcs"] == [body["item"]]
     assert len(runs) == 2  # the batch (with its tokens), and the one served
-
-
-async def test_the_names_get_is_a_pure_read(
-    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
-):
-    """#1178: a GET shows the cached set and leaves no run behind."""
-    with patch("redis.asyncio.from_url", return_value=_Cached()):
-        resp = await gm_client.get(
-            f"/api/campaigns/{campaign.id}/planning/names/settlement"
-        )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["cached"] is True
-    assert body["result_id"] is None
-    assert body["options"][0]["name"] == "Blackwake"
-    assert await _runs(db, campaign) == []
