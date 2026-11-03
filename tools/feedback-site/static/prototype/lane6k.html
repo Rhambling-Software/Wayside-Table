@@ -218,7 +218,18 @@
 .btn svg { width: 1rem; height: 1rem; flex: none; }
 .rolled { white-space: nowrap; }
 @media (max-width: 640px) { .grid--pair, .grid { grid-template-columns: minmax(0, 1fr); } .shot--phone .shot__box { width: 100%; } }
-.shot--phone .rw--roll { grid-template-columns: minmax(0, 1fr); }
+/* Phone: three rows, not five. The fact's name across the top; the value with
+   its die (or Roll again) beside it; Who sees it with Remove beside it. */
+.shot--phone .rw--roll { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); }
+.shot--phone .rw--roll > :nth-child(1) { grid-column: 1 / -1; }
+.shot--phone .rw--roll .rw__dice { margin-top: 1.05rem; }
+.shot--phone .rw--roll .rw__rm { margin-top: 1.35rem; }
+@media (max-width: 640px) {
+  .rw--roll { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-2); }
+  .rw--roll > :nth-child(1) { grid-column: 1 / -1; }
+  .rw--roll .rw__dice { margin-top: 1.05rem; }
+  .rw--roll .rw__rm { margin-top: 1.35rem; }
+}
 .shot--phone .rw__dice { margin-top: 0; }
 .shot--phone .bundle__acts { margin-left: 0; }
 .shot--phone .savebar .quiet { margin-left: 0; }
