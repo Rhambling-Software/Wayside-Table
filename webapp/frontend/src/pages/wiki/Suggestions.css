@@ -284,8 +284,15 @@
   color: var(--ink-soft);
 }
 
+.fsug-row__to {
+  display: inline-flex;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
 .fsug-row__new {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .fsug-row__wrote {
@@ -327,5 +334,10 @@
 @media (max-width: 40rem) {
   .fsug-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The receipt keeps Undo beside it, not stretched under it. */
+  .fsug-row--done {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 }

@@ -259,3 +259,18 @@ it("leaves the group out when there are none, and the line without a count", asy
   expect(screen.queryByText(/Facts that may have changed/)).toBeNull();
   expect(screen.queryByText(/may have changed/)).toBeNull();
 });
+
+it("draws no empty quotation marks when a suggestion's quote has gone with its transcript", async () => {
+  api.fetchFactSuggestions.mockResolvedValue({ suggestions: [{ ...RULER, quote: null }] });
+  renderIt();
+  const kb = await card("Kettlebridge");
+  expect(within(kb).queryByText("“”")).toBeNull();
+  expect(within(kb).getByRole("link", { name: "Session 12" })).toBeInTheDocument();
+});
+
+it("keeps the arrow with a long new value", async () => {
+  renderIt();
+  const kb = await card("Kettlebridge");
+  const value = within(kb).getByText("Harbourmaster Venn");
+  expect(value.closest(".fsug-row__to")).toHaveTextContent("→Harbourmaster Venn");
+});

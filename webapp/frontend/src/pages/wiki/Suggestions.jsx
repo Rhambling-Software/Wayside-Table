@@ -445,10 +445,13 @@ export default function Suggestions() {
                 —
               </span>
             )}
-            <span className="faint" aria-hidden="true">
-              →
+            {/* The arrow travels with the new value, so a long one wraps as a whole. */}
+            <span className="fsug-row__to">
+              <span className="faint" aria-hidden="true">
+                →
+              </span>
+              <span className="fsug-row__new">{f.value}</span>
             </span>
-            <span className="fsug-row__new">{f.value}</span>
           </div>
           {f.written && f.old_value && <div className="faint fsug-row__wrote">You wrote “{f.old_value}”.</div>}
           <FactQuote suggestion={f} sessionHref={f.session ? `/sessions/${f.session.id}` : undefined} />

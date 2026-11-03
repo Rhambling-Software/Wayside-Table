@@ -30,7 +30,8 @@ export function FactQuote({ suggestion, sessionHref }) {
   const sessionLabel = session ? `Session ${session.number}` : null;
   return (
     <blockquote className="fsug-quote">
-      <p>“{quote}”</p>
+      {/* A quote blanked with its transcript (#1280) leaves only who and when. */}
+      {quote && <p>“{quote}”</p>}
       {(speaker || sessionLabel || time) && (
         <footer className="fsug-quote__who">
           — {speaker}
