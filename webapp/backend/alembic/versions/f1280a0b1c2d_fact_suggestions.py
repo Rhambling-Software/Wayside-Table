@@ -9,7 +9,11 @@ One row per suggested change: the page, the session, the fact's label, the
 value the page held when it was suggested (``old_value``) and the suggested
 one, the quote with the speaker and second **of the matched transcript line**
 (never the model's), and where it stands (``pending``, ``used``, ``changed``,
-``rejected``: TEXT with a CHECK, not a PG enum). ``previous_row`` keeps the
+``rejected``: TEXT with a CHECK, not a PG enum). ``quote`` and ``speaker`` are
+copies of the transcript, so they follow its life: NULL once the transcript is
+destroyed or the speaker erased (the rows of a decision stay, for the counts);
+``source_owner_ids`` are the Discord track owners of the lines the quote came
+from, which is what an erasure matches on. ``previous_row`` keeps the
 page's sidebar row as it was before *Use it*, for Undo. One pending suggestion
 per session, page and label.
 
@@ -48,9 +52,10 @@ def upgrade() -> None:
             label TEXT NOT NULL,
             old_value TEXT,
             value TEXT NOT NULL,
-            quote TEXT NOT NULL,
+            quote TEXT,
             speaker TEXT,
             at_seconds DOUBLE PRECISION,
+            source_owner_ids JSONB,
             status TEXT NOT NULL DEFAULT 'pending',
             used_value TEXT,
             previous_row JSONB,

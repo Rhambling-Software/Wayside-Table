@@ -25,7 +25,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -208,22 +209,22 @@ def excerpts_for(
 
 def match_quote(
     quote: str, excerpts: list[TranscriptSegment]
-) -> TranscriptSegment | None:
+) -> tuple[TranscriptSegment, list[TranscriptSegment]] | None:
     """The excerpt line the quote is found in (D323): inside one line, or
-    across two adjacent ones (then the line it starts in). ``None`` when it is
-    in neither."""
+    across two adjacent ones (then the line it starts in). Returns that line
+    and every line the quote came from, or ``None`` when it is in neither."""
     q = normalise(quote)
     if not q:
         return None
     texts = [normalise(s.text) for s in excerpts]
     for seg, text in zip(excerpts, texts):
         if q in text:
-            return seg
+            return seg, [seg]
     for i in range(len(excerpts) - 1):
         if excerpts[i + 1].seq != excerpts[i].seq + 1:
             continue
         if q in f"{texts[i]} {texts[i + 1]}":
-            return excerpts[i]
+            return excerpts[i], [excerpts[i], excerpts[i + 1]]
     return None
 
 
@@ -279,10 +280,11 @@ def validate_changes(
         if value is None:
             continue
         quote = re.sub(r"\s+", " ", str(item.get("quote") or "")).strip()
-        seg = match_quote(quote, excerpts)
-        if seg is None:
+        found = match_quote(quote, excerpts)
+        if found is None:
             counts["dropped_no_quote"] += 1
             continue
+        seg, involved = found
         old = stored_value(sidebar_fields, label)
         if old and old.casefold() == value.casefold():
             counts["dropped_same"] += 1
@@ -296,6 +298,9 @@ def validate_changes(
                 "quote": quote[:MAX_QUOTE],
                 "speaker": seg.speaker_label,
                 "at_seconds": float(seg.start_seconds),
+                "source_owner_ids": sorted(
+                    {str(x.track_owner_id) for x in involved if x.track_owner_id}
+                ),
             }
         )
     return out
@@ -539,6 +544,7 @@ async def list_pending(db: AsyncSession, campaign_id: uuid.UUID) -> list[dict]:
                 FactSuggestion.campaign_id == campaign_id,
                 FactSuggestion.status == PENDING,
                 LoreEntry.deleted_at.is_(None),
+                Session.transcript_trashed_at.is_(None),
             )
             .order_by(
                 Session.number.desc().nulls_last(),
@@ -562,6 +568,7 @@ async def pending_for_entry(
                 FactSuggestion.campaign_id == campaign_id,
                 FactSuggestion.lore_entry_id == entry_id,
                 FactSuggestion.status == PENDING,
+                Session.transcript_trashed_at.is_(None),
             )
             .order_by(Session.number.desc().nulls_last(), FactSuggestion.label)
         )
@@ -575,14 +582,72 @@ async def pending_count_for_session(db: AsyncSession, session_id: uuid.UUID) -> 
             select(func.count())
             .select_from(FactSuggestion)
             .join(LoreEntry, LoreEntry.id == FactSuggestion.lore_entry_id)
+            .join(Session, Session.id == FactSuggestion.session_id)
             .where(
                 FactSuggestion.session_id == session_id,
                 FactSuggestion.status == PENDING,
                 LoreEntry.deleted_at.is_(None),
+                Session.transcript_trashed_at.is_(None),
             )
         )
         or 0
     )
+
+
+# ── The transcript's life ────────────────────────────────────────────────────
+#
+# A suggestion's quote and speaker are copies of the transcript, so they go
+# when it goes. A pending suggestion is of no use without its quote and is
+# deleted; a decided one keeps its status, label and values (they are what the
+# page now says, and the counts), and loses only the copy.
+
+
+async def forget_transcript(db: AsyncSession, session_ids) -> None:
+    """The transcript of these sessions was destroyed (the retention sweep):
+    delete their pending suggestions, blank the copies on the decided ones."""
+    ids = list(session_ids)
+    if not ids:
+        return
+    await db.execute(
+        delete(FactSuggestion).where(
+            FactSuggestion.session_id.in_(ids), FactSuggestion.status == PENDING
+        )
+    )
+    await db.execute(
+        update(FactSuggestion)
+        .where(FactSuggestion.session_id.in_(ids))
+        .values(quote=None, speaker=None, source_owner_ids=None)
+    )
+
+
+async def forget_speakers(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    *,
+    owner_ids: set[str],
+    labels: set[str],
+) -> int:
+    """A member's words were erased from this session (#118): the suggestions
+    whose quote came from their track (or, for lines the erasure matched by
+    name, their label) go the same way. Returns how many were touched."""
+    clauses = []
+    owners = sorted(o for o in owner_ids if o)
+    if owners:
+        clauses.append(FactSuggestion.source_owner_ids.has_any(array(owners)))
+    if labels:
+        clauses.append(FactSuggestion.speaker.in_(sorted(labels)))
+    if not clauses:
+        return 0
+    mine = (FactSuggestion.session_id == session_id) & or_(*clauses)
+    gone = await db.execute(
+        delete(FactSuggestion).where(mine, FactSuggestion.status == PENDING)
+    )
+    blanked = await db.execute(
+        update(FactSuggestion)
+        .where(mine, FactSuggestion.quote.is_not(None))
+        .values(quote=None, speaker=None, source_owner_ids=None)
+    )
+    return (gone.rowcount or 0) + (blanked.rowcount or 0)
 
 
 # ── Deciding ─────────────────────────────────────────────────────────────────

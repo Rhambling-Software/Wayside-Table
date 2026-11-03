@@ -59,10 +59,16 @@ class FactSuggestion(Base):
     # What the page held when this was suggested (None: no filled row).
     old_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     value: Mapped[str] = mapped_column(Text, nullable=False)
-    quote: Mapped[str] = mapped_column(Text, nullable=False)
+    # Copies of the transcript, so they follow its life (NULL once it is
+    # destroyed, or the speaker is erased; only a decided row keeps living).
+    quote: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Both from the matched transcript segment.
     speaker: Mapped[str | None] = mapped_column(Text, nullable=True)
     at_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # The track owners of the line(s) the quote came from (an erasure's key).
+    source_owner_ids: Mapped[list | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     status: Mapped[str] = mapped_column(
         Text, nullable=False, default=PENDING, server_default=PENDING
     )
