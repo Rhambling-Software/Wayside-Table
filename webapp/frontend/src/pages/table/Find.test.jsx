@@ -210,14 +210,14 @@ describe("Find", () => {
       expect(screen.queryByRole("button", { name: "Browse the rules ›" })).not.toBeInTheDocument();
     });
 
-    it("sits on the In the rules group header when there are rules hits", async () => {
+    it("sits under the results, outside the listbox, when there are rules hits", async () => {
       searchCampaign.mockResolvedValue({
         items: [{ id: "r1", kind: "rule", title: "Marsh viper", line: "Creature 2" }],
       });
       renderFind({ systemKey: "pf2e" });
       await userEvent.type(screen.getByRole("combobox"), "viper");
-      const header = (await screen.findByText("In the rules")).closest("p");
-      expect(header).toContainElement(browse());
+      expect(await screen.findByText("In the rules", { exact: true })).toBeInTheDocument();
+      expect(screen.getByRole("listbox")).not.toContainElement(browse());
     });
 
     it("shows the kinds, then a kind's list, and the URL does not change", async () => {

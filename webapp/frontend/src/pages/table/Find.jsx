@@ -123,7 +123,7 @@ export function Find({ cards, numbers, campaignId, systemKey = null, onPickCard,
     <button
       ref={browseBtnRef}
       type="button"
-      className="linkish find__browsebtn"
+      className="linkish"
       onClick={() => setBrowsing(true)}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
@@ -135,7 +135,6 @@ export function Find({ cards, numbers, campaignId, systemKey = null, onPickCard,
       Browse the rules ›
     </button>
   );
-  const hasRules = items.some((i) => i.type === "rule");
 
   const onKeyDown = (e) => {
     if (e.key === "ArrowDown") {
@@ -204,7 +203,6 @@ export function Find({ cards, numbers, campaignId, systemKey = null, onPickCard,
               {heading && (
                 <p className="label find__group" role="presentation">
                   {heading}
-                  {item.type === "rule" && systemKey && browseButton}
                 </p>
               )}
               {/* A composite widget's option: the input carries the keyboard
@@ -232,7 +230,9 @@ export function Find({ cards, numbers, campaignId, systemKey = null, onPickCard,
           );
         })}
       </div>
-      {systemKey && !hasRules && <p className="find__browse-line">{browseButton}</p>}
+      {/* Under the list, never in it: a listbox may hold only options, and the
+          rules group's heading must read as just its name (#1320 journeys). */}
+      {systemKey && <p className="find__browse-line">{browseButton}</p>}
         </>
       )}
       <p className="find__foot">
