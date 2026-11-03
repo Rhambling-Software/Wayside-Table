@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — fill it in</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid--full { grid-template-columns: minmax(0, 1fr); }
+.grid + .grid, .ask + .grid { margin-top: var(--sp-6); }
+.grid + .ask { margin-top: var(--sp-5); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box { position: relative; background: var(--paper); border: 1px solid var(--rule-strong); border-radius: var(--r-3); overflow: hidden; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+.bed { padding: var(--sp-5); }
+
+/* ── The page, cut down to its head and margin ───────────────────────── */
+.pg { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--sp-5) var(--sp-6); align-items: start; }
+.shot--phone .pg { grid-template-columns: minmax(0, 1fr); }
+.pg__eyebrow { font-size: var(--step--1); color: var(--ink-faint); }
+.pg__title { margin: var(--sp-1) 0 0; font: 600 var(--step-3)/1.15 var(--serif); }
+.pg__pron { font-size: var(--step--1); color: var(--ink-soft); }
+.pg__body { margin-top: var(--sp-3); font-family: var(--serif); line-height: 1.6; }
+.pg__body p { margin: 0 0 var(--sp-2); }
+.pg__line { height: .7rem; border-radius: 4px; background: var(--paper-sunk); margin: .55rem 0; }
+.pg__side { display: grid; gap: var(--sp-4); align-content: start; }
+.pg__side h3 { margin: 0 0 var(--sp-1); font-size: var(--step-0); }
+.pg__side p { margin: 0; font-size: var(--step--1); }
+
+/* The infobox (#1279): a title bar, the picture or map, then the facts. */
+.ib { border: 1px solid var(--rule-strong); border-radius: var(--r-3); overflow: hidden; background: var(--paper-raised); }
+.ib__bar { padding: var(--sp-2) var(--sp-3); background: var(--accent); color: var(--paper-raised); text-align: center; font: 600 var(--step-1)/1.25 var(--serif); }
+.ib__type { padding: .3rem var(--sp-3); text-align: center; font: 600 var(--step--1)/1.3 var(--sans); color: var(--accent-ink); background: var(--accent-soft); border-bottom: 1px solid var(--rule); }
+.ib__fig { margin: 0; padding: var(--sp-3); display: grid; gap: var(--sp-1); border-bottom: 1px solid var(--rule); }
+.ib__pic { aspect-ratio: 4 / 3; border-radius: var(--r-2); display: grid; place-items: center; background: linear-gradient(160deg, var(--accent-soft), var(--paper-sunk)); font: 600 3rem/1 var(--serif); color: var(--accent-ink); }
+.ib__map { position: relative; display: block; border-radius: var(--r-2); overflow: hidden; border: 1px solid var(--rule); }
+.ib__map svg { display: block; width: 100%; height: auto; }
+.ib__mapchip { position: absolute; top: var(--sp-2); left: var(--sp-2); }
+.ib__cap { font-size: var(--step--1); color: var(--ink-soft); text-align: center; }
+.ib__open { justify-self: center; font-size: var(--step--1); }
+.ib__dl { margin: 0; display: grid; }
+.ib__row { display: grid; grid-template-columns: 7.2rem minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); padding: .45rem var(--sp-3); border-top: 1px solid var(--rule); font-size: var(--step--1); }
+.ib__row:first-child { border-top: 0; }
+.ib__row dt { font-weight: 600; color: var(--ink-soft); display: grid; gap: .25rem; align-content: start; justify-items: start; }
+.ib__row dd { margin: 0; color: var(--ink); }
+.ib__row.qbw-gmrow { background: var(--gm-soft); }
+.ib__tag { font: 500 var(--step--2)/1.2 var(--sans); color: var(--ink-faint); }
+.lnk { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+
+/* The editor's panels */
+.edp { border: 1px solid var(--rule); border-radius: var(--r-3); background: var(--paper-raised); padding: var(--sp-4); }
+.edp + .edp { margin-top: var(--sp-4); }
+.edp__h { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); margin: 0 0 var(--sp-3); }
+.edp__h h3 { margin: 0; font-size: var(--step-1); }
+.edp__sub { font-size: var(--step--1); color: var(--ink-faint); }
+.seg { display: inline-flex; gap: var(--sp-1); margin-bottom: var(--sp-3); }
+.seg .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.picrow { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--sp-3); align-items: start; }
+.picrow .ib__pic { font-size: 2rem; }
+.form__row { display: grid; gap: .3rem; margin: 0 0 var(--sp-3); }
+.form__row > span { font: 600 var(--step--1)/1.2 var(--sans); }
+.maplist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.maplist button { width: 100%; display: grid; gap: .3rem; padding: var(--sp-1); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper); color: var(--ink); font: 500 var(--step--1)/1.2 var(--sans); cursor: pointer; text-align: left; }
+.maplist button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.maplist svg { width: 100%; height: auto; border-radius: var(--r-1); display: block; }
+.rows { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-2); }
+.rw { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 11.5rem auto; gap: var(--sp-2) var(--sp-3); align-items: start; padding: var(--sp-2); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper); }
+.rw--gm { border-style: dashed; border-color: var(--gm); background: var(--gm-soft); }
+.rw--new { border-color: var(--accent); }
+.rw label { display: grid; gap: .2rem; min-width: 0; }
+.rw__lab { font: 600 var(--step--2)/1.2 var(--sans); color: var(--ink-faint); }
+.rw__val { position: relative; }
+.rw__val .field { width: 100%; }
+.rw__val .field::placeholder { color: var(--ink-faint); font-style: italic; }
+.rw__src { justify-self: start; font: 500 var(--step--2)/1 var(--sans); color: var(--ink-soft); background: var(--paper-sunk); border-radius: 999px; padding: .2rem .45rem; }
+.aud { display: inline-flex; align-items: center; gap: .35rem; width: 100%; min-height: 2.25rem; padding: 0 .6rem; border: 1px solid var(--rule-strong); border-radius: var(--r-2); background: var(--paper-raised); color: var(--ink); font: 500 var(--step--1)/1 var(--sans); cursor: pointer; }
+.aud--gm { border-color: var(--gm); color: var(--gm-ink, var(--ink)); }
+.aud__chev { margin-left: auto; color: var(--ink-faint); }
+.rw__rm { align-self: start; margin-top: 1.55rem; }
+.quiet { margin: 0 0 var(--sp-3); font-size: var(--step--1); color: var(--ink-faint); }
+.tnote { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-2); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--step--1); }
+.rowsplit { margin: var(--sp-3) 0 var(--sp-2); font: 600 var(--step--2)/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); }
+.typesel { display: flex; gap: var(--sp-2); align-items: center; margin: 0 0 var(--sp-3); font-size: var(--step--1); }
+.typesel select { width: auto; }
+.shot--phone .rw { grid-template-columns: minmax(0, 1fr); }
+
+/* ── Fill it in (#1328) ──────────────────────────────────────────────── */
+.die { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; border: 1px solid var(--rule-strong); border-radius: var(--r-2); background: var(--paper-raised); color: var(--accent-ink); cursor: pointer; font-size: 1rem; line-height: 1; }
+.die svg { width: 1.1rem; height: 1.1rem; }
+.rw--roll { grid-template-columns: 8.5rem minmax(0, 1fr) auto 11.5rem auto; }
+.rw--rolled { border-color: var(--accent); background: var(--accent-soft); }
+.rw__dice { align-self: start; margin-top: 1.25rem; display: flex; gap: var(--sp-1); }
+.rolled { justify-self: start; font: 600 var(--step--2)/1 var(--sans); color: var(--accent-ink); background: var(--paper-raised); border: 1px solid var(--accent); border-radius: 999px; padding: .2rem .45rem; }
+.choice { list-style: none; margin: -.2rem 0 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--accent); border-top: 0; border-radius: 0 0 var(--r-2) var(--r-2); background: var(--paper); display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.choice__opts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.choice__opts .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.rw--open { border-color: var(--accent); border-radius: var(--r-2) var(--r-2) 0 0; }
+.headacts { margin-left: auto; display: flex; gap: var(--sp-2); }
+.bundle { margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 1px solid var(--accent); border-radius: var(--r-3); background: var(--accent-soft); color: var(--accent-ink); display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.bundle h4 { margin: 0; font: 600 var(--step-0)/1.2 var(--sans); color: var(--ink); }
+.bundle ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.bundle li { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); align-items: center; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-2); background: var(--paper-raised); color: var(--ink); }
+.bundle li.is-dropped { background: transparent; color: var(--ink-faint); text-decoration: line-through; }
+.bundle__name { font-weight: 600; }
+.bundle__type { color: var(--ink-soft); }
+.bundle__acts { margin-left: auto; display: flex; gap: var(--sp-1); }
+.bundle__acts .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bundle .quiet { margin: 0; color: var(--accent-ink); }
+.savebar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.savebar .quiet { margin: 0 0 0 auto; }
+
+/* The company template */
+.tpl { display: grid; gap: var(--sp-3); }
+.tpl__ask { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); align-items: end; }
+.tpl__ask .form__row { margin: 0; }
+.tpl__ask select { width: auto; min-width: 12rem; }
+.co { border: 1px solid var(--rule-strong); border-radius: var(--r-3); background: var(--paper-raised); overflow: hidden; }
+.co__bar { padding: var(--sp-2) var(--sp-3); background: var(--accent); color: var(--paper-raised); font: 600 var(--step-1)/1.25 var(--serif); }
+.co__meta { padding: .35rem var(--sp-3); font: 600 var(--step--1)/1.3 var(--sans); color: var(--accent-ink); background: var(--accent-soft); border-bottom: 1px solid var(--rule); }
+.co__what { margin: 0; padding: var(--sp-3); font: var(--step-0)/1.55 var(--serif); border-bottom: 1px solid var(--rule); }
+.co__ppl { list-style: none; margin: 0; padding: 0; }
+.co__ppl li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem var(--sp-3); padding: .5rem var(--sp-3); border-top: 1px solid var(--rule); font-size: var(--step--1); }
+.co__ppl li:first-child { border-top: 0; }
+.co__who { font-weight: 600; }
+.co__role { color: var(--ink-soft); text-align: right; }
+.co__trait { grid-column: 1 / -1; color: var(--ink-soft); font-style: italic; }
+.co__new { font: 600 var(--step--2)/1 var(--sans); color: var(--accent-ink); }
+.co__loc { padding: .5rem var(--sp-3); border-top: 1px solid var(--rule); font-size: var(--step--1); }
+.co__ppl-h { padding: .45rem var(--sp-3); border-top: 1px solid var(--rule); font: 600 var(--step--2)/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); background: var(--paper-sunk); }
+
+/* The names page row, and the shelf card */
+.nmrow { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); }
+.nmrow + .nmrow { margin-top: var(--sp-2); }
+.nmrow__name { font: 600 var(--step-0)/1.3 var(--serif); }
+.nmrow__acts { margin-left: auto; display: flex; gap: var(--sp-2); }
+.nmrow--picked { border-color: var(--accent); background: var(--accent-soft); }
+.arrow { text-align: center; font-size: var(--step-1); color: var(--ink-faint); margin: var(--sp-3) 0; }
+.card { border: 1px solid var(--rule-strong); border-radius: var(--r-3); background: var(--paper-raised); padding: var(--sp-3); display: grid; gap: var(--sp-2); max-width: 22rem; }
+.card__top { display: flex; align-items: baseline; gap: var(--sp-2); }
+.card__num { font: 600 var(--step--2)/1 var(--mono); color: var(--ink-faint); border: 1px solid var(--rule); border-radius: var(--r-1); padding: .15rem .3rem; }
+.card__name { font: 600 var(--step-1)/1.2 var(--serif); }
+.card dl { margin: 0; display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .25rem var(--sp-2); font-size: var(--step--1); }
+.card dt { color: var(--ink-soft); font-weight: 600; }
+.card dd { margin: 0; }
+.card__acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.tm { background: #0e1726; color: #e8eef9; padding: var(--sp-5); }
+.tm .card { background: #16223a; border-color: #2c3d5e; color: #e8eef9; }
+.tm .card dt, .tm .card__num { color: #9fb0cf; border-color: #2c3d5e; }
+.tm .btn { background: #16223a; border-color: #3a4f78; color: #e8eef9; }
+.tm .btn--primary { background: #93b4ff; border-color: #93b4ff; color: #04110f; }
+.tm .quiet { color: #9fb0cf; }
+.quick { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-3); }
+.quick input { flex: 1 1 12rem; min-width: 0; background: #16223a; border: 1px solid #3a4f78; color: #e8eef9; border-radius: var(--r-2); padding: .45rem .6rem; font: inherit; }
+
+/* The fact tables */
+.ft { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+.ft th, .ft td { text-align: left; vertical-align: top; padding: var(--sp-2) var(--sp-3) var(--sp-2) 0; border-bottom: 1px solid var(--rule); }
+.ft thead th { font: 600 var(--step--1)/1.2 var(--sans); color: var(--ink-soft); }
+.ft tbody th { white-space: nowrap; font-weight: 600; }
+.ft td { line-height: 1.6; }
+.kind { display: inline-block; font: 600 var(--step--2)/1 var(--sans); padding: .15rem .4rem; border-radius: 999px; vertical-align: .1em; white-space: nowrap; }
+.kind--tbl { background: var(--paper-sunk); color: var(--ink-soft); }
+.kind--page { background: var(--accent-soft); color: var(--accent-ink); }
+.sys { color: var(--ink-faint); font-size: var(--step--2); }
+/* A button with the die in it keeps one line and a small die. */
+.btn { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.btn svg { width: 1rem; height: 1rem; flex: none; }
+.rolled { white-space: nowrap; }
+@media (max-width: 640px) { .grid--pair, .grid { grid-template-columns: minmax(0, 1fr); } .shot--phone .shot__box { width: 100%; } }
+.shot--phone .rw--roll { grid-template-columns: minmax(0, 1fr); }
+.shot--phone .rw__dice { margin-top: 0; }
+.shot--phone .bundle__acts { margin-left: 0; }
+.shot--phone .savebar .quiet { margin-left: 0; }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · after 4.7.0 · Fill it in (#1328)</span>
+      <h1>Fill it in</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">Every page type has its suggested facts (lane 6i). Fill it in rolls the empty ones, offline: a fact that is a
+    value (Trade, Size, Status) comes from a table; a fact that is another page (Owner, Home, Staff) offers a new page named by
+    the right generator, or one the campaign already has. Nothing is written until the GM saves, and everything a roll would
+    make is listed first.</p>
+  <p class="intro">Reviewer’s note: no AI anywhere in this; it is tables and the names page’s generators. One level deep: a new
+    page gets its own values rolled, but its own links stay empty until someone fills it in. A Pathfinder 2e campaign on the
+    same coast as the other lanes; names and facts are made up.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#editor">In the editor</a>
+    <a href="#bundle">Before saving</a>
+    <a href="#company">A whole company</a>
+    <a href="#names">From the names page</a>
+    <a href="#table">At the table</a>
+    <a href="#tables">What rolls from what</a>
+    <a href="#open">To decide</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+
+  <p class="intro" style="margin-top: var(--sp-6)">
+    Also here: <a href="lane6i">6i, the page’s infobox</a> · <a href="../names">the names page</a> · <a href=".">the prototype index</a>.
+  </p>
+</div>
+
+<script src="shared/icons.js"></script>
+<script>
+(function () {
+'use strict';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}"${o && o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}${o && o.label ? ` aria-label="${esc(o.label)}"` : ''}>${t}</button>`;
+const shot = (cap, note, inner, cls) => `<div class="shot ${cls || ''}"><div class="shot__cap">${cap}</div>${note ? `<div class="shot__note">${note}</div>` : ''}<div class="shot__box">${inner}</div></div>`;
+const lnk = t => `<a class="lnk" href="#">${esc(t)}</a>`;
+const SECTIONS = [];
+/* A die, drawn inline so it needs no icon set. */
+const DIE = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/></svg>';
+const die = (fact) => `<button type="button" class="die" aria-label="Roll ${esc(fact)}">${DIE}</button>`;
+const aud = () => `<button type="button" class="aud">Everyone at the table<span class="aud__chev">▾</span></button>`;
+
+/* A fact row: [label, value, state] where state is 'empty' | 'rolled' | 'filled' | 'open' (a page choice under it). */
+function row(label, value, state, src) {
+  const rolled = state === 'rolled';
+  const cls = 'rw rw--roll' + (rolled ? ' rw--rolled' : '') + (state === 'open' ? ' rw--open' : '');
+  const dice = state === 'filled' ? '<span></span>' : `<div class="rw__dice">${rolled ? b('Roll again', { ghost: true, label: 'Roll ' + label + ' again' }) : die(label)}</div>`;
+  return `<li class="${cls}">
+    <label><span class="rw__lab">Fact</span><input class="field" value="${esc(label)}"></label>
+    <label class="rw__val"><span class="rw__lab">Value</span><input class="field" value="${esc(value || '')}" placeholder="${src ? esc(src[0]) : ''}">${rolled ? '<span class="rolled">Rolled, not saved yet</span>' : ''}${src && !value ? `<span class="rw__src">${esc(src[1])}</span>` : ''}</label>
+    ${dice}
+    <div><span class="rw__lab">Who sees it</span>${aud()}</div>
+    <button type="button" class="linkish rw__rm" aria-label="Remove this fact: ${esc(label)}">Remove</button>
+  </li>`;
+}
+const choice = (fact, generated, type) => `<li class="choice" aria-label="Roll ${esc(fact)}: a new page or one you have">
+  <div>${esc(fact)} is another page.</div>
+  <div class="choice__opts">${b(`A new ${esc(type)}: <b>${esc(generated)}</b>`, { pressed: true })}${b('Roll again', { ghost: true })}${b('One you have…')}</div>
+</li>`;
+
+/* ── 1. The editor ───────────────────────────────────────────────────── */
+function editor(stage) {
+  const R = {
+    empty: [
+      row('Role', 'Boatwright', 'filled'), row('Ancestry', '', 'empty'), row('Home', '', 'empty'),
+      row('Allegiances', '', 'empty'), row('Status', '', 'empty'),
+      row('First met', '', 'empty', ['Session 9 · The ferry fire', 'from sessions']),
+    ],
+    rolled: [
+      row('Role', 'Boatwright', 'filled'), row('Ancestry', 'Human', 'rolled'), row('Home', 'Ickhurst', 'open'),
+      choice('Home', 'Ickhurst', 'place'),
+      row('Allegiances', '', 'empty'), row('Status', 'Alive', 'rolled'),
+      row('First met', '', 'empty', ['Session 9 · The ferry fire', 'from sessions']),
+    ],
+  };
+  return `<div class="bed"><section class="edp" aria-label="The facts">
+    <div class="edp__h"><h3>The facts</h3><span class="edp__sub">Suggested for an NPC in Pathfinder 2e</span>
+      <span class="headacts">${b(`${DIE} Roll the rest`, {})}</span></div>
+    <ul class="rows">${R[stage].join('')}</ul>
+    <p class="quiet">Empty facts aren’t shown. A known value (greyed) is never rolled over.</p>
+  </section></div>`;
+}
+
+/* ── 2. The bundle list ──────────────────────────────────────────────── */
+function bundle(o) {
+  const items = [
+    ['Ickhurst', 'Settlement', 'Home', true],
+    ['Bram’s Boarding House', 'Business', 'Allegiances', o && o.dropped ? false : true],
+  ];
+  return `<div class="bed"><section class="edp" aria-label="Saving">
+    <div class="bundle" role="group" aria-label="Pages this will also make">
+      <h4>This will also make</h4>
+      <ul>${items.map(i => `<li class="${i[3] ? '' : 'is-dropped'}"><span class="bundle__name">${esc(i[0])}</span><span class="bundle__type">${esc(i[1])} · for ${esc(i[2])}</span>
+        <span class="bundle__acts">${b('Keep', { pressed: i[3], label: 'Keep ' + i[0] })}${b('Drop', { pressed: !i[3], label: 'Drop ' + i[0] })}</span></li>`).join('')}</ul>
+      <p class="quiet">Each gets its own values rolled. Their own links stay empty until you fill them in.</p>
+    </div>
+    <div class="savebar">${b(o && o.dropped ? 'Save, and make 1 page' : 'Save, and make 2 pages', { primary: true })}${b('Discard', { ghost: true })}<p class="quiet">Discard leaves nothing behind.</p></div>
+  </section></div>`;
+}
+
+/* ── 3. The company template ─────────────────────────────────────────── */
+const TRADES = ['Eatery', 'Smithy', 'Apothecary', 'Chandler', 'Mill', 'Tannery', 'Brewery', 'Carter & shipper', 'Moneylender', 'Quarry & materials', 'Mercenary company', 'Surprise me'];
+const tplAsk = (size, trade) => `<div class="tpl__ask">
+  <div class="form__row"><span>Size</span><div class="seg" role="group" aria-label="Size" style="margin:0">${['Small', 'Medium', 'Large'].map(s => b(s, { pressed: s === size })).join('')}</div></div>
+  <label class="form__row"><span>Trade</span><select class="field">${TRADES.map(t => `<option${t === trade ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+  ${b(`${DIE} Roll the company`, { primary: true })}
+</div>`;
+const person = (who, role, trait) => `<li><span class="co__who">${esc(who)} <span class="co__new">new</span></span><span class="co__role">${esc(role)}</span><span class="co__trait">${esc(trait)}</span></li>`;
+const SMITHY = `<div class="co">
+  <div class="co__bar">Hask’s Forge</div>
+  <div class="co__meta">Business · Small · Smithy</div>
+  <p class="co__what">Horseshoes, hinges and nails for the village, and mends ploughs before the spring. Will sharpen anything for a copper.</p>
+  <div class="co__ppl-h">Owner and staff · 2</div>
+  <ul class="co__ppl">
+    ${person('Hask Pennick', 'Owner and smith', 'Hums hymns off-key over the anvil')}
+    ${person('Wat Pennick', 'Apprentice, her nephew', 'Wants to go to sea instead')}
+  </ul>
+  <div class="co__loc"><b>Location</b> · ${lnk('Ickhurst')} <span class="faint">(one you have)</span></div>
+</div>`;
+const SHIPPER = `<div class="co">
+  <div class="co__bar">The Calder &amp; Wexford Carrying Company</div>
+  <div class="co__meta">Business · Large · Carter &amp; shipper</div>
+  <p class="co__what">Wool, timber and salt down the Esk to the coast, and wine and cloth back up; eleven barges, two coasters and the
+    carters’ yard at Wexford. Insures its own cargo, at a price.</p>
+  <div class="co__ppl-h">Owner, manager and key people · 9</div>
+  <ul class="co__ppl">
+    ${person('Edwyn Calder', 'Senior partner', 'Never raises his voice; never forgets a debt')}
+    ${person('Isolde Wexford', 'Junior partner', 'Bought her seat with her late husband’s coasters')}
+    ${person('Ambrose Tallow', 'Yard master', 'Counts barrels under his breath')}
+    ${person('Mags Orrin', 'Factor at the coast', 'Speaks four harbour tongues, badly')}
+    ${person('Corin Hale', 'Head carter', 'Knows every bad bridge from here to Calder')}
+    ${person('Brother Aldo', 'Clerk and scrivener', 'Keeps a second ledger nobody has seen')}
+    ${person('Tilda Marsh', 'Barge captain', 'Superstitious about red sails')}
+    ${person('Osgood Wren', 'Insurer’s man', 'Bets on the barges he insures')}
+    ${person('Nan Harrow', 'Warehouse keeper', 'Sleeps in the loft with a dog called Duchess')}
+  </ul>
+  <div class="co__loc"><b>Location</b> · ${lnk('Wexford-on-Esk')} <span class="co__new">new</span></div>
+</div>`;
+
+/* ── 4. From the names page ──────────────────────────────────────────── */
+const namesRows = () => `<div class="bed">
+  <div class="edp__h"><h3>Companies</h3><span class="edp__sub">12 names · rate them, or make one a page</span></div>
+  <div class="nmrow"><span class="nmrow__name">The Highmoor Mercantile Company</span><span class="nmrow__acts">${b('👍', { ghost: true, label: 'Good name' })}${b('👎', { ghost: true, label: 'Bad name' })}${b('Make it a page')}</span></div>
+  <div class="nmrow nmrow--picked"><span class="nmrow__name">The Copper Bell Cookhouse</span><span class="nmrow__acts">${b('👍', { ghost: true, label: 'Good name' })}${b('👎', { ghost: true, label: 'Bad name' })}${b('Make it a page', { primary: true })}</span></div>
+  <div class="nmrow"><span class="nmrow__name">Abel’s Pottery</span><span class="nmrow__acts">${b('👍', { ghost: true, label: 'Good name' })}${b('👎', { ghost: true, label: 'Bad name' })}${b('Make it a page')}</span></div>
+  <div class="arrow" aria-hidden="true">↓</div>
+  <section class="edp" aria-label="A new page">
+    <div class="edp__h"><h3>New page</h3><span class="edp__sub">Business · from the Companies names</span></div>
+    <label class="form__row"><span>Title</span><input class="field" value="The Copper Bell Cookhouse"></label>
+    <div class="typesel"><span>Type</span><select class="field"><option selected>Business</option></select></div>
+    <div class="savebar">${b(`${DIE} Roll the rest`, { primary: true })}${b('Fill it in myself', { ghost: true })}</div>
+  </section>
+</div>`;
+
+/* ── 5. At the table ─────────────────────────────────────────────────── */
+const tableQuick = () => `<div class="tm">
+  <div class="quick"><input value="the innkeeper" aria-label="Who is it?">${b(`${DIE} Quick NPC`, { primary: true })}</div>
+  <div class="card">
+    <div class="card__top"><span class="card__num">7</span><span class="card__name">Corrie Ashby</span></div>
+    <dl><dt>Role</dt><dd>Innkeeper at the Saltway Waystation</dd><dt>Manner</dt><dd>Warm until you mention the Tidewatch</dd><dt>Allegiances</dt><dd>The Saltborn, quietly</dd></dl>
+    <div class="card__acts">${b('Roll again', {})}${b('Make it a page', {})}</div>
+    <p class="quiet" style="margin:0;font-size:var(--step--1)">On the shelf for this session. A page only if they matter later.</p>
+  </div>
+</div>`;
+
+/* ── 6. What rolls from what ─────────────────────────────────────────── */
+const T = (s) => `<span class="kind kind--tbl">table</span> ${esc(s)}`;
+const P = (s) => `<span class="kind kind--page">a page</span> ${esc(s)}`;
+const FT = [
+  ['NPC', [['Role', T('Boatwright · Ferryman · Clerk · Guard captain · Midwife · Fence · Priest · Tutor')], ['Status', T('Alive · Dead · Missing · Unknown (Alive 9 in 10)')], ['Ancestry', T('PF2e: Human · Dwarf · Elf · Halfling · Gnome · Goblin · Leshy · Kobold, by how common in the campaign · 5e: Species likewise')], ['Home', P('a Settlement (Hamlets & villages or Towns names), or one you have')], ['Allegiances', P('an Organization, Guild or Business, or one you have')], ['Manner', T('Warm · Curt · Nervous · Pious · Boastful · Weary · Sly · Kind to animals')]]],
+  ['Business', [['Size', T('Small · Medium · Large')], ['Trade', T('the company template’s list')], ['Owner', P('an NPC (a people style), one per company')], ['Staff', P('NPCs: 2 small · 4–5 medium · 8–10 large')], ['Location', P('a Settlement or a Street, or one you have')], ['Prices', T('Cheap · Fair · Dear · “Depends who’s asking”')]]],
+  ['Settlement', [['Size', T('Hamlet · Village · Town · City')], ['Population', T('by size: 20–80 · 80–400 · 400–5,000 · 5,000–40,000')], ['Ruler', P('an NPC, or an Organization (a council)')], ['Notable places', P('Taverns, Inns, Temples, Streets: 1 hamlet · 2 village · 4 town · 6 city')], ['Known for', T('Eel pie · Its bell · The toll bridge · Salt · A saint’s bones · Bad weather')]]],
+  ['Organization', [['Leader', P('an NPC')], ['Headquarters', P('a Settlement, Street or Business')], ['Founded', T('Years before the campaign: 3 · 12 · 40 · 120 · Older than anyone knows')], ['Goals', T('Profit · Protection · A secret · Revenge · Faith · Learning')], ['Symbol', T('A key · A lantern · A knot · An open hand · Three stars · A bell')]]],
+  ['Country', [['Capital', P('a Settlement (Cities names)')], ['Ruler', P('an NPC, or a Noble house')], ['Government', T('Kingdom · Republic · Theocracy · Merchant council · Principality · Free cities')], ['Currency', T('Crowns · Marks · Shells · Silver bits · Trade bars')]]],
+  ['Deity', [['Domains', T('PF2e: the system’s domains · 5e: Life · Light · Trickery · War · Knowledge · Nature · Tempest')], ['Symbol', T('as Organization')], ['Holy days', P('a Festival name, or one you have')]]],
+];
+const factTables = () => `<div class="bed"><table class="ft"><thead><tr><th scope="col">Page type</th><th scope="col">Fact</th><th scope="col">Rolls from</th></tr></thead>
+  <tbody>${FT.map(([type, rows]) => rows.map((r, i) => `<tr>${i === 0 ? `<th scope="rowgroup" rowspan="${rows.length}">${esc(type)}</th>` : ''}<td>${esc(r[0])}</td><td>${r[1]}</td></tr>`).join('')).join('')}</tbody></table>
+  <p class="quiet" style="margin-top:var(--sp-3)">Other types follow the same pattern: a value from a short table per fact (per system where they differ), a page from the names page’s matching generator. The tables are data files, reviewed like the suggested-fact lists.</p></div>`;
+
+/* ── Sections ────────────────────────────────────────────────────────── */
+SECTIONS.push(`<section class="screen" id="editor">
+  <div class="screen__head"><span class="sid">WIKI-9</span><h2>In the editor</h2></div>
+  <p class="screen__cap">Each empty suggested fact gets a die. A rolled value shows in the field, marked as not saved yet, with Roll
+    again. A fact that is another page offers a new one from the right generator, or one the campaign has. Roll the rest
+    fills every empty fact at once; a value Quest Board already knows (greyed, lane 6i) is never rolled over.</p>
+  <div class="grid grid--pair">
+    ${shot('An NPC, before', 'Role is written; the rest are empty, each with its die.', editor('empty'))}
+    ${shot('After two rolls and Home', 'Ancestry and Status rolled; Home offers a new place, Ickhurst, or one you have.', editor('rolled'))}
+  </div>
+  <div class="grid">${shot('On a phone', 'The die sits under the value.', editor('rolled'), 'shot--phone')}</div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="bundle">
+  <div class="screen__head"><span class="sid">WIKI-9</span><h2>Before saving</h2></div>
+  <p class="screen__cap">Above Save, everything the rolls would make, each with Keep or Drop. Save makes them all and links them
+    from the facts; Discard leaves nothing. One level deep: the new pages get their own values rolled, not their own links.</p>
+  <div class="grid grid--pair">
+    ${shot('Two new pages', 'Home rolled a new settlement; Allegiances rolled a new business.', bundle({}))}
+    ${shot('One dropped', 'Bram’s Boarding House dropped: Allegiances goes back to empty, and Save makes one page.', bundle({ dropped: true }))}
+  </div>
+  <div class="grid">${shot('On a phone', '', bundle({}), 'shot--phone')}</div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="company">
+  <div class="screen__head"><span class="sid">WIKI-9</span><h2>A whole company</h2></div>
+  <p class="screen__cap">A Business page asks two things first, then rolls the lot: a name from Companies fitted to the size and
+    trade, what it does, the people (owner, a manager from medium up, staff by size, each with a role and one trait) and where
+    it is. The people are new NPC pages in the list before saving.</p>
+  <div class="grid grid--full">${shot('The two questions', '', `<div class="bed"><section class="edp">${tplAsk('Large', 'Carter & shipper')}</section></div>`)}</div>
+  <div class="grid grid--pair">
+    ${shot('Small · Smithy', 'Two people; the location is one the campaign has.', `<div class="bed">${SMITHY}</div>`)}
+    ${shot('Large · Carter &amp; shipper', 'Partners, a yard master and key people; a new location.', `<div class="bed">${SHIPPER}</div>`)}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="names">
+  <div class="screen__head"><span class="sid">NAMES</span><h2>From the names page</h2></div>
+  <p class="screen__cap">A name you like can become a page: the new-page editor opens with the title set, the type chosen from the
+    kind of name (Companies → Business, settlements → Settlement, people → NPC), and Roll the rest ready.</p>
+  <div class="grid grid--pair">${shot('Make it a page', '', namesRows())}</div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="table">
+  <div class="screen__head"><span class="sid">TB</span><h2>At the table</h2></div>
+  <p class="screen__cap">Mid-session, “the innkeeper” is one press away: a name and three rolled facts on a shelf card. It stays a
+    card unless it turns out to matter, when Make it a page carries everything across.</p>
+  <div class="grid grid--pair">${shot('Quick NPC', 'Table mode is dark in both themes.', tableQuick())}</div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="tables">
+  <div class="screen__head"><span class="sid">DATA</span><h2>What rolls from what</h2></div>
+  <p class="screen__cap">For review: which facts roll from a table and which roll another page, with a few sample values.</p>
+  <div class="grid grid--full">${shot('The fact tables (excerpt)', '', factTables())}</div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="open">
+  <div class="screen__head"><h2>To decide</h2></div>
+  <div class="ask"><p><b>1. Are these the right trades for the company template?</b> Eatery, Smithy, Apothecary, Chandler, Mill,
+    Tannery, Brewery, Carter &amp; shipper, Moneylender, Quarry &amp; materials, Mercenary company, and Surprise me. Add or strike any.</p></div>
+  <div class="ask"><p><b>2. Staff by size?</b> As drawn: small 2, medium 4–5 with a manager, large 8–10 key people (not everyone on
+    the payroll: the ones a party would meet).</p></div>
+  <div class="ask"><p><b>3. Should rolled people get a stat block from the loaded rules?</b> A guard captain could arrive with the
+    rules’ Guard, a smith with a Commoner. As drawn, not yet: names, roles and a trait only.</p></div>
+  <div class="ask"><p><b>4. Anything else you’d want rolled?</b> A settlement’s rumours, a tavern’s menu and prices, an NPC’s
+    secret, a ship’s crew and cargo — each would be one more table.</p></div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+  document.querySelector('.bar').style.display = 'none';
+})();
+
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) { document.documentElement.setAttribute('data-look', l.dataset.lookBtn); try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {} sync(); return; }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) { document.documentElement.setAttribute('data-theme', t.dataset.theme); try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {} window.__qbMode(); sync(); }
+});
+sync();
+})();
+</script>
+</body>
+</html>
