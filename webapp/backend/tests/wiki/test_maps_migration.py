@@ -18,6 +18,9 @@ from sqlalchemy import text
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = BACKEND_ROOT / "alembic" / "versions" / "8b8c9d0e1f2a_maps.py"
+#: A later migration with a foreign key to ``maps`` (#1279). The real chain
+#: downgrades it first, so the round trip below does too.
+LATER = BACKEND_ROOT / "alembic" / "versions" / "e1279a0b1c2d_page_infobox.py"
 
 TABLES = (
     "atlases",
@@ -31,8 +34,8 @@ TABLES = (
 )
 
 
-def _module():
-    spec = util.spec_from_file_location("m8b8c9d0e1f2a", MIGRATION)
+def _module(path=MIGRATION, name="m8b8c9d0e1f2a"):
+    spec = util.spec_from_file_location(name, path)
     module = util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -92,11 +95,11 @@ def test_it_touches_no_notification_check():
     assert "ck_notifications_subject_type" not in code
 
 
-async def _run(db, fn):
+async def _run(db, fn, module=None):
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
 
-    module = _module()
+    module = module or _module()
     conn = await db.connection()
 
     def apply(sync_conn):
@@ -105,6 +108,17 @@ async def _run(db, fn):
             return fn(module, sync_conn)
 
     return await conn.run_sync(apply)
+
+
+async def _down(db):
+    """Down past this migration, the later one first, as the chain would."""
+    await _run(db, lambda module, conn: module.downgrade(), _module(LATER, "me1279"))
+    await _run(db, lambda module, conn: module.downgrade())
+
+
+async def _up(db):
+    await _run(db, lambda module, conn: module.upgrade())
+    await _run(db, lambda module, conn: module.upgrade(), _module(LATER, "me1279"))
 
 
 async def _tables(db) -> set[str]:
@@ -121,10 +135,10 @@ async def _tables(db) -> set[str]:
 async def test_up_down_and_up_again(db):
     assert await _tables(db) == set(TABLES)
 
-    await _run(db, lambda module, conn: module.downgrade())
+    await _down(db)
     assert await _tables(db) == set()
 
-    await _run(db, lambda module, conn: module.upgrade())
+    await _up(db)
     assert await _tables(db) == set(TABLES)
 
 
@@ -160,8 +174,8 @@ async def test_the_migrations_indexes_are_the_models(db):
     }
     model = {name: sql for name, sql in model.items() if name not in later}
 
-    await _run(db, lambda module, conn: module.downgrade())
-    await _run(db, lambda module, conn: module.upgrade())
+    await _down(db)
+    await _up(db)
 
     assert set((await _indexes(db, TABLES)).keys()) == set(model.keys())
 
@@ -242,11 +256,11 @@ async def test_up_down_up_with_seeded_rows(db, world):
     await db.commit()
 
     # ── down ─────────────────────────────────────────────────────────────
-    await _run(db, lambda module, conn: module.downgrade())
+    await _down(db)
     assert await _tables(db) == set()
 
     # ── up again ─────────────────────────────────────────────────────────
-    await _run(db, lambda module, conn: module.upgrade())
+    await _up(db)
     assert await _tables(db) == set(TABLES)
 
     # The tables come back empty: this migration has no backfill.

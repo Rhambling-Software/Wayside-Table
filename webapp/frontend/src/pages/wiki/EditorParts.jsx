@@ -7,7 +7,7 @@
  * them".
  */
 
-import { useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { AudienceControl, Button, Field, Icon, InlineError, Section, Select } from "../../ui/index.js";
 import {
   createRelationship,
@@ -19,6 +19,8 @@ import {
   uploadLoreImage,
 } from "../../api/campaigns.js";
 import { rowAudience, withAudience } from "../../wiki/editorText.js";
+import { SOURCE_TAG, withArticle } from "../../wiki/infobox.js";
+import { fetchAtlases, fetchMaps, mapImageUrl, mapThumbUrl } from "../../api/maps.js";
 import { Picture } from "../../wiki/Picture.jsx";
 import {
   applySuggestionToBody,
@@ -43,26 +45,45 @@ const TABLE = { kind: "table" };
  * row only an audience that includes her (the picker offers no "GMs only"
  * to her, and the server checks it again).
  */
-export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster, isGm, extra }) {
+export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster, isGm, extra, sub, note, quiet }) {
   const set = (id, patch) => onChange(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   return (
-    <Section title={title} className="ed-rows">
+    <Section title={title} className="ed-rows" head={sub ? <span className="ed-rows__sub">{sub}</span> : undefined}>
+      {note && <p className="ed-rows__note" role="status">{note}</p>}
       {rows.length ? (
         <ul className="ed-rows__list">
           {rows.map((row, i) => {
             const aud = rowAudience(row, roster);
+            const known = row._known?.value && !String(row[columns[1]?.key] ?? "").trim() ? row._known : null;
             return (
-              <li key={row.id ?? i} className={`ed-rows__row${aud.kind === "gm" ? " ed-rows__row--gm" : ""}`}>
-                {columns.map((c) => (
-                  <label key={c.key} className={`ed-rows__cell${c.wide ? " ed-rows__cell--wide" : ""}`}>
-                    <span className="ed-rows__lab">{c.label}</span>
-                    <input
-                      className="field"
-                      value={row[c.key] ?? ""}
-                      onChange={(e) => set(row.id, { [c.key]: e.target.value })}
-                    />
-                  </label>
-                ))}
+              <Fragment key={row.id ?? i}>
+              {row._split && (
+                <li className="ed-rows__split" aria-hidden="true">
+                  Suggested for {withArticle(row._split)}
+                </li>
+              )}
+              <li className={`ed-rows__row${aud.kind === "gm" ? " ed-rows__row--gm" : ""}`}>
+                {columns.map((c, ci) => {
+                  const withKnown = known && ci === 1;
+                  const tagId = `ed-src-${row.id ?? i}`;
+                  return (
+                    <label key={c.key} className={`ed-rows__cell${c.wide ? " ed-rows__cell--wide" : ""}`}>
+                      <span className="ed-rows__lab">{c.label}</span>
+                      <input
+                        className="field"
+                        value={row[c.key] ?? ""}
+                        placeholder={withKnown ? known.value : undefined}
+                        aria-describedby={withKnown ? tagId : undefined}
+                        onChange={(e) => set(row.id, { [c.key]: e.target.value })}
+                      />
+                      {withKnown && (
+                        <span className="ed-rows__src" id={tagId}>
+                          {SOURCE_TAG[known.source] ?? "from Quest Board"}
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
                 <div className="ed-rows__cell ed-rows__aud">
                   <span className="ed-rows__lab">Who sees it</span>
                   <AudienceControl
@@ -84,12 +105,14 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
                 </button>
                 {extra?.(row, (next) => onChange(rows.map((r) => (r.id === row.id ? next : r))))}
               </li>
+              </Fragment>
             );
           })}
         </ul>
       ) : (
         <p className="muted ed-rows__empty">{empty}</p>
       )}
+      {quiet && <p className="ed-rows__quiet">{quiet}</p>}
       <Button
         type="button"
         variant="ghost"
@@ -192,10 +215,51 @@ export function LinkSuggestions({ text, entries, entryId, onChange }) {
 
 /* ── The page's picture (D234) ──────────────────────────────────────────── */
 
-export function PagePicture({ campaignId, entry, isGm, mayAdd = true, onChanged }) {
+/** The campaign's maps this editor can see, flat (the server leaves out the ones she may not view). */
+function useCampaignMaps(campaignId, enabled) {
+  const [maps, setMaps] = useState(null);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let live = true;
+    (async () => {
+      const atlases = (await fetchAtlases(campaignId)) ?? [];
+      const lists = await Promise.all(atlases.map((a) => fetchMaps(campaignId, a.id)));
+      if (live) setMaps(lists.flat());
+    })().catch(() => live && setMaps([]));
+    return () => {
+      live = false;
+    };
+  }, [campaignId, enabled]);
+  return maps;
+}
+
+function MapThumb({ campaignId, map }) {
+  const [full, setFull] = useState(false);
+  const [gone, setGone] = useState(false);
+  if (!map.has_image || gone) return <span className="ed-maps__blank" aria-hidden="true" />;
+  return (
+    <img
+      src={full ? mapImageUrl(campaignId, map.id) : mapThumbUrl(campaignId, map.id)}
+      alt=""
+      loading="lazy"
+      onError={() => (full ? setGone(true) : setFull(true))}
+    />
+  );
+}
+
+/**
+ * The page's picture (D234) and, since #1279, its other kind: one of the
+ * campaign's maps (D321). The picture and its caption/map choice are written
+ * differently: a picture uploads or goes the moment it is chosen, while the
+ * kind, the map and the caption are the page's own fields, sent with Save
+ * (`picture`, `onPicture` hold them in the editor's draft).
+ */
+export function PagePicture({ campaignId, entry, isGm, mayAdd = true, onChanged, picture, onPicture }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [url, setUrl] = useState("");
+  const kind = picture?.kind ?? "pic";
+  const maps = useCampaignMaps(campaignId, kind === "map");
 
   const run = async (fn) => {
     setBusy(true);
@@ -212,51 +276,93 @@ export function PagePicture({ campaignId, entry, isGm, mayAdd = true, onChanged 
 
   return (
     <Section title="Picture" className="ed-picture">
-      {entry.image_url ? (
-        <Picture className="ed-picture__img" src={entry.image_url} alt={entry.title} />
-      ) : (
-        <p className="muted">No picture yet.</p>
+      {onPicture && (
+        <div className="ed-picture__kind" role="group" aria-label="The picture is">
+          <button type="button" className="btn btn--sm" aria-pressed={kind === "pic"} onClick={() => onPicture({ kind: "pic" })}>
+            A picture
+          </button>
+          <button type="button" className="btn btn--sm" aria-pressed={kind === "map"} onClick={() => onPicture({ kind: "map" })}>
+            A map
+          </button>
+        </div>
       )}
-      <div className="row-wrap">
-        {/* Where only the GMs add pictures and files (#1181), the choosing is
-            theirs; taking the picture away is not adding one. */}
-        {mayAdd && (
-          <label className="btn btn--sm ed-picture__choose">
-            <Icon name="add" /> {entry.image_url ? "Change it" : "Choose a picture"}
-            <input
-              type="file"
-              accept="image/*"
-              className="sr-only"
-              disabled={busy}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file) run(() => uploadLoreImage(campaignId, entry.id, file));
+      {kind === "map" ? (
+        maps && maps.length === 0 ? (
+          <p className="muted">No maps yet.</p>
+        ) : (
+          <ul className="ed-maps">
+            {(maps ?? []).map((m) => (
+              <li key={m.id}>
+                <button
+                  type="button"
+                  className="ed-maps__btn"
+                  aria-pressed={picture?.mapId === m.id}
+                  onClick={() => onPicture({ mapId: m.id })}
+                >
+                  <MapThumb campaignId={campaignId} map={m} />
+                  <span>{m.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )
+      ) : (
+        <>
+          {entry.image_url ? (
+            <Picture className="ed-picture__img" src={entry.image_url} alt={entry.title} />
+          ) : (
+            <p className="muted">No picture yet.</p>
+          )}
+          <div className="row-wrap">
+            {/* Where only the GMs add pictures and files (#1181), the choosing is
+                theirs; taking the picture away is not adding one. */}
+            {mayAdd && (
+              <label className="btn btn--sm ed-picture__choose">
+                <Icon name="add" /> {entry.image_url ? "Change it" : "Choose a picture"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="sr-only"
+                  disabled={busy}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file) run(() => uploadLoreImage(campaignId, entry.id, file));
+                  }}
+                />
+              </label>
+            )}
+            {entry.image_url && (
+              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => run(() => deleteLoreImage(campaignId, entry.id))}>
+                Remove it
+              </Button>
+            )}
+          </div>
+          {/* D234: from a web address stays a GM's, since it makes the server
+              fetch something. */}
+          {isGm && (
+            <form
+              className="ed-picture__url"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (url.trim()) run(() => importLoreImageFromUrl(campaignId, entry.id, url.trim()));
               }}
-            />
-          </label>
-        )}
-        {entry.image_url && (
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => run(() => deleteLoreImage(campaignId, entry.id))}>
-            Remove it
-          </Button>
-        )}
-      </div>
-      {/* D234: from a web address stays a GM's, since it makes the server
-          fetch something. */}
-      {isGm && (
-        <form
-          className="ed-picture__url"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (url.trim()) run(() => importLoreImageFromUrl(campaignId, entry.id, url.trim()));
-          }}
-        >
-          <Field label="Or from a web address" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" />
-          <Button type="submit" size="sm" disabled={busy || !url.trim()}>
-            Use it
-          </Button>
-        </form>
+            >
+              <Field label="Or from a web address" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" />
+              <Button type="submit" size="sm" disabled={busy || !url.trim()}>
+                Use it
+              </Button>
+            </form>
+          )}
+        </>
+      )}
+      {onPicture && (
+        <Field
+          label="Caption"
+          value={picture?.caption ?? ""}
+          maxLength={200}
+          onChange={(e) => onPicture({ caption: e.target.value })}
+        />
       )}
       {error && <InlineError>{error}</InlineError>}
     </Section>

@@ -64,6 +64,8 @@ import { worldText } from "../../wiki/TimelineWorld.jsx";
 import { WikiText } from "../../wiki/WikiText.jsx";
 import { RecapText } from "../../wiki/RecapText.jsx";
 import { Picture } from "../../wiki/Picture.jsx";
+import { HAS_PRONOUNS, infoboxRows } from "../../wiki/infobox.js";
+import { mapHref, mapImageUrl, mapThumbUrl } from "../../api/maps.js";
 import QuestFacts from "./QuestFacts.jsx";
 import OnTheMap from "./OnTheMap.jsx";
 import { displayTitle } from "../../wiki/PreviewCard.jsx";
@@ -315,8 +317,79 @@ function BasedOn({ campaignId, referenceId }) {
   );
 }
 
-function Margin({ campaignId, entry, isGm, links }) {
-  const facts = entry.sidebar_fields ?? [];
+/** The map as the box's picture: its thumbnail (the whole image until the tiles are cut), a "Map" chip and the way in (#1279, D321). */
+function MapFigure({ campaignId, map, caption }) {
+  const [full, setFull] = useState(false);
+  const [gone, setGone] = useState(false);
+  const href = mapHref(campaignId, map.id);
+  return (
+    <figure className="ib__fig">
+      {!gone && (
+        <Link className="ib__map" to={href} tabIndex={-1} aria-hidden="true">
+          <img
+            src={full ? mapImageUrl(campaignId, map.id) : mapThumbUrl(campaignId, map.id)}
+            alt=""
+            loading="lazy"
+            onError={() => (full ? setGone(true) : setFull(true))}
+          />
+          <span className="chip ib__mapchip">Map</span>
+        </Link>
+      )}
+      {caption && <figcaption className="ib__cap">{caption}</figcaption>}
+      <Link className="linkish ib__open" to={href} aria-label={`Open the map ${map.name}`}>
+        Open the map ›
+      </Link>
+    </figure>
+  );
+}
+
+function InfoValue({ row, links }) {
+  if (row.href) return <Link to={row.href}>{row.text}</Link>;
+  if (row.stored) return <RecapText text={row.text} links={links} />;
+  return row.text;
+}
+
+/** The page's name in a bar, its kind, the picture or map with a caption, then the facts that are filled (#1279, D319 to D322). */
+function Infobox({ campaignId, entry, typeLabel, isGm, links }) {
+  const rows = infoboxRows(entry);
+  const name = displayTitle(entry);
+  const caption = entry.image_caption || "";
+  return (
+    <div className="ib" role="group" aria-label={`${name}: facts`}>
+      <div className="ib__bar">{name}</div>
+      <div className="ib__type">{entry.facts?.type_label ?? typeLabel}</div>
+      {entry.image_map ? (
+        <MapFigure campaignId={campaignId} map={entry.image_map} caption={caption} />
+      ) : (
+        entry.image_url && (
+          <figure className="ib__fig">
+            <div className="ib__pic">
+              <Picture src={entry.image_url} alt={caption} />
+            </div>
+            {caption && <figcaption className="ib__cap">{caption}</figcaption>}
+          </figure>
+        )
+      )}
+      {rows.length > 0 && (
+        <dl className="ib__dl leaf__facts">
+          {rows.map((r) => (
+            <div key={r.key} className={`ib__row${isGm && r.gm ? " ib__row--gm" : ""}`}>
+              <dt>
+                {r.label}
+                {isGm && r.gm && <Chip kind="gm">GMs only</Chip>}
+              </dt>
+              <dd>
+                <InfoValue row={r} links={links} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  );
+}
+
+function Margin({ campaignId, entry, isGm, links, typeLabel }) {
   // The article's own answer for this reader (`links`), as the pages they may
   // open: a fact's name that is wanted, shared or hidden is its plain words.
   const factLinks = (links ?? [])
@@ -327,18 +400,8 @@ function Margin({ campaignId, entry, isGm, links }) {
   const statValues = isBlock(entry.stats) ? {} : (entry.stats?.values ?? {});
   return (
     <aside className="leaf__side">
-      {entry.image_url && (
-        <div className="leaf__image">
-          <Picture src={entry.image_url} />
-        </div>
-      )}
+      <Infobox campaignId={campaignId} entry={entry} typeLabel={typeLabel} isGm={isGm} links={factLinks} />
       {entry.unidentified && !isGm && <Chip kind="warn">Unidentified</Chip>}
-      {facts.length > 0 && (
-        <div>
-          <h3>Facts</h3>
-          <KV className="leaf__facts" rows={facts.map((f) => [f.label, <RecapText key={f.label} text={f.value} links={factLinks} />])} />
-        </div>
-      )}
       {Object.keys(statValues).length > 0 && (
         <div>
           <h3>Stat block</h3>
@@ -494,7 +557,7 @@ export default function Article() {
       lead={entry.summary || undefined}
       meta={
         <div className="row-wrap" style={{ alignItems: "center" }}>
-          {entry.pronouns && <span className="faint">({entry.pronouns})</span>}
+          {entry.pronouns && !HAS_PRONOUNS.has(entry.entry_type) && <span className="faint">({entry.pronouns})</span>}
           <Icon name={GROUP_ICON[group] ?? "wiki"} />
           {isGm && (
             <SeeItAs
@@ -585,7 +648,7 @@ export default function Article() {
           <MentionedIn campaignId={campaignId} mentionedIn={mentioned_in} />
           <Timeline campaignId={campaignId} events={entry.timeline_events} />
         </div>
-        <Margin campaignId={campaignId} entry={entry} isGm={isGm} links={links} />
+        <Margin campaignId={campaignId} entry={entry} isGm={isGm} links={links} typeLabel={typeLabel} />
       </div>
     </Doc>
   );

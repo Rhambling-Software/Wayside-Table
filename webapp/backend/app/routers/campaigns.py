@@ -10,7 +10,7 @@ import math
 import re
 import uuid
 import zipfile
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import (
     APIRouter,
@@ -124,6 +124,7 @@ from app.services import (
     timeline_service,
     wiki_audience,
     wiki_edit,
+    wiki_facts,
     wiki_feed,
     wiki_health,
     wiki_links,
@@ -223,6 +224,13 @@ class LoreEntryCreate(BaseModel):
     sidebar_fields: list["LoreSidebarFieldInput"] = Field(default_factory=list)
     timeline_events: list["LoreTimelineEventInput"] = Field(default_factory=list)
     stats: "LoreStatsInput | None" = None
+    # The infobox (#1279): a caption, a map as the picture, the suggested
+    # facts the writer removed.
+    image_caption: str | None = Field(default=None, max_length=wiki_facts.MAX_CAPTION)
+    image_map_id: uuid.UUID | None = None
+    facts_dismissed: list[Annotated[str, Field(max_length=wiki_facts.MAX_LABEL)]] = (
+        Field(default_factory=list, max_length=wiki_facts.MAX_DISMISSED)
+    )
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
     # Who sees the page (D166): everyone at the table unless the GM says.
@@ -259,6 +267,14 @@ class LoreEntryUpdate(BaseModel):
     timeline_events: list["LoreTimelineEventInput"] | None = None
     stats: "LoreStatsInput | None" = None
     image_url: str | None = Field(default=None, max_length=2048)
+    # The infobox (#1279). ``image_map_id: null`` clears the map; the
+    # picture and the map are independent columns, the editor clears the one
+    # it is not using.
+    image_caption: str | None = Field(default=None, max_length=wiki_facts.MAX_CAPTION)
+    image_map_id: uuid.UUID | None = None
+    facts_dismissed: (
+        list[Annotated[str, Field(max_length=wiki_facts.MAX_LABEL)]] | None
+    ) = Field(default=None, max_length=wiki_facts.MAX_DISMISSED)
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
     audience: AudienceIn | None = None
@@ -300,6 +316,11 @@ class LoreEntryResponse(BaseModel):
     sheet: dict | None = None
     summary: str | None = None
     image_url: str | None = None
+    # The page's infobox (#1279). ``image_map`` and ``facts`` are read for
+    # this reader (``_with_infobox``); a list read leaves them empty.
+    image_caption: str | None = None
+    image_map: dict | None = None
+    facts: dict | None = None
     session_appearance_ids: list[uuid.UUID] = Field(default_factory=list)
     linked_session_id: uuid.UUID | None
     proposed_for_entry_id: uuid.UUID | None = None
@@ -1039,6 +1060,57 @@ async def _with_sheets(
         )
 
 
+_NOT_THIS_CAMPAIGNS_MAP = "That map isn't one of this campaign's."
+
+
+def _check_infobox_writes(entry, updates: dict, is_gm: bool) -> None:
+    """Tidy the infobox fields of a save in place (#1279).
+
+    The caption is trimmed (empty clears it); the dismissed labels are
+    trimmed and deduplicated, ``null`` meaning none. A player's editor sends
+    the whole form, so for them an unchanged caption or map is a no-op rather
+    than a refusal; changing either is the GMs' (as the picture is).
+    """
+    if "image_caption" in updates:
+        updates["image_caption"] = (updates["image_caption"] or "").strip() or None
+    if "facts_dismissed" in updates:
+        updates["facts_dismissed"] = wiki_facts.clean_dismissed(
+            updates["facts_dismissed"]
+        )
+    if is_gm:
+        return
+    if "image_caption" in updates and updates["image_caption"] == entry.image_caption:
+        updates.pop("image_caption")
+    if "image_map_id" in updates and updates["image_map_id"] == entry.image_map_id:
+        updates.pop("image_map_id")
+
+
+async def _with_infobox(
+    db: AsyncSession,
+    out: "LoreEntryResponse",
+    entry,
+    reader: _PageReader,
+    user: User | None,
+) -> None:
+    """Fill ``image_map`` and ``facts`` for this reader (#1279, D320, D321).
+
+    Known values are computed here, per reader, and never stored: a sheet's
+    only if the reader may read that field, a map's only if they may view it.
+    """
+    out.image_map = await wiki_facts.map_out(db, entry, reader.viewer)
+    campaign = await db.get(Campaign, entry.campaign_id)
+    out.facts = await wiki_facts.facts_out(
+        db,
+        campaign=campaign,
+        entry_type=wiki_facts.type_value(entry.entry_type),
+        entry=entry,
+        dismissed=list(getattr(entry, "facts_dismissed", None) or []),
+        viewer=reader.viewer,
+        roster=reader.roster,
+        user=user,
+    )
+
+
 def _legacy_view(entry, reader: _PageReader, stored_text: str | None = None):
     """``(text, split)``: the page's text as *reader* reads it, and the old
     page's three boxes read out of it."""
@@ -1101,6 +1173,7 @@ def _lore_response(
         image_url=image_service.present_image_url(
             entry.image_url, entry.campaign_id, entry.id
         ),
+        image_caption=getattr(entry, "image_caption", None),
         session_appearance_ids=appearance_ids,
         linked_session_id=entry.linked_session_id,
         proposed_for_entry_id=entry.proposed_for_entry_id,
@@ -4241,10 +4314,19 @@ async def create_lore_entry(
         or data.linked_session_id is not None
         or (data.gm_notes or "").strip()
         or (data.player_private_notes or "").strip()
+        or data.image_map_id is not None
+        or (data.image_caption or "").strip()
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You cannot set those fields on a new page",
+        )
+    if data.image_map_id is not None and not await wiki_facts.check_map(
+        db, campaign_id, data.image_map_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_NOT_THIS_CAMPAIGNS_MAP,
         )
     try:
         wiki_text.check_writable(data.body, reader.roster, reader.viewer)
@@ -4320,6 +4402,9 @@ async def create_lore_entry(
         timeline_events=timeline_events,
         linked_session_id=data.linked_session_id,
         audience=audience,
+        image_caption=(data.image_caption or "").strip() or None,
+        image_map_id=data.image_map_id,
+        facts_dismissed=wiki_facts.clean_dismissed(data.facts_dismissed),
     )
     if other is not None and other_title:
         # D72: the other page carries its kind too, and its bare name is an
@@ -4338,6 +4423,7 @@ async def create_lore_entry(
     entry = await lore_service.get_lore_entry(db, entry.id, campaign_id) or entry
     out = _lore_response(entry, reader=reader)
     await _with_sheets(db, [out], reader)
+    await _with_infobox(db, out, entry, reader, current_user)
     return out
 
 
@@ -4953,6 +5039,49 @@ async def get_wiki_recent(
         ],
         "next_cursor": next_cursor,
     }
+
+
+@router.get("/{campaign_id}/wiki/suggested-facts")
+async def get_suggested_facts(
+    campaign_id: uuid.UUID,
+    type: str = Query(max_length=50),
+    entry_id: uuid.UUID | None = Query(default=None),
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """The facts a page of this type starts with in this campaign's system
+    (#1279, D319): the editor reads it when the type changes.
+
+    With ``entry_id`` (a page this reader may read) each fact carries the
+    value Quest Board already knows for that page, for this reader; the
+    page's removed facts are left out. Without it, nothing is known.
+    """
+    from app.models.lore_entry import LoreType
+
+    try:
+        entry_type = LoreType(type)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Invalid type. Must be one of: {[t.value for t in LoreType]}",
+        ) from None
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    entry = None
+    if entry_id is not None:
+        entry = await _readable_entry(db, campaign_id, entry_id, reader)
+    campaign = await db.get(Campaign, campaign_id)
+    out = await wiki_facts.facts_out(
+        db,
+        campaign=campaign,
+        entry_type=entry_type.value,
+        entry=entry,
+        dismissed=list(entry.facts_dismissed or []) if entry is not None else [],
+        viewer=reader.viewer,
+        roster=reader.roster,
+        user=current_user,
+    )
+    out.pop("dismissed")
+    return out
 
 
 class LinkMentionIn(BaseModel):
@@ -5623,6 +5752,7 @@ async def get_lore_entry(
     await sheet_service.refresh_projections(db, [entry])
     entry_out = _lore_response(entry, reader=reader)
     await _with_sheets(db, [entry_out], reader)
+    await _with_infobox(db, entry_out, entry, reader, current_user)
     if not wiki_audience.can_see_page(reader.viewer, entry):
         # Opened by a reveal (#916): hers to read, never to write.
         entry_out.can_edit = False
@@ -6018,6 +6148,14 @@ async def update_lore_entry(
     right = None if entry.proposed_by_bot and not is_gm else reader.right(entry)
     if right is None:
         raise _refuse_edit(reader)
+    _check_infobox_writes(entry, updates, is_gm)
+    if updates.get("image_map_id") is not None and not await wiki_facts.check_map(
+        db, campaign_id, updates["image_map_id"]
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_NOT_THIS_CAMPAIGNS_MAP,
+        )
     if not is_gm:
         allowed_fields = {
             "title",
@@ -6026,6 +6164,7 @@ async def update_lore_entry(
             "text",
             "sidebar_fields",
             "timeline_events",
+            "facts_dismissed",
         }
         if owner_role == "primary":
             allowed_fields.add("player_private_notes")
@@ -6220,6 +6359,7 @@ async def update_lore_entry(
     await sheet_service.refresh_projections(db, [entry])
     out = _lore_response(entry, reader=reader)
     await _with_sheets(db, [out], reader)
+    await _with_infobox(db, out, entry, reader, current_user)
     out.links_rewritten = rewritten
     return out
 
@@ -8874,6 +9014,11 @@ async def build_campaign_export(
                 "audience": {"kind": _export_kind(e, main_party)},
                 "summary": e.summary,
                 "image_url": e.image_url,
+                # The infobox (#1279): the caption and the removed facts. The
+                # page's map travels in the ``atlas`` section (``page_maps``),
+                # where the maps do.
+                "image_caption": e.image_caption,
+                "facts_dismissed": list(e.facts_dismissed or []),
                 # Set below, with the page's other files (``files_archive``).
                 "image_asset_path": None,
                 "created_at": _iso(e.created_at),
@@ -9170,6 +9315,7 @@ async def build_campaign_export(
         session_key=session_key,
         party_key=party_key,
         main_party=main_party,
+        image_maps={e.id: e.image_map_id for e in all_pages if e.image_map_id},
     )
     export_files += map_files
     # The archive is made to fit what this server would take back (D273).
