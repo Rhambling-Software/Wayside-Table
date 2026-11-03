@@ -637,6 +637,21 @@ class LoreEntry(Base):
     image_added_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # ── The page's infobox (#1279, D319, D321) ────────────────────────────────
+    # The line under the picture or the map; a map shown as the picture
+    # (``maps.id``, SET NULL: a purged map leaves the page without one); and
+    # the suggested fact labels a GM removed (compared case-insensitively),
+    # never offered again. Known values are computed on read, never stored.
+    image_caption: Mapped[str | None] = mapped_column(Text, nullable=True)
+    image_map_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("maps.id", ondelete="SET NULL"), nullable=True
+    )
+    facts_dismissed: Mapped[list[str]] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
     proposed_by_bot: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )

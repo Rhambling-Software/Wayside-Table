@@ -528,6 +528,8 @@ NOT_A_PAGE = {
     ("services/timeline_service.py", "_sessions", "Session"),
     ("services/timeline_service.py", "_sessions", "s"),
     ("services/usage_service.py", "_load_rows", "Session"),
+    # A session's title for an infobox's First met / Last seen (#1279).
+    ("services/wiki_facts.py", "_session_value", "session"),
     # A link as written in a page's text: the name typed, not a page's title.
     ("services/wiki_links.py", "index_page", "link"),
     ("services/wiki_links.py", "links_for", "link"),

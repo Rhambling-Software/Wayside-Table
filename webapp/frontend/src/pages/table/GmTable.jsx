@@ -651,6 +651,8 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
 
   const onTable = cards.filter((c) => c.revealed).length;
   const cardIds = useMemo(() => new Set(cards.map((c) => c.id)), [cards]);
+  // A shown card is named as the shelf names it ("Goblin 2", D318).
+  const cardTitles = useMemo(() => new Map(cards.map((c) => [c.id, displayTitle(c)])), [cards]);
   // The quick note says whether its lines will be stamped: from the bar's
   // own recording stream, the one reading on the page.
   const recording = rec.isLive;
@@ -1044,6 +1046,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
               <ShownStrip
                 reveals={reveals}
                 cardIds={cardIds}
+                cardTitles={cardTitles}
                 takingId={takingId}
                 failed={revealsFailed}
                 onTakeBack={takeBack}
@@ -1065,6 +1068,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           cards={cards}
           numbers={numbers}
           campaignId={campaignId}
+          systemKey={campaign?.game_system_ref?.key ?? null}
           onPickCard={pickOnStage}
           onOpenEntry={(entry) => setPreview(entry)}
           onClose={() => setPalette(false)}

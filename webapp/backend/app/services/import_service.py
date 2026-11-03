@@ -97,7 +97,7 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import null, select
+from sqlalchemy import null, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import (
@@ -141,6 +141,7 @@ from app.services import (
     files_service,
     image_service,
     import_bounds,
+    wiki_facts,
     wiki_text,
 )
 from app.services.settings_service import get_trash_retention_days
@@ -256,6 +257,22 @@ def _parse_dt(value: str | None) -> datetime | None:
         return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
     except (ValueError, AttributeError):
         return None
+
+
+def _caption_in(value) -> str | None:
+    """A page's picture caption (#1279): text of at most 200 characters."""
+    if not isinstance(value, str):
+        return None
+    return value.strip()[: wiki_facts.MAX_CAPTION] or None
+
+
+def _dismissed_in(value) -> list[str]:
+    """A page's removed suggested facts (#1279): the labels that are text,
+    cut to the limits the form holds."""
+    if not isinstance(value, list):
+        return []
+    labels = [v[: wiki_facts.MAX_LABEL] for v in value if isinstance(v, str)]
+    return wiki_facts.clean_dismissed(labels)[: wiki_facts.MAX_DISMISSED]
 
 
 def _require(obj: dict, key: str, context: str):
@@ -1323,6 +1340,10 @@ async def import_campaign(
             # address it names that this app does not store is dropped: the
             # browser would fetch it as every reader opens the page (#1138).
             image_url=image_service.own_picture_url(e.get("image_url")),
+            # The infobox (#1279). The page's map is set once the maps are
+            # written (``page_maps`` in the atlas section).
+            image_caption=_caption_in(e.get("image_caption")),
+            facts_dismissed=_dismissed_in(e.get("facts_dismissed")),
             proposed_by_bot=False,
             created_by=importing_user.id,
         )
@@ -1932,7 +1953,7 @@ async def import_campaign(
     # The map (v18, #991 part 2): atlases, maps, markers, links and the
     # trail, then each map's picture. After the pages, the sessions and the
     # parties, which they name. See ``atlas_archive``.
-    for map_row, wanted_map in await atlas_archive.write(
+    written_maps = await atlas_archive.write(
         db,
         campaign.id,
         atlas_plan,
@@ -1940,7 +1961,19 @@ async def import_campaign(
         page_id_by_key=page_id_by_key,
         session_by_key=session_by_key,
         party_by_key=party_by_key,
-    ):
+    )
+    # A page that shows a map as its picture (#1279): the map this import
+    # wrote, if the file carried it; otherwise the page has none.
+    new_map_by_key = {wm.key: mr.id for mr, wm in written_maps if wm.key is not None}
+    for page_key, map_key in atlas_plan.page_maps.items():
+        page_id, new_map_id = page_id_by_key.get(page_key), new_map_by_key.get(map_key)
+        if page_id is not None and new_map_id is not None:
+            await db.execute(
+                update(LoreEntry)
+                .where(LoreEntry.id == page_id)
+                .values(image_map_id=new_map_id)
+            )
+    for map_row, wanted_map in written_maps:
         asset = wanted_map.image_asset
 
         def without(reason: str, size: int | None, name=wanted_map.name) -> None:

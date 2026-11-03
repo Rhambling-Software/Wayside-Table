@@ -9,6 +9,7 @@
  */
 
 import { sameAudience, toWire } from "../ui/index.js";
+import { HAS_PRONOUNS, composeFacts, dismissedLabels, sameLabels } from "./infobox.js";
 
 /* ── A block's opening line, from the picker's answer ──────────────────────── */
 
@@ -267,6 +268,11 @@ export function draftKey(campaignId, userId, entryId, section = null) {
 
 /* ── What a save sends ─────────────────────────────────────────────────────── */
 
+/** A suggested fact left as it came: its own label, no value (#1279). It is not saved and does not block saving. */
+function untouchedSuggestion(r) {
+  return Boolean(r._sugg) && !String(r.value ?? "").trim() && String(r.label ?? "").trim().toLowerCase() === String(r._sugg).trim().toLowerCase();
+}
+
 /**
  * Facts or timeline rows as `PATCH` takes them, a row with nothing in it
  * left out. A row's `audience` goes back **exactly as the server gave it**
@@ -277,7 +283,7 @@ export function draftKey(campaignId, userId, entryId, section = null) {
  */
 export function rowsOnWire(rows, required) {
   return (rows ?? [])
-    .filter((r) => required.some((k) => String(r[k] ?? "").trim()))
+    .filter((r) => required.some((k) => String(r[k] ?? "").trim()) && !untouchedSuggestion(r))
     .map((r) => {
       const out = {};
       for (const [k, v] of Object.entries(r)) if (!k.startsWith("_")) out[k] = v;
@@ -388,6 +394,12 @@ export function savePayload({ entry, draft, isGm, section = null, rewriteLinks =
   if (!same(facts, rowsOnWire(entry.sidebar_fields, FACT_KEYS))) out.sidebar_fields = facts;
   const events = rowsOnWire(draft.timelineEvents, EVENT_KEYS);
   if (!same(events, rowsOnWire(entry.timeline_events, EVENT_KEYS))) out.timeline_events = events;
+  const caption = (draft.imageCaption ?? "").trim() || null;
+  if (caption !== (entry.image_caption || null)) out.image_caption = caption;
+  const mapId = draft.pictureKind === "map" ? (draft.imageMapId ?? null) : null;
+  if (mapId !== (entry.image_map?.id ?? null)) out.image_map_id = mapId;
+  const dismissed = dismissedLabels(draft);
+  if (!sameLabels(dismissed, entry.facts?.dismissed ?? [])) out.facts_dismissed = dismissed;
   if (isGm && draft.audienceChanged && draft.audience && !sameAudience(draft.audience, entry.audience ?? { kind: "table" })) {
     out.audience = toWire(draft.audience);
   }
@@ -401,11 +413,15 @@ export function draftFrom(entry) {
     title: entry.title ?? "",
     pronouns: entry.pronouns ?? "",
     text: entry.text ?? "",
-    sidebarFields: entry.sidebar_fields ?? [],
+    sidebarFields: composeFacts(entry.sidebar_fields, entry.facts?.suggested),
+    factsDismissed: entry.facts?.dismissed ?? [],
+    factsMeta: entry.facts ? { system: entry.facts.system ?? null, system_label: entry.facts.system_label ?? null, type_label: entry.facts.type_label ?? null } : null,
+    imageCaption: entry.image_caption ?? "",
+    pictureKind: entry.image_map ? "map" : "pic",
+    imageMapId: entry.image_map?.id ?? null,
     timelineEvents: entry.timeline_events ?? [],
     audience: entry.audience ?? { kind: "table" },
   };
 }
 
-/** Kinds whose page has pronouns (the old editor's rule, WK-096). */
-export const HAS_PRONOUNS = new Set(["npc", "player_character"]);
+export { HAS_PRONOUNS };

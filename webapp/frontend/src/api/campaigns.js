@@ -464,6 +464,13 @@ export const updateLoreEntry = (campaignId, entryId, data) =>
     body: JSON.stringify(data),
   });
 
+/** A type's suggested facts for the editor (#1279); known values only with `entryId`. */
+export const fetchSuggestedFacts = (campaignId, type, entryId, { signal } = {}) => {
+  const params = new URLSearchParams({ type });
+  if (entryId) params.set("entry_id", entryId);
+  return request(`${BASE}/${campaignId}/wiki/suggested-facts?${params.toString()}`, { signal });
+};
+
 export const deleteLoreEntry = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}`, { method: "DELETE" });
 

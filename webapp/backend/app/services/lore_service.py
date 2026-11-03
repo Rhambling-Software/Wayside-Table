@@ -963,6 +963,9 @@ async def create_lore_entry(
     timeline_events: list[dict] | None = None,
     stats: dict | None = None,
     audience: Audience | None = None,
+    image_caption: str | None = None,
+    image_map_id: uuid.UUID | None = None,
+    facts_dismissed: list[str] | None = None,
 ) -> LoreEntry:
     """A new page. *audience* defaults to everyone at the table (D166: a
     page written by hand, or from a session's suggestions); the caller
@@ -990,6 +993,9 @@ async def create_lore_entry(
         sidebar_fields=sidebar_fields or [],
         timeline_events=timeline_events or [],
         stats=stats,
+        image_caption=image_caption,
+        image_map_id=image_map_id,
+        facts_dismissed=facts_dismissed or [],
     )
     db.add(entry)
     await db.flush()

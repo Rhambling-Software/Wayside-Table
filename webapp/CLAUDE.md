@@ -120,7 +120,7 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 ### Current migration chain (in order)
 
 > Authoritative source: `alembic history` (run it in the backend container).
-> **Current head: `b1242c0d1e2f`** (the rules browser's filter values, #1242: `reference_entries.facets` JSONB not null default `{}` and one GIN index, filled by the worker at start from the shipped browse definitions; revises `a1269b0c1d2e`, trail stops ordered by session, reorderable and marked as a jump, #1269 #1275 #1273: nullable `trail_stops.after_session_number`, backfilled, nullable `.position`, and `.jumped` not null default false; revises `f1263a0b1c2d`, maps and atlases soft delete, and trail stops keep their place, #1263).
+> **Current head: `e1279a0b1c2d`** (the page infobox, #1279: `lore_entries.image_caption` text, `.image_map_id` FK `maps.id` set null, `.facts_dismissed` JSONB not null default `[]`; revises `d1321c0e5a7b`, copies of a creature on the shelf, #1321: `shelf_cards.copy_number` not null default 1, and `uq_shelf_cards_session_reference` now includes it; revises `b1242c0d1e2f`, the rules browser's filter values, #1242: `reference_entries.facets` JSONB not null default `{}` and one GIN index, filled by the worker at start from the shipped browse definitions; revises `a1269b0c1d2e`, trail stops ordered by session, reorderable and marked as a jump, #1269 #1275 #1273: nullable `trail_stops.after_session_number`, backfilled, nullable `.position`, and `.jumped` not null default false; revises `f1263a0b1c2d`, maps and atlases soft delete, and trail stops keep their place, #1263).
 > Keep this list in sync when adding migrations, or at least update the head.
 
 1. `e3a8f2c1d9b4` — initial schema

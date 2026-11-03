@@ -1,0 +1,1 @@
+- **[webapp] Two of the same creature can be on a session's shelf (#1321).** Adding a rules entry that is already there with `another: true` makes a numbered copy with its own HP; a pin carries the first card forward and copies stay with their session. Cards carry `copy_number`, and a rules card `copies`.

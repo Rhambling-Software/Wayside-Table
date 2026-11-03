@@ -1,0 +1,324 @@
+{
+  "generic": {
+    "player_character": [
+      {"label": "Player", "known": "member.player"},
+      {"label": "Role"},
+      {"label": "Home"},
+      {"label": "Allegiances"}
+    ],
+    "npc": [
+      {"label": "Role"},
+      {"label": "Home"},
+      {"label": "Allegiances"},
+      {"label": "Status"},
+      {"label": "First met", "known": "sessions.first"},
+      {"label": "Last seen", "known": "sessions.last"}
+    ],
+    "settlement": [
+      {"label": "Region", "known": "map.region"},
+      {"label": "Size"},
+      {"label": "Population"},
+      {"label": "Ruler"},
+      {"label": "Allegiance"},
+      {"label": "Notable places"},
+      {"label": "Known for"}
+    ],
+    "country": [
+      {"label": "Capital"},
+      {"label": "Ruler"},
+      {"label": "Government"},
+      {"label": "Population"},
+      {"label": "Languages"},
+      {"label": "Religion"},
+      {"label": "Currency"},
+      {"label": "Allies"},
+      {"label": "Rivals"}
+    ],
+    "geography": [
+      {"label": "Kind"},
+      {"label": "Region", "known": "map.region"},
+      {"label": "Climate"},
+      {"label": "Dangers"},
+      {"label": "Inhabitants"},
+      {"label": "Notable places"}
+    ],
+    "organization": [
+      {"label": "Leader"},
+      {"label": "Headquarters"},
+      {"label": "Founded"},
+      {"label": "Goals"},
+      {"label": "Allies"},
+      {"label": "Rivals"},
+      {"label": "Symbol"}
+    ],
+    "deity": [
+      {"label": "Domains"},
+      {"label": "Symbol"},
+      {"label": "Worshippers"},
+      {"label": "Holy days"},
+      {"label": "Allies"},
+      {"label": "Rivals"}
+    ],
+    "business": [
+      {"label": "Owner"},
+      {"label": "Location", "known": "map.region"},
+      {"label": "Trade"},
+      {"label": "Prices"},
+      {"label": "Hours"},
+      {"label": "Staff"}
+    ],
+    "historical_event": [
+      {"label": "Date"},
+      {"label": "Place"},
+      {"label": "Involved"},
+      {"label": "Outcome"},
+      {"label": "Aftermath"}
+    ],
+    "artifact": [
+      {"label": "Kind"},
+      {"label": "Powers"},
+      {"label": "Made by"},
+      {"label": "Origin"}
+    ],
+    "creature": [
+      {"label": "Type"},
+      {"label": "Size"},
+      {"label": "Habitat"},
+      {"label": "Diet"},
+      {"label": "Danger"},
+      {"label": "Behaviour"}
+    ],
+    "concept": [
+      {"label": "Kind"},
+      {"label": "Known to"},
+      {"label": "Origin"}
+    ],
+    "document": [
+      {"label": "Author"},
+      {"label": "Written"},
+      {"label": "Language"},
+      {"label": "Where kept"},
+      {"label": "Kind"}
+    ]
+  },
+  "pf2e": {
+    "player_character": [
+      {"label": "Player", "known": "member.player"},
+      {"label": "Ancestry", "known": "sheet.ancestry"},
+      {"label": "Heritage", "known": "sheet.heritage"},
+      {"label": "Class", "known": "sheet.class"},
+      {"label": "Level", "known": "sheet.level"},
+      {"label": "Background", "known": "sheet.background"},
+      {"label": "Deity", "known": "sheet.deity"},
+      {"label": "Home"},
+      {"label": "Allegiances"}
+    ],
+    "npc": [
+      {"label": "Role"},
+      {"label": "Ancestry", "known": "rules.ancestry"},
+      {"label": "Home"},
+      {"label": "Allegiances"},
+      {"label": "Status"},
+      {"label": "First met", "known": "sessions.first"},
+      {"label": "Last seen", "known": "sessions.last"}
+    ],
+    "settlement": [
+      {"label": "Region", "known": "map.region"},
+      {"label": "Size"},
+      {"label": "Population"},
+      {"label": "Ruler"},
+      {"label": "Allegiance"},
+      {"label": "Notable places"},
+      {"label": "Known for"}
+    ],
+    "country": [
+      {"label": "Capital"},
+      {"label": "Ruler"},
+      {"label": "Government"},
+      {"label": "Population"},
+      {"label": "Languages"},
+      {"label": "Religion"},
+      {"label": "Currency"},
+      {"label": "Allies"},
+      {"label": "Rivals"}
+    ],
+    "geography": [
+      {"label": "Kind"},
+      {"label": "Region", "known": "map.region"},
+      {"label": "Climate"},
+      {"label": "Dangers"},
+      {"label": "Inhabitants"},
+      {"label": "Notable places"}
+    ],
+    "organization": [
+      {"label": "Leader"},
+      {"label": "Headquarters"},
+      {"label": "Founded"},
+      {"label": "Goals"},
+      {"label": "Allies"},
+      {"label": "Rivals"},
+      {"label": "Symbol"}
+    ],
+    "deity": [
+      {"label": "Domains", "known": "rules.domains"},
+      {"label": "Edicts", "known": "rules.edicts"},
+      {"label": "Anathema", "known": "rules.anathema"},
+      {"label": "Divine font", "known": "rules.divine_font"},
+      {"label": "Sanctification", "known": "rules.sanctification"},
+      {"label": "Favoured weapon", "known": "rules.favoured_weapon"},
+      {"label": "Symbol"},
+      {"label": "Worshippers"}
+    ],
+    "business": [
+      {"label": "Owner"},
+      {"label": "Location", "known": "map.region"},
+      {"label": "Trade"},
+      {"label": "Prices"},
+      {"label": "Hours"},
+      {"label": "Staff"}
+    ],
+    "historical_event": [
+      {"label": "Date"},
+      {"label": "Place"},
+      {"label": "Involved"},
+      {"label": "Outcome"},
+      {"label": "Aftermath"}
+    ],
+    "artifact": [
+      {"label": "Level", "known": "rules.level"},
+      {"label": "Rarity", "known": "rules.rarity"},
+      {"label": "Traits", "known": "rules.traits"},
+      {"label": "Usage", "known": "rules.usage"},
+      {"label": "Bulk", "known": "rules.bulk"},
+      {"label": "Price", "known": "rules.price"},
+      {"label": "Made by"}
+    ],
+    "creature": [
+      {"label": "Level", "known": "rules.level"},
+      {"label": "Traits", "known": "rules.traits"},
+      {"label": "Size", "known": "rules.size"},
+      {"label": "Habitat"},
+      {"label": "Diet"}
+    ],
+    "concept": [
+      {"label": "Kind"},
+      {"label": "Known to"},
+      {"label": "Origin"}
+    ],
+    "document": [
+      {"label": "Author"},
+      {"label": "Written"},
+      {"label": "Language"},
+      {"label": "Where kept"},
+      {"label": "Kind"}
+    ]
+  },
+  "dnd5e": {
+    "player_character": [
+      {"label": "Player", "known": "member.player"},
+      {"label": "Species", "known": "sheet.species"},
+      {"label": "Class", "known": "sheet.class"},
+      {"label": "Subclass", "known": "sheet.subclass"},
+      {"label": "Level", "known": "sheet.level"},
+      {"label": "Background", "known": "sheet.background"},
+      {"label": "Alignment", "known": "sheet.alignment"},
+      {"label": "Home"},
+      {"label": "Allegiances"}
+    ],
+    "npc": [
+      {"label": "Role"},
+      {"label": "Species", "known": "rules.species"},
+      {"label": "Alignment", "known": "rules.alignment"},
+      {"label": "Home"},
+      {"label": "Allegiances"},
+      {"label": "Status"},
+      {"label": "First met", "known": "sessions.first"},
+      {"label": "Last seen", "known": "sessions.last"}
+    ],
+    "settlement": [
+      {"label": "Region", "known": "map.region"},
+      {"label": "Size"},
+      {"label": "Population"},
+      {"label": "Ruler"},
+      {"label": "Allegiance"},
+      {"label": "Notable places"},
+      {"label": "Known for"}
+    ],
+    "country": [
+      {"label": "Capital"},
+      {"label": "Ruler"},
+      {"label": "Government"},
+      {"label": "Population"},
+      {"label": "Languages"},
+      {"label": "Religion"},
+      {"label": "Currency"},
+      {"label": "Allies"},
+      {"label": "Rivals"}
+    ],
+    "geography": [
+      {"label": "Kind"},
+      {"label": "Region", "known": "map.region"},
+      {"label": "Climate"},
+      {"label": "Dangers"},
+      {"label": "Inhabitants"},
+      {"label": "Notable places"}
+    ],
+    "organization": [
+      {"label": "Leader"},
+      {"label": "Headquarters"},
+      {"label": "Founded"},
+      {"label": "Goals"},
+      {"label": "Allies"},
+      {"label": "Rivals"},
+      {"label": "Symbol"}
+    ],
+    "deity": [
+      {"label": "Domains", "known": "rules.domains"},
+      {"label": "Alignment", "known": "rules.alignment"},
+      {"label": "Symbol"},
+      {"label": "Worshippers"},
+      {"label": "Holy days"}
+    ],
+    "business": [
+      {"label": "Owner"},
+      {"label": "Location", "known": "map.region"},
+      {"label": "Trade"},
+      {"label": "Prices"},
+      {"label": "Hours"},
+      {"label": "Staff"}
+    ],
+    "historical_event": [
+      {"label": "Date"},
+      {"label": "Place"},
+      {"label": "Involved"},
+      {"label": "Outcome"},
+      {"label": "Aftermath"}
+    ],
+    "artifact": [
+      {"label": "Kind", "known": "rules.kind"},
+      {"label": "Rarity", "known": "rules.rarity"},
+      {"label": "Attunement", "known": "rules.attunement"},
+      {"label": "Made by"},
+      {"label": "Origin"}
+    ],
+    "creature": [
+      {"label": "Challenge", "known": "rules.challenge"},
+      {"label": "Type", "known": "rules.type"},
+      {"label": "Size", "known": "rules.size"},
+      {"label": "Alignment", "known": "rules.alignment"},
+      {"label": "Habitat"}
+    ],
+    "concept": [
+      {"label": "Kind"},
+      {"label": "Known to"},
+      {"label": "Origin"}
+    ],
+    "document": [
+      {"label": "Author"},
+      {"label": "Written"},
+      {"label": "Language"},
+      {"label": "Where kept"},
+      {"label": "Kind"}
+    ]
+  }
+}
