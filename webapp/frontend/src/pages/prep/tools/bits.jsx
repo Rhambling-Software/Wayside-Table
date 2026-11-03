@@ -44,11 +44,11 @@ export function TextField({ label, value, onChange, error, placeholder, type = "
   );
 }
 
-export function SelectField({ label, value, onChange, options }) {
+export function SelectField({ label, value, onChange, options, disabled }) {
   return (
     <FieldRow label={label}>
       {(a) => (
-        <select className="field" value={value} onChange={(e) => onChange(e.target.value)} {...a}>
+        <select className="field" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} {...a}>
           {options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}

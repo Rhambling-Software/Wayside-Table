@@ -188,6 +188,61 @@
 .qb-prep .drawer__foot {
   font-size: var(--step--1);
 }
+.qb-prep .names__pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 var(--sp-3);
+}
+.qb-prep .names__pick select {
+  width: 100%;
+}
+@media (max-width: 640px) {
+  .qb-prep .names__pick {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.qb-prep .names__rows {
+  gap: 0;
+  border-top: 1px solid var(--rule);
+}
+.qb-prep .names__rows li {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.2rem var(--sp-3);
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.qb-prep .names__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.qb-prep .names__acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 var(--sp-3);
+  font-size: var(--step--1);
+}
+.qb-prep .names__line {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.3rem;
+}
+.qb-prep .names__line textarea {
+  width: 100%;
+}
+.qb-prep .names__line .linkish {
+  justify-self: start;
+}
+.qb-prep .names__empty {
+  margin: var(--sp-3) 0;
+  padding: var(--sp-4) var(--sp-3);
+  text-align: center;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+  border: 1px dashed var(--rule-strong);
+  border-radius: var(--r-2);
+}
 .qb-prep .drawer__sub {
   font-size: var(--step--1);
   color: var(--ink-faint);
