@@ -87,7 +87,14 @@ function setup({ entry = {}, path = "/campaigns/campaign-1/wiki/entry-1/edit" } 
   );
 }
 
-const facts = async () => (await screen.findByRole("heading", { name: "The facts" })).closest("section");
+// Wait for the panel itself, not only its heading: on a slow runner the
+// heading can be found a moment before its section is (#1331 CI).
+const facts = () =>
+  waitFor(() => {
+    const section = screen.getByRole("heading", { name: "The facts" }).closest("section");
+    expect(section).not.toBeNull();
+    return section;
+  });
 const saved = () => api.updateLoreEntry.mock.calls[0][2];
 
 beforeEach(() => {
