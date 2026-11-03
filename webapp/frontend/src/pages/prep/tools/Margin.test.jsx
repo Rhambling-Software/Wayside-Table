@@ -21,6 +21,7 @@ import * as campaignsApi from "../../../api/campaigns.js";
 import * as searchApi from "../../../api/search.js";
 import * as contentPacksApi from "../../../api/contentPacks.js";
 import * as sheetsApi from "../../../api/sheets.js";
+import * as namesApi from "../../../api/names.js";
 import { ApiError } from "../../../api/client.js";
 
 vi.mock("../../../api/prep.js", () => ({
@@ -38,6 +39,11 @@ vi.mock("../../../api/prep.js", () => ({
   unpinCarried: vi.fn(),
   pinCarriedAgain: vi.fn(),
   shelveCarried: vi.fn(),
+}));
+vi.mock("../../../api/names.js", () => ({
+  fetchNameStyles: vi.fn(),
+  makeNameSet: vi.fn(),
+  describeName: vi.fn(),
 }));
 vi.mock("../../../api/sessions.js", () => ({
   fetchRsvps: vi.fn(),
@@ -58,9 +64,7 @@ vi.mock("../../../api/planning.js", () => ({
   fetchQuestPages: vi.fn(),
   createArc: vi.fn(),
   createQuestPage: vi.fn(),
-  makeReadyNames: vi.fn(),
   saveCanonicalName: vi.fn(),
-  triggerNamePrefetch: vi.fn(() => Promise.resolve({})),
 }));
 vi.mock("../../../api/campaigns.js", () => ({
   fetchLoreEntries: vi.fn(),
@@ -375,30 +379,120 @@ describe("NPCs", () => {
   });
 });
 
-describe("Names (IS-343)", () => {
-  it("serves a ready-made set as a run for this sheet, and inserts it", async () => {
-    planningApi.makeReadyNames.mockResolvedValue({
-      options: [{ name: "Wenna Stroud", description: "Keeps a tally stick." }],
-      cached: true,
-      result_id: "run-names",
-    });
+describe("Names (IS-343, #1257)", () => {
+  const STYLES = {
+    kind: "npc",
+    ai_configured: true,
+    styles: [
+      { id: "human-hearth", label: "Human: Hearthland", blurb: "Plain English names." },
+      { id: "elvish", label: "Elvish", blurb: "" },
+    ],
+  };
+  const SET = {
+    options: [
+      { name: "Wenna Stroud", description: "" },
+      { name: "Hunstan Lorimer", description: "" },
+    ],
+    result_id: "run-names",
+  };
+  beforeEach(() => {
+    namesApi.fetchNameStyles.mockResolvedValue(STYLES);
+    namesApi.makeNameSet.mockResolvedValue(SET);
+  });
+
+  it("draws a set of the chosen style as a run for this sheet, and inserts it", async () => {
     renderAt();
     const drawer = await openDrawer("Names");
-    expect(planningApi.triggerNamePrefetch).toHaveBeenCalledWith("c-1");
+    expect(namesApi.fetchNameStyles).toHaveBeenCalledWith("c-1", "npc");
+    const style = await within(drawer).findByRole("combobox", { name: "Style" });
+    await waitFor(() => expect(style).toHaveValue("human-hearth"));
+    expect(within(drawer).getByRole("combobox", { name: "Kind of name" })).toBeInTheDocument();
+    expect(within(drawer).queryByText(/A feel/)).not.toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole("button", { name: "Get names" }));
-    expect(planningApi.makeReadyNames).toHaveBeenCalledWith("c-1", "npc", "s-14");
+    expect(namesApi.makeNameSet).toHaveBeenCalledWith("c-1", "s-14", { kind: "npc", style: "human-hearth" });
     expect(await within(drawer).findByText("Wenna Stroud")).toBeInTheDocument();
-    expect(within(drawer).getByText("Ready-made")).toBeInTheDocument();
+    expect(within(drawer).queryByText("Ready-made")).not.toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Another set" })).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole("button", { name: "Insert into sheet" }));
     expect(prepApi.insertPrepItem).toHaveBeenCalledWith("s-14", { kind: "generation", generation_result_id: "run-names" });
   });
 
-  it("says ready-made names are not available when there is no model (PR-112)", async () => {
-    planningApi.makeReadyNames.mockRejectedValue(new ApiError("LLM endpoint not configured.", 503));
+  it("reloads the styles when the kind changes and picks the first", async () => {
+    namesApi.fetchNameStyles.mockImplementation((c, k) =>
+      Promise.resolve(
+        k === "settlement"
+          ? { kind: k, ai_configured: true, styles: [{ id: "village", label: "Hamlets & villages", blurb: "" }] }
+          : STYLES,
+      ),
+    );
     renderAt();
     const drawer = await openDrawer("Names");
-    await userEvent.click(within(drawer).getByRole("button", { name: "Get names" }));
-    expect(await within(drawer).findByText(/Ready-made names are not available/)).toBeInTheDocument();
+    await userEvent.selectOptions(await within(drawer).findByRole("combobox", { name: "Kind of name" }), "settlement");
+    await waitFor(() => expect(within(drawer).getByRole("combobox", { name: "Style" })).toHaveValue("village"));
+    expect(namesApi.fetchNameStyles).toHaveBeenLastCalledWith("c-1", "settlement");
+  });
+
+  it("describes one name, with the name in the button, and offers another description", async () => {
+    namesApi.describeName.mockResolvedValue({ description: "Keeps a tally stick." });
+    renderAt();
+    const drawer = await openDrawer("Names");
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Get names" }));
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Describe Wenna Stroud" }));
+    expect(namesApi.describeName).toHaveBeenCalledWith("c-1", { kind: "npc", style: "human-hearth", name: "Wenna Stroud" });
+    expect(await within(drawer).findByDisplayValue("Keeps a tally stick.")).toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Another description of Wenna Stroud" })).toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Describe Hunstan Lorimer" })).toBeInTheDocument();
+  });
+
+  it("has no Describe button when the campaign has no AI", async () => {
+    namesApi.fetchNameStyles.mockResolvedValue({ ...STYLES, ai_configured: false });
+    renderAt();
+    const drawer = await openDrawer("Names");
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Get names" }));
+    expect(await within(drawer).findByRole("button", { name: "Save Wenna Stroud to the wiki" })).toBeInTheDocument();
+    expect(within(drawer).queryByRole("button", { name: /^Describe/ })).not.toBeInTheDocument();
+  });
+
+  it("drops Describe everywhere when the server answers 409", async () => {
+    namesApi.describeName.mockRejectedValue(new ApiError("No AI is set up for this campaign.", 409));
+    renderAt();
+    const drawer = await openDrawer("Names");
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Get names" }));
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Describe Wenna Stroud" }));
+    await waitFor(() => expect(within(drawer).queryByRole("button", { name: /Describe/ })).not.toBeInTheDocument());
+  });
+
+  it("saves a name to the wiki as the canonical name on a sheet", async () => {
+    planningApi.saveCanonicalName.mockResolvedValue({});
+    renderAt();
+    const drawer = await openDrawer("Names");
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Get names" }));
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Save Wenna Stroud to the wiki" }));
+    expect(planningApi.saveCanonicalName).toHaveBeenCalledWith(
+      "s-14",
+      expect.objectContaining({ category: "npc", selected_name: "Wenna Stroud" }),
+    );
+    expect(await within(drawer).findByText("In the wiki as Wenna Stroud")).toBeInTheDocument();
+  });
+
+  it("says Quest Board has no names for a kind with no styles, and offers no button", async () => {
+    namesApi.fetchNameStyles.mockImplementation((c, k) =>
+      Promise.resolve(k === "concept" ? { kind: k, ai_configured: true, styles: [] } : STYLES),
+    );
+    renderAt();
+    const drawer = await openDrawer("Names");
+    await userEvent.selectOptions(await within(drawer).findByRole("combobox", { name: "Kind of name" }), "concept");
+    expect(await within(drawer).findByText("Quest Board has no names for concept yet.")).toBeInTheDocument();
+    expect(within(drawer).queryByRole("button", { name: "Get names" })).not.toBeInTheDocument();
+  });
+
+  it("says so, with Try again, when the set cannot be drawn", async () => {
+    namesApi.makeNameSet.mockRejectedValue(new ApiError("Something broke.", 500));
+    renderAt();
+    const drawer = await openDrawer("Names");
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Get names" }));
+    expect(await within(drawer).findByText("That did not work")).toBeInTheDocument();
+    expect(within(drawer).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });
 

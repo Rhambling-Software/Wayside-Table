@@ -38,7 +38,6 @@ vi.mock("../../api/shelf.js", () => ({ fetchShelf: vi.fn(), updateShelfCard: vi.
 vi.mock("../../api/planning.js", () => ({
   fetchArcs: vi.fn(() => Promise.resolve([])),
   fetchQuestPages: vi.fn(() => Promise.resolve([])),
-  triggerNamePrefetch: vi.fn(() => Promise.resolve({})),
 }));
 vi.mock("../../api/campaigns.js", () => ({
   fetchLoreEntriesPage: vi.fn(() => Promise.resolve({ items: [], total: 0 })),
