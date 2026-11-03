@@ -3,12 +3,35 @@
  * and the rules.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router";
 import { Find } from "./Find.jsx";
 import { searchCampaign } from "../../api/search.js";
+import * as packsApi from "../../api/contentPacks.js";
 
 vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn() }));
+vi.mock("../../api/contentPacks.js", () => ({
+  fetchRuleKinds: vi.fn(),
+  fetchRulesPage: vi.fn(),
+  fetchRulesFilters: vi.fn(),
+}));
+
+const KINDS = {
+  kinds: [
+    { kind: "creature", label: "Creatures", count: 568 },
+    { kind: "spell", label: "Spells", count: 1486 },
+  ],
+  packs: [{ id: "p1", name: "Core" }],
+  gm_only_total: 0,
+};
+const ADDER = { id: "ref-1", name: "Blackfen adder", kind: "creature", level: 3, summary: "A marsh snake.", source: { pack_name: "Core" } };
+const PAGE = { total: 1, page: 1, per_page: 50, capped: false, level_range: { min: -1, max: 25 }, items: [ADDER] };
+
+function Where() {
+  const loc = useLocation();
+  return <output data-testid="where">{loc.pathname + loc.search}</output>;
+}
 
 const cards = [
   { id: "c1", snapshot: { kind: "generation", tool_id: "instant_npc", title: "Ravenshade", output: {} } },
@@ -20,15 +43,18 @@ function renderFind(props = {}) {
   const onOpenEntry = vi.fn();
   const onClose = vi.fn();
   render(
-    <Find
-      cards={cards}
-      numbers={new Map([["c1", 1]])}
-      campaignId="camp1"
-      onPickCard={onPickCard}
-      onOpenEntry={onOpenEntry}
-      onClose={onClose}
-      {...props}
-    />,
+    <MemoryRouter initialEntries={["/campaigns/camp1/sessions/s1/table"]}>
+      <Find
+        cards={cards}
+        numbers={new Map([["c1", 1]])}
+        campaignId="camp1"
+        onPickCard={onPickCard}
+        onOpenEntry={onOpenEntry}
+        onClose={onClose}
+        {...props}
+      />
+      <Where />
+    </MemoryRouter>,
   );
   return { onPickCard, onOpenEntry, onClose };
 }
@@ -36,6 +62,9 @@ function renderFind(props = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   searchCampaign.mockResolvedValue({ items: [] });
+  packsApi.fetchRuleKinds.mockResolvedValue(KINDS);
+  packsApi.fetchRulesPage.mockResolvedValue(PAGE);
+  packsApi.fetchRulesFilters.mockResolvedValue({ filters: [], sorts: [] });
 });
 
 describe("Find", () => {
@@ -168,5 +197,76 @@ describe("Find", () => {
     expect(row.parentElement).toHaveClass("find__item");
     expect(row.parentElement.parentElement).toHaveClass("find__results");
     expect(Array.from(row.children).map((el) => el.className)).toEqual(["find__t", "find__badge", "find__meta"]);
+  });
+
+  describe("Browse the rules (#1243, D316)", () => {
+    const browse = () => screen.getByRole("button", { name: "Browse the rules ›" });
+
+    it("is offered with nothing typed, and not without a rules system", () => {
+      renderFind({ systemKey: "pf2e" });
+      expect(browse()).toBeInTheDocument();
+      cleanup();
+      renderFind({ systemKey: null });
+      expect(screen.queryByRole("button", { name: "Browse the rules ›" })).not.toBeInTheDocument();
+    });
+
+    it("sits under the results, outside the listbox, when there are rules hits", async () => {
+      searchCampaign.mockResolvedValue({
+        items: [{ id: "r1", kind: "rule", title: "Marsh viper", line: "Creature 2" }],
+      });
+      renderFind({ systemKey: "pf2e" });
+      await userEvent.type(screen.getByRole("combobox"), "viper");
+      expect(await screen.findByText("In the rules", { exact: true })).toBeInTheDocument();
+      expect(screen.getByRole("listbox")).not.toContainElement(browse());
+    });
+
+    it("shows the kinds, then a kind's list, and the URL does not change", async () => {
+      renderFind({ systemKey: "pf2e" });
+      const before = screen.getByTestId("where").textContent;
+      await userEvent.click(browse());
+      expect(packsApi.fetchRuleKinds).toHaveBeenCalledWith("pf2e", "camp1", expect.anything());
+      expect(await screen.findByRole("button", { name: /Creatures/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Spells/ })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: /Creatures/ }));
+      expect(await screen.findByRole("button", { name: /Blackfen adder/ })).toBeInTheDocument();
+      expect(packsApi.fetchRulesPage).toHaveBeenCalledWith("pf2e", "camp1", expect.objectContaining({ kind: "creature" }));
+      expect(screen.getByRole("heading", { name: "Creatures" })).toHaveFocus();
+      expect(screen.getByTestId("where").textContent).toBe(before);
+    });
+
+    it("choosing a row opens it in the table's preview and closes, as a rules hit does", async () => {
+      const { onOpenEntry, onClose } = renderFind({ systemKey: "pf2e" });
+      await userEvent.click(browse());
+      await userEvent.click(await screen.findByRole("button", { name: /Creatures/ }));
+      await userEvent.click(await screen.findByRole("button", { name: /Blackfen adder/ }));
+      expect(onOpenEntry).toHaveBeenCalledWith({ kind: "rule", id: "ref-1", title: "Blackfen adder" });
+      expect(onClose).toHaveBeenCalled();
+    });
+
+    it("Back puts the search back as it was, with focus on Browse", async () => {
+      renderFind({ systemKey: "pf2e" });
+      const box = screen.getByRole("combobox");
+      await userEvent.type(box, "w{ArrowDown}");
+      const active = screen.getByRole("combobox").getAttribute("aria-activedescendant");
+      await userEvent.click(browse());
+      expect(await screen.findByRole("button", { name: /Creatures/ })).toBeInTheDocument();
+      expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "‹ Back to the search" }));
+      expect(screen.getByRole("combobox")).toHaveValue("w");
+      expect(screen.getByRole("combobox")).toHaveAttribute("aria-activedescendant", active);
+      expect(browse()).toHaveFocus();
+    });
+
+    it("Escape goes back to the search first and closes the dialog second", async () => {
+      const { onClose } = renderFind({ systemKey: "pf2e" });
+      await userEvent.click(browse());
+      await userEvent.click(await screen.findByRole("button", { name: /Creatures/ }));
+      await screen.findByRole("button", { name: /Blackfen adder/ });
+      await userEvent.keyboard("{Escape}");
+      expect(screen.getByRole("combobox")).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+      await userEvent.keyboard("{Escape}");
+      expect(onClose).toHaveBeenCalled();
+    });
   });
 });

@@ -1065,6 +1065,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           cards={cards}
           numbers={numbers}
           campaignId={campaignId}
+          systemKey={campaign?.game_system_ref?.key ?? null}
           onPickCard={pickOnStage}
           onOpenEntry={(entry) => setPreview(entry)}
           onClose={() => setPalette(false)}
