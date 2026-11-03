@@ -589,6 +589,10 @@ def _cleanse_atlas(atlas: Any, chosen: set[str]) -> dict | None:
         return None
     out = dict(atlas)
     out["trail"] = []
+    # A page that shows a map keeps it only if the page was copied.
+    out["page_maps"] = {
+        k: v for k, v in (atlas.get("page_maps") or {}).items() if k in chosen
+    }
     out["markers"] = [
         {
             **m,

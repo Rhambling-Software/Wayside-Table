@@ -128,10 +128,14 @@ async def export_atlas(
     session_key: dict[uuid.UUID, str],
     party_key: dict[uuid.UUID, str],
     main_party: uuid.UUID | None,
+    image_maps: dict[uuid.UUID, uuid.UUID] | None = None,
 ) -> tuple[dict, list[files_archive.ExportFile]]:
     """``(the "atlas" section, the maps' original images)``. The three
     ``*_key`` maps are the keys the export gave its pages, sessions and
-    parties; *lore_key* names the pages in the bin as well, which travel."""
+    parties; *lore_key* names the pages in the bin as well, which travel.
+    *image_maps* is ``{page id: map id}`` for the pages that show a map as
+    their picture (#1279); it goes out as ``page_maps``, ``{page key: map
+    key}``, for the maps the file carries."""
     atlases = (
         await db.scalars(
             select(Atlas)
@@ -281,6 +285,11 @@ async def export_atlas(
         }
 
     section = {
+        "page_maps": {
+            lore_key[page_id]: map_key[map_id]
+            for page_id, map_id in (image_maps or {}).items()
+            if page_id in lore_key and map_id in map_key
+        },
         "atlases": [
             {
                 "key": atlas_key[a.id],
@@ -408,6 +417,8 @@ class Plan:
     markers: list[MarkerPlan] = field(default_factory=list)
     links: list[LinkPlan] = field(default_factory=list)
     trail: list[StopPlan] = field(default_factory=list)
+    #: ``{page key: map key}``: the pages that show a map as their picture.
+    page_maps: dict[str, str] = field(default_factory=dict)
 
 
 def narrowed(audience: Any) -> str:
@@ -584,7 +595,21 @@ def plan(raw: Any, tally: files_archive.Tally | None = None) -> Plan:
             )
         )
 
-    return Plan(atlases=atlases, maps=maps, markers=markers, links=links, trail=trail)
+    page_maps: dict[str, str] = {}
+    if isinstance(section.get("page_maps"), dict):
+        for page_key, map_key in section["page_maps"].items():
+            wanted_map = J.key(map_key)
+            if isinstance(page_key, str) and wanted_map is not None:
+                page_maps[page_key] = wanted_map
+
+    return Plan(
+        atlases=atlases,
+        maps=maps,
+        markers=markers,
+        links=links,
+        trail=trail,
+        page_maps=page_maps,
+    )
 
 
 async def write(
