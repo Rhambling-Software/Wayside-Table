@@ -549,6 +549,12 @@ async def prototype_lane6h() -> FileResponse:
     return _asset("prototype", "lane6h.html", media_type="text/html; charset=utf-8")
 
 
+@app.api_route("/prototype/lane6i", **ASSET, response_class=HTMLResponse)
+async def prototype_lane6i() -> FileResponse:
+    """Lane 6i (#1279): the wiki page's infobox -- suggested facts by type, a caption, a map as the picture."""
+    return _asset("prototype", "lane6i.html", media_type="text/html; charset=utf-8")
+
+
 @app.api_route("/prototype/lane7", **ASSET, response_class=HTMLResponse)
 async def prototype_lane7() -> FileResponse:
     """Lane 7 (#659): Admin -- ADMIN-1 to ADMIN-14."""
