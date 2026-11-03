@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — names in Prep</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid--full { grid-template-columns: minmax(0, 1fr); }
+.grid + .grid, .ask + .grid { margin-top: var(--sp-6); }
+.grid + .ask { margin-top: var(--sp-5); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box { position: relative; background: var(--paper); border: 1px solid var(--rule-strong); border-radius: var(--r-3); overflow: hidden; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+.bed { padding: var(--sp-5); }
+
+
+/* ── The drawer (Prep's tool drawer, as lane 6h drew it) ─────────────── */
+.panelbed { padding: var(--sp-5); background: var(--paper-sunk); }
+.drw { width: min(27rem, 100%); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); padding: var(--sp-3); }
+.shot--phone .drw { width: 100%; }
+.drw__head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--sp-3); }
+.drw__pick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); }
+.shot--phone .drw__pick { grid-template-columns: minmax(0, 1fr); }
+.drw__pick label { display: grid; gap: .25rem; min-width: 0; font: 600 var(--step--1)/1.2 var(--sans); color: var(--ink-soft); }
+.drw__pick select { width: 100%; }
+.nms { list-style: none; margin: 0 0 var(--sp-3); padding: 0; border-top: 1px solid var(--rule); }
+.nms li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem var(--sp-3); align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--rule); }
+.nms__name { font: 600 var(--step-0)/1.3 var(--serif); min-width: 0; overflow-wrap: anywhere; }
+.nms__acts { display: flex; gap: var(--sp-3); font-size: var(--step--1); white-space: nowrap; }
+.nms__line { grid-column: 1 / -1; display: grid; gap: .3rem; }
+.nms__line textarea { width: 100%; font: var(--step--1)/1.45 var(--serif); }
+.nms__line .linkish { justify-self: start; font-size: var(--step--1); }
+.nms li.is-done .nms__acts { color: var(--ok, var(--accent-ink)); }
+.drw__acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.drw__acts .quiet { margin-left: auto; }
+.quiet { margin: 0; font-size: var(--step--1); color: var(--ink-faint); }
+.empty { padding: var(--sp-4) var(--sp-3); text-align: center; color: var(--ink-soft); font-size: var(--step--1); border: 1px dashed var(--rule-strong); border-radius: var(--r-2); }
+.busy { display: flex; gap: var(--sp-2); align-items: center; font-size: var(--step--1); color: var(--ink-soft); }
+/* The kinds-and-styles table */
+.ft { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+.ft th, .ft td { text-align: left; vertical-align: top; padding: var(--sp-2) var(--sp-3) var(--sp-2) 0; border-bottom: 1px solid var(--rule); }
+.ft thead th { font: 600 var(--step--1)/1.2 var(--sans); color: var(--ink-soft); }
+.ft tbody th { white-space: nowrap; font-weight: 600; }
+.ft td { line-height: 1.6; }
+.styles { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; font-size: var(--step--1); }
+.styles b { display: block; font: 600 var(--step--2)/1.2 var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--ink-faint); margin-top: var(--sp-2); }
+.styles b:first-child { margin-top: 0; }
+@media (max-width: 640px) { .grid--pair, .grid { grid-template-columns: minmax(0, 1fr); } .shot--phone .shot__box { width: 100%; } .drw__pick { grid-template-columns: minmax(0, 1fr); } }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · v4.7.0 · Names in Prep (#1257)</span>
+      <h1>Names in Prep</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">Prep’s Names drawer stops asking an AI for names. Names come from Quest Board’s own lists, the ones rated on
+    the names page: pick the kind of page, then a style, and get ten. An AI, if the campaign has one, only ever writes a line
+    about a name you’ve picked.</p>
+  <p class="intro">Reviewer’s note: a name is never offered twice in a campaign, and never one that is already a page’s title or
+    alias there (Quest Board remembers what it has shown; no tokens). Within a set, no two names share a first letter or an
+    ending where it can help it. A Pathfinder 2e campaign; the names below are real draws from the generator.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#drawer">The drawer</a>
+    <a href="#kinds">Other kinds</a>
+    <a href="#states">No AI, a line, nothing to offer</a>
+    <a href="#phone">On a phone</a>
+    <a href="#styles">Which styles each kind offers</a>
+    <a href="#open">To decide</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+
+  <p class="intro" style="margin-top: var(--sp-6)">
+    Also here: <a href="../names">the names page</a> · <a href="lane6k">6k, Fill it in</a> · <a href=".">the prototype index</a>.
+  </p>
+</div>
+
+<script>
+(function () {
+'use strict';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}"${o && o.label ? ` aria-label="${esc(o.label)}"` : ''}>${t}</button>`;
+const shot = (cap, note, inner, cls) => `<div class="shot ${cls || ''}"><div class="shot__cap">${cap}</div>${note ? `<div class="shot__note">${note}</div>` : ''}<div class="shot__box">${inner}</div></div>`;
+const SECTIONS = [];
+const D = {"hearth": ["Hunstan Lorimer", "Ranrun Thatcher", "Walhild Dyer", "Cuthburga Pencombe", "Tidward Blackley", "Stanric Pikemere", "Oswyn Hobwood", "Edmund Elderwood", "Godston Duncote", "Kenhelm Fletcher"], "city": ["Norden", "Great Marholm", "Port Arle", "Caelwick", "Ostmere", "Sarstow", "Holford", "Quencaster", "Dunthorpe", "Wexwold"], "company": ["The Iron Scale Chandlery", "Wrenley & Blackham", "Pell's Remedies", "The Northvale Trading Company", "The Royal Inner Sea Company", "The Hazelwood Carting Company", "Lingate & Kemp, Haulers", "The Midland Mercantile Company", "Tanner Brewery", "The Seven Ports Mining Company"], "catfolk": ["Amala Still-Stride", "Pashri Soft-Claw", "Feylo Long-Ear", "Shassa Moon-Purr", "Olloren Warm-Pounce", "Lirya Dust-Leap"]};
+
+/* What each kind offers, in the order the Style list shows it (system first for people). */
+const PF2E = ['Human: Hearthland', 'Human: Sunreach', 'Human: Northmarch', 'Elvish', 'Dwarvish', 'Gnomish', 'Goblin', 'Halfling', 'Orcish', 'Catfolk', 'Kitsune', 'Kobold', 'Leshy', 'Ratfolk', 'Tengu'];
+const OTHER_PEOPLE = ['Dragonborn', 'Tiefling'];
+const STYLES = {
+  'NPC': null, 'Player Character': null,
+  'Settlement': ['Hamlets & villages', 'Towns', 'Cities', 'Streets, districts & landmarks', 'Temples & shrines'],
+  'Country': ['Countries & realms'],
+  'Geography': ['Forests & woods', 'Mountains & hills', 'Caves & the deep', 'Rivers, lakes & falls', 'Coasts & seas', 'Marshes, moors & plains'],
+  'Organization': ['Guilds', 'Companies', 'Orders & secret societies', 'Noble houses'],
+  'Business': ['Companies', 'Taverns', 'Inns & lodgings'],
+  'Deity': ['Deities & saints'],
+  'Historical Event': ['Battles & historical events', 'Festivals & holidays'],
+  'Artifact': ['Magic items & named weapons', 'Small boats', 'Merchant ships', 'Warships'],
+  'Creature': ['Horses & animals'],
+  'Document': ['Books, scrolls & documents'],
+  'Concept': [], 'Quest': []
+};
+const KINDS = Object.keys(STYLES);
+const kindSel = k => `<label>Kind of name<select class="field">${KINDS.map(x => `<option${x === k ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`;
+function styleSel(kind, pick) {
+  if (STYLES[kind] === null) {
+    return `<label>Style<select class="field"><optgroup label="Pathfinder 2e">${PF2E.map(s => `<option${s === pick ? ' selected' : ''}>${esc(s)}</option>`).join('')}</optgroup><optgroup label="Other peoples">${OTHER_PEOPLE.map(s => `<option${s === pick ? ' selected' : ''}>${esc(s)}</option>`).join('')}</optgroup></select></label>`;
+  }
+  const list = STYLES[kind];
+  if (!list.length) return `<label>Style<select class="field" disabled><option>None yet</option></select></label>`;
+  return `<label>Style<select class="field">${list.map(s => `<option${s === pick ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></label>`;
+}
+function rows(names, o) {
+  o = o || {};
+  return `<ul class="nms">${names.map((n, i) => {
+    const line = o.lineAt === i ? `<div class="nms__line"><textarea class="field" rows="2" aria-label="Description of ${esc(n)}">${esc(o.line)}</textarea><button type="button" class="linkish">Another description</button></div>` : '';
+    const done = o.savedAt === i;
+    const acts = done ? `<span>In the wiki as ${esc(n)}</span>`
+      : `<button type="button" class="linkish" aria-label="Save ${esc(n)} to the wiki">Save to the wiki</button>${o.noAi || o.lineAt === i ? '' : `<button type="button" class="linkish" aria-label="Describe ${esc(n)}">Describe</button>`}`;
+    return `<li${done ? ' class="is-done"' : ''}><span class="nms__name">${esc(n)}</span><span class="nms__acts">${acts}</span>${line}</li>`;
+  }).join('')}</ul>`;
+}
+const acts = () => `<div class="drw__acts">${b('Another set', { primary: true })}${b('Keep it')}${b('Copy')}</div>`;
+const drawer = (inner) => `<div class="panelbed"><section class="drw" aria-label="Names"><div class="drw__head"><b>Names</b>${b('Close', { ghost: true })}</div>${inner}</section></div>`;
+const pick = (kind, style) => `<div class="drw__pick">${kindSel(kind)}${styleSel(kind, style)}</div>`;
+
+SECTIONS.push(`<section class="screen" id="drawer">
+  <div class="screen__head"><span class="sid">PREP-3</span><h2>The drawer</h2></div>
+  <p class="screen__cap">Kind of name as today, and a Style that changes with it. For people the campaign’s own system comes
+    first. Ten names, each with Save to the wiki (a page of that kind, as today) and Describe, which asks the AI for a line
+    about that one name. Another set draws ten more, none seen before in this campaign.</p>
+  <div class="grid grid--pair">
+    ${shot('An NPC, Human: Hearthland', 'Before anything is pressed.', drawer(pick('NPC', 'Human: Hearthland') + rows(D.hearth) + acts()))}
+    ${shot('After Describe and a save', 'Cuthburga Pencombe has a line, editable as today; Tidward Blackley is in the wiki.', drawer(pick('NPC', 'Human: Hearthland') + rows(D.hearth, { lineAt: 3, line: 'A widowed miller who still keeps her late husband’s accounts in his hand, and lends to no one twice.', savedAt: 4 }) + acts()))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="kinds">
+  <div class="screen__head"><span class="sid">PREP-3</span><h2>Other kinds</h2></div>
+  <p class="screen__cap">The Style list is the names page’s kinds for that page type: settlements by size, businesses as
+    Companies, Taverns or Inns, and so on (the table below has them all).</p>
+  <div class="grid grid--pair">
+    ${shot('A Settlement, Cities', '', drawer(pick('Settlement', 'Cities') + rows(D.city) + acts()))}
+    ${shot('A Business, Companies', '', drawer(pick('Business', 'Companies') + rows(D.company) + acts()))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="states">
+  <div class="screen__head"><span class="sid">PREP-3</span><h2>No AI, a line, nothing to offer</h2></div>
+  <p class="screen__cap">With no AI set up, the names are the same and Describe isn’t there; nothing says why. A kind the lists
+    don’t cover yet says so, plainly, in place of the names.</p>
+  <div class="grid grid--pair">
+    ${shot('No AI in this campaign', 'Only Save to the wiki on each row.', drawer(pick('Settlement', 'Cities') + rows(D.city.slice(0, 6), { noAi: true }) + acts()))}
+    ${shot('A Concept', 'No lists for concepts yet.', drawer(pick('Concept') + `<p class="empty">Quest Board has no names for concepts yet.</p>`))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="phone">
+  <div class="screen__head"><span class="sid">PREP-3</span><h2>On a phone</h2></div>
+  <p class="screen__cap">Kind and Style stack; each row keeps its name and actions together.</p>
+  <div class="grid">${shot('Catfolk, 390 px', '', drawer(pick('NPC', 'Catfolk') + rows(D.catfolk) + acts()), 'shot--phone')}</div>
+</section>`);
+
+const styleList = k => STYLES[k] === null
+  ? `<ul class="styles"><li><b>Pathfinder 2e</b>${PF2E.join(' · ')}</li><li><b>Other peoples</b>${OTHER_PEOPLE.join(' · ')}</li></ul><p class="quiet" style="margin-top:var(--sp-2)">In a 5e campaign, Dragonborn and Tiefling come first with the shared peoples; Pathfinder’s own ancestries move to Other peoples.</p>`
+  : (STYLES[k].length ? esc(STYLES[k].join(' · ')) : '<span class="quiet">None yet</span>');
+SECTIONS.push(`<section class="screen" id="styles">
+  <div class="screen__head"><span class="sid">DATA</span><h2>Which styles each kind offers</h2></div>
+  <div class="grid grid--full">${shot('Kind of name → Style', '', `<div class="bed"><table class="ft"><thead><tr><th scope="col">Kind of name</th><th scope="col">Styles, in order</th></tr></thead><tbody>${KINDS.map(k => `<tr><th scope="row">${esc(k)}</th><td>${styleList(k)}</td></tr>`).join('')}</tbody></table></div>`)}</div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="open">
+  <div class="screen__head"><h2>To decide</h2></div>
+  <div class="ask"><p><b>1. The order of the Style list.</b> As drawn: the campaign system’s peoples first (humans, then the
+    common ancestries, then the rarer ones), other systems’ peoples after; for places, smallest to largest. Change any order.</p></div>
+  <div class="ask"><p><b>2. Does “A feel, if you want one” stay?</b> Today it steers the AI’s names. With names from lists it
+    could only steer the AI’s line for Describe. As drawn, it’s gone; Style does its job.</p></div>
+  <div class="ask"><p><b>3. How many names a set?</b> As drawn, ten (today it’s four with a feel, more without).</p></div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+  document.querySelector('.bar').style.display = 'none';
+})();
+
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) { document.documentElement.setAttribute('data-look', l.dataset.lookBtn); try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {} sync(); return; }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) { document.documentElement.setAttribute('data-theme', t.dataset.theme); try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {} window.__qbMode(); sync(); }
+});
+sync();
+})();
+</script>
+</body>
+</html>
