@@ -29,10 +29,13 @@ from app.models.session_attendance import SessionAttendance
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = BACKEND_ROOT / "alembic" / "versions" / "8d4e5f6a7b8c_parties_items.py"
+#: A later migration with a foreign key to ``maps`` (#1279), which this one's
+#: downgrade drops. The real chain downgrades it first, so the round trip does.
+LATER = BACKEND_ROOT / "alembic" / "versions" / "e1279a0b1c2d_page_infobox.py"
 
 
-def _module():
-    spec = util.spec_from_file_location("m8d4e5f6a7b8c", MIGRATION)
+def _module(path=MIGRATION, name="m8d4e5f6a7b8c"):
+    spec = util.spec_from_file_location(name, path)
     module = util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -82,12 +85,19 @@ async def _run(db, step: str | None = None, fn=None):
     module = _module()
     conn = await db.connection()
 
+    later = _module(LATER, "me1279") if step in ("upgrade", "downgrade") else None
+
     def apply(sync_conn):
         if fn is not None:
             return fn(module, sync_conn)
         context = MigrationContext.configure(sync_conn)
         with Operations.context(context):
-            return getattr(module, step)()
+            if step == "downgrade":
+                later.downgrade()
+            result = getattr(module, step)()
+            if step == "upgrade":
+                later.upgrade()
+            return result
 
     return await conn.run_sync(apply)
 
