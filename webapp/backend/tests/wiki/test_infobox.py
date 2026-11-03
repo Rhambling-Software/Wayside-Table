@@ -17,7 +17,6 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
-import pytest
 from sqlalchemy import select
 
 from app.models.content_pack import ContentPack
@@ -247,8 +246,8 @@ async def test_a_characters_player_comes_with_their_pronouns(api, world, db):
 
 
 async def _sheet_page(api, db, world) -> LoreEntry:
-    """Ossian's page, its pf2e sheet, and its fields' audiences: the class
-    the GMs', the level and the ancestry the table's."""
+    """Ossian's page, its pf2e sheet, and its fields' audiences: the class kept to its player and the GMs,
+    the level and the ancestry the table's."""
     await _system(db, world, "pf2e")
     page = await _page(db, world, "Ossian Vale", LoreType.player_character)
     world.characters["Ossian Vale"].lore_entry_id = page.id
@@ -264,7 +263,7 @@ async def _sheet_page(api, db, world) -> LoreEntry:
             "expected_version": sheet["version"],
             "data": {"class": "Rogue", "ancestry": "Human", "level": 3},
             "visibility": {
-                "class": {"kind": "gm"},
+                "class": {"kind": "mine"},
                 "level": {"kind": "table"},
                 "ancestry": {"kind": "table"},
             },
@@ -274,9 +273,7 @@ async def _sheet_page(api, db, world) -> LoreEntry:
     return page
 
 
-async def test_sheet_values_are_shown_to_those_who_may_read_that_field(
-    api, world, db
-):
+async def test_sheet_values_are_shown_to_those_who_may_read_that_field(api, world, db):
     page = await _sheet_page(api, db, world)
     # The GM and the character's player read the whole sheet.
     for who in ("dana", "priya"):
@@ -304,7 +301,9 @@ async def test_a_sheet_the_reader_may_not_read_gives_no_values(api, world, db):
     assert {"Class", "Level", "Ancestry"} <= set(_known(await _read(api, "dana", page)))
     known = _known(await _read(api, "marcus", page))
     assert not {"Class", "Level", "Ancestry"} & set(known)
-    assert not {"Class", "Level", "Ancestry"} & set(_known(await _read(api, "ade", page)))
+    assert not {"Class", "Level", "Ancestry"} & set(
+        _known(await _read(api, "ade", page))
+    )
 
 
 # ── map ──────────────────────────────────────────────────────────────────────
@@ -316,7 +315,16 @@ async def test_a_places_region_is_a_map_the_reader_may_view(api, world, db):
     secret = await _map(db, world, atlas, "The drowned coast", 0, audience_kind="gm")
     open_ = await _map(db, world, atlas, "The Saltmarsh Coast", 5)
     for m in (secret, open_):
-        db.add(MapMarker(map_id=m.id, x=0.1, y=0.2, kind="place", label="K", lore_entry_id=town.id))
+        db.add(
+            MapMarker(
+                map_id=m.id,
+                x=0.1,
+                y=0.2,
+                kind="place",
+                label="K",
+                lore_entry_id=town.id,
+            )
+        )
     await db.flush()
     # The GM reads the first map by order; a player may not view it, so reads
     # the next.
@@ -348,7 +356,11 @@ async def test_a_map_in_a_gm_only_atlas_or_the_bin_gives_no_region(api, world, d
     town = await _page(db, world, "Kettlebridge", LoreType.settlement)
     atlas = await _atlas(db, world, audience_kind="gm")
     m = await _map(db, world, atlas, "Prep")
-    db.add(MapMarker(map_id=m.id, x=0.1, y=0.2, kind="place", label="K", lore_entry_id=town.id))
+    db.add(
+        MapMarker(
+            map_id=m.id, x=0.1, y=0.2, kind="place", label="K", lore_entry_id=town.id
+        )
+    )
     await db.flush()
     assert "Region" not in _known(await _read(api, "marcus", town))
     atlas.audience_kind = "table"
@@ -363,7 +375,9 @@ async def test_a_map_in_a_gm_only_atlas_or_the_bin_gives_no_region(api, world, d
 async def test_image_map_is_hidden_from_a_reader_who_may_not_view_it(api, world, db):
     atlas = await _atlas(db, world)
     secret = await _map(db, world, atlas, "The drowned coast", audience_kind="gm")
-    town = await _page(db, world, "Kettlebridge", LoreType.settlement, image_map_id=secret.id)
+    town = await _page(
+        db, world, "Kettlebridge", LoreType.settlement, image_map_id=secret.id
+    )
     assert (await _read(api, "dana", town))["image_map"] == {
         "id": str(secret.id),
         "atlas_id": str(atlas.id),
@@ -373,13 +387,17 @@ async def test_image_map_is_hidden_from_a_reader_who_may_not_view_it(api, world,
 
     secret.audience_kind = "table"
     await db.flush()
-    assert (await _read(api, "marcus", town))["image_map"]["name"] == "The drowned coast"
+    assert (await _read(api, "marcus", town))["image_map"][
+        "name"
+    ] == "The drowned coast"
 
 
 async def test_image_map_is_hidden_when_its_atlas_is_narrower(api, world, db):
     atlas = await _atlas(db, world, audience_kind="gm")
     m = await _map(db, world, atlas, "Prep")
-    town = await _page(db, world, "Kettlebridge", LoreType.settlement, image_map_id=m.id)
+    town = await _page(
+        db, world, "Kettlebridge", LoreType.settlement, image_map_id=m.id
+    )
     assert (await _read(api, "marcus", town))["image_map"] is None
     assert (await _read(api, "dana", town))["image_map"] is not None
 
@@ -387,7 +405,9 @@ async def test_image_map_is_hidden_when_its_atlas_is_narrower(api, world, db):
 async def test_a_map_in_the_bin_is_no_picture(api, world, db):
     atlas = await _atlas(db, world)
     m = await _map(db, world, atlas, "Gone", deleted_at=T0)
-    town = await _page(db, world, "Kettlebridge", LoreType.settlement, image_map_id=m.id)
+    town = await _page(
+        db, world, "Kettlebridge", LoreType.settlement, image_map_id=m.id
+    )
     assert (await _read(api, "dana", town))["image_map"] is None
 
 
@@ -427,7 +447,12 @@ async def test_rules_fields_come_from_the_entry_the_page_is_based_on(api, world,
         game_system_service.PF2E_SYSTEM_ID,
         level=5,
         traits=["magical", "rare"],
-        fields={"rarity": "Rare", "bulk": 1, "usage": "held in 1 hand", "price_cp": 12500},
+        fields={
+            "rarity": "Rare",
+            "bulk": 1,
+            "usage": "held in 1 hand",
+            "price_cp": 12500,
+        },
     )
     page = await _page(
         db, world, "The Starfall Blade", LoreType.artifact,
@@ -664,3 +689,31 @@ async def test_the_suggested_facts_read_with_a_page_knows_its_values(api, world,
 
 async def test_the_json_is_valid_utf8_text():
     json.loads(wiki_facts.FACTS_FILE.read_text(encoding="utf-8"))
+
+
+async def test_a_gm_only_stored_fact_never_lets_the_known_value_stand_in(
+    api, world, db
+):
+    npc = await _page(db, world, "Ysolde Marsh", LoreType.npc)
+    db.add(LoreSessionAppearance(lore_entry_id=npc.id, session_id=world.played.id))
+    await db.flush()
+    r = await api(
+        "dana",
+        "PATCH",
+        f"{_base(world)}/lore/{npc.id}",
+        json={
+            "sidebar_fields": [
+                {"label": "last SEEN", "value": "Session 99", "visibility": "gm"}
+            ]
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert "Last seen" not in _known(r.json())  # the save's own answer
+    player = await _read(api, "marcus", npc)
+    assert player["sidebar_fields"] == []
+    known = _known(player)
+    assert "Last seen" not in known
+    assert "First met" in known  # the rest are still known
+    gm = await _read(api, "dana", npc)
+    assert [f["value"] for f in gm["sidebar_fields"]] == ["Session 99"]
+    assert "Last seen" not in _known(gm)

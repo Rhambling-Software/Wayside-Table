@@ -272,9 +272,9 @@ class LoreEntryUpdate(BaseModel):
     # it is not using.
     image_caption: str | None = Field(default=None, max_length=wiki_facts.MAX_CAPTION)
     image_map_id: uuid.UUID | None = None
-    facts_dismissed: list[Annotated[str, Field(max_length=wiki_facts.MAX_LABEL)]] | None = (
-        Field(default=None, max_length=wiki_facts.MAX_DISMISSED)
-    )
+    facts_dismissed: (
+        list[Annotated[str, Field(max_length=wiki_facts.MAX_LABEL)]] | None
+    ) = Field(default=None, max_length=wiki_facts.MAX_DISMISSED)
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
     audience: AudienceIn | None = None

@@ -23,7 +23,9 @@ async def _seed(db, world):
     atlas = Atlas(campaign_id=world.campaign.id, name="The Marches")
     db.add(atlas)
     await db.flush()
-    the_map = Map(campaign_id=world.campaign.id, atlas_id=atlas.id, name="Kettle Valley")
+    the_map = Map(
+        campaign_id=world.campaign.id, atlas_id=atlas.id, name="Kettle Valley"
+    )
     db.add(the_map)
     await db.flush()
     town = LoreEntry(
@@ -128,4 +130,3 @@ async def test_the_plan_reads_page_maps_and_ignores_what_is_not_text():
     assert plan.page_maps == {"0": "1"}
     assert atlas_archive.plan({"page_maps": [1, 2]}).page_maps == {}
     assert atlas_archive.plan(None).page_maps == {}
-

@@ -292,7 +292,9 @@ def _price(entry: ReferenceEntry) -> str:
     if isinstance(cp, (int, float)) and not isinstance(cp, bool) and cp > 0:
         gp, rest = divmod(int(cp), 100)
         sp, cp_ = divmod(rest, 10)
-        parts = [f"{n} {unit}" for n, unit in ((gp, "gp"), (sp, "sp"), (cp_, "cp")) if n]
+        parts = [
+            f"{n} {unit}" for n, unit in ((gp, "gp"), (sp, "sp"), (cp_, "cp")) if n
+        ]
         return ", ".join(parts)
     return ""
 
@@ -360,15 +362,21 @@ async def known_values(
             wanted.setdefault(source, set()).add(key)
     found: dict[str, dict] = {}
     if "sessions" in wanted:
-        found.update({f"sessions.{k}": v for k, v in (await _sessions(db, entry)).items()})
+        found.update(
+            {f"sessions.{k}": v for k, v in (await _sessions(db, entry)).items()}
+        )
     if "member" in wanted:
         found.update(
             {f"member.{k}": v for k, v in (await _member(db, entry, roster)).items()}
         )
     if "sheet" in wanted:
-        found.update({f"sheet.{k}": v for k, v in (await _sheet(db, entry, user)).items()})
+        found.update(
+            {f"sheet.{k}": v for k, v in (await _sheet(db, entry, user)).items()}
+        )
     if "map" in wanted:
-        found.update({f"map.{k}": v for k, v in (await _map(db, entry, viewer)).items()})
+        found.update(
+            {f"map.{k}": v for k, v in (await _map(db, entry, viewer)).items()}
+        )
     if "rules" in wanted:
         found.update(
             {
@@ -394,11 +402,22 @@ async def facts_out(
     (without a page there is nothing to know, and ``dismissed`` is empty)."""
     system = await campaign_system(db, campaign)
     gone = {d.casefold() for d in dismissed or []}
-    items = [i for i in list_for(system, entry_type) if i["label"].casefold() not in gone]
+    items = [
+        i for i in list_for(system, entry_type) if i["label"].casefold() not in gone
+    ]
     known: dict[str, dict] = {}
     if entry is not None:
+        # A stored, filled row with this label, whoever may read it, means the
+        # GM has written the value: a live value must never stand in for one a
+        # reader is not shown (a secret "Last seen" over the known one).
+        written = {
+            str(f.get("label") or "").strip().casefold()
+            for f in entry.sidebar_fields or []
+            if isinstance(f, dict) and str(f.get("value") or "").strip()
+        }
+        items_to_know = [i for i in items if i["label"].casefold() not in written]
         known = await known_values(
-            db, entry, items, viewer=viewer, roster=roster, user=user
+            db, entry, items_to_know, viewer=viewer, roster=roster, user=user
         )
     suggested = []
     for item in items:

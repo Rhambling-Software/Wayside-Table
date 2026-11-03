@@ -58,7 +58,9 @@ async def _run(engine, *steps) -> dict:
             await conn.execute(text(f"SET LOCAL search_path TO {schema}"))
             await conn.execute(text("CREATE TABLE maps (id UUID PRIMARY KEY)"))
             await conn.execute(text("CREATE TABLE lore_entries (id UUID PRIMARY KEY)"))
-            await conn.execute(text("INSERT INTO lore_entries VALUES (:i)"), {"i": page})
+            await conn.execute(
+                text("INSERT INTO lore_entries VALUES (:i)"), {"i": page}
+            )
             await conn.execute(text("INSERT INTO maps VALUES (:i)"), {"i": other_map})
             seen: dict = {"page": page, "map": other_map}
             for step in steps:
