@@ -12,7 +12,6 @@ and token accounting are only trustworthy if there is no way to run a tool
 without recording it.
 """
 
-import json
 from unittest.mock import AsyncMock, patch
 
 from httpx import AsyncClient
@@ -21,20 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
 from app.models.generation_result import (
-    GENERATION_STATUS_FAILED,
     GENERATION_STATUS_READY,
     GenerationResult,
 )
 from app.models.session import Session
-from app.providers.llm import LLMConfig
-
-_LLM_CFG = LLMConfig(
-    endpoint_url="https://api.openai.com/v1/chat/completions",
-    api_key="test-key",
-    model="gpt-4o-mini",
-    context_tokens=128_000,
-    provider="",
-)
 
 
 async def _rows(db: AsyncSession, campaign: Campaign) -> list[GenerationResult]:

@@ -159,7 +159,9 @@ def test_people_lead_with_the_campaign_systems_peoples():
 
 
 def test_each_kind_offers_its_styles_in_order():
-    assert styles_for_kind("npc", "dnd5e") == styles_for_kind("player_character", "dnd5e")
+    assert styles_for_kind("npc", "dnd5e") == styles_for_kind(
+        "player_character", "dnd5e"
+    )
     assert styles_for_kind("settlement") == [
         "village",
         "towns",

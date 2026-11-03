@@ -205,7 +205,9 @@ async def test_the_memory_is_not_shared_between_campaigns(
     assert not ({o["name"] for o in a} & {o["name"] for o in again})
     counts = {
         cid: await db.scalar(
-            select(func.count()).select_from(NameOffer).where(NameOffer.campaign_id == cid)
+            select(func.count())
+            .select_from(NameOffer)
+            .where(NameOffer.campaign_id == cid)
         )
         for cid in (campaign.id, other.id)
     }
@@ -429,4 +431,3 @@ async def test_canonical_name_save_accepts_a_null_prompt(
         },
     )
     assert resp.status_code == 200, resp.text
-

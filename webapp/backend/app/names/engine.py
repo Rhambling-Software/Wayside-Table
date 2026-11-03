@@ -103,7 +103,11 @@ def elf_says(w: str, max_len: int) -> bool:
     vowel, at most one vowel pair (qu is a consonant here), no awkward pair, and
     three syllables at most."""
     x = w.lower().replace("qu", "q")
-    if len(w) > max_len or re.search(r"[aeiouy]{3}", x) or re.search(r"([aeiouy])\1", x):
+    if (
+        len(w) > max_len
+        or re.search(r"[aeiouy]{3}", x)
+        or re.search(r"([aeiouy])\1", x)
+    ):
         return False
     if len(re.findall(r"[aeiouy]{2}", x)) > 1 or re.search(r"(ao|oa|eo|oe|uo)", x):
         return False
@@ -254,7 +258,11 @@ def make_goblin(g):
 
 def make_realm(g):
     name = tidy(g.pick(REALM.root) + g.pick(REALM.suf))
-    if re.search(r"[aeiouy]{3}", name, re.I) or not flows(name) or _REALM_WORDS.match(name):
+    if (
+        re.search(r"[aeiouy]{3}", name, re.I)
+        or not flows(name)
+        or _REALM_WORDS.match(name)
+    ):
         return None
     r = g.r()
     if r < 0.72:
@@ -323,7 +331,9 @@ def make_lodging(g):
         return f"The {g.pick(LODGE.who)}'s {g.pick(LODGE.rest)}"
     if r < 0.38:
         if g.r() < 0.75:
-            return "The Old " + g.pick(LODGE.house) + (" House" if g.r() < 0.6 else " Inn")
+            return (
+                "The Old " + g.pick(LODGE.house) + (" House" if g.r() < 0.6 else " Inn")
+            )
         return f"The Old {g.pick(LODGE.seat)} Inn"
     if r < 0.54:
         p = g.place("town")
@@ -380,7 +390,9 @@ def make_water(g):
     if r < 0.43:
         return "Loch " + g.river()
     if r < 0.63:
-        p = g.place_word(lambda w: not re.search(r"(mere|well|brook|mouth|pool|side)$", w))
+        p = g.place_word(
+            lambda w: not re.search(r"(mere|well|brook|mouth|pool|side)$", w)
+        )
         return p and f"{p} {g.pick(WATER.lake)}"
     if r < 0.76:
         return f"{g.pick(WATER.bare)} " + ("Lake" if g.r() < 0.75 else "Tarn")
@@ -436,7 +448,9 @@ def make_company(g):
     if r < 0.14:
         return f"{g.pick(COMPANY.given)}'s {g.pick(COMPANY.shop)}"
     if r < 0.24:
-        return f"The {g.pick(COMPANY.tag)} {g.pick(COMPANY.thing)} {g.pick(COMPANY.shop)}"
+        return (
+            f"The {g.pick(COMPANY.tag)} {g.pick(COMPANY.thing)} {g.pick(COMPANY.shop)}"
+        )
     # Family firms.
     if r < 0.38:
         f = g.surname()
@@ -495,7 +509,9 @@ def make_order(g):
         adj = g.pick(SOCIETY.adj) + " " if g.r() < 0.5 else ""
         return f"The {g.pick(SOCIETY.who)} of the {adj}{g.pick(SOCIETY.noun)}"
     if r < 0.76:
-        body = g.pick(["Brotherhood", "Sisterhood", "Society", "Fellowship", "Covenant"])
+        body = g.pick(
+            ["Brotherhood", "Sisterhood", "Society", "Fellowship", "Covenant"]
+        )
         return f"The {body} of the {g.pick(SOCIETY.adj)} {g.pick(SOCIETY.noun)}"
     return f"The {g.pick(SOCIETY.adj)} {g.pick(SOCIETY.noun)}"
 
@@ -698,7 +714,9 @@ def make_house(g):
     elif r < 0.74:
         m = f"{g.pick(HOUSE.adj)} in {g.pick(_MOTTO_TROUBLES)}"
     elif r < 0.86:
-        m = "First to the " + g.pick(["Wall", "Gate", "Breach", "Field", "Bridge", "Fire"])
+        m = "First to the " + g.pick(
+            ["Wall", "Gate", "Breach", "Field", "Bridge", "Fire"]
+        )
     else:
         m = g.pick(_MOTTOS)
     return f"House {n} of {seat} — {m}"
@@ -710,7 +728,7 @@ def make_deity(g):
         d = g.deity_name()
         return d and f"{d} the {g.pick(DEITY.thing)}-{g.pick(DEITY.doer)}"
     if r < 0.48:
-        return f"The {g.pick(DEITY.title)} of {g.pick(DEITY.realm)}"
+        return f"The {g.pick(DEITY.epithet)} of {g.pick(DEITY.realm)}"
     if r < 0.62:
         e = g.deity_name()
         return e and f"{e} of the {g.pick(DEITY.of)}"
@@ -818,5 +836,7 @@ def make_festival(g):
 
 #: style id → its ``make`` function. Ids and order are the catalogue's.
 MAKERS = {
-    name[len("make_") :]: fn for name, fn in globals().items() if name.startswith("make_")
+    name[len("make_") :]: fn
+    for name, fn in globals().items()
+    if name.startswith("make_")
 }

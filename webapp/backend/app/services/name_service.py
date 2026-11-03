@@ -20,7 +20,7 @@ NO_AI_DETAIL = "No AI is set up for this campaign, so names come without a descr
 
 _DESCRIBE_SYSTEM_PROMPT = (
     "You write one short line of description for a name in a tabletop RPG "
-    "campaign. Return only JSON shaped like {\"description\": \"...\"}. The line is "
+    'campaign. Return only JSON shaped like {"description": "..."}. The line is '
     "a single sentence, concrete and usable at the table, and fits the kind of "
     "thing named. Do not repeat the name at the start and do not add commentary."
 )
@@ -126,5 +126,3 @@ async def describe(
     if not text:
         raise RuntimeError("The AI did not write a description.")
     return text
-
-
