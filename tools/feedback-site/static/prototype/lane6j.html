@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — facts the session may have changed</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid--full { grid-template-columns: minmax(0, 1fr); }
+.grid + .grid, .ask + .grid { margin-top: var(--sp-6); }
+.grid + .ask { margin-top: var(--sp-5); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box { position: relative; background: var(--paper); border: 1px solid var(--rule-strong); border-radius: var(--r-3); overflow: hidden; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+.bed { padding: var(--sp-5); }
+
+/* ── The page, cut down to its head and margin ───────────────────────── */
+.pg { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--sp-5) var(--sp-6); align-items: start; }
+.shot--phone .pg { grid-template-columns: minmax(0, 1fr); }
+.pg__eyebrow { font-size: var(--step--1); color: var(--ink-faint); }
+.pg__title { margin: var(--sp-1) 0 0; font: 600 var(--step-3)/1.15 var(--serif); }
+.pg__pron { font-size: var(--step--1); color: var(--ink-soft); }
+.pg__body { margin-top: var(--sp-3); font-family: var(--serif); line-height: 1.6; }
+.pg__body p { margin: 0 0 var(--sp-2); }
+.pg__line { height: .7rem; border-radius: 4px; background: var(--paper-sunk); margin: .55rem 0; }
+.pg__side { display: grid; gap: var(--sp-4); align-content: start; }
+.pg__side h3 { margin: 0 0 var(--sp-1); font-size: var(--step-0); }
+.pg__side p { margin: 0; font-size: var(--step--1); }
+
+/* The infobox (#1279): a title bar, the picture or map, then the facts. */
+.ib { border: 1px solid var(--rule-strong); border-radius: var(--r-3); overflow: hidden; background: var(--paper-raised); }
+.ib__bar { padding: var(--sp-2) var(--sp-3); background: var(--accent); color: var(--paper-raised); text-align: center; font: 600 var(--step-1)/1.25 var(--serif); }
+.ib__type { padding: .3rem var(--sp-3); text-align: center; font: 600 var(--step--1)/1.3 var(--sans); color: var(--accent-ink); background: var(--accent-soft); border-bottom: 1px solid var(--rule); }
+.ib__fig { margin: 0; padding: var(--sp-3); display: grid; gap: var(--sp-1); border-bottom: 1px solid var(--rule); }
+.ib__pic { aspect-ratio: 4 / 3; border-radius: var(--r-2); display: grid; place-items: center; background: linear-gradient(160deg, var(--accent-soft), var(--paper-sunk)); font: 600 3rem/1 var(--serif); color: var(--accent-ink); }
+.ib__map { position: relative; display: block; border-radius: var(--r-2); overflow: hidden; border: 1px solid var(--rule); }
+.ib__map svg { display: block; width: 100%; height: auto; }
+.ib__mapchip { position: absolute; top: var(--sp-2); left: var(--sp-2); }
+.ib__cap { font-size: var(--step--1); color: var(--ink-soft); text-align: center; }
+.ib__open { justify-self: center; font-size: var(--step--1); }
+.ib__dl { margin: 0; display: grid; }
+.ib__row { display: grid; grid-template-columns: 7.2rem minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); padding: .45rem var(--sp-3); border-top: 1px solid var(--rule); font-size: var(--step--1); }
+.ib__row:first-child { border-top: 0; }
+.ib__row dt { font-weight: 600; color: var(--ink-soft); display: grid; gap: .25rem; align-content: start; justify-items: start; }
+.ib__row dd { margin: 0; color: var(--ink); }
+.ib__row.qbw-gmrow { background: var(--gm-soft); }
+.ib__tag { font: 500 var(--step--2)/1.2 var(--sans); color: var(--ink-faint); }
+.lnk { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+
+/* The editor's panels */
+.edp { border: 1px solid var(--rule); border-radius: var(--r-3); background: var(--paper-raised); padding: var(--sp-4); }
+.edp + .edp { margin-top: var(--sp-4); }
+.edp__h { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); margin: 0 0 var(--sp-3); }
+.edp__h h3 { margin: 0; font-size: var(--step-1); }
+.edp__sub { font-size: var(--step--1); color: var(--ink-faint); }
+.seg { display: inline-flex; gap: var(--sp-1); margin-bottom: var(--sp-3); }
+.seg .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.picrow { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--sp-3); align-items: start; }
+.picrow .ib__pic { font-size: 2rem; }
+.form__row { display: grid; gap: .3rem; margin: 0 0 var(--sp-3); }
+.form__row > span { font: 600 var(--step--1)/1.2 var(--sans); }
+.maplist { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.maplist button { width: 100%; display: grid; gap: .3rem; padding: var(--sp-1); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper); color: var(--ink); font: 500 var(--step--1)/1.2 var(--sans); cursor: pointer; text-align: left; }
+.maplist button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.maplist svg { width: 100%; height: auto; border-radius: var(--r-1); display: block; }
+.rows { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-2); }
+.rw { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 11.5rem auto; gap: var(--sp-2) var(--sp-3); align-items: start; padding: var(--sp-2); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper); }
+.rw--gm { border-style: dashed; border-color: var(--gm); background: var(--gm-soft); }
+.rw--new { border-color: var(--accent); }
+.rw label { display: grid; gap: .2rem; min-width: 0; }
+.rw__lab { font: 600 var(--step--2)/1.2 var(--sans); color: var(--ink-faint); }
+.rw__val { position: relative; }
+.rw__val .field { width: 100%; }
+.rw__val .field::placeholder { color: var(--ink-faint); font-style: italic; }
+.rw__src { justify-self: start; font: 500 var(--step--2)/1 var(--sans); color: var(--ink-soft); background: var(--paper-sunk); border-radius: 999px; padding: .2rem .45rem; }
+.aud { display: inline-flex; align-items: center; gap: .35rem; width: 100%; min-height: 2.25rem; padding: 0 .6rem; border: 1px solid var(--rule-strong); border-radius: var(--r-2); background: var(--paper-raised); color: var(--ink); font: 500 var(--step--1)/1 var(--sans); cursor: pointer; }
+.aud--gm { border-color: var(--gm); color: var(--gm-ink, var(--ink)); }
+.aud__chev { margin-left: auto; color: var(--ink-faint); }
+.rw__rm { align-self: start; margin-top: 1.55rem; }
+.quiet { margin: 0 0 var(--sp-3); font-size: var(--step--1); color: var(--ink-faint); }
+.tnote { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-2); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--step--1); }
+.rowsplit { margin: var(--sp-3) 0 var(--sp-2); font: 600 var(--step--2)/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); }
+.typesel { display: flex; gap: var(--sp-2); align-items: center; margin: 0 0 var(--sp-3); font-size: var(--step--1); }
+.typesel select { width: auto; }
+.shot--phone .rw { grid-template-columns: minmax(0, 1fr); }
+
+/* The field lists */
+.flt { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+.flt th, .flt td { text-align: left; vertical-align: top; padding: var(--sp-2) var(--sp-3) var(--sp-2) 0; border-bottom: 1px solid var(--rule); }
+.flt thead th { font: 600 var(--step--1)/1.2 var(--sans); color: var(--ink-soft); }
+.flt tbody th { white-space: nowrap; font-weight: 600; }
+.flt td { line-height: 1.7; }
+.src { display: inline-block; font: 600 var(--step--2)/1 var(--sans); padding: .15rem .35rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink); vertical-align: .1em; }
+.key { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: var(--sp-3) 0; font-size: var(--step--1); color: var(--ink-soft); }
+
+/* ── The queue (WIKI-10), as built: stages, sections, cards ─────────── */
+.q { display: grid; gap: var(--sp-4); }
+.q__h { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); }
+.q__h h2 { margin: 0; font: 600 var(--step-2)/1.2 var(--serif); }
+.q__count { font-size: var(--step--1); color: var(--ink-soft); }
+.stages { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin: 0; padding: 0; list-style: none; font-size: var(--step--1); }
+.stages .faint { color: var(--ink-faint); }
+.stages .facts { color: var(--accent-ink); font-weight: 600; }
+.sec h3 { margin: 0 0 var(--sp-2); font: 600 var(--step-1)/1.2 var(--sans); }
+.sec__sub { margin: -.2rem 0 var(--sp-3); font-size: var(--step--1); color: var(--ink-faint); }
+.prop { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--rule); border-radius: var(--r-3); background: var(--paper-raised); font-size: var(--step--1); display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; }
+.prop__t { font-weight: 600; font-size: var(--step-0); }
+.prop__acts { margin-left: auto; display: flex; gap: var(--sp-2); }
+.fcards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+.fsg { border: 1px solid var(--rule); border-radius: var(--r-3); background: var(--paper-raised); overflow: hidden; }
+.fsg__top { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--rule); }
+.fsg__name { font: 600 var(--step-1)/1.2 var(--serif); }
+.fsg__type { font-size: var(--step--1); color: var(--ink-faint); }
+.fsg__rows { list-style: none; margin: 0; padding: 0; }
+.ch { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--rule); align-items: start; }
+.ch:first-child { border-top: 0; }
+.ch__fact { font: 600 var(--step--1)/1.4 var(--sans); color: var(--ink-soft); }
+.ch__main { display: grid; gap: .35rem; min-width: 0; }
+.ch__val { font-size: var(--step-0); display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .5rem; }
+.ch__old { color: var(--ink-soft); }
+.ch__old--none { color: var(--ink-faint); }
+.ch__arrow { color: var(--ink-faint); }
+.ch__new { font-weight: 600; }
+.ch__quote { margin: 0; max-width: 70ch; padding-left: var(--sp-3); border-left: 3px solid var(--rule-strong); font: italic var(--step--1)/1.5 var(--serif); color: var(--ink); overflow-wrap: anywhere; }
+.ch__who { font-size: var(--step--2); color: var(--ink-soft); font-style: normal; font-family: var(--sans); }
+.ch__wrote { font-size: var(--step--2); color: var(--ink-faint); }
+.ch__acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: .2rem; }
+.ch__edit { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: end; }
+.ch__edit label { display: grid; gap: .2rem; flex: 1 1 12rem; min-width: 0; }
+.ch__edit .rw__lab { font: 600 var(--step--2)/1.2 var(--sans); color: var(--ink-faint); }
+.ch--done { grid-template-columns: minmax(0, 1fr) auto; background: var(--paper-sunk); align-items: center; }
+.ch--done p { margin: 0; font-size: var(--step--1); }
+.shot--phone .ch { grid-template-columns: minmax(0, 1fr); }
+.shot--phone .prop__acts { margin-left: 0; }
+/* The editor: a pending suggestion under a fact's row */
+.pend { list-style: none; margin: -.2rem 0 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--accent); border-top: 0; border-radius: 0 0 var(--r-2) var(--r-2); background: var(--accent-soft); display: grid; gap: .35rem; font-size: var(--step--1); color: var(--accent-ink); }
+.pend__line { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.pend .ch__quote { color: var(--ink); border-left-color: var(--accent); }
+.rw--pending { border-color: var(--accent); border-radius: var(--r-2) var(--r-2) 0 0; }
+.reft td, .reft th { padding: var(--sp-2) var(--sp-4) var(--sp-2) 0; }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · v4.7.0 · Facts the session may have changed (#1280)</span>
+      <h1>Facts the session may have changed</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">After a session is summarised, Quest Board asks the self-hosted model one narrow question about each page
+    that appeared in it: did this one’s Status, Ruler, Leader, Owner or Allegiances change? Each change it finds comes with
+    the words from the recording that say so, and waits in Suggested wiki updates for the GM. Nothing is written to a page
+    until the GM presses Use it, and players never see a suggestion.</p>
+  <p class="intro">Reviewer’s note: a suggestion whose quote can’t be found in the transcript is dropped before anyone sees it,
+    the way a summary’s events are checked; the count is kept on the run. A Pathfinder 2e campaign on the same coast as the
+    other lanes. Names, lines and facts are made up.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#queue">In Suggested wiki updates</a>
+    <a href="#editor">On the page, for the GM</a>
+    <a href="#fields">What it may suggest</a>
+    <a href="#open">To decide</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+
+  <p class="intro" style="margin-top: var(--sp-6)">
+    Also here: <a href="lane6i">6i, the page’s infobox</a> · <a href="lane6c">6c, Suggested wiki updates</a> · <a href=".">the prototype index</a>.
+  </p>
+</div>
+
+<script src="shared/icons.js"></script>
+<script>
+(function () {
+'use strict';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ic = n => (window.QBI && window.QBI.svg ? window.QBI.svg(n) : '');
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}"${o && o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}>${t}</button>`;
+const shot = (cap, note, inner, cls) => `<div class="shot ${cls || ''}"><div class="shot__cap">${cap}</div>${note ? `<div class="shot__note">${note}</div>` : ''}<div class="shot__box">${inner}</div></div>`;
+const lnk = t => `<a class="lnk" href="#">${esc(t)}</a>`;
+const gmTag = () => `<span class="qbw-gmtag">GM only</span>`;
+const SECTIONS = [];
+const aud = (gm) => `<button type="button" class="aud${gm ? ' aud--gm' : ''}">${gm ? 'GMs only' : 'Everyone at the table'}<span class="aud__chev">▾</span></button>`;
+/* rows: [label, value, {src, gm, isNew}] — src shows a filled-in value as the placeholder. */
+const rowEd = (r) => {
+  const o = r[2] || {};
+  return `<li class="rw${o.gm ? ' rw--gm' : ''}">
+    <label><span class="rw__lab">Fact</span><input class="field" value="${esc(r[0])}"></label>
+    <label class="rw__val"><span class="rw__lab">Value</span><input class="field" value="${esc(r[1] || '')}" placeholder="${o.src ? esc(o.src[0]) : ''}">${o.src && !r[1] ? `<span class="rw__src">${esc(o.src[1])}</span>` : ''}</label>
+    <div><span class="rw__lab">Who sees it</span>${aud(o.gm)}</div>
+    <button type="button" class="linkish rw__rm" aria-label="Remove this fact: ${esc(r[0])}">Remove</button>
+  </li>`;
+};
+
+
+/* ── The queue ───────────────────────────────────────────────────────── */
+const sessLink = (n, at) => `${lnk('Session ' + n)}${at ? ' at ' + at : ''}`;
+const quote = (text, who, n, at) => `<blockquote class="ch__quote">“${esc(text)}”<br><span class="ch__who">— ${esc(who)}, ${sessLink(n, at)}</span></blockquote>`;
+/* c: {fact, old, neu, q:[text, who, n, at], wrote, state: 'open'|'edit'|'done'} */
+function change(c) {
+  if (c.state === 'done') {
+    return `<li class="ch ch--done" role="status"><p>${esc(c.fact)} is now <b>${esc(c.neu)}</b>.</p>${b('Undo', { ghost: true })}</li>`;
+  }
+  const old = c.old ? `<span class="ch__old">${esc(c.old)}</span>` : `<span class="ch__old ch__old--none" aria-label="empty">—</span>`;
+  const acts = c.state === 'edit'
+    ? ''
+    : `<div class="ch__acts">${b('Use it', { primary: true })}${b('Change it…')}${b('Not this one', { ghost: true })}</div>`;
+  const edit = c.state === 'edit'
+    ? `<div class="ch__edit"><label><span class="rw__lab">${esc(c.fact)}</span><input class="field" value="${esc(c.edit || c.neu)}"></label>${b('Save', { primary: true })}${b('Cancel', { ghost: true })}</div>`
+    : '';
+  return `<li class="ch">
+    <div class="ch__fact">${esc(c.fact)}</div>
+    <div class="ch__main">
+      <div class="ch__val">${old}<span class="ch__arrow" aria-hidden="true">→</span><span class="ch__new">${esc(c.neu)}</span></div>
+      ${c.wrote ? `<div class="ch__wrote">You wrote “${esc(c.wrote)}”.</div>` : ''}
+      ${quote(...c.q)}
+      ${edit}
+      ${acts}
+    </div>
+  </li>`;
+}
+const card = (name, type, changes) => `<li class="fsg">
+  <div class="fsg__top"><a class="lnk fc__name" href="#">${esc(name)}</a><span class="fsg__type">${esc(type)}</span></div>
+  <ul class="fsg__rows">${changes.map(change).join('')}</ul>
+</li>`;
+
+const stagesLine = () => `<ul class="stages" aria-label="Where each session’s suggestions stand">
+  <li><b>Session 12</b> Ready · 1 · <span class="facts">3 facts may have changed</span></li>
+  <li><b>Session 11</b> All reviewed</li>
+  <li><b>Session 13</b> <span class="faint">Not yet: it has not been played</span></li>
+</ul>`;
+
+const YS = (state, edit) => card('Ysolde Marr', 'NPC', [
+  { fact: 'Status', old: 'Alive', neu: 'Dead', wrote: 'Alive', state: state || 'open', edit,
+    q: ['She went under with the bell. Nobody came up after her, and the Tidewatch flew the black pennant at dusk.', 'Wren', 12, '1:04:20'] },
+  { fact: 'Allegiances', old: 'Tidewatch Company', neu: 'The Saltborn', state: 'open',
+    q: ['Turns out she was Saltborn the whole time. The ledger has her mark on every page.', 'Priya', 12, '0:48:05'] },
+]);
+const KB = card('Kettlebridge', 'Settlement', [
+  { fact: 'Ruler', old: '', neu: 'Harbourmaster Venn', state: 'open',
+    q: ['With the council gone, Venn holds the keys to the bridge now. He runs the town.', 'Wren', 12, '1:31:40'] },
+]);
+const GULL = card('The Gull and Anchor', 'Business', [
+  { fact: 'Owner', old: 'Old Teodor', neu: 'Mags', state: 'open',
+    q: ['Teodor sold the Gull to Mags for a song and a boat ticket north.', 'Sam', 12, '0:12:55'] },
+]);
+
+const queue = (o) => `<div class="bed"><div class="q">
+  <div class="q__h"><h2>Suggested wiki updates</h2><span class="q__count">${o.short ? '' : '5 waiting'}</span></div>
+  ${stagesLine()}
+  ${o.short ? '' : `<section class="sec"><h3>Pages · 1</h3><ul class="fcards">
+    <li class="prop"><span class="prop__t">Blackfen Lock</span><span class="chip">New page</span><span class="faint">Place · from Session 12</span><span class="prop__acts">${b('Add it', { primary: true })}${b('Edit first')}${b('Discard', { ghost: true })}</span></li>
+  </ul></section>`}
+  <section class="sec"><h3>Facts that may have changed · 4</h3>
+    <ul class="fcards">${o.ys || YS()}${o.only ? '' : KB + GULL}</ul>
+  </section>
+</div></div>`;
+
+/* ── The editor's facts panel with a pending suggestion ──────────────── */
+const pending = () => `<li class="pend" aria-label="A suggestion for Status">
+  <div class="pend__line"><span><b>Session 12</b> suggests “Dead”</span>${b('Use it', { primary: true })}${b('Not this one', { ghost: true })}</div>
+  ${quote('She went under with the bell. Nobody came up after her, and the Tidewatch flew the black pennant at dusk.', 'Wren', 12, '1:04:20')}
+</li>`;
+const editorPanel = () => {
+  const rows = [
+    ['Role', 'Captain of the [[Tidewatch Company]]'], ['Ancestry', 'Human'], ['Home', '[[Kettlebridge]]'],
+    ['Allegiances', '[[Tidewatch Company]]'], ['Status', 'Alive'],
+    ['First met', '', { src: ['Session 3 · The drowned bell', 'from sessions'] }],
+  ];
+  const html = rows.map(r => {
+    const li = rowEd(r);
+    return r[0] === 'Status' ? li.replace('class="rw"', 'class="rw rw--pending"') + pending() : li;
+  }).join('');
+  return `<div class="bed"><section class="edp" aria-label="The facts">
+    <div class="edp__h"><h3>The facts</h3><span class="edp__sub">Suggested for an NPC in Pathfinder 2e</span></div>
+    <ul class="rows">${html}</ul>
+    <p class="quiet">Empty facts aren’t shown.</p>
+    ${b(`${ic('add')} Add a fact`, { ghost: true })}
+  </section></div>`;
+};
+
+/* ── What it may suggest ─────────────────────────────────────────────── */
+const REF = [
+  ['Status', 'NPC, Player Character, Creature, Deity', 'One of Alive, Dead, Missing, Unknown'],
+  ['Allegiances', 'NPC', 'Words, often a page’s name; linked when it is one'],
+  ['Ruler', 'Settlement, Country', 'Words, often a page’s name'],
+  ['Leader', 'Organization', 'Words, often a page’s name'],
+  ['Owner', 'Business', 'Words, often a page’s name'],
+];
+const refTable = () => `<div class="bed"><table class="flt reft"><thead><tr><th scope="col">Fact</th><th scope="col">On these pages</th><th scope="col">What it can say</th></tr></thead>
+  <tbody>${REF.map(r => `<tr><th scope="row">${esc(r[0])}</th><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('')}</tbody></table>
+  <p class="quiet" style="margin-top: var(--sp-3)">One short question per page that appeared in the session, over the parts of the transcript that mention it. Nothing open-ended (a town’s population, a motive) and nothing pieced together across sessions.</p></div>`;
+
+/* ── Sections ────────────────────────────────────────────────────────── */
+SECTIONS.push(`<section class="screen" id="queue">
+  <div class="screen__head"><span class="sid">WIKI-10</span><h2>In Suggested wiki updates</h2></div>
+  <p class="screen__cap">A new group under the pages and relationships already suggested: one card per page, one row per
+    fact. Each row says what the fact was and what it may be now, and quotes who said so and when, with the session linked.
+    Use it writes the fact as the GM’s own; Change it… lets the GM say it differently first; Not this one drops it. Where the
+    GM had written the fact, the row says so.</p>
+  <div class="grid grid--full">
+    ${shot('The queue after Session 12', 'Three pages, four changes. The line at the top counts them beside the session’s other suggestions.', queue({}))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Change it…', 'The suggested words in a field, to change before saving.', queue({ short: true, only: true, ys: YS('edit', 'Dead (drowned at the bell)') }))}
+    ${shot('After Use it', 'The row becomes a receipt with Undo. The fact keeps the “Who sees it” it had; a new fact is for everyone at the table.', queue({ short: true, only: true, ys: card('Ysolde Marr', 'NPC', [{ fact: 'Status', neu: 'Dead', state: 'done' }, { fact: 'Allegiances', old: 'Tidewatch Company', neu: 'The Saltborn', state: 'open', q: ['Turns out she was Saltborn the whole time. The ledger has her mark on every page.', 'Priya', 12, '0:48:05'] }]) }))}
+  </div>
+  <div class="grid">
+    ${shot('The session line', 'Today’s line, with the count of facts added.', `<div class="bed">${stagesLine()}</div>`)}
+    ${shot('On a phone', 'The actions wrap under the quote.', queue({ short: true }), 'shot--phone')}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="editor">
+  <div class="screen__head"><span class="sid">WIKI-9</span><h2>On the page, for the GM</h2></div>
+  <p class="screen__cap">Editing a page with a suggestion waiting shows it under that fact, with the same quote and the same
+    two answers. The page itself shows nothing until the GM uses it, and players never see it.</p>
+  <div class="grid grid--pair">
+    ${shot('Ysolde Marr’s facts, with a suggestion for Status', 'Use it here fills the Status field; the page saves as usual.', editorPanel())}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="fields">
+  <div class="screen__head"><span class="sid">WIKI-9</span><h2>What it may suggest</h2></div>
+  <p class="screen__cap">The first build asks about five facts, on the page types where they matter. More can follow once
+    we know how often these are right.</p>
+  <div class="grid grid--full">${shot('The facts it asks about', '', refTable())}</div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="open">
+  <div class="screen__head"><h2>To decide</h2></div>
+  <div class="ask"><p><b>1. Are these the right facts to start with?</b> Status, Allegiances, Ruler, Leader and Owner, on the
+    pages in the table. Add or strike any; each extra fact is one more thing the model can get wrong.</p></div>
+  <div class="ask"><p><b>2. Who sees a fact once you use it?</b> As drawn, it keeps the “Who sees it” the fact already had, and a
+    fact that was empty becomes visible to everyone at the table. The other way would make every used suggestion GMs only
+    until you open it up.</p></div>
+  <div class="ask"><p><b>3. Run it once over past sessions after the release?</b> Your campaigns would get suggestions for the
+    sessions already played, and how many you use, change or turn down is how we would measure it before adding more
+    facts. Otherwise it starts with the next session.</p></div>
+  <div class="ask"><p><b>4. In the page editor too, or only in the queue?</b> As drawn, both: the queue for going through a
+    session, the editor for when you’re already on the page.</p></div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+  document.querySelector('.bar').style.display = 'none';
+})();
+
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) { document.documentElement.setAttribute('data-look', l.dataset.lookBtn); try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {} sync(); return; }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) { document.documentElement.setAttribute('data-theme', t.dataset.theme); try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {} window.__qbMode(); sync(); }
+});
+sync();
+})();
+</script>
+</body>
+</html>
