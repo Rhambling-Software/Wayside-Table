@@ -202,8 +202,11 @@
   gap: 0;
   border-top: 1px solid var(--rule);
 }
+/* The name keeps at least 45% of the row: "In the wiki as …" after a save
+   once took the whole row and stood the name up one letter a line. The
+   actions wrap inside their own column instead. */
 .qb-prep .names__rows li {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(45%, 1fr) minmax(0, max-content);
   align-items: center;
   gap: 0.2rem var(--sp-3);
   padding: 0.5rem 0;
@@ -211,9 +214,10 @@
 }
 .qb-prep .names__name {
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .qb-prep .names__acts {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
