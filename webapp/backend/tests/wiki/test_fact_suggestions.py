@@ -47,6 +47,8 @@ LINES = [
     ("Wren", 40.0, "We rested."),
     ("Dana", 50.0, "The dragon sleeps under the hill."),
     ("Ossian", 60.0, "Fine."),
+    ("Wren", 70.0, "Captain Harrow swore to the Tidewatch before the end."),
+    ("Dana", 80.0, "Some say Captain Harrow is missing, and no one knows where."),
 ]
 
 
@@ -141,9 +143,8 @@ async def _setup(db, world, **page_kw):
     await _transcribe(db, session)
     run = SummarisationRun(session_id=session.id)
     db.add(run)
-    page = await _page(
-        db, world, session, sidebar_fields=[_row()] if not page_kw else None, **page_kw
-    )
+    fields = page_kw.pop("sidebar_fields", [_row()] if not page_kw else None)
+    page = await _page(db, world, session, sidebar_fields=fields, **page_kw)
     await db.flush()
     return session, page, run
 
@@ -265,6 +266,7 @@ async def test_a_quote_in_the_transcript_is_kept_with_the_lines_speaker_and_time
         "pages_asked": 1,
         "suggested": 1,
         "dropped_no_quote": 0,
+        "dropped_unsupported": 0,
         "dropped_same": 0,
         "failed_calls": 0,
     }
@@ -294,9 +296,58 @@ async def test_a_quote_not_in_the_excerpt_is_dropped_and_counted(db, world, mode
     assert run.fact_suggestions["dropped_no_quote"] == 1
 
 
+async def test_a_quote_that_only_mentions_the_page_is_dropped_and_counted(
+    db, world, model
+):
+    """The dev rehearsal's case: the words are in the transcript, but they don't
+    say the change. Kept only when the quote names the new value and holds a
+    word for the fact (or, for Status, for that status)."""
+    session, _p, run = await _setup(db, world)
+    model.reply = {
+        "changes": [
+            _change(value="Missing", quote="Captain Harrow was waiting there"),
+            _change(
+                fact="Allegiances",
+                value="The Harbour",
+                quote="We should tell the harbour",
+            ),
+        ]
+    }
+    counts = await fact_suggestions.suggest_for_session(db, session.id)
+    assert await _pending(db, session) == []
+    assert counts["dropped_unsupported"] == 2 and counts["suggested"] == 0
+    await db.refresh(run)
+    assert run.fact_suggestions["dropped_unsupported"] == 2
+
+
+def test_supports_reads_the_quote_for_the_value_and_a_word_for_the_fact():
+    s = fact_suggestions.supports
+    # The four the dev rehearsal of 4.7.0-rc2 offered.
+    assert s("Owner", "Orla Brennock", "Orla Brennock is behind it")
+    assert not s(
+        "Ruler", "Tamsin Reed", "Tamsin Reed doesn't so much greet you as size you up"
+    )
+    assert not s(
+        "Leader", "Petronella Vay", "Petronella Vay, Kettlebridge Assay Office"
+    )
+    assert not s(
+        "Leader",
+        "Jory Callander",
+        "Jory Callander doesn't anchor anywhere he hasn't paid to be safe.",
+    )
+    # Saying it outright.
+    assert s("Ruler", "Tamsin Reed", "Tamsin Reed rules Sallow Reach now")
+    assert s("Leader", "Jory Callander", "Jory Callander leads the Gull's Wake")
+    assert s("Status", "Dead", "They buried Harrow at dawn")
+    assert s("Status", "Missing", "Nobody has seen her; she vanished")
+    # A word for the fact but not the value, or the value with no such word.
+    assert not s("Owner", "Orla Brennock", "Someone else owns it")
+    assert not s("Status", "Dead", "Harrow is missing")
+
+
 async def test_a_value_the_page_already_holds_is_dropped(db, world, model):
-    session, *_ = await _setup(db, world)
-    model.reply = {"changes": [_change(value="ALIVE", quote="Harrow is dead")]}
+    session, *_ = await _setup(db, world, sidebar_fields=[_row("Status", "DEAD")])
+    model.reply = {"changes": [_change(value="Dead", quote="Harrow is dead")]}
     counts = await fact_suggestions.suggest_for_session(db, session.id)
     assert await _pending(db, session) == []
     assert counts["dropped_same"] == 1
@@ -324,7 +375,11 @@ async def test_one_change_per_fact_the_first_wins(db, world, model):
         "changes": [
             _change(value="Dead"),
             _change(value="Missing", quote="Captain Harrow was waiting there"),
-            _change(fact="Allegiances", value="The Tidewatch", quote="Harrow is dead"),
+            _change(
+                fact="Allegiances",
+                value="The Tidewatch",
+                quote="Harrow swore to the Tidewatch",
+            ),
         ]
     }
     counts = await fact_suggestions.suggest_for_session(db, session.id)
@@ -341,7 +396,13 @@ async def test_a_page_with_no_value_has_no_old_value(db, world, model):
     await _transcribe(db, session)
     await _page(db, world, session, sidebar_fields=[])
     model.reply = {
-        "changes": [_change(fact="Allegiances", value="The Tidewatch", quote="Harrow")]
+        "changes": [
+            _change(
+                fact="Allegiances",
+                value="The Tidewatch",
+                quote="Harrow swore to the Tidewatch",
+            )
+        ]
     }
     await fact_suggestions.suggest_for_session(db, session.id)
     (s,) = await _pending(db, session)
@@ -374,9 +435,10 @@ async def test_a_rerun_replaces_pending_and_never_a_decided_one(db, world, model
     (first,) = await _pending(db, session)
     first.status = "rejected"
     await db.flush()
-    model.reply = {"changes": [_change(value="Missing")]}
+    said = "Harrow is missing, and no one knows where"
+    model.reply = {"changes": [_change(value="Missing", quote=said)]}
     await fact_suggestions.suggest_for_session(db, session.id)
-    model.reply = {"changes": [_change(value="Unknown")]}
+    model.reply = {"changes": [_change(value="Unknown", quote=said)]}
     await fact_suggestions.suggest_for_session(db, session.id)
 
     every = (await db.execute(select(FactSuggestion))).scalars().all()
@@ -555,7 +617,13 @@ async def test_use_it_appends_a_table_row_when_there_is_none(db, api, world, mod
     await _transcribe(db, session)
     page = await _page(db, world, session, sidebar_fields=[_row("Origin", "Tidewatch")])
     model.reply = {
-        "changes": [_change(fact="Allegiances", value="The Tidewatch", quote="Harrow")]
+        "changes": [
+            _change(
+                fact="Allegiances",
+                value="The Tidewatch",
+                quote="Harrow swore to the Tidewatch",
+            )
+        ]
     }
     await fact_suggestions.suggest_for_session(db, session.id)
     (s,) = await _pending(db, session)
@@ -627,7 +695,13 @@ async def test_undo_removes_a_row_the_use_added(db, api, world, model):
     await _transcribe(db, session)
     page = await _page(db, world, session, sidebar_fields=[])
     model.reply = {
-        "changes": [_change(fact="Allegiances", value="The Tidewatch", quote="Harrow")]
+        "changes": [
+            _change(
+                fact="Allegiances",
+                value="The Tidewatch",
+                quote="Harrow swore to the Tidewatch",
+            )
+        ]
     }
     await fact_suggestions.suggest_for_session(db, session.id)
     (s,) = await _pending(db, session)
