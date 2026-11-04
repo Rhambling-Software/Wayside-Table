@@ -69,17 +69,200 @@ MAX_QUOTE = 600
 SYSTEM_PROMPT = (
     "You check a tabletop role-playing campaign's wiki against the transcript "
     "of one session. Reply with JSON only, in the shape asked for. Never invent "
-    "a change: report one only when the transcript lines clearly say that the "
-    "fact changed, and quote the words that say so exactly as they appear."
+    "a change: report one only when a transcript line itself says that the "
+    "fact changed, and quote that line's words exactly as they appear. The quote "
+    "must contain the new value and the word that says it (rules, leads, owns, "
+    "swore to, died, vanished), not only a mention of the page or the person."
 )
 
 COUNT_KEYS = (
     "pages_asked",
     "suggested",
     "dropped_no_quote",
+    "dropped_unsupported",
     "dropped_same",
     "failed_calls",
 )
+
+
+#: Words a quote must hold for it to *say* the change, not only mention the
+#: page (the dev rehearsal of 4.7.0: "Tamsin Reed doesn't so much greet you as
+#: size you up" was offered as Sallow Reach's Ruler). Whole words, lower case.
+SUPPORT_CUES: dict[str, tuple[str, ...]] = {
+    "Ruler": (
+        "rule",
+        "rules",
+        "ruled",
+        "ruling",
+        "ruler",
+        "reign",
+        "reigns",
+        "reigned",
+        "lord",
+        "lady",
+        "baron",
+        "baroness",
+        "count",
+        "countess",
+        "duke",
+        "duchess",
+        "king",
+        "queen",
+        "prince",
+        "princess",
+        "mayor",
+        "governor",
+        "reeve",
+        "steward",
+        "regent",
+        "council",
+        "chief",
+        "chieftain",
+        "runs",
+        "ran",
+        "charge",
+        "throne",
+        "crowned",
+        "seat",
+    ),
+    "Leader": (
+        "lead",
+        "leads",
+        "led",
+        "leader",
+        "leading",
+        "head",
+        "heads",
+        "headed",
+        "chief",
+        "captain",
+        "master",
+        "mistress",
+        "guildmaster",
+        "boss",
+        "commander",
+        "commands",
+        "commanded",
+        "runs",
+        "ran",
+        "charge",
+        "founder",
+        "founded",
+        "elected",
+        "succeeded",
+    ),
+    "Owner": (
+        "own",
+        "owns",
+        "owned",
+        "owner",
+        "bought",
+        "buys",
+        "sold",
+        "sells",
+        "proprietor",
+        "landlord",
+        "landlady",
+        "keeper",
+        "runs",
+        "ran",
+        "behind",
+        "belongs",
+        "inherited",
+        "deed",
+    ),
+    "Allegiances": (
+        "serve",
+        "serves",
+        "served",
+        "sworn",
+        "swore",
+        "swears",
+        "loyal",
+        "allegiance",
+        "allied",
+        "ally",
+        "allies",
+        "joined",
+        "joins",
+        "works",
+        "working",
+        "league",
+        "sides",
+        "sided",
+        "spy",
+        "spies",
+        "turned",
+        "traitor",
+        "betray",
+        "betrayed",
+        "betrays",
+        "member",
+        "pledged",
+    ),
+}
+STATUS_CUES: dict[str, tuple[str, ...]] = {
+    "Dead": (
+        "dead",
+        "died",
+        "dies",
+        "killed",
+        "kill",
+        "slain",
+        "slew",
+        "murdered",
+        "drowned",
+        "executed",
+        "perished",
+        "corpse",
+        "body",
+        "buried",
+        "funeral",
+        "took",
+        "fell",
+    ),
+    "Missing": (
+        "missing",
+        "vanished",
+        "disappeared",
+        "gone",
+        "lost",
+        "taken",
+        "kidnapped",
+        "abducted",
+        "fled",
+        "nowhere",
+        "took",
+    ),
+    "Alive": (
+        "alive",
+        "survived",
+        "survives",
+        "lives",
+        "living",
+        "breathing",
+        "returned",
+        "rescued",
+        "back",
+    ),
+    "Unknown": ("unknown", "knows", "uncertain", "unsure"),
+}
+_STOP = {"the", "of", "and", "a", "an", "to", "in", "on", "at", "for", "de", "von"}
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9']+", normalise(text)))
+
+
+def supports(label: str, value: str, quote: str) -> bool:
+    """Whether *quote* says the change, not only mentions the page: it names
+    the new value (any word of it that isn't a small word) and holds a word
+    that fits the fact, or for Status a word for that status."""
+    words = _words(quote)
+    if label == STATUS_LABEL:
+        return bool(words & set(STATUS_CUES.get(value, ())))
+    names = {w for w in _words(value) if w not in _STOP and len(w) > 2}
+    return bool(names & words) and bool(words & set(SUPPORT_CUES.get(label, ())))
 
 
 def new_counts() -> dict[str, int]:
@@ -156,10 +339,13 @@ def build_prompt(
         lines.append(f"[{_clock(seg.start_seconds)}] {seg.speaker_label}: {seg.text}")
     lines += [
         "",
-        'Answer {"changes": [...]}. Return an empty list unless these lines clearly '
-        "say that one of the facts above changed in this session. For each change "
-        "give the fact's name, its new value, the exact words from the lines above "
-        "that say so, and the second they were said.",
+        'Answer {"changes": [...]}. Return an empty list unless one of these lines '
+        "itself says that one of the facts above changed in this session. For each "
+        "change give the fact's name, its new value, the exact words of the line "
+        "that says so, and the second they were said. The quoted words must "
+        'contain the new value and say the change ("Tamsin Reed rules Sallow '
+        'Reach now", "they buried Harrow"); a line that only mentions the page '
+        "or the person is not enough.",
     ]
     return "\n".join(lines)
 
@@ -284,6 +470,9 @@ def validate_changes(
             counts["dropped_no_quote"] += 1
             continue
         seg, involved = found
+        if not supports(label, value, quote):
+            counts["dropped_unsupported"] += 1
+            continue
         old = stored_value(sidebar_fields, label)
         if old and old.casefold() == value.casefold():
             counts["dropped_same"] += 1

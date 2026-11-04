@@ -357,7 +357,7 @@ class SummarisationRun(Base):
         JSONB(none_as_null=True), nullable=True
     )
     """What the fact-suggestion pass did after this run (#1280): ``{pages_asked,
-    suggested, dropped_no_quote, dropped_same, failed_calls}``. Counts only, no
+    suggested, dropped_no_quote, dropped_unsupported, dropped_same, failed_calls}``. Counts only, no
     text. NULL means nobody has asked about this session (every run before
     #1280), which is what the backfill looks for; written on the session's
     newest run.
