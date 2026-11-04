@@ -581,6 +581,18 @@ async def prototype_lane6j() -> FileResponse:
     return _asset("prototype", "lane6j.html", media_type="text/html; charset=utf-8")
 
 
+@app.api_route("/prototype/lane6k", **ASSET, response_class=HTMLResponse)
+async def prototype_lane6k() -> FileResponse:
+    """Lane 6k (#1328): fill it in, roll a page's facts and the pages they point to."""
+    return _asset("prototype", "lane6k.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane6l", **ASSET, response_class=HTMLResponse)
+async def prototype_lane6l() -> FileResponse:
+    """Lane 6l (#1257): Prep's Names drawer, names from Quest Board's own lists."""
+    return _asset("prototype", "lane6l.html", media_type="text/html; charset=utf-8")
+
+
 @app.api_route("/prototype/lane7", **ASSET, response_class=HTMLResponse)
 async def prototype_lane7() -> FileResponse:
     """Lane 7 (#659): Admin -- ADMIN-1 to ADMIN-14."""

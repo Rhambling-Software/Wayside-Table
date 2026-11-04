@@ -3167,6 +3167,7 @@ _Today:_ GeneratorPanel, workbenchTools
 | PR-111 | Names: "Re-roll description" regenerates just the description text for one option | GM | `pages/CampaignPlanning.jsx:657-674` |  |
 | PR-112 | Names: inline error banner | GM | `pages/CampaignPlanning.jsx:601,719` | boxed |
 | PR-113 | Names: no Generation History integration and no shelf action | GM | `pages/CampaignPlanning.jsx:593-804` | uses a session-scoped endpoint (`api/sessions.js`/`api/planning.js`), not the shared workbench-run pipeline that other tools use · also: PREP-3 |
+| PR-113a | Names (#1257, D330, D331): Kind of name + Style select (styles fed by the kind), ten names from Quest Board's own lists with no AI, per-name "Save <name> to the wiki" and (only when the campaign has an AI) "Describe <name>" / "Another description", "Another set"; no feel field, no Ready-made chip; "Quest Board has no names for concepts yet." for a kind with no styles | GM | `pages/prep/tools/Names.jsx`, `api/names.js` | lane 6l; supersedes PR-106 to PR-108 |
 | PR-114 | At the Table group: bundles the three improv aids reached for mid-session (Description, Random Table, Loot Parcel) | GM | `pages/CampaignPlanning.jsx:843` | name coincides with the unrelated in-play "Table mode" surfaces — see Notes |
 | PR-115 | Read-Aloud Description tool: generate boxed sensory second-person text for a place/person/object/scene | GM | `workbenchTools.jsx:71-147` | sync |
 | PR-116 | Description input: free-text Subject | GM | `workbenchTools.jsx:79-86` |  |

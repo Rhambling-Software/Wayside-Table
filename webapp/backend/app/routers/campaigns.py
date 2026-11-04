@@ -147,6 +147,7 @@ from app.services.audience_service import (
 from app.services.bot_post_facts import display_name
 from app.services.url_policy_service import is_discord_webhook_url
 from app.services.session_label import display_title
+from app.services.generation_service import NameStyleRef
 from app.schemas.campaign_import import (
     ImportJobResponse,
 )
@@ -9686,47 +9687,6 @@ async def build_campaign_export(
 
 # ── GM Planning Workspace ──────────────────────────────────────────────────────
 
-_PLANNING_CATEGORIES = [
-    "player_character",
-    "npc",
-    "settlement",
-    "country",
-    "geography",
-    "organization",
-    "deity",
-    "business",
-    "historical_event",
-    "artifact",
-    "creature",
-    "concept",
-    "document",
-]
-_NAME_CACHE_KEY = "name_cache:{campaign_id}:{category}"
-_NAME_CACHE_TTL_SECONDS = 2 * 3600
-
-
-@router.post(
-    "/{campaign_id}/planning/prefetch-names", status_code=status.HTTP_202_ACCEPTED
-)
-async def trigger_name_prefetch(
-    campaign_id: uuid.UUID,
-    _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db, scope="function"),
-) -> dict:
-    """Queue a background task to pre-generate name options for all categories (GM only)."""
-    from app.services import settings_service
-
-    llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
-    if llm_cfg is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
-        )
-    from app.tasks.planning_tasks import prefetch_name_options
-
-    await enqueue(prefetch_name_options, str(campaign_id))
-    return {"detail": "Name pre-generation queued."}
-
 
 async def _run_session_or_404(
     db: AsyncSession, campaign_id: uuid.UUID, session_id: uuid.UUID | None
@@ -9747,122 +9707,82 @@ async def _run_session_or_404(
     return session_id
 
 
-@router.get("/{campaign_id}/planning/names/{category}")
-async def get_cached_name_options(
+# ── Names (#1257, D330, D331) ──────────────────────────────────────────────────
+#
+# A set of names is drawn by the built-in generator and recorded as a ``names``
+# run by the workbench route (``POST …/workbench/names/generate``) or the
+# session route. Nothing here calls a model except Describe, and only when the
+# campaign has one.
+
+
+@router.get("/{campaign_id}/names/styles")
+async def list_name_styles(
     campaign_id: uuid.UUID,
-    category: str,
+    kind: str = Query(min_length=1, max_length=50),
     _user: User = Depends(require_gm),
-) -> dict:
-    """The ready-made name set that exists for a category, if any (GM only).
-
-    A pure read (#1178): it neither generates nor records a run. A cold cache
-    answers ``options: []`` and ``cached: false``; ``result_id`` is always null
-    because nothing was recorded. The drawer uses the POST below, which records
-    the set it serves so it can be inserted into a sheet.
-    """
-    import json
-
-    from app import redis_pool
-
-    if category not in _PLANNING_CATEGORIES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unknown category: {category}",
-        )
-    cache_key = _NAME_CACHE_KEY.format(campaign_id=campaign_id, category=category)
-    async with redis_pool.adhoc_client() as r:
-        cached = await r.get(cache_key)
-    if not cached:
-        return {"options": [], "cached": False, "result_id": None}
-    return {"options": json.loads(cached), "cached": True, "result_id": None}
-
-
-@router.post("/{campaign_id}/planning/names/{category}")
-async def make_name_options(
-    campaign_id: uuid.UUID,
-    category: str,
-    session_id: uuid.UUID | None = Query(default=None),
-    user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
-    """Serve name options for a category, generating synchronously if the cache is cold (GM only).
+    """The styles a kind of page offers, in order, for this campaign's game
+    system (GM only), and whether the campaign has an AI to describe names."""
+    from app.services import generation_service, name_service, settings_service
 
-    Either way the set served is a ``names`` run (#693, lane 6): a cached set
-    is recorded with no tokens spent, so it can be inserted into a sheet,
-    pinned and found in History. ``result_id`` names it; ``session_id`` is the
-    sheet it was made for.
-    """
-    import json
-
-    from app import redis_pool
-    from app.services import (
-        generation_result_service,
-        generation_service,
-        settings_service,
-    )
-    from app.models.generation_result import GENERATION_STATUS_READY
-
-    if category not in _PLANNING_CATEGORIES:
+    campaign = await generation_service.load_campaign(db, campaign_id)
+    system_key = generation_service._campaign_system_key(campaign)
+    rows = name_service.style_rows(kind.strip().lower(), system_key)
+    if rows is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unknown category: {category}",
+            detail=f"Unknown kind: {kind}",
         )
-    session_id = await _run_session_or_404(db, campaign_id, session_id)
+    llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
+    return {
+        "kind": kind.strip().lower(),
+        "styles": rows,
+        "ai_configured": llm_cfg is not None,
+    }
 
-    cache_key = _NAME_CACHE_KEY.format(campaign_id=campaign_id, category=category)
 
-    async with redis_pool.adhoc_client() as r:
-        cached = await r.get(cache_key)
+class NameDescribeRequest(NameStyleRef):
+    name: str = Field(min_length=1, max_length=200)
 
-    if cached:
-        options = json.loads(cached)
-        row = await generation_result_service.create_result(
-            db,
-            campaign_id=campaign_id,
-            tool_id="names",
-            params={"category": category, "prompt": None},
-            status=GENERATION_STATUS_READY,
-            output={"options": options},
-            session_id=session_id,
-            created_by=user.id,
-        )
-        return {"options": options, "cached": True, "result_id": str(row.id)}
 
-    # Cache miss — generate synchronously via the workbench names tool.
+@router.post("/{campaign_id}/names/describe")
+async def describe_name(
+    campaign_id: uuid.UUID,
+    data: NameDescribeRequest,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """One line about a name, written by the campaign's own AI (GM only).
+
+    409 when the campaign has no AI: names come without a description then.
+    """
+    from app.services import generation_service, name_service, settings_service
+
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     if llm_cfg is None:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+            status_code=status.HTTP_409_CONFLICT, detail=name_service.NO_AI_DETAIL
         )
-
     campaign = await generation_service.load_campaign(db, campaign_id)
-    tool = generation_service.get_tool("names")
-    # Recorded like every other inline tool run (#288): this used to call
-    # run_tool directly and keep the output only in Redis, so the generation
-    # never appeared in Workbench history and its tokens went uncounted. The
-    # Redis cache stays — it is a latency optimisation in front of the system of
-    # record, not a replacement for it.
-    row = await generation_result_service.run_and_record(
-        db,
-        campaign=campaign,
-        tool=tool,
-        params={"category": category, "prompt": None},
-        llm_cfg=llm_cfg,
-        session_id=session_id,
-        created_by=user.id,
+    system_context = await game_system_service.resolve_system_prompt_context(
+        db, campaign
     )
-    if row.status != GENERATION_STATUS_READY:
+    try:
+        description = await name_service.describe(
+            llm_cfg=llm_cfg,
+            kind=data.kind,
+            style=data.style,
+            name=data.name.strip(),
+            campaign_name=campaign.name if campaign is not None else "Quest Board",
+            system=system_context,
+        )
+    except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=row.error or "Name generation failed.",
-        )
-    options = (row.output or {}).get("options", [])
-
-    async with redis_pool.adhoc_client() as r:
-        await r.set(cache_key, json.dumps(options), ex=_NAME_CACHE_TTL_SECONDS)
-
-    return {"options": options, "cached": False, "result_id": str(row.id)}
+            detail="The AI could not write a description. Try again.",
+        ) from exc
+    return {"description": description}
 
 
 # ── Arc board ──────────────────────────────────────────────────────────────────
@@ -10898,7 +10818,7 @@ async def run_workbench_tool(
             )
 
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
-    if llm_cfg is None:
+    if llm_cfg is None and tool.needs_llm:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",

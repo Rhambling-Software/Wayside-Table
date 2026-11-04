@@ -245,6 +245,14 @@ async def test_each_row_says_what_it_was(
             params={"category": "settlement", "prompt": None},
             output={"options": []},
         ),
+        # Said as the page type is, newer runs carrying ``kind`` (#1257).
+        "NPC names": await _run(
+            db,
+            campaign,
+            tool_id="names",
+            params={"kind": "npc", "style": "hearth"},
+            output={"options": []},
+        ),
         "Halvard Crane": await _run(
             db,
             campaign,

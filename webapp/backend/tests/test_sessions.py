@@ -395,35 +395,33 @@ async def test_generate_lore_proposals_requires_session_context(
     assert "summary or transcript" in resp.json()["detail"]
 
 
-@patch("app.services.audio_service.generate_name_options", new_callable=AsyncMock)
-@patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
 async def test_generate_name_options_for_session(
-    mock_llm_config,
-    mock_generate,
     gm_client: AsyncClient,
     confirmed_session: Session,
 ):
-    mock_llm_config.return_value = LLMConfig(
-        endpoint_url="https://api.openai.com/v1/chat/completions",
-        api_key="test-key",
-        model="gpt-4o-mini",
-        context_tokens=128_000,
-        provider="",
-    )
-    mock_generate.return_value = [
-        {"name": "Blackwake", "description": ""},
-        {"name": "Saltreach", "description": ""},
-        {"name": "Harrow Bay", "description": ""},
-    ]
-
+    """Names are drawn by the built-in generator (#1257): ten by default, no
+    AI needed, no description."""
     resp = await gm_client.post(
         f"/api/sessions/{confirmed_session.id}/name-options/generate",
-        json={"category": "place", "prompt": "smuggler cove", "count": 3},
+        json={"kind": "settlement", "style": "city"},
     )
 
     assert resp.status_code == 200
-    names = [opt["name"] for opt in resp.json()["options"]]
-    assert names == ["Blackwake", "Saltreach", "Harrow Bay"]
+    options = resp.json()["options"]
+    assert len(options) == 10
+    assert len({o["name"] for o in options}) == 10
+    assert all(o["description"] == "" for o in options)
+
+
+async def test_generate_name_options_rejects_an_unknown_style(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+):
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/name-options/generate",
+        json={"kind": "settlement", "style": "nonesuch"},
+    )
+    assert resp.status_code == 422
 
 
 @patch("app.services.audio_service.summarise", new_callable=AsyncMock)

@@ -555,9 +555,15 @@ class LoreProposalGenerationResponse(BaseModel):
 
 
 class NameGenerationRequest(BaseModel):
-    category: str = Field(min_length=1, max_length=50)
-    prompt: str | None = Field(default=None, max_length=500)
-    count: int = Field(default=6, ge=3, le=10)
+    """A set of names for a sheet (#1257): a kind of page, a style, how many.
+
+    Validated as the ``names`` tool's own params are (see ``NamesParams``).
+    """
+
+    kind: str = Field(min_length=1, max_length=50)
+    style: str = Field(min_length=1, max_length=50)
+    count: int = Field(default=10, ge=1, le=10)
+    place: str | None = Field(default=None, max_length=80)
 
 
 class NameGenerationResponse(BaseModel):

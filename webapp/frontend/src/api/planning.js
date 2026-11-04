@@ -2,21 +2,6 @@ import { request } from "./client.js";
 
 // ── Name generator ────────────────────────────────────────────────────────────
 
-export const triggerNamePrefetch = (campaignId) =>
-  request(`/api/campaigns/${campaignId}/planning/prefetch-names`, { method: "POST" });
-
-// A ready-made set is a `names` run too (#693): `result_id` names it, and
-// `sessionId` is the sheet it was made for. Never from the cache, so each
-// press is its own run. A POST (#1178): it records a run, and on a cold cache
-// it generates; the GET of the same path only reads what is cached.
-export const makeReadyNames = (campaignId, category, sessionId = null) =>
-  request(
-    `/api/campaigns/${campaignId}/planning/names/${category}${
-      sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ""
-    }`,
-    { method: "POST" },
-  );
-
 export const saveCanonicalName = (sessionId, data) =>
   request(`/api/sessions/${sessionId}/canonical-names`, {
     method: "POST",

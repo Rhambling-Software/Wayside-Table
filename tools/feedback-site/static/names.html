@@ -128,8 +128,8 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
   var L = function (s) { return s.trim().split(/\s+/); };
 
   var HEARTH = {
-    first: L("Ald Bald Bern Brand Cen Cuth Dun Ed Eld Folk Froth Gar God Grim Hal Hay Her Rod Lef Mund Ord Os Ran Sig Stan Tid Theod Wal Wig Wil Wulf Wyn Ash Bert Ken Dright Fen Hun Lind Mild Aeld Bryn Cyn Dag Eg Frid Geld Hild Leod Saer Tun Ulf"),
-    second: L("ric win wald mund stan bald helm ward frith gar bert red wulf wyn ulf hard lac noth er ston den gyth fled hild run thryth swith burga wen mer ley"),
+    first: L("Ald Bern Brand Cen Cuth Dun Ed Eld Folk Gar God Grim Hal Hay Her Rod Lef Mund Ord Os Ran Sig Stan Tid Theod Wal Wig Wil Wulf Wyn Ash Bert Ken Fen Hun Lind Aeld Bryn Dag Eg Frid Tun Ulf"),
+    second: L("ric win wald mund stan helm ward frith gar bert red wulf wyn ulf hard lac noth ston fled hild run burga wen mer"),
     place: L("Ash Barrow Birch Black Bram Brook Broad Bur Chal Clay Cold Crow Dun East Elder Fair Fern Fox Gal Gorse Green Hal Hare Haw Heath High Holl Kirk Lang Lark Ley Lin Marsh Mill Moss Nether Oak Orch Pen Quarry Ray Red Rook Rush Salt Sand Sedge Shep Sloe Stain Stoke Thorn Tod Wad Wain West Whit Willow Wold Wren Yar Yew Hob Kettle Nettle Pike Alder Bell Cress Drum Elm Flax Hazel Kel Mallow Pond Rowan Thistle Tansy Wych"),
     psuf: L("ley ford well wick ham by thorpe stead cote den hurst shaw combe worth ridge field brook low ton more gate holt wood croft dale mere"),
     trade: L("Cooper Fletcher Thatcher Chandler Tanner Fuller Wainwright Sawyer Carter Mason Dyer Tiler Webber Salter Collier Reeve Hayward Bowyer Brewer Cutler Glover Lorimer Napier Pinder Skinner Turner Weaver Wheeler Wright Shepherd Miller Baxter Barker Hooper Kemp Leech Marshall Parker Porter Spicer")
@@ -140,9 +140,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
     c: L("el iel ion wen wyn ra rae ith as oth ael ir ys anne ian eth is or ien aer une ise ara orn ial vyr sar thiel lis nor mir nae ree wyth essa ivar"),
     fa: L("Ama Cela Elo Faer Ila Lia Mira Nae Ori Sil Tha Vae Yl Aer Cae Esse Ilv Lor Myr Nyth Quel Rhi Sae Tir Ulv Vael Wyl Zir"),
     fb: L("dor thal vel wyn sae neth ryn lith mae quil sora thil vys aris lune drel fein mor ithe valen"),
-    ea: L("Pale Silver Hollow Quiet Distant Morning Evening Last Sleeping Falling Hidden Rising Winter Summer Wandering"),
-    eb: L("Bough Spring Moon Glade Star Willow River Leaf Mist Shore Hart Ash Lantern Tide Dawn")
-  };
+      };
   var DWARF = {
     a: L("Bal Bar Bel Bor Bram Brun Dag Dal Dor Drav Dun Dur Fal Gar Gor Gral Grim Gud Hal Har Hjal Hor Kar Kel Kor Mag Mor Nal Nor Od Orm Rag Rur Thar Tor Ul Vog Yor Bru Ek Gol Hrom Stur Thrag Ad Bek Durn Gund Hel Kram Skal"),
     b: ["", "", "", "", "da", "ri", "go", "ba", "ra", "di"],
@@ -157,7 +155,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
     river: L("Wend Arle Colne Darrow Esk Fenn Hale Isk Kenn Lodd Merrow Nene Orrin Pell Quill Rill Severn Tamm Ure Wyle Yarrow Brede Calder Dove Evenlode")
   };
   var INN = {
-    adj: L("Golden Silver Copper Iron Crooked Laughing Sleeping Drowned Wandering Prancing Lucky Merry Weary Painted Gilded Rusty Lonely Bold Blind Bashful Hungry Thirsty Dancing Singing Whistling Grinning Howling Leaping Limping Jolly Red Green Blue Black White Grey Scarlet Amber Velvet Brass Oaken Hollow Broken Burning Frozen Sunken Hidden Wise Foolish Fat Lean Tall Little Old Young Wild Tame Proud Humble Honest Wicked Sly Hidden Muddy Salty Smoky Gentle Restless Patient Second Last Lost Rolling Stubborn Mended Twisted Wooden Shining Brazen Cheerful Grumbling Sober Tipsy Sleepy Nimble Clumsy Bright Quiet Noisy Silent Spotted Striped Feathered Horned Hooded Crowned Three-Legged One-Eyed Barefoot Bearded Bald"),
+    adj: L("Golden Silver Copper Iron Crooked Laughing Sleeping Drowned Wandering Lucky Merry Weary Painted Gilded Rusty Lonely Bold Blind Bashful Hungry Thirsty Dancing Singing Whistling Grinning Howling Leaping Limping Jolly Red Green Blue Black White Grey Scarlet Amber Velvet Brass Oaken Hollow Broken Burning Frozen Sunken Hidden Wise Foolish Fat Lean Tall Little Old Young Wild Tame Proud Humble Honest Wicked Sly Hidden Muddy Salty Smoky Gentle Restless Patient Second Last Lost Rolling Stubborn Mended Twisted Wooden Shining Brazen Cheerful Grumbling Sober Tipsy Sleepy Nimble Clumsy Bright Quiet Noisy Silent Spotted Striped Feathered Horned Hooded Crowned Three-Legged One-Eyed Barefoot Bearded Bald"),
     noun: L("Stag Boar Hound Fox Badger Otter Hare Crow Raven Rook Owl Heron Swan Goose Duck Hen Pig Ox Bull Goat Ram Ewe Mare Pony Wyvern Griffin Dragon Mermaid Giant Ogre Gnome Pixie Knight Bishop Abbot Miller Tinker Piper Fiddler Drover Ferryman Sailor Pilgrim Beggar Lantern Kettle Anvil Barrel Tankard Flagon Ladle Spoon Plough Harrow Sickle Wheel Bell Candle Crown Mitre Shield Helm Anchor Compass Quill Thimble Needle Spindle Loom Ladder Bucket Bridge Gate Well Mill Oak Ash Elm Yew Thorn Rose Thistle Acorn Apple Pear Plum Barley Hops Cask Pipe Drum Horn Harp Moon Star Sun Comet Kraken Eel Pike Trout Salmon Badger Weasel Magpie Wren Lark Nightingale Bear Wolf Lion Unicorn Hart Hedgehog Toad Frog Snail Beetle Bee Moth Lamb Calf"),
     num: L("Two Three Four Five Six Seven Nine"),
     keep: L("Rest Hearth Table Lodging Respite Haven Retreat Den Cellar Taproom"),
@@ -204,9 +202,9 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
     fb: L("biter nose kicker licker picker snatcher stew tail toes ears grin sniffer chewer catcher nibbler poker")
   };
   var REALM = {
-    root: L("Ald Bel Cael Dorv Esk Fal Gavr Hesp Ilth Kor Lor Mar Nor Orv Pell Quor Rav Sel Tal Ulm Vel Wyr Ystr Zar Ber Cor Drav Ever Gal Ist Kest Lyth Merr Ost Ruv Thal Vash"),
-    suf: L("ia ane or ovia mark land ith ara orra esse ica en ad avar oth ince ion umbra"),
-    form: ["The Kingdom of %", "The Free Cities of %", "The % Marches", "The Principality of %", "The Holy See of %", "The % Reach", "The Grand Duchy of %", "The Republic of %", "The % Isles", "The Old Empire of %"]
+    root: L("Ald Bel Cael Dorv Esk Fal Gavr Hesp Ilth Kor Lor Mar Nor Orv Pell Quor Rav Sel Tal Ulm Vel Wyr Zar Ber Cor Drav Ever Gal Ist Kest Lyth Merr Ost Ruv Thal Vash"),
+    suf: L("ia ane ovia mark land ith ara orra esse ica en avar oth ince ion umbra"),
+    form: ["The Kingdom of %", "The Free Cities of %", "The Principality of %", "The Holy See of %", "The Grand Duchy of %", "The Republic of %", "The % Isles", "The Empire of %", "The Free State of %"]
   };
 
   /* Settlements by size (3 Nov). Villages keep the plain land endings; towns
@@ -229,7 +227,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
     old2: L("Old Great")
   };
   var TAVERN = {
-    house: L("Alehouse Taproom Tavern Cellar Snug Ale-Cellar")
+    house: L("Alehouse Taproom Tavern Cellar Ale-Cellar")
   };
   var LODGE = {
     who: L("Wayfarer Traveller Pilgrim Drover Carter Rider Shepherd Sailor Merchant Ferryman Packman Tinker Wanderer Herald Pedlar Bargeman Courier Mason Drummer Fiddler Ploughman Weaver"),
@@ -247,16 +245,15 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
      Falls and a cave never Downs. */
   var FOREST = {
     adj: L("Whispering Tangled Old Deep Dark Green Grey Silent Hollow Mossy Wild Bramble Gloaming Withered Lantern Crow Wolf Hart Owl Fox Sleeping Shadowed Thorn Elder Bitter Cold Ancient Weeping Moth Hunter's Shepherd's Charcoal Red Golden"),
-    tree: L("Oak Ash Elm Yew Birch Alder Hazel Holly Rowan Pine Beech Thorn Elder Willow Larch Linden Blackthorn Hawthorn Spindle Aspen"),
-    feat: L("Wood Woods Forest Weald Thicket Wilds Greenwood Holt Grove Copse Chase Hanger Brake"),
-    named: L("Forest Chase Weald Wood Woods Holt")
+    feat: L("Wood Woods Forest Greenwood"),
+    named: L("Forest Forest Wood Wood Woods")
   };
   var MOUNTAIN = {
     adj: L("Grey Iron Broken Frost Storm White Bitter Eagle Raven Old Cold Thunder Cloud Sentinel High Lonely Bald Red Black Hollow Windy Jagged Sleeping Weeping Crooked Blue Shepherd's Hermit's"),
     feat: L("Peak Peaks Fells Hills Tor Crags Pike Spire Ridge Heights Fell Mountains Teeth Spine Horn Needle Knoll Highlands Edge Brow Crag"),
     who: ["Giant's", "Crone's", "King's", "Widow's", "Old Man's", "Hermit's", "Dragon's", "Bishop's", "Shepherd's", "Witch's", "Wyrm's", "Saint's"],
     part: L("Tooth Chair Crown Thumb Seat Back Knuckle Spine Brow Fist Anvil Table Grave"),
-    named: L("Fells Hills Pike Tor Fell Edge Crags Heights"),
+    named: L("Fells Hills Pike Tor Fell Edge Crags"),
     mount: L("Arren Brannoch Carrow Dunmore Fellan Gorran Harrow Ister Kellan Loddon Mardale Orrin Pellam Sorrow Thane Ulden Varrow Wendle Corrie Ashmore Bryndle Caddon Eskin Grimmond Haldor Kestrel Morven Ravel Skelling Vellan")
   };
   var CAVE = {
@@ -269,14 +266,19 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
   var WATER = {
     adj: L("Silver Weeping Crow Still Bright Black Mirror Laughing Cold Sleeping Drowned Grey Green Whispering Glass Hollow Swan Heron Otter Lantern Moonlit Thundering Singing White Bitter Lady's Maiden's"),
     river: TOWN.river.concat(L("Ashbourne Brennet Cale Dunnet Elver Fallow Glynn Harle Ister Kell Leven Marle Nidd Otter Ribble Swale Teme Usk Wenn")),
-    lake: L("Water Mere Pool Tarn Lake"),
-    fall: L("Falls Force Cascade Foss Spout Leap")
+    lake: L("Mere Pool Tarn Lake"),
+    fall: L("Falls Falls Cascade"),
+    // Bare in front of Lake or Tarn: "Heron Lake", never "The Heron Lake".
+    bare: L("Heron Swan Otter Crow Mirror Silver Glass Still Kingfisher Reed Willow Black Grey Long")
   };
   var COAST = {
     adj: L("Salt Grey Drowned Gull Seal Storm Sunken Bright Restless Shingle Kelp Wrack Weeping Black White Broken Lantern Whale Bitter Cold Crab Heron"),
     who: ["Wreckers'", "Smugglers'", "Widow's", "Mermaid's", "Sailor's", "Pilot's", "Fisherman's", "Drowned Man's", "Giant's", "Lady's"],
-    feat: L("Bay Cove Strand Shore Sands Point Head Ness Reach Sound Shallows Reef Shoals Cliffs Rocks Firth Skerries Spit Bight Inlet"),
-    named: L("Bay Cove Point Head Ness Sands Sound Strand"),
+    feat: L("Bay Cove Strand Shore Sands Point Head Reach Sound Shallows Reef Shoals Cliffs Rocks Firth Skerries Spit Bight Inlet"),
+    named: L("Bay Cove Point Head Sands Sound Strand"),
+    // Bare in front: "Heron Bay", "Gull Point".
+    bare: L("Heron Gull Seal Crab Whale Kelp Shingle Salt Storm Lantern Tern Cormorant Otter Black White Grey Red"),
+    bareFeat: L("Bay Cove Point Head Sands Strand Rocks Reef Spit Sound"),
     sea: L("Sea Narrows Straits Deep Gulf"),
     seaAdj: L("Grey Bright Restless Cold Bitter Sunless Shining Narrow Northern Southern Eastern Western Inner Outer Broken Glass Silver Drowned")
   };
@@ -524,6 +526,30 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
   function deityName() { return word(pick(DEITY.a), pick(DEITY.b)); }
   function deityCount() { return DEITY.a.length * DEITY.b.length; }
 
+  /* Elvish has to be soft and sayable (3 Nov ratings: "Caeraor", "Ulanenae"):
+     no three vowels running, no doubled vowel, at most one vowel pair (qu is a
+     consonant here), no awkward pair (ao, oa, eo, oe, uo), and three syllables
+     at most. */
+  /* A made place name that passes the joins (and an optional test), retried a
+     few times so a failed join doesn't quietly tilt a style's pattern mix. */
+  var PLAIN_RIVER = /^(otter|fallow|dove|quill|rill|wend|pell)$/i;
+  function riverName() { for (var i = 0; i < 8; i++) { var r = pick(WATER.river); if (!PLAIN_RIVER.test(r)) return r; } return "Arle"; }
+
+  function placeWord(test) {
+    for (var i = 0; i < 8; i++) {
+      var p = word(pick(TOWN.pre), pick(TOWN.suf));
+      if (p && (!test || test(p))) return p;
+    }
+    return null;
+  }
+
+  function elfSays(w, max) {
+    var x = w.toLowerCase().replace(/qu/g, "q");
+    if (w.length > max || /[aeiouy]{3}/.test(x) || /([aeiouy])\1/.test(x)) return false;
+    if ((x.match(/[aeiouy]{2}/g) || []).length > 1 || /(ao|oa|eo|oe|uo)/.test(x)) return false;
+    return (x.match(/[aeiouy]+/g) || []).length <= 3;
+  }
+
   var STYLES = [
     {
       id: "hearth", kind: "person",
@@ -533,21 +559,18 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
         var a = pick(HEARTH.first), b = pick(HEARTH.second);
         if (a.toLowerCase().slice(-3) === b.slice(0, 3)) return null;
         var given = tidy(a + b);
-        var family = Math.random() < 0.22 ? pick(HEARTH.trade) : tidy(pick(HEARTH.place) + pick(HEARTH.psuf));
-        return given + " " + family;
+        var family = Math.random() < 0.22 ? pick(HEARTH.trade) : word(pick(HEARTH.place), pick(HEARTH.psuf));
+        return family ? given + " " + family : null;
       }
     },
     {
       id: "elf", kind: "person",
-      blurb: "Long, soft and vowel-led, made of invented syllables. Family names are an invented house name, or sometimes an epithet in the common tongue.",
-      size: function () { return ELF.a.length * ELF.b.length * ELF.c.length * (ELF.fa.length * ELF.fb.length + ELF.ea.length * ELF.eb.length); },
+      blurb: "Long, soft and vowel-led, made of invented syllables. Family names are an invented house name.",
+      size: function () { return ELF.a.length * ELF.b.length * ELF.c.length * ELF.fa.length * ELF.fb.length; },
       make: function () {
         var given = tidy(pick(ELF.a) + pick(ELF.b) + pick(ELF.c));
-        // No pile-ups: three vowels running, or one vowel doubled.
-        if (given.length > 11 || /[aeiouy]{3}/i.test(given) || /([aeiouy])\1/i.test(given)) return null;
-        var family = Math.random() < 0.2 ? "of the " + pick(ELF.ea) + " " + pick(ELF.eb) : tidy(pick(ELF.fa) + pick(ELF.fb));
-        if (/[aeiouy]{3}/i.test(family) || /([aeiouy])\1/i.test(family)) return null;
-        return given + " " + family;
+        var family = tidy(pick(ELF.fa) + pick(ELF.fb));
+        return elfSays(given, 11) && elfSays(family, 11) ? given + " " + family : null;
       }
     },
     {
@@ -628,12 +651,15 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
     },
     {
       id: "realm", kind: "place",
-      blurb: "Invented country names (Velmark, Ilthara), bare or with what kind of place it is: the Kingdom of, the Free Cities of, the Marches.",
-      size: function () { return REALM.root.length * REALM.suf.length * (1 + REALM.form.length); },
+      blurb: "Invented country names (Velmark, Ilthara), mostly as the name alone, sometimes with what kind of place it is (the Kingdom of, the Free Cities of, the Holy See of), and rarely a New one that replaced an older realm.",
+      size: function () { return REALM.root.length * REALM.suf.length * (3 + REALM.form.length); },
       make: function () {
         var name = tidy(pick(REALM.root) + pick(REALM.suf));
-        if (/[aeiouy]{3}/i.test(name)) return null;
-        return Math.random() < 0.45 ? name : pick(REALM.form).replace("%", name);
+        if (/[aeiouy]{3}/i.test(name) || !flows(name) || /^(maria|marion|loren|selen|noria|marian|gavrland)$/i.test(name)) return null;
+        var r = Math.random();
+        if (r < 0.72) return name;
+        if (r < 0.96) return pick(REALM.form).replace("%", name);
+        return Math.random() < 0.5 ? "New " + name : "The New Kingdom of " + name;
       }
     },
     {
@@ -705,13 +731,14 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
     },
     {
       id: "forest", kind: "place",
-      blurb: "Woods and forests: a word for what it's like and a word for the wood (the Tangled Weald), a tree and a wood (Yew Holt), or a place's own forest (Harrowley Chase).",
-      size: function () { return FOREST.adj.length * FOREST.feat.length + FOREST.tree.length * FOREST.feat.length + TOWN.pre.length * TOWN.suf.length * FOREST.named.length; },
+      blurb: "Woods and forests, mostly by the place they belong to (Salwick Forest, Pikeham Wood), sometimes the Wood of a river or an old name (the Wood of Arle), and now and then one known by what it's like (the Whispering Woods).",
+      size: function () { return FOREST.adj.length * FOREST.feat.length + TOWN.pre.length * TOWN.suf.length * 3 + WATER.river.length * 2; },
       make: function () {
         var r = Math.random();
-        if (r < 0.45) return "The " + pick(FOREST.adj) + " " + pick(FOREST.feat);
-        if (r < 0.7) return pick(FOREST.tree) + " " + pick(FOREST.feat);
-        var p = word(pick(TOWN.pre), pick(TOWN.suf));
+        if (r < 0.11) return "The " + pick(FOREST.adj) + " " + pick(FOREST.feat);
+        if (r < 0.18) return (Math.random() < 0.6 ? "The Wood of " : "The Forest of ") + riverName();
+        // Not "Ashwood Wood", and not a modern-sounding "Eastside Forest".
+        var p = placeWord(function (w) { return !/(wood|holt|hurst|shaw|side)$/.test(w); });
         return p && p + " " + pick(FOREST.named);
       }
     },
@@ -721,9 +748,9 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
       size: function () { return MOUNTAIN.adj.length * MOUNTAIN.feat.length + TOWN.pre.length * TOWN.suf.length * MOUNTAIN.named.length + MOUNTAIN.mount.length + MOUNTAIN.who.length * MOUNTAIN.part.length; },
       make: function () {
         var r = Math.random();
-        if (r < 0.42) return "The " + pick(MOUNTAIN.adj) + " " + pick(MOUNTAIN.feat);
-        if (r < 0.66) { var p = word(pick(TOWN.pre), pick(TOWN.suf)); return p && p + " " + pick(MOUNTAIN.named); }
-        if (r < 0.8) return "Mount " + pick(MOUNTAIN.mount);
+        if (r < 0.2) return "The " + pick(MOUNTAIN.adj) + " " + pick(MOUNTAIN.feat);
+        if (r < 0.62) { var p = placeWord(function (w) { return !/side$/.test(w); }); return p && p + " " + pick(MOUNTAIN.named); }
+        if (r < 0.88) return "Mount " + pick(MOUNTAIN.mount);
         return "The " + pick(MOUNTAIN.who) + " " + pick(MOUNTAIN.part);
       }
     },
@@ -733,35 +760,39 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
       size: function () { return CAVE.adj.length * CAVE.feat.length + TOWN.pre.length * TOWN.suf.length * CAVE.named.length + CAVE.who.length * CAVE.part.length; },
       make: function () {
         var r = Math.random();
-        if (r < 0.48) return "The " + pick(CAVE.adj) + " " + pick(CAVE.feat);
-        if (r < 0.72) { var p = word(pick(TOWN.pre), pick(TOWN.suf)); return p && p + " " + pick(CAVE.named); }
+        if (r < 0.2) return "The " + pick(CAVE.adj) + " " + pick(CAVE.feat);
+        if (r < 0.7) { var p = placeWord(); return p && p + " " + pick(CAVE.named); }
         var who = pick(CAVE.who);
         return (/'s$/.test(who) ? "The " : "") + who + " " + pick(CAVE.part);
       }
     },
     {
       id: "water", kind: "place",
-      blurb: "Rivers, lakes and falls: the River Wend, Lake Merrow, a place's water or mere (Ashcombe Mere), a fall by its river (Esk Force), or the Weeping Falls.",
-      size: function () { return WATER.river.length * (2 + WATER.fall.length) + TOWN.pre.length * TOWN.suf.length * WATER.lake.length + WATER.adj.length * (WATER.fall.length + WATER.lake.length); },
+      blurb: "Rivers, lakes and falls: the River Wend, Lake Merrow or Loch Calder, a place's mere or tarn (Ashcombe Mere), Heron Lake, a river's falls (Esk Falls), or the Weeping Falls.",
+      size: function () { return WATER.river.length * 5 + TOWN.pre.length * TOWN.suf.length * WATER.lake.length + WATER.bare.length * 2 + WATER.adj.length * 2; },
       make: function () {
         var r = Math.random();
-        if (r < 0.26) return "The River " + pick(WATER.river);
-        if (r < 0.38) return "Lake " + pick(WATER.river);
-        if (r < 0.58) { var p = word(pick(TOWN.pre), pick(TOWN.suf)); var w = pick(WATER.lake); return p && !/(mere|well|brook)$/.test(p) ? p + " " + w : null; }
-        if (r < 0.74) return pick(WATER.river) + " " + pick(WATER.fall);
-        return "The " + pick(WATER.adj) + " " + pick(Math.random() < 0.55 ? WATER.fall : WATER.lake);
+        if (r < 0.1) return "The River " + pick(WATER.river);
+        if (r < 0.24) return "River " + pick(WATER.river);
+        if (r < 0.37) return "Lake " + riverName();
+        if (r < 0.43) return "Loch " + riverName();
+        if (r < 0.63) { var p = placeWord(function (w) { return !/(mere|well|brook|mouth|pool|side)$/.test(w); }); return p && p + " " + pick(WATER.lake); }
+        if (r < 0.76) return pick(WATER.bare) + " " + (Math.random() < 0.75 ? "Lake" : "Tarn");
+        if (r < 0.9) return riverName() + " Falls";
+        return "The " + pick(WATER.adj) + " " + pick(WATER.fall);
       }
     },
     {
       id: "coast", kind: "place",
       blurb: "Coasts and seas: the Shingle Strand, Wreckers' Cove, a place's bay or point (Ashcombe Bay), Cape and a name, or a whole sea (the Grey Narrows).",
-      size: function () { return COAST.adj.length * COAST.feat.length + COAST.who.length * COAST.feat.length + TOWN.pre.length * TOWN.suf.length * COAST.named.length + WATER.river.length + COAST.seaAdj.length * COAST.sea.length; },
+      size: function () { return COAST.adj.length * COAST.feat.length + COAST.who.length * COAST.feat.length + TOWN.pre.length * TOWN.suf.length * COAST.named.length + COAST.bare.length * COAST.bareFeat.length + WATER.river.length + COAST.seaAdj.length * COAST.sea.length; },
       make: function () {
         var r = Math.random();
-        if (r < 0.34) return "The " + pick(COAST.adj) + " " + pick(COAST.feat);
-        if (r < 0.48) return pick(COAST.who) + " " + pick(COAST.feat);
-        if (r < 0.72) { var p = word(pick(TOWN.pre), pick(TOWN.suf)); return p && p + " " + pick(COAST.named); }
-        if (r < 0.84) return "Cape " + pick(WATER.river);
+        if (r < 0.11) return "The " + pick(COAST.adj) + " " + pick(COAST.feat);
+        if (r < 0.27) return pick(COAST.who) + " " + pick(COAST.feat);
+        if (r < 0.52) { var p = placeWord(); return p && p + " " + pick(COAST.named); }
+        if (r < 0.77) return pick(COAST.bare) + " " + pick(COAST.bareFeat);
+        if (r < 0.9) return "Cape " + riverName();
         return "The " + pick(COAST.seaAdj) + " " + pick(COAST.sea);
       }
     },
@@ -770,9 +801,10 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
       blurb: "Marshes, moors and plains: the Curlew Fens, the Endless Steppe, a place's moor or levels (Harrowley Moor, Saltwick Levels).",
       size: function () { return WILD.adj.length * WILD.feat.length + TOWN.pre.length * TOWN.suf.length * WILD.named.length; },
       make: function () {
-        if (Math.random() < 0.55) return "The " + pick(WILD.adj) + " " + pick(WILD.feat);
-        var p = word(pick(TOWN.pre), pick(TOWN.suf));
-        return p && p + " " + pick(WILD.named);
+        if (Math.random() < 0.24) return "The " + pick(WILD.adj) + " " + pick(WILD.feat);
+        var n = pick(WILD.named);
+        var p = placeWord(function (w) { return !new RegExp(n.toLowerCase().replace(/s$/, "") + "s?$").test(w); });
+        return p && p + " " + n;
       }
     },
     {

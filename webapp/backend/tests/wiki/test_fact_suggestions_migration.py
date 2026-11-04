@@ -28,7 +28,8 @@ def test_it_follows_the_infobox_and_is_the_head():
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
     assert scripts.get_revision("f1280a0b1c2d").down_revision == "e1279a0b1c2d"
-    assert list(scripts.get_heads()) == ["f1280a0b1c2d"]
+    # The head has moved on (name offers, #1257); this one is its parent.
+    assert scripts.get_revision("a1257b0c1d2e").down_revision == "f1280a0b1c2d"
 
 
 def test_the_house_style():

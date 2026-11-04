@@ -766,37 +766,35 @@ async def generate_name_options(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NameGenerationResponse:
-    """Generate candidate names for a session-scoped concept (GM only).
+    """A set of names for this sheet's campaign (GM only, #1257).
 
-    Thin wrapper over the GM Workbench ``names`` tool (#136): the campaign-scoped
-    workbench endpoint is the new home, but this session-scoped route is kept so
-    the existing frontend keeps working until #153 migrates it.
+    Thin wrapper over the ``names`` tool, which draws from the built-in
+    generator: no model is called, so it works in a campaign with no AI. The set
+    is a recorded ``names`` run, attributed to this session.
     """
+    from pydantic import ValidationError
+
     from app.models.generation_result import GENERATION_STATUS_READY
     from app.services import generation_result_service, generation_service
 
-    # This session's campaign, so a group that brought its own LLM key
-    # spends it here too (#128).
-    llm_cfg = await settings_service.get_llm_config(db, campaign_id=session.campaign_id)
-    if llm_cfg is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="LLM endpoint not configured. Set it in Admin -> Bot Settings.",
-        )
-
-    campaign = await generation_service.load_campaign(db, session.campaign_id)
     tool = generation_service.get_tool("names")
-    # Recorded like every other inline tool run (#288). This previously called
-    # run_tool directly and returned the options without persisting anything, so
-    # the generation was invisible to Workbench history and its tokens went
-    # uncounted — the session_id is carried through so the row is attributed to
-    # the session the GM was planning.
+    try:
+        params = tool.input_model(**data.model_dump()).model_dump()
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="; ".join(
+                f"{'.'.join(str(i) for i in e.get('loc', ()))}: {e.get('msg', 'invalid')}"
+                for e in exc.errors()
+            ),
+        )
+    campaign = await generation_service.load_campaign(db, session.campaign_id)
     row = await generation_result_service.run_and_record(
         db,
         campaign=campaign,
         tool=tool,
-        params={"category": data.category, "prompt": data.prompt, "count": data.count},
-        llm_cfg=llm_cfg,
+        params=params,
+        llm_cfg=None,
         session_id=session_id,
         created_by=current_user.id,
     )

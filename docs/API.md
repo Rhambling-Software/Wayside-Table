@@ -4484,12 +4484,26 @@ The parsers stay tolerant, so a provider that ignores a schema still works.
   session, the beats so far, the end of the last recap, and the open arcs and
   quests, and answers **one** beat: `{"beat": "string", "why": "string"}`.
   Nothing is written into the beats; the page adds it on Add, as a sheet save.
-- **Names** (`POST /api/campaigns/{campaign_id}/planning/names/{category}`) now
-  takes an optional `session_id` and answers `result_id`: a set served from the
-  cache is recorded as a `names` run too, with no tokens spent (#693).
-  `POST /api/sessions/{session_id}/name-options/generate` answers `result_id`.
-  The `GET` of the same path is a pure read of the cached set (`options: []`
-  when none, `result_id` null); generating and recording moved to the POST (#1178).
+- **Names** (#1257, D330, D331) are drawn by a built-in generator, with no model
+  and no tokens, so they work in a campaign with no AI. A set is a `names` run:
+  `POST /api/campaigns/{campaign_id}/workbench/names/generate` (optional
+  `?session_id=`) or `POST /api/sessions/{session_id}/name-options/generate`,
+  both with `{"kind": "<lore type>", "style": "<style id>", "count": 10,
+  "place": null}` (`count` 1 to 10; `place` is an optional place for the styles
+  that name one: a guild's town, a house's seat, a company's region). Both answer
+  options `[{"name": "...", "description": ""}]` and the run's id (`id` on the
+  workbench route, `result_id` on the session route). A name already offered to
+  the campaign, and any live wiki page's title or alias, is never drawn again
+  (`name_offers`). `GET /api/campaigns/{campaign_id}/names/styles?kind=<lore
+  type>` (GM only) answers `{"kind", "styles": [{"id", "label", "blurb"}],
+  "ai_configured"}` in the order the Style list shows them, the campaign's game
+  system's peoples first (400 for an unknown kind; an empty list for `concept`
+  and `quest`). `POST /api/campaigns/{campaign_id}/names/describe` with `{"kind",
+  "style", "name"}` answers `{"description": "..."}`, one line from the
+  campaign's own AI; with none it answers 409 `{"detail": "No AI is set up for
+  this campaign, so names come without a description."}`. The ready-made names
+  routes (`POST`/`GET …/planning/names/{category}`, `POST …/planning/prefetch-names`)
+  and their Redis cache are gone.
 - **Instant NPC draws** (`POST
   /api/campaigns/{campaign_id}/workbench/instant_npc/draw`) take an optional
   `session_id` and answer `result_id`: every draw, warm or cold, is a one-NPC

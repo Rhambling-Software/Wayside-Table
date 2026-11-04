@@ -7,11 +7,11 @@ endpoint: the migrated sync ``names`` tool (identical output, a persisted
 ``reminder_tasks.run_workbench_generation_core`` against a stub async tool
 (``pending → ready`` and ``pending → failed``). A final check confirms the
 legacy session-scoped name endpoint still works via the registry and that the
-new campaign-scoped endpoint needs no session for a custom prompt.
+new campaign-scoped endpoint needs no session.
 
-The LLM is mocked at the ``audio_service.generate_name_options`` seam for the
-names tool (its runner delegates there to stay byte-identical to the
-pre-Workbench generator) and via a stub tool's runner for the generic path.
+The ``names`` tool draws from the built-in generator (#1257): no model is
+called, which these tests assert by making any LLM call blow up. A stub tool's
+runner stands in for the generic path.
 """
 
 from unittest.mock import AsyncMock, patch
@@ -33,41 +33,55 @@ _LLM_CFG = LLMConfig(
     provider="",
 )
 
-_NAMES = [
-    {"name": "Blackwake", "description": "A drowned smuggler's cove."},
-    {"name": "Saltreach", "description": ""},
-    {"name": "Harrow Bay", "description": ""},
-]
+
+def _no_llm():
+    """Patches that make any model call fail the test (a names run has none)."""
+    return (
+        patch(
+            "app.services.llm_service.generate_structured_text",
+            new=AsyncMock(side_effect=AssertionError("a names run called the LLM")),
+        ),
+        patch(
+            "app.services.audio_service.generate_structured_text",
+            new=AsyncMock(side_effect=AssertionError("a names run called the LLM")),
+        ),
+        patch(
+            "app.services.generation_service.generate_structured_text",
+            new=AsyncMock(side_effect=AssertionError("a names run called the LLM")),
+        ),
+    )
 
 
 # ── Sync names tool: happy path + persistence ──────────────────────────────────
 
 
-@patch("app.services.audio_service.generate_name_options", new_callable=AsyncMock)
 @patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
 async def test_names_sync_returns_ready_result_and_writes_history(
     mock_llm_config,
-    mock_generate,
     gm_client: AsyncClient,
     campaign: Campaign,
 ):
-    mock_llm_config.return_value = _LLM_CFG
-    mock_generate.return_value = _NAMES
-
-    resp = await gm_client.post(
-        f"/api/campaigns/{campaign.id}/workbench/names/generate",
-        json={"category": "settlement", "prompt": "smuggler cove", "count": 3},
-    )
+    # No AI in this campaign: names are drawn all the same.
+    mock_llm_config.return_value = None
+    p1, p2, p3 = _no_llm()
+    with p1, p2, p3:
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/workbench/names/generate",
+            json={"kind": "settlement", "style": "city", "count": 10},
+        )
     assert resp.status_code == 200
     body = resp.json()
     assert body["tool_id"] == "names"
     assert body["status"] == "ready"
     assert body["error"] is None
-    assert body["output"] == {"options": _NAMES}
+    options = body["output"]["options"]
+    assert len(options) == 10
+    assert all(o["description"] == "" and o["name"] for o in options)
     assert body["params"] == {
-        "category": "settlement",
-        "prompt": "smuggler cove",
-        "count": 3,
+        "kind": "settlement",
+        "style": "city",
+        "count": 10,
+        "place": None,
     }
 
     # The run is persisted and visible through the history surface (#138).
@@ -77,54 +91,24 @@ async def test_names_sync_returns_ready_result_and_writes_history(
     assert len(history) == 1
     assert history[0]["id"] == body["id"]
     assert history[0]["status"] == "ready"
-    assert history[0]["output"] == {"options": _NAMES}
+    assert history[0]["output"] == {"options": options}
 
 
-@patch("app.services.audio_service.generate_name_options", new_callable=AsyncMock)
 @patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
-async def test_names_custom_prompt_needs_no_session(
+async def test_names_need_no_session(
     mock_llm_config,
-    mock_generate,
     gm_client: AsyncClient,
     campaign: Campaign,
 ):
-    """The new campaign-scoped endpoint accepts a custom prompt with no session
-    link — the pre-Workbench custom-prompt path required a session."""
     mock_llm_config.return_value = _LLM_CFG
-    mock_generate.return_value = _NAMES
-
     resp = await gm_client.post(
         f"/api/campaigns/{campaign.id}/workbench/names/generate",
-        json={"category": "npc", "prompt": "a grizzled dwarven smith", "count": 3},
+        json={"kind": "npc", "style": "dwarf"},
     )
     assert resp.status_code == 200
     assert resp.json()["session_id"] is None
     assert resp.json()["status"] == "ready"
-
-
-@patch("app.services.audio_service.generate_name_options", new_callable=AsyncMock)
-@patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
-async def test_names_sync_records_failed_result_on_error(
-    mock_llm_config,
-    mock_generate,
-    gm_client: AsyncClient,
-    campaign: Campaign,
-):
-    """A sync tool that raises is recorded as a ``failed`` result, not a 5xx."""
-    mock_llm_config.return_value = _LLM_CFG
-    mock_generate.side_effect = RuntimeError(
-        "LLM returned too few usable name options."
-    )
-
-    resp = await gm_client.post(
-        f"/api/campaigns/{campaign.id}/workbench/names/generate",
-        json={"category": "npc", "count": 3},
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["status"] == "failed"
-    assert "too few" in body["error"]
-    assert body["output"] is None
+    assert len(resp.json()["output"]["options"]) == 10
 
 
 # ── Access boundary + guards ───────────────────────────────────────────────────
@@ -136,7 +120,7 @@ async def test_generate_is_gm_only(
     """A player member (not GM) is forbidden from the generate endpoint."""
     resp = await player_client.post(
         f"/api/campaigns/{campaign_with_player.id}/workbench/names/generate",
-        json={"category": "npc", "count": 3},
+        json={"kind": "npc", "style": "elf"},
     )
     assert resp.status_code == 403
 
@@ -144,25 +128,23 @@ async def test_generate_is_gm_only(
 async def test_unknown_tool_is_404(gm_client: AsyncClient, campaign: Campaign):
     resp = await gm_client.post(
         f"/api/campaigns/{campaign.id}/workbench/does-not-exist/generate",
-        json={"category": "npc"},
+        json={"kind": "npc"},
     )
     assert resp.status_code == 404
 
 
 async def test_invalid_params_is_422(gm_client: AsyncClient, campaign: Campaign):
-    # count below the allowed floor (ge=3) fails the tool's input_model.
-    resp = await gm_client.post(
-        f"/api/campaigns/{campaign.id}/workbench/names/generate",
-        json={"category": "npc", "count": 1},
-    )
-    assert resp.status_code == 422
-
-    # Missing the required `category` is likewise a 422.
-    resp = await gm_client.post(
-        f"/api/campaigns/{campaign.id}/workbench/names/generate",
-        json={},
-    )
-    assert resp.status_code == 422
+    url = f"/api/campaigns/{campaign.id}/workbench/names/generate"
+    # A count past the cap, an unknown style, an unknown kind, and a body
+    # with neither are all the tool's input_model failing.
+    for body in (
+        {"kind": "npc", "style": "elf", "count": 11},
+        {"kind": "npc", "style": "nonesuch"},
+        {"kind": "nonesuch", "style": "elf"},
+        {},
+    ):
+        resp = await gm_client.post(url, json=body)
+        assert resp.status_code == 422, body
 
 
 # ── Async dispatch via a stub tool (generic path) ──────────────────────────────
@@ -272,11 +254,9 @@ async def test_async_core_unknown_tool_marks_failed(
 # ── Legacy session-scoped endpoint still works via the registry ────────────────
 
 
-@patch("app.services.audio_service.generate_name_options", new_callable=AsyncMock)
 @patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
 async def test_legacy_session_name_endpoint_routes_through_registry(
     mock_llm_config,
-    mock_generate,
     gm_client: AsyncClient,
     campaign: Campaign,
     db: AsyncSession,
@@ -286,8 +266,7 @@ async def test_legacy_session_name_endpoint_routes_through_registry(
 
     from app.models.session import SchedulingMode, Session, SessionStatus
 
-    mock_llm_config.return_value = _LLM_CFG
-    mock_generate.return_value = _NAMES
+    mock_llm_config.return_value = None
 
     session = Session(
         campaign_id=campaign.id,
@@ -300,12 +279,19 @@ async def test_legacy_session_name_endpoint_routes_through_registry(
     db.add(session)
     await db.flush()
 
-    resp = await gm_client.post(
-        f"/api/sessions/{session.id}/name-options/generate",
-        json={"category": "npc", "prompt": "smuggler cove", "count": 3},
-    )
+    p1, p2, p3 = _no_llm()
+    with p1, p2, p3:
+        resp = await gm_client.post(
+            f"/api/sessions/{session.id}/name-options/generate",
+            json={"kind": "npc", "style": "hearth", "count": 6},
+        )
     assert resp.status_code == 200
-    names = [opt["name"] for opt in resp.json()["options"]]
-    assert names == [opt["name"] for opt in _NAMES]
-    # The legacy endpoint does not write a workbench history row.
-    assert mock_generate.await_count == 1
+    body = resp.json()
+    assert len(body["options"]) == 6
+    assert body["result_id"]
+    # It is a recorded run, attributed to the session.
+    history = (
+        await gm_client.get(f"/api/campaigns/{campaign.id}/workbench/history")
+    ).json()
+    assert [h["id"] for h in history] == [body["result_id"]]
+    assert history[0]["session_id"] == str(session.id)
