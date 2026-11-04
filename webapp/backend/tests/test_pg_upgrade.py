@@ -197,7 +197,8 @@ def test_the_script_is_valid_sh():
 def _count_sql() -> str:
     """The script's table-count query, as psql receives it."""
     line = next(
-        ln for ln in _SCRIPT.read_text(encoding="utf-8").splitlines()
+        ln
+        for ln in _SCRIPT.read_text(encoding="utf-8").splitlines()
         if ln.startswith('COUNT_SQL="')
     )
     return line[len('COUNT_SQL="') : -1].replace('\\"', '"')
