@@ -192,3 +192,26 @@ def test_the_project_name_is_read_from_the_rendered_config():
 def test_the_script_is_valid_sh():
     result = subprocess.run(["sh", "-n", str(_SCRIPT)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def _count_sql() -> str:
+    """The script's table-count query, as psql receives it."""
+    line = next(
+        ln
+        for ln in _SCRIPT.read_text(encoding="utf-8").splitlines()
+        if ln.startswith('COUNT_SQL="')
+    )
+    return line[len('COUNT_SQL="') : -1].replace('\\"', '"')
+
+
+async def test_the_table_count_query_runs_on_a_real_database(db):
+    """The dev rehearsal of 4.7.0-rc1 stopped at step 4: ``order by 1 collate
+    "C"`` reads 1 as the integer literal, which takes no collation. Nothing ran
+    the query before; this runs it, on the suite's own PostgreSQL."""
+    from sqlalchemy import text
+
+    rows = (await db.execute(text(_count_sql()))).scalars().all()
+    names = [r.split("\t")[0] for r in rows]
+    assert names, "the suite's schema has tables"
+    assert names == sorted(names), "ordered by table name, byte order"
+    assert all(r.split("\t")[1].isdigit() for r in rows)
