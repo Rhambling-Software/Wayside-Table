@@ -49,7 +49,10 @@ const TOOLS = [
   ["link", "[[ ]]", "Wiki link · Ctrl+K"],
   ["url", "↗", "Web link"],
   ["list", "•", "Bulleted list"],
-  ["olist", "1.", "Numbered list"],
+  // Named from its visible "1." first: axe 4.14 (label-content-name-mismatch)
+  // wants what is seen inside the name, and a glyph hidden from readers
+  // still counts. The tooltip stays "Numbered list".
+  ["olist", "1.", "1. Numbered list", "Numbered list"],
   ["task", "☐", "Task list"],
   ["quote", "❝", "Quote"],
   ["table", "⊞", "Table"],
@@ -462,14 +465,14 @@ export default function EditorPane({
       )}
       <div className="ed-pane__bar">
         <div className="ed-tools" role="toolbar" aria-label="Formatting">
-          {TOOLS.filter(([k]) => k !== "img" || mayAddPictures).map(([k, glyph, label]) => (
+          {TOOLS.filter(([k]) => k !== "img" || mayAddPictures).map(([k, glyph, label, tip = label]) => (
             <button
               key={k}
               type="button"
               ref={k === "img" ? pictureBtn : undefined}
               className={`ed-tool ed-tool--${k}`}
               aria-label={label}
-              title={label}
+              title={tip}
               aria-haspopup={k === "img" && canBringIn ? "dialog" : undefined}
               aria-expanded={k === "img" && canBringIn ? pictureOpen : undefined}
               onClick={() => {

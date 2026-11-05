@@ -1,0 +1,1 @@
+- **[repo] Dependencies brought up to date for 4.7.0:** React and React DOM 19.3.1, authlib 1.9.1, eslint 10.13.0, @axe-core/playwright 4.14.0 (with the accessible-name fixes its stricter check found, #1244), and Mailpit 1.32 in the end-to-end stack.
