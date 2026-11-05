@@ -1,1 +1,0 @@
-- **[webapp] Prep → Names: a long "In the wiki as …" after saving no longer squeezes the name into one letter a line.** The name keeps at least 45% of the row, and the receipt wraps in its own column.

@@ -1,1 +1,0 @@
-- **[webapp] Screen readers hear what is on screen.** Prep's "File it" / "Move" button and the storyline's chapter links now have accessible names that contain their visible words, which axe 4.14's `label-content-name-mismatch` rule checks (#1229). The scene button reads "File it in a scene: …" or "Move to a scene: …".
