@@ -98,7 +98,7 @@ function FileMenu({ card, scenes, busy, onFile }) {
       label={`File ${title} in`}
       head={<b>File it in</b>}
       trigger={({ ref, props }) => (
-        <Button ref={ref} size="sm" variant="ghost" busy={busy} aria-label={`File in a scene: ${title}`} {...props}>
+        <Button ref={ref} size="sm" variant="ghost" busy={busy} aria-label={filedIn ? `Move to a scene: ${title}` : `File it in a scene: ${title}`} {...props}>
           {filedIn ? "Move" : "File it"}
         </Button>
       )}
