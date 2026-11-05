@@ -351,13 +351,17 @@ export function StoryNav({ body }) {
             {heads.map((h) => (
               <li key={h.id}>
                 {/* Named in words, which the disc only draws: "Chapter 2:
-                    The Accord". The words are hidden text around the disc,
-                    not an aria-label, so the name contains what is seen
-                    (axe's label-content-name-mismatch, #1229). */}
+                    The Accord". The words are hidden text and the disc is
+                    hidden from readers, with no aria-label, so axe's
+                    label-content-name-mismatch has nothing to compare
+                    (#1229). "Chapter 2:" is one piece: split round the disc,
+                    which is laid out as a box, it read "Chapter 2 : …". */}
                 <a href={`#${h.id}`}>
-                  <span className="sr-only">Chapter</span>{" "}
-                  <span className="qb-story__num">{h.n}</span>
-                  <span className="sr-only">:</span> {h.title}
+                  <span className="sr-only">{`Chapter ${h.n}:`}</span>
+                  <span className="qb-story__num" aria-hidden="true">
+                    {h.n}
+                  </span>{" "}
+                  {h.title}
                 </a>
               </li>
             ))}
