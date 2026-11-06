@@ -9,6 +9,7 @@
      size        "small" | "medium" | "large", or null for any the trade comes in
      magic       false leaves the magic trade out (default true)
      nameStyles  person-name style ids to draw people from (default ["hearth"])
+     draw        (tests only) a function(styleId) returning a name, in place of the generators
 
    The rules (the engine test rolls every trade and size thousands of times
    and checks each):
@@ -58,21 +59,23 @@ window.QB_FILL_ENGINE = (function () {
 
   /* ── The jobs a trade can have at a size ── */
   function sizeIndex(size) { return ORDER.indexOf(size); }
+  var eligibleCache = {};
   function eligibleJobs(tradeId, size) {
-    return D.JOBS.filter(function (j) { return j.trades.indexOf(tradeId) !== -1 && sizeIndex(j.minSize) <= sizeIndex(size); });
+    var key = tradeId + "/" + size;
+    return eligibleCache[key] || (eligibleCache[key] = D.JOBS.filter(function (j) { return j.trades.indexOf(tradeId) !== -1 && sizeIndex(j.minSize) <= sizeIndex(size); }));
   }
   function titleOf(job, tradeId) { return (job.titles && job.titles[tradeId]) || job.label; }
 
   /* ── Where it is ── */
-  function placeName(size) {
+  function placeName(size, draw) {
     var id = size === "small" ? pick(["village", "village", "towns"]) : size === "medium" ? pick(["towns", "towns", "village", "city"]) : pick(["city", "city", "towns"]);
-    return drawName(id);
+    return draw(id);
   }
-  function featureName(need) {
+  function featureName(need, draw) {
     if (need === "river") return "River " + N.riverName();
     if (need === "water") return N.riverName() + " Brook";
     var id = need === "coast" ? "coast" : "mountain";
-    return drawName(id).replace(/^The /, "the ");
+    return draw(id).replace(/^The /, "the ");
   }
 
   /* ── Filling {slots} ── */
@@ -119,13 +122,14 @@ window.QB_FILL_ENGINE = (function () {
     opts = opts || {};
     var trade = chooseTrade(opts);
     var size = opts.size || pick(trade.sizes);
+    var draw = opts.draw || drawName; // a test may hand in names it drew earlier
     var styles = (opts.nameStyles && opts.nameStyles.length ? opts.nameStyles : ["hearth"]);
     styles.forEach(function (id) { if (NO_FAMILY[id] || !style(id)) throw new Error(id + " names cannot be used for a company's people"); });
 
     /* Where: a place that suits the trade. */
     var need = trade.needs.length ? pick(trade.needs) : null;
-    var location = { place: placeName(size), need: need, features: {} };
-    if (need) location.features[need] = featureName(need);
+    var location = { place: placeName(size, draw), need: need, features: {} };
+    if (need) location.features[need] = featureName(need, draw);
     location.text = location.place + (need ? ", " + (need === "river" ? "on the " + location.features.river : need === "coast" ? "on the coast, by " + location.features.coast : need === "hills" ? "under " + location.features.hills : "beside the " + location.features.water) : "");
     location.needsText = trade.needs.length ? trade.needs.map(function (k) { return D.NEEDS[k]; }).join(", or ") : "";
 
@@ -149,16 +153,20 @@ window.QB_FILL_ENGINE = (function () {
 
     /* The people: the owner first, whose name the company may carry. */
     var ownerStyle = pick(styles);
-    var ownerName = drawName(ownerStyle), o = split(ownerName);
+    var ownerName = draw(ownerStyle), o = split(ownerName);
     var people = [], givens = {}, fulls = {};
     givens[o.given] = true; fulls[ownerName] = true;
     var maxKin = Math.max(1, Math.floor(count / 2));
     var kin = 0;
     var usedTraits = {};
+    // A trait nobody in the company has: the job's own, or one from the general pool.
+    function unused(list) {
+      for (var i = 0; i < 24; i++) { var t = pick(list); if (!usedTraits[t]) return t; }
+      var left = list.filter(function (t) { return !usedTraits[t]; });
+      return left.length ? pick(left) : null;
+    }
     function traitFor(job) {
-      var own = shuffled(job.traits).filter(function (t) { return !usedTraits[t]; });
-      var general = shuffled(D.GENERAL_TRAITS).filter(function (t) { return !usedTraits[t]; });
-      var t = (own.length && Math.random() < 0.65) ? own[0] : (general[0] || own[0]);
+      var t = (Math.random() < 0.65 && unused(job.traits)) || unused(D.GENERAL_TRAITS) || unused(job.traits);
       usedTraits[t] = true;
       return t;
     }
@@ -172,7 +180,7 @@ window.QB_FILL_ENGINE = (function () {
         if (kinHere) {
           // The owner's kin: a given name from the owner's style, the owner's surname.
           for (var tries = 0; tries < 60; tries++) {
-            var k = split(drawName(ownerStyle));
+            var k = split(draw(ownerStyle));
             if (givens[k.given]) continue;
             p.given = k.given; p.surname = o.surname; p.name = k.given + " " + o.surname; p.style = ownerStyle;
             break;
@@ -181,7 +189,7 @@ window.QB_FILL_ENGINE = (function () {
           kin++;
         } else {
           for (var t2 = 0; t2 < 200; t2++) {
-            var st = pick(styles), n = drawName(st), s = split(n);
+            var st = pick(styles), n = draw(st), s = split(n);
             if (givens[s.given] || fulls[n] || s.surname === o.surname) continue;
             p.given = s.given; p.surname = s.surname; p.name = n; p.style = st;
             break;

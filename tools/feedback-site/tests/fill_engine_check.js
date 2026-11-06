@@ -1,7 +1,7 @@
 /* The "Fill it in" recipes and engine (#1328), checked by rolling.
    Run by tests/test_companies.py, which fails on any line in "failures".
 
-     node tests/fill_engine_check.js [rolls-per-trade-and-size]
+     node tests/fill_engine_check.js [rolls-per-trade-and-size] [path to suggested_facts.json]
 
    Prints one JSON object: { rolls, failures: [...], summary: {...} }. */
 "use strict";
@@ -11,6 +11,7 @@ const path = require("path");
 
 const STATIC = path.join(__dirname, "..", "static");
 const ROLLS = parseInt(process.argv[2] || "2000", 10);
+const LIVE = Math.max(20, Math.round(ROLLS / 40)); // rolls per trade and size that draw names live
 
 const sandbox = { Math, console };
 sandbox.window = sandbox;
@@ -99,6 +100,51 @@ function checkData() {
   }
 }
 
+/* ── The fact tables against suggested_facts.json ──
+   Every fact the wiki suggests, for every system and page type, is a table here,
+   a page link, or free text, and no table is for a fact nobody suggests. */
+function checkFacts(file) {
+  const sf = JSON.parse(fs.readFileSync(file, "utf8"));
+  const FV = D.FACT_VALUES, NT = D.FACT_NOT_TABLES;
+  const suggested = new Set();
+  const pick = (spec, system) => spec[system] || spec.generic;
+  for (const system of Object.keys(sf)) {
+    if (D.SYSTEMS.indexOf(system) === -1) fail("suggested_facts.json has a system the tables do not know: " + system);
+    for (const [type, facts] of Object.entries(sf[system])) {
+      for (const f of facts) {
+        if (f.known) continue;
+        suggested.add(type + "." + f.label);
+        const spec = FV[type] && FV[type][f.label];
+        const isLink = NT.link.indexOf(f.label) !== -1, isFree = NT.free.indexOf(type + "." + f.label) !== -1;
+        const kinds = (spec ? 1 : 0) + (isLink ? 1 : 0) + (isFree ? 1 : 0);
+        if (kinds !== 1) { fail(system + " " + type + "." + f.label + ": must be exactly one of a table, a page link, or free text (is " + kinds + ")"); continue; }
+        if (spec && spec.dependsOn) {
+          const base = pick(FV[type][spec.dependsOn], system);
+          for (const v of base) if (!(spec.by[v] && spec.by[v].length)) fail(type + "." + f.label + " has no values for " + spec.dependsOn + " " + v);
+        } else if (spec) {
+          const list = pick(spec, system);
+          if (!list || !list.length) fail(system + " " + type + "." + f.label + " has no values");
+        }
+      }
+    }
+  }
+  for (const [type, tables] of Object.entries(FV)) {
+    for (const [label, spec] of Object.entries(tables)) {
+      if (!suggested.has(type + "." + label)) fail("table " + type + "." + label + " is for a fact nobody suggests");
+      for (const sys of Object.keys(spec)) if (sys !== "dependsOn" && sys !== "by" && D.SYSTEMS.indexOf(sys) === -1) fail(type + "." + label + " has a list for unknown system " + sys);
+      const lists = spec.by ? Object.values(spec.by) : D.SYSTEMS.map((x) => spec[x]).filter(Boolean);
+      for (const list of lists) {
+        const texts = list.map((e) => (typeof e === "string" ? e : e.v || (e.fromJobs ? "jobs" : e.fromTrades ? "trades" : "")));
+        if (texts.some((t) => !t)) fail(type + "." + label + " has an empty value");
+        if (new Set(texts).size !== texts.length) fail(type + "." + label + " repeats a value");
+        for (const e of list) if (typeof e === "object" && e.w !== undefined && !(e.w > 0)) fail(type + "." + label + " has a bad weight");
+      }
+    }
+  }
+  for (const link of NT.link) if (!Array.from(suggested).some((x) => x.endsWith("." + link))) fail("page link " + link + " is not a suggested fact");
+  return Object.values(FV).reduce((n, t) => n + Object.keys(t).length, 0);
+}
+
 /* ── The rolls ── */
 function checkCompany(c, trade, size, tag) {
   const ids = c.people.map((p) => p.job);
@@ -154,8 +200,22 @@ function checkCompany(c, trade, size, tag) {
   if (c.name.charAt(0) !== c.name.charAt(0).toUpperCase()) fail(tag + ": name does not start with a capital");
 }
 
+/* Names are drawn from the generators ahead of time, so the bulk of the rolls test the
+   recipes rather than the speed of the name engine. A smaller pass at the end draws live. */
+const pools = {};
+function poolDraw(styleId) {
+  if (!pools[styleId]) {
+    const st = N.styles.find((x) => x.id === styleId), out = [];
+    for (let tries = 0; out.length < 1500 && tries < 60000; tries++) { const n = st.make(); if (n && N.ok(n, st)) out.push(n); }
+    pools[styleId] = out;
+  }
+  const p = pools[styleId];
+  return p[Math.floor(Math.random() * p.length)];
+}
+
 function run() {
   checkData();
+  const factTables = process.argv[3] ? checkFacts(process.argv[3]) : 0;
   let rolls = 0;
   const styleSets = [["hearth"], ["hearth", "sun", "north"], E.personStyles()];
   for (const trade of D.TRADES) {
@@ -164,7 +224,7 @@ function run() {
         // Most rolls use one style (fast); some mix them all, so the surname rule is tried on every style.
         const styles = i % 10 === 0 ? styleSets[2] : i % 10 < 3 ? styleSets[1] : styleSets[0];
         let c;
-        try { c = E.roll({ trade: trade.id, size, nameStyles: styles }); }
+        try { c = E.roll({ trade: trade.id, size, nameStyles: styles, draw: poolDraw }); }
         catch (e) { fail(trade.id + " " + size + ": roll threw " + e.message); break; }
         checkCompany(c, trade, size, trade.id + " " + size);
         rolls++;
@@ -174,7 +234,7 @@ function run() {
 
   // Surprise me, any size: always a real trade and size.
   for (let i = 0; i < ROLLS; i++) {
-    const c = E.roll({});
+    const c = E.roll({ draw: poolDraw });
     const t = tradeById.get(c.trade.id);
     if (!t || t.sizes.indexOf(c.size) === -1) fail("surprise me gave " + c.trade.id + " " + c.size);
     checkCompany(c, t, c.size, "surprise " + c.trade.id + " " + c.size);
@@ -183,7 +243,7 @@ function run() {
   // A size, any trade; and magic switched off.
   for (const size of D.SIZES) {
     for (let i = 0; i < ROLLS / 4; i++) {
-      const c = E.roll({ size, magic: false });
+      const c = E.roll({ size, magic: false, draw: poolDraw });
       if (c.trade.magic) fail("magic came up while switched off (" + size + ")");
       if (c.size !== size) fail("asked for " + size + " and got " + c.size);
       rolls++;
@@ -194,22 +254,38 @@ function run() {
   try { E.roll({ trade: magic.id, magic: false }); } catch (e) { threw = true; }
   if (!threw) fail("asking for the magic trade while it is switched off did not stop");
   let sawMagic = false;
-  for (let i = 0; i < 4000 && !sawMagic; i++) sawMagic = E.roll({}).trade.magic;
+  for (let i = 0; i < 4000 && !sawMagic; i++) sawMagic = E.roll({ draw: poolDraw }).trade.magic;
   if (!sawMagic) fail("the magic trade never came up in 4000 surprise rolls while switched on");
   threw = false;
   try { E.roll({ trade: "mercenary", size: "small" }); } catch (e) { threw = true; }
   if (!threw) fail("a size the trade does not come in was accepted");
 
+  // The same checks with names drawn live from the generators, mixed styles throughout.
+  for (const trade of D.TRADES) {
+    for (const size of trade.sizes) {
+      for (let i = 0; i < LIVE; i++) {
+        let c;
+        try { c = E.roll({ trade: trade.id, size, nameStyles: i % 2 ? styleSets[2] : styleSets[1] }); }
+        catch (e) { fail("live " + trade.id + " " + size + ": roll threw " + e.message); break; }
+        checkCompany(c, trade, size, "live " + trade.id + " " + size);
+        rolls++;
+      }
+    }
+  }
+
   // Every job, trade and size reached at least once, so no recipe is dead data.
   const reached = new Set();
-  for (const trade of D.TRADES) for (const size of trade.sizes) for (let i = 0; i < 300; i++) for (const p of E.roll({ trade: trade.id, size }).people) reached.add(p.job + "@" + trade.id);
+  for (const trade of D.TRADES) for (const size of trade.sizes) for (let i = 0; i < 300; i++) for (const p of E.roll({ trade: trade.id, size, draw: poolDraw }).people) reached.add(p.job + "@" + trade.id);
   for (const j of D.JOBS) for (const t of j.trades) {
     const t0 = tradeById.get(t);
     const largest = t0.sizes[t0.sizes.length - 1];
     if (idx(j.minSize) <= idx(largest) && !reached.has(j.id + "@" + t)) fail("job " + j.id + " never came up in " + t + " across 300 rolls of each size");
   }
-  return rolls;
+  return { rolls, factTables };
 }
 
-const rolls = run();
-console.log(JSON.stringify({ rolls, failures: failures.slice(0, 60), failureCount: failures.length }));
+const done = run();
+console.log(JSON.stringify({
+  rolls: done.rolls, factTables: done.factTables, failures: failures.slice(0, 60), failureCount: failures.length,
+  tradeIds: D.TRADES.map((t) => t.id), counts: { jobs: D.JOBS.length, trades: D.TRADES.length },
+}));
