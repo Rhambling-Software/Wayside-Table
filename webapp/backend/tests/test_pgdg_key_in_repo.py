@@ -21,7 +21,9 @@ KEY = ROOT / "docker" / "keys" / "pgdg.asc"
 
 
 def _comment(label: str) -> str:
-    match = re.search(rf"^#\s+{label}:\s+([0-9A-Fa-f ]+?)\s*$", DOCKERFILE, re.MULTILINE)
+    match = re.search(
+        rf"^#\s+{label}:\s+([0-9A-Fa-f ]+?)\s*$", DOCKERFILE, re.MULTILINE
+    )
     assert match, f"Dockerfile has no `{label}:` comment next to the PGDG key"
     return match.group(1).replace(" ", "").upper()
 
