@@ -71,6 +71,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
     <input type="password" id="key" placeholder="Admin key" autocomplete="off">
     <button id="load">Load</button>
     <a class="btn secondary" id="csv" href="#" hidden>Download CSV (redesign rounds)</a>
+    <a class="btn secondary" id="csvco" href="#" hidden>Download CSV (companies)</a>
     <button class="secondary" id="forget" hidden>Forget key on this device</button>
     <span class="status" id="status">Enter the admin key.</span>
   </div>
@@ -78,6 +79,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
 
   <div class="tabs" role="tablist" aria-label="Feedback" data-tabs="top">
     <button role="tab" id="tab-names" aria-controls="p-names" data-tab="names">Name sampler</button>
+    <button role="tab" id="tab-companies" aria-controls="p-companies" data-tab="companies">Company roller</button>
     <button role="tab" id="tab-done" aria-controls="p-done" data-tab="done">Completed: redesign</button>
   </div>
 
@@ -88,6 +90,15 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
     <div class="tblwrap"><table id="nmraters"><thead><tr><th>Name they gave</th><th>Link</th><th>Marks</th><th>Styles marked</th><th>Last saved</th></tr></thead><tbody><tr><td colspan="5" class="empty">Nothing loaded.</td></tr></tbody></table></div>
     <div class="tabs sub" role="tablist" aria-label="Generator" data-tabs="style" id="nmtabs"></div>
     <div id="nmpanels"><p class="empty">Nothing loaded.</p></div>
+  </section>
+
+  <section role="tabpanel" id="p-companies" aria-labelledby="tab-companies" hidden>
+    <h2>Company roller</h2>
+    <p class="eyebrow" id="cosummary">Nothing loaded.</p>
+    <h3>Who has rated</h3>
+    <div class="tblwrap"><table id="coraters"><thead><tr><th>Name they gave</th><th>Link</th><th>Trades marked</th><th>Trades noted</th><th>Last saved</th></tr></thead><tbody><tr><td colspan="5" class="empty">Nothing loaded.</td></tr></tbody></table></div>
+    <h3 style="margin-top:22px">By trade</h3>
+    <div class="tblwrap"><table id="cotrades"><thead><tr><th>Trade</th><th>&#128077; Rings true</th><th>&#128078; Does not</th><th>Liked</th><th>Notes</th></tr></thead><tbody><tr><td colspan="5" class="empty">Nothing loaded.</td></tr></tbody></table></div>
   </section>
 
   <section role="tabpanel" id="p-done" aria-labelledby="tab-done" hidden>
@@ -114,6 +125,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
   </section>
 </div>
 <script src="name-styles.js"></script>
+<script src="fill-data.js"></script>
 <script>
 (function(){
   var NAMES = {C0:"Today, as built",C1:"Campaign Desk",C2:"Session First",C3:"Console & Companion",C4:"The Feed",C5:"Command Deck",C6:"Book & Table",C7:"Timeline"};
@@ -162,6 +174,8 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
       try{ localStorage.setItem('qb-feedback-admin', key); }catch(e){}
       document.getElementById('csv').href = BASE + '/api/export.csv?key=' + encodeURIComponent(key);
       document.getElementById('csv').hidden = false;
+      document.getElementById('csvco').href = BASE + '/api/export-companies.csv?key=' + encodeURIComponent(key);
+      document.getElementById('csvco').hidden = false;
       document.getElementById('forget').hidden = false;
       document.getElementById('filters').hidden = false;
       setStatus(data.length + ' response' + (data.length === 1 ? '' : 's') + ' loaded ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}), 'ok');
@@ -169,6 +183,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
       render();
       renderRound2();
       renderNames();
+      renderCompanies();
     }catch(e){ setStatus('Could not reach the server.', 'bad'); }
   }
   function render(){
@@ -316,6 +331,34 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
     });
     showTab('style', chosen.style);
   }
+  // The company roller (#1328): its own documents. One mark and one note per
+  // trade, so a trade's row is its tally and its notes.
+  var CO_TRADES = (window.QB_FILL && window.QB_FILL.TRADES) || [];
+  function renderCompanies(){
+    var rows = data.filter(function(d){ return d.audience === 'companies' && inSrc(d); });
+    var marksOf = function(d){ return Object.keys(d.marks || {}).length; };
+    var notesOf = function(d){ return Object.keys(d.notes || {}).filter(function(k){ return d.notes[k]; }).length; };
+    var total = rows.reduce(function(n, d){ return n + marksOf(d); }, 0);
+    document.getElementById('cosummary').textContent = rows.length
+      ? rows.length + ' rater' + (rows.length === 1 ? '' : 's') + ' · ' + total + ' mark' + (total === 1 ? '' : 's')
+      : 'No ratings yet.';
+    var whenText = function(t){ if(!t) return '—'; var d = new Date(t); return isNaN(d) ? esc(t) : d.toLocaleString(undefined, {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}); };
+    var raterRows = rows.slice().sort(function(a, b){ return String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')); }).map(function(d){
+      return '<tr><td>' + esc(d.name || '(no name)') + '</td><td>' + srcBadge(d) + '</td><td class="num">' + marksOf(d) + '</td><td class="num">' + notesOf(d) + '</td><td>' + whenText(d.updatedAt) + '</td></tr>';
+    });
+    document.querySelector('#coraters tbody').innerHTML = raterRows.length ? raterRows.join('') : '<tr><td colspan="5" class="empty">No ratings yet.</td></tr>';
+    var body = CO_TRADES.map(function(t){
+      var ups = 0, downs = 0, notes = [];
+      rows.forEach(function(d){
+        var m = (d.marks || {})[t.id];
+        if(m === 'up') ups++; else if(m === 'down') downs++;
+        if(d.notes && d.notes[t.id]) notes.push('<b>' + esc(d.name || '(no name)') + '</b>' + srcBadge(d) + ': ' + esc(d.notes[t.id]));
+      });
+      var share = ups + downs ? Math.round(ups / (ups + downs) * 100) + '%' : '—';
+      return '<tr><td>' + esc(t.label) + '</td><td class="num">' + ups + '</td><td class="num">' + downs + '</td><td class="num">' + share + '</td><td>' + (notes.length ? notes.join('<br>') : '<span class="empty">—</span>') + '</td></tr>';
+    });
+    document.querySelector('#cotrades tbody').innerHTML = body.length ? body.join('') : '<tr><td colspan="5" class="empty">Nothing loaded.</td></tr>';
+  }
   // Tabs: each tablist (data-tabs) shows one of its panels. The choice is
   // remembered on this device so a reload opens where you were.
   var chosen = {top: 'names', round: 'r1', style: 'hearth'};
@@ -350,7 +393,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
   // The link buttons are rebuilt on every load, so listen on their container.
   document.getElementById('srcfilters').addEventListener('click', function(e){
     var b = e.target.closest('button[data-src]'); if(!b) return;
-    src = b.getAttribute('data-src'); renderSources(); render(); renderRound2(); renderNames();
+    src = b.getAttribute('data-src'); renderSources(); render(); renderRound2(); renderNames(); renderCompanies();
   });
   if(keyEl.value) load();
 })();

@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board · company roller</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#F3F5F8;--surface:#FFFFFF;--ink:#171C26;--ink-2:#525C6B;--line:#D6DBE3;
+  --accent:#2957A4;--accent-ink:#1E4382;--accent-soft:#E3EBF8;
+  --good:#2F7D4F;--poor:#A63D3D;--good-soft:#E1F1E8;--poor-soft:#F7E3E3;
+  --display:"Bricolage Grotesque","Atkinson Hyperlegible",system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#11141A;--surface:#181C24;--ink:#E6E9EF;--ink-2:#A0A9B7;--line:#2A3038;
+    --accent:#8DB1EA;--accent-ink:#B7CDF3;--accent-soft:#1D2A40;--good:#6CC08B;--poor:#E07A7A;
+    --good-soft:#183526;--poor-soft:#3d1c1c}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--body)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;line-height:1.15}
+h1{font-size:clamp(28px,4.5vw,40px);font-weight:700;letter-spacing:-.01em}
+h2{font-size:22px;font-weight:700;margin:0 0 10px;overflow-wrap:anywhere}
+h3{font-size:13px;font-family:var(--mono);font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);margin:0 0 8px}
+p{margin:0 0 .8em;max-width:64ch;color:var(--ink-2)}
+.wrap{max-width:900px;margin:0 auto;padding:36px 22px 90px}
+.notice{background:var(--accent-soft);border:1px solid var(--line);border-radius:6px;padding:12px 16px;font-size:15px;margin:14px 0 0}
+.notice.bad{border-color:var(--poor)}
+.steps-h{font-size:18px;margin:18px 0 6px}
+.steps{margin:0 0 .8em;padding-left:1.4em;max-width:64ch;color:var(--ink-2)}
+.steps li{margin:0 0 4px}
+.take{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px 20px;margin-top:16px}
+input[type=text],textarea,select{width:100%;font:inherit;font-size:15.5px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 11px;margin-top:6px}
+select{appearance:auto;min-height:44px}
+textarea{min-height:90px;resize:vertical}
+label.ql{display:block;font-weight:700;color:var(--ink)}
+.hint{font-size:13.5px;color:var(--ink-2)}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px;align-items:end}
+.controls>div{min-width:0}
+.controls .wide{grid-column:1/-1}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.seg button{font:inherit;font-size:15px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:16px;padding:8px 14px;min-height:44px;cursor:pointer}
+.seg button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink);font-weight:700}
+.seg button:disabled{opacity:.45;cursor:not-allowed}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:15.5px;color:var(--ink);min-height:44px;padding-top:6px}
+.check input{width:22px;height:22px;margin:2px 0 0;flex:none}
+@media (max-width:680px){.controls{grid-template-columns:1fr}}
+.co-head{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;justify-content:space-between}
+.co-meta{font-family:var(--mono);font-size:12.5px;color:var(--ink-2)}
+.co-name{font-size:clamp(24px,5vw,32px);margin:0}
+.what{color:var(--ink);margin:8px 0 6px}
+.where{font-size:15px;margin:0 0 4px;color:var(--ink)}
+.where b,.ppl-h{font-family:var(--mono);font-size:12px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+.needs{font-size:14px;color:var(--ink-2);margin:0 0 6px}
+.ppl-h{display:block;margin:16px 0 6px}
+.ppl{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.ppl li{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px 12px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:2px 16px;align-items:baseline}
+.ppl .who{font-family:var(--display);font-size:18px;font-weight:500;overflow-wrap:anywhere}
+.ppl .role{display:block;font-family:var(--body);font-size:14.5px;color:var(--ink-2)}
+.ppl .trait{font-size:15px;color:var(--ink);overflow-wrap:anywhere}
+.badge{display:inline-block;font-family:var(--mono);font-size:11px;letter-spacing:.04em;border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-left:6px;color:var(--ink-2);vertical-align:2px;font-weight:400}
+.badge.owner{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink)}
+.badge.kin{border-color:var(--good);background:var(--good-soft);color:var(--good)}
+@media (max-width:680px){.ppl li{grid-template-columns:minmax(0,1fr)}}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0}
+.three div{border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px 12px}
+.three dt{font-family:var(--mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+.three dd{margin:2px 0 0;font-size:15px;color:var(--ink);overflow-wrap:anywhere}
+@media (max-width:680px){.three{grid-template-columns:1fr}}
+.rumours{margin:0;padding-left:1.2em;color:var(--ink)}
+.rumours li{margin:0 0 6px;overflow-wrap:anywhere}
+.rate-head{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between}
+.rate-head h3{margin:0}
+.marks-row{display:flex;gap:6px}
+.mark{border:1px solid var(--line);background:var(--bg);border-radius:6px;min-width:48px;height:44px;cursor:pointer;font-size:18px;flex:none;padding:0 10px}
+.mark[aria-pressed="true"]{border-color:currentColor;background:var(--surface)}
+.mark.u[aria-pressed="true"]{color:var(--good)}
+.mark.d[aria-pressed="true"]{color:var(--poor)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-family:var(--display);font-size:15.5px;border-radius:6px;padding:2px 8px;overflow-wrap:anywhere;border:0;cursor:pointer}
+.chip.up{background:var(--good-soft);color:var(--good)}
+.chip.down{background:var(--poor-soft);color:var(--poor);text-decoration:line-through}
+.none{margin:0;font-size:14.5px}
+.savebar{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:12px 18px 22px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:26px -22px -90px}
+.savebar .status{font-family:var(--mono);font-size:12.5px;color:var(--ink-2);flex:1;min-width:180px}
+.savebar .status.ok{color:var(--good)}
+.savebar .status.bad{color:var(--poor)}
+button.btn{font:inherit;font-size:15px;font-weight:700;padding:9px 16px;min-height:44px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
+.rollbar{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Rate generated companies</h1>
+  <p>Quest Board is getting a “fill it in” button: roll a whole business offline, from tables, without AI. Each trade is a recipe: its sizes, who runs it, which jobs it needs, what it does. Your ratings decide which recipes are kept.</p>
+  <h2 class="steps-h">How to review</h2>
+  <ol class="steps">
+    <li>Enter your name below.</li>
+    <li>Pick a trade and a size, or leave both on “Surprise me” and “Any”, and press <b>Roll</b>.</li>
+    <li>Read the company: its name, what it does, who works there and what each is like. Do the jobs fit the trade? Does the name fit the owner?</li>
+    <li>Mark the <b>trade</b> 👍 if its companies ring true, 👎 if not, and add a note if something is off. Roll the same trade a few times before you decide.</li>
+  </ol>
+  <p id="savenote" role="status">Checking whether ratings can be saved.</p>
+</header>
+
+<div class="take">
+  <label class="ql" for="rater">Your name</label>
+  <input type="text" id="rater" autocomplete="name" maxlength="120">
+</div>
+
+<div class="take">
+  <div class="controls">
+    <div>
+      <label class="ql" for="trade">Trade</label>
+      <select id="trade"></select>
+    </div>
+    <div>
+      <span class="ql" id="size-l">Size</span>
+      <div class="seg" role="group" aria-labelledby="size-l" id="size"></div>
+    </div>
+    <div>
+      <label class="ql" for="styles">People’s names</label>
+      <select id="styles"></select>
+    </div>
+    <div>
+      <label class="check"><input type="checkbox" id="magic" checked><span>Include Magic &amp; enchantments<br><span class="hint">Switch off for a low-magic game.</span></span></label>
+    </div>
+  </div>
+  <div class="rollbar"><button class="btn" type="button" id="roll">Roll</button></div>
+</div>
+
+<div class="take" id="company" aria-live="polite"></div>
+
+<div class="take">
+  <div class="rate-head">
+    <h3 id="rate-h">Rate this trade</h3>
+    <div class="marks-row" role="group" aria-labelledby="rate-h" id="markrow"></div>
+  </div>
+  <label class="ql" for="note" id="note-l" style="margin-top:12px">Notes on this trade</label>
+  <textarea id="note" maxlength="2000" placeholder="Too many clerks, the owner should be the smith, the name sounds like a bank…"></textarea>
+</div>
+
+<div class="take">
+  <h3 id="mine-h">Your marks</h3>
+  <div class="chips" id="mine" aria-labelledby="mine-h"></div>
+</div>
+
+<div class="savebar">
+  <span class="status" id="status" role="status">Nothing to save yet</span>
+  <button class="btn secondary" type="button" id="copybtn" hidden>Copy my marks</button>
+  <button class="btn" type="button" id="savebtn">Save now</button>
+</div>
+</div>
+<script src="name-styles.js"></script>
+<script src="name-engine.js"></script>
+<script src="fill-data.js"></script>
+<script src="fill-engine.js"></script>
+<script>
+(function () {
+  var D = window.QB_FILL, E = window.QB_FILL_ENGINE, N = window.QB_NAME_ENGINE;
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  var SIZE_LABEL = { small: "Small", medium: "Medium", large: "Large" };
+
+  /* ── State ── */
+  var tradeId = "", size = "", current = null, marks = {}, notes = {};
+
+  /* ── The controls ── */
+  var STYLE_SETS = [
+    { id: "hearth", label: "Human: Hearthland", list: ["hearth"] },
+    { id: "humans", label: "Mixed humans", list: ["hearth", "sun", "north"] },
+    { id: "all", label: "Every kind, mixed", list: E.personStyles() }
+  ];
+  E.personStyles().forEach(function (id) {
+    var s = N.styles.filter(function (x) { return x.id === id; })[0];
+    if (id !== "hearth") STYLE_SETS.push({ id: id, label: s.label, list: [id] });
+  });
+  STYLE_SETS.forEach(function (s) { var o = el("option", null, s.label); o.value = s.id; $("styles").appendChild(o); });
+
+  function magicOn() { return $("magic").checked; }
+  function tradeOf(id) { return D.TRADES.filter(function (t) { return t.id === id; })[0]; }
+  function buildTrades() {
+    var sel = $("trade"); sel.innerHTML = "";
+    var any = el("option", null, "Surprise me"); any.value = ""; sel.appendChild(any);
+    var groups = {};
+    D.TRADES.forEach(function (t) {
+      var g = groups[t.group];
+      if (!g) { g = el("optgroup"); g.label = t.group; groups[t.group] = g; sel.appendChild(g); }
+      var o = el("option", null, t.label); o.value = t.id;
+      o.disabled = (t.magic && !magicOn()) || (size && t.sizes.indexOf(size) === -1);
+      g.appendChild(o);
+    });
+    sel.value = tradeId;
+  }
+  function buildSizes() {
+    var host = $("size"); host.innerHTML = "";
+    var t = tradeOf(tradeId);
+    [["", "Any"], ["small", "Small"], ["medium", "Medium"], ["large", "Large"]].forEach(function (s) {
+      var b = el("button", null, s[1]); b.type = "button";
+      b.setAttribute("aria-pressed", String(size === s[0]));
+      if (s[0] && t && t.sizes.indexOf(s[0]) === -1) { b.disabled = true; b.title = t.label + " does not come in " + s[0]; }
+      b.onclick = function () { size = s[0]; buildSizes(); buildTrades(); };
+      host.appendChild(b);
+    });
+  }
+  $("trade").onchange = function () {
+    tradeId = $("trade").value;
+    var t = tradeOf(tradeId);
+    if (t && size && t.sizes.indexOf(size) === -1) size = "";
+    buildSizes(); buildTrades();
+  };
+  $("magic").onchange = function () {
+    if (!magicOn() && tradeId && tradeOf(tradeId).magic) tradeId = "";
+    buildTrades(); buildSizes();
+  };
+
+  /* ── Rolling and showing a company ── */
+  function roll() {
+    var set = STYLE_SETS.filter(function (s) { return s.id === $("styles").value; })[0];
+    current = E.roll({ trade: tradeId || null, size: size || null, magic: magicOn(), nameStyles: set.list });
+    renderCompany(); renderRate();
+    $("roll").textContent = "Roll again";
+  }
+
+  function renderCompany() {
+    var c = current, host = $("company"); host.innerHTML = "";
+    var head = el("div", "co-head");
+    head.appendChild(el("h2", "co-name", c.name));
+    head.appendChild(el("span", "co-meta", SIZE_LABEL[c.size] + " · " + c.trade.label));
+    host.appendChild(head);
+    c.does.forEach(function (d) { host.appendChild(el("p", "what", d)); });
+
+    var where = el("p", "where"); where.appendChild(el("b", null, "Where ")); where.appendChild(document.createTextNode(c.location.text));
+    host.appendChild(where);
+    host.appendChild(el("p", "needs", c.location.needsText ? "This trade needs " + c.location.needsText + "." : "This trade can be anywhere."));
+
+    var n = c.people.length;
+    host.appendChild(el("span", "ppl-h", (c.size === "small" ? "Owner and staff" : "Owner, manager and key people") + " · " + n));
+    var ul = el("ul", "ppl");
+    c.people.forEach(function (p) {
+      var li = el("li");
+      var left = el("div");
+      var who = el("span", "who", p.name);
+      if (p.isOwner) who.appendChild(el("span", "badge owner", "owner"));
+      if (p.relation) who.appendChild(el("span", "badge kin", "kin"));
+      left.appendChild(who);
+      left.appendChild(el("span", "role", p.title + (p.relation ? ", " + p.relation : "")));
+      li.appendChild(left);
+      li.appendChild(el("span", "trait", p.trait));
+      ul.appendChild(li);
+    });
+    host.appendChild(ul);
+
+    host.appendChild(el("span", "ppl-h", "The owner, " + c.people[0].given));
+    var dl = el("dl", "three");
+    [["Secret", c.secret], ["Wants", c.want], ["Fears", c.fear]].forEach(function (r) {
+      var d = el("div"); d.appendChild(el("dt", null, r[0])); d.appendChild(el("dd", null, r[1])); dl.appendChild(d);
+    });
+    host.appendChild(dl);
+
+    host.appendChild(el("span", "ppl-h", "Rumours"));
+    var ru = el("ul", "rumours");
+    c.rumours.forEach(function (r) { ru.appendChild(el("li", null, r)); });
+    host.appendChild(ru);
+  }
+
+  /* ── Rating: one mark and one note per trade ── */
+  function renderRate() {
+    var t = current && current.trade;
+    $("rate-h").textContent = t ? "Rate this trade: " + t.label : "Rate this trade";
+    var row = $("markrow"); row.innerHTML = "";
+    if (!t) return;
+    var v = marks[t.id];
+    [["u", "up", "👍", "Rings true"], ["d", "down", "👎", "Does not ring true"]].forEach(function (m) {
+      var b = el("button", "mark " + m[0], m[2]); b.type = "button";
+      b.setAttribute("aria-label", m[3] + ": " + t.label);
+      b.setAttribute("aria-pressed", v === m[1] ? "true" : "false");
+      b.onclick = function () { if (v === m[1]) delete marks[t.id]; else marks[t.id] = m[1]; renderRate(); renderMine(); scheduleSave(); };
+      row.appendChild(b);
+    });
+    $("note").value = notes[t.id] || "";
+    $("note-l").textContent = "Notes on " + t.label;
+  }
+  function renderMine() {
+    var box = $("mine"); box.innerHTML = "";
+    var ids = D.TRADES.map(function (t) { return t.id; }).filter(function (id) { return marks[id]; });
+    if (!ids.length) { box.appendChild(el("p", "none", "Nothing marked yet. Use 👍 or 👎 under a company.")); return; }
+    ids.forEach(function (id) { box.appendChild(el("span", "chip " + marks[id], tradeOf(id).label)); });
+  }
+  $("note").addEventListener("input", function () { if (!current) return; notes[current.trade.id] = $("note").value; scheduleSave(); });
+
+  /* ── Saving: the share key, the rater's id and the API, as the names page does ── */
+  var AUD = "companies";
+  var raterEl = $("rater"), statusEl = $("status"), copyBtn = $("copybtn"), noteBox = $("savenote");
+  var dirty = false, timer = null, saving = false, again = false;
+  var shareKey = (function () {
+    try {
+      var q = new URLSearchParams(location.search).get("k");
+      if (q) { localStorage.setItem("qb-feedback-key", q); history.replaceState(null, "", location.pathname + location.hash); return q; }
+      return localStorage.getItem("qb-feedback-key") || "";
+    } catch (e) { return ""; }
+  })();
+  var RID = (function () {
+    try {
+      var k = "qb-feedback-id-" + AUD;
+      var v = localStorage.getItem(k);
+      if (!v) { v = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem(k, v); }
+      return v;
+    } catch (e) { return "anon" + Math.random().toString(36).slice(2, 10); }
+  })();
+  var BASE = location.pathname.replace(/\/companies\/?$/, "");
+  var URL_ONE = BASE + "/api/responses/" + AUD + "/" + RID;
+
+  function setStatus(t, cls) { statusEl.textContent = t; statusEl.className = "status" + (cls ? " " + cls : ""); }
+  function collect() {
+    var d = { audience: AUD, name: (raterEl.value || "").trim(), marks: {}, notes: {}, updatedAt: new Date().toISOString(), version: 1 };
+    Object.keys(marks).forEach(function (k) { d.marks[k] = marks[k]; });
+    Object.keys(notes).forEach(function (k) { var t = (notes[k] || "").trim(); if (t) d.notes[k] = t; });
+    return d;
+  }
+  async function save(explicit) {
+    var d = collect();
+    if (!Object.keys(d.marks).length && !Object.keys(d.notes).length) { setStatus("Nothing to save yet"); return; }
+    if (!d.name) { setStatus("Not saved: add your name at the top so the marks can be saved.", "bad"); if (explicit) raterEl.focus(); return; }
+    if (!shareKey) { setStatus("Not saved: this link has no key, so your marks stay on this page only.", "bad"); copyBtn.hidden = false; return; }
+    if (saving) { again = true; return; }
+    saving = true;
+    try {
+      var res = await fetch(URL_ONE, { method: "PUT", headers: { "Content-Type": "application/json", "X-Share-Key": shareKey }, body: JSON.stringify(d) });
+      if (!res.ok) {
+        var msg = "Not saved: the server said " + res.status;
+        if (res.status === 403) msg = "Not saved: the key on this link is not accepted. Ask Ryan for a fresh link.";
+        else if (res.status === 429) msg = "Not saved: too many saves in a minute. It will retry on your next change.";
+        else if (res.status === 422) msg = "Not saved: the server did not accept these marks.";
+        setStatus(msg, "bad"); copyBtn.hidden = false; return;
+      }
+      dirty = false;
+      var t = new Date();
+      setStatus("Saved " + t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " as " + d.name, "ok");
+    } catch (e) {
+      setStatus("Not saved: could not reach the server. Your marks are still here; they save again on your next change.", "bad");
+      copyBtn.hidden = false;
+    } finally {
+      saving = false;
+      if (again) { again = false; save(false); }
+    }
+  }
+  function scheduleSave() {
+    dirty = true;
+    if (!shareKey) { save(false); return; }
+    setStatus("Unsaved changes");
+    clearTimeout(timer); timer = setTimeout(function () { save(false); }, 1500);
+  }
+  raterEl.addEventListener("input", function () { scheduleSave(); });
+  $("savebtn").addEventListener("click", function () { clearTimeout(timer); save(true); });
+  copyBtn.addEventListener("click", function () {
+    var d = collect();
+    var lines = ["Quest Board company roller — " + (d.name || "(no name)")];
+    D.TRADES.forEach(function (t) {
+      if (d.marks[t.id]) lines.push(t.label + (d.marks[t.id] === "up" ? " rings true" : " does not ring true"));
+      if (d.notes[t.id]) lines.push(t.label + " note: " + d.notes[t.id]);
+    });
+    var text = lines.join("\n");
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { setStatus("Copied. Paste it to Ryan.", "ok"); }, function () { window.prompt("Copy this:", text); }); }
+    else { window.prompt("Copy this:", text); }
+  });
+  window.addEventListener("beforeunload", function (e) { if (dirty && shareKey) { e.preventDefault(); e.returnValue = ""; } });
+  $("roll").onclick = roll;
+
+  buildTrades(); buildSizes(); renderMine(); roll();
+
+  if (!shareKey) {
+    noteBox.className = "notice bad";
+    noteBox.textContent = "This link has no key, so ratings will not be saved. Use \"Copy my marks\" to send them by hand.";
+    copyBtn.hidden = false;
+    setStatus("Not saved: no key on this link");
+  } else {
+    noteBox.textContent = "Ratings save automatically. You can come back on this device to add more.";
+    (async function () {
+      try {
+        var res = await fetch(URL_ONE, { headers: { "X-Share-Key": shareKey } });
+        if (res.ok) {
+          var d = await res.json();
+          if (d.name && !raterEl.value) raterEl.value = d.name;
+          Object.keys(d.marks || {}).forEach(function (k) { marks[k] = d.marks[k]; });
+          Object.keys(d.notes || {}).forEach(function (k) { notes[k] = d.notes[k]; });
+          renderRate(); renderMine();
+          setStatus("Loaded your earlier marks. Changes save again.", "ok");
+        } else if (res.status === 403) {
+          noteBox.className = "notice bad";
+          noteBox.textContent = "This link's key is not accepted, so ratings will not be saved. Ask for a new link.";
+          setStatus("Not saved: key not accepted", "bad"); copyBtn.hidden = false;
+        } else { setStatus("Ready. Marks save once you have added your name."); }
+      } catch (e) { setStatus("Ready. Marks save once you have added your name."); }
+    })();
+  }
+})();
+</script>
+</body>
+</html>

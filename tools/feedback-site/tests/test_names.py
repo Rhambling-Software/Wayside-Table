@@ -202,7 +202,7 @@ def test_the_page_list_and_the_server_list_agree(client):
 def test_every_offered_style_has_a_generator():
     import re
 
-    html = (Path(__file__).resolve().parent.parent / "static" / "names.html").read_text(encoding="utf-8")
+    html = (Path(__file__).resolve().parent.parent / "static" / "name-engine.js").read_text(encoding="utf-8")
     made = set(re.findall(r'^      id: "([a-z]+)", kind:', html, flags=re.M))
     assert made == set(_js_ids("QB_NAME_STYLES"))
 
