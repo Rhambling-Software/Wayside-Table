@@ -70,6 +70,16 @@ PAGE_TITLES = {
         1,
         "a comparison key; the result is never shown and the drawer is the GMs'",
     ),
+    # The names-run sweep (#1345): a run counts as used when one of its names
+    # became a page. Compared as keys in the worker, never shown or sent.
+    (
+        "services/generation_result_service.py",
+        "delete_unused_names_runs",
+        "LoreEntry",
+    ): (
+        1,
+        "a comparison key in the daily sweep; nothing is shown or sent",
+    ),
     # The readers themselves.
     ("services/wiki_audience.py", "title_for", "entry"): (1, "the reader"),
     ("services/wiki_audience.py", "table_title", "entry"): (1, "the table's"),
