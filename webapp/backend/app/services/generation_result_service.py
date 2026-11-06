@@ -259,3 +259,81 @@ async def delete_expired(
     )
     await db.commit()
     return (expired.rowcount or 0) + (purged.rowcount or 0)
+
+
+#: How long a names run that nothing used is kept (#1345).
+UNUSED_NAMES_RUN_HOURS = 24
+
+
+async def delete_unused_names_runs(
+    db: AsyncSession, *, older_than_hours: int = UNUSED_NAMES_RUN_HOURS
+) -> int:
+    """Delete ``names`` runs older than *older_than_hours* that nothing used.
+
+    Every draw of the Names drawer is a ``generation_results`` row (#1257), and
+    most are looked at and dropped. A run counts as used when
+
+    * something keeps it (:func:`kept_clause`: a prep sheet or For later holds
+      it), or
+    * one of its names is now a live wiki page's title or alias in its
+      campaign. Saving a name to the wiki does not record which run it came
+      from, so the name itself is the only trace; "copied" is recorded nowhere
+      server-side and so cannot count.
+
+    ``name_offers`` (the campaign's never-offer-twice memory) is not touched:
+    a draw reads that, never the runs. Returns the number deleted. Idempotent.
+    """
+    from app.models.lore_entry import LoreEntry, LoreEntryAlias
+    from app.names import name_key
+
+    now = datetime.now(timezone.utc)
+    runs = (
+        (
+            await db.execute(
+                select(GenerationResult).where(
+                    GenerationResult.tool_id == "names",
+                    GenerationResult.created_at
+                    < now - timedelta(hours=older_than_hours),
+                    ~kept_clause(now - timedelta(days=RETENTION_DAYS)),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not runs:
+        return 0
+
+    wiki_keys: dict[uuid.UUID, set[str]] = {}
+    for campaign_id in {r.campaign_id for r in runs}:
+        keys: set[str] = set()
+        for title in await db.scalars(
+            select(LoreEntry.title).where(
+                LoreEntry.campaign_id == campaign_id, LoreEntry.deleted_at.is_(None)
+            )
+        ):
+            keys.add(name_key(title))
+        for alias in await db.scalars(
+            select(LoreEntryAlias.alias)
+            .join(LoreEntry, LoreEntry.id == LoreEntryAlias.lore_entry_id)
+            .where(LoreEntry.campaign_id == campaign_id, LoreEntry.deleted_at.is_(None))
+        ):
+            keys.add(name_key(alias))
+        keys.discard("")
+        wiki_keys[campaign_id] = keys
+
+    doomed: list[uuid.UUID] = []
+    for run in runs:
+        options = (run.output or {}).get("options") or []
+        names = {name_key(o.get("name") or "") for o in options if isinstance(o, dict)}
+        if not (names & wiki_keys[run.campaign_id]):
+            doomed.append(run.id)
+    if not doomed:
+        return 0
+    await db.execute(
+        delete(GenerationResult)
+        .where(GenerationResult.id.in_(doomed))
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    return len(doomed)

@@ -6256,8 +6256,9 @@ def prune_generation_results() -> None:
     Runs daily via Celery Beat. Deletes rows older than the retention cutoff
     (default 30 days) that nothing keeps — a run in a prep sheet or For later,
     or a sheet's plan, is kept for good (D39, see
-    ``generation_result_service.delete_expired``). Idempotent: rows already
-    outside the window on a prior run are gone, so a re-run deletes nothing
+    ``generation_result_service.delete_expired``). A names run nothing used is
+    deleted after a day (``delete_unused_names_runs``, #1345). Idempotent: rows
+    already outside the window on a prior run are gone, so a re-run deletes nothing
     further.
     """
     import asyncio
@@ -6275,6 +6276,14 @@ async def _prune_generation_results_async() -> None:
             "prune_generation_results: deleted %d unpinned generation result(s) "
             "past the retention window (pinned rows kept)",
             deleted,
+        )
+        # A names run is looked at and dropped far more often than kept, so it
+        # does not wait out the 30 days (#1345).
+        unused = await generation_result_service.delete_unused_names_runs(db)
+        logger.info(
+            "prune_generation_results: deleted %d unused names run(s) older "
+            "than a day",
+            unused,
         )
 
 

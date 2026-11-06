@@ -48,9 +48,11 @@ PAGE_TITLES = {
     # sorts the pages and matches and names them to the campaign's own LLM
     # (the types asked about, NPCs to businesses, have no unidentified page),
     # and the GM-only routes name the page the suggestion is for.
-    ("services/fact_suggestions.py", "suggest_for_session", "LoreEntry"): (
-        1,
-        "sorts the pages asked about",
+    ("services/fact_suggestions.py", "_candidates", "p"): (
+        4,
+        "checks a linked page is named at all, orders the linked pages, finds "
+        "the others the transcript names, and breaks ties between them; the "
+        "GMs' pass only (#1342)",
     ),
     ("services/fact_suggestions.py", "suggest_for_session", "entry"): (
         2,
@@ -69,6 +71,16 @@ PAGE_TITLES = {
     ("services/name_service.py", "excluded_keys", "LoreEntry"): (
         1,
         "a comparison key; the result is never shown and the drawer is the GMs'",
+    ),
+    # The names-run sweep (#1345): a run counts as used when one of its names
+    # became a page. Compared as keys in the worker, never shown or sent.
+    (
+        "services/generation_result_service.py",
+        "delete_unused_names_runs",
+        "LoreEntry",
+    ): (
+        1,
+        "a comparison key in the daily sweep; nothing is shown or sent",
     ),
     # The readers themselves.
     ("services/wiki_audience.py", "title_for", "entry"): (1, "the reader"),

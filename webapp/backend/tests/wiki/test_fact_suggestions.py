@@ -269,6 +269,7 @@ async def test_a_quote_in_the_transcript_is_kept_with_the_lines_speaker_and_time
         "dropped_unsupported": 0,
         "dropped_same": 0,
         "failed_calls": 0,
+        "skipped_cap": 0,
     }
     await db.refresh(run)
     assert run.fact_suggestions == counts
@@ -906,3 +907,215 @@ async def test_the_backfill_asks_one_session_at_a_time_and_is_repeatable(
     assert len(model.calls) == 1
     second = await fact_tasks._backfill(None)
     assert second["sessions"] == 0 and len(model.calls) == 1
+
+
+# ── Pages the transcript names (#1342) ───────────────────────────────────────
+
+
+async def _unlinked(db, world, title, entry_type="npc", campaign=None, **kw):
+    """A page of the campaign that the session does not link."""
+    entry = LoreEntry(
+        campaign_id=(campaign or world.campaign).id,
+        entry_type=LoreType(entry_type),
+        title=title,
+        body="A page.",
+        **kw,
+    )
+    db.add(entry)
+    await db.flush()
+    return entry
+
+
+async def test_a_page_the_transcript_names_is_asked_with_no_appearance_link(
+    db, world, model
+):
+    session = world.played
+    await _transcribe(db, session)
+    db.add(SummarisationRun(session_id=session.id))
+    page = await _unlinked(db, world, "Captain Harrow")
+    model.reply = {"changes": [_change()]}
+
+    counts = await fact_suggestions.suggest_for_session(db, session.id)
+
+    assert counts["pages_asked"] == 1 and counts["suggested"] == 1
+    assert counts["skipped_cap"] == 0
+    assert len(model.calls) == 1 and "Page: Captain Harrow" in model.calls[0]["prompt"]
+    (row,) = await _pending(db, session)
+    assert row.lore_entry_id == page.id and row.value == "Dead"
+
+
+async def test_an_alias_the_transcript_names_finds_the_page(db, world, model):
+    from app.models.lore_entry import LoreEntryAlias
+
+    session = world.played
+    await _transcribe(db, session)
+    page = await _unlinked(db, world, "Ser Edric")
+    db.add(LoreEntryAlias(lore_entry_id=page.id, alias="Captain Harrow"))
+    await db.flush()
+
+    counts = await fact_suggestions.suggest_for_session(db, session.id)
+    assert counts["pages_asked"] == 1
+
+
+async def test_the_cap_keeps_linked_pages_then_the_most_named(db, world, model):
+    cap = fact_suggestions.MAX_PAGES_PER_SESSION
+    session = world.played
+    extra = cap + 2
+    # Figure k is named k times, so the most named is the highest k. The
+    # linked page is named once: it is asked first all the same.
+    lines = [("Dana", 0.0, "Zed Linked nodded.")]
+    for k in range(1, extra + 1):
+        lines += [("Dana", 100.0 + k, f"Someone saw Figure{k:02d}.")] * k
+    await _transcribe(db, session, lines)
+    db.add(SummarisationRun(session_id=session.id))
+    for k in range(1, extra + 1):
+        await _unlinked(db, world, f"Figure{k:02d}")
+    await _page(db, world, session, title="Zed Linked")
+    model.reply = {"changes": []}
+
+    counts = await fact_suggestions.suggest_for_session(db, session.id)
+
+    asked = [c["prompt"].splitlines()[0] for c in model.calls]
+    assert len(asked) == cap
+    assert asked[0] == "Page: Zed Linked"
+    assert asked[1:] == [
+        f"Page: Figure{k:02d}" for k in range(extra, extra - cap + 1, -1)
+    ]
+    assert counts["pages_asked"] == cap
+    assert counts["skipped_cap"] == extra + 1 - cap
+
+
+async def test_linked_pages_never_named_take_no_capped_place(db, world, model):
+    cap = fact_suggestions.MAX_PAGES_PER_SESSION
+    session = world.played
+    lines = [
+        ("Dana", 100.0 + k, f"Someone saw Figure{k:02d}.") for k in range(1, cap + 1)
+    ]
+    await _transcribe(db, session, lines)
+    db.add(SummarisationRun(session_id=session.id))
+    for k in range(1, cap + 1):
+        await _unlinked(db, world, f"Figure{k:02d}")
+    # Linked to the session but never said aloud: not asked, and no place used.
+    for k in range(3):
+        await _page(db, world, session, title=f"Silent Linked {k}")
+    model.reply = {"changes": []}
+
+    counts = await fact_suggestions.suggest_for_session(db, session.id)
+
+    asked = [c["prompt"].splitlines()[0] for c in model.calls]
+    assert len(asked) == cap
+    assert not any(a.startswith("Page: Silent Linked") for a in asked)
+    assert counts["skipped_cap"] == 0
+
+
+async def test_the_counts_land_on_the_run_with_skipped_cap(db, world, model):
+    session = world.played
+    await _transcribe(db, session)
+    run = SummarisationRun(session_id=session.id)
+    db.add(run)
+    await _unlinked(db, world, "Captain Harrow")
+    await db.flush()
+    await fact_suggestions.suggest_for_session(db, session.id)
+    await db.refresh(run)
+    assert run.fact_suggestions["skipped_cap"] == 0
+    assert set(run.fact_suggestions) == set(fact_suggestions.COUNT_KEYS)
+
+
+async def test_trashed_bot_proposed_and_other_campaign_pages_are_never_asked(
+    db, world, model
+):
+    from datetime import datetime, timezone
+
+    session = world.played
+    await _transcribe(db, session)
+    await _unlinked(db, world, "Captain Harrow", deleted_at=datetime.now(timezone.utc))
+    await _unlinked(db, world, "Captain Harrow", proposed_by_bot=True)
+    await _unlinked(db, world, "Captain Harrow", campaign=world.other_campaign)
+    # A type with no allowed fact is not asked either.
+    await _unlinked(db, world, "Captain Harrow", entry_type="artifact")
+
+    counts = await fact_suggestions.suggest_for_session(db, session.id)
+
+    assert counts["pages_asked"] == 0 and model.calls == []
+
+
+async def test_short_and_common_titles_do_not_find_pages(db, world, model):
+    """A page is found by a name of three or more characters that is not a
+    small word. "Al" is too short and "The" is a small word: neither is
+    "mentioned" by an ordinary transcript, so neither page is asked about.
+    A real one-word name ("Guard") still is."""
+    session = world.played
+    await _transcribe(
+        db,
+        session,
+        [
+            ("Dana", 1.0, "The guard looked at Al and the others."),
+            ("Dana", 2.0, "The road was long, and the night was cold."),
+        ],
+    )
+    await _unlinked(db, world, "The")
+    await _unlinked(db, world, "Al")
+    await _unlinked(db, world, "Ob")
+    await _unlinked(db, world, "Guard")
+
+    counts = await fact_suggestions.suggest_for_session(db, session.id)
+
+    assert counts["pages_asked"] == 1
+    assert [c["prompt"].splitlines()[0] for c in model.calls] == ["Page: Guard"]
+    names = fact_suggestions.discovery_names(["The", "Al", "she", "Harrow", " Wren "])
+    assert names == ["Harrow", "Wren"]
+
+
+async def test_a_linked_page_is_still_asked_by_a_short_name(db, world, model):
+    """The length rule is only for finding pages the session did not link."""
+    session = world.played
+    await _transcribe(db, session, [("Dana", 1.0, "Al is dead.")])
+    await _page(db, world, session, title="Al")
+    counts = await fact_suggestions.suggest_for_session(db, session.id)
+    assert counts["pages_asked"] == 1
+
+
+async def test_the_backfill_can_force_sessions_that_asked_nothing(db, world, model):
+    zero, asked = world.played, world.upcoming
+    for s in (zero, asked):
+        s.status = SessionStatus.completed
+        await _transcribe(db, s, [("Dana", 1.0, f"Captain Harrow, {s.id}.")])
+    zero_run = SummarisationRun(session_id=zero.id)
+    zero_run.fact_suggestions = {"pages_asked": 0, "suggested": 0}
+    asked_run = SummarisationRun(session_id=asked.id)
+    asked_run.fact_suggestions = {"pages_asked": 2, "suggested": 1}
+    db.add_all([zero_run, asked_run])
+    await db.flush()
+
+    default = await fact_suggestions.sessions_to_backfill(db)
+    forced = await fact_suggestions.sessions_to_backfill(db, force_zero_asked=True)
+
+    assert zero.id not in default and asked.id not in default
+    assert zero.id in forced and asked.id not in forced
+
+
+async def test_the_backfill_task_passes_force_zero_asked_on(
+    db, world, model, monkeypatch
+):
+    from contextlib import asynccontextmanager
+
+    from app.tasks import fact_tasks
+
+    s = world.played
+    s.status = SessionStatus.completed
+    await _transcribe(db, s, [("Dana", 1.0, "Captain Harrow is dead.")])
+    run = SummarisationRun(session_id=s.id)
+    run.fact_suggestions = {"pages_asked": 0}
+    db.add(run)
+    await _unlinked(db, world, "Captain Harrow")
+    await db.flush()
+
+    @asynccontextmanager
+    async def _task_session():
+        yield db
+
+    monkeypatch.setattr(fact_tasks, "task_session", _task_session)
+    assert (await fact_tasks._backfill(None))["sessions"] == 0
+    forced = await fact_tasks._backfill(None, True)
+    assert forced["sessions"] == 1 and forced["done"] == 1
+    assert len(model.calls) == 1

@@ -376,95 +376,6 @@ _CONVERT_STATS_SYSTEM_PROMPT = (
 # Allowed per-field confidence levels for the conversion wizard's review notes.
 _STAT_CONFIDENCE_LEVELS = {"high", "medium", "low"}
 
-# Per-category description instructions for the name generator.
-_NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
-    "npc": (
-        "Include: pronouns (use a diverse mix — he/him, she/her, they/them, etc.), "
-        "occupation, and one sentence of physical characteristics and personality."
-    ),
-    "player_character": (
-        "Include: pronouns (use a diverse mix), class or role, and one sentence of "
-        "physical characteristics and backstory hint."
-    ),
-    "settlement": (
-        "Include: settlement size (village/town/city), a one-sentence description of its "
-        "character, a brief main-street layout (2-3 notable features), 2-3 types of shops "
-        "or services available, and 1-2 notable residents by name and role."
-    ),
-    "country": (
-        "Include: form of government, a one-sentence description of culture or reputation, "
-        "capital city name, and 1-2 notable features (geography, exports, conflicts)."
-    ),
-    "geography": (
-        "Include: type of feature (mountain, river, forest, etc.), a one-sentence evocative "
-        "description, and 1-2 notable facts (dangers, legends, resources)."
-    ),
-    "organization": (
-        "Include: type of organization (guild, government body, cult, noble house, etc.), "
-        "stated purpose or agenda, approximate size, and a notable leader or figurehead."
-    ),
-    "deity": (
-        "Include: domain(s) of worship, alignment or moral character, favoured symbol or "
-        "holy item, and how they are typically venerated."
-    ),
-    "business": (
-        "Include: type of business, owner's name and pronouns (use a diverse mix), whether "
-        "it is independent or part of a chain, and one sentence of descriptive flavor "
-        "(atmosphere, specialty, or reputation)."
-    ),
-    "historical_event": (
-        "Include: approximate era or timeframe, one sentence on what happened, who was "
-        "involved, and what lasting impact it had."
-    ),
-    "artifact": (
-        "Include: type of object, apparent origin or creator, any known magical or "
-        "historical properties, and current whereabouts if known."
-    ),
-    "creature": (
-        "Include: creature type, habitat, notable behaviours or abilities, and how local "
-        "people typically regard or interact with them."
-    ),
-    "concept": (
-        "Include: what this concept is (magic system, language, cultural practice, law, "
-        "etc.), one sentence on how it works, and who it affects."
-    ),
-    "document": (
-        "Include: type of document (letter, book, prophecy, inscription, etc.), apparent "
-        "author and intended audience, and one sentence summarising its contents."
-    ),
-}
-
-# Per-system overrides of the generic category hints above, keyed by the
-# linked GameSystem's `key` (see game_system_service.BUILTIN_SYSTEMS). Only
-# categories that benefit from system-specific terminology need an entry —
-# any category/system combination not listed here falls back to the generic
-# hint in `_NAME_CATEGORY_DESCRIPTION_HINTS`. Unlinked (free-form) campaigns
-# never consult this map (`system_key` is None), so their prompts are
-# unaffected.
-_NAME_CATEGORY_DESCRIPTION_HINTS_BY_SYSTEM: dict[str, dict[str, str]] = {
-    "pf2e": {
-        "player_character": (
-            "Include: pronouns (use a diverse mix), ancestry and heritage, background, "
-            "class, and one sentence of physical characteristics and backstory hint."
-        ),
-        "npc": (
-            "Include: pronouns (use a diverse mix — he/him, she/her, they/them, etc.), "
-            "ancestry (if notable), occupation, and one sentence of physical "
-            "characteristics and personality."
-        ),
-    },
-}
-
-_NAME_GENERATOR_SYSTEM_PROMPT = (
-    "You generate evocative tabletop RPG names with brief descriptions. "
-    "Return only JSON shaped like "
-    '{"options":[{"name":"Name One","description":"..."},...]}. '
-    "Keep names distinct, pronounceable, and appropriate to the requested category and tone. "
-    "Descriptions should be concise (1-2 sentences). "
-    "Do not include numbering, commentary, or duplicate names. "
-    "This is a queer-friendly setting: use diverse pronouns across characters."
-)
-
 #: The names tool's answer (lane 6): the Workbench's ``names`` output schema.
 #: On llama.cpp and Ollama it is a decoding grammar.
 NAME_OPTIONS_SCHEMA = {
@@ -6254,85 +6165,6 @@ async def convert_lore_entry_stats(
     return {"values": values, "notes": notes}
 
 
-async def generate_name_options(
-    *,
-    category: str,
-    prompt: str | None,
-    campaign_name: str,
-    game_system: str | None,
-    target: LLMConfig,
-    count: int = 6,
-    system_key: str | None = None,
-) -> list[dict]:
-    """Generate candidate names with descriptions for a session-scoped concept.
-
-    Returns a list of dicts with 'name' and 'description' keys.
-    If prompt is empty/None, the LLM generates random appropriate names.
-
-    *system_key* is the linked GameSystem's `key` (e.g. "pf2e") when the
-    campaign is linked to a registry system, else None. When set and an
-    override exists in `_NAME_CATEGORY_DESCRIPTION_HINTS_BY_SYSTEM` for the
-    requested category, that system-specific hint is used instead of the
-    generic one. Defaults to None, preserving today's generic behaviour for
-    free-form campaigns.
-    """
-    category_key = category.strip().lower()
-    system_hints = _NAME_CATEGORY_DESCRIPTION_HINTS_BY_SYSTEM.get(system_key or "", {})
-    description_hint = system_hints.get(
-        category_key
-    ) or _NAME_CATEGORY_DESCRIPTION_HINTS.get(
-        category_key,
-        "Include a 1-2 sentence flavour description appropriate to the category.",
-    )
-    context = campaign_name + (f" ({game_system})" if game_system else "")
-    prompt_line = (
-        f"Describe what needs a name: {prompt.strip()}\n"
-        if prompt and prompt.strip()
-        else "Generate random, evocative fantasy names appropriate for this category.\n"
-    )
-    raw = await generate_structured_text(
-        (
-            f"Campaign: {context}\n"
-            f"Category: {category_key}\n"
-            + prompt_line
-            + f"Description guidance: {description_hint}\n"
-            f"Return {count} distinct options."
-        ),
-        target,
-        system_prompt=_NAME_GENERATOR_SYSTEM_PROMPT,
-        max_tokens=None,
-        json_schema=NAME_OPTIONS_SCHEMA,
-    )
-    payload = extract_json_object(raw)
-    raw_options = payload.get("options")
-    if not isinstance(raw_options, list):
-        raise RuntimeError("LLM did not return a valid options list.")
-
-    unique_options: list[dict] = []
-    seen: set[str] = set()
-    for value in raw_options:
-        # Accept both legacy plain strings and new {name, description} dicts.
-        if isinstance(value, str):
-            name = value.strip()
-            description = ""
-        elif isinstance(value, dict):
-            name = (value.get("name") or "").strip()
-            description = (value.get("description") or "").strip()
-        else:
-            continue
-        key = name.lower()
-        if not name or key in seen:
-            continue
-        unique_options.append({"name": name, "description": description})
-        seen.add(key)
-        if len(unique_options) >= count:
-            break
-
-    if len(unique_options) < 2:
-        raise RuntimeError("LLM returned too few usable name options.")
-    return unique_options
-
-
 # ── Session title suggestions (#23) ───────────────────────────────────────────
 #
 # Context-agnostic: the caller assembles whatever "story so far" context is
@@ -6373,8 +6205,7 @@ async def generate_session_titles(
 
     Returns a list of ``{"title": ..., "description": ...}`` dicts, deduped by
     title (case-insensitive) and capped at ``count``. Accepts both
-    plain-string and ``{title, description}`` items from the model, like
-    ``generate_name_options``.
+    plain-string and ``{title, description}`` items from the model.
 
     Defensive by design: returns ``[]`` on any LLM call failure, malformed
     JSON, or empty result — never raises. Both the #23 background task and

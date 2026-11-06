@@ -29,6 +29,7 @@ Then send testers the link with the share key on it:
 - players (round one): `https://<host>/players?k=<SHARE_KEY>`
 - GMs (round one): `https://<host>/gms?k=<SHARE_KEY>`
 - names (the name generator, #1257): `https://<host>/names?k=<SHARE_KEY>`
+- companies (the "fill it in" recipes, #1328): `https://<host>/companies?k=<SHARE_KEY>`
 - or the front page, which passes the key on to whichever page they pick: `https://<host>/?k=<SHARE_KEY>`
 
 The page keeps the key on the tester's device after the first visit and strips
@@ -125,6 +126,38 @@ on the other pages.
   documents are in `GET /api/responses` (`audience` is `names`) and in
   `/data/names-*.json`. They are deliberately **not** in the CSV export, whose
   columns are unchanged.
+
+## Companies
+
+`/companies` (#1328, slice 1 of "Fill it in") is a rating page for the company
+recipes that will fill in a Business page offline. A tester picks a trade and a
+size (or "Surprise me" and "Any"), rolls a company, and marks the **trade** 👍
+(rings true) or 👎 (does not), with an optional note. The recipes are data, in
+`static/fill-data.js` (jobs first: every job once, with the trades it works in;
+a trade says its sizes, headcount, who runs it and which jobs it must have), and
+the roller is `static/fill-engine.js`. People's and places' names come from the
+names page's own generators, which now live in `static/name-engine.js` so both
+pages share them. Nothing here reaches Quest Board until the owner has rated it.
+
+- **The link to send:** `https://<host>/companies?k=<SHARE_KEY>` (or a labelled
+  key from `SHARE_KEYS`).
+- **What it stores:** one file per rater, `companies-<id>.json`, written by
+  `PUT /api/responses/companies/<id>`. Shape: `{name, marks: {trade: "up"|"down"},
+  notes: {trade: text}}`, with `name` required, trades from the 23 ids in
+  `COMPANY_TRADES` (`tests/test_companies.py` checks they match `fill-data.js`),
+  notes up to 2000 characters. Anything else is a 422. The server adds `source`,
+  `id`, `firstSeenAt` and `receivedAt`, as for names.
+- **How to read results:** the "Company roller" tab of `/admin` (honouring the
+  link filter) shows who has rated and, per trade, the 👍 and 👎 counts and every
+  note. `GET /api/export-companies.csv` (admin key) has one row per trade marked or
+  noted. The documents are left out of the round CSV, whose columns are unchanged.
+- **Tests:** `tests/test_companies.py` covers the store; it also runs
+  `tests/fill_engine_check.js` in node, which rolls every trade at every size it
+  comes in 2,000 times (required jobs, headcount, no repeated trait, the
+  company's name agreeing with the rolled owner, kin sharing the surname and no
+  one else, the place suiting the trade, magic off leaving the magic trade out)
+  and checks every suggested fact has a table, a page link or free text. Needs
+  `node` on the path (CI has it; a machine without it skips those tests).
 
 ## Exposing it
 

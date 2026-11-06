@@ -18,10 +18,8 @@ A ``ToolDef`` is executed one of two ways:
   the path the six follow-on tools (#141/#144/#147/#149/#155/#158) use.
 * **custom runner** — a tool may set ``runner`` to an ``async`` callable that
   takes ``(db, campaign, params, llm_cfg)`` and returns a :class:`ToolResult`.
-  The ``names`` tool uses this to delegate to
-  :func:`audio_service.generate_name_options`, which keeps its output (and the
-  #137 per-system category-hint overrides) byte-identical to the pre-Workbench
-  behaviour.
+  The ``names`` tool uses this to draw from the built-in generator
+  (:mod:`app.names`), which calls no model.
 
 The registry is handed a *resolved* LLM config per request (``llm_cfg``) rather
 than reading it itself, which localises the future move to per-campaign config /

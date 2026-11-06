@@ -82,7 +82,16 @@ COUNT_KEYS = (
     "dropped_unsupported",
     "dropped_same",
     "failed_calls",
+    "skipped_cap",
 )
+
+#: Most pages one session's pass asks about (#1342): its linked pages first,
+#: then the ones the transcript names most. The rest are counted, not asked.
+MAX_PAGES_PER_SESSION = 12
+#: A title or alias shorter than this is never matched to find a page the
+#: session did not link (#1342): "Ob" or "Al" would be "mentioned" by half of
+#: any transcript.
+MIN_MENTION_NAME = 3
 
 
 #: Words a quote must hold for it to *say* the change, not only mention the
@@ -248,6 +257,12 @@ STATUS_CUES: dict[str, tuple[str, ...]] = {
     "Unknown": ("unknown", "knows", "uncertain", "unsure"),
 }
 _STOP = {"the", "of", "and", "a", "an", "to", "in", "on", "at", "for", "de", "von"}
+#: Other words too common to find a page by (#1342).
+_COMMON = {
+    "she", "they", "him", "her", "his", "them", "you", "your", "our", "its",
+    "this", "that", "who", "man", "men", "one", "yes", "not", "but", "was",
+    "are", "all", "we",
+}  # fmt: skip
 
 
 def _words(text: str) -> set[str]:
@@ -368,12 +383,26 @@ def normalise(text: str) -> str:
     return re.sub(r"\s+", " ", t).casefold().strip(_EDGE)
 
 
-def mention_pattern(names: list[str]) -> re.Pattern | None:
-    names = sorted({n.strip() for n in names if n and len(n.strip()) >= 2})
+def mention_pattern(names: list[str], min_len: int = 2) -> re.Pattern | None:
+    names = sorted({n.strip() for n in names if n and len(n.strip()) >= min_len})
     if not names:
         return None
     body = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
     return re.compile(rf"(?<!\w)(?:{body})(?!\w)", re.IGNORECASE)
+
+
+def discovery_names(names: list[str]) -> list[str]:
+    """The names that may *find* a page the session did not link (#1342):
+    at least :data:`MIN_MENTION_NAME` characters and not a small word (a page
+    titled "The" would otherwise be named on every line)."""
+    return [
+        n.strip()
+        for n in names
+        if n
+        and len(n.strip()) >= MIN_MENTION_NAME
+        and normalise(n) not in _STOP
+        and normalise(n) not in _COMMON
+    ]
 
 
 def excerpts_for(
@@ -504,6 +533,75 @@ async def _newest_run(db: AsyncSession, session_id: uuid.UUID):
     )
 
 
+async def _candidates(
+    db: AsyncSession, session: Session, segments: list[TranscriptSegment]
+) -> tuple[list[LoreEntry], int]:
+    """The pages to ask about (#1342): the session's linked pages, then every
+    other live page of the campaign that the transcript names, the most named
+    first, at most :data:`MAX_PAGES_PER_SESSION`. Returns them and how many
+    more there were. Two queries, however many pages the campaign has."""
+    linked_ids = set(
+        (
+            await db.execute(
+                select(LoreSessionAppearance.lore_entry_id).where(
+                    LoreSessionAppearance.session_id == session.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    pages = (
+        (
+            await db.execute(
+                select(LoreEntry)
+                .options(selectinload(LoreEntry.aliases))
+                .where(
+                    LoreEntry.campaign_id == session.campaign_id,
+                    LoreEntry.deleted_at.is_(None),
+                    LoreEntry.proposed_by_bot.is_(False),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    pages = [p for p in pages if allowed_for(wiki_facts.type_value(p.entry_type))]
+    texts = [seg.text or "" for seg in segments]
+
+    # A linked page the transcript never names has no excerpts, so it is never
+    # asked; it must not take one of the capped places either.
+    linked = []
+    for p in pages:
+        if p.id not in linked_ids:
+            continue
+        pattern = mention_pattern(
+            [p.title or "", *[a.alias for a in p.aliases if a.alias]]
+        )
+        if pattern is not None and any(pattern.search(t) for t in texts):
+            linked.append(p)
+    linked.sort(key=lambda p: (p.title or "").casefold())
+    mentioned: list[tuple[int, str, LoreEntry]] = []
+    for p in pages:
+        if p.id in linked_ids:
+            continue
+        names = discovery_names(
+            [p.title or "", *[a.alias for a in p.aliases if a.alias]]
+        )
+        pattern = mention_pattern(names, MIN_MENTION_NAME)
+        if pattern is None:
+            continue
+        n = sum(len(pattern.findall(t)) for t in texts)
+        if n:
+            mentioned.append((n, (p.title or "").casefold(), p))
+    mentioned.sort(key=lambda m: (-m[0], m[1]))
+    ordered = linked + [m[2] for m in mentioned]
+    return (
+        ordered[:MAX_PAGES_PER_SESSION],
+        max(len(ordered) - MAX_PAGES_PER_SESSION, 0),
+    )
+
+
 async def suggest_for_session(
     db: AsyncSession, session_id: uuid.UUID
 ) -> dict[str, int] | None:
@@ -538,30 +636,10 @@ async def suggest_for_session(
     except settings_service.LlmNotConfiguredError:
         return None
 
-    entries = list(
-        (
-            await db.execute(
-                select(LoreEntry)
-                .join(
-                    LoreSessionAppearance,
-                    LoreSessionAppearance.lore_entry_id == LoreEntry.id,
-                )
-                .options(selectinload(LoreEntry.aliases))
-                .where(
-                    LoreSessionAppearance.session_id == session_id,
-                    LoreEntry.campaign_id == session.campaign_id,
-                    LoreEntry.deleted_at.is_(None),
-                    LoreEntry.proposed_by_bot.is_(False),
-                )
-                .order_by(LoreEntry.title)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    entries = [e for e in entries if allowed_for(wiki_facts.type_value(e.entry_type))]
+    entries, skipped_cap = await _candidates(db, session, segments)
 
     counts = new_counts()
+    counts["skipped_cap"] = skipped_cap
     for entry in entries:
         etype = wiki_facts.type_value(entry.entry_type)
         aliases = [a.alias for a in entry.aliases if a.alias]
@@ -649,10 +727,14 @@ def _parse(raw: str) -> dict:
 
 
 async def sessions_to_backfill(
-    db: AsyncSession, campaign_id: uuid.UUID | None = None
+    db: AsyncSession,
+    campaign_id: uuid.UUID | None = None,
+    force_zero_asked: bool = False,
 ) -> list[uuid.UUID]:
     """Processed sessions (transcript lines, not binned) newest first whose
-    newest run has no ``fact_suggestions`` yet."""
+    newest run has no ``fact_suggestions`` yet. With *force_zero_asked*, also
+    those whose newest run asked about no page (#1342): they were run when only
+    linked pages were asked about."""
     newest = (
         select(
             SummarisationRun.session_id,
@@ -688,7 +770,12 @@ async def sessions_to_backfill(
     if campaign_id is not None:
         stmt = stmt.where(Session.campaign_id == campaign_id)
     rows = (await db.execute(stmt)).all()
-    return [sid for sid, done in rows if done is None]
+    return [
+        sid
+        for sid, done in rows
+        if done is None
+        or (force_zero_asked and int((done or {}).get("pages_asked") or 0) == 0)
+    ]
 
 
 # ── Reading them ─────────────────────────────────────────────────────────────

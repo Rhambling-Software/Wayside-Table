@@ -7,9 +7,8 @@ registry, or the untouched free-text ``campaign.game_system`` column when it
 is not. Free-form (unlinked) campaigns must keep byte-identical prompts —
 that's the regression this suite guards.
 
-Covers the helper directly, then two of the call sites it feeds:
-``audio_service.generate_name_options`` (including the per-system category
-hint override) and ``lore_service.generate_session_lore_proposals``.
+Covers the helper directly, then a call site it feeds:
+``lore_service.generate_session_lore_proposals``.
 
 ``audio_service.summarise`` was a third, reached through the canonical-name
 route until that route stopped summarising (#401). Its remaining call site —
@@ -31,7 +30,7 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.user import User
-from app.services import audio_service, game_system_service, lore_service
+from app.services import game_system_service, lore_service
 from app.providers.llm import LLMConfig
 
 _FAKE_LLM_CFG = LLMConfig(
@@ -113,82 +112,9 @@ async def test_never_crashes_on_unloaded_game_system_ref(
 #
 # The behaviour they checked is still covered: the linked-vs-free-form
 # distinction is unit-tested directly above, and threading into a call site is
-# covered twice below (generate_name_options, lore proposals), plus
+# covered below (lore proposals), plus
 # `summarise`'s own remaining call site (process_audio) in
 # test_process_audio_system_context.py.
-
-
-# The session route no longer calls generate_name_options (#1257): names are
-# drawn without a model, and the system picks the order of styles instead
-# (tests/test_names_routes.py).
-
-
-# ── pf2e per-category hint override (direct unit test) ─────────────────────
-
-
-async def _run_generate_name_options(**kwargs):
-    captured: dict = {}
-
-    async def _fake_generate_structured_text(prompt, *args, **_kw):
-        captured["prompt"] = prompt
-        return json.dumps(
-            {
-                "options": [
-                    {"name": "A", "description": ""},
-                    {"name": "B", "description": ""},
-                ]
-            }
-        )
-
-    orig = audio_service.generate_structured_text
-    audio_service.generate_structured_text = _fake_generate_structured_text
-    try:
-        await audio_service.generate_name_options(**kwargs)
-    finally:
-        audio_service.generate_structured_text = orig
-    return captured["prompt"]
-
-
-async def test_pf2e_system_key_overrides_player_character_hint():
-    prompt = await _run_generate_name_options(
-        category="player_character",
-        prompt=None,
-        campaign_name="Test Campaign",
-        game_system="Pathfinder Second Edition",
-        target=_FAKE_LLM_CFG,
-        system_key="pf2e",
-    )
-    assert "ancestry and heritage" in prompt
-    # Generic hint text must not also be present — the override replaces it.
-    assert "backstory hint" in prompt  # shared tail wording, sanity check
-    assert "class or role" not in prompt
-
-
-async def test_free_form_campaign_uses_generic_hint_not_pf2e_override():
-    """No `system_key` (free-form/unlinked campaign) — generic hint, unchanged."""
-    prompt = await _run_generate_name_options(
-        category="player_character",
-        prompt=None,
-        campaign_name="Test Campaign",
-        game_system=None,
-        target=_FAKE_LLM_CFG,
-    )
-    assert "class or role" in prompt
-    assert "ancestry and heritage" not in prompt
-
-
-async def test_dnd5e_system_key_has_no_override_falls_back_to_generic():
-    """dnd5e has no player_character override configured — generic hint used."""
-    prompt = await _run_generate_name_options(
-        category="player_character",
-        prompt=None,
-        campaign_name="Test Campaign",
-        game_system="D&D 5e",
-        target=_FAKE_LLM_CFG,
-        system_key="dnd5e",
-    )
-    assert "class or role" in prompt
-    assert "ancestry and heritage" not in prompt
 
 
 # ── lore extraction prompt call site ────────────────────────────────────────

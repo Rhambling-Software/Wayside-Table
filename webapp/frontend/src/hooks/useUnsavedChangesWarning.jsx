@@ -42,6 +42,7 @@ import {
   UNSAFE_DataRouterStateContext,
 } from "react-router";
 import { SECTION_ALIASES } from "../shell/useContents.js";
+import { registerUnsavedWork } from "./unsavedWork.js";
 
 /** The dialog's title (`SH-036`). */
 export const LEAVE_TITLE = "Leave without saving?";
@@ -77,6 +78,9 @@ export function useUnsavedChangesWarning(isDirty) {
   useEffect(() => {
     if (!isDirty) return undefined;
 
+    // Also tell the automatic update there is something to lose (#1341).
+    const withdraw = registerUnsavedWork();
+
     const handler = (event) => {
       // preventDefault is the modern signal; returnValue is kept for older
       // browsers that still gate the prompt on it.
@@ -86,7 +90,10 @@ export function useUnsavedChangesWarning(isDirty) {
     };
 
     window.addEventListener("beforeunload", handler);
-    return () => window.removeEventListener("beforeunload", handler);
+    return () => {
+      window.removeEventListener("beforeunload", handler);
+      withdraw();
+    };
   }, [isDirty]);
 }
 

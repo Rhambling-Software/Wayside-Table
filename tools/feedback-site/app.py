@@ -86,7 +86,10 @@ SHARE_KEYS = _parse_share_keys(SHARE_KEY, os.environ.get("SHARE_KEYS", ""))
 # write route. Both are stored as <audience>-<id>.json beside each other.
 ROUND_AUDIENCES = ("players", "gms", "round2")
 NAMES_AUDIENCE = "names"
-AUDIENCES = (*ROUND_AUDIENCES, NAMES_AUDIENCE)
+# The companies rating page (#1328), a third document shape of its own: one mark
+# and one optional note per trade. Stored beside the others.
+COMPANIES_AUDIENCE = "companies"
+AUDIENCES = (*ROUND_AUDIENCES, NAMES_AUDIENCE, COMPANIES_AUDIENCE)
 # Every style a names mark or note may name. static/name-styles.js holds the
 # same ids with their labels (tests/test_names.py checks the two agree).
 NAME_STYLES = (
@@ -105,6 +108,17 @@ NAME_STYLES = (
     "town", "inn", "geo", "org", "ship",
 )
 RETIRED_NAME_STYLES = ("town", "inn", "geo", "org", "ship")
+# Every trade a companies mark or note may name: the 22 the owner chose (Q227) and
+# Magic & enchantments. static/fill-data.js holds the same ids with their recipes;
+# tests/test_companies.py checks the two agree.
+COMPANY_TRADES = (
+    "tavern", "inn", "brewery", "provisions",
+    "smithy", "carpenter", "textiles", "tannery", "jeweller",
+    "mill", "quarry", "farm", "fishing",
+    "healer", "apothecary", "stables", "carter", "bank", "books", "theatre", "mercenary", "pawnbroker",
+    "magic",
+)
+COMPANY_MARKS = ("up", "down")
 NAMES_MAX_VOTES = 3000
 CONCEPTS = ("C0", "C1", "C2", "C3", "C4", "C5", "C6", "C7")
 
@@ -345,6 +359,53 @@ class NamesDoc(BaseModel):
         return v
 
 
+class CompaniesDoc(BaseModel):
+    """The companies page's document: one rater's marks and notes (#1328).
+
+    The same marks as the names page (up: sounds right, down: sounds wrong), but
+    one per trade rather than one per name: a trade's recipe is what is being
+    rated, and the companies rolled from it are only the evidence. Strict like
+    NamesDoc: unknown fields are refused, and a trade holds one mark.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    audience: str = COMPANIES_AUDIENCE
+    name: str = Field(min_length=1, max_length=120)
+    marks: dict[str, str] = Field(default_factory=dict)
+    notes: dict[str, str] = Field(default_factory=dict)
+    updatedAt: str | None = Field(default=None, max_length=40)
+    version: int = 1
+    # Set by the server from the matching share key; anything sent is overwritten.
+    source: str | None = None
+
+    @field_validator("audience")
+    @classmethod
+    def _aud(cls, v: str) -> str:
+        if v != COMPANIES_AUDIENCE:
+            raise ValueError("unknown audience")
+        return v
+
+    @field_validator("marks")
+    @classmethod
+    def _marks(cls, v: dict[str, str]) -> dict[str, str]:
+        for trade, mark in v.items():
+            if trade not in COMPANY_TRADES:
+                raise ValueError("unknown trade")
+            if mark not in COMPANY_MARKS:
+                raise ValueError("mark must be up or down")
+        return v
+
+    @field_validator("notes")
+    @classmethod
+    def _notes(cls, v: dict[str, str]) -> dict[str, str]:
+        for trade, text in v.items():
+            if trade not in COMPANY_TRADES:
+                raise ValueError("unknown trade")
+            if len(text) > 2000:
+                raise ValueError("note too long")
+        return v
+
+
 def _path(audience: str, rid: str) -> Path:
     if audience not in AUDIENCES or not RID_RE.fullmatch(rid):
         raise HTTPException(400, "bad id")
@@ -400,11 +461,37 @@ async def names_page() -> FileResponse:
     return _page("names")
 
 
+# The companies rating page (#1328): rolls whole companies from the recipes in
+# fill-data.js. Like the names page it needs no key to open or to roll; only
+# saving is gated. Its scripts are linked relatively, so they resolve beside it
+# under the /feedback/ prefix.
+@app.api_route("/companies", **PAGE)
+async def companies_page() -> FileResponse:
+    return _page("companies")
+
+
+@app.api_route("/fill-data.js", **ASSET)
+async def fill_data_js() -> FileResponse:
+    return _asset("fill-data.js", media_type="application/javascript; charset=utf-8")
+
+
+@app.api_route("/fill-engine.js", **ASSET)
+async def fill_engine_js() -> FileResponse:
+    return _asset("fill-engine.js", media_type="application/javascript; charset=utf-8")
+
+
 # The names page's style list, shared by the page and the admin readout
 # (#1257). Linked relatively ("name-styles.js"), so it resolves beside them.
 @app.api_route("/name-styles.js", **ASSET)
 async def name_styles_js() -> FileResponse:
     return _asset("name-styles.js", media_type="application/javascript; charset=utf-8")
+
+
+# The names page's generators, split out of names.html so the companies page
+# (#1328) draws names from the same ones. Linked relatively, like the above.
+@app.api_route("/name-engine.js", **ASSET)
+async def name_engine_js() -> FileResponse:
+    return _asset("name-engine.js", media_type="application/javascript; charset=utf-8")
 
 
 @app.api_route("/admin", **PAGE)
@@ -694,6 +781,16 @@ async def write_names(
     return _write_record(NAMES_AUDIENCE, rid, doc.model_dump(), source)
 
 
+@app.put("/api/responses/companies/{rid}")
+async def write_companies(
+    rid: str, doc: CompaniesDoc, request: Request,
+    x_share_key: str | None = Header(default=None),
+) -> dict:
+    source = require_share(x_share_key)
+    rate_limit(request)
+    return _write_record(COMPANIES_AUDIENCE, rid, doc.model_dump(), source)
+
+
 @app.put("/api/responses/{audience}/{rid}")
 async def write_one(
     audience: str, rid: str, doc: ResponseDoc, request: Request,
@@ -731,10 +828,11 @@ async def export_csv(
     w.writerow(["audience", "name", "received_at", *[f"rating_{c}" for c in CONCEPTS],
                 "top_picks", *[f"comment_{c}" for c in CONCEPTS], "q1", "q2", "q3", "q4",
                 "choice", *[f"rating_{k}" for k in ROUND2_RATINGS], "comment_a", "comment_b", "round2_change", "round2_wiki", "source"])
-    # The names documents (#1257) have no place in these columns and are left
-    # out; they are read through GET /api/responses and the admin page.
+    # The names (#1257) and companies (#1328) documents have no place in these
+    # columns and are left out; they are read through GET /api/responses and the
+    # admin page, and the companies marks have their own CSV below.
     for d in _load_all():
-        if d.get("audience") == NAMES_AUDIENCE:
+        if d.get("audience") in (NAMES_AUDIENCE, COMPANIES_AUDIENCE):
             continue
         r, c, a = d.get("ratings", {}), d.get("comments", {}), d.get("answers", {})
         w.writerow([d.get("audience"), d.get("name"), d.get("receivedAt"),
@@ -745,3 +843,25 @@ async def export_csv(
                     d.get("source") or LEGACY_SOURCE])
     return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": "attachment; filename=quest-board-feedback.csv"})
+
+
+@app.get("/api/export-companies.csv")
+async def export_companies_csv(
+    x_admin_key: str | None = Header(default=None), key: str | None = Query(default=None)
+) -> Response:
+    """One row per trade a rater marked or wrote a note on (#1328)."""
+    require_admin(x_admin_key, key)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["rater", "source", "trade", "mark", "note", "received_at"])
+    for d in _load_all():
+        if d.get("audience") != COMPANIES_AUDIENCE:
+            continue
+        marks, notes = d.get("marks", {}), d.get("notes", {})
+        # In the page's own order, so rows from different raters line up.
+        for trade in COMPANY_TRADES:
+            if trade in marks or notes.get(trade):
+                w.writerow([d.get("name"), d.get("source") or LEGACY_SOURCE, trade,
+                            marks.get(trade, ""), notes.get(trade, ""), d.get("receivedAt")])
+    return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": "attachment; filename=quest-board-companies.csv"})

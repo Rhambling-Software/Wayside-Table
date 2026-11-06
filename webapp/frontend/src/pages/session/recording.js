@@ -25,11 +25,10 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { completeSession, fetchRecordingLive, startRecording, stopRecording } from "../../api/sessions.js";
+import { completeSession, startRecording, stopRecording } from "../../api/sessions.js";
+import { subscribeRecording } from "./recordingStream.js";
 import { slotName, slotTime } from "./sessionText.js";
 
-/** How long a dropped stream waits before it tries again. */
-const RECONNECT_MS = 2000;
 /** A track this far behind the session's clock is falling behind (#327). */
 const LAG_SLACK_S = 60;
 /** …judged only once the recording has run long enough to mean anything. */
@@ -57,62 +56,20 @@ export function useRecording(sessionId, { on = true, onFlip } = {}) {
 
   useEffect(() => {
     if (!on || !sessionId) return undefined;
-    let gone = false;
-    let source = null;
-    let timer = null;
     lastRef.current = null;
-
-    const apply = (live) => {
-      if (gone) return;
-      const before = lastRef.current;
-      lastRef.current = live;
-      setHeard({ id: sessionId, live, at: Date.now(), lost: false });
-      if (before && Boolean(before.active) !== Boolean(live?.active)) flipRef.current?.();
-    };
-
-    const read = () =>
-      fetchRecordingLive(sessionId)
-        .then(apply)
-        // A read we could not make says nothing about whether the bot is
-        // recording: the last reading stays, marked as old.
-        .catch(() => {
-          if (!gone) setHeard((h) => (h.id === sessionId ? { ...h, lost: true } : { id: sessionId, live: null, at: null, lost: true }));
-        });
-
-    const close = () => {
-      if (source) {
-        source.close();
-        source = null;
-      }
-    };
-
-    const connect = () => {
-      if (gone || typeof EventSource === "undefined") return;
-      close();
-      source = new EventSource(`/api/sessions/${sessionId}/record/stream`);
-      source.addEventListener("recording", (event) => {
-        try {
-          apply(JSON.parse(event.data));
-        } catch {
-          // A malformed event is skipped; the next one will do.
-        }
-      });
-      source.onerror = () => {
-        close();
-        if (gone) return;
-        read();
-        clearTimeout(timer);
-        timer = setTimeout(connect, RECONNECT_MS);
-      };
-    };
-
-    read().finally(connect);
-
-    return () => {
-      gone = true;
-      clearTimeout(timer);
-      close();
-    };
+    // The stream itself is shared by every view of this session (#1247).
+    return subscribeRecording(sessionId, {
+      onLive: (live) => {
+        const before = lastRef.current;
+        lastRef.current = live;
+        setHeard({ id: sessionId, live, at: Date.now(), lost: false });
+        if (before && Boolean(before.active) !== Boolean(live?.active)) flipRef.current?.();
+      },
+      // A read we could not make says nothing about whether the bot is
+      // recording: the last reading stays, marked as old.
+      onLost: () =>
+        setHeard((h) => (h.id === sessionId ? { ...h, lost: true } : { id: sessionId, live: null, at: null, lost: true })),
+    });
   }, [on, sessionId]);
 
   const mine = heard.id === sessionId ? heard : { live: null, at: null, lost: false };

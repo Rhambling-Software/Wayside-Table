@@ -894,7 +894,11 @@ export default function AppFrame() {
       />
 
       {liveProps && <LiveBar className="qb" {...liveProps} />}
-      <StatusBanners className="qb qb-statusbanners" />
+      <StatusBanners
+        className="qb qb-statusbanners"
+        pathname={pathname}
+        liveSessionId={live?.session?.id}
+      />
 
       <Book
         mainId={MAIN_ID}
