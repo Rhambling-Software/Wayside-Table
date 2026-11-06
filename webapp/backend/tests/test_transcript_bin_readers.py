@@ -108,6 +108,7 @@ SEGMENT_USES = {
     ("services/fact_suggestions.py", "sessions_to_backfill"): (
         "an EXISTS on the rows, filtered on transcript_trashed_at IS NULL"
     ),
+    ("services/fact_suggestions.py", "_candidates"): "a type annotation",
     ("services/fact_suggestions.py", "excerpts_for"): "a type annotation",
     ("services/fact_suggestions.py", "match_quote"): "a type annotation",
     ("services/fact_suggestions.py", "build_prompt"): "a type annotation",

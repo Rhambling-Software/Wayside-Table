@@ -13,6 +13,10 @@ for the sessions processed before this existed::
 
 It walks processed sessions newest first, one at a time, and skips a session
 whose newest run already carries ``fact_suggestions``, so it can be run again.
+``force_zero_asked=True`` also takes sessions whose newest run asked about no
+page (#1342, once pages named in the transcript began to count)::
+
+    celery -A app.tasks.celery_app call app.tasks.fact_tasks.suggest_fact_changes_backfill --kwargs='{"force_zero_asked": true}'
 """
 
 from __future__ import annotations
@@ -49,16 +53,20 @@ async def _suggest(session_id: str) -> dict:
 
 
 @celery_app.task(name="app.tasks.fact_tasks.suggest_fact_changes_backfill")
-def suggest_fact_changes_backfill(campaign_id: str | None = None) -> dict:
-    return asyncio.run(_backfill(campaign_id))
+def suggest_fact_changes_backfill(
+    campaign_id: str | None = None, force_zero_asked: bool = False
+) -> dict:
+    return asyncio.run(_backfill(campaign_id, force_zero_asked))
 
 
-async def _backfill(campaign_id: str | None) -> dict:
+async def _backfill(campaign_id: str | None, force_zero_asked: bool = False) -> dict:
     from app.services import fact_suggestions
 
     async with task_session() as db:
         ids = await fact_suggestions.sessions_to_backfill(
-            db, uuid.UUID(campaign_id) if campaign_id else None
+            db,
+            uuid.UUID(campaign_id) if campaign_id else None,
+            force_zero_asked=force_zero_asked,
         )
     done = skipped = failed = 0
     for session_id in ids:
