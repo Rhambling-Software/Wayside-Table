@@ -407,6 +407,13 @@ async def name_styles_js() -> FileResponse:
     return _asset("name-styles.js", media_type="application/javascript; charset=utf-8")
 
 
+# The names page's generators, split out of names.html so the companies page
+# (#1328) draws names from the same ones. Linked relatively, like the above.
+@app.api_route("/name-engine.js", **ASSET)
+async def name_engine_js() -> FileResponse:
+    return _asset("name-engine.js", media_type="application/javascript; charset=utf-8")
+
+
 @app.api_route("/admin", **PAGE)
 async def admin() -> FileResponse:
     return _page("admin")
