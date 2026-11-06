@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { StatusBanners } from "./StatusBanners.jsx";
+import { act, render, screen } from "@testing-library/react";
+import { StatusBanners, UPDATED_NOTICE_MS } from "./StatusBanners.jsx";
+import { BANNER_AFTER_MS, UPDATED_FLAG } from "./autoUpdate.js";
+import { registerUnsavedWork } from "../hooks/unsavedWork.js";
 
 const online = vi.hoisted(() => ({ value: true }));
 const update = vi.hoisted(() => ({ ready: false, reload: vi.fn() }));
@@ -17,7 +18,9 @@ describe("StatusBanners", () => {
     online.value = true;
     update.ready = false;
     update.reload.mockClear();
+    window.sessionStorage.clear();
   });
+  afterEach(() => vi.useRealTimers());
 
   it("draws nothing while online with no update waiting", () => {
     const { container } = render(<StatusBanners />);
@@ -30,21 +33,45 @@ describe("StatusBanners", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("You are offline");
   });
 
-  it("offers a quiet Reload once an update is waiting (D13, EX-054)", async () => {
+  it("keeps the banner back for half an hour, then offers a quiet Reload (UP3, D13, EX-054)", () => {
+    vi.useFakeTimers();
     update.ready = true;
-    const user = userEvent.setup();
+    // Unsaved work keeps the automatic update from getting there first.
+    const withdraw = registerUnsavedWork();
     render(<StatusBanners />);
-
+    expect(screen.queryByText("Quest Board has been updated")).toBeNull();
+    act(() => vi.advanceTimersByTime(BANNER_AFTER_MS));
     expect(screen.getByText("Quest Board has been updated")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Reload" }));
+    act(() => screen.getByRole("button", { name: "Reload" }).click());
     expect(update.reload).toHaveBeenCalled();
+    withdraw();
   });
 
-  it("shows both at once when offline with an update waiting", () => {
+  it("shows both at once when offline with an update that has waited", () => {
+    vi.useFakeTimers();
     online.value = false;
     update.ready = true;
     render(<StatusBanners />);
+    act(() => vi.advanceTimersByTime(BANNER_AFTER_MS));
     expect(screen.getByRole("alert")).toHaveTextContent("You are offline");
     expect(screen.getByText("Quest Board has been updated")).toBeInTheDocument();
+  });
+
+  it("says it was updated once after an automatic reload, then goes (UP4)", () => {
+    vi.useFakeTimers();
+    window.sessionStorage.setItem(UPDATED_FLAG, "1");
+    const { unmount } = render(<StatusBanners />);
+    expect(screen.getByRole("status")).toHaveTextContent("Quest Board was updated.");
+    expect(window.sessionStorage.getItem(UPDATED_FLAG)).toBeNull();
+    act(() => vi.advanceTimersByTime(UPDATED_NOTICE_MS));
+    expect(screen.queryByText("Quest Board was updated.")).toBeNull();
+    unmount();
+    const again = render(<StatusBanners />);
+    expect(again.container).toBeEmptyDOMElement();
+  });
+
+  it("says nothing after a load that was not an automatic update", () => {
+    const { container } = render(<StatusBanners />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

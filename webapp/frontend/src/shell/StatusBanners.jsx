@@ -15,15 +15,37 @@
  * service-worker plumbing underneath it.
  */
 
+import { useEffect, useState } from "react";
 import { Banner, Button } from "../ui/index.js";
 import { useOnline } from "../hooks/useOnline.js";
 import { useAppUpdate } from "../pwaUpdate.js";
+import { clearUpdatedFlag, peekUpdatedFlag, useAutoUpdate } from "./autoUpdate.js";
 
-export function StatusBanners({ className }) {
+/** UP4: how long "Quest Board was updated." stays after an automatic update. */
+export const UPDATED_NOTICE_MS = 5000;
+
+/**
+ * Read once on load, cleared in an effect (not in the initialiser, which
+ * StrictMode runs twice).
+ */
+function useJustUpdated() {
+  const [shown, setShown] = useState(peekUpdatedFlag);
+  useEffect(() => {
+    if (!shown) return undefined;
+    clearUpdatedFlag();
+    const t = setTimeout(() => setShown(false), UPDATED_NOTICE_MS);
+    return () => clearTimeout(t);
+  }, [shown]);
+  return shown;
+}
+
+export function StatusBanners({ className, pathname, liveSessionId }) {
   const online = useOnline();
   const { ready, reload } = useAppUpdate();
+  const { showBanner } = useAutoUpdate({ ready, apply: reload, pathname, liveSessionId });
+  const justUpdated = useJustUpdated();
 
-  if (online && !ready) return null;
+  if (online && !showBanner && !justUpdated) return null;
 
   return (
     <div className={className}>
@@ -33,7 +55,8 @@ export function StatusBanners({ className }) {
           screen.
         </Banner>
       )}
-      {ready && (
+      {justUpdated && <Banner kind="quiet" title="Quest Board was updated." />}
+      {showBanner && (
         <Banner
           kind="quiet"
           title="Quest Board has been updated"
