@@ -49,9 +49,10 @@ PAGE_TITLES = {
     # (the types asked about, NPCs to businesses, have no unidentified page),
     # and the GM-only routes name the page the suggestion is for.
     ("services/fact_suggestions.py", "_candidates", "p"): (
-        3,
-        "orders the linked pages, finds the others the transcript names, and "
-        "breaks ties between them; the GMs' pass only (#1342)",
+        4,
+        "checks a linked page is named at all, orders the linked pages, finds "
+        "the others the transcript names, and breaks ties between them; the "
+        "GMs' pass only (#1342)",
     ),
     ("services/fact_suggestions.py", "suggest_for_session", "entry"): (
         2,
