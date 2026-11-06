@@ -13,10 +13,19 @@ message}]``; a stale autosave is a 409 ``{detail, current}``, as Prep's.
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
@@ -50,8 +59,11 @@ from app.schemas.sheets import (
 )
 from app.reference import pack_sheets
 from app.services import sheet_definitions_service as defs
+from app.sheets.importers import ImportRefused, pathbuilder
 from app.services import (
+    archive_zip,
     sheet_creation,
+    sheet_import,
     sheet_levelup,
     sheet_rest,
     sheet_reveal,
@@ -200,6 +212,148 @@ async def create_page_sheet(
         return _error(exc)
     await db.commit()
     return _json(out, status.HTTP_201_CREATED)
+
+
+# ── Pathbuilder import (#958, D82) ───────────────────────────────────────────
+
+
+async def _import_answer(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    user: User,
+    read,
+    *,
+    commit: bool,
+    expected_version: int | None,
+    replace: bool,
+):
+    try:
+        try:
+            out = await sheet_import.run(
+                db,
+                campaign_id,
+                entry_id,
+                user,
+                read,
+                commit=commit,
+                expected_version=expected_version,
+                replace=replace,
+            )
+        except SheetChanged as exc:
+            ctx = await sheet_service.open_page_sheet(db, campaign_id, entry_id, user)
+            current = await sheet_service.sheet_out(db, ctx)
+            return _json({"detail": exc.detail, "current": current}, 409)
+    except SheetError as exc:
+        return _error(exc)
+    if commit:
+        await db.commit()
+    return _json(out)
+
+
+@router.post("/{campaign_id}/lore/{entry_id}/sheet/import/pathbuilder")
+async def import_pathbuilder_json(
+    request: Request,
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    commit: bool = Query(default=False),
+    expected_version: int | None = Query(default=None, ge=1),
+    replace: bool = Query(default=False),
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Pathbuilder's build JSON in: ``{"json": <object or its text>, "code":
+    "484225"?}``. Without ``commit`` it is a preview (nothing is saved) with
+    the report of what was read and what was not; with ``commit=1`` it makes
+    the page's sheet or updates it (D82). The server never fetches Pathbuilder:
+    the browser does, and posts what it got."""
+    declared = request.headers.get("content-length")
+    limit = pathbuilder.MAX_JSON_BYTES + 4096
+    if declared and declared.isdigit() and int(declared) > limit:
+        return _json({"detail": "That JSON is larger than 1 MB."}, 413)
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > limit:
+            return _json({"detail": "That JSON is larger than 1 MB."}, 413)
+        chunks.append(chunk)
+    try:
+        body = json.loads(b"".join(chunks) or b"null")
+    except (ValueError, RecursionError):
+        return _json({"detail": "That isn't JSON."}, 422)
+    if not isinstance(body, dict) or "json" not in body:
+        return _json(
+            {
+                "detail": 'Send {"json": <the build>, "code": "<Pathbuilder code>"}.',
+                "errors": [{"path": "json", "message": "is required"}],
+            },
+            422,
+        )
+    code = body.get("code")
+    try:
+        pathbuilder.clean_code(code)
+    except ImportRefused as exc:
+        return _json({"detail": exc.detail}, exc.status)
+    return await _import_answer(
+        db,
+        campaign_id,
+        entry_id,
+        user,
+        sheet_import.reader_for_json(body["json"], code),
+        commit=commit,
+        expected_version=expected_version,
+        replace=replace,
+    )
+
+
+@router.post("/{campaign_id}/lore/{entry_id}/sheet/import/pathbuilder/pdf")
+async def import_pathbuilder_pdf(
+    request: Request,
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    code: str | None = Query(default=None, max_length=40),
+    commit: bool = Query(default=False),
+    expected_version: int | None = Query(default=None, ge=1),
+    replace: bool = Query(default=False),
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Pathbuilder's fill of the official Pathfinder 2e character sheet, as a
+    multipart upload (field ``file``, a ``.pdf``; the optional Pathbuilder
+    ``code`` is a query parameter). Only the form fields are read (never
+    rendered, nothing run); up to 10 MB, judged on ``Content-Length`` and as
+    the body arrives, before the file is held. Same preview and ``commit=1``
+    as the JSON route."""
+    try:
+        pathbuilder.clean_code(code)
+    except ImportRefused as exc:
+        return _json({"detail": exc.detail}, exc.status)
+    try:
+        upload = await archive_zip.spool_upload(
+            request, pathbuilder.MAX_PDF_BYTES, suffix=".pdf"
+        )
+    except HTTPException as exc:
+        detail = {
+            413: "That PDF is larger than 10 MB.",
+            422: "Send the sheet as a .pdf file (multipart field 'file').",
+        }.get(exc.status_code, exc.detail)
+        return _json({"detail": detail}, exc.status_code)
+    try:
+        upload.file.seek(0)
+        data = upload.file.read(pathbuilder.MAX_PDF_BYTES + 1)
+    finally:
+        upload.file.close()
+    return await _import_answer(
+        db,
+        campaign_id,
+        entry_id,
+        user,
+        sheet_import.reader_for_pdf(data, code),
+        commit=commit,
+        expected_version=expected_version,
+        replace=replace,
+    )
 
 
 # ── #13 Sheets this reader may add to (IS-433) ───────────────────────────────

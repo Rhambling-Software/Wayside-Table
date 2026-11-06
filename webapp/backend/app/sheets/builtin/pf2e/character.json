@@ -1498,5 +1498,367 @@
       "text": "Ten light (L) items make 1 Bulk. You are encumbered above 5 + Str, and cannot carry more than 10 + Str."
     }
   ],
-  "imports": {"generic": {"map": {"name": "name"}}}
+  "imports": {
+    "generic": {
+      "map": {
+        "name": "name"
+      }
+    },
+    "pathbuilder": {
+      "label": "Pathbuilder 2e",
+      "build": {
+        "text": {
+          "name": "name",
+          "class": "class",
+          "ancestry": "ancestry",
+          "heritage": "heritage",
+          "background": "background",
+          "deity": "deity",
+          "sizeName": "size",
+          "keyability": "class.key_attribute"
+        },
+        "numbers": {
+          "level": "level",
+          "attributes.speed": "speed.base"
+        },
+        "hp": {
+          "ancestry": "attributes.ancestryhp",
+          "class": "attributes.classhp",
+          "bonus": "attributes.bonushp",
+          "bonus_per_level": "attributes.bonushpPerLevel",
+          "ancestry_path": "ancestry.hp",
+          "class_path": "class.hp"
+        },
+        "scores": {
+          "str": "abilities.str.mod",
+          "dex": "abilities.dex.mod",
+          "con": "abilities.con.mod",
+          "int": "abilities.int.mod",
+          "wis": "abilities.wis.mod",
+          "cha": "abilities.cha.mod"
+        },
+        "ranks": {
+          "classDC": "class_dc.rank",
+          "perception": "perception.rank",
+          "fortitude": "saves.fortitude.rank",
+          "reflex": "saves.reflex.rank",
+          "will": "saves.will.rank",
+          "unarmored": "proficiency.unarmored.rank",
+          "light": "proficiency.light.rank",
+          "medium": "proficiency.medium.rank",
+          "heavy": "proficiency.heavy.rank",
+          "unarmed": "proficiency.unarmed.rank",
+          "simple": "proficiency.simple.rank",
+          "martial": "proficiency.martial.rank",
+          "advanced": "proficiency.advanced.rank",
+          "acrobatics": "skills.acrobatics.rank",
+          "arcana": "skills.arcana.rank",
+          "athletics": "skills.athletics.rank",
+          "crafting": "skills.crafting.rank",
+          "deception": "skills.deception.rank",
+          "diplomacy": "skills.diplomacy.rank",
+          "intimidation": "skills.intimidation.rank",
+          "medicine": "skills.medicine.rank",
+          "nature": "skills.nature.rank",
+          "occultism": "skills.occultism.rank",
+          "performance": "skills.performance.rank",
+          "religion": "skills.religion.rank",
+          "society": "skills.society.rank",
+          "stealth": "skills.stealth.rank",
+          "survival": "skills.survival.rank",
+          "thievery": "skills.thievery.rank"
+        },
+        "money": {
+          "pp": "wealth.pp",
+          "gp": "wealth.gp",
+          "sp": "wealth.sp",
+          "cp": "wealth.cp"
+        },
+        "languages": "languages",
+        "lores": "lores",
+        "spellcasting": {
+          "tradition": "spellcasting.tradition",
+          "type": "spellcasting.type",
+          "attribute": "spellcasting.attribute",
+          "rank": "spellcasting.rank",
+          "focus_points": "focus.max_points",
+          "spells": "spells",
+          "cantrips": "cantrips",
+          "focus_spells": "focus_spells"
+        },
+        "lists": {
+          "feats": "feats",
+          "features": "class_features",
+          "inventory": "inventory"
+        },
+        "feat_slots": {
+          "Ancestry Feat": "ancestry",
+          "Class Feat": "class",
+          "Skill Feat": "skill",
+          "General Feat": "general",
+          "Awarded Feat": "bonus",
+          "Archetype Feat": "archetype",
+          "Bonus Feat": "bonus"
+        },
+        "skip_feat_types": {
+          "Heritage": "It is the sheet's Heritage field."
+        },
+        "empty": [
+          "",
+          "not set",
+          "none selected",
+          "none"
+        ],
+        "worked_out": [
+          "acTotal"
+        ],
+        "unread": {
+          "success": "",
+          "alignment": "The sheet has no alignment.",
+          "gender": "The sheet has no gender field.",
+          "age": "The sheet has no age field.",
+          "xp": "Experience is kept by the campaign, not typed on the sheet.",
+          "size": "",
+          "dualClass": "The sheet has one class.",
+          "attributes.speedBonus": "Speed bonuses come from the sheet's own modifiers.",
+          "resistances": "The sheet has no resistances list.",
+          "rituals": "The sheet has no rituals list.",
+          "pets": "The sheet has no companions list.",
+          "familiars": "The sheet has no familiars list.",
+          "formula": "The sheet has no formula book.",
+          "inventorMods": "The sheet has no inventor modifications.",
+          "mods": "Pathbuilder's custom modifiers are not read.",
+          "equipmentContainers": "The sheet does not keep containers.",
+          "specificProficiencies": "Item-specific proficiencies are not read.",
+          "proficiencies.piloting": "Not a Pathfinder skill.",
+          "proficiencies.computers": "Not a Pathfinder skill."
+        }
+      },
+      "sheet": {
+        "signature": [
+          "Character Name",
+          "Ancestry",
+          "Class",
+          "LEVEL",
+          "STRENGTH STAT",
+          "DEXTERITY STAT",
+          "CONSTITUTION STAT",
+          "INTELLIGENCE STAT",
+          "WISDOM STAT",
+          "CHARISMA STAT",
+          "MAXIMUM HIT POINTS",
+          "PERCEPTION"
+        ],
+        "signature_min": 10,
+        "text": {
+          "Character Name": "name",
+          "Ancestry": "ancestry",
+          "Class": "class",
+          "Background": "background",
+          "Heritage and Traits": "heritage",
+          "Deity or Philosophy": "deity"
+        },
+        "numbers": {
+          "LEVEL": "level",
+          "SPEED": "speed.base"
+        },
+        "money": {
+          "PLATINUM": "wealth.pp",
+          "GOLD": "wealth.gp",
+          "SILVER": "wealth.sp",
+          "COPPER": "wealth.cp"
+        },
+        "modifiers": {
+          "STRENGTH STAT": "abilities.str.mod",
+          "DEXTERITY STAT": "abilities.dex.mod",
+          "CONSTITUTION STAT": "abilities.con.mod",
+          "INTELLIGENCE STAT": "abilities.int.mod",
+          "WISDOM STAT": "abilities.wis.mod",
+          "CHARISMA STAT": "abilities.cha.mod"
+        },
+        "ranks": {
+          "PERCEPTION": "perception.rank",
+          "FORTITUDE": "saves.fortitude.rank",
+          "REFLEX": "saves.reflex.rank",
+          "WILL": "saves.will.rank",
+          "CLASS DC": "class_dc.rank",
+          "UNARMORED": "proficiency.unarmored.rank",
+          "LIGHT": "proficiency.light.rank",
+          "MEDIUM": "proficiency.medium.rank",
+          "HEAVY": "proficiency.heavy.rank",
+          "UNARMED": "proficiency.unarmed.rank",
+          "SIMPLE WEAPONS": "proficiency.simple.rank",
+          "MARTIAL WEAPONS": "proficiency.martial.rank",
+          "ADVANCED WEAPONS": "proficiency.advanced.rank",
+          "ACROBATICS": "skills.acrobatics.rank",
+          "ARCANA": "skills.arcana.rank",
+          "ATHLETICS": "skills.athletics.rank",
+          "CRAFTING": "skills.crafting.rank",
+          "DECEPTION": "skills.deception.rank",
+          "DIPLOMACY": "skills.diplomacy.rank",
+          "INTIMIDATION": "skills.intimidation.rank",
+          "MEDICINE": "skills.medicine.rank",
+          "NATURE": "skills.nature.rank",
+          "OCCULTISM": "skills.occultism.rank",
+          "PERFORMANCE": "skills.performance.rank",
+          "RELIGION": "skills.religion.rank",
+          "SOCIETY": "skills.society.rank",
+          "STEALTH": "skills.stealth.rank",
+          "SURVIVAL": "skills.survival.rank",
+          "THIEVERY": "skills.thievery.rank"
+        },
+        "rank_boxes": [
+          "TRAINED",
+          "EXPERT",
+          "MASTER",
+          "LEGENDARY"
+        ],
+        "bonus_ranks": {
+          "CLASS DC PROFICIENCY": "class_dc.rank"
+        },
+        "lores": {
+          "names": [
+            "LORE CATAGORY 1",
+            "LORE CATEGORY 2"
+          ],
+          "ranks": [
+            "LORE1",
+            "LORE2"
+          ]
+        },
+        "totals": {
+          "AC": "ac",
+          "FORTITUDE": "saves.fortitude.total",
+          "REFLEX": "saves.reflex.total",
+          "WILL": "saves.will.total",
+          "PERCEPTION": "perception.total",
+          "CLASS DC": "class_dc.total",
+          "MAXIMUM HIT POINTS": "hp.max",
+          "ACROBATICS": "skills.acrobatics.total",
+          "ARCANA": "skills.arcana.total",
+          "ATHLETICS": "skills.athletics.total",
+          "CRAFTING": "skills.crafting.total",
+          "DECEPTION": "skills.deception.total",
+          "DIPLOMACY": "skills.diplomacy.total",
+          "INTIMIDATION": "skills.intimidation.total",
+          "MEDICINE": "skills.medicine.total",
+          "NATURE": "skills.nature.total",
+          "OCCULTISM": "skills.occultism.total",
+          "PERFORMANCE": "skills.performance.total",
+          "RELIGION": "skills.religion.total",
+          "SOCIETY": "skills.society.total",
+          "STEALTH": "skills.stealth.total",
+          "SURVIVAL": "skills.survival.total",
+          "THIEVERY": "skills.thievery.total"
+        },
+        "hp": {
+          "total": "MAXIMUM HIT POINTS",
+          "ancestry_path": "ancestry.hp",
+          "class_path": "class.hp",
+          "class_per_level": {
+            "Alchemist": 8,
+            "Animist": 8,
+            "Barbarian": 12,
+            "Bard": 8,
+            "Champion": 10,
+            "Cleric": 8,
+            "Commander": 8,
+            "Druid": 8,
+            "Exemplar": 10,
+            "Fighter": 10,
+            "Guardian": 10,
+            "Gunslinger": 8,
+            "Inventor": 8,
+            "Investigator": 8,
+            "Kineticist": 8,
+            "Magus": 8,
+            "Monk": 10,
+            "Oracle": 8,
+            "Psychic": 6,
+            "Ranger": 10,
+            "Rogue": 8,
+            "Sorcerer": 6,
+            "Summoner": 10,
+            "Swashbuckler": 10,
+            "Thaumaturge": 8,
+            "Witch": 6,
+            "Wizard": 6
+          }
+        },
+        "key_attribute": {
+          "field": "CLASS DC KEY",
+          "path": "class.key_attribute"
+        },
+        "languages": "LANGUAGES",
+        "senses": "SENSES AND NOTES",
+        "strikes": {
+          "pattern": "^(MELEE|RANGED) STRIKE ([0-9]+)$",
+          "traits": "{name} TRAITS AND NOTES"
+        },
+        "items": {
+          "patterns": [
+            "^HELD ([0-9]+)$",
+            "^WORN ([0-9]+)$"
+          ],
+          "worn": "^WORN"
+        },
+        "feat_fields": [
+          {
+            "pattern": "^ANCESTRY FEAT( [0-9]+(-[0-9]+)?)?$",
+            "slot": "ancestry"
+          },
+          {
+            "pattern": "^CLASS FEAT [0-9]+(-[0-9]+)?$",
+            "slot": "class"
+          },
+          {
+            "pattern": "^SKILL FEAT [0-9]+(-[0-9]+)?$",
+            "slot": "skill"
+          },
+          {
+            "pattern": "^GENERAL FEAT [0-9]+(-[0-9]+)?$",
+            "slot": "general"
+          },
+          {
+            "pattern": "^BONUS FEAT [0-9]+(-[0-9]+)?$",
+            "slot": "bonus"
+          }
+        ],
+        "feature_lists": [
+          "ANCESTRY & HERITAGE ABILITIES",
+          "CLASS FEATS & FEATURES"
+        ],
+        "empty": [
+          "",
+          "not set",
+          "none selected",
+          "none"
+        ],
+        "worked_out": [
+          "^(STRENGTH|DEXTERITY|CONSTITUTION|INTELLIGENCE|WISDOM|CHARISMA)$",
+          "^PROFICIENCY[0-9]*$",
+          "^ITEM[0-9]*$",
+          "^[A-Z ]+ (PROFICIENCY|PFOCIENCY|ITEM|ITEM BONUS|ARMOR|STRENGTH|DEXTERITY|CONSTITUTION|INTELLIGENCE|ITENLLIGENCE|WISDOM|CHARISMA)$",
+          "^AC CALCULATION [0-9] [A-Z ]+$",
+          "^LORE [0-9] [A-Z]+$",
+          "^LORE CATEGORY [0-9] [A-Z]+$",
+          "^(MELEE|RANGED) STRIKE [0-9]+ [A-Z ]+$",
+          "^[A-Z ]*BULK( TOTAL| [0-9]+)?$",
+          "^THIEVERY$",
+          "^LORE[0-9]$"
+        ],
+        "ignored": [
+          "^reactio$"
+        ],
+        "unread": {
+          "^AGE$": "The sheet has no age field.",
+          "^GENDER": "The sheet has no gender field.",
+          "^ACTION": "Actions are shown from the sheet's feats, not typed on it.",
+          "^REACTION": "Actions are shown from the sheet's feats, not typed on it.",
+          "^EFFECTS": "Actions are shown from the sheet's feats, not typed on it.",
+          "^TRAIT": "Actions are shown from the sheet's feats, not typed on it."
+        }
+      }
+    }
+  }
 }

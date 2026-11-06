@@ -1907,6 +1907,107 @@ is not waiting is a `200` too.
 
 ---
 
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/sheet/import/pathbuilder`
+
+Import a Pathfinder 2e character from **Pathbuilder's build JSON** onto a
+player character's page (#958, IS-429, D82). The page's sheet is made, or
+updated: the same people who may make the page's sheet may import (a GM, or the
+player of that character's page). The campaign must play Pathfinder 2e.
+
+The server **never fetches Pathbuilder**: `pathbuilder2e.com` answers a server
+with a Cloudflare challenge (403, `cf-mitigated: challenge`). The browser
+fetches `https://pathbuilder2e.com/json.php?id=<code>` and posts what it got.
+The browser's CSP (`connect-src 'self'` in `webapp/frontend/nginx.conf`) must
+allow that origin for the fetch.
+
+**Request body (JSON, up to 1 MB):**
+
+```json
+{ "json": { "success": true, "build": { "...": "..." } }, "code": "484225" }
+```
+
+`json` is the build, as an object or its text. `code` (optional) is the short
+Pathbuilder code, kept as provenance: `^[A-Za-z0-9_-]{1,40}$`.
+
+**Query:** `commit=1` saves; without it nothing is saved (a **preview**).
+`expected_version` (the `version` the preview answered) is required to commit
+over an existing sheet. `replace=1` confirms replacing a sheet that did not come
+from this character (see `mode`).
+
+**Response `200`:**
+
+```json
+{
+  "mode": "create | update | replace",
+  "committed": "boolean",
+  "format": "json | sheet",
+  "name": "string",
+  "source_ref": { "kind": "pathbuilder", "id": "string | null", "name": "string", "format": "json | sheet" },
+  "sheet_id": "uuid | null",
+  "version": "integer | null",
+  "needs_confirmation": "boolean",
+  "data": { "<field path>": "value" },
+  "values": { "ac": 21, "hp.max": 106 },
+  "changes": [ { "path": "string", "label": "string", "from": "any", "to": "any" } ],
+  "report": {
+    "read": [ { "path": "string", "label": "string", "value": "any", "source": "string" } ],
+    "not_read": [ { "source": "string", "value": "any", "reason": "string" } ],
+    "warnings": [ "string" ],
+    "entries": [ { "field": "feats", "label": "Feats", "name": "string", "status": "matched | text", "match": { "name": "string", "pack_name": "string" } } ],
+    "checks": [ { "path": "ac", "label": "Armor Class", "theirs": 23, "ours": 21, "ok": false } ],
+    "counts": { "read": 0, "not_read": 0, "warnings": 0, "entries": 0, "matched": 0, "text": 0 }
+  },
+  "sheet": "the sheet, as route #3 answers it (only when committed)"
+}
+```
+
+- `mode`: `create` (the page has no sheet); `update` (the sheet's `source_ref`
+  is this Pathbuilder character: same `id` when both have one, else the same
+  name); `replace` (the page has a sheet from somewhere else: it needs
+  `replace=1` to commit, and its earlier state stays in the sheet's history).
+- An update replaces the rows an earlier import made and every value the
+  import reads, and leaves rows a person added and everything the import does
+  not read. The hot half (current hit points, conditions) is not touched.
+- Feats, class features, items and spells are matched **by name** to the
+  campaign's rules records (its system, the packs it may use, what the reader
+  may see). `status: "matched"` rows carry the record's `ref`; `text` rows are
+  kept as typed.
+- `checks` hold the numbers Pathbuilder worked out against what Quest Board
+  works out from the imported sheet; a difference is also one `warnings` line.
+- Parts of the sheet the GM has locked, and rows in a locked list, are left as
+  they are and listed in `not_read` (a GM is never locked out).
+
+**Error responses:**
+- `403` — not a GM or the character's player
+- `404` — no such page
+- `409` — `replace=1` is needed (`detail` says so); or a stale
+  `expected_version` (`{detail, current}`, as autosave's)
+- `413` — the JSON is over 1 MB
+- `422` — not JSON; not a Pathbuilder 2e build (`detail` says what is missing);
+  the page is not a player character's; the campaign does not play Pathfinder 2e
+  (`detail` says which game it does); `expected_version` missing on a commit
+- `503` — the server is busy reading other files; try again
+
+### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/sheet/import/pathbuilder/pdf`
+
+The same import from **Pathbuilder's fill of the official fillable Pathfinder 2e
+character sheet**. `multipart/form-data`, field `file`, a name ending `.pdf`, up
+to 10 MB (judged on `Content-Length` and as the body arrives). The optional
+Pathbuilder `code` is a query parameter; `commit`, `expected_version` and
+`replace` are as above, and so is the response (`format` is `sheet`).
+
+Only the PDF's form fields are read: nothing is rendered, no script runs, an
+encrypted file is refused, and the file must have the official sheet's field
+names. The sheet has room for two Lore skills; a build with more should be
+imported from its JSON.
+
+**Error responses:** as above, and
+- `413` — over 10 MB
+- `422` — not a PDF, an encrypted PDF, or a PDF that isn't a filled-in
+  Pathfinder character sheet (`"This PDF isn't a filled-in Pathfinder character sheet."`)
+
+---
+
 ### `PUT /api/campaigns/{campaign_id}/members/{user_id}/role`
 
 Makes a member a GM or a player (#644). **Owner only**, including on

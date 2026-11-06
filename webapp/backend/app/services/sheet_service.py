@@ -1613,6 +1613,10 @@ class Change:
             "added_at": now.isoformat(),
             "added_by": str(ctx.user.id),
         }
+        if isinstance(item.get("source"), str) and item["source"]:
+            # Where the row came from (``pathbuilder``): a re-import replaces
+            # the rows it made and leaves the ones a person added.
+            row["source"] = item["source"][:40]
         if live is not None:
             row["ref"] = {
                 "pack_id": live["pack_id"],
@@ -1874,9 +1878,15 @@ async def create_sheet(
     entry_id: uuid.UUID,
     user: User,
     body: Mapping[str, Any],
+    *,
+    source_ref: Mapping[str, Any] | None = None,
+    version_kind: str = "creation",
+    version_summary: str = "Made the sheet",
 ) -> dict:
     """Route #4: make the page's sheet — a character's for a player
-    character's page, a creature's for an NPC's or a creature's (IS-426)."""
+    character's page, a creature's for an NPC's or a creature's (IS-426).
+    An import makes it with its provenance (*source_ref*) and its own kind of
+    first version."""
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(user.id)
     entry = await _readable_page(db, campaign_id, entry_id, viewer)
@@ -1913,7 +1923,7 @@ async def create_sheet(
         field_visibility={},
         locked_paths=[],
         rolls_log=[],
-        source_ref={},
+        source_ref=dict(source_ref or {}),
         version=1,
         resources_rev=0,
         created_by=user.id,
@@ -1957,7 +1967,7 @@ async def create_sheet(
             await db.flush()
     except IntegrityError:
         raise SheetError("This page already has a sheet.", 409) from None
-    await record_version(db, sheet, "creation", user.id, "Made the sheet", now=now)
+    await record_version(db, sheet, version_kind, user.id, version_summary, now=now)
     await db.flush()
     state = _state(sheet)
     evaluation = run(ctx, state, resolved)
