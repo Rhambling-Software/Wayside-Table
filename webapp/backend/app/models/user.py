@@ -13,6 +13,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     Index,
+    SmallInteger,
     Text,
     UniqueConstraint,
     func,
@@ -118,6 +119,9 @@ class User(Base):
         CheckConstraint(
             "pronouns IS NULL OR char_length(pronouns) <= 40",
             name="ck_users_pronouns_length",
+        ),
+        CheckConstraint(
+            "digest_weekday BETWEEN 0 AND 6", name="ck_users_digest_weekday"
         ),
         # At most one row may hold this (D68). Named as the migration names
         # it, so a create_all schema (the test suite's) and a migrated one

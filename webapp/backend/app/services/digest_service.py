@@ -69,7 +69,9 @@ H_PLAYED = "Played this week"
 H_VOTE = "Waiting for your vote"
 BUTTON_LABEL = "Open Quest Board"
 STOP_TEXT = "Stop these emails"
-UNSUBSCRIBE_TEXT = "Change the day or turn the weekly digest off in Settings → Notifications"
+UNSUBSCRIBE_TEXT = (
+    "Change the day or turn the weekly digest off in Settings → Notifications"
+)
 WHY = "Sent by Quest Board because you asked for a weekly digest."
 
 _RSVP_WORDS = {
