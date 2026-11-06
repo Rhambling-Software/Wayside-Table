@@ -189,6 +189,7 @@ async def _settings_payload(db: AsyncSession, user: User) -> NotificationSetting
         # and an empty row in the grid would be a control that does nothing.
         calendar_invites=await notification_settings_service.calendar_invites(db, user),
         digest=await notification_settings_service.digest(db, user),
+        digest_weekday=user.digest_weekday,
         mutes=await notification_settings_service.listed_mutes(db, user.id),
     )
 
@@ -278,6 +279,9 @@ async def update_my_notification_settings(
                     detail=reasons.get("email") or "That channel is unavailable",
                 )
             current_user.digest_email_opt_in = bool(enabled)
+
+    if data.digest_weekday is not None:
+        current_user.digest_weekday = data.digest_weekday
 
     await notification_settings_service.apply_grid(db, current_user, data.grid)
     await db.commit()

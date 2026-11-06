@@ -1,6 +1,7 @@
 """The weekly email digest (#11): who is due one, and what it says.
 
-One email on Monday morning, in the reader's own zone, across every live
+One email a week, at 08:00 in the reader's own zone on the weekday they chose
+(``users.digest_weekday``, Monday unless they picked another), across every live
 campaign they are in: the sessions coming up in the next week and the answer
 they gave, the sessions played in the last week, and the time votes still
 waiting on them. Off for everyone until they turn it on (D48: the digest is an
@@ -30,6 +31,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import off_loop
 from app.models.campaign import Campaign, CampaignMember
 from app.models.notification import CampaignMute
 from app.models.session import SchedulingMode, Session, SessionStatus
@@ -38,13 +40,14 @@ from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.models.vote import Vote
 from app.notifications.templates import EmailButton, footer, render
-from app.services import reader_time
+from app.services import email_tokens, reader_time
 from app.services.bot_pubsub import app_url_for
 from app.services.session_label import display_title
 
 logger = logging.getLogger(__name__)
 
-#: Monday, as ``datetime.weekday()`` counts it (Monday is 0).
+#: The default weekday, as ``datetime.weekday()`` counts it (Monday is 0).
+#: Each person's own choice is ``users.digest_weekday`` (0 Monday to 6 Sunday).
 DIGEST_WEEKDAY = 0
 #: The local hour the digest goes out in: 08:00-08:59.
 DIGEST_HOUR = 8
@@ -65,7 +68,8 @@ H_UPCOMING = "Coming up"
 H_PLAYED = "Played this week"
 H_VOTE = "Waiting for your vote"
 BUTTON_LABEL = "Open Quest Board"
-UNSUBSCRIBE_TEXT = "Turn the weekly digest off in Settings → Notifications"
+STOP_TEXT = "Stop these emails"
+UNSUBSCRIBE_TEXT = "Change the day or turn the weekly digest off in Settings → Notifications"
 WHY = "Sent by Quest Board because you asked for a weekly digest."
 
 _RSVP_WORDS = {
@@ -103,12 +107,13 @@ def user_zone(user: User) -> ZoneInfo:
 
 
 def is_due(user: User, now: datetime) -> bool:
-    """Whether *user* is inside their Monday-morning hour and has not been sent
-    one in the last :data:`DIGEST_MIN_GAP`."""
+    """Whether *user* is inside their chosen weekday's 08:00 hour, in their own
+    zone, and has not been sent one in the last :data:`DIGEST_MIN_GAP`."""
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     local = now.astimezone(user_zone(user))
-    if local.weekday() != DIGEST_WEEKDAY or local.hour != DIGEST_HOUR:
+    weekday = DIGEST_WEEKDAY if user.digest_weekday is None else user.digest_weekday
+    if local.weekday() != weekday or local.hour != DIGEST_HOUR:
         return False
     sent = user.digest_sent_at
     if sent is not None:
@@ -260,6 +265,13 @@ async def collect(db: AsyncSession, user: User, now: datetime) -> DigestContent:
     return content
 
 
+def stop_url_for(user: User) -> str:
+    """This person's signed "Stop these emails" page (the shared ``/email/stop``
+    page, which asks before it acts). Carries a token: never log it."""
+    token = email_tokens.make_stop_token(user.id, email_tokens.DIGEST_WHAT)
+    return app_url_for(f"/email/stop?t={token}") or f"/email/stop?t={token}"
+
+
 def _link(session_id: uuid.UUID) -> str:
     return app_url_for(f"/sessions/{session_id}") or f"/sessions/{session_id}"
 
@@ -310,8 +322,10 @@ def build_digest_email(content: DigestContent, user: User) -> tuple[str, str, st
         text_parts.extend(r[1] for r in rows)
         text_parts.append("")
 
+    stop_url = stop_url_for(user)
     unsub_html = (
-        f"<a href='{html.escape(settings_url, quote=True)}'>"
+        f"<a href='{html.escape(stop_url, quote=True)}'>{html.escape(STOP_TEXT)}</a>"
+        f" · <a href='{html.escape(settings_url, quote=True)}'>"
         f"{html.escape(UNSUBSCRIBE_TEXT)}</a>."
     )
     html_body, _ = render(
@@ -325,17 +339,22 @@ def build_digest_email(content: DigestContent, user: User) -> tuple[str, str, st
         "",
         "---",
         WHY,
+        f"{STOP_TEXT}: {stop_url}",
         f"{UNSUBSCRIBE_TEXT}: {settings_url}",
     ]
     return SUBJECT, html_body, "\n".join(text_parts)
 
 
 async def queue_due_digests(
-    db: AsyncSession, now: datetime, enqueue: Callable[[str, str, str, str], object]
+    db: AsyncSession,
+    now: datetime,
+    queue_one: Callable[[str, str, str, str, str], object],
 ) -> int:
     """Queue one digest per due person; return how many were queued.
 
-    ``enqueue(to_address, subject, html, text)`` is called for each. The stamp
+    ``queue_one(to_address, subject, html, text, stop_url)`` is a synchronous
+    helper that publishes to the broker, so it runs through ``off_loop`` (#841),
+    once per person. The stamp
     (``digest_sent_at``) is written and committed per person right after the
     enqueue succeeds: a failed enqueue leaves that person
     unstamped, so the next hourly poll — still inside their hour — tries again,
@@ -350,7 +369,14 @@ async def queue_due_digests(
             continue
         subject, html_body, text_body = build_digest_email(content, user)
         try:
-            enqueue(user.email, subject, html_body, text_body)
+            await off_loop(
+                queue_one,
+                user.email,
+                subject,
+                html_body,
+                text_body,
+                stop_url_for(user),
+            )
             user.digest_sent_at = now
             await db.commit()
             queued += 1

@@ -184,6 +184,78 @@ def test_the_hour_is_the_readers_monday_morning(tz, now, due):
     assert digest_service.is_due(User(timezone=tz, digest_sent_at=None), now) is due
 
 
+@pytest.mark.parametrize("weekday", range(7))
+def test_each_person_is_sent_on_the_day_they_picked(weekday):
+    """2026-11-09 is a Monday, so Nov 9 + n is weekday n at 08:30."""
+    user = User(timezone="UTC", digest_sent_at=None, digest_weekday=weekday)
+    for other in range(7):
+        day = datetime(2026, 11, 9 + other, 8, 30, tzinfo=timezone.utc)
+        assert digest_service.is_due(user, day) is (other == weekday)
+
+
+def test_the_chosen_day_is_the_readers_local_day():
+    # Sunday 21:30 UTC is already Monday 08:30 in Sydney.
+    instant = datetime(2026, 11, 8, 21, 30, tzinfo=timezone.utc)
+    sydney = User(timezone="Australia/Sydney", digest_sent_at=None, digest_weekday=0)
+    assert digest_service.is_due(sydney, instant) is True
+    sydney.digest_weekday = 6
+    assert digest_service.is_due(sydney, instant) is False
+    # New York's Sunday 08:30 is 13:30 UTC on Sunday.
+    ny = User(timezone="America/New_York", digest_sent_at=None, digest_weekday=6)
+    assert digest_service.is_due(ny, datetime(2026, 11, 8, 13, 30, tzinfo=timezone.utc))
+    assert not digest_service.is_due(
+        ny, datetime(2026, 11, 8, 8, 30, tzinfo=timezone.utc)
+    )
+
+
+async def test_the_weekday_defaults_to_monday_and_saves(
+    db: AsyncSession, player_client: AsyncClient, player_user: User
+):
+    await _smtp(db)
+    body = (await player_client.get(SETTINGS)).json()
+    assert body["digest_weekday"] == 0
+
+    ok = await player_client.put(SETTINGS, json={"grid": {}, "digest_weekday": 4})
+    assert ok.status_code == 200
+    assert ok.json()["digest_weekday"] == 4
+    await db.refresh(player_user)
+    assert player_user.digest_weekday == 4
+    # Absent leaves it alone.
+    again = await player_client.put(SETTINGS, json={"grid": {}})
+    assert again.json()["digest_weekday"] == 4
+
+
+@pytest.mark.parametrize("bad", [-1, 7, 100, "mon"])
+async def test_a_weekday_outside_0_to_6_is_refused(
+    player_client: AsyncClient, player_user: User, bad
+):
+    resp = await player_client.put(SETTINGS, json={"grid": {}, "digest_weekday": bad})
+    assert resp.status_code == 422
+    assert "detail" in resp.json()
+
+
+async def test_the_database_refuses_a_weekday_outside_0_to_6(db: AsyncSession):
+    from sqlalchemy.exc import IntegrityError
+
+    user = await _user(db)
+    user.digest_weekday = 7
+    with pytest.raises(IntegrityError):
+        await db.flush()
+    await db.rollback()
+
+
+async def test_a_picked_day_selects_only_that_days_people(db: AsyncSession):
+    gm = await _user(db, "Gm", opted=False)
+    mon = await _user(db, "Mon")
+    wed = await _user(db, "Wed")
+    wed.digest_weekday = 2
+    await db.flush()
+    assert [u.id for u in await digest_service.due_users(db, NOW)] == [mon.id]
+    wednesday = NOW + timedelta(days=2)
+    assert [u.id for u in await digest_service.due_users(db, wednesday)] == [wed.id]
+    assert gm.id not in [u.id for u in await digest_service.due_users(db, NOW)]
+
+
 def test_nobody_is_sent_two_inside_six_days():
     user = User(timezone="UTC", digest_sent_at=NOW - timedelta(days=5, hours=23))
     assert digest_service.is_due(user, NOW) is False
@@ -450,3 +522,129 @@ def test_the_message_has_a_text_part_and_an_html_part():
         )
     kinds = [p.get_content_type() for p in captured["msg"].get_payload()]
     assert kinds == ["text/plain", "text/html"]
+
+
+# ── Stopping from the email (RFC 8058) ────────────────────────────────────────
+
+
+async def test_the_footer_carries_a_signed_stop_link(db: AsyncSession):
+    from app.services import email_tokens
+
+    dana = await _user(db)
+    content = digest_service.DigestContent(
+        played=[digest_service.DigestSession(uuid.uuid4(), "C", "A title")]
+    )
+    _, html_body, text_body = digest_service.build_digest_email(content, dana)
+    assert "Stop these emails" in html_body
+    assert "Stop these emails" in text_body
+    url = digest_service.stop_url_for(dana)
+    assert url in text_body
+    token = url.split("t=", 1)[1]
+    assert email_tokens.read_stop_token(token) == (dana.id, email_tokens.DIGEST_WHAT)
+
+
+def test_the_sent_message_has_the_one_click_headers():
+    from email import message_from_string
+
+    from app.notifications.email import EmailNotificationBackend
+    from app.services.settings_service import SmtpConfig
+
+    captured = {}
+
+    def deliver(cfg, to_addr, msg, **_kw):
+        captured["msg"] = message_from_string(msg.as_string())
+
+    cfg = SmtpConfig(
+        host="h", port=25, username="", password="", from_address="a@b.c", use_tls=False
+    )
+    backend = EmailNotificationBackend()
+    with (
+        patch.object(backend, "_load_config", return_value=cfg),
+        patch.object(EmailNotificationBackend, "_deliver", staticmethod(deliver)),
+    ):
+        backend.send_digest(
+            to_address="d@e.f",
+            subject="S",
+            html_body="<p>h</p>",
+            text_body="t",
+            stop_url="https://qb.example/email/stop?t=abc.def",
+        )
+    msg = captured["msg"]
+    assert msg["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
+    assert msg["List-Unsubscribe"].startswith(
+        "<https://qb.example/api/email/stop/one-click?t=abc.def>"
+    )
+
+
+async def test_the_one_click_post_turns_the_digest_off_without_a_session(
+    anon_client: AsyncClient, db: AsyncSession, player_user: User
+):
+    from app.services import email_tokens
+
+    player_user.digest_email_opt_in = True
+    await db.commit()
+    token = email_tokens.make_stop_token(player_user.id, email_tokens.DIGEST_WHAT)
+
+    for _ in range(2):  # the second is the idempotent one
+        resp = await anon_client.post(
+            "/api/email/stop/one-click",
+            params={"t": token},
+            content="List-Unsubscribe=One-Click",
+            headers={"content-type": "application/x-www-form-urlencoded"},
+        )
+        assert resp.status_code == 200
+        assert "digest" in resp.json()["what"]
+        await db.refresh(player_user)
+        assert player_user.digest_email_opt_in is False
+
+
+async def test_the_stop_page_describes_without_acting_and_undo_restores(
+    anon_client: AsyncClient, db: AsyncSession, player_user: User
+):
+    from app.services import email_tokens
+
+    player_user.digest_email_opt_in = True
+    await db.commit()
+    token = email_tokens.make_stop_token(player_user.id, email_tokens.DIGEST_WHAT)
+    described = await anon_client.get("/api/email/stop", params={"t": token})
+    assert described.status_code == 200
+    await db.refresh(player_user)
+    assert player_user.digest_email_opt_in is True
+
+    await anon_client.post("/api/email/stop", json={"t": token})
+    await db.refresh(player_user)
+    assert player_user.digest_email_opt_in is False
+    await anon_client.post("/api/email/stop/undo", json={"t": token})
+    await db.refresh(player_user)
+    assert player_user.digest_email_opt_in is True
+
+
+async def test_tampered_wrong_kind_and_foreign_tokens_stop_nothing(
+    anon_client: AsyncClient, db: AsyncSession, player_user: User
+):
+    from app.services import email_tokens
+
+    other = await _user(db, "Other")
+    player_user.digest_email_opt_in = True
+    await db.commit()
+    good = email_tokens.make_stop_token(player_user.id, email_tokens.DIGEST_WHAT)
+    body, _, sig = good.partition(".")
+    for bad in (
+        "garbage",
+        f"{body}.{sig[:-2]}xx",
+        email_tokens.make_answer_token(player_user.id, uuid.uuid4()),
+    ):
+        resp = await anon_client.post("/api/email/stop", json={"t": bad})
+        assert resp.status_code == 404
+        assert "detail" in resp.json()
+    # Another person's token changes only that person.
+    other.digest_email_opt_in = True
+    await db.commit()
+    token = email_tokens.make_stop_token(other.id, email_tokens.DIGEST_WHAT)
+    assert (
+        await anon_client.post("/api/email/stop", json={"t": token})
+    ).status_code == 200
+    await db.refresh(player_user)
+    await db.refresh(other)
+    assert player_user.digest_email_opt_in is True
+    assert other.digest_email_opt_in is False

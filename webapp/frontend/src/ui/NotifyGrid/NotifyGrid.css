@@ -36,6 +36,11 @@
   min-height: 36px;
   padding-block: 0.2rem;
 }
+/* The weekly digest's day, under the email choice. */
+.ngrid .ngrid__day {
+  display: block;
+  margin-top: var(--sp-1);
+}
 .always {
   display: inline-flex;
   gap: var(--sp-1);

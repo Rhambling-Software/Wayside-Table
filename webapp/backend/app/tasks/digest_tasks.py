@@ -1,7 +1,7 @@
 """Celery tasks for the weekly email digest (#11).
 
 ``poll_weekly_digests`` runs hourly from Beat. It picks the opted-in people
-whose local time is Monday 08:00-08:59 and who have not been sent one in the
+whose local time is their chosen weekday, 08:00-08:59 and who have not been sent one in the
 last six days (``app.services.digest_service``), builds each one's email, and
 queues ``send_weekly_digest`` for it. The stamp that makes the poll idempotent
 (``users.digest_sent_at``) is committed right after the send is queued.
@@ -18,12 +18,18 @@ logger = logging.getLogger(__name__)
 
 
 @celery_app.task(name="app.tasks.digest_tasks.send_weekly_digest")
-def send_weekly_digest(to_address: str, subject: str, html: str, text: str) -> None:
+def send_weekly_digest(
+    to_address: str, subject: str, html: str, text: str, stop_url: str | None = None
+) -> None:
     """Send one already-built digest. No-ops silently without SMTP, like every
     other send_*; not retried, because a duplicate digest is worse than a
     missed one."""
     email_backend.send_digest(
-        to_address=to_address, subject=subject, html_body=html, text_body=text
+        to_address=to_address,
+        subject=subject,
+        html_body=html,
+        text_body=text,
+        stop_url=stop_url,
     )
 
 
@@ -42,7 +48,12 @@ async def _poll_weekly_digests_async(now: datetime) -> int:
         if not await notification_settings_service.mail_is_possible(db):
             return 0
 
-        def enqueue(to: str, subject: str, html: str, text: str) -> None:
-            send_weekly_digest.delay(to, subject, html, text)
+        # Named for what it does, not "enqueue": the off-loop check matches
+        # publishing helpers by bare name, and ``app.enqueue.enqueue`` is the
+        # async wrapper callers ``await`` everywhere (#841).
+        def publish_digest(
+            to: str, subject: str, html: str, text: str, stop_url: str
+        ) -> None:
+            send_weekly_digest.delay(to, subject, html, text, stop_url)
 
-        return await digest_service.queue_due_digests(db, now, enqueue)
+        return await digest_service.queue_due_digests(db, now, publish_digest)

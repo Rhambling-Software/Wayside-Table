@@ -98,6 +98,10 @@ def stop_what(category: str) -> str:
 CALENDAR_INVITES_WHAT = "calendar_invites"
 
 
+#: The weekly digest (#11): ``users.digest_email_opt_in``, also not a grid cell.
+DIGEST_WHAT = "digest"
+
+
 def make_stop_token(user_id: uuid.UUID, what: str) -> str:
     return _make({"k": _STOP, "u": str(user_id), "w": what})
 

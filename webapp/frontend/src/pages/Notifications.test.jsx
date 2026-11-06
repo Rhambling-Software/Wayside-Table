@@ -74,6 +74,7 @@ function settings({
   dmWarning = null,
   calendar = { email: false },
   digest = { email: false },
+  digestWeekday = 0,
   mutes = [],
 } = {}) {
   return {
@@ -92,6 +93,7 @@ function settings({
     grid: structuredClone(GRID),
     calendar_invites: email ? calendar : null,
     digest: email ? digest : null,
+    digest_weekday: digestWeekday,
     mutes,
   };
 }
@@ -268,6 +270,52 @@ describe("Notifications, as a page", () => {
 
     await waitFor(() => expect(api.saveNotificationSettings).toHaveBeenCalledOnce());
     expect(api.saveNotificationSettings.mock.calls[0][0].digest).toEqual({ email: true });
+  });
+
+  it("shows the digest's day only while the digest is on, and saves the chosen day", async () => {
+    api.fetchNotificationSettings.mockResolvedValue(settings());
+    api.saveNotificationSettings.mockImplementation(async (body) => ({
+      ...settings(),
+      digest: body.digest,
+      digest_weekday: body.digest_weekday,
+    }));
+    const user = userEvent.setup();
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
+    expect(screen.queryByRole("combobox", { name: "Weekly digest day" })).toBeNull();
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Weekly digest Email" }),
+      "each",
+    );
+    const day = screen.getByRole("combobox", { name: "Weekly digest day" });
+    expect(day).toHaveValue("0");
+    expect(within(day).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday",
+      "Sunday",
+    ]);
+    await user.selectOptions(day, "Friday");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(api.saveNotificationSettings).toHaveBeenCalledOnce());
+    const body = api.saveNotificationSettings.mock.calls[0][0];
+    expect(body.digest).toEqual({ email: true });
+    expect(body.digest_weekday).toBe(4);
+  });
+
+  it("draws the saved digest day", async () => {
+    api.fetchNotificationSettings.mockResolvedValue(
+      settings({ digest: { email: true }, digestWeekday: 6 }),
+    );
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
+    expect(screen.getByRole("combobox", { name: "Weekly digest day" })).toHaveValue("6");
   });
 
   it("sends the grid and the calendar invites in one save", async () => {

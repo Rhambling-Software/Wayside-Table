@@ -85,12 +85,17 @@ class User(Base):
     calendar_invite_opt_in: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
-    # The weekly digest (#11): one email on Monday morning across every live
+    # The weekly digest (#11): one email a week across every live
     # campaign. Off until someone asks for it. ``digest_sent_at`` is the
     # idempotency stamp: the hourly poll skips anyone sent one inside the last
     # six days (``app.services.digest_service.DIGEST_MIN_GAP``).
     digest_email_opt_in: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
+    )
+    # The weekday the digest arrives on, 0 Monday to 6 Sunday as
+    # ``datetime.weekday()`` counts it; the hour stays 08:00 local.
+    digest_weekday: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
     )
     digest_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
