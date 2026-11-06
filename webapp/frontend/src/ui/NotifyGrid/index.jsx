@@ -72,7 +72,7 @@ import { Icon } from "../Icon/index.jsx";
 import "../Toggle/Toggle.css";
 import "./NotifyGrid.css";
 
-/** Email's two settings. The weekly digest is #11 and is not listed yet. */
+/** Email's two settings. The weekly digest (#11) is a row of its own, email's alone, not a third choice. */
 export const EMAIL_CHOICES = [
   { value: "each", label: "Each one" },
   { value: "off", label: "Off" },

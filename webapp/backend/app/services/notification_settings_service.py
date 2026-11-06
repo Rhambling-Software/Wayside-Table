@@ -632,6 +632,18 @@ async def calendar_invites(db: AsyncSession, user: User) -> dict[str, bool] | No
     return {NotificationChannel.email.value: bool(user.calendar_invite_opt_in)}
 
 
+async def digest(db: AsyncSession, user: User) -> dict[str, bool] | None:
+    """The weekly-digest row (#11), or ``None`` where there is no mail.
+
+    Beside the grid rather than in it, as calendar invites are: it is one email
+    on Monday morning across every campaign, not a kind of news with a bell row
+    behind it.
+    """
+    if not await mail_is_possible(db):
+        return None
+    return {NotificationChannel.email.value: bool(user.digest_email_opt_in)}
+
+
 # ── Mutes ─────────────────────────────────────────────────────────────────────
 
 

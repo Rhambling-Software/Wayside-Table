@@ -86,6 +86,16 @@ const CALENDAR_ROW = {
   dm: null,
 };
 
+/** The weekly digest (#11): email's alone too, one message on Monday morning
+ *  across every campaign. Stored beside the grid, as calendar invites are. */
+const DIGEST_ROW = {
+  id: "digest",
+  title: "Weekly digest",
+  sub: "on Monday morning: the week ahead, what was played, and votes waiting for you",
+  inApp: false,
+  dm: null,
+};
+
 const choice = (on) => (on ? "each" : "off");
 
 /** "Friday" this week, otherwise the date. */
@@ -132,7 +142,11 @@ export function useNotificationSettings() {
   const seed = useMemo(
     () =>
       settings
-        ? { grid: settings.grid ?? {}, calendar: settings.calendar_invites ?? null }
+        ? {
+            grid: settings.grid ?? {},
+            calendar: settings.calendar_invites ?? null,
+            digest: settings.digest ?? null,
+          }
         : null,
     [settings],
   );
@@ -214,6 +228,9 @@ export function NotificationsSection({ state }) {
     if (mail && draft.calendar) {
       list.push({ ...CALENDAR_ROW, email: choice(draft.calendar.email) });
     }
+    if (mail && draft.digest) {
+      list.push({ ...DIGEST_ROW, email: choice(draft.digest.email) });
+    }
     return list;
   }, [draft, mail, dm]);
 
@@ -222,6 +239,9 @@ export function NotificationsSection({ state }) {
       edit((prev) => {
         if (id === CALENDAR_ROW.id) {
           return { ...prev, calendar: { email: value === "each" } };
+        }
+        if (id === DIGEST_ROW.id) {
+          return { ...prev, digest: { email: value === "each" } };
         }
         return {
           ...prev,
@@ -243,6 +263,7 @@ export function NotificationsSection({ state }) {
   const onSave = () => {
     const body = { grid: draft.grid };
     if (draft.calendar) body.calendar_invites = draft.calendar;
+    if (draft.digest) body.digest = draft.digest;
     save.run(body).then((next) => {
       if (next) keep(next);
     });

@@ -73,6 +73,7 @@ function settings({
   dmWhy = NOT_YET,
   dmWarning = null,
   calendar = { email: false },
+  digest = { email: false },
   mutes = [],
 } = {}) {
   return {
@@ -90,6 +91,7 @@ function settings({
     ],
     grid: structuredClone(GRID),
     calendar_invites: email ? calendar : null,
+    digest: email ? digest : null,
     mutes,
   };
 }
@@ -238,6 +240,33 @@ describe("Notifications, as a page", () => {
 
     expect(screen.queryByRole("columnheader", { name: "Email" })).toBeNull();
     expect(screen.queryByRole("rowheader", { name: /Calendar invites/ })).toBeNull();
+  });
+
+  it("drops the weekly-digest row with the email column, because it is email's alone", async () => {
+    api.fetchNotificationSettings.mockResolvedValue(settings({ email: false }));
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
+    expect(screen.queryByRole("rowheader", { name: /Weekly digest/ })).toBeNull();
+  });
+
+  it("draws the weekly digest off, and saves it when switched on", async () => {
+    api.fetchNotificationSettings.mockResolvedValue(settings());
+    api.saveNotificationSettings.mockImplementation(async (body) => ({
+      ...settings(),
+      digest: body.digest,
+    }));
+    const user = userEvent.setup();
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
+    const select = screen.getByRole("combobox", { name: "Weekly digest Email" });
+    expect(select).toHaveValue("off");
+    await user.selectOptions(select, "each");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(api.saveNotificationSettings).toHaveBeenCalledOnce());
+    expect(api.saveNotificationSettings.mock.calls[0][0].digest).toEqual({ email: true });
   });
 
   it("sends the grid and the calendar invites in one save", async () => {

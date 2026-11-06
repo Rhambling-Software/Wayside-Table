@@ -188,6 +188,7 @@ async def _settings_payload(db: AsyncSession, user: User) -> NotificationSetting
         # Null where the instance sends no mail: there is no such choice then,
         # and an empty row in the grid would be a control that does nothing.
         calendar_invites=await notification_settings_service.calendar_invites(db, user),
+        digest=await notification_settings_service.digest(db, user),
         mutes=await notification_settings_service.listed_mutes(db, user.id),
     )
 
@@ -263,6 +264,20 @@ async def update_my_notification_settings(
                     detail=reasons.get("email") or "That channel is unavailable",
                 )
             current_user.calendar_invite_opt_in = bool(enabled)
+
+    if data.digest is not None:
+        for channel, enabled in data.digest.items():
+            if channel != "email":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="The weekly digest is sent by email only",
+                )
+            if enabled and "email" not in available:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=reasons.get("email") or "That channel is unavailable",
+                )
+            current_user.digest_email_opt_in = bool(enabled)
 
     await notification_settings_service.apply_grid(db, current_user, data.grid)
     await db.commit()
