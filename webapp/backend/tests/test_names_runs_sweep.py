@@ -133,7 +133,7 @@ async def test_a_name_saved_in_another_campaign_does_not_keep_a_run(
 async def test_pruning_runs_leaves_the_never_twice_memory_alone(
     db: AsyncSession, campaign: Campaign
 ):
-    options = await name_service.draw(db, campaign.id, "common")
+    options = await name_service.draw(db, campaign.id, "hearth")
     run = await _names_run(db, campaign, [o["name"] for o in options])
     count = (
         select(func.count())
@@ -148,5 +148,5 @@ async def test_pruning_runs_leaves_the_never_twice_memory_alone(
 
     assert await db.scalar(count) == before
     # And a new draw still leaves out everything offered before.
-    again = await name_service.draw(db, campaign.id, "common")
+    again = await name_service.draw(db, campaign.id, "hearth")
     assert {o["name"] for o in again}.isdisjoint({o["name"] for o in options})
