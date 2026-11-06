@@ -49,3 +49,47 @@ file. `.gitignore` un-ignores exactly this one name; a real `.env` stays
 ignored. Read the file's header before adding a line to it.
 """
 paths = ['''^\.env\.e2e$''']
+
+[[allowlists]]
+description = """
+Rules-pack record keys and pack keys (#132).
+
+Open5e and Quest Board's own content packs identify each record with a slug,
+written as `"key": "srd-2024_javelin"` or `"key": "qb-pf2e-characters"`.
+The generic-api-key rule reads any long value after a field named `key` as a
+credential. These are public identifiers printed in the SRD data and in our
+own pack manifests, in test fixtures and in docs/API.md examples. The regexes
+match the whole value, so only that slug shape is silenced.
+"""
+regexes = [
+  '''^srd-\d{4}_[a-z0-9_-]+$''',
+  '''^qb-(pf2e|dnd5e)-[a-z0-9-]+$''',
+]
+
+[[allowlists]]
+description = """
+AI model names beside a provider host (#132).
+
+Lists such as `["api.groq.com", "whisper-large-v3-turbo"]` pair a host with a
+public model name, which generic-api-key reads as a key for that host. The
+regex matches only these model-name shapes, never an `sk-` style key.
+"""
+regexes = [
+  '''^(whisper-[a-z0-9.-]+|gpt-4o[a-z0-9-]*)$''',
+]
+
+[[allowlists]]
+description = """
+Made-up Discord ids and the dummy secret in tests (#132).
+
+`222333444555666777` and `555444333222111000` are invented Discord snowflakes
+used as user and message ids in the bot and backend tests; no such account or
+message exists. `0123456789abcdef0123456789abcdef` is the same deliberately fake
+32-character key as `VALID_SECRET` in test_config.py (allowlisted above), reused
+by test_ai_timeouts.py and test_ai_preflight.py to satisfy the length check.
+Exact values only.
+"""
+regexes = [
+  '''^(222333444555666777|555444333222111000)$''',
+  '''^0123456789abcdef0123456789abcdef$''',
+]
