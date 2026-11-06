@@ -90,6 +90,12 @@ class NotificationSettings(BaseModel):
     # than raising a notification. Null on an instance that sends no mail —
     # there is no choice to offer then.
     calendar_invites: dict[str, bool] | None = None
+    # The weekly digest (#11), the same shape and the same reason: an email
+    # option beside the grid, stored as ``users.digest_email_opt_in``, null on
+    # an instance that sends no mail.
+    digest: dict[str, bool] | None = None
+    # The day the digest arrives on, 0 Monday to 6 Sunday (at 08:00 local).
+    digest_weekday: int = 0
     mutes: list[MutedCampaign] = Field(default_factory=list)
 
 
@@ -99,3 +105,6 @@ class NotificationSettingsUpdate(BaseModel):
     grid: dict[str, dict[str, bool]] = Field(default_factory=dict)
     # Absent means "leave it alone", exactly as an absent grid cell does.
     calendar_invites: dict[str, bool] | None = None
+    digest: dict[str, bool] | None = None
+    # 0 Monday to 6 Sunday; anything else is a 422. Absent leaves it alone.
+    digest_weekday: int | None = Field(default=None, ge=0, le=6)

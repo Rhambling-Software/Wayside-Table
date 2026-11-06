@@ -45,6 +45,7 @@ celery_app = Celery(
         "app.tasks.sheet_tasks",
         "app.tasks.import_jobs",
         "app.tasks.fact_tasks",
+        "app.tasks.digest_tasks",
     ],
 )
 
@@ -161,6 +162,13 @@ celery_app.conf.update(
     worker_max_memory_per_child=300_000,
     # Periodic tasks (requires celery beat worker)
     beat_schedule={
+        "poll-weekly-digests": {
+            # The weekly email digest (#11): queues it for each opted-in person
+            # whose local time is Monday 08:00-08:59 and who has not had one in
+            # six days. Hourly, so every zone's Monday-morning hour is seen.
+            "task": "app.tasks.digest_tasks.poll_weekly_digests",
+            "schedule": 3600.0,  # every hour
+        },
         "poll-session-reminders": {
             "task": "app.tasks.reminder_tasks.poll_session_reminders",
             "schedule": 60.0,  # every minute

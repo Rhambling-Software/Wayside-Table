@@ -224,6 +224,35 @@ class EmailNotificationBackend:
             cfg, safe_subject, html_body, to_override=to_address, stop_url=stop_url
         )
 
+    def send_digest(
+        self,
+        *,
+        to_address: str,
+        subject: str,
+        html_body: str,
+        text_body: str,
+        stop_url: str | None = None,
+    ) -> None:
+        """Email one person their weekly digest (#11): a multipart message with
+        a plain-text part and an HTML part, both built by
+        ``digest_service.build_digest_email``. ``stop_url`` is their signed stop
+        page, whose one-click twin goes in the RFC 8058 ``List-Unsubscribe``
+        headers. No-ops silently without SMTP."""
+        cfg = self._load_config()
+        if cfg is None:
+            return
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject.replace("\r", " ").replace("\n", " ")
+        msg["From"] = cfg.from_address
+        msg["To"] = to_address
+        # A relative link (no APP_URL set) cannot be a List-Unsubscribe target.
+        if stop_url and stop_url.startswith(("http://", "https://")):
+            for key, value in unsubscribe_headers(stop_url, cfg.from_address).items():
+                msg[key] = value
+        msg.attach(MIMEText(text_body, "plain", "utf-8"))
+        msg.attach(MIMEText(html_body, "html", "utf-8"))
+        self._deliver(cfg, to_address, msg, context="Weekly digest")
+
     def send_recap(
         self,
         *,

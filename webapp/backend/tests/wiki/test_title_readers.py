@@ -447,6 +447,8 @@ NOT_A_PAGE = {
     ("services/session_label.py", "display_title", "getattr(session)"),
     # A session's own title, for the bot's embed title (#1184).
     ("services/bot_post_facts.py", "session_facts", "getattr(session)"),
+    # The weekly digest's line: a session's display_title, never a page's (#11).
+    ("services/digest_service.py", "line", "item"),
     ("reference/adapters/fivetools.py", "_size_label", "code"),
     ("reference/adapters/foundry.py", "_enricher_text", "statistic.replace('-', ' ')"),
     ("reference/adapters/foundry_maps/dnd5e.py", "_creature_type", "value"),

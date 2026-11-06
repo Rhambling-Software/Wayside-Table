@@ -36,6 +36,16 @@
   min-height: 36px;
   padding-block: 0.2rem;
 }
+/* The weekly digest's day, under the email choice. Both selects keep room for
+   their longest word ("Each one", "Wednesday"): the render check at 1280 px
+   found the column squeezing them to "Each c". */
+.ngrid .ngrid__day {
+  display: block;
+  margin-top: var(--sp-1);
+}
+.ngrid td:has(> .ngrid__day) > .field {
+  min-width: 9.5rem;
+}
 .always {
   display: inline-flex;
   gap: var(--sp-1);
@@ -105,6 +115,19 @@
     flex: 1;
     min-width: 0;
     max-width: 14rem;
+  }
+  /* The digest's day takes its own line under the email choice; sharing one
+     showed "Eac" and "Frid" at 390 px. */
+  .ngrid td:has(> .ngrid__day) {
+    flex-wrap: wrap;
+  }
+  .ngrid td:has(> .ngrid__day) > .field {
+    min-width: 0;
+  }
+  .ngrid td > .ngrid__day {
+    flex: 1 0 100%;
+    max-width: 14rem;
+    margin-top: 0;
   }
   .ngrid__l {
     display: inline;

@@ -13,6 +13,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     Index,
+    SmallInteger,
     Text,
     UniqueConstraint,
     func,
@@ -85,6 +86,21 @@ class User(Base):
     calendar_invite_opt_in: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # The weekly digest (#11): one email a week across every live
+    # campaign. Off until someone asks for it. ``digest_sent_at`` is the
+    # idempotency stamp: the hourly poll skips anyone sent one inside the last
+    # six days (``app.services.digest_service.DIGEST_MIN_GAP``).
+    digest_email_opt_in: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    # The weekday the digest arrives on, 0 Monday to 6 Sunday as
+    # ``datetime.weekday()`` counts it; the hour stays 08:00 local.
+    digest_weekday: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
+    )
+    digest_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -103,6 +119,9 @@ class User(Base):
         CheckConstraint(
             "pronouns IS NULL OR char_length(pronouns) <= 40",
             name="ck_users_pronouns_length",
+        ),
+        CheckConstraint(
+            "digest_weekday BETWEEN 0 AND 6", name="ck_users_digest_weekday"
         ),
         # At most one row may hold this (D68). Named as the migration names
         # it, so a create_all schema (the test suite's) and a migrated one

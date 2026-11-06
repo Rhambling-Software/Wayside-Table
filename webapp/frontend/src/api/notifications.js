@@ -58,8 +58,9 @@ export const markAllRead = (options = {}) =>
 //     → { categories, channels: [{ id, available, why }],
 //         grid: { <category>: { email, discord_dm } },
 //         calendar_invites: { email } | null,
+//         digest: { email } | null,
 //         mutes: [{ campaign_id, campaign_name }] }
-//   PUT /api/me/notification-settings  { grid, calendar_invites }
+//   PUT /api/me/notification-settings  { grid, calendar_invites, digest }
 //   PUT/DELETE /api/me/notification-settings/mutes/{campaign_id}  → 204
 //
 // `channels[].available` is the answer to "could this reach me at all" — mail

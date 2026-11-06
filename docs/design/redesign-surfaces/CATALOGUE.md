@@ -410,7 +410,7 @@ All twelve are recorded here with the rest.
 | [HOME-3](#home-3) | Join with a code or invite link | 4 | 0 | 1 | 0 |
 | [HOME-4](#home-4) | Archived and deleted campaigns (restore) | 5 | 0 | 1 | 1 |
 | [HOME-5](#home-5) | Profile | 42 | 0 | 2 | 1 |
-| [HOME-6](#home-6) | Notification settings | 0 | 0 | 8 | 2 |
+| [HOME-6](#home-6) | Notification settings | 0 | 0 | 9 | 2 |
 | [HOME-7](#home-7) | Plan & billing | 0 | 0 | 12 | 2 |
 | [CAMP-1](#camp-1) | This week | 7 | 0 | 2 | 14 |
 | [CAMP-2](#camp-2) | Sessions list | 21 | 0 | 1 | 3 |
@@ -492,7 +492,7 @@ All twelve are recorded here with the rest.
 | [EXT-2](#ext-2) | Discord: channel posts and embeds | 20 | 0 | 2 | 2 |
 | [EXT-3](#ext-3) | Discord: voting | 3 | 0 | 0 | 5 |
 | [EXT-4](#ext-4) | Discord: direct messages | 0 | 0 | 2 | 8 |
-| [EXT-5](#ext-5) | Email | 5 | 0 | 3 | 0 |
+| [EXT-5](#ext-5) | Email | 6 | 0 | 3 | 0 |
 | [EXT-6](#ext-6) | Calendar feed and invite content | 2 | 0 | 0 | 5 |
 | [EXT-7](#ext-7) | Installed app (PWA) | 6 | 0 | 0 | 0 |
 | [EXT-8](#ext-8) | Foundry VTT (content Quest Board writes there) | 0 | 0 | 0 | 0 |
@@ -1375,7 +1375,7 @@ _Today:_ new (#655); today recap-email and calendar-invite opt-ins on Profile
 - **Watch for:** the old weekly-digest opt-in (#11) is explicitly absorbed as a delivery option inside this settings model — don't design it as a separate standalone toggle on Profile.
 - **Decided (D48, 2026-09-18):** **a grid** of category against channel; a channel appears only when it can work; in-app is always on; the digest is an email option; per-campaign mutes below. `IS-361`.
 
-**Planned** (8)
+**Planned** (9)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -1383,10 +1383,11 @@ _Today:_ new (#655); today recap-email and calendar-invite opt-ins on Profile
 | IS-164 | Notification categories: Sessions, Discussions, Wiki, GM tasks | user | #655 | — |
 | IS-165 | Mute notifications per campaign | user | #655 | — |
 | IS-166 | Existing recap-email opt-in carried over as a setting in the new model, unchanged on ship day | user | #655 | — |
-| IS-169 | Weekly digest as a delivery *option* within notification settings ("email me a weekly digest instead of each alert"), not its own opt-in column | user | #11, superseded/absorbed by #655; v5.4.0 | — |
+| IS-169 | Weekly digest as a delivery *option* within notification settings ("email me a weekly digest instead of each alert"), built as an email-only row beside the grid, see IS-538 | user | #11, superseded/absorbed by #655; v5.4.0 | — |
 | IS-361 | Notification settings as a grid of category against channel; a channel appears only when it can work (email if the instance sends mail, Discord DM once linked); in-app always on | user | #659 lanes 1b/2c (D48) | no mail on this instance; Discord not linked; everything available |
 | IS-453 | The notification grid's Discord DM column, shown once the bot can send direct messages and the account is linked; GM tasks × Discord DM starts on for a GM who links Discord (D151); "One star, one wish" as the player's own sub-row under Sessions, by email or DM, its In Quest Board cell reading "On Home" because Home asks in the bell's place (D161, D225, D232) | user | lane 10 PR 0 (D36, D48, D151, D161, D225, D232) | — · also: EXT-4 |
 | IS-454 | "Discord can't reach you" on the notification grid: the last direct message was refused because DMs are closed to the server's members, or because the person no longer shares a server with the bot; the switches stay as they were, and the next message that gets through clears it | user | lane 10 PR 0 (`lane10-survey` §3.2) | DMs closed; no shared server; on a phone |
+| IS-538 | The weekly digest as a row of the notification grid's Email column ("Weekly digest"), email's alone with no bell or DM cell, drawn only where the instance can send mail, off by default; stored beside the grid as `users.digest_email_opt_in`, as calendar invites are (D48: the digest is an email option); while on, a day-of-the-week select under the email choice (`users.digest_weekday`, Monday by default, 08:00 local) | user | #11 | no mail on this instance; off; on, with the day choice; on a phone · also: EXT-5 (EX-056) |
 
 **Also shown or reached here** (2): SH-132 (HOME-5), SH-133 (HOME-5)
 
@@ -4956,7 +4957,7 @@ _Today:_ recap email, calendar invites, #655 alerts, #11 digest
 - **Watch for:** recap and calendar-invite are two independent opt-ins, both unsubscribed only via a footer sentence in the email itself — no one-click unsubscribe link exists today, worth flagging if that's wanted; this whole path is a fallback most active (bot-connected) campaigns never see.
 - **Decided (lane 8 review, 2026-09-20; proposed 2026-09-19):** every email ends with why it arrived and a one-click way to stop it, where today there is only a sentence naming a setting. Times are the reader's own, from their profile (D17).
 
-**Built today** (5)
+**Built today** (6)
 
 | Ref | Feature | Who | Where today | States, variants, notes |
 |---|---|---|---|---|
@@ -4965,6 +4966,7 @@ _Today:_ recap email, calendar invites, #655 alerts, #11 digest
 | EX-041 | Session-reminder notification email (no-bot fallback) | campaign with no Discord bot connected | `email.py:69-93` | subject "[Quest Board] Reminder — {1 week/24 hours/1 hour} until {title}!"; same fields as EX-040 plus the reminder label |
 | EX-042 | Calendar invite email (iTIP REQUEST/CANCEL) | campaign member who opted in (`calendar_invite_opt_in`) and has an email | `email.py:95-140`, `reminder_tasks.py:262-393` | sent on session confirmed/rescheduled (method REQUEST) and on session cancelled (method CANCEL); subject "[Quest Board] Session {Confirmed/Cancelled} — {title}"; HTML body with heading (📅 Calendar Invite / ❌ Session Cancelled), campaign, session, When, action sentence, unsubscribe hint (uncheck "Email me calendar invites" in Profile); message is multipart with an inline iMIP calendar part (renders Accept/Decline UI in Gmail/Apple Mail/Outlook) *and* an `invite.ics` attachment for clients that only honour attachments; no-ops silently without SMTP or without an opted-in recipient · also: EXT-6 |
 | EX-043 | Test email (admin "Send test email") | admin (triggered from Admin UI) | `email.py:142-153`, `reminder_tasks.py:495-508` | subject "[Quest Board] Test Email"; body "✅ Quest Board Email Test — SMTP is configured correctly."; raises (surfaced to the admin) if SMTP isn't configured at all |
+| EX-056 | Weekly digest email (#11, D48) | member who opted in (`users.digest_email_opt_in`, off by default) and has an email | `webapp/backend/app/tasks/digest_tasks.py`, `webapp/backend/app/services/digest_service.py` | sent on the weekday the reader chose (Monday by default), 08:00-08:59 in their own zone (UTC if none), at most once in six days; subject "[Quest Board] Your week ahead"; plain-text and HTML parts; three lists across every live, unarchived, unmuted campaign: "Coming up" (confirmed sessions in the next 7 days, time in the reader's zone, their RSVP), "Played this week" (completed in the last 7 days) and "Waiting for your vote" (time votes this person has not answered), each a title, campaign and link; never a summary or transcript (D96); not sent at all when all three are empty or the instance has no mail; footer has "Stop these emails" (the signed `/email/stop` page, IS-451, which asks before it acts) and a link to Settings → Notifications; `List-Unsubscribe` and `List-Unsubscribe-Post` (RFC 8058) headers point a mail app's own Unsubscribe at the one-click route · also: HOME-6 |
 
 **Planned** (3)
 

@@ -40,7 +40,7 @@ from app.models.session import Session
 from app.models.session_attendance import RsvpStatus
 from app.models.user import User
 from app.services import attendance_service, email_tokens, notification_settings_service
-from app.services.email_tokens import CALENDAR_INVITES_WHAT
+from app.services.email_tokens import CALENDAR_INVITES_WHAT, DIGEST_WHAT
 from app.services.session_label import display_title
 
 router = APIRouter()
@@ -61,6 +61,7 @@ _STOP_LABELS: dict[str, str] = {
     "wiki:email": "wiki suggestion emails",
     "gm_tasks:email": "GM task emails",
     CALENDAR_INVITES_WHAT: "calendar invites",
+    DIGEST_WHAT: "the weekly digest",
 }
 
 
@@ -118,6 +119,10 @@ async def _stop_user(db: AsyncSession, t: str) -> tuple[User, str]:
 async def _set_stop(db: AsyncSession, user: User, what: str, enabled: bool) -> None:
     if what == CALENDAR_INVITES_WHAT:
         user.calendar_invite_opt_in = enabled
+        await db.commit()
+        return
+    if what == DIGEST_WHAT:
+        user.digest_email_opt_in = enabled
         await db.commit()
         return
     category, _, channel = what.partition(":")

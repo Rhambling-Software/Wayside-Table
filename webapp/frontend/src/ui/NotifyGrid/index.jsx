@@ -17,8 +17,12 @@
  *       email: "each",            // "each" | "off", or null for an em dash
  *       dm: false,                // the switch, or null for an em dash
  *       indent: false,            // D232: a sub-row of the one above it
+ *       day: 0,                   // the weekly digest's weekday (0 Monday to
+ *                                  // 6 Sunday): a second select under the
+ *                                  // email one, only while that is "each"
  *     }]}
  *     onEmail={(id, value) => …}
+ *     onDay={(id, weekday) => …}
  *     onDm={(id, on) => …}
  *   />
  *
@@ -72,10 +76,21 @@ import { Icon } from "../Icon/index.jsx";
 import "../Toggle/Toggle.css";
 import "./NotifyGrid.css";
 
-/** Email's two settings. The weekly digest is #11 and is not listed yet. */
+/** Email's two settings. The weekly digest (#11) is a row of its own, email's alone, not a third choice. */
 export const EMAIL_CHOICES = [
   { value: "each", label: "Each one" },
   { value: "off", label: "Off" },
+];
+
+/** The weekly digest's day choice, Monday first as the server counts them. */
+export const WEEKDAYS = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
 ];
 
 const DASH = (
@@ -106,6 +121,7 @@ export function NotifyGrid({
   dmHint = "Discord DMs become a choice here once your Discord is linked, under Connected accounts.",
   onEmail,
   onDm,
+  onDay,
   className,
   ...rest
 }) {
@@ -196,6 +212,20 @@ export function NotifyGrid({
                       {EMAIL_CHOICES.map((choice) => (
                         <option key={choice.value} value={choice.value}>
                           {choice.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {row.day != null && row.email === "each" && (
+                    <select
+                      className="field ngrid__day"
+                      value={row.day}
+                      aria-label={`${row.title} day`}
+                      onChange={(e) => onDay?.(row.id, Number(e.target.value))}
+                    >
+                      {WEEKDAYS.map((name, index) => (
+                        <option key={name} value={index}>
+                          {name}
                         </option>
                       ))}
                     </select>

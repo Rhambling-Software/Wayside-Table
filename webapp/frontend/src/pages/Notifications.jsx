@@ -86,6 +86,16 @@ const CALENDAR_ROW = {
   dm: null,
 };
 
+/** The weekly digest (#11): email's alone too, one message a week
+ *  across every campaign, on the day the reader picks. Stored beside the grid, as calendar invites are. */
+const DIGEST_ROW = {
+  id: "digest",
+  title: "Weekly digest",
+  sub: "once a week, at 8am on the day you choose: the week ahead, what was played, and votes waiting for you",
+  inApp: false,
+  dm: null,
+};
+
 const choice = (on) => (on ? "each" : "off");
 
 /** "Friday" this week, otherwise the date. */
@@ -132,7 +142,12 @@ export function useNotificationSettings() {
   const seed = useMemo(
     () =>
       settings
-        ? { grid: settings.grid ?? {}, calendar: settings.calendar_invites ?? null }
+        ? {
+            grid: settings.grid ?? {},
+            calendar: settings.calendar_invites ?? null,
+            digest: settings.digest ?? null,
+            digestWeekday: settings.digest_weekday ?? 0,
+          }
         : null,
     [settings],
   );
@@ -214,6 +229,13 @@ export function NotificationsSection({ state }) {
     if (mail && draft.calendar) {
       list.push({ ...CALENDAR_ROW, email: choice(draft.calendar.email) });
     }
+    if (mail && draft.digest) {
+      list.push({
+        ...DIGEST_ROW,
+        email: choice(draft.digest.email),
+        day: draft.digestWeekday ?? 0,
+      });
+    }
     return list;
   }, [draft, mail, dm]);
 
@@ -223,11 +245,19 @@ export function NotificationsSection({ state }) {
         if (id === CALENDAR_ROW.id) {
           return { ...prev, calendar: { email: value === "each" } };
         }
+        if (id === DIGEST_ROW.id) {
+          return { ...prev, digest: { email: value === "each" } };
+        }
         return {
           ...prev,
           grid: { ...prev.grid, [id]: { ...prev.grid[id], email: value === "each" } },
         };
       }),
+    [edit],
+  );
+
+  const onDay = useCallback(
+    (_id, weekday) => edit((prev) => ({ ...prev, digestWeekday: weekday })),
     [edit],
   );
 
@@ -243,6 +273,10 @@ export function NotificationsSection({ state }) {
   const onSave = () => {
     const body = { grid: draft.grid };
     if (draft.calendar) body.calendar_invites = draft.calendar;
+    if (draft.digest) {
+      body.digest = draft.digest;
+      body.digest_weekday = draft.digestWeekday ?? 0;
+    }
     save.run(body).then((next) => {
       if (next) keep(next);
     });
@@ -313,6 +347,7 @@ export function NotificationsSection({ state }) {
         rows={rows}
         onEmail={onEmail}
         onDm={onDm}
+        onDay={onDay}
       />
 
       <h3>Per campaign</h3>
