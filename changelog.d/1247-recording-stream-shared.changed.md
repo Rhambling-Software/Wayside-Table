@@ -1,0 +1,1 @@
+- **[webapp] The recording panel and Table mode now share one live recording stream per session in a tab**, instead of each opening its own; it closes when the last view of the session goes away (#1247).
