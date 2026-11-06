@@ -988,7 +988,9 @@ async def test_the_cap_keeps_linked_pages_then_the_most_named(db, world, model):
 async def test_linked_pages_never_named_take_no_capped_place(db, world, model):
     cap = fact_suggestions.MAX_PAGES_PER_SESSION
     session = world.played
-    lines = [("Dana", 100.0 + k, f"Someone saw Figure{k:02d}.") for k in range(1, cap + 1)]
+    lines = [
+        ("Dana", 100.0 + k, f"Someone saw Figure{k:02d}.") for k in range(1, cap + 1)
+    ]
     await _transcribe(db, session, lines)
     db.add(SummarisationRun(session_id=session.id))
     for k in range(1, cap + 1):

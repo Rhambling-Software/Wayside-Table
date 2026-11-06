@@ -572,7 +572,9 @@ async def _candidates(
     def named(p: LoreEntry) -> bool:
         # A linked page the transcript never names has no excerpts, so it is
         # never asked; it must not take one of the capped places either.
-        pattern = mention_pattern([p.title or "", *[a.alias for a in p.aliases if a.alias]])
+        pattern = mention_pattern(
+            [p.title or "", *[a.alias for a in p.aliases if a.alias]]
+        )
         return pattern is not None and any(pattern.search(t) for t in texts)
 
     linked = sorted(
