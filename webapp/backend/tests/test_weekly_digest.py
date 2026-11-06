@@ -110,8 +110,15 @@ async def _session(
 
 
 async def _queue(db) -> list[tuple]:
+    """What was queued, as ``(to, subject, html, text)``; the fifth argument,
+    the person's stop link, is checked on its own."""
     sent: list[tuple] = []
-    await digest_service.queue_due_digests(db, NOW, lambda *a: sent.append(a))
+
+    def queue_one(*a):
+        assert a[4].startswith("http") and "/email/stop?t=" in a[4]
+        sent.append(a[:4])
+
+    await digest_service.queue_due_digests(db, NOW, queue_one)
     return sent
 
 
