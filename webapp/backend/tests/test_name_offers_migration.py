@@ -23,12 +23,13 @@ def _module():
     return module
 
 
-def test_it_follows_fact_suggestions_and_is_the_head():
+def test_it_follows_fact_suggestions():
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
     assert scripts.get_revision("a1257b0c1d2e").down_revision == "f1280a0b1c2d"
-    assert list(scripts.get_heads()) == ["a1257b0c1d2e"]
+    # The single-head pin lives in tests/export/test_import_jobs_migration.py.
+    assert len(scripts.get_heads()) == 1
 
 
 def test_the_house_style():
