@@ -567,11 +567,18 @@ async def _candidates(
         .all()
     )
     pages = [p for p in pages if allowed_for(wiki_facts.type_value(p.entry_type))]
+    texts = [seg.text or "" for seg in segments]
+
+    def named(p: LoreEntry) -> bool:
+        # A linked page the transcript never names has no excerpts, so it is
+        # never asked; it must not take one of the capped places either.
+        pattern = mention_pattern([p.title or "", *[a.alias for a in p.aliases if a.alias]])
+        return pattern is not None and any(pattern.search(t) for t in texts)
+
     linked = sorted(
-        (p for p in pages if p.id in linked_ids),
+        (p for p in pages if p.id in linked_ids and named(p)),
         key=lambda p: (p.title or "").casefold(),
     )
-    texts = [seg.text or "" for seg in segments]
     mentioned: list[tuple[int, str, LoreEntry]] = []
     for p in pages:
         if p.id in linked_ids:

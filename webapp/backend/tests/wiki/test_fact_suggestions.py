@@ -985,6 +985,27 @@ async def test_the_cap_keeps_linked_pages_then_the_most_named(db, world, model):
     assert counts["skipped_cap"] == extra + 1 - cap
 
 
+async def test_linked_pages_never_named_take_no_capped_place(db, world, model):
+    cap = fact_suggestions.MAX_PAGES_PER_SESSION
+    session = world.played
+    lines = [("Dana", 100.0 + k, f"Someone saw Figure{k:02d}.") for k in range(1, cap + 1)]
+    await _transcribe(db, session, lines)
+    db.add(SummarisationRun(session_id=session.id))
+    for k in range(1, cap + 1):
+        await _unlinked(db, world, f"Figure{k:02d}")
+    # Linked to the session but never said aloud: not asked, and no place used.
+    for k in range(3):
+        await _page(db, world, session, title=f"Silent Linked {k}")
+    model.reply = {"changes": []}
+
+    counts = await fact_suggestions.suggest_for_session(db, session.id)
+
+    asked = [c["prompt"].splitlines()[0] for c in model.calls]
+    assert len(asked) == cap
+    assert not any(a.startswith("Page: Silent Linked") for a in asked)
+    assert counts["skipped_cap"] == 0
+
+
 async def test_the_counts_land_on_the_run_with_skipped_cap(db, world, model):
     session = world.played
     await _transcribe(db, session)
