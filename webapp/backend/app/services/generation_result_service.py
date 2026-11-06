@@ -288,14 +288,19 @@ async def delete_unused_names_runs(
 
     now = datetime.now(timezone.utc)
     runs = (
-        await db.execute(
-            select(GenerationResult).where(
-                GenerationResult.tool_id == "names",
-                GenerationResult.created_at < now - timedelta(hours=older_than_hours),
-                ~kept_clause(now - timedelta(days=RETENTION_DAYS)),
+        (
+            await db.execute(
+                select(GenerationResult).where(
+                    GenerationResult.tool_id == "names",
+                    GenerationResult.created_at
+                    < now - timedelta(hours=older_than_hours),
+                    ~kept_clause(now - timedelta(days=RETENTION_DAYS)),
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     if not runs:
         return 0
 
@@ -311,9 +316,7 @@ async def delete_unused_names_runs(
         for alias in await db.scalars(
             select(LoreEntryAlias.alias)
             .join(LoreEntry, LoreEntry.id == LoreEntryAlias.lore_entry_id)
-            .where(
-                LoreEntry.campaign_id == campaign_id, LoreEntry.deleted_at.is_(None)
-            )
+            .where(LoreEntry.campaign_id == campaign_id, LoreEntry.deleted_at.is_(None))
         ):
             keys.add(name_key(alias))
         keys.discard("")
@@ -322,9 +325,7 @@ async def delete_unused_names_runs(
     doomed: list[uuid.UUID] = []
     for run in runs:
         options = (run.output or {}).get("options") or []
-        names = {
-            name_key(o.get("name") or "") for o in options if isinstance(o, dict)
-        }
+        names = {name_key(o.get("name") or "") for o in options if isinstance(o, dict)}
         if not (names & wiki_keys[run.campaign_id]):
             doomed.append(run.id)
     if not doomed:

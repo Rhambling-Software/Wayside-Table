@@ -30,7 +30,7 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.user import User
-from app.services import audio_service, game_system_service, lore_service
+from app.services import game_system_service, lore_service
 from app.providers.llm import LLMConfig
 
 _FAKE_LLM_CFG = LLMConfig(
