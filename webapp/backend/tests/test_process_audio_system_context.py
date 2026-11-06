@@ -2,8 +2,8 @@
 ``summarise`` (#457).
 
 ``test_system_aware_prompts.py`` unit-tests
-``game_system_service.resolve_system_prompt_context`` directly and covers two
-of its call sites (``generate_name_options``, the lore proposer), but nothing
+``game_system_service.resolve_system_prompt_context`` directly and covers
+one of its call sites (the lore proposer), but nothing
 exercised ``process_audio``'s own use of it — the note that used to sit at the
 top of that file (removed in the same change as this one) recorded the gap
 rather than leaving it silent. This file is what closes it.
