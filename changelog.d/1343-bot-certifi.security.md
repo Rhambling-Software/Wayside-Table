@@ -1,0 +1,1 @@
+- **[bot] The bot's certificate bundle is updated** (certifi 2025.11.12 → 2026.10.23, GHSA-6q48-6c7w-9gw2): the old bundle trusted emSign root CAs whose intermediate keys were compromised. The backend and frontend images were already clean (#1343).
