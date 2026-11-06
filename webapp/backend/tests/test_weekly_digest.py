@@ -72,7 +72,9 @@ async def _campaign(db, owner, member, name="The Amberwake Accord", **fields):
     campaign = Campaign(name=name, game_system="D&D 5e", owner_id=owner.id, **fields)
     db.add(campaign)
     await db.flush()
-    db.add(CampaignMember(campaign_id=campaign.id, user_id=owner.id, role=MemberRole.gm))
+    db.add(
+        CampaignMember(campaign_id=campaign.id, user_id=owner.id, role=MemberRole.gm)
+    )
     if member.id != owner.id:
         db.add(
             CampaignMember(
@@ -284,9 +286,7 @@ async def test_played_and_waiting_sections(db: AsyncSession):
             TimeSlot.__table__.select().where(TimeSlot.session_id == voted.id)
         )
     ).first()
-    db.add(
-        Vote(time_slot_id=slot.id, user_id=dana.id, availability=Availability.yes)
-    )
+    db.add(Vote(time_slot_id=slot.id, user_id=dana.id, availability=Availability.yes))
     await db.flush()
 
     content = await digest_service.collect(db, dana, NOW)
