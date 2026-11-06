@@ -130,7 +130,7 @@ afterEach(() => {
 });
 
 describe("Notifications, as a page", () => {
-  it("is titled Notifications and draws the grid's seven rows", async () => {
+  it("is titled Notifications and draws the grid's eight rows", async () => {
     await open();
 
     expect(
@@ -144,6 +144,7 @@ describe("Notifications, as a page", () => {
       "Wiki",
       "GM tasks",
       "Calendar invites",
+      "Weekly digest",
     ]) {
       expect(screen.getByRole("rowheader", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
     }
