@@ -43,17 +43,25 @@ ARG PG_MAJOR=18
 # S3, B2, SFTP and the rest, so a self-hoster with a NAS and a hosted instance
 # on object storage use the same mechanism, and the credentials stay in
 # rclone's own config rather than becoming another secret in our database.
+#
+# The PGDG apt signing key is committed at docker/keys/pgdg.asc rather than
+# fetched at build time (#1346): a build no longer depends on postgresql.org
+# being reachable, and the key cannot change underneath us. apt verifies the
+# repo's signatures against it as before (`signed-by=`); apt reads an
+# ASCII-armoured key directly, so gnupg is no longer needed to dearmor it.
+#   PGDG key ACCC4CF8, "PostgreSQL Debian Repository"
+#   fingerprint: B97B 0AFC AA1A 47F0 44F2  44A0 7FCC 7D46 ACCC 4CF8
+#   sha256:      0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76
+# tests/test_pgdg_key_in_repo.py checks both against the file.
+COPY docker/keys/pgdg.asc /usr/share/keyrings/pgdg.asc
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        libmagic1 ffmpeg rclone curl ca-certificates gnupg \
-    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
-        | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg \
+        libmagic1 ffmpeg rclone curl ca-certificates \
     && . /etc/os-release \
-    && echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+    && echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
         > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends "postgresql-client-${PG_MAJOR}" \
-    && apt-get purge -y gnupg && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/* \
     && pg_dump --version
 
