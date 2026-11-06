@@ -10,6 +10,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.7.1] — 2026-11-06
+
+One security fix for the bot, found by scanning the published 4.7.0 images.
+No migration, and `BOT_CONTRACT_VERSION` is unchanged (2). To upgrade from
+4.7.0: `make backup-now`, `git checkout v4.7.1 && docker compose pull &&
+docker compose up -d`. Tried on the dev server as `4.7.1-rc1`.
+
+**Security**
+
+- **[bot] The bot's certificate bundle is updated** (certifi 2025.11.12 → 2026.10.23, GHSA-6q48-6c7w-9gw2): the old bundle trusted emSign root CAs whose intermediate keys were compromised. The backend and frontend images were already clean (#1343).
+
 ## [4.7.0] — 2026-11-05
 
 Browse the Rules. The loaded rules content can be browsed, not only searched:
