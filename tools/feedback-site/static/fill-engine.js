@@ -94,7 +94,7 @@ window.QB_FILL_ENGINE = (function () {
         v = pick(pool.length ? pool : words);
         used[base + ":" + v] = true;
       }
-      if (at === 0 && !ctx.fixed.hasOwnProperty(key)) return cap(v);
+      if (at === 0 && (key === "company" || !ctx.fixed.hasOwnProperty(key))) return cap(v);
       return PROPER[key.replace(/[0-9]+$/, "")] || ctx.fixed.hasOwnProperty(key) ? v : low(v);
     });
   }
@@ -225,11 +225,12 @@ window.QB_FILL_ENGINE = (function () {
     var does = lines.slice(0, size === "small" ? 1 : 2).map(function (l) { return fill(l, ctx); });
 
     /* The owner's secret, want and fear; two rumours. */
-    var self = { company: name, place: location.place };
+    var inText = name.replace(/^The /, "the "); // mid-sentence, a leading "The" is lower case
+    var self = { company: inText, place: location.place };
     function line(list) { return fill(pick(list), { words: {}, fixed: self }); }
     var staff = people.filter(function (p) { return !p.isOwner; });
     var folk = shuffled(staff.length >= 2 ? staff : people);
-    var rctx = { words: {}, fixed: { company: name, owner: owner.name, place: location.place, trade: trade.noun, person: folk[0].name, other: folk[1] ? folk[1].name : owner.name } };
+    var rctx = { words: {}, fixed: { company: inText, owner: owner.name, place: location.place, trade: trade.noun, person: folk[0].name, other: folk[1] ? folk[1].name : owner.name } };
     var about = shuffled(["company", "person"]);
     var rumours = about.map(function (a) {
       return fill(pick(D.RUMOURS.filter(function (r) { return r.about === a; })).text, rctx);
