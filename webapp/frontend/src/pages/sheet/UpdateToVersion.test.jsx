@@ -59,7 +59,8 @@ describe("when it is offered", () => {
     await user.click(await screen.findByRole("button", { name: "What changes" }));
     const table = screen.getByRole("table");
     expect(within(table).getByText("Background")).toBeInTheDocument();
-    expect(within(table).getByText("Renamed from Concept.")).toBeInTheDocument();
+    // The reason is drawn twice; WhatChanges' CSS shows the one that fits.
+    expect(within(table).getAllByText("Renamed from Concept.").length).toBeGreaterThan(0);
     expect(within(table).getByText("Dropped")).toBeInTheDocument();
     expect(within(table).getByText("25")).toBeInTheDocument();
     expect(screen.getByText(/The dropped value stays in the sheet’s history, under Versions/)).toBeInTheDocument();
