@@ -303,6 +303,7 @@ async def _blank_ctx(
     viewer,
     user: User,
     ref,
+    entity_kind: str = "character",
 ) -> Ctx:
     now = utcnow()
     sheet = CharacterSheet(
@@ -311,7 +312,7 @@ async def _blank_ctx(
         lore_entry_id=entry.id,
         definition_id=ref.id,
         system_id=ref.system_id,
-        entity_kind="character",
+        entity_kind=entity_kind,
         definition_version=ref.version,
         status="active",
         data={},
@@ -336,12 +337,12 @@ async def _blank_ctx(
         roster=roster,
         viewer=viewer,
         user=user,
-        is_owner=roster.plays_page(user.id, entry.id),
+        is_owner=entity_kind == "character" and roster.plays_page(user.id, entry.id),
         access=sheet_service.Access(role="none"),
         ref=ref,
         cd=await defs.compiled(db, ref),
     )
-    ctx.access = sheet_service.access("character", viewer, is_owner=ctx.is_owner)
+    ctx.access = sheet_service.access(entity_kind, viewer, is_owner=ctx.is_owner)
     return ctx
 
 
