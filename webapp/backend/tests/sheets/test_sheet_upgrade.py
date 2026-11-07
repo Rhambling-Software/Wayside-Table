@@ -148,8 +148,16 @@ async def _ossian_v1(api, world, db):
     )
     assert r.status_code == 200, r.text
     row = await db.get(CharacterSheet, uuid.UUID(sheet["id"]))
-    rope = {"id": str(uuid.uuid4()), "field": "inventory", "ref": {"kind": "item", "name": "Rope"}}
-    sword = {"id": str(uuid.uuid4()), "field": "inventory", "ref": {"kind": "weapon", "name": "Short sword"}}
+    rope = {
+        "id": str(uuid.uuid4()),
+        "field": "inventory",
+        "ref": {"kind": "item", "name": "Rope"},
+    }
+    sword = {
+        "id": str(uuid.uuid4()),
+        "field": "inventory",
+        "ref": {"kind": "weapon", "name": "Short sword"},
+    }
     row.entries = [rope, sword]
     await db.flush()
     return system, page, r.json(), row
@@ -184,14 +192,26 @@ def _with(ops=None, **mig):
 @pytest.mark.parametrize(
     "ops, fragment",
     [
-        ([{"op": "rename", "from_path": "concept", "to_path": "nowhere"}], "'nowhere' is not a field"),
-        ([{"op": "rename", "from_path": "ghost", "to_path": "background"}], "'ghost' is not a field of version 1"),
+        (
+            [{"op": "rename", "from_path": "concept", "to_path": "nowhere"}],
+            "'nowhere' is not a field",
+        ),
+        (
+            [{"op": "rename", "from_path": "ghost", "to_path": "background"}],
+            "'ghost' is not a field of version 1",
+        ),
         ([{"op": "drop", "path": "background"}], "is not a field of version 1"),
-        ([{"op": "default", "path": "nowhere", "value": 1}], "'nowhere' is not a field"),
+        (
+            [{"op": "default", "path": "nowhere", "value": 1}],
+            "'nowhere' is not a field",
+        ),
         ([{"op": "compute", "path": "perception", "expr": "@dex +"}], ""),
         ([{"op": "compute", "path": "perception", "expr": "roll(1d6)"}], ""),
         ([{"op": "compute", "path": "ac", "expr": "1"}], "worked out by the sheet"),
-        ([{"op": "compute", "path": "perception", "expr": "lookup('nope', @dex)"}], "no table"),
+        (
+            [{"op": "compute", "path": "perception", "expr": "lookup('nope', @dex)"}],
+            "no table",
+        ),
         ([{"op": "rename", "from_path": "concept", "to_path": "concept"}], ""),
         ([{"op": "shuffle", "path": "concept"}], ""),
     ],
@@ -316,7 +336,9 @@ async def test_the_preview_says_what_changes_and_saves_nothing(api, world, db):
     await _publish(db, system, (2, V2))
     before_versions = (
         await db.scalars(
-            select(CharacterSheetVersion).where(CharacterSheetVersion.sheet_id == row.id)
+            select(CharacterSheetVersion).where(
+                CharacterSheetVersion.sheet_id == row.id
+            )
         )
     ).all()
     r = await api("dana", "GET", _url(world, sheet, to=2))
@@ -350,7 +372,9 @@ async def test_the_preview_says_what_changes_and_saves_nothing(api, world, db):
     assert row.data["concept"] == "A thief who owes the Survey Office"
     after_versions = (
         await db.scalars(
-            select(CharacterSheetVersion).where(CharacterSheetVersion.sheet_id == row.id)
+            select(CharacterSheetVersion).where(
+                CharacterSheetVersion.sheet_id == row.id
+            )
         )
     ).all()
     assert len(after_versions) == len(before_versions)

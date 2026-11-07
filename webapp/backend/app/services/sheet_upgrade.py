@@ -224,5 +224,7 @@ async def apply_upgrade(
     change.source_ref["migrations"] = history
     said = _summary(plan["changed"])
     summary = f"Updated to version {to}" + (f": {said}" if said else "")
-    resolved, evaluation = await S._save(db, ctx, change, kind="migration", summary=summary)
+    resolved, evaluation = await S._save(
+        db, ctx, change, kind="migration", summary=summary
+    )
     return await S.sheet_out(db, ctx, resolved=resolved, evaluation=evaluation)

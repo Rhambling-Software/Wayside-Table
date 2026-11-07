@@ -162,9 +162,7 @@ def _kind_of(row: Mapping[str, Any]) -> Any:
 def _rows_matching(state: State, path: str, kinds: list[str] | None) -> list[dict]:
     if kinds is None:
         return [r for r in state.entries if r.get("field") == path]
-    return [
-        r for r in state.entries if r.get("field") == path and _kind_of(r) in kinds
-    ]
+    return [r for r in state.entries if r.get("field") == path and _kind_of(r) in kinds]
 
 
 def _apply_op(
@@ -182,9 +180,7 @@ def _apply_op(
         if rows:
             for row in rows:
                 row["field"] = dst
-            out.append(
-                Changed(op.op, dst, from_path=src, rows=len(rows), note=op.note)
-            )
+            out.append(Changed(op.op, dst, from_path=src, rows=len(rows), note=op.note))
         if kinds is None:
             before = copy.deepcopy(state.data.get(src))
             moved, value, displaced = _move_key(state, src, dst)
