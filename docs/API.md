@@ -7836,6 +7836,40 @@ The batch is **all-or-nothing**: if any action fails, none of them is applied.
 
 ---
 
+## Foundry
+
+Connects a campaign to a Foundry VTT world (#5, #6). The build contract, with
+every message shape and timing, is `docs/design/foundry-connection.md`. Errors
+are `{"detail": "..."}`.
+
+### Campaign routes (signed in)
+
+| Method and path | Who | Result |
+|---|---|---|
+| `GET /api/campaigns/{id}/foundry` | GM | `200` `{world, link, gms, module, can_unpair}`. `world` is `null` until paired. `link.state` is `connected` or `not_connected`, `link.holder` names the Foundry GM whose browser holds the link, `link.standby` counts the others waiting. `can_unpair` is true for the campaign's owner. No token is ever in this body. |
+| `POST /api/campaigns/{id}/foundry/pairing-code` | GM | `201` `{code: "ABCD-EFGH", expires_at}`. Valid 10 minutes, used once. Several may be live. Limited to 10 a minute. |
+| `DELETE /api/campaigns/{id}/foundry/gms/{token_id}` | The owner, or the person whose code paired that GM | `204`. Revokes that GM's token; their open socket closes with 4401 within a heartbeat. `404` if it isn't paired, `403` otherwise. |
+| `DELETE /api/campaigns/{id}/foundry` | Owner | `204`. Unpairs the world: every token goes. |
+
+### The module (public)
+
+| Path | Result |
+|---|---|
+| `GET /api/foundry/module.json` | The Foundry manifest for this server, built from `APP_URL`. |
+| `GET /api/foundry/quest-board.zip` | The module, with a generated `scripts/config.js` pointing at this server's socket. |
+
+### The socket: `/api/foundry/ws`
+
+WebSocket, JSON text frames up to 64 KiB (larger closes 1009). The first frame
+must be `pair` (a code and the world and user) or `hello` (the GM's token) and
+arrive within 10 seconds. The server answers `paired` (the only place a token is
+ever sent), `holder` or `standby`, and pings every 30 seconds. Close codes: 4400
+protocol, 4401 unpaired or bad code, 4403 not a Gamemaster, 4409 another world
+is paired, 1009 too big. Behind a proxy the path needs the WebSocket upgrade
+headers (the bundled `nginx.conf` has them).
+
+---
+
 ## Bot API
 
 All bot endpoints require an `X-Bot-Key` header containing the shared secret configured in Admin → Bot Settings. These endpoints are intended for use by the Discord bot service, not by the browser client.
