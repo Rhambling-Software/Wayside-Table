@@ -9,7 +9,6 @@ from sqlalchemy import select
 from app.config import settings
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.foundry import FoundryToken, FoundryWorld
-from app.models.user import User
 from app.services import foundry_link
 from app.version import APP_VERSION
 from tests.foundry.conftest import QUIET, fuser, pair

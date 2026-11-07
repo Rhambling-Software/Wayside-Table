@@ -18,7 +18,11 @@ from tests.foundry.conftest import QUIET, fuser, hello, pair, until
 async def _tokens(env):
     async with env.reading() as db:
         return (
-            (await db.execute(select(FoundryToken).execution_options(populate_existing=True)))
+            (
+                await db.execute(
+                    select(FoundryToken).execution_options(populate_existing=True)
+                )
+            )
             .scalars()
             .all()
         )
@@ -46,7 +50,9 @@ async def test_a_gm_replaces_their_own_earlier_pairing(env, campaign, other_gm):
     assert foundry_link.hash_token(first) not in hashes
 
 
-async def test_the_owner_replaces_a_colleagues_pairing(env, campaign, gm_user, other_gm):
+async def test_the_owner_replaces_a_colleagues_pairing(
+    env, campaign, gm_user, other_gm
+):
     _, _, theirs = await pair(env, campaign, other_gm, timings=QUIET)
     _, _, owners = await pair(env, campaign, gm_user, timings=QUIET)
     hashes = {t.token_hash for t in await _tokens(env)}
