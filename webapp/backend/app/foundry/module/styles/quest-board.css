@@ -1,0 +1,9 @@
+.qb-indicator { display: flex; align-items: center; gap: 0.4em; padding: 0.2em 0.5em; font-size: var(--font-size-12, 12px); }
+.qb-dot { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 50%; border: 2px solid currentColor; background: transparent; }
+.qb-dot.qb-connected { background: currentColor; }
+.qb-dot.qb-waiting { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.qb-connect { display: flex; flex-direction: column; gap: 0.6em; padding: 0.5em; }
+.qb-connect p { margin: 0; }
+.qb-connect .qb-row { display: flex; gap: 0.5em; }
+.qb-connect .qb-row input { flex: 1; text-transform: uppercase; }
+.qb-connect .qb-footer { margin-top: 0.5em; }

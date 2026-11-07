@@ -1,0 +1,25 @@
+<section class="qb-connect">
+  <p class="qb-status" role="status" aria-live="polite">
+    <span class="qb-dot qb-{{status}}" aria-hidden="true"></span>
+    <strong>{{localize "QUESTBOARD.Status.Label"}}:</strong>
+    <span class="qb-status-text">{{statusText}}</span>
+  </p>
+  {{#if message}}<p class="qb-message">{{message}}</p>{{/if}}
+  <p class="qb-campaign">
+    {{#if campaign}}{{localize "QUESTBOARD.Form.Campaign"}}: <strong>{{campaign}}</strong>
+    {{else}}{{localize "QUESTBOARD.Form.NotPaired"}}{{/if}}
+  </p>
+  <div class="qb-pair">
+    <label for="qb-code">{{localize "QUESTBOARD.Form.CodeLabel"}}</label>
+    <p class="hint">{{localize "QUESTBOARD.Form.CodeHint"}}</p>
+    <div class="qb-row">
+      <input id="qb-code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD-EFGH">
+      <button type="button" data-action="pair">{{localize "QUESTBOARD.Form.Pair"}}</button>
+    </div>
+  </div>
+  {{#if paired}}
+  <footer class="qb-footer">
+    <button type="button" data-action="forget">{{localize "QUESTBOARD.Form.Forget"}}</button>
+  </footer>
+  {{/if}}
+</section>
