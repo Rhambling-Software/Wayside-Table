@@ -261,7 +261,7 @@ describe("the preview", () => {
       }),
     );
     expect(screen.getByText("1 matched to the loaded content, 1 kept as text.")).toBeInTheDocument();
-    expect(screen.getByText("Homebrew Trick")).toBeInTheDocument();
+    expect(screen.getByText(/Feats: Homebrew Trick/)).toBeInTheDocument();
   });
 
   it("names a number that differs from Quest Board's, and leaves out the ones that agree", async () => {
