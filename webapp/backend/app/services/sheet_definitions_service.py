@@ -225,6 +225,32 @@ async def _active(
     return _ref(row) if row else None
 
 
+async def ref_for_version(
+    db: AsyncSession,
+    system_id: uuid.UUID,
+    entity_kind: str,
+    version: int,
+    *,
+    active_only: bool = False,
+) -> DefinitionRef | None:
+    """One stored version of a system's definition. Deprecated versions are
+    kept (D83), so a sheet's own is always found; *active_only* is for
+    choosing a version to move to."""
+    q = (
+        select(*_REF_COLUMNS)
+        .join(GameSystem, GameSystem.id == SheetDefinition.system_id)
+        .where(
+            SheetDefinition.system_id == system_id,
+            SheetDefinition.entity_kind == entity_kind,
+            SheetDefinition.version == version,
+        )
+    )
+    if active_only:
+        q = q.where(SheetDefinition.status == "active")
+    row = (await db.execute(q)).first()
+    return _ref(row) if row else None
+
+
 async def ensure_generated(db: AsyncSession, system_id: uuid.UUID) -> bool:
     """Explode a **non-builtin** system's legacy stat schema (a pack's
     ``system.json``) into its ``generated`` creature definition (D205, §3.1),

@@ -551,6 +551,94 @@ class Reminder(_Strict):
     text: str
 
 
+class _Op(_Strict):
+    #: What the preview says about this op, in the GM's words (optional).
+    note: str | None = Field(default=None, max_length=200)
+
+
+class RenameOp(_Op):
+    """``rename {from_path, to_path}``: a field keeps its value under a new
+    path: its value, override, audience, lock and any rows listed under it."""
+
+    op: Literal["rename"]
+    from_path: str = Field(min_length=1)
+    to_path: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _differ(self) -> RenameOp:
+        if self.from_path == self.to_path:
+            raise ValueError("a rename needs two different paths")
+        return self
+
+
+class MoveOp(_Op):
+    """``move {from_path, to_path, kinds?}``: a field's value to another path,
+    or (``kinds``) only the rows of those entry kinds from one list to
+    another. Nothing is overwritten: a value already at ``to_path`` stays and
+    the moved one is listed as dropped."""
+
+    op: Literal["move"]
+    from_path: str = Field(min_length=1)
+    to_path: str = Field(min_length=1)
+    kinds: list[str] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _differ(self) -> MoveOp:
+        if self.from_path == self.to_path:
+            raise ValueError("a move needs two different paths")
+        return self
+
+
+class DefaultOp(_Op):
+    """``default {path, value}``: set only if the sheet has no value there."""
+
+    op: Literal["default"]
+    path: str = Field(min_length=1)
+    value: Any
+
+
+class DropOp(_Op):
+    """``drop {path}``: the value leaves the sheet. It is listed in the
+    preview, and kept in the version the update is made from."""
+
+    op: Literal["drop"]
+    path: str = Field(min_length=1)
+
+
+class ComputeOp(_Op):
+    """``compute {path, expr}``: set ``path`` to ``expr``, an expression
+    (§3.4, no dice) over the sheet's stored values as the ops before it left
+    them (``@path``) and the new definition's ``@tables``."""
+
+    op: Literal["compute"]
+    path: str = Field(min_length=1)
+    expr: ExprText
+
+
+MigrationOp = Annotated[
+    RenameOp | MoveOp | DefaultOp | DropOp | ComputeOp,
+    Field(discriminator="op"),
+]
+MIGRATION_OPS = ("rename", "move", "default", "drop", "compute")
+
+
+class Migration(_Strict):
+    """What a sheet on version ``from`` needs to read as version ``to`` (D83).
+    A definition carries the migrations that *arrive* at its own version;
+    they run only when the GM chooses Update to version n."""
+
+    from_: int = Field(alias="from", ge=1)
+    to: int = Field(ge=2)
+    note: str | None = Field(default=None, max_length=300)
+    ops: list[MigrationOp] = Field(default_factory=list, max_length=200)
+
+    @model_validator(mode="after")
+    def _forward(self) -> Migration:
+        if self.to <= self.from_:
+            raise ValueError("a migration goes to a higher version")
+        return self
+
+
 class Definition(_Strict):
     """A sheet definition document (contract §3.2)."""
 
@@ -575,7 +663,7 @@ class Definition(_Strict):
     draft_fields: list[str] = Field(default_factory=list)
     imports: dict[str, Any] = Field(default_factory=dict)
     exports: dict[str, Any] = Field(default_factory=dict)
-    migrations: list[Any] = Field(default_factory=list)
+    migrations: list[Migration] = Field(default_factory=list)
 
 
 def canonical_json(document: Any) -> str:

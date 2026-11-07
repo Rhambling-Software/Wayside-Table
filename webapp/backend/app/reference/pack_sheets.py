@@ -207,6 +207,7 @@ async def _apply_one(
         fixtures=runnable,
         expect_system=system.key,
         expect_kind=None,
+        previous={v: row.definition for v, row in stored.items()},
     ).to_dict()
     entry["errors"] = result["errors"]
     entry["warnings"] = result["warnings"]

@@ -327,6 +327,7 @@ async def test_another_party_member_reads_the_partys_fields_only(api, world, db)
         "can_project": False,
         "can_reveal": False,
         "can_rest": False,
+        "can_upgrade": False,
     }
     entry = (await api("marcus", "GET", f"{_base(world)}/lore/{page.id}")).json()[
         "entry"
