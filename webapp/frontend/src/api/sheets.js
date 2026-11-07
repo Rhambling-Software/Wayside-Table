@@ -66,6 +66,20 @@ export const restoreSheetVersion = (campaignId, sheetId, versionId, expectedVers
     ...options,
   });
 
+/**
+ * Update to version n (#958, D83): what it would change (a GM's read that saves
+ * nothing; 404 no such version, 422 no way to update from this sheet's version),
+ * and doing it (a 409 carries `{detail, current}` in `error.body`).
+ */
+export const previewSheetUpgrade = (campaignId, sheetId, to, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/upgrade?to=${to}`, { cache: false, ...options });
+
+export const applySheetUpgrade = (campaignId, sheetId, to, expectedVersion, options = {}) =>
+  request(`${campaignBase(campaignId)}/sheets/${sheetId}/upgrade?to=${to}&expected_version=${expectedVersion}`, {
+    method: "POST",
+    ...options,
+  });
+
 /** Route #12: the loaded content a field of this sheet could name (a class, a heritage …). */
 export const fetchSheetPicker = (campaignId, sheetId, params = {}, options = {}) => {
   const q = new URLSearchParams();

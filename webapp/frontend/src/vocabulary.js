@@ -235,6 +235,13 @@ export const PUT_BACK = "Put back";
 export const MAKE_A_SHEET = "Make a sheet";
 export const SEE_WHAT_CHANGED = "See what changed";
 
+/** Update to version n (#958, D83, IS-423): offered to the GM, never forced. */
+export const updateToVersion = (n) => `Update to version ${n}`;
+export const savedAgainstVersion = (n, system) => `Saved against version ${n} of the ${system} sheet`;
+export const UPDATE_STAYS_READABLE = "Nothing is lost: the sheet reads as it is until you update it.";
+export const NOTHING_TO_CHANGE = "Nothing on this sheet needs to change.";
+export const updatedToVersion = (n) => `Updated to version ${n}`;
+
 /** The hot half and the loaded content (lane 11 PR 11; IS-409 to IS-414, IS-459, IS-460). */
 export const ADD_FROM_THE_LOADED_CONTENT = "Add from the loaded content";
 export const ADD_TO_THE_SHEET = "Add to the sheet";

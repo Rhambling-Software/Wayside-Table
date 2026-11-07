@@ -27,7 +27,7 @@ export function whenText(iso, now = new Date()) {
   return DATE.format(at);
 }
 
-const KIND_WORD = { created: "made", restore: "put back", level: "levelled up", import: "imported", save: "saved" };
+const KIND_WORD = { created: "made", restore: "put back", level: "levelled up", import: "imported", migration: "updated", save: "saved" };
 
 /** What a version says happened: the server's summary, else the kind of save. */
 export const summaryOf = (v) => v.summary || KIND_WORD[v.kind] || "saved";
