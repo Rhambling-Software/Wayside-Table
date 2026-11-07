@@ -89,7 +89,8 @@ RUN pip install --no-cache-dir -r requirements-dev.txt
 # In development, source is bind-mounted — no COPY needed.
 USER appuser
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+# --ws-max-size caps a WebSocket frame at the transport (64 KiB, the Foundry socket's limit); the 10 s first-message timeout bounds idle unauthenticated sockets.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--ws-max-size", "65536", "--reload"]
 
 
 FROM backend-base AS backend-prod
@@ -100,7 +101,8 @@ RUN chown -R appuser:appuser /app
 
 USER appuser
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+# --ws-max-size caps a WebSocket frame at the transport (64 KiB, the Foundry socket's limit); the 10 s first-message timeout bounds idle unauthenticated sockets.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--ws-max-size", "65536", "--workers", "2"]
 
 
 # ── Frontend (Node 24 → Nginx) ────────────────────────────────────────────────

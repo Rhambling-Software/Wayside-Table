@@ -4,7 +4,6 @@ import io
 import json
 import zipfile
 
-import pytest_asyncio
 from sqlalchemy import select
 
 from app.config import settings
@@ -156,22 +155,6 @@ async def _second_gm_token(env, db, campaign, gm_user, other_gm):
     async with env.reading():
         rows = (await db.execute(select(FoundryToken))).scalars().all()
     return {t.foundry_user_name: t for t in rows}
-
-
-@pytest_asyncio.fixture
-async def other_gm(db, campaign):
-    user = User(
-        oidc_sub="gm2",
-        oidc_issuer="http://test-issuer",
-        display_name="Other GM",
-        email="gm2@test.example",
-        is_admin=False,
-    )
-    db.add(user)
-    await db.flush()
-    db.add(CampaignMember(campaign_id=campaign.id, user_id=user.id, role=MemberRole.gm))
-    await db.flush()
-    return user
 
 
 async def test_owner_can_remove_any_gm(env, db, campaign, gm_user, other_gm, gm_client):

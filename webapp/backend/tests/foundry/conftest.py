@@ -15,6 +15,8 @@ import pytest
 import pytest_asyncio
 from starlette.websockets import WebSocketDisconnect
 
+from app.models.campaign import CampaignMember, MemberRole
+from app.models.user import User
 from app.services import foundry_link
 from app.services.foundry_link import FoundrySession, Timings
 
@@ -201,6 +203,22 @@ def _foundry_redis(monkeypatch, env):
     foundry_link.clear_zip_cache()
     yield
     foundry_link.clear_zip_cache()
+
+
+@pytest_asyncio.fixture
+async def other_gm(db, campaign):
+    user = User(
+        oidc_sub="gm2",
+        oidc_issuer="http://test-issuer",
+        display_name="Other GM",
+        email="gm2@test.example",
+        is_admin=False,
+    )
+    db.add(user)
+    await db.flush()
+    db.add(CampaignMember(campaign_id=campaign.id, user_id=user.id, role=MemberRole.gm))
+    await db.flush()
+    return user
 
 
 async def until(predicate, timeout: float = 2.0):

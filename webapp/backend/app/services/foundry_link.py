@@ -601,14 +601,21 @@ class FoundrySession:
                         await db.flush()
                     else:
                         self._apply_world(existing, world, module_version)
-                    # One live token per Foundry user in this world.
-                    await db.execute(
-                        delete(FoundryToken).where(
-                            FoundryToken.world_id == existing.id,
-                            FoundryToken.foundry_user_id == user["id"],
-                            FoundryToken.revoked_at.is_(None),
-                        )
+                    # Re-pairing replaces the same Foundry user's earlier token
+                    # only when this code's user made it, or owns the campaign.
+                    # foundry_user_id is client-supplied, so it must never let
+                    # one GM knock out a colleague's pairing.
+                    replace = FoundryToken.world_id == existing.id
+                    replace = (
+                        replace
+                        & (FoundryToken.foundry_user_id == user["id"])
+                        & FoundryToken.revoked_at.is_(None)
                     )
+                    if campaign.owner_id != spent["user_id"]:
+                        replace = replace & (
+                            FoundryToken.paired_by_user_id == spent["user_id"]
+                        )
+                    await db.execute(delete(FoundryToken).where(replace))
                     row = FoundryToken(
                         world_id=existing.id,
                         campaign_id=campaign.id,
@@ -662,16 +669,20 @@ class FoundrySession:
         async with self._db() as db:
             row = (
                 await db.execute(
-                    select(FoundryToken, FoundryWorld)
+                    select(FoundryToken, FoundryWorld, Campaign)
                     .join(FoundryWorld, FoundryWorld.id == FoundryToken.world_id)
+                    .join(Campaign, Campaign.id == FoundryToken.campaign_id)
                     .where(
                         FoundryToken.token_hash == digest,
                         FoundryToken.revoked_at.is_(None),
                     )
+                    .execution_options(populate_existing=True)
                 )
             ).first()
+            if row is not None and not await _token_authorised(db, row[0], row[2]):
+                row = None
             if row is not None:
-                tok, w = row
+                tok, w, _campaign = row
                 if w.world_id != world["id"]:
                     other_title = w.world_title
                 else:
@@ -792,14 +803,20 @@ class FoundrySession:
 
     async def _token_still_good(self, ident: _Ident) -> bool:
         async with self._db() as db:
-            tok = (
+            row = (
                 await db.execute(
-                    select(FoundryToken)
+                    select(FoundryToken, Campaign)
+                    .join(Campaign, Campaign.id == FoundryToken.campaign_id)
                     .where(FoundryToken.id == ident.token_id)
                     .execution_options(populate_existing=True)
                 )
-            ).scalar_one_or_none()
-            if tok is None or tok.revoked_at is not None:
+            ).first()
+            if row is None:
+                return False
+            tok, campaign = row
+            if tok.revoked_at is not None:
+                return False
+            if not await _token_authorised(db, tok, campaign):
                 return False
             now = self._now()
             if (
@@ -826,6 +843,33 @@ class FoundrySession:
         except Exception:
             logger.warning("Foundry socket cleanup could not reach Redis")
         self.is_holder = False
+
+
+async def _token_authorised(
+    db: AsyncSession, token: FoundryToken, campaign: Campaign
+) -> bool:
+    """A token works only while its campaign is live and the person whose code
+    paired it is still a GM of the campaign (or its owner). Otherwise it is
+    treated as revoked. A NULL pairer (their user was deleted) is not a GM."""
+    if campaign.deleted_at is not None:
+        return False
+    pairer = token.paired_by_user_id
+    if pairer is None:
+        return False
+    if campaign.owner_id == pairer:
+        return True
+    member = (
+        await db.execute(
+            select(CampaignMember)
+            .where(
+                CampaignMember.campaign_id == campaign.id,
+                CampaignMember.user_id == pairer,
+                CampaignMember.role == MemberRole.gm,
+            )
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    return member is not None
 
 
 def _other_world_message(title: str) -> str:
