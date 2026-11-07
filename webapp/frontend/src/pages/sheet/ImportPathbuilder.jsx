@@ -329,7 +329,7 @@ function Preview({ preview, headingRef, staleNote, confirmed, onConfirm }) {
             {report.not_read.map((n, i) => (
               <li key={i}>
                 <b>{n.source}</b>
-                {n.value !== null && n.value !== undefined && n.value !== "" ? `: ${n.value}` : ""} <span className="muted">{n.reason}</span>
+                {n.value !== null && n.value !== undefined && n.value !== "" ? `: ${n.value}` : ""} <span className="muted">— {n.reason}</span>
               </li>
             ))}
           </ul>

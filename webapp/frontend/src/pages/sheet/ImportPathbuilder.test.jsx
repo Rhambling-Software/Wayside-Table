@@ -232,8 +232,8 @@ describe("the preview", () => {
       }),
     );
     const sec = screen.getByRole("region", { name: "Not read (2)" });
-    expect(within(sec).getByText("Quest Board has no place for it.")).toBeVisible();
-    expect(within(sec).getByText("Not part of the sheet.")).toBeVisible();
+    expect(within(sec).getByText(/Quest Board has no place for it\./)).toBeVisible();
+    expect(within(sec).getByText(/Not part of the sheet\./)).toBeVisible();
   });
 
   it("draws no Not read section when everything was read", async () => {
