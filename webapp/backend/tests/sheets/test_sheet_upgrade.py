@@ -205,7 +205,7 @@ def test_a_migration_with_a_bad_op_stops_the_definition(ops, fragment):
 def test_a_migration_must_arrive_at_its_own_version_from_a_stored_one():
     report = _report(_with(to=3))
     assert any("arrives at version 3" in e.message for e in report.errors)
-    report = _report(_with(**{"from": 2}))
+    report = _report(V3)
     assert any("no stored version 2" in e.message for e in report.errors)
     report = _report(_with(**{"from": 2, "to": 2}))
     assert not report.ok  # a migration goes up
