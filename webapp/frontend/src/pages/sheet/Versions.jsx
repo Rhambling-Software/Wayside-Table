@@ -27,7 +27,15 @@ export function whenText(iso, now = new Date()) {
   return DATE.format(at);
 }
 
-const KIND_WORD = { created: "made", restore: "put back", level: "levelled up", import: "imported", migration: "updated", save: "saved" };
+const KIND_WORD = {
+  created: "made",
+  restore: "put back",
+  level: "levelled up",
+  import: "imported",
+  migration: "updated",
+  save: "saved",
+  conversion: "converted",
+};
 
 /** What a version says happened: the server's summary, else the kind of save. */
 export const summaryOf = (v) => v.summary || KIND_WORD[v.kind] || "saved";
@@ -67,6 +75,8 @@ export function Versions({ campaignId, sheetId, version, onPutBack, onClose }) {
               </span>
               {i === 0 ? (
                 <span className="rem">Now</span>
+              ) : v.restorable === false ? (
+                <span className="rem">{`Kept: written for ${v.system?.short_name ?? "another game"}`}</span>
               ) : (
                 <Button variant="ghost" size="sm" onClick={() => setAsking(v)} aria-label={`${PUT_BACK}: ${whenText(v.created_at)}`}>
                   {PUT_BACK}

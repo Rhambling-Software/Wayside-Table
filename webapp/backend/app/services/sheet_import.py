@@ -288,6 +288,13 @@ async def _apply(
     return change, items, report
 
 
+def _shown(value: Any) -> str:
+    """What the preview's Changes list prints for a value: `5` and `"5"`,
+    or `None` and `""`, read the same."""
+    shown = _display(value)
+    return "" if shown is None else str(shown).strip()
+
+
 def _display(value: Any) -> Any:
     if isinstance(value, (list, dict)):
         text = repr(value)
@@ -303,6 +310,7 @@ async def _blank_ctx(
     viewer,
     user: User,
     ref,
+    entity_kind: str = "character",
 ) -> Ctx:
     now = utcnow()
     sheet = CharacterSheet(
@@ -311,7 +319,7 @@ async def _blank_ctx(
         lore_entry_id=entry.id,
         definition_id=ref.id,
         system_id=ref.system_id,
-        entity_kind="character",
+        entity_kind=entity_kind,
         definition_version=ref.version,
         status="active",
         data={},
@@ -336,12 +344,12 @@ async def _blank_ctx(
         roster=roster,
         viewer=viewer,
         user=user,
-        is_owner=roster.plays_page(user.id, entry.id),
+        is_owner=entity_kind == "character" and roster.plays_page(user.id, entry.id),
         access=sheet_service.Access(role="none"),
         ref=ref,
         cd=await defs.compiled(db, ref),
     )
-    ctx.access = sheet_service.access("character", viewer, is_owner=ctx.is_owner)
+    ctx.access = sheet_service.access(entity_kind, viewer, is_owner=ctx.is_owner)
     return ctx
 
 
@@ -464,7 +472,12 @@ async def run(
     changes = []
     if mode != "create":
         for path, value in change.data.items():
-            if before_data.get(path) != value:
+            # A value whose stored form changed but which reads the same (a
+            # name that became a rules link, say) is not shown as "Rogue →
+            # Rogue": the list is what a person would see change.
+            if before_data.get(path) != value and _shown(
+                before_data.get(path)
+            ) != _shown(value):
                 changes.append(
                     {
                         "path": path,

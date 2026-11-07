@@ -762,6 +762,31 @@ def _visibility_out(ctx: Ctx) -> dict[str, Any]:
     return out
 
 
+async def _other_system(db: AsyncSession, ctx: Ctx) -> dict[str, Any] | None:
+    """The campaign's system, when the sheet was saved for another (#958,
+    IS-424); None when they are the same, or the campaign has none or the
+    sheet is still being started. Only a reader who may edit is told: it is
+    for them to act on."""
+    gid = ctx.campaign.game_system_id
+    if (
+        gid is None
+        or gid == ctx.ref.system_id
+        or ctx.sheet.status == "creating"
+        or not ctx.access.can_edit
+    ):
+        return None
+    row = (
+        await db.execute(
+            select(GameSystem.id, GameSystem.key, GameSystem.short_name).where(
+                GameSystem.id == gid
+            )
+        )
+    ).first()
+    if row is None:
+        return None
+    return {"campaign_system": {"id": row[0], "key": row[1], "short_name": row[2]}}
+
+
 async def sheet_out(
     db: AsyncSession,
     ctx: Ctx,
@@ -803,6 +828,7 @@ async def sheet_out(
             notices.append({"licence_id": lid, "text": resolved.notices[lid]})
             seen.add(lid)
     latest = await defs.latest_version(db, ctx.ref.system_id, sheet.entity_kind)
+    other_system = await _other_system(db, ctx)
     shown_fields = {
         *part["data"],
         *part["values"],
@@ -858,6 +884,7 @@ async def sheet_out(
         "updated_at": sheet.updated_at,
         "updated_by": await _name(db, ctx.roster, sheet.updated_by),
         "notices": notices,
+        "other_system": other_system,
         **(_creation_out(ctx, part["values"]) if sheet.status == "creating" else {}),
     }
 
@@ -1222,6 +1249,7 @@ async def record_version(
     )
     snapshot = {
         "definition_version": sheet.definition_version,
+        "system_id": sheet.system_id,
         "data": copy.deepcopy(sheet.data or {}),
         "entries": copy.deepcopy(sheet.entries or []),
         "overrides": copy.deepcopy(sheet.overrides or {}),
@@ -1233,6 +1261,7 @@ async def record_version(
         and last is not None
         and last.kind == "save"
         and last.author_id == author_id
+        and last.system_id in (None, sheet.system_id)
         and now - last.created_at < COALESCE_WINDOW
     ):
         for key, value in snapshot.items():
@@ -1266,6 +1295,23 @@ async def list_versions(db: AsyncSession, ctx: Ctx) -> list[dict[str, Any]]:
             .order_by(CharacterSheetVersion.number.desc())
         )
     ).all()
+    other = {
+        v.system_id
+        for v in rows
+        if v.system_id is not None and v.system_id != ctx.sheet.system_id
+    }
+    names: dict[uuid.UUID, str] = {}
+    if other:
+        names = {
+            sid: short
+            for sid, short in (
+                await db.execute(
+                    select(GameSystem.id, GameSystem.short_name).where(
+                        GameSystem.id.in_(other)
+                    )
+                )
+            ).all()
+        }
     return [
         {
             "id": v.id,
@@ -1275,6 +1321,14 @@ async def list_versions(db: AsyncSession, ctx: Ctx) -> list[dict[str, Any]]:
             "created_at": v.created_at,
             "updated_at": v.updated_at,
             "author": await _name(db, ctx.roster, v.author_id),
+            # A version written for another system (#958): listed, kept, and
+            # not to be put back onto this sheet.
+            "system": (
+                {"id": v.system_id, "short_name": names.get(v.system_id, "")}
+                if v.system_id in other
+                else None
+            ),
+            "restorable": v.system_id not in other,
         }
         for v in rows
     ]
@@ -1829,6 +1883,12 @@ async def restore(
     )
     if version is None:
         raise SheetError("That version isn't this sheet's.", 404)
+    if version.system_id is not None and version.system_id != ctx.sheet.system_id:
+        raise SheetError(
+            "That version is from before this sheet was converted to another "
+            "game's. It is kept, but can't be put back onto this sheet.",
+            409,
+        )
     if version.definition_version != ctx.sheet.definition_version:
         # From before (or after) an Update to version n (#958): the sheet goes
         # back onto the definition it had then, which only a GM may decide.

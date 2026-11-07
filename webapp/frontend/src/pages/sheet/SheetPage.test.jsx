@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({ fetchLoreEntry: vi.fn(), fetchMembers: vi.fn(), 
 const sheets = vi.hoisted(() => ({
   fetchSheet: vi.fn(),
   fetchSheetDefinition: vi.fn(),
+  fetchSheetConvertOffer: vi.fn(),
   projectSheet: vi.fn(),
   offerLevel: vi.fn(),
   takeLevelBack: vi.fn(),
@@ -770,8 +771,24 @@ describe("More: the exports", () => {
       "Versions",
       "Export as Quest Board JSON",
       "Print the sheet",
+      "Import from Pathbuilder…",
       "Make a block…",
     ]);
+  });
+
+  it("offers Import from Pathbuilder only to one who can change a Pathfinder 2e character's sheet (#958)", async () => {
+    serve({ with: ossian({ access: MEMBER }) });
+    open();
+    await openMore();
+    expect(screen.queryByRole("menuitem", { name: "Import from Pathbuilder…" })).toBeNull();
+  });
+
+  it("offers Import from Pathbuilder beside Make a sheet on a character's page with no sheet (#958)", async () => {
+    serve({ entry: { sheet: null } });
+    open();
+    expect(await screen.findByRole("button", { name: "Make a sheet" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Import from Pathbuilder…" }));
+    expect(screen.getByRole("dialog", { name: "Import from Pathbuilder" })).toBeInTheDocument();
   });
 
   it("offers a reader only Open the page and the exports: no Versions, no Make a block…", async () => {
@@ -1190,5 +1207,54 @@ describe("who plays them, for a GM", () => {
     open();
     expect(await screen.findByText(/· Medium · played by Priya$/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /played by|Choose who plays/ })).toBeNull();
+  });
+});
+
+/* ── A sheet saved for another system (#958, IS-424) ──────────────────────── */
+
+describe("a sheet saved for another game", () => {
+  const OTHER = { campaign_system: { id: "sys-pf2e", key: "pf2e", short_name: "PF2e" } };
+  const OFFER = {
+    offered: true,
+    ai_configured: true,
+    detail: null,
+    from: { key: "dnd5e", short_name: "D&D 5e" },
+    to: { key: "pf2e", short_name: "PF2e" },
+  };
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    sheets.fetchSheetConvertOffer.mockResolvedValue(OFFER);
+  });
+
+  it("says so, and offers to convert it or keep it as it is", async () => {
+    serve({ with: tam({ other_system: OTHER }) });
+    open();
+    expect(await screen.findByText("This sheet is for D&D 5e")).toBeInTheDocument();
+    expect(sheets.fetchSheetConvertOffer).toHaveBeenCalledWith("campaign-1", "entry-1");
+    expect(screen.getByRole("button", { name: "Convert into PF2e, as a draft" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Keep it as it is" }));
+    expect(screen.queryByText("This sheet is for D&D 5e")).toBeNull();
+    // Kept as it is, the sheet reads as ever, and the menu still has the way to convert.
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: "Convert into PF2e…" })).toBeInTheDocument();
+  });
+
+  it("says nothing for a sheet of the campaign's own system, and asks no one", async () => {
+    serve({ with: tam({ other_system: null }) });
+    open();
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByText(/This sheet is for/)).toBeNull();
+    expect(sheets.fetchSheetConvertOffer).not.toHaveBeenCalled();
+  });
+
+  it("offers nothing when the server says it is not offered", async () => {
+    sheets.fetchSheetConvertOffer.mockResolvedValue({ ...OFFER, offered: false, reason: "no_target" });
+    serve({ with: tam({ other_system: OTHER }) });
+    open();
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(sheets.fetchSheetConvertOffer).toHaveBeenCalled());
+    expect(screen.queryByText(/This sheet is for/)).toBeNull();
   });
 });

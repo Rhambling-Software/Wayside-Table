@@ -74,6 +74,7 @@ import {
   TAKE_IT_BACK,
   VERSIONS,
   WIKI,
+  convertIntoMenu,
   letLevelUp,
   levelIsWaiting,
   levelIsWaitingFor,
@@ -91,6 +92,8 @@ import { restsOf, useHotHalf } from "./hot.js";
 import { RestDialog } from "./RestDialog.jsx";
 import { AddFromContent } from "./AddFromContent.jsx";
 import { ProjectModal } from "./ProjectModal.jsx";
+import { ConvertDraft, ConvertNotice, useConvertOffer } from "./ConvertSheet.jsx";
+import { IMPORT_FROM_PATHBUILDER, ImportPathbuilder } from "./ImportPathbuilder.jsx";
 import "../../ui/Tabs/Tabs.css";
 import "../../components/session/session.css";
 import "./Sheet.css";
@@ -167,7 +170,7 @@ function download(url) {
   a.remove();
 }
 
-function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, editPrimary = true, onEdit, onDone, doneBusy, onVersions, onRest, onProject }) {
+function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, editPrimary = true, onEdit, onDone, doneBusy, onVersions, onRest, onProject, convertTo, onConvert, onImport }) {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   return (
@@ -203,13 +206,15 @@ function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, edit
           <MenuItem onSelect={() => navigate(`/campaigns/${campaignId}/wiki/${entryId}`)}>{OPEN_THE_PAGE}</MenuItem>
           {canEdit && <MenuItem onSelect={onVersions}>{VERSIONS}</MenuItem>}
         </MenuGroup>
-        <MenuGroup last={!onProject}>
+        <MenuGroup last={!onProject && !convertTo}>
           <MenuItem onSelect={() => download(sheetExportUrl(campaignId, sheetId))}>Export as Quest Board JSON</MenuItem>
           <MenuItem onSelect={onPrint}>{PRINT_THE_SHEET}</MenuItem>
+          {onImport && <MenuItem onSelect={onImport}>{IMPORT_FROM_PATHBUILDER}…</MenuItem>}
         </MenuGroup>
-        {onProject && (
+        {(onProject || convertTo) && (
           <MenuGroup last>
-            <MenuItem onSelect={onProject}>{MAKE_A_BLOCK}</MenuItem>
+            {onProject && <MenuItem onSelect={onProject}>{MAKE_A_BLOCK}</MenuItem>}
+            {convertTo && <MenuItem onSelect={onConvert}>{convertIntoMenu(convertTo)}</MenuItem>}
           </MenuGroup>
         )}
       </Menu>
@@ -402,6 +407,11 @@ export default function SheetPage() {
   const [adding, setAdding] = useState(null);
   const [projecting, setProjecting] = useState(false);
   const [updatedTo, setUpdatedTo] = useState(null);
+  // A sheet saved for another game than the campaign's may be converted (#958).
+  const [converting, setConverting] = useState(false);
+  const convertOffer = useConvertOffer(campaignId, entryId, editor.live);
+  const [importing, setImporting] = useState(false);
+  const [imported, setImported] = useState(null);
   const navigate = useNavigate();
   const roster = useRoster(editing && canEdit ? campaignId : null, user?.id ?? null);
   const save = editor.state.save;
@@ -603,6 +613,34 @@ export default function SheetPage() {
     );
   }
 
+  // Import from Pathbuilder (#958): a GM or the character's player, on a Pathfinder 2e
+  // character's page, with a sheet that is theirs to change or with none yet.
+  const importDialog = importing ? (
+    <ImportPathbuilder
+      campaignId={campaignId}
+      entryId={entryId}
+      onBeforeCommit={
+        editor.sheet
+          ? async () => {
+              const { status, version } = await editor.flush();
+              if (status === "failed" || status === "conflict") {
+                throw new Error("What you typed is not saved yet. Save it first, then import.");
+              }
+              return version;
+            }
+          : undefined
+      }
+      onStale={editor.adoptKeeping}
+      onImported={(answer) => {
+        setImporting(false);
+        setImported(answer.name || title);
+        if (editor.sheet && answer.sheet) editor.adopt(answer.sheet);
+        else runEntry();
+      }}
+      onClose={() => setImporting(false)}
+    />
+  ) : null;
+
   // A person or a creature whose page has no sheet yet: the GM makes one, and so
   // does the player of a character.
   if (!entry.sheet) {
@@ -612,10 +650,16 @@ export default function SheetPage() {
         <p className="muted">This page has no sheet yet.</p>
         <div className="row-wrap">
           {mayMake && <MakeSheetButton campaignId={campaignId} entryId={entryId} variant="primary" onMade={() => runEntry()} />}
+          {mayMake && isCharacter && (
+            <Button aria-haspopup="dialog" onClick={() => setImporting(true)}>
+              {IMPORT_FROM_PATHBUILDER}…
+            </Button>
+          )}
           <Link className="btn btn--ghost btn--sm cs__back" to={pageUrl}>
             {OPEN_THE_PAGE}
           </Link>
         </div>
+        {importDialog}
       </Doc>
     );
   }
@@ -662,6 +706,7 @@ export default function SheetPage() {
   }
 
   const sheet = editor.live;
+  const mayImport = isCharacter && canEdit && entry.sheet?.system_short_name === "Pathfinder 2e";
   const pageEditUrl = entry.can_edit ? `${pageUrl}/edit` : null;
   // A GM gets "played by" as the way to change it (#1121), so the line leaves it out for them.
   const gmPlayer = isGm && isCharacter && members !== null;
@@ -762,6 +807,9 @@ export default function SheetPage() {
                   onVersions={() => setShowVersions((v) => !v)}
                   onRest={canRest && restsOf(definition).length > 0 ? () => setResting(true) : null}
                   onProject={editor.live?.access?.can_project ? () => setProjecting(true) : null}
+                  convertTo={convertOffer ? convertOffer.to.short_name : null}
+                  onConvert={() => setConverting(true)}
+                  onImport={mayImport ? () => setImporting(true) : null}
                 />
               </span>
             </div>
@@ -780,6 +828,20 @@ export default function SheetPage() {
         </p>
       )}
       <div className="cs">
+        {!editing && <ConvertNotice sheet={sheet} offer={convertOffer} onConvert={() => setConverting(true)} />}
+        {imported && (
+          <Banner
+            kind="quiet"
+            title="Imported from Pathbuilder"
+            actions={
+              <Button size="sm" variant="ghost" onClick={() => setImported(null)}>
+                Dismiss
+              </Button>
+            }
+          >
+            {imported} is on this sheet now.
+          </Banner>
+        )}
         {editor.state.refusal && <InlineError>{editor.state.refusal}</InlineError>}
         {levelOffer.failed && (
           <InlineError>
@@ -877,6 +939,7 @@ export default function SheetPage() {
               />
             )}
 
+        {importDialog}
         {projecting && (
           <ProjectModal
             campaignId={campaignId}
@@ -885,6 +948,22 @@ export default function SheetPage() {
             summary={blockSummary(model)}
             onMade={(answer) => navigate(`/campaigns/${campaignId}/wiki/${answer.lore_entry_id}`)}
             onClose={() => setProjecting(false)}
+          />
+        )}
+        {converting && convertOffer && (
+          <ConvertDraft
+            campaignId={campaignId}
+            entryId={entryId}
+            name={heading}
+            offer={convertOffer}
+            flush={editor.flush}
+            onConverted={() => {
+              setConverting(false);
+              setEditing(false);
+              runSheet();
+              runEntry();
+            }}
+            onClose={() => setConverting(false)}
           />
         )}
         {resting && (

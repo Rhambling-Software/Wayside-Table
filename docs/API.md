@@ -1917,8 +1917,9 @@ player of that character's page). The campaign must play Pathfinder 2e.
 The server **never fetches Pathbuilder**: `pathbuilder2e.com` answers a server
 with a Cloudflare challenge (403, `cf-mitigated: challenge`). The browser
 fetches `https://pathbuilder2e.com/json.php?id=<code>` and posts what it got.
-The browser's CSP (`connect-src 'self'` in `webapp/frontend/nginx.conf`) must
-allow that origin for the fetch.
+The browser's CSP allows that origin for the fetch: `connect-src 'self'
+https://pathbuilder2e.com` in `webapp/frontend/nginx.conf`, the only origin
+added.
 
 **Request body (JSON, up to 1 MB):**
 
@@ -2093,6 +2094,119 @@ writes against the new definition, reads against the version it migrates from.
 **Error responses:** as above, and
 - `409` — `{detail, current}`: the sheet moved on since `expected_version`;
   `current` is the sheet as it is now
+
+---
+
+### Convert a sheet from another system (#958, IS-424, D5)
+
+A page's sheet is saved for the game system of its definition. When the campaign
+plays another system (`SheetOut.other_system` is then
+`{ "campaign_system": { "id", "key", "short_name" } }`, sent only to a reader who
+may edit the sheet, else `null`), the campaign's own AI can convert it into the
+campaign's definition, as a **draft** the person reviews. A GM, or the player of
+the character, may; the permission is the sheet's edit permission and never the
+model's. Three routes, all under `/api/campaigns/{campaign_id}/lore/{entry_id}/sheet/convert`.
+
+#### `GET …/sheet/convert`
+
+Whether to offer it. `200`:
+
+```json
+{
+  "offered": true,
+  "reason": null,
+  "detail": null,
+  "from": { "id": "uuid", "key": "dnd5e", "short_name": "D&D 5e" },
+  "to":   { "id": "uuid", "key": "pf2e",  "short_name": "PF2e" },
+  "kind": "character | creature",
+  "ai_configured": true
+}
+```
+
+`offered: false` carries `reason` (`not_allowed`, `no_system`, `same_system`,
+`no_target`: the campaign's game has no sheet of this kind) and a `detail`
+sentence. With no AI, `offered` is true, `ai_configured` is false and `detail`
+says AI is needed. `404` when the page has no sheet.
+
+#### `POST …/sheet/convert/draft`
+
+Asks the campaign's AI (its own model, `Admin → Bot Settings` or the campaign's
+AI settings) and answers the draft. **Saves nothing.** The prompt carries the old
+sheet's values with labels from its definition, the numbers it worked out, its
+lists, and the new definition's writable fields (key, label, what each takes:
+type, range, choices, rank names) and lists (the kinds each takes). The request
+asks for a `json_schema`: `values` (`path` limited to the new fields, `value` as
+text, `confidence` high/medium/low, `note`, `from`) and `entries` (`field`,
+`kind`, `name`, `confidence`, `note`, `from`). A model answer that cannot be read
+is asked for once more with the reason, then refused.
+
+`200`:
+
+```json
+{
+  "from": { "system": {…}, "definition": { "id", "version", "name" } },
+  "to":   { "system": {…}, "definition": {…} },
+  "sheet_id": "uuid",
+  "version": 7,
+  "needs_confirmation": true,
+  "committed": false,
+  "report": {
+    "converted": [{ "path", "label", "value", "display", "spec": {"type", "choices?", "min?", "max?"},
+                    "confidence": "high|medium|low|null", "note": "string|null", "from": ["label"] }],
+    "kept": [{ "path", "label", "value" }],
+    "not_converted": [{ "source": "label", "value", "reason" }],
+    "entries": [{ "field", "label", "kind", "name", "fields": {},
+                  "status": "matched|text", "match": { "name", "pack_name" } | null,
+                  "confidence", "note", "from" }],
+    "warnings": [],
+    "counts": { "converted", "not_converted", "entries", "matched", "text" },
+    "locks": { "lost": ["label"], "blocked": false, "detail": "string|null" }
+  },
+  "usage": { "calls": 1, "prompt_tokens": 0, "completion_tokens": 0, "model": "string", "seconds": 0.0 }
+}
+```
+
+Every value is held to the new definition with the importer's `fit`: what its
+field refuses (type, range, choices, an unknown field, a list that takes no such
+kind) is in `not_converted` with the reason, never saved. A value for a field
+the GM locked is not taken for anyone but a GM (`kept` has the locked values as
+they were). Old values nothing took are in `not_converted` too. Entries are
+matched by name to the new system's loaded rules (`status: matched`) or kept as
+text. `locks.blocked` is true when a **non-GM** would shed a lock the new sheet
+cannot keep (see apply); the draft is still shown.
+
+**Error responses:** `403` not the GM or the character's player; `404` no sheet;
+`422` no AI (`"Converting a sheet needs the campaign's AI, and none is set up. …"`),
+the sheet is already for the campaign's system, the campaign has no system or
+the system has no sheet of this kind; `503` the model is unavailable or its
+answer could not be read (`"The AI could not convert this sheet. Nothing has changed. Try again."`).
+
+#### `POST …/sheet/convert/apply`
+
+Converts the page's sheet to the draft the person accepted. **The model is not
+asked again**: every value and entry is checked afresh.
+
+**Request body:** `{ "data": {path: value}, "entries": [{field, kind, name, fields}], "expected_version": 7, "replace": true }`
+
+The page's sheet row is moved to the new definition in place (a page has one
+sheet): its values and entries replaced, its hot half (resources, rolls) and
+overrides cleared, audiences and locks kept where the new definition has the
+path or group. The sheet as it was is written as a `conversion` version stamped
+with the old system, then the new one as another; versions carry `system_id`,
+and `GET …/versions` marks the old system's `{ "system": {id, short_name},
+"restorable": false }`. Restoring one is `409`. `source_ref.converted_from`
+keeps the old definition, sheet version, who and when, the old `source_ref`, the
+original `locked_paths` and `locks_not_kept`.
+
+**Response `200`:** `{ "committed": true, "sheet": SheetOut, "sheet_id", "version", "counts" }`
+
+**Error responses:** `403`; `409` `{detail, current}` when `expected_version` is
+stale; `409` when `replace` is not true (`"…Confirm to go on."`); `409` when a
+non-GM would shed a GM lock the new sheet cannot keep (a locked path or group
+the new definition lacks, a whole-sheet lock, or a definition-level lock the new
+definition does not declare): `"A GM locked parts of this sheet (…) that a … sheet
+can't keep. Ask your GM to convert it."` (a GM may); `422` a value no longer
+fits (`errors: [{path, message}]`) or nothing is left to convert.
 
 ---
 

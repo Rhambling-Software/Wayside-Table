@@ -289,6 +289,14 @@ class CharacterSheetVersion(Base):
         Text, nullable=False, default="", server_default=text("''")
     )
     definition_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: The game system these values were written under (#958): a conversion
+    #: changes the sheet's system, and a version of another system's can't be
+    #: put back. NULL reads as "the sheet's own system".
+    system_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("game_systems.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     data: Mapped[dict] = mapped_column(JSONB(astext_type=Text()), nullable=False)
     entries: Mapped[list] = mapped_column(JSONB(astext_type=Text()), nullable=False)
     overrides: Mapped[dict] = mapped_column(JSONB(astext_type=Text()), nullable=False)

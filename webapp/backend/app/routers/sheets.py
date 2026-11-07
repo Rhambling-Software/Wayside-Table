@@ -42,6 +42,7 @@ from app.models.game_system import GameSystem
 from app.models.sheet import SheetDefinition
 from app.models.user import User
 from app.schemas.sheets import (
+    ConvertApplyIn,
     CreationStart,
     EntryPost,
     FinishIn,
@@ -62,6 +63,7 @@ from app.services import sheet_definitions_service as defs
 from app.sheets.importers import ImportRefused, pathbuilder
 from app.services import (
     archive_zip,
+    sheet_convert,
     sheet_creation,
     sheet_import,
     sheet_levelup,
@@ -355,6 +357,82 @@ async def import_pathbuilder_pdf(
         expected_version=expected_version,
         replace=replace,
     )
+
+
+# ── Convert a sheet from another system (#958, IS-424, D5) ───────────────────
+
+
+@router.get("/{campaign_id}/lore/{entry_id}/sheet/convert")
+async def convert_offer(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Whether this page's sheet is offered a conversion into the campaign's
+    system, and if not why (``reason``); and whether the campaign has an AI to
+    do it. Changes nothing."""
+    try:
+        return _json(await sheet_convert.offer(db, campaign_id, entry_id, user))
+    except SheetError as exc:
+        return _error(exc)
+
+
+@router.post("/{campaign_id}/lore/{entry_id}/sheet/convert/draft")
+async def convert_draft(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Ask the campaign's AI to convert the page's sheet into the campaign's
+    system, and answer the draft with what converted (a confidence and a note
+    each), what did not, and the entries matched to the rules. **Saves
+    nothing**: 422 with no AI, with the same system, or no definition to
+    convert into; 503 when the model is unavailable."""
+    try:
+        return _json(await sheet_convert.draft(db, campaign_id, entry_id, user))
+    except SheetError as exc:
+        return _error(exc)
+
+
+@router.post("/{campaign_id}/lore/{entry_id}/sheet/convert/apply")
+async def convert_apply(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    payload: ConvertApplyIn,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Convert the page's sheet to the draft the person accepted. The model is
+    not asked again; every value is checked afresh. 409 when the sheet moved on
+    (``current`` is the sheet), or when ``replace`` is not true; 422 when
+    something no longer fits."""
+    try:
+        try:
+            out = await sheet_convert.apply(
+                db,
+                campaign_id,
+                entry_id,
+                user,
+                data=payload.data,
+                entries=payload.entries,
+                expected_version=payload.expected_version,
+                replace=payload.replace,
+            )
+        except SheetChanged as exc:
+            ctx = await sheet_service.open_page_sheet(db, campaign_id, entry_id, user)
+            return _json(
+                {
+                    "detail": exc.detail,
+                    "current": await sheet_service.sheet_out(db, ctx),
+                },
+                409,
+            )
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)
 
 
 # ── #13 Sheets this reader may add to (IS-433) ───────────────────────────────

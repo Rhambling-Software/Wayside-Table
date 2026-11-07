@@ -274,6 +274,25 @@ export const THE_PARTY_MAY_SEE = "the party may see";
 export const PLAYER_SIDE = "Player side";
 export const GM_SIDE = "GM side";
 
+/** Converting a sheet saved for another game (#958; IS-424, D5). */
+export const convertTitle = (from) => `This sheet is for ${from}`;
+export const convertBody = (to) =>
+  `The campaign plays ${to}. Convert it into a ${to} sheet, a draft for you to check made by the campaign's AI from what is here, or keep it as it is.`;
+export const convertInto = (to) => `Convert into ${to}, as a draft`;
+export const convertIntoMenu = (to) => `Convert into ${to}…`;
+export const KEEP_IT_AS_IT_IS = "Keep it as it is";
+export const ASKING_THE_AI = "Asking the AI to convert the sheet…";
+export const convertHeading = (name, to) => `Convert ${name} into ${to}`;
+export const CONVERT_THE_SHEET = "Convert the sheet";
+export const convertConsequence = (from, to) =>
+  `Converting replaces this page's ${from} sheet with a ${to} one. The ${from} sheet stays in its history, but can't be put back onto the new one.`;
+export const CONVERTED = "Converted";
+export const LEFT_AS_LOCKED = "Kept as the GM locked it";
+export const NOT_CONVERTED = "Not converted";
+export const LEFT_OUT = "Leave out";
+export const KEPT_AS_TEXT = "kept as text";
+export const NOTHING_TO_CONVERT = "Nothing from the old sheet fit, so there is nothing to convert.";
+
 // ── Things the app produces ───────────────────────────────────────────────────
 
 /**

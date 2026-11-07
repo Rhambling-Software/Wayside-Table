@@ -977,3 +977,25 @@ async def test_the_pdf_size_is_judged_before_the_file_is_held(api, world, db):
     assert r.status_code == 422
     r = await api("priya", "POST", url, json={"file": "x"})
     assert r.status_code == 422
+
+
+async def test_a_value_that_reads_the_same_is_not_listed_as_a_change(api, world, db):
+    """Re-importing the same build lists nothing that a person would see as
+    unchanged ("Rogue → Rogue"), while a real change still shows."""
+    page = await _world(db, world)
+    first = (await _post(api, "priya", page, tail="?commit=1", code="484225")).json()
+    assert first["committed"]
+    same = (await _post(api, "priya", page, code="484225")).json()
+    assert same["mode"] == "update"
+    assert [c for c in same["changes"] if str(c["from"]) == str(c["to"])] == []
+    moved = (await _post(api, "priya", page, _build(level=9), code="484225")).json()
+    assert {"path": "level", "label": "Level", "from": 8, "to": 9} in moved["changes"]
+
+
+def test_shown_reads_numbers_and_blanks_as_a_person_would():
+    from app.services.sheet_import import _shown
+
+    assert _shown(5) == _shown("5")
+    assert _shown(None) == _shown("") == ""
+    assert _shown("Rogue") == _shown(" Rogue ")
+    assert _shown(8) != _shown(9)

@@ -1,0 +1,57 @@
+/* Convert a sheet from another game (#958): the draft's review. */
+
+.cs__convert {
+  width: min(44rem, calc(100vw - var(--sp-4)));
+}
+
+.cs__cv {
+  display: grid;
+  gap: var(--sp-3);
+}
+
+/* A row: what was converted on the left, "Leave out" on the right, so the
+   checkboxes line up in one column at every width (the #1365 render check
+   found them dropping onto lines of their own on a phone). */
+.cs__cv .skl li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--sp-2) var(--sp-3);
+}
+
+.cs__cv .skl .n {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-2);
+  min-width: 0;
+}
+
+.cs__cv-in {
+  max-width: 100%;
+  min-height: 2.75rem; /* a touch target, WCAG 2.5.8 */
+}
+
+.cs__cv-in[type="number"] {
+  width: 6rem;
+}
+
+/* Long text takes the row's width and wraps. */
+.cs__cv-in--long {
+  flex-basis: 100%;
+  width: 100%;
+  resize: vertical;
+}
+
+.cs__cv label.rem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 2.75rem;
+}
+
+@media (max-width: 40rem) {
+  .cs__convert {
+    width: calc(100vw - var(--sp-3));
+  }
+}
