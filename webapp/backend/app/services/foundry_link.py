@@ -660,6 +660,9 @@ class FoundrySession:
 
     async def _hello(self, msg: dict) -> _Ident:
         world, user, module_version = self._identity(msg)
+        # The same rule as pairing: only a Gamemaster holds a link.
+        if user["role"] != GM_ROLE:
+            raise _Close(CLOSE_NOT_GM, MSG_NOT_GM)
         token = msg.get("token")
         if not isinstance(token, str) or not token:
             await self._reject("unpaired", MSG_UNPAIRED, CLOSE_UNPAIRED)
@@ -679,6 +682,9 @@ class FoundrySession:
                     .execution_options(populate_existing=True)
                 )
             ).first()
+            # A token is bound to the Foundry user it was made for.
+            if row is not None and row[0].foundry_user_id != user["id"]:
+                row = None
             if row is not None and not await _token_authorised(db, row[0], row[2]):
                 row = None
             if row is not None:
@@ -849,15 +855,16 @@ async def _token_authorised(
     db: AsyncSession, token: FoundryToken, campaign: Campaign
 ) -> bool:
     """A token works only while its campaign is live and the person whose code
-    paired it is still a GM of the campaign (or its owner). Otherwise it is
-    treated as revoked. A NULL pairer (their user was deleted) is not a GM."""
+    paired it is still a GM of the campaign. Otherwise it is treated as
+    revoked. A NULL pairer (their user was deleted) is not a GM."""
     if campaign.deleted_at is not None:
         return False
     pairer = token.paired_by_user_id
     if pairer is None:
         return False
-    if campaign.owner_id == pairer:
-        return True
+    # Owning the campaign is not enough: an owner who plays grants no content
+    # (require_owner), and pairing itself needs the GM role, so the token keeps
+    # working only while its pairer is still a GM.
     member = (
         await db.execute(
             select(CampaignMember)

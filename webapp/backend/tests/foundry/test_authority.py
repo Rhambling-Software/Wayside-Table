@@ -127,10 +127,48 @@ async def test_pairer_user_deleted_revokes_the_token(env, campaign, other_gm):
     await _assert_refused_at_hello(env, token)
 
 
-async def test_owner_pairing_survives_no_membership_row_change(env, campaign, gm_user):
-    """The owner's own token keeps working (owner is always authorised)."""
+async def test_owner_demoted_to_player_loses_their_own_token(env, campaign, gm_user):
+    """Owning the campaign is not enough: the pairer must still be a GM."""
+    from app.models.campaign import MemberRole
+
+    assert campaign.owner_id == gm_user.id
     _, ws, token = await pair(env, campaign, gm_user)
     await until(lambda: "holder" in ws.types())
-    ws.hang_up()
-    task, ws2 = await hello(env, token, u=fuser())
-    await until(lambda: "holder" in ws2.types())
+    async with env.reading() as db:
+        member = (
+            await db.execute(
+                select(CampaignMember).where(
+                    CampaignMember.campaign_id == campaign.id,
+                    CampaignMember.user_id == gm_user.id,
+                )
+            )
+        ).scalar_one()
+        member.role = MemberRole.player
+        await db.flush()
+    await until(lambda: ws.closed is not None)
+    assert ws.closed[0] == 4401 and ws.sent[-1]["code"] == "unpaired"
+    await _assert_refused_at_hello(env, token)
+
+
+async def test_hello_from_a_non_gamemaster_is_4403(env, campaign, gm_user):
+    _, ws0, token = await pair(env, campaign, gm_user)
+    ws0.hang_up()
+    task, ws = await hello(env, token, u=fuser(role=3))
+    await task
+    assert ws.closed[0] == 4403
+    assert "holder" not in ws.types()
+
+
+async def test_a_token_is_bound_to_its_foundry_user(env, campaign, gm_user):
+    _, ws0, token = await pair(env, campaign, gm_user)
+    ws0.hang_up()
+    task, ws = await hello(env, token, u=fuser("someone-else", "Mallory"))
+    await task
+    assert ws.sent[0]["code"] == "unpaired" and ws.closed[0] == 4401
+    assert (await _rows_names(env)) == ["Ryan"]
+
+
+async def _rows_names(env):
+    async with env.reading() as db:
+        rows = (await db.execute(select(FoundryToken))).scalars().all()
+        return [r.foundry_user_name for r in rows]

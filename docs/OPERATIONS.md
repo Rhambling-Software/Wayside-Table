@@ -88,6 +88,16 @@ nothing to do.
 
 TLS termination happens externally. Point your reverse proxy at the frontend HTTP port exposed by the Quest Board stack.
 
+**Foundry needs WebSockets and TLS (v5.0, #5).** Quest Board's Foundry module
+connects from the GM's open world to `wss://<your Quest Board>/api/foundry/ws`
+and holds that connection while the world is open. Your proxy must pass
+WebSocket upgrades on that path (Caddy and Traefik do by default; nginx needs
+`proxy_http_version 1.1` and the `Upgrade`/`Connection` headers, as
+`webapp/frontend/nginx.conf` already has for the stack's own nginx) and must not
+close an idle connection in under a minute. The module is served with your
+`APP_URL`, so set that to the public `https://` address: a Foundry page on
+`https` cannot open a plain `ws://` connection.
+
 #### Anonymous submissions and your logs
 
 Table rules & safety lets anyone in a campaign send the GMs a suggestion or a

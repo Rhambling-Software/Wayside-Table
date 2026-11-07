@@ -162,7 +162,8 @@ function onChange(state) {
 Hooks.once("init", registerSettings);
 
 Hooks.once("ready", () => {
-  if (!game.user.isGM) return; // a non-GM sees and opens nothing
+  // Only a full Gamemaster holds a link (the server refuses anyone else).
+  if (game.user.role !== 4) return;
 
   link = createLink({
     WebSocket: globalThis.WebSocket,
@@ -171,7 +172,7 @@ Hooks.once("ready", () => {
     now: () => Date.now(),
     url: QB.server,
     moduleVersion: QB.version,
-    isGM: () => game.user.isGM,
+    isGM: () => game.user.role === 4,
     role: () => game.user.role,
     identity: () => ({
       world: {
