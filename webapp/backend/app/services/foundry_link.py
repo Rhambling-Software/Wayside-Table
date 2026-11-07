@@ -1,0 +1,879 @@
+"""The Foundry connection: pairing, tokens, holder election, status, the socket (#5, #6).
+
+Contract: ``docs/design/foundry-connection.md``. Read it before changing a
+message, a Redis key, a close code or a timing here.
+
+Three rules this module keeps:
+
+* **The token is a secret.** ``secrets.token_urlsafe(32)``, stored only as its
+  sha256 hex, found by hash lookup, never logged, and sent exactly once, in the
+  ``paired`` frame. Nothing else in this module returns or logs it.
+* **No frame contents in logs.** A frame carries a token or a pairing code.
+  Only a message's ``type`` may be logged, and only at debug level.
+* **Redis is DB 0** through :mod:`app.redis_pool`; DB 1 and 2 are Celery's.
+
+The socket's behaviour lives in :class:`FoundrySession`, which is driven by any
+object with ``receive_text()``, ``send_text()`` and ``close(code, reason)``, a
+Redis client and a session factory, so the tests need no network. Its timings
+are a :class:`Timings` value for the same reason.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import io
+import json
+import logging
+import secrets
+import uuid
+import zipfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Protocol
+from urllib.parse import urlparse
+
+from redis.exceptions import RedisError
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.websockets import WebSocketDisconnect
+
+from app import redis_pool
+from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.foundry import FoundryToken, FoundryWorld
+from app.models.user import User
+from app.version import APP_VERSION
+
+logger = logging.getLogger(__name__)
+
+# ── Constants from the contract ──────────────────────────────────────────────
+
+PAIR_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+PAIR_CODE_LENGTH = 8
+PAIR_CODE_TTL_SECONDS = 600
+MAX_FRAME_BYTES = 64 * 1024
+GM_ROLE = 4
+
+CLOSE_PROTOCOL = 4400
+CLOSE_UNPAIRED = 4401
+CLOSE_NOT_GM = 4403
+CLOSE_OTHER_WORLD = 4409
+CLOSE_TOO_BIG = 1009
+CLOSE_GOING_AWAY = 1001
+CLOSE_SERVER_ERROR = 1011
+
+MSG_BAD_CODE = "That code didn't work. Make a new one in Quest Board."
+MSG_UNPAIRED = (
+    "This world isn't paired with Quest Board any more. "
+    "Pair it again from the campaign's settings."
+)
+MSG_NOT_GM = "Only a Gamemaster can pair this world."
+
+
+def pair_key(code: str) -> str:
+    return f"qb:foundry:pair:{code}"
+
+
+def holder_key(campaign_id: uuid.UUID | str) -> str:
+    return f"qb:foundry:holder:{campaign_id}"
+
+
+def standby_key(campaign_id: uuid.UUID | str) -> str:
+    return f"qb:foundry:standby:{campaign_id}"
+
+
+# Compare-and-set refresh and compare-and-delete release, on the holder's
+# ``conn`` id. The key's value is JSON; ``cjson`` is built into Redis.
+REFRESH_SCRIPT = (
+    "local v = redis.call('GET', KEYS[1])\n"
+    "if v then\n"
+    "  local d = cjson.decode(v)\n"
+    "  if d.conn == ARGV[1] then\n"
+    "    redis.call('EXPIRE', KEYS[1], tonumber(ARGV[2]))\n"
+    "    return 1\n"
+    "  end\n"
+    "end\n"
+    "return 0\n"
+)
+RELEASE_SCRIPT = (
+    "local v = redis.call('GET', KEYS[1])\n"
+    "if v then\n"
+    "  local d = cjson.decode(v)\n"
+    "  if d.conn == ARGV[1] then\n"
+    "    return redis.call('DEL', KEYS[1])\n"
+    "  end\n"
+    "end\n"
+    "return 0\n"
+)
+
+
+def redis_client():
+    """The Redis client (DB 0). A seam: tests replace this function."""
+    return redis_pool.client()
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# ── Tokens ───────────────────────────────────────────────────────────────────
+
+
+def new_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+# ── Pairing codes ────────────────────────────────────────────────────────────
+
+
+def normalise_code(raw: Any) -> str:
+    """The module accepts a code with or without the dash, in any case."""
+    if not isinstance(raw, str):
+        return ""
+    return raw.replace("-", "").replace(" ", "").upper()
+
+
+def _display_code(code: str) -> str:
+    return f"{code[:4]}-{code[4:]}"
+
+
+async def create_pairing_code(
+    redis, campaign_id: uuid.UUID, user_id: uuid.UUID
+) -> tuple[str, datetime]:
+    """A fresh single-use code, good for ten minutes. Older codes stay valid."""
+    payload = json.dumps({"campaign_id": str(campaign_id), "user_id": str(user_id)})
+    for _ in range(10):
+        code = "".join(secrets.choice(PAIR_ALPHABET) for _ in range(PAIR_CODE_LENGTH))
+        if await redis.set(pair_key(code), payload, nx=True, ex=PAIR_CODE_TTL_SECONDS):
+            expires = _utcnow() + timedelta(seconds=PAIR_CODE_TTL_SECONDS)
+            return _display_code(code), expires
+    raise RuntimeError("could not allocate a pairing code")
+
+
+async def consume_pairing_code(redis, raw_code: Any) -> dict | None:
+    """Spend a code (once). ``None`` when it is wrong, used or expired."""
+    code = normalise_code(raw_code)
+    if len(code) != PAIR_CODE_LENGTH or any(c not in PAIR_ALPHABET for c in code):
+        return None
+    value = await redis.getdel(pair_key(code))
+    if value is None:
+        return None
+    if isinstance(value, bytes):
+        value = value.decode()
+    try:
+        data = json.loads(value)
+        return {
+            "campaign_id": uuid.UUID(data["campaign_id"]),
+            "user_id": uuid.UUID(data["user_id"]),
+        }
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+# ── Worlds and tokens (database) ─────────────────────────────────────────────
+
+
+async def revoke_token(db: AsyncSession, token: FoundryToken) -> None:
+    token.revoked_at = _utcnow()
+    await db.flush()
+
+
+async def unpair_world(db: AsyncSession, campaign_id: uuid.UUID) -> None:
+    """Delete the campaign's world; its tokens go with it (ON DELETE CASCADE).
+    Open sockets notice at their next heartbeat and close with 4401."""
+    await db.execute(
+        delete(FoundryWorld).where(FoundryWorld.campaign_id == campaign_id)
+    )
+    await db.flush()
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _parse_holder(raw: Any) -> dict | None:
+    if raw is None:
+        return None
+    if isinstance(raw, bytes):
+        raw = raw.decode()
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+async def build_status(
+    db: AsyncSession, redis, campaign_id: uuid.UUID, *, can_unpair: bool
+) -> dict:
+    """The body of ``GET /api/campaigns/{id}/foundry``. Holds no token."""
+    world = (
+        await db.execute(
+            select(FoundryWorld).where(FoundryWorld.campaign_id == campaign_id)
+        )
+    ).scalar_one_or_none()
+
+    gms: list[dict] = []
+    if world is not None:
+        rows = (
+            await db.execute(
+                select(FoundryToken, User)
+                .outerjoin(User, User.id == FoundryToken.paired_by_user_id)
+                .where(
+                    FoundryToken.world_id == world.id,
+                    FoundryToken.revoked_at.is_(None),
+                )
+                .order_by(FoundryToken.created_at, FoundryToken.id)
+            )
+        ).all()
+        for token, paired_by in rows:
+            gms.append(
+                {
+                    "id": str(token.id),
+                    "foundry_user_name": token.foundry_user_name,
+                    "paired_by": (
+                        {
+                            "id": str(paired_by.id),
+                            "display_name": paired_by.effective_display_name,
+                        }
+                        if paired_by is not None
+                        else None
+                    ),
+                    "created_at": _iso(token.created_at),
+                    "last_seen_at": _iso(token.last_seen_at),
+                }
+            )
+
+    holder = None
+    standby = 0
+    try:
+        holder = _parse_holder(await redis.get(holder_key(campaign_id)))
+        standby = int(await redis.scard(standby_key(campaign_id)) or 0)
+    except RedisError:
+        logger.warning("Foundry status: Redis unavailable; reporting not connected")
+        holder, standby = None, 0
+
+    return {
+        "world": (
+            {
+                "world_id": world.world_id,
+                "world_title": world.world_title,
+                "system_id": world.system_id,
+                "system_version": world.system_version,
+                "core_version": world.core_version,
+                "module_version": world.module_version,
+                "paired_at": _iso(world.paired_at),
+                "last_seen_at": _iso(world.last_seen_at),
+            }
+            if world is not None
+            else None
+        ),
+        "link": {
+            "state": "connected" if holder else "not_connected",
+            "holder": (
+                {
+                    "foundry_user_name": holder.get("foundry_user_name"),
+                    "since": holder.get("since"),
+                }
+                if holder
+                else None
+            ),
+            "standby": standby,
+        },
+        "gms": gms,
+        "module": {"manifest_url": manifest_url(), "version": APP_VERSION},
+        "can_unpair": can_unpair,
+    }
+
+
+# ── The module: manifest and zip ─────────────────────────────────────────────
+
+MODULE_DIR = Path(__file__).resolve().parent.parent / "foundry" / "module"
+
+_zip_cache: dict[tuple[str, str, str], bytes] = {}
+
+
+def _app_url() -> str:
+    from app.config import settings
+
+    return settings.app_url.rstrip("/")
+
+
+def manifest_url() -> str:
+    return f"{_app_url()}/api/foundry/module.json"
+
+
+def socket_url() -> str:
+    parsed = urlparse(_app_url())
+    scheme = "wss" if parsed.scheme == "https" else "ws"
+    return f"{scheme}://{parsed.netloc}/api/foundry/ws"
+
+
+def build_manifest() -> dict:
+    base = _app_url()
+    return {
+        "id": "quest-board",
+        "title": "Quest Board",
+        "description": "Connects this world to your Quest Board campaign.",
+        "version": APP_VERSION,
+        "compatibility": {"minimum": "14", "verified": "14.369", "maximum": "14"},
+        "url": base,
+        "manifest": f"{base}/api/foundry/module.json",
+        "download": f"{base}/api/foundry/quest-board.zip",
+        "esmodules": ["scripts/main.js"],
+        "styles": ["styles/quest-board.css"],
+        "languages": [{"lang": "en", "name": "English", "path": "lang/en.json"}],
+    }
+
+
+def build_config_js() -> str:
+    return (
+        f"export const QB = {{ server: {json.dumps(socket_url())}, "
+        f"version: {json.dumps(APP_VERSION)} }};\n"
+    )
+
+
+_GENERATED = {"module.json", "scripts/config.js"}
+
+
+def build_module_zip() -> bytes:
+    """The module directory plus the generated manifest and config. Cached per
+    process; ``tests/`` folders and dotfiles are left out."""
+    key = (_app_url(), APP_VERSION, str(MODULE_DIR))
+    cached = _zip_cache.get(key)
+    if cached is not None:
+        return cached
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        if MODULE_DIR.is_dir():
+            for path in sorted(MODULE_DIR.rglob("*")):
+                if not path.is_file():
+                    continue
+                rel = path.relative_to(MODULE_DIR)
+                if any(
+                    p == "tests" or p.startswith(".") or p == "__pycache__"
+                    for p in rel.parts
+                ):
+                    continue
+                name = rel.as_posix()
+                if name in _GENERATED:
+                    continue
+                zf.write(path, name)
+        zf.writestr("module.json", json.dumps(build_manifest(), indent=2))
+        zf.writestr("scripts/config.js", build_config_js())
+    data = buf.getvalue()
+    _zip_cache.clear()
+    _zip_cache[key] = data
+    return data
+
+
+def clear_zip_cache() -> None:
+    _zip_cache.clear()
+
+
+# ── The socket session ───────────────────────────────────────────────────────
+
+
+class SocketLike(Protocol):
+    async def receive_text(self) -> str: ...
+    async def send_text(self, data: str) -> None: ...
+    async def close(self, code: int = 1000, reason: str | None = None) -> None: ...
+
+
+@dataclass(frozen=True)
+class Timings:
+    first_message: float = 10.0
+    heartbeat: float = 10.0
+    takeover_poll: float = 2.0
+    ping: float = 30.0
+    holder_ttl: int = 30
+    standby_ttl: int = 30
+    touch_interval: float = 60.0
+
+
+class _Close(Exception):
+    def __init__(self, code: int, reason: str = "") -> None:
+        self.code = code
+        self.reason = reason
+
+
+class _Gone(Exception):
+    """The peer went away; nothing more to send."""
+
+
+@dataclass
+class _Ident:
+    campaign_id: uuid.UUID
+    token_id: uuid.UUID
+    user_name: str
+
+
+def _text(value: Any, limit: int = 200) -> str:
+    return value[:limit] if isinstance(value, str) else ""
+
+
+class FoundrySession:
+    """One module connection, from its first frame to its close."""
+
+    def __init__(
+        self,
+        ws: SocketLike,
+        *,
+        session_factory: Callable[[], Any],
+        redis,
+        timings: Timings | None = None,
+        now: Callable[[], datetime] = _utcnow,
+        origin: str | None = None,
+    ) -> None:
+        self.ws = ws
+        self._session_factory = session_factory
+        self.redis = redis
+        self.t = timings or Timings()
+        self._now = now
+        self.origin = origin
+        self.conn = uuid.uuid4().hex
+        self.is_holder = False
+        self._ident: _Ident | None = None
+        self._db_lock = asyncio.Lock()
+
+    # -- plumbing -------------------------------------------------------------
+
+    @contextlib.asynccontextmanager
+    async def _db(self):
+        # One connection serves the receiver, heartbeat and takeover tasks.
+        async with self._db_lock:
+            async with self._session_factory() as session:
+                yield session
+
+    async def _recv(self) -> str:
+        try:
+            text = await self.ws.receive_text()
+        except WebSocketDisconnect:
+            raise _Gone()
+        except Exception:
+            # A binary frame, or a transport error: not our protocol.
+            raise _Close(CLOSE_PROTOCOL, "Text frames only.")
+        if len(text.encode("utf-8")) > MAX_FRAME_BYTES:
+            raise _Close(CLOSE_TOO_BIG, "Frame too large.")
+        return text
+
+    async def _send(self, obj: dict) -> None:
+        try:
+            await self.ws.send_text(json.dumps(obj))
+        except Exception:
+            raise _Gone()
+
+    async def _reject(self, code: str, message: str, close_code: int) -> None:
+        await self._send({"type": "error", "code": code, "message": message})
+        raise _Close(close_code, code)
+
+    @staticmethod
+    def _parse(raw: str) -> dict:
+        try:
+            msg = json.loads(raw)
+        except ValueError:
+            raise _Close(CLOSE_PROTOCOL, "Not JSON.")
+        if not isinstance(msg, dict) or not isinstance(msg.get("type"), str):
+            raise _Close(CLOSE_PROTOCOL, "Not a message.")
+        return msg
+
+    async def _close(self, code: int, reason: str) -> None:
+        with contextlib.suppress(Exception):
+            await self.ws.close(code=code, reason=reason)
+
+    # -- entry point ----------------------------------------------------------
+
+    async def run(self) -> None:
+        try:
+            try:
+                raw = await asyncio.wait_for(self._recv(), self.t.first_message)
+            except asyncio.TimeoutError:
+                raise _Close(CLOSE_PROTOCOL, "No first message.")
+            msg = self._parse(raw)
+            kind = msg["type"]
+            if kind == "pair":
+                ident = await self._pair(msg)
+            elif kind == "hello":
+                ident = await self._hello(msg)
+            else:
+                raise _Close(CLOSE_PROTOCOL, "Expected pair or hello.")
+            self._ident = ident
+            await self._serve(ident)
+        except _Close as c:
+            await self._close(c.code, c.reason)
+        except _Gone:
+            pass
+        except asyncio.CancelledError:
+            await self._close(CLOSE_GOING_AWAY, "Server going away.")
+            raise
+        except Exception:
+            logger.exception("Foundry socket failed")
+            await self._close(CLOSE_SERVER_ERROR, "Server error.")
+        finally:
+            await self._cleanup()
+
+    # -- first message --------------------------------------------------------
+
+    def _identity(self, msg: dict) -> tuple[dict, dict, str]:
+        world, user = msg.get("world"), msg.get("user")
+        if not isinstance(world, dict) or not isinstance(user, dict):
+            raise _Close(CLOSE_PROTOCOL, "Missing world or user.")
+        w = {
+            "id": _text(world.get("id")),
+            "title": _text(world.get("title")),
+            "system_id": _text(world.get("system_id")),
+            "system_version": _text(world.get("system_version")),
+            "core_version": _text(world.get("core_version")),
+        }
+        u = {
+            "id": _text(user.get("id")),
+            "name": _text(user.get("name")),
+            "role": user.get("role"),
+        }
+        if not w["id"] or not u["id"]:
+            raise _Close(CLOSE_PROTOCOL, "Missing world or user id.")
+        return w, u, _text(msg.get("module_version"))
+
+    async def _pair(self, msg: dict) -> _Ident:
+        world, user, module_version = self._identity(msg)
+        # Role first, so a player's attempt does not spend the code.
+        if user["role"] != GM_ROLE:
+            raise _Close(CLOSE_NOT_GM, MSG_NOT_GM)
+
+        spent = await consume_pairing_code(self.redis, msg.get("code"))
+        if spent is None:
+            await self._reject("bad_code", MSG_BAD_CODE, CLOSE_UNPAIRED)
+
+        token = new_token()
+        bad = False
+        other_title: str | None = None
+        ident: _Ident | None = None
+        campaign_name = ""
+        async with self._db() as db:
+            campaign = await db.get(Campaign, spent["campaign_id"])
+            still_gm = False
+            if campaign is not None and campaign.deleted_at is None:
+                still_gm = (
+                    await db.execute(
+                        select(CampaignMember).where(
+                            CampaignMember.campaign_id == campaign.id,
+                            CampaignMember.user_id == spent["user_id"],
+                            CampaignMember.role == MemberRole.gm,
+                        )
+                    )
+                ).scalar_one_or_none() is not None
+            if not still_gm:
+                bad = True
+            else:
+                existing = (
+                    await db.execute(
+                        select(FoundryWorld).where(
+                            FoundryWorld.campaign_id == campaign.id
+                        )
+                    )
+                ).scalar_one_or_none()
+                if existing is not None and existing.world_id != world["id"]:
+                    other_title = existing.world_title
+                else:
+                    other_title = None
+                    now = self._now()
+                    if existing is None:
+                        existing = FoundryWorld(
+                            campaign_id=campaign.id,
+                            world_id=world["id"],
+                            world_title=world["title"],
+                            system_id=world["system_id"],
+                            system_version=world["system_version"],
+                            core_version=world["core_version"],
+                            module_version=module_version,
+                            paired_at=now,
+                            paired_by_user_id=spent["user_id"],
+                        )
+                        db.add(existing)
+                        await db.flush()
+                    else:
+                        self._apply_world(existing, world, module_version)
+                    # Re-pairing replaces the same Foundry user's earlier token
+                    # only when this code's user made it, or owns the campaign.
+                    # foundry_user_id is client-supplied, so it must never let
+                    # one GM knock out a colleague's pairing.
+                    replace = FoundryToken.world_id == existing.id
+                    replace = (
+                        replace
+                        & (FoundryToken.foundry_user_id == user["id"])
+                        & FoundryToken.revoked_at.is_(None)
+                    )
+                    if campaign.owner_id != spent["user_id"]:
+                        replace = replace & (
+                            FoundryToken.paired_by_user_id == spent["user_id"]
+                        )
+                    await db.execute(delete(FoundryToken).where(replace))
+                    row = FoundryToken(
+                        world_id=existing.id,
+                        campaign_id=campaign.id,
+                        token_hash=hash_token(token),
+                        foundry_user_id=user["id"],
+                        foundry_user_name=user["name"],
+                        paired_by_user_id=spent["user_id"],
+                        created_at=now,
+                        last_seen_at=now,
+                    )
+                    existing.last_seen_at = now
+                    db.add(row)
+                    await db.flush()
+                    await db.commit()
+                    ident = _Ident(campaign.id, row.id, user["name"])
+                    campaign_name = campaign.name
+        if bad:
+            await self._reject("bad_code", MSG_BAD_CODE, CLOSE_UNPAIRED)
+        if other_title is not None:
+            await self._reject(
+                "other_world", _other_world_message(other_title), CLOSE_OTHER_WORLD
+            )
+
+        assert ident is not None
+        # The one place the token leaves this process.
+        await self._send(
+            {
+                "type": "paired",
+                "token": token,
+                "campaign": {"id": str(ident.campaign_id), "name": campaign_name},
+            }
+        )
+        return ident
+
+    @staticmethod
+    def _apply_world(row: FoundryWorld, world: dict, module_version: str) -> None:
+        row.world_title = world["title"]
+        row.system_id = world["system_id"]
+        row.system_version = world["system_version"]
+        row.core_version = world["core_version"]
+        row.module_version = module_version
+
+    async def _hello(self, msg: dict) -> _Ident:
+        world, user, module_version = self._identity(msg)
+        token = msg.get("token")
+        if not isinstance(token, str) or not token:
+            await self._reject("unpaired", MSG_UNPAIRED, CLOSE_UNPAIRED)
+        digest = hash_token(token)
+        other_title: str | None = None
+        ident: _Ident | None = None
+        async with self._db() as db:
+            row = (
+                await db.execute(
+                    select(FoundryToken, FoundryWorld, Campaign)
+                    .join(FoundryWorld, FoundryWorld.id == FoundryToken.world_id)
+                    .join(Campaign, Campaign.id == FoundryToken.campaign_id)
+                    .where(
+                        FoundryToken.token_hash == digest,
+                        FoundryToken.revoked_at.is_(None),
+                    )
+                    .execution_options(populate_existing=True)
+                )
+            ).first()
+            if row is not None and not await _token_authorised(db, row[0], row[2]):
+                row = None
+            if row is not None:
+                tok, w, _campaign = row
+                if w.world_id != world["id"]:
+                    other_title = w.world_title
+                else:
+                    self._apply_world(w, world, module_version)
+                    if user["name"]:
+                        tok.foundry_user_name = user["name"]
+                    now = self._now()
+                    tok.last_seen_at = now
+                    w.last_seen_at = now
+                    await db.commit()
+                    ident = _Ident(tok.campaign_id, tok.id, tok.foundry_user_name)
+        if row is None:
+            await self._reject("unpaired", MSG_UNPAIRED, CLOSE_UNPAIRED)
+        if other_title is not None:
+            await self._reject(
+                "other_world", _other_world_message(other_title), CLOSE_OTHER_WORLD
+            )
+        assert ident is not None
+        return ident
+
+    # -- holder election ------------------------------------------------------
+
+    def _holder_value(self, ident: _Ident) -> str:
+        return json.dumps(
+            {
+                "conn": self.conn,
+                "token_id": str(ident.token_id),
+                "foundry_user_name": ident.user_name,
+                "since": self._now().isoformat(),
+            }
+        )
+
+    async def _try_hold(self, ident: _Ident) -> bool:
+        won = await self.redis.set(
+            holder_key(ident.campaign_id),
+            self._holder_value(ident),
+            nx=True,
+            ex=self.t.holder_ttl,
+        )
+        if won:
+            self.is_holder = True
+            await self.redis.srem(standby_key(ident.campaign_id), self.conn)
+            return True
+        return False
+
+    async def _enter_standby(self, ident: _Ident) -> None:
+        self.is_holder = False
+        held = _parse_holder(await self.redis.get(holder_key(ident.campaign_id))) or {}
+        await self._send(
+            {"type": "standby", "held_by": held.get("foundry_user_name") or ""}
+        )
+        await self._mark_standby(ident)
+
+    async def _mark_standby(self, ident: _Ident) -> None:
+        key = standby_key(ident.campaign_id)
+        await self.redis.sadd(key, self.conn)
+        await self.redis.expire(key, self.t.standby_ttl)
+
+    async def _serve(self, ident: _Ident) -> None:
+        if await self._try_hold(ident):
+            await self._send({"type": "holder"})
+        else:
+            await self._enter_standby(ident)
+
+        tasks = [
+            asyncio.create_task(self._receiver()),
+            asyncio.create_task(self._heartbeat(ident)),
+            asyncio.create_task(self._takeover(ident)),
+        ]
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()  # re-raise _Close / _Gone
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _receiver(self) -> None:
+        while True:
+            msg = self._parse(await self._recv())
+            kind = msg["type"]
+            if kind != "pong":
+                # Reserved for later slices. The type only, never the content.
+                logger.debug("Foundry frame ignored: type=%s", kind[:40])
+
+    async def _takeover(self, ident: _Ident) -> None:
+        while True:
+            await asyncio.sleep(self.t.takeover_poll)
+            if not self.is_holder and await self._try_hold(ident):
+                await self._send({"type": "holder"})
+
+    async def _heartbeat(self, ident: _Ident) -> None:
+        loop = asyncio.get_running_loop()
+        last_ping = loop.time()
+        while True:
+            await asyncio.sleep(self.t.heartbeat)
+            if not await self._token_still_good(ident):
+                await self._send(
+                    {"type": "error", "code": "unpaired", "message": MSG_UNPAIRED}
+                )
+                raise _Close(CLOSE_UNPAIRED, "unpaired")
+            if self.is_holder:
+                ok = await self.redis.eval(
+                    REFRESH_SCRIPT,
+                    1,
+                    holder_key(ident.campaign_id),
+                    self.conn,
+                    self.t.holder_ttl,
+                )
+                if not ok and not await self._try_hold(ident):
+                    await self._enter_standby(ident)
+            else:
+                await self._mark_standby(ident)
+            if loop.time() - last_ping >= self.t.ping:
+                last_ping = loop.time()
+                await self._send({"type": "ping"})
+
+    async def _token_still_good(self, ident: _Ident) -> bool:
+        async with self._db() as db:
+            row = (
+                await db.execute(
+                    select(FoundryToken, Campaign)
+                    .join(Campaign, Campaign.id == FoundryToken.campaign_id)
+                    .where(FoundryToken.id == ident.token_id)
+                    .execution_options(populate_existing=True)
+                )
+            ).first()
+            if row is None:
+                return False
+            tok, campaign = row
+            if tok.revoked_at is not None:
+                return False
+            if not await _token_authorised(db, tok, campaign):
+                return False
+            now = self._now()
+            if (
+                tok.last_seen_at is None
+                or (now - tok.last_seen_at).total_seconds() >= self.t.touch_interval
+            ):
+                tok.last_seen_at = now
+                world = await db.get(FoundryWorld, tok.world_id)
+                if world is not None:
+                    world.last_seen_at = now
+                await db.commit()
+            return True
+
+    async def _cleanup(self) -> None:
+        ident = self._ident
+        if ident is None:
+            return
+        try:
+            if self.is_holder:
+                await self.redis.eval(
+                    RELEASE_SCRIPT, 1, holder_key(ident.campaign_id), self.conn
+                )
+            await self.redis.srem(standby_key(ident.campaign_id), self.conn)
+        except Exception:
+            logger.warning("Foundry socket cleanup could not reach Redis")
+        self.is_holder = False
+
+
+async def _token_authorised(
+    db: AsyncSession, token: FoundryToken, campaign: Campaign
+) -> bool:
+    """A token works only while its campaign is live and the person whose code
+    paired it is still a GM of the campaign (or its owner). Otherwise it is
+    treated as revoked. A NULL pairer (their user was deleted) is not a GM."""
+    if campaign.deleted_at is not None:
+        return False
+    pairer = token.paired_by_user_id
+    if pairer is None:
+        return False
+    if campaign.owner_id == pairer:
+        return True
+    member = (
+        await db.execute(
+            select(CampaignMember)
+            .where(
+                CampaignMember.campaign_id == campaign.id,
+                CampaignMember.user_id == pairer,
+                CampaignMember.role == MemberRole.gm,
+            )
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    return member is not None
+
+
+def _other_world_message(title: str) -> str:
+    return (
+        f"This campaign is paired with another world ({title}). "
+        "Its owner can unpair it in Quest Board."
+    )

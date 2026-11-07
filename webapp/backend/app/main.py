@@ -42,6 +42,7 @@ from app.routers import (
     content_packs,
     discussions,
     email,
+    foundry,
     game_systems,
     invites,
     maps,
@@ -225,6 +226,7 @@ app.include_router(sheets.definitions_router, prefix="/api", tags=["sheets"])
 # that does not require a session.
 app.include_router(invites.router, prefix="/api/invites", tags=["invites"])
 app.include_router(game_systems.router, prefix="/api", tags=["game-systems"])
+app.include_router(foundry.router, prefix="/api", tags=["foundry"])
 # Content packs (#553). One router at /api rather than a prefix of its own: its
 # paths deliberately span /api/content-packs, /api/game-systems/…/reference,
 # /api/reference/…, /api/admin/… and /api/campaigns/…, because they are one
