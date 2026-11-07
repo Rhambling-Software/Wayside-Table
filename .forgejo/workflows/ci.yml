@@ -322,7 +322,7 @@ jobs:
         uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Tests
-        run: docker run --rm -v "$PWD:/w" -w /w node:24-alpine node --test webapp/backend/app/foundry/module/tests/
+        run: docker run --rm -v "$PWD:/w" -w /w node:24-alpine node --test "webapp/backend/app/foundry/module/tests/*.test.js"
 
   # Cross-component gate: the backend and bot each carry version constants that
   # CLAUDE.md requires be bumped on both sides in the same commit. Nothing

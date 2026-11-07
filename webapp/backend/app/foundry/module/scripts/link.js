@@ -44,7 +44,7 @@ export function createLink(deps) {
   let socket = null;
   let retryTimer = null;
   let attempt = 0;
-  let openedAt = 0;
+  let openedAt = null;
   let serverError = null; // the last error frame's message, shown as sent
   let state = { status: State.NOT_CONNECTED, heldBy: null, message: "", messageKey: "" };
 
@@ -120,8 +120,8 @@ export function createLink(deps) {
   function onClose(ws, code) {
     if (ws !== socket) return;
     socket = null;
-    if (openedAt && now() - openedAt >= STABLE_AFTER_MS) attempt = 0;
-    openedAt = 0;
+    if (openedAt !== null && now() - openedAt >= STABLE_AFTER_MS) attempt = 0;
+    openedAt = null;
     const why = serverError ? { message: serverError } : null;
     if (code === 4401) {
       setToken("");
