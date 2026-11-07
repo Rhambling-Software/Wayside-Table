@@ -15,7 +15,7 @@ async def _two(env, campaign, gm_user):
 
 
 async def test_first_is_holder_second_is_standby(env, campaign, gm_user):
-    _, ws_a, _, ws_b = (await _two(env, campaign, gm_user))
+    _, ws_a, _, ws_b = await _two(env, campaign, gm_user)
     assert "standby" not in ws_a.types()
     standby = next(m for m in ws_b.sent if m["type"] == "standby")
     assert standby["held_by"] == "Ryan"
@@ -77,7 +77,9 @@ async def test_holder_that_lost_its_key_steps_down(env, campaign, gm_user):
     key = foundry_link.holder_key(campaign.id)
     # Someone else now holds it.
     await env.redis.delete(key)
-    await env.redis.set(key, json.dumps({"conn": "usurper", "foundry_user_name": "Zed"}))
+    await env.redis.set(
+        key, json.dumps({"conn": "usurper", "foundry_user_name": "Zed"})
+    )
     await until(lambda: "standby" in ws_a.types())
     assert [m for m in ws_a.sent if m["type"] == "standby"][-1]["held_by"] == "Zed"
 

@@ -4,7 +4,6 @@ import io
 import json
 import zipfile
 
-import pytest
 import pytest_asyncio
 from sqlalchemy import select
 
@@ -61,7 +60,9 @@ async def test_pairing_code_created_for_gm(env, campaign, gm_client, gm_user):
 
 async def test_pairing_code_is_rate_limited(campaign, gm_client):
     codes = [
-        (await gm_client.post(f"/api/campaigns/{campaign.id}/foundry/pairing-code")).status_code
+        (
+            await gm_client.post(f"/api/campaigns/{campaign.id}/foundry/pairing-code")
+        ).status_code
         for _ in range(11)
     ]
     assert codes[:10] == [201] * 10
@@ -99,7 +100,9 @@ async def test_status_counts_standby(env, campaign, gm_user, gm_client):
     from tests.foundry.conftest import until
 
     await pair(env, campaign, gm_user, timings=QUIET)
-    _, ws_b, _ = await pair(env, campaign, gm_user, u=fuser("fu2", "Sam"), timings=QUIET)
+    _, ws_b, _ = await pair(
+        env, campaign, gm_user, u=fuser("fu2", "Sam"), timings=QUIET
+    )
     await until(lambda: "standby" in ws_b.types())
     body = (await gm_client.get(f"/api/campaigns/{campaign.id}/foundry")).json()
     assert body["link"]["standby"] == 1 and len(body["gms"]) == 2
@@ -123,7 +126,11 @@ async def test_unpair_is_owner_only_and_deletes_tokens(
 async def test_unpair_refused_to_a_gm_who_is_not_owner(
     env, db, campaign, gm_user, player_user, player_client
 ):
-    db.add(CampaignMember(campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.gm))
+    db.add(
+        CampaignMember(
+            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.gm
+        )
+    )
     await db.flush()
     r = await player_client.delete(f"/api/campaigns/{campaign.id}/foundry")
     assert r.status_code == 403
@@ -132,7 +139,11 @@ async def test_unpair_refused_to_a_gm_who_is_not_owner(
 async def test_non_owner_gm_cannot_see_unpair(
     env, db, campaign, player_user, player_client
 ):
-    db.add(CampaignMember(campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.gm))
+    db.add(
+        CampaignMember(
+            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.gm
+        )
+    )
     await db.flush()
     r = await player_client.get(f"/api/campaigns/{campaign.id}/foundry")
     assert r.status_code == 200 and r.json()["can_unpair"] is False
@@ -150,8 +161,11 @@ async def _second_gm_token(env, db, campaign, gm_user, other_gm):
 @pytest_asyncio.fixture
 async def other_gm(db, campaign):
     user = User(
-        oidc_sub="gm2", oidc_issuer="http://test-issuer", display_name="Other GM",
-        email="gm2@test.example", is_admin=False,
+        oidc_sub="gm2",
+        oidc_issuer="http://test-issuer",
+        display_name="Other GM",
+        email="gm2@test.example",
+        is_admin=False,
     )
     db.add(user)
     await db.flush()
@@ -221,7 +235,11 @@ async def test_manifest_is_public_and_per_server(anon_client, monkeypatch):
     assert r.status_code == 200
     m = r.json()
     assert m["id"] == "quest-board" and m["version"] == APP_VERSION
-    assert m["compatibility"] == {"minimum": "14", "verified": "14.369", "maximum": "14"}
+    assert m["compatibility"] == {
+        "minimum": "14",
+        "verified": "14.369",
+        "maximum": "14",
+    }
     assert m["manifest"] == "https://qb.example.org/api/foundry/module.json"
     assert m["download"] == "https://qb.example.org/api/foundry/quest-board.zip"
     assert m["esmodules"] == ["scripts/main.js"]
@@ -254,7 +272,12 @@ async def test_zip_has_generated_files_and_no_tests_or_dotfiles(
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
     z = _zip(r)
     names = set(z.namelist())
-    assert names == {"module.json", "scripts/config.js", "scripts/main.js", "lang/en.json"}
+    assert names == {
+        "module.json",
+        "scripts/config.js",
+        "scripts/main.js",
+        "lang/en.json",
+    }
     assert not any("tests" in n or n.startswith(".") for n in names)
     assert z.read("scripts/config.js").decode() == (
         f'export const QB = {{ server: "wss://qb.example.org:8443/api/foundry/ws", '

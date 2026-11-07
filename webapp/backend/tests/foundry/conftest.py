@@ -31,7 +31,9 @@ FAST = Timings(
 
 # Heartbeats far apart, for tests that also make HTTP requests on the shared
 # database session (two tasks must not use one connection at once).
-QUIET = Timings(**{**FAST.__dict__, "heartbeat": 60.0, "takeover_poll": 60.0, "ping": 600.0})
+QUIET = Timings(
+    **{**FAST.__dict__, "heartbeat": 60.0, "takeover_poll": 60.0, "ping": 600.0}
+)
 
 
 class ClockedRedis:

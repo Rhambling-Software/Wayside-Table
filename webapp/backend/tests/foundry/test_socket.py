@@ -12,7 +12,6 @@ from tests.foundry.conftest import (
     FakeSocket,
     fuser,
     hello,
-    hello_msg,
     pair,
     pair_msg,
     until,
@@ -80,7 +79,9 @@ async def test_bad_code_error_then_4401(env, campaign, gm_user):
     ws.feed(pair_msg("ZZZZ-ZZZZ"))
     await task
     assert ws.sent[0]["type"] == "error" and ws.sent[0]["code"] == "bad_code"
-    assert ws.sent[0]["message"] == "That code didn't work. Make a new one in Quest Board."
+    assert (
+        ws.sent[0]["message"] == "That code didn't work. Make a new one in Quest Board."
+    )
     assert ws.closed[0] == 4401
 
 

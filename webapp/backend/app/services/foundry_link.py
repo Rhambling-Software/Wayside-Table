@@ -188,7 +188,9 @@ async def revoke_token(db: AsyncSession, token: FoundryToken) -> None:
 async def unpair_world(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     """Delete the campaign's world; its tokens go with it (ON DELETE CASCADE).
     Open sockets notice at their next heartbeat and close with 4401."""
-    await db.execute(delete(FoundryWorld).where(FoundryWorld.campaign_id == campaign_id))
+    await db.execute(
+        delete(FoundryWorld).where(FoundryWorld.campaign_id == campaign_id)
+    )
     await db.flush()
 
 
@@ -356,7 +358,10 @@ def build_module_zip() -> bytes:
                 if not path.is_file():
                     continue
                 rel = path.relative_to(MODULE_DIR)
-                if any(p == "tests" or p.startswith(".") or p == "__pycache__" for p in rel.parts):
+                if any(
+                    p == "tests" or p.startswith(".") or p == "__pycache__"
+                    for p in rel.parts
+                ):
                     continue
                 name = rel.as_posix()
                 if name in _GENERATED:
@@ -623,7 +628,9 @@ class FoundrySession:
         if bad:
             await self._reject("bad_code", MSG_BAD_CODE, CLOSE_UNPAIRED)
         if other_title is not None:
-            await self._reject("other_world", _other_world_message(other_title), CLOSE_OTHER_WORLD)
+            await self._reject(
+                "other_world", _other_world_message(other_title), CLOSE_OTHER_WORLD
+            )
 
         assert ident is not None
         # The one place the token leaves this process.
@@ -679,7 +686,9 @@ class FoundrySession:
         if row is None:
             await self._reject("unpaired", MSG_UNPAIRED, CLOSE_UNPAIRED)
         if other_title is not None:
-            await self._reject("other_world", _other_world_message(other_title), CLOSE_OTHER_WORLD)
+            await self._reject(
+                "other_world", _other_world_message(other_title), CLOSE_OTHER_WORLD
+            )
         assert ident is not None
         return ident
 
@@ -793,9 +802,10 @@ class FoundrySession:
             if tok is None or tok.revoked_at is not None:
                 return False
             now = self._now()
-            if tok.last_seen_at is None or (
-                now - tok.last_seen_at
-            ).total_seconds() >= self.t.touch_interval:
+            if (
+                tok.last_seen_at is None
+                or (now - tok.last_seen_at).total_seconds() >= self.t.touch_interval
+            ):
                 tok.last_seen_at = now
                 world = await db.get(FoundryWorld, tok.world_id)
                 if world is not None:
