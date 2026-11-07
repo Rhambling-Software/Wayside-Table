@@ -143,12 +143,17 @@ export function UpdateToVersion({ campaignId, sheet, onUpdate }) {
           </>
         }
       >
-        {`Version ${latest} is ready. ${hasChanges ? `It would change: ${preview.summary}. ` : ""}${UPDATE_STAYS_READABLE}`}
+        {hasChanges
+          ? `Version ${latest} is ready. It would change: ${preview.summary}. ${UPDATE_STAYS_READABLE}`
+          : `Version ${latest} is ready. ${NOTHING_TO_CHANGE}`}
       </Banner>
       {showing && hasChanges && (
-        <section id="cs-update-changes" className="csg" aria-label={`${WHAT_CHANGES} in version ${latest}`}>
+        // A plain box: the table inside is already a region named by its
+        // caption, and a second region of the same name is axe's
+        // landmark-unique (the #1364 render check).
+        <div id="cs-update-changes" className="csg">
           <Changes preview={preview} caption={`${WHAT_CHANGES} in version ${latest}`} />
-        </section>
+        </div>
       )}
       <Modal
         open={asking}

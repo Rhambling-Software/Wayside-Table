@@ -93,6 +93,14 @@ describe("when it is offered", () => {
     open();
     expect(await screen.findByRole("button", { name: "Update to version 2" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "What changes" })).toBeNull();
+    expect(screen.getByText(/Version 2 is ready\. Nothing on this sheet needs to change\./)).toBeInTheDocument();
+  });
+
+  it("opens what changes as one named region, not two of the same name", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole("button", { name: "What changes" }));
+    expect(screen.getAllByRole("region", { name: "What changes in version 2" })).toHaveLength(1);
   });
 });
 
