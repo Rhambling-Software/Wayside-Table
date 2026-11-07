@@ -350,7 +350,7 @@ export function NotificationsSection({ state }) {
         onDay={onDay}
       />
 
-      <h3>Per campaign</h3>
+      <h2>Per campaign</h2>
       {live.length === 0 ? (
         <p className="muted">You are not in a campaign yet.</p>
       ) : (

@@ -45,7 +45,10 @@
 /* A list or a grid is the end of what the heading above it introduced, so the
    next heading needs the air rather than the block. */
 .qb-you .sec .list + h3,
-.qb-you .sec .nbox + h3 {
+.qb-you .sec .nbox + h3,
+/* Notifications' "Per campaign" is an h2 (it follows the page's h1 directly,
+   #1360); `.sec > h2` already gives it h3's size, and this its air. */
+.qb-you .sec .nbox + h2 {
   margin-top: var(--sp-6);
 }
 /* …but a section that opens on a sub-heading has the section's own air above
