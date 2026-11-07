@@ -139,9 +139,21 @@ function Edit({ row, onChange }) {
     );
   }
   if (spec.type === "str" || spec.type === "text" || spec.type === "enum") {
-    return (
-      <input {...common} type="text" className="cs__cv-in" value={String(row.value)} onChange={(e) => onChange(e.target.value)} />
-    );
+    const text = String(row.value);
+    // A long value is a textarea, so the whole of what is being accepted can be
+    // read (the #1365 render check found one cut off at "Guild artisan with a…").
+    if (spec.type === "text" || text.length > 40) {
+      return (
+        <textarea
+          {...common}
+          className="cs__cv-in cs__cv-in--long"
+          rows={Math.min(4, Math.max(2, Math.ceil(text.length / 40)))}
+          value={text}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      );
+    }
+    return <input {...common} type="text" className="cs__cv-in" value={text} onChange={(e) => onChange(e.target.value)} />;
   }
   return <span>{row.display}</span>;
 }
@@ -217,6 +229,7 @@ export function ConvertDraft({ campaignId, entryId, name, offer, flush, onConver
       onClose={close}
       title={convertHeading(name, to)}
       className="cs__convert"
+      stickyFoot
       actions={
         <>
           <Button onClick={close} disabled={apply.busy}>
@@ -334,8 +347,10 @@ export function ConvertDraft({ campaignId, entryId, name, offer, flush, onConver
                 {draft.report.not_converted.map((n, i) => (
                   <li key={`${n.source}:${i}`}>
                     <span className="n">
-                      <b>{n.source}</b>
-                      {n.value !== null && n.value !== undefined && n.value !== "" ? `: ${String(n.value)}` : ""}{" "}
+                      <span>
+                        <b>{n.source}</b>
+                        {n.value !== null && n.value !== undefined && n.value !== "" ? `: ${String(n.value)}` : ""}
+                      </span>{" "}
                       <span className="rem">{n.reason}</span>
                     </span>
                   </li>
