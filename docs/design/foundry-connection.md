@@ -125,7 +125,7 @@ must arrive within 10 s, or the server closes with 4400.
 **Heartbeat:** every 10 s each connection, holder or standby, re-checks its token
 in the database (revoked or deleted: send `unpaired`, close 4401), and every
 30 s the server sends `{"type":"ping"}`. The module answers `{"type":"pong"}`.
-`last_seen_at` on the token and the world is written at most once a minute.
+`last_seen_at` on the token and the world is written at most once a minute. A client that freezes without closing (no FIN or RST) is caught by uvicorn's own WebSocket keepalive (20 s ping, 20 s timeout): the live check on docker-test saw it close `1011` about 29 s after the freeze, and the standby took over. The text ping only keeps proxies from timing the connection out.
 
 **Reserved for later slices** (this slice ignores them and logs their type at
 debug level, never their content):
