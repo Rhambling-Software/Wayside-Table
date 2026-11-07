@@ -3,7 +3,7 @@
  * is the contract; the routes are numbered as in the build contract §3.8.
  */
 
-import { request } from "./client.js";
+import { request, requestUpload } from "./client.js";
 
 const campaignBase = (campaignId) => `/api/campaigns/${campaignId}`;
 
@@ -277,3 +277,39 @@ export const offerLevel = (campaignId, sheetId, options = {}) =>
 /** Route #30, Take it back: nothing is waiting. → SheetOut. */
 export const takeLevelBack = (campaignId, sheetId, options = {}) =>
   request(`${campaignBase(campaignId)}/sheets/${sheetId}/level-waiting`, { method: "DELETE", ...options });
+
+/**
+ * Pathbuilder import (#958, D82). The server never calls Pathbuilder: the browser
+ * fetches the build and posts it. Without `commit` the answer is a preview that
+ * saves nothing; `commit` with `expectedVersion` (and `replace` once the person
+ * has confirmed replacing another character's sheet) saves. A 409 for a sheet that
+ * changed meanwhile carries `{detail, current}` in `error.body`.
+ */
+const importQuery = ({ commit = false, expectedVersion = null, replace = false, code = null } = {}) => {
+  const q = new URLSearchParams();
+  if (code) q.set("code", code);
+  if (commit) q.set("commit", "1");
+  if (commit && expectedVersion != null) q.set("expected_version", String(expectedVersion));
+  if (commit && replace) q.set("replace", "1");
+  const text = q.toString();
+  return text ? `?${text}` : "";
+};
+
+/** `json` is the build (an object, or its text); `code` the Pathbuilder code it came from, if any. */
+export const importPathbuilderJson = (campaignId, entryId, { json, code = null }, opts = {}, options = {}) =>
+  request(`${campaignBase(campaignId)}/lore/${entryId}/sheet/import/pathbuilder${importQuery(opts)}`, {
+    method: "POST",
+    body: JSON.stringify(code ? { json, code } : { json }),
+    ...options,
+  });
+
+/** `file` is the PDF Pathbuilder filled in; `code` is optional provenance. */
+export const importPathbuilderPdf = (campaignId, entryId, { file, code = null }, opts = {}, options = {}) => {
+  const form = new FormData();
+  form.append("file", file);
+  return requestUpload(
+    `${campaignBase(campaignId)}/lore/${entryId}/sheet/import/pathbuilder/pdf${importQuery({ ...opts, code })}`,
+    form,
+    options,
+  );
+};
