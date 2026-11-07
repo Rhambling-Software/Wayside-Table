@@ -1,0 +1,557 @@
+"""Importing a character from another tool, on the server (#958, D82).
+
+The reading is :mod:`app.sheets.importers` (pure). This module is what needs
+the database and the campaign:
+
+* who may import (a GM, or the player of the character's page — the same
+  people who may make the page's sheet, route #4);
+* that the campaign plays the system the importer reads (Pathfinder 2e);
+* holding the result to the campaign's active definition, and matching the
+  feats, items and spells it names to the campaign's rules records by name
+  (the same records the sheet's pickers offer; an unmatched name is kept as
+  text and listed in the report);
+* a **preview** that changes nothing, and a **commit** that makes the page's
+  sheet or updates it. Re-importing updates the same sheet when the
+  provenance (``source_ref``) matches (D82); a sheet that is not from this
+  tool is replaced only on the person's say-so, and its history keeps it;
+* the numbers the other tool worked out (AC, saves…), held against what Quest
+  Board works out from the imported sheet, so a difference is said, not hidden.
+
+Nothing here calls the other tool: its server answers servers with a challenge
+page, so the player's browser fetches the JSON and posts it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
+import uuid
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.campaign import Campaign
+from app.models.content_pack import utcnow
+from app.models.reference_entry import ReferenceEntry
+from app.models.sheet import CharacterSheet
+from app.models.user import User
+from app.reference import search_service
+from app.services import sheet_definitions_service as defs
+from app.services import sheet_service
+from app.services.sheet_service import (
+    Change,
+    Ctx,
+    SheetChanged,
+    SheetError,
+    load_roster,
+)
+from app.sheets import importers
+from app.sheets.importers import ImportRefused, ImportResult, pathbuilder
+
+SOURCE = "pathbuilder"
+#: Seconds a PDF may take to read before the request gives up.
+READ_TIMEOUT = 30
+#: Reads that may be running or waiting at once, on :data:`READ_WORKERS`
+#: threads of their own. A read the request gave up on runs to its end on its
+#: thread and is still counted until it does, so a file that stalls the
+#: parser can fill the gate but never the default thread pool; the next
+#: request is told to try again (503) instead of queueing without bound.
+READ_WORKERS = 2
+MAX_READS = 4
+BUSY = "Quest Board is busy reading other files. Try again in a moment."
+_reads_lock = threading.Lock()
+_reads = 0
+_read_pool: ThreadPoolExecutor | None = None
+
+
+def _pool() -> ThreadPoolExecutor:
+    global _read_pool
+    with _reads_lock:
+        if _read_pool is None:
+            _read_pool = ThreadPoolExecutor(
+                max_workers=READ_WORKERS, thread_name_prefix="qb-import"
+            )
+        return _read_pool
+
+
+def _enter_read() -> bool:
+    global _reads
+    with _reads_lock:
+        if _reads >= MAX_READS:
+            return False
+        _reads += 1
+        return True
+
+
+def _leave_read(_future=None) -> None:
+    global _reads
+    with _reads_lock:
+        _reads -= 1
+
+
+async def _read_off_loop(read, mapping):
+    """*read(mapping)* on the import threads, bounded by the gate and by
+    :data:`READ_TIMEOUT` (which stops the wait, not the thread)."""
+    if not _enter_read():
+        raise SheetError(BUSY, 503)
+    try:
+        future = _pool().submit(read, mapping)
+    except BaseException:
+        _leave_read()
+        raise
+    future.add_done_callback(_leave_read)
+    return await asyncio.wait_for(asyncio.wrap_future(future), timeout=READ_TIMEOUT)
+
+
+NOT_PF2E = (
+    "Pathbuilder builds are for Pathfinder 2e, and this campaign plays {system}. "
+    "Converting a sheet into another system is planned, not here yet."
+)
+NOT_A_PC = "Only a player character's page takes a Pathbuilder character."
+NOT_ALLOWED = "Only a GM or the character's player can import a character."
+REPLACE_FIRST = (
+    "This page already has a sheet that didn't come from this Pathbuilder "
+    "character. Importing replaces what the build covers (its earlier state "
+    "stays in the sheet's history). Confirm to go on."
+)
+
+
+def _norm(name: str) -> str:
+    out = name.replace("’", "'").replace("‘", "'")
+    return " ".join(out.casefold().split())
+
+
+def _provenance_matches(have: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
+    if have.get("kind") != SOURCE:
+        return False
+    if have.get("id") and new.get("id"):
+        return str(have["id"]) == str(new["id"])
+    return _norm(str(have.get("name") or "")) == _norm(str(new.get("name") or ""))
+
+
+async def _match_names(
+    db: AsyncSession, ctx: Ctx, drafts: list[importers.EntryDraft]
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """``(kind, normalised name) → search result`` for every name the rules
+    have. One query per kind; the search applies the campaign's rules: its
+    system, the packs it may use, and what this reader may see."""
+    wanted: dict[str, set[str]] = {}
+    for d in drafts:
+        wanted.setdefault(d.kind, set()).update(_name_candidates(d))
+    found: dict[tuple[str, str], dict[str, Any]] = {}
+    for kind, names in wanted.items():
+        variants: list[str] = []
+        for n in sorted(names):
+            variants.extend([n, n.replace("'", "\u2019")])
+        # Chunked so the search's cap on rows can't cut a long list short.
+        for i in range(0, len(variants), 40):
+            rows = await search_service.search(
+                db,
+                system_key=ctx.ref.system_key,
+                kind=kind,
+                campaign_id=ctx.campaign.id,
+                user=ctx.user,
+                limit=search_service.MAX_LIMIT,
+                extra=[func.lower(ReferenceEntry.name).in_(variants[i : i + 40])],
+            )
+            for row in rows:
+                found.setdefault((kind, _norm(row["name"])), row)
+    return found
+
+
+def _name_candidates(draft: importers.EntryDraft) -> list[str]:
+    names = [_norm(draft.match_name)]
+    # "Bow Staff - Melee": the base item before the variant.
+    base = re.split(r"\s+-\s+", draft.match_name)[0]
+    if _norm(base) not in names:
+        names.append(_norm(base))
+    return names
+
+
+async def _apply(
+    db: AsyncSession,
+    ctx: Ctx,
+    result: ImportResult,
+    *,
+    mode: str,
+    now,
+) -> tuple[Change, list[dict[str, Any]], list[dict[str, Any]]]:
+    """The import laid over *ctx*'s sheet, in a :class:`Change` (nothing
+    saved). Returns ``(change, accepted items, entry report)``."""
+    sheet = ctx.sheet
+
+    def locked(path: str) -> bool:
+        """Whether this reader may not write *path*: a lock the GM set on the
+        sheet, or one the definition itself declares (``locked``). A GM is
+        never locked out."""
+        return bool(sheet_service._locked_by(ctx, path, list(sheet.locked_paths or [])))
+
+    change = Change(ctx)
+    for path in list(result.data):
+        if locked(path):
+            result.report.skipped(
+                result.sources.get(path, path),
+                result.data[path],
+                "This is locked on the sheet.",
+            )
+            result.drop(path)
+    change.set_data(result.data)
+    change.raise_problems()
+
+    imported_fields = {d.field for d in result.entries}
+    locked_fields = {f for f in imported_fields if locked(f)}
+    # A locked list is left as it is: its rows are neither removed here nor
+    # added to below.
+    before = len(change.entries)
+    if mode == "update":
+        change.entries = [
+            r
+            for r in change.entries
+            if r.get("source") != SOURCE or locked(str(r.get("field")))
+        ]
+    elif mode == "replace":
+        change.entries = [
+            r
+            for r in change.entries
+            if r.get("field") not in imported_fields or locked(str(r.get("field")))
+        ]
+    removed = before - len(change.entries)
+    if removed:
+        change.changed = True
+
+    matches = await _match_names(db, ctx, result.entries)
+    items: list[dict[str, Any]] = []
+    report: list[dict[str, Any]] = []
+    for draft in result.entries:
+        label = ctx.label(draft.field)
+        if draft.field in locked_fields:
+            result.report.skipped(
+                draft.source or draft.name,
+                draft.name,
+                f"{label} is locked on the sheet.",
+            )
+            continue
+        hit = next(
+            (
+                matches[(draft.kind, n)]
+                for n in _name_candidates(draft)
+                if (draft.kind, n) in matches
+            ),
+            None,
+        )
+        item = {**draft.item(), "source": SOURCE}
+        if hit is not None:
+            item["ref"] = {"entry_id": str(hit["id"])}
+            item.pop("kind", None)
+            if _norm(draft.name) == _norm(hit["name"]):
+                item.pop("name", None)
+        problems_before = len(change.problems)
+        rows_before = len(change.entries)
+        await change.add_entry(db, item, draft.source or "entry")
+        if len(change.problems) > problems_before:
+            message = change.problems[problems_before][1]
+            del change.problems[problems_before:]
+            del change.entries[rows_before:]
+            result.report.skipped(
+                draft.source or draft.name, draft.name, f"Doesn't fit: {message}."
+            )
+            continue
+        items.append(item)
+        row = change.entries[-1]
+        ref = row.get("ref") or {}
+        report.append(
+            {
+                "field": draft.field,
+                "label": label,
+                "name": row["name"],
+                "status": "matched" if hit is not None else "text",
+                "match": (
+                    {"name": ref.get("name"), "pack_name": ref.get("pack_name")}
+                    if hit is not None
+                    else None
+                ),
+            }
+        )
+    if result.entries:
+        change.summary.append(f"imported {len(items)} rows")
+    change.source_ref.update(
+        {
+            **{k: v for k, v in result.source_ref.items() if v is not None},
+            "imported_at": now.isoformat(),
+        }
+    )
+    change.changed = True
+    return change, items, report
+
+
+def _display(value: Any) -> Any:
+    if isinstance(value, (list, dict)):
+        text = repr(value)
+        return text if len(text) <= 120 else text[:117] + "…"
+    return value
+
+
+async def _blank_ctx(
+    db: AsyncSession,
+    campaign: Campaign,
+    entry,
+    roster,
+    viewer,
+    user: User,
+    ref,
+) -> Ctx:
+    now = utcnow()
+    sheet = CharacterSheet(
+        id=uuid.uuid4(),
+        campaign_id=campaign.id,
+        lore_entry_id=entry.id,
+        definition_id=ref.id,
+        system_id=ref.system_id,
+        entity_kind="character",
+        definition_version=ref.version,
+        status="active",
+        data={},
+        entries=[],
+        resources={},
+        overrides={},
+        field_visibility={},
+        locked_paths=[],
+        rolls_log=[],
+        source_ref={},
+        version=1,
+        resources_rev=0,
+        created_by=user.id,
+        updated_by=user.id,
+        created_at=now,
+        updated_at=now,
+    )
+    ctx = Ctx(
+        sheet=sheet,
+        entry=entry,
+        campaign=campaign,
+        roster=roster,
+        viewer=viewer,
+        user=user,
+        is_owner=roster.plays_page(user.id, entry.id),
+        access=sheet_service.Access(role="none"),
+        ref=ref,
+        cd=await defs.compiled(db, ref),
+    )
+    ctx.access = sheet_service.access("character", viewer, is_owner=ctx.is_owner)
+    return ctx
+
+
+async def run(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    user: User,
+    read: Callable[[Mapping[str, Any]], ImportResult],
+    *,
+    commit: bool = False,
+    expected_version: int | None = None,
+    replace: bool = False,
+) -> dict[str, Any]:
+    """Preview (or, with *commit*, make or update) the page's sheet from
+    *read*, which takes the pack's ``imports.pathbuilder`` map and answers an
+    :class:`ImportResult` (blocking: it runs off the event loop).
+
+    Refusals are :class:`SheetError` (the router answers ``{"detail"}``)."""
+    roster = await load_roster(db, campaign_id)
+    viewer = roster.viewer(user.id)
+    entry = await sheet_service._readable_page(db, campaign_id, entry_id, viewer)
+    if entry is None:
+        raise SheetError("Lore entry not found", 404)
+    entry_type = getattr(entry.entry_type, "value", entry.entry_type)
+    if defs.PAGE_KINDS.get(str(entry_type)) != "character":
+        raise SheetError(NOT_A_PC, 422)
+    if not (viewer.is_gm or roster.plays_page(user.id, entry.id)):
+        raise SheetError(NOT_ALLOWED, 403)
+    campaign = await db.get(Campaign, campaign_id)
+    ref = await defs.for_campaign(db, campaign, "character")
+    if ref.system_key != "pf2e":
+        raise SheetError(NOT_PF2E.format(system=ref.system_short_name), 422)
+    cd = await defs.compiled(db, ref)
+    mapping = (cd.definition.get("imports") or {}).get(
+        "pathbuilder"
+    ) or pathbuilder.default_mapping()
+
+    try:
+        result = await _read_off_loop(read, mapping)
+    except ImportRefused as exc:
+        raise SheetError(exc.detail, exc.status) from None
+    except TimeoutError:
+        raise SheetError("That took too long to read.", 422) from None
+    importers.fit(result, sheet_service.fields_of(cd), cd.scales)
+
+    existing_id = await db.scalar(
+        select(CharacterSheet.id).where(CharacterSheet.lore_entry_id == entry.id)
+    )
+    now = utcnow()
+    if existing_id is None:
+        mode = "create"
+        ctx = await _blank_ctx(db, campaign, entry, roster, viewer, user, ref)
+    else:
+        ctx = await sheet_service.open_page_sheet(
+            db, campaign_id, entry_id, user, for_update=commit
+        )
+        sheet_service._editor(ctx)
+        mode = (
+            "update"
+            if _provenance_matches(ctx.sheet.source_ref or {}, result.source_ref)
+            else "replace"
+        )
+    if commit and mode != "create":
+        if expected_version is None:
+            raise SheetError(
+                "Say which version of the sheet you looked at (expected_version).",
+                422,
+                [{"path": "expected_version", "message": "is required"}],
+            )
+        if expected_version != ctx.sheet.version:
+            raise SheetChanged()
+        if mode == "replace" and not replace:
+            raise SheetError(REPLACE_FIRST, 409)
+
+    before_data = dict(ctx.sheet.data or {})
+    change, items, entry_report = await _apply(db, ctx, result, mode=mode, now=now)
+
+    resolved = await sheet_service.resolve_entries(db, campaign_id, change.entries)
+    state = {
+        "data": change.data,
+        "entries": sheet_service._refresh_snapshots(change.entries, resolved, now),
+        "resources": dict(ctx.sheet.resources or {}),
+        "overrides": change.overrides,
+    }
+    evaluation = sheet_service.run(ctx, state, resolved)
+    values = evaluation.get("values") or {}
+
+    checks = []
+    for c in result.checks:
+        base = c.path.removesuffix(".max")
+        if c.path not in ctx.fields and base not in ctx.fields:
+            continue
+        ours = values.get(c.path)
+        checks.append(
+            {
+                "path": c.path,
+                "label": (
+                    ctx.label(c.path)
+                    if c.path in ctx.fields
+                    else f"{ctx.label(base)} maximum"
+                ),
+                "theirs": c.theirs,
+                "ours": ours,
+                "ok": ours == c.theirs,
+            }
+        )
+    off = [c for c in checks if not c["ok"]]
+    if off:
+        result.report.warn(
+            f"{len(off)} of {len(checks)} numbers Pathbuilder worked out differ "
+            "from what Quest Board works out from this sheet: "
+            + ", ".join(
+                f"{c['label']} ({c['theirs']} against {c['ours']})" for c in off[:8]
+            )
+            + ". Items and feats Quest Board has no rules for, or bonuses it "
+            "doesn't model, are the usual cause."
+        )
+
+    changes = []
+    if mode != "create":
+        for path, value in change.data.items():
+            if before_data.get(path) != value:
+                changes.append(
+                    {
+                        "path": path,
+                        "label": ctx.label(path),
+                        "from": _display(before_data.get(path)),
+                        "to": _display(value),
+                    }
+                )
+
+    out: dict[str, Any] = {
+        "mode": mode,
+        "committed": False,
+        "format": result.format,
+        "name": result.source_ref.get("name"),
+        "source_ref": {k: v for k, v in result.source_ref.items()},
+        "sheet_id": None if mode == "create" else str(ctx.sheet.id),
+        "version": None if mode == "create" else ctx.sheet.version,
+        "needs_confirmation": mode == "replace",
+        "data": result.data,
+        "values": {c["path"]: values.get(c["path"]) for c in checks},
+        "changes": changes,
+        "report": {
+            "read": [
+                {
+                    "path": path,
+                    "label": ctx.label(path),
+                    "value": _display(value),
+                    "source": result.sources.get(path, path),
+                }
+                for path, value in result.data.items()
+            ],
+            "not_read": result.report.not_read,
+            "warnings": result.report.warnings,
+            "entries": entry_report,
+            "checks": checks,
+            "counts": {
+                "read": len(result.data),
+                "not_read": len(result.report.not_read),
+                "warnings": len(result.report.warnings),
+                "entries": len(entry_report),
+                "matched": sum(1 for e in entry_report if e["status"] == "matched"),
+                "text": sum(1 for e in entry_report if e["status"] == "text"),
+            },
+        },
+    }
+    if not commit:
+        return out
+
+    summary = f"Imported from Pathbuilder ({result.format})"
+    if mode == "create":
+        body = {"data": dict(change.data), "entries": items}
+        sheet = await sheet_service.create_sheet(
+            db,
+            campaign_id,
+            entry_id,
+            user,
+            body,
+            source_ref=change.source_ref,
+            version_kind="import",
+            version_summary=summary,
+        )
+        out["sheet"] = sheet
+        out["sheet_id"] = str(sheet["id"])
+    else:
+        resolved2, evaluation2 = await sheet_service._save(
+            db, ctx, change, kind="import", summary=summary
+        )
+        out["sheet"] = await sheet_service.sheet_out(
+            db, ctx, resolved=resolved2, evaluation=evaluation2
+        )
+        out["sheet_id"] = str(ctx.sheet.id)
+    out["committed"] = True
+    out["version"] = out["sheet"]["version"]
+    out["needs_confirmation"] = False
+    return out
+
+
+# ── The two inputs ───────────────────────────────────────────────────────────
+
+
+def reader_for_json(doc: Any, code: Any = None) -> Callable[[Mapping], ImportResult]:
+    return lambda mapping: pathbuilder.from_json(doc, mapping, code=code)
+
+
+def reader_for_pdf(data: bytes, code: Any = None) -> Callable[[Mapping], ImportResult]:
+    def read(mapping: Mapping) -> ImportResult:
+        fields = pathbuilder.read_sheet_fields(data)
+        return pathbuilder.from_sheet_pdf(fields, mapping, code=code)
+
+    return read
