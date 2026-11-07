@@ -582,6 +582,96 @@
       "title": "Column",
       "type": "object"
     },
+    "ComputeOp": {
+      "additionalProperties": false,
+      "description": "``compute {path, expr}``: set ``path`` to ``expr``, an expression\n(§3.4, no dice) over the sheet's stored values as the ops before it left\nthem (``@path``) and the new definition's ``@tables``.",
+      "properties": {
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "op": {
+          "const": "compute",
+          "title": "Op",
+          "type": "string"
+        },
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "expr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "An expression (§3.4)",
+          "title": "Expr"
+        }
+      },
+      "required": [
+        "op",
+        "path",
+        "expr"
+      ],
+      "title": "ComputeOp",
+      "type": "object"
+    },
+    "DefaultOp": {
+      "additionalProperties": false,
+      "description": "``default {path, value}``: set only if the sheet has no value there.",
+      "properties": {
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "op": {
+          "const": "default",
+          "title": "Op",
+          "type": "string"
+        },
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value"
+        }
+      },
+      "required": [
+        "op",
+        "path",
+        "value"
+      ],
+      "title": "DefaultOp",
+      "type": "object"
+    },
     "DerivationNote": {
       "additionalProperties": false,
       "description": "A derivation term with expressions. ``label`` is the fixed text;\n``label_expr``, when it gives a non-null value, replaces it (its text).\n``note`` / ``note_expr`` (the same thing, two spellings; one of them)\nis the term's note, left off when it gives null.",
@@ -664,6 +754,41 @@
         "label"
       ],
       "title": "DerivationNote",
+      "type": "object"
+    },
+    "DropOp": {
+      "additionalProperties": false,
+      "description": "``drop {path}``: the value leaves the sheet. It is listed in the\npreview, and kept in the version the update is made from.",
+      "properties": {
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "op": {
+          "const": "drop",
+          "title": "Op",
+          "type": "string"
+        },
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "path"
+      ],
+      "title": "DropOp",
       "type": "object"
     },
     "EntryKind": {
@@ -1608,6 +1733,75 @@
       "title": "Licence",
       "type": "object"
     },
+    "Migration": {
+      "additionalProperties": false,
+      "description": "What a sheet on version ``from`` needs to read as version ``to`` (D83).\nA definition carries the migrations that *arrive* at its own version;\nthey run only when the GM chooses Update to version n.",
+      "properties": {
+        "from": {
+          "minimum": 1,
+          "title": "From",
+          "type": "integer"
+        },
+        "to": {
+          "minimum": 2,
+          "title": "To",
+          "type": "integer"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "ops": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "compute": "#/$defs/ComputeOp",
+                "default": "#/$defs/DefaultOp",
+                "drop": "#/$defs/DropOp",
+                "move": "#/$defs/MoveOp",
+                "rename": "#/$defs/RenameOp"
+              },
+              "propertyName": "op"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/RenameOp"
+              },
+              {
+                "$ref": "#/$defs/MoveOp"
+              },
+              {
+                "$ref": "#/$defs/DefaultOp"
+              },
+              {
+                "$ref": "#/$defs/DropOp"
+              },
+              {
+                "$ref": "#/$defs/ComputeOp"
+              }
+            ]
+          },
+          "maxItems": 200,
+          "title": "Ops",
+          "type": "array"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "title": "Migration",
+      "type": "object"
+    },
     "Modifier": {
       "additionalProperties": false,
       "properties": {
@@ -1737,6 +1931,63 @@
         "value"
       ],
       "title": "Modifier",
+      "type": "object"
+    },
+    "MoveOp": {
+      "additionalProperties": false,
+      "description": "``move {from_path, to_path, kinds?}``: a field's value to another path,\nor (``kinds``) only the rows of those entry kinds from one list to\nanother. Nothing is overwritten: a value already at ``to_path`` stays and\nthe moved one is listed as dropped.",
+      "properties": {
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "op": {
+          "const": "move",
+          "title": "Op",
+          "type": "string"
+        },
+        "from_path": {
+          "minLength": 1,
+          "title": "From Path",
+          "type": "string"
+        },
+        "to_path": {
+          "minLength": 1,
+          "title": "To Path",
+          "type": "string"
+        },
+        "kinds": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kinds"
+        }
+      },
+      "required": [
+        "op",
+        "from_path",
+        "to_path"
+      ],
+      "title": "MoveOp",
       "type": "object"
     },
     "OnLevelOp": {
@@ -1926,6 +2177,47 @@
         "text"
       ],
       "title": "Reminder",
+      "type": "object"
+    },
+    "RenameOp": {
+      "additionalProperties": false,
+      "description": "``rename {from_path, to_path}``: a field keeps its value under a new\npath: its value, override, audience, lock and any rows listed under it.",
+      "properties": {
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "op": {
+          "const": "rename",
+          "title": "Op",
+          "type": "string"
+        },
+        "from_path": {
+          "minLength": 1,
+          "title": "From Path",
+          "type": "string"
+        },
+        "to_path": {
+          "minLength": 1,
+          "title": "To Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "from_path",
+        "to_path"
+      ],
+      "title": "RenameOp",
       "type": "object"
     },
     "RepeatGroup": {
@@ -2810,7 +3102,9 @@
       "type": "object"
     },
     "migrations": {
-      "items": {},
+      "items": {
+        "$ref": "#/$defs/Migration"
+      },
       "title": "Migrations",
       "type": "array"
     }
