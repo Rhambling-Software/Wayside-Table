@@ -1917,8 +1917,9 @@ player of that character's page). The campaign must play Pathfinder 2e.
 The server **never fetches Pathbuilder**: `pathbuilder2e.com` answers a server
 with a Cloudflare challenge (403, `cf-mitigated: challenge`). The browser
 fetches `https://pathbuilder2e.com/json.php?id=<code>` and posts what it got.
-The browser's CSP (`connect-src 'self'` in `webapp/frontend/nginx.conf`) must
-allow that origin for the fetch.
+The browser's CSP allows that origin for the fetch: `connect-src 'self'
+https://pathbuilder2e.com` in `webapp/frontend/nginx.conf`, the only origin
+added.
 
 **Request body (JSON, up to 1 MB):**
 

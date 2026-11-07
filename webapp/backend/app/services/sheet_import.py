@@ -288,6 +288,13 @@ async def _apply(
     return change, items, report
 
 
+def _shown(value: Any) -> str:
+    """What the preview's Changes list prints for a value: `5` and `"5"`,
+    or `None` and `""`, read the same."""
+    shown = _display(value)
+    return "" if shown is None else str(shown).strip()
+
+
 def _display(value: Any) -> Any:
     if isinstance(value, (list, dict)):
         text = repr(value)
@@ -465,7 +472,12 @@ async def run(
     changes = []
     if mode != "create":
         for path, value in change.data.items():
-            if before_data.get(path) != value:
+            # A value whose stored form changed but which reads the same (a
+            # name that became a rules link, say) is not shown as "Rogue →
+            # Rogue": the list is what a person would see change.
+            if before_data.get(path) != value and _shown(
+                before_data.get(path)
+            ) != _shown(value):
                 changes.append(
                     {
                         "path": path,
