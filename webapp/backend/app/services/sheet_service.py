@@ -137,6 +137,8 @@ class Access:
     can_project: bool = False
     can_reveal: bool = False
     can_rest: bool = False
+    #: Update to version n (#958, D83): the GM's, when they are ready.
+    can_upgrade: bool = False
 
     def out(self) -> dict[str, Any]:
         return asdict(self)
@@ -157,6 +159,7 @@ def access(entity_kind: str, viewer: Viewer, *, is_owner: bool) -> Access:
             can_project=entity_kind == "character",
             can_reveal=True,
             can_rest=True,
+            can_upgrade=True,
         )
     if is_owner and entity_kind == "character":
         return Access(
@@ -1886,6 +1889,23 @@ async def restore(
             "game's. It is kept, but can't be put back onto this sheet.",
             409,
         )
+    if version.definition_version != ctx.sheet.definition_version:
+        # From before (or after) an Update to version n (#958): the sheet goes
+        # back onto the definition it had then, which only a GM may decide.
+        if not ctx.access.can_upgrade:
+            raise SheetError(
+                "Only a GM can put back a version from a different version of the rules.",
+                403,
+            )
+        then = await defs.ref_for_version(
+            db, ctx.ref.system_id, ctx.sheet.entity_kind, version.definition_version
+        )
+        if then is None:  # pragma: no cover - definitions are never deleted (D83)
+            raise SheetError("That version's rules are no longer stored.", 422)
+        ctx.ref = then
+        ctx.cd = await defs.compiled(db, then)
+        ctx.sheet.definition_id = then.id
+        ctx.sheet.definition_version = then.version
     change = Change(ctx)
     change.data = copy.deepcopy(version.data or {})
     change.entries = copy.deepcopy(version.entries or [])

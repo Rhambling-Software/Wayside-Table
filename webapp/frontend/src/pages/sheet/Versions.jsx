@@ -32,6 +32,7 @@ const KIND_WORD = {
   restore: "put back",
   level: "levelled up",
   import: "imported",
+  migration: "updated",
   save: "saved",
   conversion: "converted",
 };

@@ -2009,6 +2009,94 @@ imported from its JSON.
 
 ---
 
+### `GET /api/campaigns/{campaign_id}/sheets/{sheet_id}/upgrade?to=N`
+
+**Update to version n** (#958, D83): what the definition's migrations would do
+to this sheet. Saves nothing. **GM only** (`403` for anyone else, the sheet's
+player included: "the GM applies them when ready"). Definitions are versioned
+and never deleted, so a sheet on version 1 keeps reading with version 1 until
+a GM chooses this; `SheetOut.definition.latest_version` says a newer one
+exists, and `SheetOut.access.can_upgrade` says the reader may apply it.
+
+`to` is a whole number from 2. A chain runs in order (v1 to v2 to v3, or a
+direct v1 to v3 if the pack ships one: the fewest steps).
+
+**Response `200`:**
+```json
+{
+  "from_version": 1,
+  "to_version": 2,
+  "definition": { "id": "uuid", "name": "string", "version": 2 },
+  "steps": [{ "from_version": 1, "to_version": 2, "note": "string | null" }],
+  "changes": [
+    {
+      "op": "rename | move | default | drop | compute",
+      "path": "background",
+      "label": "Background",
+      "from_path": "concept | null",
+      "from_label": "Concept | null",
+      "before": "value | null",
+      "after": "value | null",
+      "rows": 0,
+      "dropped": false,
+      "note": "string | null",
+      "from_version": 1,
+      "to_version": 2
+    }
+  ],
+  "dropped": ["the changes with dropped: true"],
+  "summary": "1 renamed, 1 dropped",
+  "sheet_version": 7
+}
+```
+Only what applies to this sheet is listed: an op with nothing to do here is not.
+`rows` counts list rows that move or go. A value that a rename or move would put
+on one that is already there is not written over: it is listed as `dropped`.
+
+**Error responses:**
+- `403` — not a GM (`"Only a GM can update a sheet to a new version."`)
+- `404` — no active version `to` of this sheet's rules
+- `422` — `to` is not above the sheet's version; the definition does not say
+  how to update from the sheet's version (the sheet reads as it is); the sheet
+  is still being started; or an expression in a migration can't be worked out
+  on this sheet (`errors: [{path, message}]`)
+
+---
+
+### `POST /api/campaigns/{campaign_id}/sheets/{sheet_id}/upgrade?to=N&expected_version=V`
+
+Does it. The sheet as it was is kept as a `migration` version first (so a
+value a `drop` removes is recoverable), then the migrated source half, the new
+definition, and a second `migration` version summarised as "Updated to version
+n: …". Putting either back from the versions list puts the old definition back
+too (`POST …/versions/{id}/restore`; **GM only** across a definition version,
+`403` for a player). Migrations touch the source half (`data`, `entries`,
+`overrides`, audiences, locks); the table's hot half is not versioned and is
+left as it is.
+
+The ops, in a definition's `migrations: [{from, to, note?, ops: [...]}]` (a
+definition carries those that arrive at its own version, so `to` is its
+`sheet.version`):
+
+| `op` | Keys | Does |
+|---|---|---|
+| `rename` | `from_path`, `to_path` | the value, override, audience, lock and listed rows follow the field |
+| `move` | `from_path`, `to_path`, `kinds?` | a value to another path, or only the rows of those entry kinds to another list |
+| `default` | `path`, `value` | set only if the sheet has no value there |
+| `drop` | `path` | the value leaves; it is listed and kept in the version made first |
+| `compute` | `path`, `expr` | an expression (no dice) over the stored values as the ops before it left them |
+
+Each op may carry a `note`. Paths are checked when a definition is uploaded:
+writes against the new definition, reads against the version it migrates from.
+
+**Response `200`:** the sheet (`SheetOut`), now on the new definition.
+
+**Error responses:** as above, and
+- `409` — `{detail, current}`: the sheet moved on since `expected_version`;
+  `current` is the sheet as it is now
+
+---
+
 ### Convert a sheet from another system (#958, IS-424, D5)
 
 A page's sheet is saved for the game system of its definition. When the campaign

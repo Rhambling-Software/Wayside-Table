@@ -47,6 +47,7 @@ import { useIsGm } from "../../hooks/useCampaignRole.js";
 import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
 import { fetchLoreEntry, fetchMembers } from "../../api/campaigns.js";
 import {
+  applySheetUpgrade,
   fetchSheet,
   fetchSheetDefinition,
   offerLevel,
@@ -77,11 +78,13 @@ import {
   letLevelUp,
   levelIsWaiting,
   levelIsWaitingFor,
+  updatedToVersion,
 } from "../../vocabulary.js";
 import { SheetPageBody, pageHasGroups } from "./SheetBody.jsx";
 import { ConflictPanel } from "./ConflictPanel.jsx";
 import { MakeSheetButton, SHEET_KINDS, mayMakeSheet } from "./MakeSheet.jsx";
 import { Versions } from "./Versions.jsx";
+import { UpdateToVersion } from "./UpdateToVersion.jsx";
 import { lockTest, makeEd } from "./ed.js";
 import { grouped, makeModel, rowName, visiblePages } from "./model.js";
 import { useSheetEditor } from "./useSheetEditor.js";
@@ -403,6 +406,7 @@ export default function SheetPage() {
   const [resting, setResting] = useState(false);
   const [adding, setAdding] = useState(null);
   const [projecting, setProjecting] = useState(false);
+  const [updatedTo, setUpdatedTo] = useState(null);
   // A sheet saved for another game than the campaign's may be converted (#958).
   const [converting, setConverting] = useState(false);
   const convertOffer = useConvertOffer(campaignId, entryId, editor.live);
@@ -748,6 +752,20 @@ export default function SheetPage() {
     return true;
   };
 
+  // Update to version n (D83): what is typed is saved first, so it is in the
+  // version the update is made from; then the sheet is read again, because it
+  // is on another definition now.
+  const onUpdate = async (to) => {
+    const { status, version } = await editor.flush();
+    if (status === "failed" || status === "conflict") {
+      throw new Error("What you typed is not saved yet. Save it first, then update the sheet.");
+    }
+    await applySheetUpgrade(campaignId, sheet.id, to, version);
+    setUpdatedTo(to);
+    runSheet();
+    return true;
+  };
+
   return (
     <Doc className={shell} label={label}>
       <LevelCue sheet={sheet} to={`${pageUrl}/sheet/level-up`} playedBy={playedBy} offer={offer} off={editing}>
@@ -833,6 +851,29 @@ export default function SheetPage() {
             </Button>
           </InlineError>
         )}
+        {updatedTo && (
+          <Banner
+            kind="quiet"
+            title={updatedToVersion(updatedTo)}
+            actions={
+              canEdit ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setShowVersions(true);
+                    setUpdatedTo(null);
+                  }}
+                >
+                  {VERSIONS}
+                </Button>
+              ) : null
+            }
+          >
+            The sheet as it was is kept in its versions, and can be put back.
+          </Banner>
+        )}
+        <UpdateToVersion campaignId={campaignId} sheet={editor.sheet} onUpdate={onUpdate} />
         {hot?.error && (
           <InlineError>
             {hot.error}{" "}

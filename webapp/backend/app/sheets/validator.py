@@ -204,9 +204,13 @@ def validate(
     fixtures: Mapping[str, Any] | None = None,
     expect_system: str | None = None,
     expect_kind: str | None = None,
+    previous: Mapping[int, Mapping[str, Any]] | None = None,
 ) -> Report:
     """Validate one definition document. ``fixtures`` maps a file name to a
-    sheet fixture (contract §3.5; ``definition`` may be omitted)."""
+    sheet fixture (contract §3.5; ``definition`` may be omitted).
+    ``previous`` maps the versions already stored for this system and kind to
+    their documents: with it, a migration's source paths are checked against
+    the version it starts from."""
     report = Report()
     fixtures = fixtures or {}
 
@@ -271,6 +275,7 @@ def validate(
     _check_other_expressions(check, model)
     _check_references(check, model, definition)
     _check_warnings(check, model)
+    _check_migrations(check, model, previous)
 
     # 10. Fixtures.
     for name in sorted(fixtures):
@@ -434,6 +439,91 @@ def _check_references(check: _Checker, model: Definition, definition: Mapping) -
     for rkey, rest in model.rests.items():
         for i, op in enumerate(rest.ops):
             _check_rest_op(check, op, f"rests.{rkey}.ops[{i}]")
+
+
+def _check_migrations(
+    check: _Checker,
+    model: Definition,
+    previous: Mapping[int, Mapping[str, Any]] | None,
+) -> None:
+    """D83: a definition carries the migrations that arrive at its own
+    version. Each is held to this definition (the paths it writes, the
+    expressions it works out) and, when the earlier version is known, to
+    that one (the paths it reads)."""
+    report = check.report
+    seen: set[tuple[int, int]] = set()
+    for i, mig in enumerate(model.migrations):
+        where = f"migrations[{i}]"
+        if mig.to != model.sheet.version:
+            report.error(
+                "migration",
+                f"this is version {model.sheet.version}, and a migration here "
+                f"arrives at version {mig.to}",
+                f"{where}.to",
+            )
+        if (mig.from_, mig.to) in seen:
+            report.error(
+                "migration",
+                f"two migrations go from version {mig.from_} to {mig.to}",
+                where,
+            )
+        seen.add((mig.from_, mig.to))
+        source: _Checker | None = None
+        if previous is not None:
+            doc = previous.get(mig.from_)
+            if doc is None:
+                report.error(
+                    "migration",
+                    f"there is no stored version {mig.from_} to migrate from",
+                    f"{where}.from",
+                )
+            else:
+                source = _Checker(_compile(doc, definition_digest(doc)), Report())
+        for j, op in enumerate(mig.ops):
+            at = f"{where}.ops[{j}]"
+            if op.op in ("default", "compute"):
+                writes, reads = [("path", op.path)], []
+            elif op.op == "drop":
+                writes, reads = [], [("path", op.path)]
+            else:
+                writes = [("to_path", op.to_path)]
+                reads = [("from_path", op.from_path)]
+            for key, path in writes:
+                check.ref(path, f"{at}.{key}")
+            if source is not None:
+                for key, path in reads:
+                    if not source.exists(path):
+                        report.error(
+                            "unknown_path",
+                            f"'{path}' is not a field of version {mig.from_}",
+                            f"{at}.{key}",
+                            path=path,
+                            suggestion=did_you_mean(path, source.names),
+                        )
+            if op.op == "compute":
+                spec = check.cd.fields.get(op.path)
+                if spec is not None and spec.spec.get("type") in (
+                    "computed",
+                    "derived_rows",
+                ):
+                    report.error(
+                        "migration",
+                        f"'{op.path}' is worked out by the sheet; a migration "
+                        "can only set a value someone types",
+                        f"{at}.path",
+                    )
+                try:
+                    compiled = E.compile_expr(op.expr)
+                except E.ExprError as exc:
+                    report.error(exc.code, exc.message, f"{at}.expr", at=exc.at)
+                else:
+                    for exc in E.check_names(
+                        compiled,
+                        tables=check.cd.tables,
+                        rank_fields=check.rank_fields,
+                        scales=check.cd.scales,
+                    ):
+                        report.error(exc.code, exc.message, f"{at}.expr", at=exc.at)
 
 
 def row_columns(definition: Mapping, spec: Mapping) -> dict[str, Mapping]:

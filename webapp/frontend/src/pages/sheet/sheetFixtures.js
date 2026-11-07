@@ -46,6 +46,7 @@ const GM = {
   can_project: true,
   can_reveal: true,
   can_rest: true,
+  can_upgrade: true,
 };
 export const MEMBER = {
   role: "member",
@@ -57,6 +58,7 @@ export const MEMBER = {
   can_project: false,
   can_reveal: false,
   can_rest: false,
+  can_upgrade: false,
 };
 
 /** A row of a saved sheet: what was stored, plus the entry it resolves to and whether it is gone. */

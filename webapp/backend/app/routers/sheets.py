@@ -70,6 +70,7 @@ from app.services import (
     sheet_rest,
     sheet_reveal,
     sheet_service,
+    sheet_upgrade,
 )
 from app.services.sheet_service import SheetChanged, SheetError
 
@@ -630,6 +631,53 @@ async def restore_version(
             out = await sheet_service.restore(
                 db, ctx, version_id, payload.expected_version
             )
+        except SheetChanged as exc:
+            current = await sheet_service.sheet_out(db, ctx)
+            return _json({"detail": exc.detail, "current": current}, 409)
+    except SheetError as exc:
+        return _error(exc)
+    await db.commit()
+    return _json(out)
+
+
+# ── Update to version n (#958, D83) ──────────────────────────────────────────
+
+
+@router.get("/{campaign_id}/sheets/{sheet_id}/upgrade")
+async def preview_upgrade(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    to: int = Query(ge=2),
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """What Update to version ``to`` would change on this sheet, saving
+    nothing. The GM's (403 for anyone else); 404 no such version; 422 no
+    way to update from this sheet's version."""
+    try:
+        ctx = await sheet_service.open_sheet(db, campaign_id, sheet_id, user)
+        return _json(await sheet_upgrade.preview_upgrade(db, ctx, to))
+    except SheetError as exc:
+        return _error(exc)
+
+
+@router.post("/{campaign_id}/sheets/{sheet_id}/upgrade")
+async def apply_upgrade(
+    campaign_id: uuid.UUID,
+    sheet_id: uuid.UUID,
+    to: int = Query(ge=2),
+    expected_version: int = Query(),
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Update the sheet to version ``to``, as a new ``migration`` version
+    (put-back-able). 409 ``{detail, current}`` if the sheet has moved on."""
+    try:
+        ctx = await sheet_service.open_sheet(
+            db, campaign_id, sheet_id, user, for_update=True
+        )
+        try:
+            out = await sheet_upgrade.apply_upgrade(db, ctx, to, expected_version)
         except SheetChanged as exc:
             current = await sheet_service.sheet_out(db, ctx)
             return _json({"detail": exc.detail, "current": current}, 409)
