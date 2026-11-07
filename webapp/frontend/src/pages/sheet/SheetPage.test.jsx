@@ -770,8 +770,24 @@ describe("More: the exports", () => {
       "Versions",
       "Export as Quest Board JSON",
       "Print the sheet",
+      "Import from Pathbuilder…",
       "Make a block…",
     ]);
+  });
+
+  it("offers Import from Pathbuilder only to one who can change a Pathfinder 2e character's sheet (#958)", async () => {
+    serve({ with: ossian({ access: MEMBER }) });
+    open();
+    await openMore();
+    expect(screen.queryByRole("menuitem", { name: "Import from Pathbuilder…" })).toBeNull();
+  });
+
+  it("offers Import from Pathbuilder beside Make a sheet on a character's page with no sheet (#958)", async () => {
+    serve({ entry: { sheet: null } });
+    open();
+    expect(await screen.findByRole("button", { name: "Make a sheet" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Import from Pathbuilder…" }));
+    expect(screen.getByRole("dialog", { name: "Import from Pathbuilder" })).toBeInTheDocument();
   });
 
   it("offers a reader only Open the page and the exports: no Versions, no Make a block…", async () => {

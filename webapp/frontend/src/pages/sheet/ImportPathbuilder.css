@@ -1,0 +1,52 @@
+/* Import from Pathbuilder (#958, IS-429). The dialog is the kit's Modal; what is here
+   is the arrangement of its two steps. Nothing is wider than the dialog, so a phone
+   does not scroll sideways. */
+.modal.pbi {
+  max-width: min(40rem, calc(100vw - 2 * var(--sp-4)));
+}
+.pbi__panel {
+  display: grid;
+  gap: var(--sp-3);
+  padding-top: var(--sp-3);
+}
+.pbi__fallback,
+.pbi__note {
+  background: var(--paper-sunk, var(--paper));
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  padding: var(--sp-2) var(--sp-3);
+}
+.pbi__preview {
+  display: grid;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+.pbi__who {
+  margin: 0;
+  font-size: var(--step-1);
+}
+.pbi__sec {
+  display: grid;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+.pbi__sec h5 {
+  margin: 0;
+  font: 600 var(--step-0) / 1.4 var(--sans);
+}
+.pbi__list {
+  margin: 0;
+  padding-left: var(--sp-5);
+  display: grid;
+  gap: var(--sp-1);
+  overflow-wrap: anywhere;
+}
+.pbi .pbi__fold {
+  margin-top: 0;
+}
+.pbi .pbi__fold > summary {
+  min-height: 2.75rem;
+}
+.pbi input[type="file"] {
+  max-width: 100%;
+}
