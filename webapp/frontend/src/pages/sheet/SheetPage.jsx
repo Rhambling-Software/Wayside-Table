@@ -73,6 +73,7 @@ import {
   TAKE_IT_BACK,
   VERSIONS,
   WIKI,
+  convertIntoMenu,
   letLevelUp,
   levelIsWaiting,
   levelIsWaitingFor,
@@ -88,6 +89,7 @@ import { restsOf, useHotHalf } from "./hot.js";
 import { RestDialog } from "./RestDialog.jsx";
 import { AddFromContent } from "./AddFromContent.jsx";
 import { ProjectModal } from "./ProjectModal.jsx";
+import { ConvertDraft, ConvertNotice, useConvertOffer } from "./ConvertSheet.jsx";
 import "../../ui/Tabs/Tabs.css";
 import "../../components/session/session.css";
 import "./Sheet.css";
@@ -164,7 +166,7 @@ function download(url) {
   a.remove();
 }
 
-function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, editPrimary = true, onEdit, onDone, doneBusy, onVersions, onRest, onProject }) {
+function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, editPrimary = true, onEdit, onDone, doneBusy, onVersions, onRest, onProject, convertTo, onConvert }) {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   return (
@@ -200,13 +202,14 @@ function Actions({ campaignId, entryId, sheetId, onPrint, canEdit, editing, edit
           <MenuItem onSelect={() => navigate(`/campaigns/${campaignId}/wiki/${entryId}`)}>{OPEN_THE_PAGE}</MenuItem>
           {canEdit && <MenuItem onSelect={onVersions}>{VERSIONS}</MenuItem>}
         </MenuGroup>
-        <MenuGroup last={!onProject}>
+        <MenuGroup last={!onProject && !convertTo}>
           <MenuItem onSelect={() => download(sheetExportUrl(campaignId, sheetId))}>Export as Quest Board JSON</MenuItem>
           <MenuItem onSelect={onPrint}>{PRINT_THE_SHEET}</MenuItem>
         </MenuGroup>
-        {onProject && (
+        {(onProject || convertTo) && (
           <MenuGroup last>
-            <MenuItem onSelect={onProject}>{MAKE_A_BLOCK}</MenuItem>
+            {onProject && <MenuItem onSelect={onProject}>{MAKE_A_BLOCK}</MenuItem>}
+            {convertTo && <MenuItem onSelect={onConvert}>{convertIntoMenu(convertTo)}</MenuItem>}
           </MenuGroup>
         )}
       </Menu>
@@ -398,6 +401,9 @@ export default function SheetPage() {
   const [resting, setResting] = useState(false);
   const [adding, setAdding] = useState(null);
   const [projecting, setProjecting] = useState(false);
+  // A sheet saved for another game than the campaign's may be converted (#958).
+  const [converting, setConverting] = useState(false);
+  const convertOffer = useConvertOffer(campaignId, entryId, editor.live);
   const navigate = useNavigate();
   const roster = useRoster(editing && canEdit ? campaignId : null, user?.id ?? null);
   const save = editor.state.save;
@@ -744,6 +750,8 @@ export default function SheetPage() {
                   onVersions={() => setShowVersions((v) => !v)}
                   onRest={canRest && restsOf(definition).length > 0 ? () => setResting(true) : null}
                   onProject={editor.live?.access?.can_project ? () => setProjecting(true) : null}
+                  convertTo={convertOffer ? convertOffer.to.short_name : null}
+                  onConvert={() => setConverting(true)}
                 />
               </span>
             </div>
@@ -762,6 +770,7 @@ export default function SheetPage() {
         </p>
       )}
       <div className="cs">
+        {!editing && <ConvertNotice sheet={sheet} offer={convertOffer} onConvert={() => setConverting(true)} />}
         {editor.state.refusal && <InlineError>{editor.state.refusal}</InlineError>}
         {levelOffer.failed && (
           <InlineError>
@@ -844,6 +853,22 @@ export default function SheetPage() {
             summary={blockSummary(model)}
             onMade={(answer) => navigate(`/campaigns/${campaignId}/wiki/${answer.lore_entry_id}`)}
             onClose={() => setProjecting(false)}
+          />
+        )}
+        {converting && convertOffer && (
+          <ConvertDraft
+            campaignId={campaignId}
+            entryId={entryId}
+            name={heading}
+            offer={convertOffer}
+            flush={editor.flush}
+            onConverted={() => {
+              setConverting(false);
+              setEditing(false);
+              runSheet();
+              runEntry();
+            }}
+            onClose={() => setConverting(false)}
           />
         )}
         {resting && (

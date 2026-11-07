@@ -277,3 +277,33 @@ export const offerLevel = (campaignId, sheetId, options = {}) =>
 /** Route #30, Take it back: nothing is waiting. → SheetOut. */
 export const takeLevelBack = (campaignId, sheetId, options = {}) =>
   request(`${campaignBase(campaignId)}/sheets/${sheetId}/level-waiting`, { method: "DELETE", ...options });
+
+/**
+ * Convert a sheet saved for another game system into the campaign's (#958,
+ * IS-424). The offer: `{offered, reason, detail, from, to, kind,
+ * ai_configured}` — whether to offer it on this page's sheet, and if not why
+ * (`reason`: not_allowed, no_system, same_system, no_target). Changes nothing.
+ */
+export const fetchSheetConvertOffer = (campaignId, entryId, options = {}) =>
+  request(`${campaignBase(campaignId)}/lore/${entryId}/sheet/convert`, { cache: false, ...options });
+
+/**
+ * Ask the campaign's AI for the draft. Saves nothing. → `{from, to, version,
+ * report: {converted, kept, not_converted, entries, warnings, counts, locks},
+ * usage}`. 422 with no AI or the same system; 503 when the model is down.
+ */
+export const draftSheetConversion = (campaignId, entryId, options = {}) =>
+  request(`${campaignBase(campaignId)}/lore/${entryId}/sheet/convert/draft`, { method: "POST", ...options });
+
+/**
+ * Accept a draft: `{data, entries, expected_version, replace: true}`. The model
+ * is not asked again; the server checks every value afresh. → `{committed,
+ * sheet}`; 409 `{detail, current}` when the sheet moved or a lock would be
+ * lost; 422 `errors` when something no longer fits.
+ */
+export const applySheetConversion = (campaignId, entryId, body, options = {}) =>
+  request(`${campaignBase(campaignId)}/lore/${entryId}/sheet/convert/apply`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    ...options,
+  });
