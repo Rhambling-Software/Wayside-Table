@@ -126,7 +126,7 @@ async def test_non_gm_foundry_user_closes_4403_and_keeps_code(env, campaign, gm_
     task = env.start(ws)
     ws.feed(pair_msg(code, u=fuser(role=1)))
     await task
-    assert ws.closed == (4403, "Only a Gamemaster can pair this world.")
+    assert ws.closed == (4403, "Only a Gamemaster can connect this world to Quest Board.")
     assert ws.sent == []
     # The player's attempt did not spend the code.
     assert await env.redis.get(foundry_link.pair_key(code.replace("-", ""))) is not None
