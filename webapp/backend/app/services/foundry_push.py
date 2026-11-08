@@ -30,7 +30,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from redis.exceptions import RedisError
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -562,6 +562,14 @@ async def claim_commands(
     At most *limit* are in flight (sent) for the campaign. Returns rows with
     ``id, kind, payload, label, created_at``, oldest first.
     """
+    # The count and the claim must not interleave with another claim for the
+    # same campaign, or two of them each see room for MAX_IN_FLIGHT (the live
+    # check saw 24 in flight). A transaction-scoped advisory lock keyed on the
+    # campaign serialises claims per campaign only; it ends with the commit.
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+        {"k": f"qb:foundry:claim:{campaign_id}"},
+    )
     in_flight = (
         await db.scalar(
             select(func.count())
