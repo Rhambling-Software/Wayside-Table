@@ -44,7 +44,7 @@ from app.models.lore_entry import LoreEntry
 from app.models.reference_entry import ReferenceEntry
 from app.models.user import User
 from app.reference import search_service
-from app.services import sheet_projection
+from app.services import sheet_projection, wiki_audience
 from app.services.audience_service import Viewer
 
 logger = logging.getLogger(__name__)
@@ -253,12 +253,23 @@ async def _lore_source(
     # The push is the GM's and lands in a GM-only actor: the true title, not an
     # unidentified item's player title.
     name = entry.title
+    # A page's text carries audience blocks (:::gm, :::for, :::party). Only what
+    # the whole table reads goes to the actor's public notes; the
+    # page's :::gm blocks go to its private (GM) notes. A page narrower
+    # than the table has no public text at all, summary included.
+    for_table = wiki_audience.page_audience(entry).kind == wiki_audience.AUDIENCE_TABLE
+    public_text = wiki_audience.table_text(entry)
+    # Only the :::gm blocks, never :::for or :::party: those are players'
+    # text, and player-private values are never pushed.
+    gm_extra = wiki_audience.gm_text(entry)
+    summary = _s(entry.summary)
+    gm_parts = [p for p in (_s(entry.gm_notes), "" if for_table else summary, gm_extra) if p]
     return NpcSource(
         name=_s(name),
         pronouns=_s(entry.pronouns),
-        summary_md=_s(entry.summary),
-        body_md=_s(entry.body),
-        gm_notes_md=_s(entry.gm_notes),
+        summary_md=summary if for_table else "",
+        body_md=_s(public_text),
+        gm_notes_md="\n\n".join(gm_parts),
         values=values_from_stats(entry.stats, ready.system_key, viewer),
         sidebar=_sidebar_rows(entry.sidebar_fields),
         img=entry.image_url,

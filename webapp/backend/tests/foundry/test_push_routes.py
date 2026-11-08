@@ -772,3 +772,42 @@ async def test_unpair_route_ends_the_holder_key_and_nudges(db, ready, gm_client,
     assert (await gm_client.delete(url(ready))).status_code == 204
     assert await env.redis.get(foundry_link.holder_key(ready.id)) is None
     assert (foundry_push.NUDGE_CHANNEL, str(ready.id)) in env.redis.published
+
+
+async def test_page_text_goes_by_audience(db, ready, gm_client):
+    """Open text is public; :::gm blocks are GM notes; :::for and :::party
+    blocks (players' text) are never sent (security review, #9)."""
+    body = (
+        "A harbour captain.\n\n"
+        ":::gm\nSecretly a smuggler.\n:::\n\n"
+        ":::for @Priya\nPriya owes her money.\n:::\n\n"
+        ":::party\nThe party saw her ship.\n:::\n"
+    )
+    entry = await page(db, ready, body=body)
+    r = await push(gm_client, ready, "lore_entry", entry.id)
+    assert r.status_code == 202
+    cmd = await only_command(db, ready)
+    notes = cmd.payload["document"]["system"]["details"]
+    assert "A harbour captain." in notes["publicNotes"]
+    assert "smuggler" not in notes["publicNotes"]
+    assert "smuggler" in notes["privateNotes"]
+    everything = json.dumps(cmd.payload)
+    assert "owes her money" not in everything
+    assert "saw her ship" not in everything
+    assert ":::" not in everything
+
+
+async def test_gm_only_page_has_no_public_text(db, ready, gm_client):
+    entry = await page(
+        db, ready, body="A spy in the guild.\n\n:::gm\nReports to the duke.\n:::\n",
+        summary="A spy",
+    )
+    entry.audience_kind = "gm"
+    await db.flush()
+    r = await push(gm_client, ready, "lore_entry", entry.id)
+    assert r.status_code == 202
+    cmd = await only_command(db, ready)
+    notes = cmd.payload["document"]["system"]["details"]
+    assert "spy" not in notes.get("publicNotes", "").lower()
+    assert "A spy in the guild." in notes["privateNotes"]
+    assert "Reports to the duke." in notes["privateNotes"]
