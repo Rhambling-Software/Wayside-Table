@@ -66,8 +66,13 @@ export function createApplier(deps) {
   const done = (actor) => ref(actor, { duplicate: true, created: false, from_compendium: false });
 
   async function create(id, payload, doc, link) {
-    const flags = { ...(doc.flags ?? {}), [FLAG_SCOPE]: { ...(doc.flags?.[FLAG_SCOPE] ?? {}), link, command: id } };
-    let data = { ...doc, type: "npc", flags };
+    // An explicit allowlist, as for an update: only these keys reach
+    // Actor.create, and only our own flag scope. Nothing the server sends can
+    // set ownership, folders, embedded documents or another module's flags.
+    const ours = { [FLAG_SCOPE]: { link, command: id } };
+    let data = { name: doc.name, type: "npc", flags: ours };
+    if (doc.img) data.img = doc.img;
+    if (isObj(doc.system)) data.system = doc.system;
     let fromPack = false;
     const comp = payload.compendium;
     if (comp !== null && comp !== undefined) {
@@ -77,8 +82,11 @@ export function createApplier(deps) {
       let base = null;
       try { base = await fromCompendium(comp.pack, comp.id); } catch { base = null; }
       if (isObj(base)) {
-        const { _id, folder, ownership, ...rest } = base; // eslint-disable-line no-unused-vars
-        data = { ...rest, name: doc.name, type: rest.type ?? "npc", flags: { ...(rest.flags ?? {}), ...flags } };
+        // The world's own compendium entry is trusted (it is the world's own
+        // data, not ours); copy it whole except for its identity, placement,
+        // ownership and bookkeeping, and add only our flag scope.
+        const { _id, folder, ownership, _stats, sort, ...rest } = base; // eslint-disable-line no-unused-vars
+        data = { ...rest, name: doc.name, type: rest.type ?? "npc", flags: { ...(rest.flags ?? {}), ...ours } };
         if (doc.img) data.img = doc.img;
         fromPack = true;
       } // else: pack or entry absent in this world, use the document

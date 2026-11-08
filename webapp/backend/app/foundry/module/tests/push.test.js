@@ -433,3 +433,19 @@ test("the logger is never given a token or any payload content", async () => {
   assert.ok(!dump.includes(PAYLOAD_TEXT));
   assert.ok(e.logs.length > 0);
 });
+
+test("create applies only allowlisted keys and our own flag scope", async () => {
+  const w = world();
+  await createApplier(w.deps).apply(create("c-allow", { document: doc({
+    name: "Brenna", ownership: { default: 3 }, folder: "x", items: [{ name: "bad" }], sort: 5,
+    flags: { other: { evil: true }, "quest-board": { link: "L-allow", command: "forged", extra: "x" } },
+  }) }));
+  assert.equal(w.creates.length, 1);
+  const d = w.creates[0];
+  for (const k of Object.keys(d)) assert.ok(["name", "type", "img", "system", "flags"].includes(k), `unexpected key ${k}`);
+  assert.equal(d.type, "npc");
+  assert.deepEqual(Object.keys(d.flags), ["quest-board"]);
+  assert.equal(d.flags["quest-board"].command, "c-allow");
+  assert.equal(d.flags["quest-board"].link, "L-allow");
+  assert.equal(d.flags["quest-board"].extra, undefined);
+});
