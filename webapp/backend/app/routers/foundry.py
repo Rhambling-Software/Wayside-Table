@@ -34,7 +34,7 @@ from app.auth.dependencies import (
     require_gm,
     require_owner,
 )
-from app.database import AsyncSessionLocal, get_db
+from app.database import get_db
 from app.limiter import limiter
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.foundry import FoundryToken
@@ -282,7 +282,7 @@ async def foundry_socket(websocket: WebSocket) -> None:
     )
     session = foundry_link.FoundrySession(
         websocket,
-        session_factory=AsyncSessionLocal,
+        session_factory=websocket.app.state.foundry_session_factory,
         redis=foundry_link.redis_client(),
         origin=websocket.headers.get("origin"),
     )
