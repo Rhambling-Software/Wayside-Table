@@ -266,6 +266,7 @@ describe("Settings · the Contents opens into it (IS-310)", () => {
       "Files",
       "Calendar",
       "Content packs",
+      "Foundry",
       "Archive, export & delete",
     ]);
     expect(entry.sub.find((s) => s.id === "invites")).toMatchObject({

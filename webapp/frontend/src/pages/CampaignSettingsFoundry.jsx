@@ -359,9 +359,15 @@ function Foundry({ campaignId }) {
     }
   }, [campaignId]);
 
+  // The first read goes through `useAsync`, as the other sections' do.
+  const first = useAsync(refresh);
+  const { run: firstRead } = first;
+  useEffect(() => {
+    firstRead();
+  }, [firstRead, campaignId]);
+
   useEffect(() => {
     alive.current = true;
-    refresh();
     let timer = null;
     const start = () => {
       if (timer == null) timer = setInterval(refresh, POLL_MS);

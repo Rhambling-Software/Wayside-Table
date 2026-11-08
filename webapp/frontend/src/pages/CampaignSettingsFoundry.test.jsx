@@ -88,8 +88,17 @@ beforeEach(() => {
   fdy.removeFoundryGm.mockResolvedValue(undefined);
   fdy.unpairFoundry.mockResolvedValue(undefined);
   writeText = vi.fn().mockResolvedValue(undefined);
-  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 });
+
+/** setup() installs its own clipboard, so ours goes in after it. */
+function setup() {
+  const user = userEvent.setup();
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  return user;
+}
+
+/** The paired page has drawn (the loading line is a status too). */
+const paired = () => screen.findByText("Foundry GMs paired");
 afterEach(() => {
   vi.clearAllMocks();
   vi.useRealTimers();
@@ -97,7 +106,7 @@ afterEach(() => {
 
 describe("Foundry · not paired", () => {
   it("draws both steps and copies the manifest link", async () => {
-    const user = userEvent.setup();
+    const user = setup();
     renderPage();
     expect(await screen.findByText("1. Add the Quest Board module to Foundry")).toBeInTheDocument();
     expect(screen.getByText("2. Pair your world")).toBeInTheDocument();
@@ -107,7 +116,7 @@ describe("Foundry · not paired", () => {
   });
 
   it("makes a code, spells it out, and copies it", async () => {
-    const user = userEvent.setup();
+    const user = setup();
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Get a code" }));
     const code = await screen.findByRole("img", { name: "Pairing code A B C D, E F G H" });
@@ -123,7 +132,7 @@ describe("Foundry · not paired", () => {
   });
 
   it("shows the server's sentence when a code cannot be made", async () => {
-    const user = userEvent.setup();
+    const user = setup();
     fdy.makePairingCode.mockRejectedValue(
       Object.assign(new Error("Too many codes. Wait a minute."), { status: 429 }),
     );
@@ -133,7 +142,7 @@ describe("Foundry · not paired", () => {
   });
 
   it("falls back to the plain sentence on a server error", async () => {
-    const user = userEvent.setup();
+    const user = setup();
     fdy.makePairingCode.mockRejectedValue(Object.assign(new Error("boom"), { status: 500 }));
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Get a code" }));
@@ -147,7 +156,8 @@ describe("Foundry · paired", () => {
   it("connected: names the holder, the waiting GM (singular) and each row", async () => {
     fdy.fetchFoundry.mockResolvedValue(connected());
     renderPage();
-    const live = await screen.findByRole("status");
+    await paired();
+    const live = screen.getByRole("status");
     expect(live).toHaveTextContent("Connected · Ryan’s browser holds the link · 1 more GM waiting");
     expect(screen.getByText("The Amberwake Accord")).toBeInTheDocument();
     const rows = screen.getAllByRole("listitem");
@@ -163,15 +173,15 @@ describe("Foundry · paired", () => {
       connected({ link: { state: "connected", holder: { foundry_user_name: "Ryan" }, standby: 2 } }),
     );
     const { unmount } = renderPage();
-    expect(await screen.findByRole("status")).toHaveTextContent("· 2 more GMs waiting");
+    await paired();
+    expect(screen.getByRole("status")).toHaveTextContent("· 2 more GMs waiting");
     unmount();
     fdy.fetchFoundry.mockResolvedValue(
       connected({ link: { state: "connected", holder: { foundry_user_name: "Ryan" }, standby: 0 } }),
     );
     renderPage();
-    await waitFor(() =>
-      expect(screen.getByRole("status")).toHaveTextContent("Connected · Ryan’s browser holds the link"),
-    );
+    await paired();
+    expect(screen.getByRole("status")).toHaveTextContent("Connected · Ryan’s browser holds the link");
     expect(screen.getByRole("status")).not.toHaveTextContent("waiting");
   });
 
@@ -185,7 +195,8 @@ describe("Foundry · paired", () => {
       }),
     );
     const { unmount } = renderPage();
-    const live = await screen.findByRole("status");
+    await paired();
+    const live = screen.getByRole("status");
     expect(live).toHaveTextContent("Not connected: open the world in Foundry. Last seen 3 hours ago.");
     expect(screen.getByRole("listitem")).toHaveTextContent("Last seen 3 hours ago");
     unmount();
@@ -193,9 +204,8 @@ describe("Foundry · paired", () => {
       connected({ link: { state: "not_connected", holder: null, standby: 0 } }),
     );
     renderPage();
-    await waitFor(() =>
-      expect(screen.getByRole("status")).toHaveTextContent("Not connected: open the world in Foundry."),
-    );
+    await paired();
+    expect(screen.getByRole("status")).toHaveTextContent("Not connected: open the world in Foundry.");
     expect(screen.getByRole("status")).not.toHaveTextContent("Last seen");
   });
 
@@ -203,12 +213,12 @@ describe("Foundry · paired", () => {
     fdy.fetchFoundry.mockResolvedValue(connected({ gms: [gm("t9", "Orphan", null)] }));
     renderPage();
     const row = await screen.findByRole("listitem");
-    expect(row).toHaveTextContent(/^OrphanPaired on \d/);
+    expect(row).toHaveTextContent(/^OrphanPaired on .+ · WaitingRemove$/);
     expect(row).not.toHaveTextContent("Paired by");
   });
 
   it("the owner removes any GM, then the status is read again", async () => {
-    const user = userEvent.setup();
+    const user = setup();
     fdy.fetchFoundry.mockResolvedValue(connected());
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Remove Test-GM" }));
@@ -220,14 +230,14 @@ describe("Foundry · paired", () => {
   it("a GM who is not the owner removes only the ones they paired, and cannot unpair", async () => {
     fdy.fetchFoundry.mockResolvedValue(connected({ can_unpair: false }));
     renderPage();
-    await screen.findByRole("status");
+    await paired();
     expect(screen.getByRole("button", { name: "Remove Ryan" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove Test-GM" })).toBeNull();
     expect(screen.queryByText("Unpair this world")).toBeNull();
   });
 
   it("unpair asks first, then calls the endpoint and reads the status again", async () => {
-    const user = userEvent.setup();
+    const user = setup();
     fdy.fetchFoundry.mockResolvedValueOnce(connected());
     fdy.fetchFoundry.mockResolvedValue(status());
     renderPage();
@@ -245,7 +255,7 @@ describe("Foundry · polling", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     fdy.fetchFoundry.mockResolvedValue(connected());
     renderPage();
-    await screen.findByRole("status");
+    await paired();
     const base = fdy.fetchFoundry.mock.calls.length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15000);
