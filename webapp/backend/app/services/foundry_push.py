@@ -1,0 +1,961 @@
+"""The Foundry push: the command queue, document links and the sources (#9, #146, #7).
+
+Contract: ``docs/design/foundry-push.md``. Read it before changing a state, a
+Redis key or a frame here. The socket side (delivering to the holder) lives in
+:class:`app.services.foundry_link.FoundrySession`; everything it asks of the
+database is a function in this module.
+
+Rules this module keeps:
+
+* **The queue is Postgres.** Two uvicorn workers share it. A command moves
+  ``queued -> sent`` in one ``UPDATE ... RETURNING`` over rows picked
+  ``FOR UPDATE SKIP LOCKED``, so two sessions can never both claim it.
+* **Everything is campaign-scoped.** Every query here names ``campaign_id``,
+  and every source is checked against the campaign before anything is built.
+* **Nothing about a command is logged** beyond its id and kind: not the
+  payload, the label or the error.
+* **Redis is DB 0**, through :mod:`app.redis_pool`; DB 1 and 2 are Celery's.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from redis.exceptions import RedisError
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app import redis_pool
+from app.foundry.adapters import NpcSource, adapter_for
+from app.models.campaign import Campaign
+from app.models.foundry import FoundryCommand, FoundryLink, FoundryWorld
+from app.models.game_system import GameSystem
+from app.models.generation_result import GenerationResult
+from app.models.lore_entry import LoreEntry
+from app.models.reference_entry import ReferenceEntry
+from app.models.user import User
+from app.reference import search_service
+from app.services import sheet_projection
+from app.services.audience_service import Viewer
+
+logger = logging.getLogger(__name__)
+
+# ── Constants from the contract ──────────────────────────────────────────────
+
+#: How long a command waits for a closed world before it fails (FV4: the one
+#: place the owner's answer changes).
+COMMAND_LIFETIME = timedelta(days=14)
+#: A sent command with no result in this long goes back to the queue.
+SENT_TIMEOUT_SECONDS = 60.0
+MAX_ATTEMPTS = 5
+MAX_IN_FLIGHT = 10
+PAYLOAD_MAX_BYTES = 256 * 1024
+LABEL_MAX = 200
+ERROR_MAX = 500
+
+NUDGE_CHANNEL = "qb:foundry:nudge"
+
+SOURCE_TYPES = ("generation_result", "lore_entry", "reference_entry")
+RESULT_ERROR_CODES = ("invalid", "not_allowed", "foundry_error")
+ACTIVE = ("queued", "sent")
+
+MSG_NO_WORLD = "Pair a Foundry world in Settings first."
+MSG_CANT = "Foundry can't take this as an actor."
+MSG_TOO_BIG = "This is too large to send to Foundry."
+MSG_NOT_FOUND = "That couldn't be found in this campaign."
+MSG_ONLY_QUEUED = "Only something still waiting can be cancelled."
+MSG_NO_ID = "Foundry didn't say which actor it made."
+MSG_NO_ANSWER = "Foundry didn't answer. Open the world and send it again."
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class PushError(Exception):
+    """An answer the route gives as ``{"detail": message}``."""
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+# ── The campaign's system and the world ──────────────────────────────────────
+
+
+@dataclass
+class Readiness:
+    campaign: Campaign
+    world: FoundryWorld | None
+    system_key: str | None
+    system_name: str | None
+    adapter: Any
+
+    @property
+    def mismatch(self) -> dict | None:
+        if self.world is None or self.adapter is None:
+            return None
+        if self.world.system_id == self.system_key:
+            return None
+        return {"campaign": self.system_key, "world": self.world.system_id}
+
+
+async def readiness(db: AsyncSession, campaign_id: uuid.UUID) -> Readiness:
+    campaign = await db.get(Campaign, campaign_id)
+    world = (
+        await db.execute(
+            select(FoundryWorld).where(FoundryWorld.campaign_id == campaign_id)
+        )
+    ).scalar_one_or_none()
+    key = name = None
+    if campaign is not None and campaign.game_system_id is not None:
+        system = await db.get(GameSystem, campaign.game_system_id)
+        if system is not None:
+            key, name = system.key, system.name
+    return Readiness(campaign, world, key, name, adapter_for(key))
+
+
+def _mismatch_message(ready: Readiness) -> str:
+    return (
+        f"This campaign plays {ready.system_name or ready.system_key}, "
+        f"but its Foundry world runs {ready.world.system_id}."
+    )
+
+
+# ── Sources ──────────────────────────────────────────────────────────────────
+
+
+def _s(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+_VALUE_KEYS = (
+    "armor_class",
+    "hit_points",
+    "creature_level",
+    "perception",
+    "speed",
+    "size",
+    "strength",
+    "dexterity",
+    "constitution",
+    "intelligence",
+    "wisdom",
+    "charisma",
+)
+
+
+def values_from_stats(stats: Any, system_key: str, viewer: Viewer) -> dict[str, Any]:
+    """The schema-v1 values of a page's or a creature's stats, in either shape.
+
+    A sheet projection is read as the GM reads it, through ``for_viewer``, and
+    its ``legacy`` block is the old keys. A stat block marked player-private is
+    not pushed at all.
+    """
+    if not isinstance(stats, dict):
+        return {}
+    if sheet_projection.is_projection(stats):
+        seen = sheet_projection.for_viewer(stats, viewer)
+        envelope = (seen or {}).get("legacy")
+    else:
+        envelope = stats
+    if not isinstance(envelope, dict):
+        return {}
+    if envelope.get("system") not in (None, system_key):
+        return {}
+    if envelope.get("visibility") == "player_private":
+        return {}
+    values = envelope.get("values")
+    if not isinstance(values, dict):
+        return {}
+    return {k: values[k] for k in _VALUE_KEYS if values.get(k) is not None}
+
+
+def _sidebar_rows(rows: Any) -> list[dict[str, Any]]:
+    """Facts for the notes, as ``public`` or ``gm``. A row that is a player's
+    own (private, or chosen people) is left out."""
+    out: list[dict[str, Any]] = []
+    for item in rows if isinstance(rows, list) else []:
+        if not isinstance(item, dict):
+            continue
+        audience = item.get("audience")
+        kind = audience.get("kind") if isinstance(audience, dict) else None
+        visibility = item.get("visibility")
+        if kind in ("mine", "chosen") or visibility == "player_private":
+            continue
+        gm = kind == "gm" or (kind is None and visibility == "gm")
+        out.append(
+            {
+                "label": _s(item.get("label")),
+                "value": item.get("value"),
+                "visibility": "gm" if gm else "public",
+            }
+        )
+    return out
+
+
+async def _generation_source(
+    db: AsyncSession, ready: Readiness, source_id: uuid.UUID, index: int
+) -> NpcSource:
+    row = (
+        await db.execute(
+            select(GenerationResult).where(
+                GenerationResult.id == source_id,
+                GenerationResult.campaign_id == ready.campaign.id,
+                GenerationResult.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise PushError(404, MSG_NOT_FOUND)
+    if row.tool_id != "instant_npc" or row.status != "ready":
+        raise PushError(422, MSG_CANT)
+    npcs = (row.output or {}).get("npcs") if isinstance(row.output, dict) else None
+    if not isinstance(npcs, list) or not 0 <= index < len(npcs):
+        raise PushError(404, MSG_NOT_FOUND)
+    npc = npcs[index]
+    if not isinstance(npc, dict):
+        raise PushError(422, MSG_CANT)
+    return NpcSource(
+        name=_s(npc.get("name")),
+        pronouns=_s(npc.get("pronouns")),
+        occupation=_s(npc.get("occupation")),
+        want=_s(npc.get("want")),
+        secret=_s(npc.get("secret")),
+        voice_cue=_s(npc.get("voice_cue")),
+    )
+
+
+async def _lore_source(
+    db: AsyncSession, ready: Readiness, source_id: uuid.UUID, viewer: Viewer
+) -> NpcSource:
+    entry = (
+        await db.execute(
+            select(LoreEntry).where(
+                LoreEntry.id == source_id,
+                LoreEntry.campaign_id == ready.campaign.id,
+                LoreEntry.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if entry is None:
+        raise PushError(404, MSG_NOT_FOUND)
+    # The push is the GM's and lands in a GM-only actor: the true title, not an
+    # unidentified item's player title.
+    name = entry.title
+    return NpcSource(
+        name=_s(name),
+        pronouns=_s(entry.pronouns),
+        summary_md=_s(entry.summary),
+        body_md=_s(entry.body),
+        gm_notes_md=_s(entry.gm_notes),
+        values=values_from_stats(entry.stats, ready.system_key, viewer),
+        sidebar=_sidebar_rows(entry.sidebar_fields),
+        img=entry.image_url,
+    )
+
+
+async def _reference_source(
+    db: AsyncSession,
+    ready: Readiness,
+    user: User,
+    source_id: uuid.UUID,
+    viewer: Viewer,
+) -> NpcSource:
+    visible = await search_service.get_entry(
+        db, source_id, user=user, campaign_id=ready.campaign.id
+    )
+    if visible is None:
+        raise PushError(404, MSG_NOT_FOUND)
+    system_id = await db.scalar(
+        select(ReferenceEntry.system_id).where(ReferenceEntry.id == source_id)
+    )
+    # A creature of another game system is not this campaign's to send.
+    if system_id != ready.campaign.game_system_id:
+        raise PushError(404, MSG_NOT_FOUND)
+    if visible["kind"] != "creature":
+        raise PushError(422, MSG_CANT)
+    extra = visible["extra"] if isinstance(visible["extra"], dict) else {}
+    foundry_system = extra.get("system")
+    compendium = None
+    finder = getattr(ready.adapter, "compendium_ref", None)
+    if finder is not None:
+        compendium = finder(visible["source_ref"], extra)
+    return NpcSource(
+        name=_s(visible["name"]),
+        summary_md=_s(visible["summary"]),
+        body_md=_s(visible["body_md"]),
+        values=values_from_stats(visible["stats"], ready.system_key, viewer),
+        img=extra.get("img") if isinstance(extra.get("img"), str) else None,
+        foundry_system=foundry_system if isinstance(foundry_system, dict) else None,
+        compendium=compendium,
+        lacks_attacks=True,
+    )
+
+
+async def load_source(
+    db: AsyncSession,
+    ready: Readiness,
+    user: User,
+    source_type: str,
+    source_id: uuid.UUID,
+    index: int,
+) -> NpcSource:
+    viewer = Viewer(user_id=user.id, is_member=True, is_gm=True)
+    if source_type == "generation_result":
+        return await _generation_source(db, ready, source_id, index)
+    if source_type == "lore_entry":
+        return await _lore_source(db, ready, source_id, viewer)
+    if source_type == "reference_entry":
+        return await _reference_source(db, ready, user, source_id, viewer)
+    raise PushError(422, MSG_CANT)
+
+
+# ── Pushing ──────────────────────────────────────────────────────────────────
+
+
+def canonical_hash(document: dict) -> str:
+    text = json.dumps(
+        document, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def command_out(cmd: FoundryCommand, *, brief: bool = False) -> dict:
+    out = {
+        "id": str(cmd.id),
+        "kind": cmd.kind,
+        "label": cmd.label,
+        "status": cmd.status,
+        "created_at": _iso(cmd.created_at),
+    }
+    if not brief:
+        out.update(
+            attempts=cmd.attempts,
+            error_code=cmd.error_code,
+            error=cmd.error,
+            done_at=_iso(cmd.done_at),
+        )
+    return out
+
+
+@dataclass
+class PushResult:
+    command: FoundryCommand | None
+    delivery: str  # now | waiting | unchanged
+    created: bool  # a new command was queued (202), else 200
+    warning: str | None = None
+
+
+async def holder_connected(redis, campaign_id: uuid.UUID) -> bool:
+    from app.services.foundry_link import holder_key
+
+    try:
+        return await redis.get(holder_key(campaign_id)) is not None
+    except RedisError:
+        return False
+
+
+async def publish_nudge(redis, campaign_id: uuid.UUID) -> None:
+    """Wake the campaign's holder on whichever worker has it. Best effort: the
+    holder drains on its heartbeat anyway, so a lost nudge costs about 10 s."""
+    try:
+        await redis.publish(NUDGE_CHANNEL, str(campaign_id))
+    except RedisError:
+        logger.warning("Foundry nudge could not reach Redis")
+
+
+async def end_holder(redis, campaign_id: uuid.UUID) -> None:
+    """The owner is ending the link (unpair, remove a GM): drop the holder key
+    outright (not compare-and-delete) and nudge, so every open session of the
+    campaign re-checks its token now instead of within a heartbeat. Call after
+    the change is committed."""
+    from app.services.foundry_link import holder_key
+
+    try:
+        await redis.delete(holder_key(campaign_id))
+    except RedisError:
+        logger.warning("Foundry holder key could not be cleared")
+    await publish_nudge(redis, campaign_id)
+
+
+async def _active_command(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    source_type: str,
+    source_id: uuid.UUID,
+    index: int,
+) -> FoundryCommand | None:
+    return (
+        await db.execute(
+            select(FoundryCommand)
+            .where(
+                FoundryCommand.campaign_id == campaign_id,
+                FoundryCommand.source_type == source_type,
+                FoundryCommand.source_id == source_id,
+                FoundryCommand.source_index == index,
+                FoundryCommand.status.in_(ACTIVE),
+            )
+            .order_by(FoundryCommand.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
+async def _link_for(
+    db: AsyncSession,
+    world_id: uuid.UUID,
+    source_type: str,
+    source_id: uuid.UUID,
+    index: int,
+) -> FoundryLink | None:
+    return (
+        await db.execute(
+            select(FoundryLink).where(
+                FoundryLink.world_id == world_id,
+                FoundryLink.source_type == source_type,
+                FoundryLink.source_id == source_id,
+                FoundryLink.source_index == index,
+                FoundryLink.document_type == "Actor",
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def push_source(
+    db: AsyncSession,
+    redis,
+    campaign_id: uuid.UUID,
+    user: User,
+    *,
+    source_type: str,
+    source_id: uuid.UUID,
+    source_index: int = 0,
+    force: bool = False,
+    now: datetime | None = None,
+) -> PushResult:
+    """Queue one source as an actor. Raises :class:`PushError`."""
+    now = now or _utcnow()
+    ready = await readiness(db, campaign_id)
+    if ready.world is None:
+        raise PushError(409, MSG_NO_WORLD)
+    if ready.adapter is None:
+        raise PushError(422, MSG_CANT)
+    if ready.mismatch:
+        raise PushError(409, _mismatch_message(ready))
+
+    source = await load_source(db, ready, user, source_type, source_id, source_index)
+
+    delivery = "now" if await holder_connected(redis, campaign_id) else "waiting"
+    existing = await _active_command(
+        db, campaign_id, source_type, source_id, source_index
+    )
+    if existing is not None:
+        return PushResult(existing, delivery, False)
+
+    actor = ready.adapter.npc_actor(source)
+    if actor is None:
+        raise PushError(422, MSG_CANT)
+
+    link = await _link_for(db, ready.world.id, source_type, source_id, source_index)
+    link_uuid = link.id if link is not None else uuid.uuid4()
+    document = dict(actor)
+    flags = dict(document.get("flags") or {})
+    flags["quest-board"] = {"link": str(link_uuid)}
+    document["flags"] = flags
+    digest = canonical_hash(document)
+
+    if link is not None and not force and link.last_push_hash == digest:
+        return PushResult(None, "unchanged", False)
+
+    if link is not None:
+        kind = "update_actor"
+        payload: dict[str, Any] = {
+            "document_id": link.document_id,
+            "document": document,
+        }
+    else:
+        kind = "create_actor"
+        payload = {"document": document, "compendium": source.compendium}
+    size = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    if size > PAYLOAD_MAX_BYTES:
+        raise PushError(422, MSG_TOO_BIG)
+
+    command = FoundryCommand(
+        campaign_id=campaign_id,
+        kind=kind,
+        payload=payload,
+        source_type=source_type,
+        source_id=source_id,
+        source_index=source_index,
+        link_id=link.id if link is not None else None,
+        label=(document.get("name") or "Unnamed")[:LABEL_MAX],
+        status="queued",
+        created_by_user_id=user.id,
+        created_at=now,
+        expires_at=now + COMMAND_LIFETIME,
+    )
+    db.add(command)
+    try:
+        await db.commit()
+    except IntegrityError:
+        # A second click got there first (the partial unique index).
+        await db.rollback()
+        again = await _active_command(
+            db, campaign_id, source_type, source_id, source_index
+        )
+        if again is None:
+            raise
+        return PushResult(again, delivery, False)
+
+    await publish_nudge(redis, campaign_id)
+    warning = None
+    if source_type == "reference_entry" and source.compendium is None:
+        warning = "Sent without its attacks, actions or spells."
+    return PushResult(command, delivery, True, warning)
+
+
+# ── The queue ────────────────────────────────────────────────────────────────
+
+
+async def claim_commands(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    now: datetime,
+    *,
+    limit: int = MAX_IN_FLIGHT,
+    world_id: uuid.UUID | None = None,
+) -> list[Any]:
+    """``queued -> sent`` for the oldest commands, atomically.
+
+    The picked rows are locked ``SKIP LOCKED`` and moved in the same statement,
+    so two sessions (two workers) get disjoint sets and nobody gets one twice.
+    The same UPDATE requires the campaign's world row (*world_id*, when given)
+    to still exist, so an unpair racing a claim hands out nothing.
+    At most *limit* are in flight (sent) for the campaign. Returns rows with
+    ``id, kind, payload, label, created_at``, oldest first.
+    """
+    in_flight = (
+        await db.scalar(
+            select(func.count())
+            .select_from(FoundryCommand)
+            .where(
+                FoundryCommand.campaign_id == campaign_id,
+                FoundryCommand.status == "sent",
+            )
+        )
+        or 0
+    )
+    room = limit - in_flight
+    if room <= 0:
+        return []
+    world_exists = select(FoundryWorld.id).where(
+        FoundryWorld.campaign_id == campaign_id
+    )
+    if world_id is not None:
+        world_exists = world_exists.where(FoundryWorld.id == world_id)
+    picked = (
+        select(FoundryCommand.id)
+        .where(
+            FoundryCommand.campaign_id == campaign_id,
+            FoundryCommand.status == "queued",
+            FoundryCommand.expires_at > now,
+        )
+        .order_by(FoundryCommand.created_at, FoundryCommand.id)
+        .limit(room)
+        .with_for_update(skip_locked=True)
+    )
+    # Two statements, one transaction. ``id IN (SELECT ... LIMIT n FOR UPDATE)``
+    # inside the UPDATE lets Postgres run the subselect once per row it visits
+    # and claim more than n (measured: 12 against a limit of 10), so the rows
+    # are picked and locked first and the UPDATE names them.
+    ids = list((await db.execute(picked)).scalars())
+    if not ids:
+        return []
+    rows = (
+        await db.execute(
+            update(FoundryCommand)
+            .where(
+                FoundryCommand.id.in_(ids),
+                FoundryCommand.campaign_id == campaign_id,
+                FoundryCommand.status == "queued",
+                world_exists.exists(),
+            )
+            .values(status="sent", attempts=FoundryCommand.attempts + 1, sent_at=now)
+            .returning(
+                FoundryCommand.id,
+                FoundryCommand.kind,
+                FoundryCommand.payload,
+                FoundryCommand.label,
+                FoundryCommand.created_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
+    ).all()
+    return sorted(rows, key=lambda r: (r.created_at, str(r.id)))
+
+
+async def requeue_commands(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    now: datetime,
+    *,
+    ids: list[uuid.UUID] | None = None,
+    stale_before: datetime | None = None,
+) -> int:
+    """Put ``sent`` commands back in the queue: those named in *ids* (their
+    holder left), or sent at or before *stale_before* (no answer). One that has
+    used its 5 attempts fails with ``no_answer`` instead. Returns the number
+    handled."""
+    if ids is None and stale_before is None:
+        return 0
+    where = [FoundryCommand.campaign_id == campaign_id, FoundryCommand.status == "sent"]
+    if ids is not None:
+        if not ids:
+            return 0
+        where.append(FoundryCommand.id.in_(ids))
+    if stale_before is not None:
+        where.append(FoundryCommand.sent_at <= stale_before)
+    failed = await db.execute(
+        update(FoundryCommand)
+        .where(*where, FoundryCommand.attempts >= MAX_ATTEMPTS)
+        .values(
+            status="failed", error_code="no_answer", error=MSG_NO_ANSWER, done_at=now
+        )
+        .execution_options(synchronize_session=False)
+    )
+    back = await db.execute(
+        update(FoundryCommand)
+        .where(*where, FoundryCommand.attempts < MAX_ATTEMPTS)
+        .values(status="queued", sent_at=None)
+        .execution_options(synchronize_session=False)
+    )
+    return (failed.rowcount or 0) + (back.rowcount or 0)
+
+
+async def expire_commands(
+    db: AsyncSession, now: datetime, campaign_id: uuid.UUID | None = None
+) -> int:
+    """Fail what has waited past its ``expires_at`` (D335 queues, not forever)."""
+    stmt = (
+        update(FoundryCommand)
+        .where(FoundryCommand.status.in_(ACTIVE), FoundryCommand.expires_at <= now)
+        .values(
+            status="failed",
+            error_code="expired",
+            error=f"It waited more than {COMMAND_LIFETIME.days} days for Foundry.",
+            done_at=now,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if campaign_id is not None:
+        stmt = stmt.where(FoundryCommand.campaign_id == campaign_id)
+    return (await db.execute(stmt)).rowcount or 0
+
+
+async def cancel_command(
+    db: AsyncSession, campaign_id: uuid.UUID, command_id: uuid.UUID, now: datetime
+) -> None:
+    """Cancel a ``queued`` command. 404 if it isn't this campaign's, 409 if it
+    has left the queue."""
+    cancelled = (
+        await db.execute(
+            update(FoundryCommand)
+            .where(
+                FoundryCommand.id == command_id,
+                FoundryCommand.campaign_id == campaign_id,
+                FoundryCommand.status == "queued",
+            )
+            .values(status="cancelled", done_at=now)
+            .returning(FoundryCommand.id)
+            .execution_options(synchronize_session=False)
+        )
+    ).first()
+    if cancelled is not None:
+        return
+    exists = await db.scalar(
+        select(FoundryCommand.id).where(
+            FoundryCommand.id == command_id, FoundryCommand.campaign_id == campaign_id
+        )
+    )
+    if exists is None:
+        raise PushError(404, "That isn't waiting for Foundry.")
+    raise PushError(409, MSG_ONLY_QUEUED)
+
+
+async def cancel_all_for_unpair(
+    db: AsyncSession, campaign_id: uuid.UUID, now: datetime
+) -> None:
+    """A world that is unpaired takes nothing more: its waiting commands were
+    meant for it. (Its links go with it, by cascade.)"""
+    await db.execute(
+        update(FoundryCommand)
+        .where(
+            FoundryCommand.campaign_id == campaign_id,
+            FoundryCommand.status.in_(ACTIVE),
+        )
+        .values(
+            status="cancelled",
+            error_code="unpaired",
+            error="The world was unpaired.",
+            done_at=now,
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+
+def _bool(value: Any) -> bool:
+    return value is True
+
+
+async def apply_result(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    command_id: uuid.UUID,
+    msg: dict,
+    now: datetime,
+) -> FoundryCommand | None:
+    """Commit a module's ``result`` frame: the command and, on success, its link
+    in one transaction (the caller commits). None when the command is not this
+    campaign's, or is not waiting for an answer."""
+    cmd = (
+        await db.execute(
+            select(FoundryCommand)
+            .where(
+                FoundryCommand.id == command_id,
+                FoundryCommand.campaign_id == campaign_id,
+                FoundryCommand.status.in_(ACTIVE),
+            )
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if cmd is None:
+        return None
+
+    result = msg.get("result") if isinstance(msg.get("result"), dict) else {}
+    document_id = result.get("document_id")
+    ok = msg.get("ok") is True
+    if ok and not (isinstance(document_id, str) and 0 < len(document_id) <= 200):
+        ok = False
+        msg = {"error_code": "invalid", "error": MSG_NO_ID}
+
+    cmd.done_at = now
+    if not ok:
+        code = msg.get("error_code")
+        cmd.status = "failed"
+        cmd.error_code = code if code in RESULT_ERROR_CODES else "foundry_error"
+        error = msg.get("error")
+        cmd.error = (error if isinstance(error, str) else "")[:ERROR_MAX] or None
+        return cmd
+
+    cmd.status = "done"
+    cmd.error_code = cmd.error = None
+    cmd.result = {
+        "document_id": document_id,
+        "duplicate": _bool(result.get("duplicate")),
+        "created": _bool(result.get("created")),
+        "from_compendium": _bool(result.get("from_compendium")),
+    }
+    world = (
+        await db.execute(
+            select(FoundryWorld).where(FoundryWorld.campaign_id == campaign_id)
+        )
+    ).scalar_one_or_none()
+    if world is not None:
+        document = (
+            cmd.payload.get("document") if isinstance(cmd.payload, dict) else None
+        )
+        link = await _link_for(
+            db, world.id, cmd.source_type, cmd.source_id, cmd.source_index
+        )
+        if link is None:
+            flag = (
+                ((document or {}).get("flags") or {}).get("quest-board", {}).get("link")
+                if isinstance(document, dict)
+                else None
+            )
+            try:
+                link_id = uuid.UUID(flag)
+            except (TypeError, ValueError):
+                link_id = uuid.uuid4()
+            link = FoundryLink(
+                id=link_id,
+                campaign_id=campaign_id,
+                world_id=world.id,
+                source_type=cmd.source_type,
+                source_id=cmd.source_id,
+                source_index=cmd.source_index,
+                document_type="Actor",
+                document_id=document_id,
+            )
+            db.add(link)
+        else:
+            link.document_id = document_id
+        link.last_pushed_at = now
+        if isinstance(document, dict):
+            link.last_push_hash = canonical_hash(document)
+        await db.flush()
+        cmd.link_id = link.id
+    return cmd
+
+
+# ── Reading ──────────────────────────────────────────────────────────────────
+
+
+async def waiting_count(db: AsyncSession, campaign_id: uuid.UUID) -> int:
+    return (
+        await db.scalar(
+            select(func.count())
+            .select_from(FoundryCommand)
+            .where(
+                FoundryCommand.campaign_id == campaign_id,
+                FoundryCommand.status.in_(ACTIVE),
+            )
+        )
+        or 0
+    )
+
+
+async def list_commands(
+    db: AsyncSession, campaign_id: uuid.UUID, which: str
+) -> list[FoundryCommand]:
+    stmt = select(FoundryCommand).where(FoundryCommand.campaign_id == campaign_id)
+    if which == "waiting":
+        stmt = stmt.where(FoundryCommand.status.in_(ACTIVE)).order_by(
+            FoundryCommand.created_at, FoundryCommand.id
+        )
+    else:
+        stmt = stmt.order_by(FoundryCommand.created_at.desc(), FoundryCommand.id).limit(
+            20
+        )
+    return list((await db.execute(stmt)).scalars())
+
+
+async def push_status(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    source_type: str,
+    source_id: uuid.UUID,
+    index: int,
+) -> dict:
+    """For the button's state after a reload. Campaign-scoped throughout, so a
+    source id from another campaign finds nothing."""
+    link = (
+        await db.execute(
+            select(FoundryLink).where(
+                FoundryLink.campaign_id == campaign_id,
+                FoundryLink.source_type == source_type,
+                FoundryLink.source_id == source_id,
+                FoundryLink.source_index == index,
+                FoundryLink.document_type == "Actor",
+            )
+        )
+    ).scalar_one_or_none()
+    cmd = (
+        await db.execute(
+            select(FoundryCommand)
+            .where(
+                FoundryCommand.campaign_id == campaign_id,
+                FoundryCommand.source_type == source_type,
+                FoundryCommand.source_id == source_id,
+                FoundryCommand.source_index == index,
+            )
+            .order_by(FoundryCommand.created_at.desc(), FoundryCommand.id)
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return {
+        "linked": link is not None,
+        "last_pushed_at": _iso(link.last_pushed_at) if link else None,
+        "command": command_out(cmd) if cmd is not None else None,
+    }
+
+
+async def status_extras(db: AsyncSession, campaign_id: uuid.UUID) -> dict:
+    """What ``GET /foundry`` gains: the waiting count and any system mismatch."""
+    ready = await readiness(db, campaign_id)
+    return {
+        "waiting": await waiting_count(db, campaign_id),
+        "world_system_mismatch": ready.mismatch,
+    }
+
+
+# ── Waking the holder (the nudge) ────────────────────────────────────────────
+
+
+class NudgeHub:
+    """The sessions open in this process, by campaign. The subscriber wakes the
+    matching ones; each wakes its own delivery task. A session that is not the
+    holder ignores the wake."""
+
+    def __init__(self) -> None:
+        self._sessions: dict[str, set[Any]] = {}
+
+    def register(self, campaign_id: uuid.UUID | str, session: Any) -> None:
+        self._sessions.setdefault(str(campaign_id), set()).add(session)
+
+    def unregister(self, campaign_id: uuid.UUID | str, session: Any) -> None:
+        sessions = self._sessions.get(str(campaign_id))
+        if sessions is not None:
+            sessions.discard(session)
+            if not sessions:
+                self._sessions.pop(str(campaign_id), None)
+
+    def wake(self, campaign_id: str) -> int:
+        woken = 0
+        for session in list(self._sessions.get(str(campaign_id), ())):
+            session.wake()
+            woken += 1
+        return woken
+
+
+HUB = NudgeHub()
+
+
+async def run_nudge_subscriber(
+    *,
+    client_factory: Callable[[], Any] = redis_pool.blocking_client,
+    hub: NudgeHub = HUB,
+    poll_seconds: float = 5.0,
+    retry_seconds: float = 2.0,
+) -> None:
+    """One subscriber per worker process, for the life of the app. A lost
+    connection is retried; a missed nudge costs one heartbeat, not a command."""
+    while True:
+        pubsub = None
+        try:
+            pubsub = client_factory().pubsub()
+            await pubsub.subscribe(NUDGE_CHANNEL)
+            while True:
+                message = await pubsub.get_message(
+                    ignore_subscribe_messages=True, timeout=poll_seconds
+                )
+                if message and message.get("type") == "message":
+                    data = message.get("data")
+                    if isinstance(data, bytes):
+                        data = data.decode(errors="ignore")
+                    hub.wake(str(data).strip())
+        except asyncio.CancelledError:
+            if pubsub is not None:
+                try:
+                    await pubsub.aclose()
+                except Exception:
+                    pass
+            raise
+        except Exception:
+            logger.warning("Foundry nudge subscriber lost Redis; retrying")
+            await asyncio.sleep(retry_seconds)

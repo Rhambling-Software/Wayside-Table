@@ -135,6 +135,12 @@ PAGE_TITLES = {
         1,
         "the transcriber's vocabulary: the WHERE leaves unidentified items out",
     ),
+    ("services/foundry_push.py", "_lore_source", "entry"): (
+        1,
+        "Send to Foundry is the GM's and lands in a GM-only actor: the true "
+        "title, never an unidentified item's player title (the route is "
+        "require_gm and the page is checked against the campaign)",
+    ),
     # Already named for its reader: the title came through a helper, and is
     # carried on a row of another kind.
     ("routers/bot.py", "bot_guild_quests", "q"): (

@@ -46,6 +46,7 @@ celery_app = Celery(
         "app.tasks.import_jobs",
         "app.tasks.fact_tasks",
         "app.tasks.digest_tasks",
+        "app.tasks.foundry_tasks",
     ],
 )
 
@@ -162,6 +163,13 @@ celery_app.conf.update(
     worker_max_memory_per_child=300_000,
     # Periodic tasks (requires celery beat worker)
     beat_schedule={
+        "expire-foundry-commands": {
+            # Things queued for a Foundry world that stayed closed past their
+            # lifetime fail with a reason (#9, D335). Daily; a connected holder
+            # expires its own campaign's on every heartbeat.
+            "task": "app.tasks.foundry_tasks.expire_foundry_commands",
+            "schedule": 86400.0,
+        },
         "poll-weekly-digests": {
             # The weekly email digest (#11): queues it for each opted-in person
             # whose local time is Monday 08:00-08:59 and who has not had one in

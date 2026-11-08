@@ -44,6 +44,11 @@ class ClockedRedis:
         self.strings: dict[str, str] = {}
         self.expires: dict[str, float] = {}
         self.sets: dict[str, set[str]] = {}
+        self.published: list[tuple[str, str]] = []
+
+    async def publish(self, channel, message):
+        self.published.append((channel, message))
+        return 0
 
     def advance(self, seconds: float) -> None:
         self.now += seconds
@@ -281,6 +286,35 @@ async def hello(env, token, *, w=None, u=None, timings=FAST):
     task = env.start(ws, timings)
     ws.feed(hello_msg(token, w=w, u=u))
     return task, ws
+
+
+@pytest_asyncio.fixture
+async def pf2e_campaign(db, campaign, game_systems):
+    """The campaign plays Pathfinder 2e (the only system with an adapter)."""
+    from app.services import game_system_service
+
+    campaign.game_system_id = game_system_service.PF2E_SYSTEM_ID
+    await db.flush()
+    return campaign
+
+
+async def make_world(db, campaign, gm_user, *, system_id="pf2e", world_id="w1"):
+    """A paired world row, with no socket."""
+    from app.models.foundry import FoundryWorld
+
+    row = FoundryWorld(
+        campaign_id=campaign.id,
+        world_id=world_id,
+        world_title="The Amberwake Accord",
+        system_id=system_id,
+        system_version="8.7.0",
+        core_version="14.369",
+        module_version="4.8.0",
+        paired_by_user_id=gm_user.id,
+    )
+    db.add(row)
+    await db.flush()
+    return row
 
 
 def new_id() -> str:

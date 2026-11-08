@@ -10,6 +10,7 @@ Startup order matters:
   4. A catch-all exception handler prevents internal stack traces leaking to clients.
 """
 
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -162,9 +163,20 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("Could not write the built-in sheet definitions (continuing)")
 
+    # One Foundry nudge subscriber per worker process (docs/design/foundry-push.md):
+    # wakes the holder session a push is for, if this worker has it.
+    from app.services import foundry_push
+
+    nudge_task = asyncio.create_task(foundry_push.run_nudge_subscriber())
+
     yield
 
     logger.info("Quest Board shutting down")
+    nudge_task.cancel()
+    try:
+        await nudge_task
+    except asyncio.CancelledError:
+        pass
     await engine.dispose()
 
 

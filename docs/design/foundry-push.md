@@ -154,7 +154,7 @@ commands in a restart. Redis DB 0 is the app's own, never Celery's DB 1 or 2.
 
 ## The socket (fills slice 1's reserved frames)
 
-- server → module: `{"type": "command", "id": "<uuid>", "kind": "create_actor", "payload": {...}, "label": "Aldous Pellow"}`
+- server → module: `{"type": "command", "id": "<uuid>", "kind": "create_actor", "payload": {...}, "label": "Aldous Pellow", "created_at": "<ISO 8601 UTC, the command row's created time>"}`. The module uses `created_at` to batch the Backlog whisper (D342).
 - module → server: `{"type": "result", "id": "<uuid>", "ok": true, "result": {"document_id": "…", "duplicate": false, "created": false, "from_compendium": false}}`, or `{"type": "result", "id": "…", "ok": false, "error_code": "invalid | not_allowed | foundry_error", "error": "<Foundry's message, at most 500 characters>"}`
 - module → server: `{"type": "event", "name": "scene_activated", "data": {"id": "…", "name": "…"}}`. This slice logs the event's name at info level and stores nothing. A result for an unknown id, or one from a non-holder, is ignored and logged at debug level.
 - server → module: `{"type": "notice", "kind": "<whisper kind>", "data": {...}}`. These are the whispers the server asks for (below), so their text lives in the module's `lang/en.json`, not on the server.
@@ -255,6 +255,11 @@ out.
   command: a double click doesn't double-send.
 - `delivery` is `now` when a holder is connected.
 - Rate limit (the existing limiter): 30 a minute.
+- **As built:** the request also takes an optional `force` (default false) that
+  skips the unchanged short circuit, so "deleted in Foundry, send again" works
+  for a source that has not changed. The response carries an optional `warning`
+  for a rules-library creature sent without its attacks. Unpairing cancels the
+  commands still waiting for that world.
 
 `GET /api/campaigns/{id}/foundry/commands?status=waiting|recent` → 200
 `{"commands": [{id, kind, label, status, attempts, error_code, error, created_at, done_at}]}`.

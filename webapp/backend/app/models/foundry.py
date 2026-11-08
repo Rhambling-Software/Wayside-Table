@@ -8,8 +8,18 @@ socket's ``paired`` frame, and is never stored or logged.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Text, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -77,3 +87,136 @@ class FoundryToken(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+
+class FoundryCommand(Base):
+    """What Quest Board has asked a paired world to do (D335, #9).
+
+    Contract: ``docs/design/foundry-push.md``. The id is also the command id on
+    the wire. The payload is a whole document the adapter built on the server.
+    ``source_id`` has no foreign key: the source may be deleted while the
+    command waits.
+    """
+
+    __tablename__ = "foundry_commands"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('create_actor', 'update_actor')", name="ck_foundry_commands_kind"
+        ),
+        CheckConstraint(
+            "source_type IN ('generation_result', 'lore_entry', 'reference_entry')",
+            name="ck_foundry_commands_source_type",
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'sent', 'done', 'failed', 'cancelled')",
+            name="ck_foundry_commands_status",
+        ),
+        Index("ix_foundry_commands_campaign_status", "campaign_id", "status"),
+        # One command in flight per source: a double click cannot queue twice.
+        Index(
+            "uq_foundry_commands_active_source",
+            "campaign_id",
+            "source_type",
+            "source_id",
+            "source_index",
+            unique=True,
+            postgresql_where=text("status IN ('queued', 'sent')"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB(astext_type=Text()), nullable=False)
+    source_type: Mapped[str] = mapped_column(Text, nullable=False)
+    source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    source_index: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    link_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("foundry_links.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, default="queued", server_default=text("'queued'")
+    )
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    done_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    result: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text()), nullable=True
+    )
+    error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
+class FoundryLink(Base):
+    """Which Foundry document a Quest Board thing became (#146)."""
+
+    __tablename__ = "foundry_links"
+    __table_args__ = (
+        CheckConstraint("document_type IN ('Actor')", name="ck_foundry_links_doctype"),
+        CheckConstraint(
+            "source_type IN ('generation_result', 'lore_entry', 'reference_entry')",
+            name="ck_foundry_links_source_type",
+        ),
+        UniqueConstraint(
+            "world_id",
+            "source_type",
+            "source_id",
+            "source_index",
+            "document_type",
+            name="uq_foundry_links_source",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    world_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("foundry_worlds.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    source_type: Mapped[str] = mapped_column(Text, nullable=False)
+    source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    source_index: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    document_type: Mapped[str] = mapped_column(
+        Text, nullable=False, default="Actor", server_default=text("'Actor'")
+    )
+    document_id: Mapped[str] = mapped_column(Text, nullable=False)
+    last_pushed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_push_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
