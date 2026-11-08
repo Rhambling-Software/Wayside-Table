@@ -217,8 +217,10 @@ describe("App routes", () => {
 
   // The four sections not yet rebuilt are not mounted: an address that does
   // not exist says so (PUB-7) rather than drawing an empty page.
-  it("answers a settings section that has not been built with the not-found page", async () => {
-    renderAt("/campaigns/c1/settings/foundry");
+  // Every drawn section is built now (Foundry was the last, #5), so this
+  // asks for one that does not exist at all.
+  it("answers a settings section that does not exist with the not-found page", async () => {
+    renderAt("/campaigns/c1/settings/no-such-section");
     expect(await screen.findByText("Not found page")).toBeInTheDocument();
   });
 
