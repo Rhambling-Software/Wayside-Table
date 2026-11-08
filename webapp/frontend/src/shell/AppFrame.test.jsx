@@ -662,6 +662,7 @@ describe("inside a campaign", () => {
       "Files",
       "Calendar",
       "Content packs",
+      "Foundry",
       "Archive, export & delete",
     ]);
   });
