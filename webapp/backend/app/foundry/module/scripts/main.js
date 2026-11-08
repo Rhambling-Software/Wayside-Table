@@ -7,6 +7,8 @@
 
 import { QB } from "./config.js"; // generated per server by the backend
 import { createLink, State } from "./link.js";
+import { createApplier, sceneEvent } from "./apply.js";
+import { createWhispers } from "./whispers.js";
 
 const ID = "quest-board";
 
@@ -165,7 +167,54 @@ Hooks.once("ready", () => {
   // Only a full Gamemaster holds a link (the server refuses anyone else).
   if (game.user.role !== 4) return;
 
+  const log = { debug: (msg) => console.debug(msg) };
+
+  const applier = createApplier({
+    actors: () => game.actors,
+    getActor: (id) => game.actors.get(id) ?? null,
+    // CHECK: Actor.create(data) returns the document; v14 may want { renderSheet: false }.
+    createActor: (data) => Actor.create(data),
+    // CHECK: Document#update(changes) with plain name/img/system keys.
+    updateActor: (actor, patch) => actor.update(patch),
+    // CHECK: game.packs.get(id).getDocument(entryId) then toObject(); pack ids like "pf2e.pathfinder-bestiary".
+    fromCompendium: async (pack, id) => {
+      const doc = await game.packs.get(pack)?.getDocument(id);
+      return doc ? doc.toObject() : null;
+    },
+    log,
+  });
+
+  const whispers = createWhispers({
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    isHolder: () => link?.isHolder === true,
+    // Never players: GM users only.
+    gmIds: () => game.users.filter((u) => u.isGM).map((u) => u.id),
+    gmPresent: () => game.users.some((u) => u.isGM && u.active),
+    // CHECK: ChatMessage.create({ content, whisper: [userIds] }) is the v13 shape.
+    createMessage: (data) => ChatMessage.create(data),
+    t,
+    log,
+  });
+
+  async function onCommand(frame) {
+    const name = typeof frame.label === "string" ? frame.label : "";
+    // `created_at` is optional on the frame; without it a command counts as fresh.
+    const queuedAt = Date.parse(frame.created_at ?? "");
+    const waitedMs = Number.isNaN(queuedAt) ? 0 : Math.max(0, Date.now() - queuedAt);
+    const outcome = await applier.apply(frame);
+    if (!outcome) return;
+    link.send(outcome.frame);
+    whispers.result({ kind: outcome.kind, name, ok: outcome.ok, error: outcome.error, waitedMs });
+  }
+
   link = createLink({
+    onCommand,
+    onPaired: (campaign) => whispers.paired(campaign),
+    onHolder: (isHolder) => whispers.holderChanged(isHolder),
+    onLost: () => whispers.lost(),
+    onStopped: () => whispers.stopped(),
+    onUnpaired: (wasHolder) => whispers.unpaired(wasHolder),
     WebSocket: globalThis.WebSocket,
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
@@ -188,12 +237,20 @@ Hooks.once("ready", () => {
     setToken: (value) => game.settings.set(ID, "token", value),
     setCampaign: (name) => game.settings.set(ID, "campaign", name),
     onChange,
-    log: { debug: (msg) => console.debug(msg) },
+    log,
   });
 
   // CHECK: "renderPlayers" is the v13 hook for the players list; v14 may name
   // it differently. Rendering at ready as well keeps the indicator visible.
   Hooks.on("renderPlayers", renderIndicator);
   renderIndicator();
+
+  // CHECK: "updateScene" with change.active === true is how a scene becomes the
+  // active one; v14 may also offer a dedicated hook. Sent only by the holder.
+  Hooks.on("updateScene", (scene, change) => {
+    if (!link.isHolder) return;
+    const frame = sceneEvent(scene, change);
+    if (frame) link.send(frame);
+  });
   link.start();
 });
