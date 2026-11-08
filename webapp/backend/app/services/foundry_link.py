@@ -70,7 +70,7 @@ MSG_UNPAIRED = (
     "This world isn't paired with Quest Board any more. "
     "Pair it again from the campaign's settings."
 )
-MSG_NOT_GM = "Only a Gamemaster can pair this world."
+MSG_NOT_GM = "Only a Gamemaster can connect this world to Quest Board."
 
 
 def pair_key(code: str) -> str:

@@ -27,7 +27,7 @@
     },
     "Message": {
       "Unpaired": "This world is not paired with Quest Board.",
-      "NotGm": "Only a Gamemaster can pair this world.",
+      "NotGm": "Only a Gamemaster can connect this world to Quest Board.",
       "OtherWorld": "This campaign is paired with another world.",
       "Reconnecting": "Trying to reconnect.",
       "Forgotten": "Pairing forgotten for this user.",

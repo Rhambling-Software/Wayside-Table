@@ -102,7 +102,7 @@ must arrive within 10 s, or the server closes with 4400.
  "world": {"id": "…", "title": "…", "system_id": "pf2e", "system_version": "8.7.0", "core_version": "14.369"},
  "user": {"id": "…", "name": "Ryan", "role": 4}, "module_version": "4.8.0"}
 ```
-- `role` must be 4 (Gamemaster). Else close 4403 "Only a Gamemaster can pair this world."
+- `role` must be 4 (Gamemaster). Else close 4403 "Only a Gamemaster can connect this world to Quest Board."
 - A wrong, used or expired code: send `{"type":"error","code":"bad_code","message":"That code didn't work. Make a new one in Quest Board."}` and close 4401.
 - The campaign already paired with another world id: `{"type":"error","code":"other_world","message":"This campaign is paired with another world (<title>). Its owner can unpair it in Quest Board."}`, close 4409.
 - Otherwise: create the world row if there is none, create a token for this Foundry user (replacing any earlier unrevoked token of the same `foundry_user_id` in this world), reply `{"type":"paired","token":"<secrets.token_urlsafe(32)>","campaign":{"id":"…","name":"…"}}`, then continue exactly as after a `hello`.
