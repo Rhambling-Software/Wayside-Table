@@ -39,6 +39,10 @@ import { agoText } from "./discussions/talk.js";
 import { fetchFoundry, makePairingCode, removeFoundryGm, unpairFoundry } from "../api/foundry.js";
 import "./CampaignSettingsFoundry.css";
 
+// ac-030, approved: what unpairing does. Shown in the band and in its confirm.
+const UNPAIR_SAYS =
+  "Every GM’s pairing goes, and Foundry stops hearing from Quest Board until the world is paired again. Nothing in Foundry is deleted.";
+
 const SECTION = settingsSection("foundry");
 const LEAD =
   "Pair a Foundry world with this campaign, so what you prepare here can go straight to your table there.";
@@ -301,10 +305,7 @@ function Paired({ campaignId, data, me, refresh }) {
             </>
           }
         >
-          <p className="muted fdy__say">
-            Every GM’s pairing goes, and Foundry stops hearing from Quest Board until the world is
-            paired again. Nothing in Foundry is deleted.
-          </p>
+          <p className="muted fdy__say">{UNPAIR_SAYS}</p>
           <div className="row-wrap" style={{ marginTop: "var(--sp-3)" }}>
             <Button
               variant="danger"
@@ -326,6 +327,8 @@ function Paired({ campaignId, data, me, refresh }) {
             busy={unpair.busy}
             onConfirm={() => unpair.run()}
           >
+            {/* The band's sentence again: a confirm says what it will do (ac-030). */}
+            <p>{UNPAIR_SAYS}</p>
             {unpair.failed && (
               <InlineError>
                 {plainError(unpair.error, "Could not unpair just now. Try again in a moment.")}
