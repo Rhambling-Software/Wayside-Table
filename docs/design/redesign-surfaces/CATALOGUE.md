@@ -2082,10 +2082,10 @@ _Today:_ new (#5, #6)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
-| IS-268 | Add the Quest Board module to Foundry: this server's own manifest link with Copy (D334) | GM | #5 | Foundry 14 only |
-| IS-269 | Pair the world with a code: 8 characters, once, for 10 minutes; each Foundry GM pairs once; one world per campaign (D333, D336) | GM | #5 | not paired / a code made / a code refused (in Foundry) / another world already paired |
-| IS-270 | The paired world and its link: name, system and versions, Connected (whose browser holds it, how many wait) or Not connected with last seen (D335) | GM | #6 | connected / standby / world closed |
-| IS-271 | The paired Foundry GMs, Remove one (the owner, or whoever paired them), and Unpair the world (the owner) | GM, owner | #5 | owner / another GM |
+| IS-268 | Add the Quest Board module to Foundry: this server's own manifest link with Copy (D334) | GM | #5 | Foundry 14 only; built in #5 |
+| IS-269 | Pair the world with a code: 8 characters, once, for 10 minutes; each Foundry GM pairs once; one world per campaign (D333, D336) | GM | #5 | not paired / a code made / a code refused (in Foundry) / another world already paired; built in #5 |
+| IS-270 | The paired world and its link: name, system and versions, Connected (whose browser holds it, how many wait) or Not connected with last seen (D335) | GM | #6 | connected / standby / world closed; built in #5 |
+| IS-271 | The paired Foundry GMs, Remove one (the owner, or whoever paired them), and Unpair the world (the owner) | GM, owner | #5 | owner / another GM; built in #5 |
 | IS-321 | A scene can be paired with a Foundry map, in both directions: switching the map in Foundry brings up that scene’s cards, and opening the scene in Quest Board loads the map | GM | #689 (D33); gives #16’s speculative Phase 4 hooks (`IS-266`, `IS-267`) something on the Quest Board side to attach to; depends on #5/#6’s connection | unpaired; paired; the paired map missing from Foundry; Foundry not connected at all · also: TABLE-1 |
 
 <a id="camp-17"></a>
