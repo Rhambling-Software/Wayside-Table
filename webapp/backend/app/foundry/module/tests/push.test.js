@@ -189,7 +189,7 @@ function whisperEnv({ gms = ["g1", "g2"], holder = true, gmPresent = true } = {}
     gmIds: () => gms,
     gmPresent: () => gmPresent,
     createMessage: async (m) => { e.msgs.push(m); },
-    t: (key, data) => `${key}|${JSON.stringify(data)}`,
+    t: (key, data) => `${key.replace("QUESTBOARD.Whisper.", "")}|${JSON.stringify(data)}`,
     log: { debug: (...a) => e.logs.push(a) },
   });
   e.fire = (ms) => { const t = e.timers.filter((x) => x.live && (ms === undefined || x.ms === ms)).at(-1); t.live = false; t.fn(); };
@@ -333,7 +333,7 @@ function linked({ holder = true } = {}) {
     gmIds: () => ["g1"],
     gmPresent: () => true,
     createMessage: async (m) => { env.msgs.push(m); },
-    t: (k, d) => `${k}|${JSON.stringify(d)}`,
+    t: (k, d) => `${k.replace("QUESTBOARD.Whisper.", "")}|${JSON.stringify(d)}`,
     log: { debug: (...a) => env.logs.push(a) },
   });
   const log = { debug: (...a) => env.logs.push(a) };
