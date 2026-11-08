@@ -263,7 +263,9 @@ async def _lore_source(
     # text, and player-private values are never pushed.
     gm_extra = wiki_audience.gm_text(entry)
     summary = _s(entry.summary)
-    gm_parts = [p for p in (_s(entry.gm_notes), "" if for_table else summary, gm_extra) if p]
+    gm_parts = [
+        p for p in (_s(entry.gm_notes), "" if for_table else summary, gm_extra) if p
+    ]
     return NpcSource(
         name=_s(name),
         pronouns=_s(entry.pronouns),

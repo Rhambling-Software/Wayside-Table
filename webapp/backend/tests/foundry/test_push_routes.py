@@ -799,7 +799,9 @@ async def test_page_text_goes_by_audience(db, ready, gm_client):
 
 async def test_gm_only_page_has_no_public_text(db, ready, gm_client):
     entry = await page(
-        db, ready, body="A spy in the guild.\n\n:::gm\nReports to the duke.\n:::\n",
+        db,
+        ready,
+        body="A spy in the guild.\n\n:::gm\nReports to the duke.\n:::\n",
         summary="A spy",
     )
     entry.audience_kind = "gm"
