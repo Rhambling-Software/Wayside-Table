@@ -347,6 +347,9 @@ New user-facing features get CATALOGUE rows: IS-277 and IS-285 move from
 
 ## Open questions for the owner
 
+**Answered 2026-11-09:** all three as recommended (D343 where the button goes, D344 compendium first, D345 14 days). The button also appears on a rules-library creature.
+
+
 1. **A rules-library creature (bestiary) as an actor.** Our copy has its stats,
    but not its strikes or spells.
    - (a) **Recommended:** if the world has that pf2e compendium, import it from
