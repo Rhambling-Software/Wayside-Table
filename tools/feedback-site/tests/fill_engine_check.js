@@ -23,6 +23,7 @@ const D = sandbox.QB_FILL;
 const E = sandbox.QB_FILL_ENGINE;
 const N = sandbox.QB_NAME_ENGINE;
 const failures = [];
+const stats = { inLaws: 0, familyNames: 0 };
 const seen = new Set();
 function fail(msg) { if (!seen.has(msg)) { seen.add(msg); failures.push(msg); } }
 
@@ -86,6 +87,8 @@ function checkData() {
     if (t.namePatterns.length < 4) fail(where + " has fewer than four name patterns");
     if (!t.namePatterns.some((n) => /\{(given|given's|surname)\}/.test(n.p))) fail(where + " has no pattern on the owner's name");
     if (t.does.length < 4) fail(where + " has fewer than four what-it-does lines");
+    for (const n of t.namePatterns) if (/& (Sons|Daughters?)\b/.test(n.p)) fail(where + " has a gendered family name pattern: " + n.p + " (D346)");
+    for (let a = 0; a < t.does.length; a++) for (let b = a + 1; b < t.does.length; b++) if (E.nearlySame(t.does[a], t.does[b])) fail(where + " has two what-it-does lines that say nearly the same: " + t.does[a] + " | " + t.does[b]);
     // Every {slot} a line or pattern uses has a word list or a fixed value.
     const slots = [...t.namePatterns.map((n) => n.p), ...t.does].join(" ").match(/\{[a-z0-9']+\}/g) || [];
     for (const raw of slots) {
@@ -176,10 +179,15 @@ function checkCompany(c, trade, size, tag) {
   if (/\{place\}/.test(c.pattern) && c.name.indexOf(c.location.place) === -1) fail(tag + ": '" + c.name + "' does not carry its place");
   if (/[{}]/.test(c.name)) fail(tag + ": an unfilled slot in the name '" + c.name + "'");
 
-  // Relatives share the owner's surname, and nobody else does.
+  // Blood relatives share the owner's surname; an in-law married in and keeps
+  // their own; nobody else shares it (#1328).
+  const inLaws = new Set(D.RELATIONS.filter((r) => r.inLaw).map((r) => r.label));
   for (const p of c.people.slice(1)) {
-    if (p.relation && p.surname !== owner.surname) fail(tag + ": relative " + p.name + " does not share the owner's surname");
+    const inLaw = p.relation && inLaws.has(p.relation);
+    if (p.relation && !inLaw && p.surname !== owner.surname) fail(tag + ": relative " + p.name + " does not share the owner's surname");
+    if (inLaw && p.surname === owner.surname) fail(tag + ": in-law " + p.name + " shares the owner's surname");
     if (!p.relation && p.surname === owner.surname) fail(tag + ": " + p.name + " shares the owner's surname but is not marked as kin");
+    if (inLaw) stats.inLaws++;
     if (p.name !== p.given + " " + p.surname) fail(tag + ": name parts do not make the name for " + p.name);
   }
   if (c.people.filter((p) => p.relation).length > Math.max(1, Math.floor(c.people.length / 2))) fail(tag + ": too many relatives");
@@ -195,6 +203,13 @@ function checkCompany(c, trade, size, tag) {
   for (const p of c.people) if (!p.title || !p.trait || /[{}]/.test(p.title + p.trait)) fail(tag + ": a person lacks a title or trait");
   if (c.does.length !== (size === "small" ? 1 : 2)) fail(tag + ": wrong number of what-it-does lines");
   if (new Set(c.does).size !== c.does.length) fail(tag + ": the same line twice");
+  if (c.does.length === 2 && E.nearlySame(c.does[0], c.does[1])) fail(tag + ": two what-it-does lines say nearly the same: " + c.does.join(" | "));
+  // No gendered family names (D346), and a family name only with a blood relative in it.
+  if (/& (Sons|Daughters?)\b/.test(c.name)) fail(tag + ": a gendered family name '" + c.name + "' (D346)");
+  if (/& (Kin|Family|Children)\b/.test(c.name)) {
+    stats.familyNames++;
+    if (!c.people.some((p) => p.relation && !inLaws.has(p.relation))) fail(tag + ": '" + c.name + "' names the family but nobody in it is the owner's blood kin");
+  }
   if (c.rumours.length !== 2 || c.rumours[0] === c.rumours[1]) fail(tag + ": rumours");
   if (c.name !== c.name.trim() || /\s{2,}/.test(c.name)) fail(tag + ": whitespace in the name");
   if (c.name.charAt(0) !== c.name.charAt(0).toUpperCase()) fail(tag + ": name does not start with a capital");
@@ -281,11 +296,14 @@ function run() {
     const largest = t0.sizes[t0.sizes.length - 1];
     if (idx(j.minSize) <= idx(largest) && !reached.has(j.id + "@" + t)) fail("job " + j.id + " never came up in " + t + " across 300 rolls of each size");
   }
+  // The new rules were actually exercised, not just never reached.
+  if (!stats.inLaws) fail("no in-law came up in any roll");
+  if (!stats.familyNames) fail("no family-named company (& Kin, & Family) came up in any roll");
   return { rolls, factTables };
 }
 
 const done = run();
 console.log(JSON.stringify({
-  rolls: done.rolls, factTables: done.factTables, failures: failures.slice(0, 60), failureCount: failures.length,
+  rolls: done.rolls, factTables: done.factTables, stats, failures: failures.slice(0, 60), failureCount: failures.length,
   tradeIds: D.TRADES.map((t) => t.id), counts: { jobs: D.JOBS.length, trades: D.TRADES.length },
 }));
