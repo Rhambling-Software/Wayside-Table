@@ -427,7 +427,7 @@ All twelve are recorded here with the rest.
 | [CAMP-13](#camp-13) | Settings: Recording, retention & AI | 26 | 0 | 9 | 3 |
 | [CAMP-14](#camp-14) | Settings: Wiki | 0 | 0 | 2 | 2 |
 | [CAMP-15](#camp-15) | Settings: Content packs | 26 | 0 | 5 | 4 |
-| [CAMP-16](#camp-16) | Settings: Foundry | 0 | 0 | 5 | 0 |
+| [CAMP-16](#camp-16) | Settings: Foundry | 0 | 0 | 6 | 0 |
 | [CAMP-17](#camp-17) | Settings: Archive, export, clone & delete | 8 | 0 | 4 | 3 |
 | [CAMP-18](#camp-18) | Table rules & safety | 0 | 0 | 5 | 2 |
 | [CAMP-19](#camp-19) | Discussions board | 0 | 0 | 5 | 3 |
@@ -2073,12 +2073,12 @@ _Today:_ new (#5, #6)
 - **Devices:** no rows exist yet to show a device split.
 - **Reached from:** Campaign Contents → Settings → Foundry (new, #5/#6).
 - **In Design A:** drawn on lane 2b (redrawn 2026-11-07 for D333: pairing, not an address and key).
-- **States to mock:** not paired; a code made; paired and connected (holder, GMs waiting); paired with the world closed (last seen); the owner's Unpair; a GM who is not the owner (no Unpair, Remove only on the GMs they paired).
+- **States to mock:** not paired; a code made; waiting for Foundry (none, one, many; the list with Cancel); a recent failure; a world on another system; paired and connected (holder, GMs waiting); paired with the world closed (last seen); the owner's Unpair; a GM who is not the owner (no Unpair, Remove only on the GMs they paired).
 - **Opens:** nothing defined yet.
 - **Decided (D33, 2026-09-17):** a scene can be **paired with a Foundry map**, in both directions (#689): switching the map in Foundry brings up that scene’s cards, and opening the scene in Quest Board loads the map. This is the argument that made scenes an entity rather than a string, and it is what #16’s speculative Phase 4 hooks attach to. `IS-321`.
 - **Decided (D113, 2026-09-25):** lane 5 builds scenes as entities (D33) but adds **no `foundry_map_ref` column yet**; v5.0.0's Foundry connection (#5, #6) adds it alongside the connection itself, once there is a use for it. `IS-321`'s map mark is deferred until then.
 
-**Planned** (5)
+**Planned** (6)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2086,6 +2086,7 @@ _Today:_ new (#5, #6)
 | IS-269 | Pair the world with a code: 8 characters, once, for 10 minutes; each Foundry GM pairs once; one world per campaign (D333, D336) | GM | #5 | not paired / a code made / a code refused (in Foundry) / another world already paired; built in #5 |
 | IS-270 | The paired world and its link: name, system and versions, Connected (whose browser holds it, how many wait) or Not connected with last seen (D335) | GM | #6 | connected / standby / world closed; built in #5 |
 | IS-271 | The paired Foundry GMs, Remove one (the owner, or whoever paired them), and Unpair the world (the owner) | GM, owner | #5 | owner / another GM; built in #5 |
+| IS-539 | What is waiting for Foundry: "{n} things waiting" with See them (label, when, Waiting or Sending, Cancel on a queued one), what failed in the last 7 days, and a line when the world runs another game than the campaign (D345) | GM | #9 | hidden at 0 / one / many / a failure / an expired wait (14 days) / system mismatch · built in #9 |
 | IS-321 | A scene can be paired with a Foundry map, in both directions: switching the map in Foundry brings up that scene’s cards, and opening the scene in Quest Board loads the map | GM | #689 (D33); gives #16’s speculative Phase 4 hooks (`IS-266`, `IS-267`) something on the Quest Board side to attach to; depends on #5/#6’s connection | unpaired; paired; the paired map missing from Foundry; Foundry not connected at all · also: TABLE-1 |
 
 <a id="camp-17"></a>
@@ -3207,7 +3208,7 @@ _Today:_ GeneratorPanel, workbenchTools
 |---|---|---|---|---|
 | IS-172 | "Look up" tool in Prep | GM | #553 | — |
 | IS-259 | Decide whether Beat Planner survives as a leaf under Session Prep, or is removed, now redundant with Session Prep's notes editor | GM | #534 (remaining; #374/#305) | decided in lane 5: folds into the sheet’s Beats section, one editor and one unsaved guard |
-| IS-277 | "Send to Foundry" button on NPC generation, pushing the stat block to Foundry's actor directory | GM | #9 | — · deferred to v5.x (D178) |
+| IS-277 | "Send to Foundry" button on NPC generation, pushing the NPC (a name and notes: Conjure makes no stats) to Foundry's actor directory | GM | #9 | idle / sending / done / waiting / failed / linked ("Send again") / unchanged · built in #9 (D343) |
 | IS-278 | Button hidden (not disabled) when the campaign's adapter has no `npc_to_actor` | GM | #9 | hidden state |
 | IS-282 | Same split-button on CampaignPlanning's NPC listings | GM | #154 | — · deferred to v5.x (D178) · also D192 |
 | IS-340 | “Improv” (was “At the table”): read-aloud, random tables, loot parcels and the rumour mill, which moves here from Quests and keeps Add as plot thread | GM | #659 lane 5 (D44) | — |
@@ -3620,10 +3621,10 @@ _Today:_ WikiArticle header buttons
 |---|---|---|---|---|
 | IS-279 | "Push to Foundry" action on a lore entry, writing it to a Foundry journal page | GM | #13 | — · deferred to v5.x (D192) |
 | IS-280 | Action hidden when the adapter returns `None` | GM | #13 | hidden state · deferred to v5.x (D192) |
-| IS-281 | GM-only "Send to Foundry" split-button on an NPC/creature article | GM | #154 | — · deferred to v5.x (D192) |
+| IS-281 | GM-only "Send to Foundry" split-button on an NPC/creature article | GM | #154 | the split button stays deferred to v5.x (D192, v5.1) · a plain "Send to Foundry" button on an NPC or creature page, and on a rules-library creature's open entry, is built in #9 (D343, D344) |
 | IS-283 | Default action "Send to live scene" when the session is in progress and the health check passes | GM | #154 | — · deferred to v5.x (D178) · also D192 · also: PREP-2 |
 | IS-284 | Falls back to "Send to actor directory" otherwise | GM | #154 | — · deferred to v5.x (D178) · also D192 · also: PREP-2 |
-| IS-285 | Toast states: queued / pushed / failed, including an explicit "no Foundry client connected" message | GM | #154 | — · deferred to v5.x (D178) · also D192 · also: PREP-2 |
+| IS-285 | Toast states: queued / pushed / failed, including an explicit "no Foundry client connected" message | GM | #154 | built in #9 as a status line by the button, not a toast: Sending / In Foundry / Waiting for Foundry / failed with Try again · also: PREP-2 |
 | IS-286 | "Send to Foundry" becomes "Push update" once the NPC is already linked | GM | #156 | — · deferred to v5.x (D178) · also D192 · also: PREP-2 |
 | IS-287 | Confirmation dialog before overwriting an already-linked actor, explaining only Quest-Board-owned fields are touched | GM | #156 | dialog · deferred to v5.x (D192) |
 | IS-288 | Stale-push indicator when the source article changed since the last push | GM | #156 | stale/fresh · deferred to v5.x (D178) · also D192 · also: PREP-2 |

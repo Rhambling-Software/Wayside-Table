@@ -25,6 +25,7 @@ const api = vi.hoisted(() => ({
 const sheetsApi = vi.hoisted(() => ({ createSheet: vi.fn() }));
 const sessionsApi = vi.hoisted(() => ({ fetchSessions: vi.fn() }));
 const discussionsApi = vi.hoisted(() => ({ fetchTalkCounts: vi.fn(), fetchThreads: vi.fn() }));
+const foundryApi = vi.hoisted(() => ({ fetchFoundry: vi.fn(), fetchPushStatus: vi.fn(), pushToFoundry: vi.fn() }));
 
 vi.mock("../../api/campaigns.js", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -33,6 +34,7 @@ vi.mock("../../api/campaigns.js", async (importOriginal) => ({
 vi.mock("../../api/sessions.js", () => sessionsApi);
 vi.mock("../../api/sheets.js", async (importOriginal) => ({ ...(await importOriginal()), ...sheetsApi }));
 vi.mock("../../api/discussions.js", () => discussionsApi);
+vi.mock("../../api/foundry.js", () => foundryApi);
 vi.mock("../../api/maps.js", async (importOriginal) => ({ ...(await importOriginal()), fetchPageMarkers: vi.fn(() => Promise.resolve([])) }));
 
 vi.mock("react-router", async () => {
@@ -97,8 +99,12 @@ function setup({ role = GM_ROLE, text = GM_TEXT, members = [{ user_id: "u-dana",
   );
 }
 
+const PAIRED = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null };
+
 beforeEach(() => {
   vi.clearAllMocks();
+  foundryApi.fetchFoundry.mockResolvedValue({ world: null, world_system_mismatch: null });
+  foundryApi.fetchPushStatus.mockResolvedValue({ linked: false, last_pushed_at: null, command: null });
 });
 
 describe("Article — Facts in the margin (D296)", () => {
@@ -365,5 +371,56 @@ describe("Article — Make a sheet (lane 11 PR 10, IS-426)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Make a sheet" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Only a GM or the character's player can make its sheet.");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+describe("Article — Send to Foundry (#9, D343)", () => {
+  it("is among a GM's actions on an NPC page of a paired world, and sends the page", async () => {
+    foundryApi.fetchFoundry.mockResolvedValue(PAIRED);
+    foundryApi.pushToFoundry.mockResolvedValue({ command: { id: "k", kind: "create_actor", status: "queued" }, delivery: "waiting" });
+    setup();
+    const button = await screen.findByRole("button", { name: "Send Odile Marsh to Foundry" });
+    await userEvent.click(button);
+    expect(foundryApi.pushToFoundry).toHaveBeenCalledWith("campaign-1", {
+      source_type: "lore_entry",
+      source_id: "entry-1",
+      source_index: 0,
+    });
+  });
+
+  it("is on a creature page too", async () => {
+    foundryApi.fetchFoundry.mockResolvedValue(PAIRED);
+    setup({ entry: { entry_type: "creature", title: "Blackfen adder" } });
+    expect(await screen.findByRole("button", { name: "Send Blackfen adder to Foundry" })).toBeInTheDocument();
+  });
+
+  it("is absent on a page that is not an NPC or a creature", async () => {
+    foundryApi.fetchFoundry.mockResolvedValue(PAIRED);
+    setup({ entry: { entry_type: "location", title: "The sea wall" } });
+    await screen.findByRole("button", { name: "More" });
+    expect(screen.queryByRole("button", { name: /to Foundry/ })).not.toBeInTheDocument();
+    expect(foundryApi.fetchFoundry).not.toHaveBeenCalled();
+  });
+
+  it("is absent when no world is paired", async () => {
+    setup();
+    await screen.findByRole("button", { name: "More" });
+    await waitFor(() => expect(foundryApi.fetchFoundry).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: /to Foundry/ })).not.toBeInTheDocument();
+  });
+
+  it("is absent when the world runs another system", async () => {
+    foundryApi.fetchFoundry.mockResolvedValue({ ...PAIRED, world_system_mismatch: { campaign: "pf2e", world: "dnd5e" } });
+    setup();
+    await screen.findByRole("button", { name: "More" });
+    await waitFor(() => expect(foundryApi.fetchFoundry).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: /to Foundry/ })).not.toBeInTheDocument();
+  });
+
+  it("is not drawn for a player", async () => {
+    foundryApi.fetchFoundry.mockResolvedValue(PAIRED);
+    setup({ role: PLAYER_ROLE, text: PLAYER_TEXT });
+    await screen.findByText("Odile surveys the coast.");
+    expect(screen.queryByRole("button", { name: /to Foundry/ })).not.toBeInTheDocument();
+    expect(foundryApi.fetchFoundry).not.toHaveBeenCalled();
   });
 });

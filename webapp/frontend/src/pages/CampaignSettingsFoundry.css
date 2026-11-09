@@ -53,3 +53,17 @@
   grid-column: 2;
   grid-row: 1 / span 2;
 }
+
+/* #9: what is waiting, and what failed. A failure leads with its icon. */
+.fdy__pair--fail {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.fdy__cmds {
+  margin-top: var(--sp-2);
+}
+
+.fdy__see {
+  min-height: 24px;
+  min-width: 24px;
+}

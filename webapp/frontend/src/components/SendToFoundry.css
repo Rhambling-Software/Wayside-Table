@@ -1,0 +1,50 @@
+/* SendToFoundry (#9): the button, its sub-line and what happened, in a column
+   that wraps rather than overflows at 390 px. */
+
+.sendf {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sendf .btn {
+  min-height: 24px;
+  min-width: 24px;
+}
+
+.sendf__sub,
+.sendf__note {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+  margin: 0;
+}
+
+.sendf__state:empty {
+  display: none;
+}
+
+.sendf__state,
+.sendf__fail,
+.sendf__warn {
+  margin: 0;
+  font-size: var(--step--1);
+  overflow-wrap: anywhere;
+}
+
+.sendf__fail,
+.sendf__warn {
+  font-weight: 600;
+}
+
+.sendf__fail .qi,
+.sendf__warn .qi {
+  color: var(--warn);
+}
+
+.sendf__retry {
+  min-height: 24px;
+  min-width: 24px;
+}

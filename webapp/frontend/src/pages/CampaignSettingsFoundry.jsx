@@ -36,7 +36,14 @@ import { settingsSection } from "../shell/settingsSections.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { plainError } from "../utils/plainError.js";
 import { agoText } from "./discussions/talk.js";
-import { fetchFoundry, makePairingCode, removeFoundryGm, unpairFoundry } from "../api/foundry.js";
+import {
+  cancelFoundryCommand,
+  fetchFoundry,
+  fetchFoundryCommands,
+  makePairingCode,
+  removeFoundryGm,
+  unpairFoundry,
+} from "../api/foundry.js";
 import "./CampaignSettingsFoundry.css";
 
 // ac-030, approved: what unpairing does. Shown in the band and in its confirm.
@@ -47,6 +54,24 @@ const SECTION = settingsSection("foundry");
 const LEAD =
   "Pair a Foundry world with this campaign, so what you prepare here can go straight to your table there.";
 const POLL_MS = 15000;
+
+// What the sending adds to this page (#9, D343 to D345). Proposed wording
+// (Wording Review part "ad"): one place, so a change is a one-line swap.
+const SAYS = {
+  waiting: (n) => (n === 1 ? "1 thing waiting for Foundry" : `${n} things waiting for Foundry`),
+  see: "See them",
+  hide: "Hide them",
+  row: (name, when, state) => `${name} \u00b7 sent ${when} \u00b7 ${state}`,
+  queued: "Waiting",
+  sent: "Sending",
+  cancel: "Cancel",
+  failed: (name, error) => `${name} couldn\u2019t be added: ${error}`,
+  expired:
+    "Waited 14 days for the world to open, so it wasn\u2019t sent. Send it again from its page.",
+  mismatch: (game, system) =>
+    `This campaign plays ${game}, but the paired world runs ${system}. Sending to Foundry is off until they match.`,
+};
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** "ABCD-EFGH" as a screen reader should say it: "A B C D, E F G H". */
 export function spellCode(code) {
@@ -169,8 +194,10 @@ function Code({ campaignId, again, first = false }) {
 
 /* ── Paired ───────────────────────────────────────────────────────────────── */
 
-function Status({ data }) {
+function Status({ data, gameName, seeing, onSee }) {
   const { link, world } = data;
+  const mismatch = data.world_system_mismatch;
+  const queued = data.waiting ?? 0;
   const on = link?.state === "connected";
   const waiting = link?.standby ?? 0;
   const seen = world?.last_seen_at ? agoText(world.last_seen_at) : null;
@@ -191,6 +218,19 @@ function Status({ data }) {
         <p>
           <Icon name="warning" /> <b>Not connected:</b> open the world in Foundry.
           {seen && <span className="faint"> Last seen {seen}.</span>}
+        </p>
+      )}
+      {mismatch && (
+        <p>
+          <Icon name="warning" /> {SAYS.mismatch(gameName || mismatch.campaign, mismatch.world)}
+        </p>
+      )}
+      {queued > 0 && (
+        <p>
+          {SAYS.waiting(queued)}{" "}
+          <button type="button" className="linkish fdy__see" aria-expanded={seeing} onClick={onSee}>
+            {seeing ? SAYS.hide : SAYS.see}
+          </button>
         </p>
       )}
     </div>
@@ -233,8 +273,97 @@ function GmRow({ gm, data, me, onRemove, busy }) {
   );
 }
 
-function Paired({ campaignId, data, me, refresh }) {
+/* ── What is waiting, and what failed (#9) ───────────────────────────────── */
+
+function WaitingList({ campaignId, count, refresh }) {
+  const [commands, setCommands] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      const r = await fetchFoundryCommands(campaignId, "waiting");
+      setCommands(r?.commands ?? []);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [campaignId]);
+  // Again whenever the page's own poll says the count moved.
+  useEffect(() => {
+    load();
+  }, [load, count]);
+  const cancel = useAsync(async (id) => {
+    await cancelFoundryCommand(campaignId, id);
+    await Promise.all([load(), refresh()]);
+  });
+
+  if (failed && !commands) {
+    return <InlineError onRetry={load}>Could not load the list just now. Try again in a moment.</InlineError>;
+  }
+  if (!commands) return <Busy>Loading…</Busy>;
+  return (
+    <>
+      <ul className="fdy__pairs fdy__cmds">
+        {commands.map((c) => (
+          <li key={c.id} className="fdy__pair">
+            <span className="fdy__who">
+              {SAYS.row(c.label, agoText(c.created_at), c.status === "sent" ? SAYS.sent : SAYS.queued)}
+            </span>
+            {c.status === "queued" && (
+              <Button
+                size="sm"
+                variant="ghost"
+                busy={cancel.busy}
+                aria-label={`${SAYS.cancel} sending ${c.label}`}
+                onClick={() => cancel.run(c.id)}
+              >
+                {SAYS.cancel}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {cancel.failed && (
+        <InlineError>{plainError(cancel.error, "Could not cancel that just now. Try again in a moment.")}</InlineError>
+      )}
+    </>
+  );
+}
+
+function Failures({ campaignId, count }) {
+  const [rows, setRows] = useState([]);
+  useEffect(() => {
+    let gone = false;
+    fetchFoundryCommands(campaignId, "recent")
+      .then((r) => {
+        const since = Date.now() - WEEK_MS;
+        const mine = (r?.commands ?? []).filter(
+          (c) => c.status === "failed" && Date.parse(c.done_at ?? c.created_at) >= since,
+        );
+        if (!gone) setRows(mine);
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [campaignId, count]);
+  if (rows.length === 0) return null;
+  return (
+    <ul className="fdy__pairs fdy__cmds">
+      {rows.map((c) => (
+        <li key={c.id} className="fdy__pair fdy__pair--fail">
+          <Icon name="warning" />
+          <span className="fdy__who">
+            {c.error_code === "expired" ? `${c.label} \u00b7 ${SAYS.expired}` : SAYS.failed(c.label, c.error)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Paired({ campaignId, data, me, refresh, gameName }) {
   const [asking, setAsking] = useState(false);
+  const [seeing, setSeeing] = useState(false);
   const remove = useAsync(async (tokenId) => {
     await removeFoundryGm(campaignId, tokenId);
     await refresh();
@@ -262,7 +391,11 @@ function Paired({ campaignId, data, me, refresh }) {
         }
       >
         {facts.length > 0 && <p className="faint fdy__note">{facts.join(" · ")}</p>}
-        <Status data={data} />
+        <Status data={data} gameName={gameName} seeing={seeing} onSee={() => setSeeing((v) => !v)} />
+        {seeing && (data.waiting ?? 0) > 0 && (
+          <WaitingList campaignId={campaignId} count={data.waiting} refresh={refresh} />
+        )}
+        <Failures campaignId={campaignId} count={data.waiting ?? 0} />
       </Section>
 
       <Section
@@ -343,7 +476,7 @@ function Paired({ campaignId, data, me, refresh }) {
 
 /* ── The page ─────────────────────────────────────────────────────────────── */
 
-function Foundry({ campaignId }) {
+function Foundry({ campaignId, gameName }) {
   const { user } = useAuth();
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -409,7 +542,7 @@ function Foundry({ campaignId }) {
   return (
     <SectionBoundary name="Foundry">
       {data.world ? (
-        <Paired campaignId={campaignId} data={data} me={user?.id} refresh={refresh} />
+        <Paired campaignId={campaignId} data={data} me={user?.id} refresh={refresh} gameName={gameName} />
       ) : (
         <>
           <Install url={data.module?.manifest_url ?? ""} />
@@ -426,7 +559,11 @@ export default function CampaignSettingsFoundry() {
 
   return (
     <SettingsSection campaignId={campaignId} section={SECTION} lead={LEAD} access={access}>
-      <Foundry key={access.campaign?.id} campaignId={campaignId} />
+      <Foundry
+        key={access.campaign?.id}
+        campaignId={campaignId}
+        gameName={access.campaign?.game_system_ref?.name ?? null}
+      />
     </SettingsSection>
   );
 }
