@@ -1,0 +1,1 @@
+- **[webapp] Foundry push fixes from the live test.** An updated creature keeps its damage (or stays at full HP at the new maximum), a speed is no longer repeated in the notes, the connect form no longer says "not paired" twice or to a paired GM on standby, and the status marker under the players list stays on one line.

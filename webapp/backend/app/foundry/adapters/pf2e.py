@@ -160,6 +160,19 @@ def _clean_system(value: Any) -> Any:
     return value
 
 
+_SPEED_LEAD = re.compile(r"^\s*\d+\s*(?:feet|foot|ft\.?|')?[\s,;.]*", re.IGNORECASE)
+
+
+def _speed_remainder(text: str) -> str:
+    """What a speed says beyond its first number and unit ("25 feet, fly 30
+    feet" leaves "fly 30 feet"; "25 feet" leaves nothing). A text that does not
+    start with the number is kept whole."""
+    match = _SPEED_LEAD.match(text)
+    if not match:
+        return text
+    return text[match.end():].strip()
+
+
 def _row(label: str, value: str) -> str:
     return f"**{label}:** {value}"
 
@@ -222,10 +235,13 @@ class Pf2eAdapter:
 
         speed_raw = values.get("speed")
         speed_text = str(speed_raw).strip() if speed_raw not in (None, "") else ""
+        speed_note = speed_text
         if speed_text:
             number = first_number(speed_text)
             if number is not None:
                 _set(system, ("attributes", "speed", "value"), number)
+                # The number is mapped: only what is left over goes to the notes.
+                speed_note = _speed_remainder(speed_text)
 
         public: list[str] = []
         if source.occupation:
@@ -240,8 +256,8 @@ class Pf2eAdapter:
             public.append(source.summary_md)
         if source.body_md:
             public.append(source.body_md)
-        if speed_text:
-            public.append(_row("Speed", speed_text))
+        if speed_note:
+            public.append(_row("Speed", speed_note))
         public.extend(public_rows)
         if source.lacks_attacks:
             public.append(f"*{LACKS_ATTACKS_NOTE}*")

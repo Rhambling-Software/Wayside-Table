@@ -79,10 +79,32 @@ def test_unknown_size_is_not_written():
     assert "traits" not in actor(values={"size": "Colossal"})["system"]
 
 
-def test_speed_first_number_and_whole_text_in_notes():
+def test_speed_first_number_mapped_and_only_the_remainder_in_notes():
     doc = actor(values={"speed": "25 feet, fly 40 feet"})
     assert doc["system"]["attributes"]["speed"]["value"] == 25
-    assert "25 feet, fly 40 feet" in doc["system"]["details"]["publicNotes"]
+    notes = doc["system"]["details"]["publicNotes"]
+    assert "<strong>Speed:</strong> fly 40 feet" in notes
+    assert "25 feet" not in notes
+
+
+@pytest.mark.parametrize("text", ["25 feet", "25", "25 ft.", "25 Feet"])
+def test_a_plain_mapped_speed_is_never_repeated_in_the_notes(text):
+    doc = actor(values={"speed": text})
+    assert doc["system"]["attributes"]["speed"]["value"] == 25
+    assert "details" not in doc["system"]
+
+
+def test_a_mapped_sidebar_speed_is_not_repeated_either():
+    doc = actor(sidebar=[{"label": "Speed", "value": "20 feet", "visibility": "public"}])
+    assert doc["system"]["attributes"]["speed"]["value"] == 20
+    assert "details" not in doc["system"]
+
+
+def test_no_other_mapped_value_reaches_the_notes():
+    doc = actor(values=FULL)
+    notes = doc["system"].get("details", {}).get("publicNotes", "")
+    for word in ("Armor", "Hit", "Perception", "Size", "Level", "Strength"):
+        assert word not in notes
 
 
 def test_unparsed_speed_goes_only_to_the_notes():

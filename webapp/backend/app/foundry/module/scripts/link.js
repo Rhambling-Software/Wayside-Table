@@ -176,7 +176,9 @@ export function createLink(deps) {
     if (!isGM()) return;
     const token = getToken();
     if (!token) {
-      update(State.NOT_CONNECTED, { messageKey: "unpaired" });
+      // Never paired (or already forgotten): the form says "not paired yet".
+      // The "unpaired" message is for a token the server rejected (4401).
+      update(State.NOT_CONNECTED);
       return;
     }
     open(() => ({ type: "hello", token }));

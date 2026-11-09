@@ -9,6 +9,7 @@ import { QB } from "./config.js"; // generated per server by the backend
 import { createLink, State } from "./link.js";
 import { createApplier, sceneEvent } from "./apply.js";
 import { createWhispers } from "./whispers.js";
+import { pairingView, messageKeyToShow } from "./form.js";
 
 const ID = "quest-board";
 
@@ -32,9 +33,10 @@ function statusText(state) {
 }
 
 // Messages from the server are shown as sent; ours come from lang/en.json.
-function messageText(state) {
+function messageText(state, token) {
   if (state.message) return state.message;
-  return state.messageKey ? t(`QUESTBOARD.Message.${camel(state.messageKey)}`) : "";
+  const key = messageKeyToShow({ token, state });
+  return key ? t(`QUESTBOARD.Message.${camel(key)}`) : "";
 }
 
 function registerSettings() {
@@ -85,12 +87,13 @@ class ConnectForm extends HandlebarsApplicationMixin(ApplicationV2) {
   };
 
   async _prepareContext() {
+    const token = game.settings.get(ID, "token");
+    const view = pairingView({ token, campaign: game.settings.get(ID, "campaign") });
     return {
       status: lastState.status,
       statusText: statusText(lastState),
-      message: messageText(lastState),
-      campaign: game.settings.get(ID, "campaign"),
-      paired: Boolean(game.settings.get(ID, "token")),
+      message: messageText(lastState, token),
+      ...view,
     };
   }
 
@@ -147,10 +150,15 @@ function renderIndicator() {
     const label = document.createElement("span");
     label.className = "qb-label";
     el.append(dot, label);
+    // CHECK: appended as the last child of #players. If v14's list is a grid or
+    // a flex row, the indicator must still span the box (see .qb-indicator);
+    // confirm in Foundry that it takes the full width on one line.
     host.appendChild(el);
   }
   el.querySelector(".qb-dot").className = `qb-dot qb-${lastState.status}`;
-  el.querySelector(".qb-label").textContent = `${t("QUESTBOARD.Indicator.Label")}: ${statusText(lastState)}`;
+  const text = `${t("QUESTBOARD.Indicator.Label")}: ${statusText(lastState)}`;
+  el.querySelector(".qb-label").textContent = text;
+  el.title = text; // the full text, for when the line is cut off
 }
 
 function onChange(state) {
