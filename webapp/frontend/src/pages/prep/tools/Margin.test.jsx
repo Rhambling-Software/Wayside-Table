@@ -843,7 +843,7 @@ describe("NPCs · Send to Foundry (#9, IS-277)", () => {
     foundryApi.fetchFoundry.mockResolvedValue(paired);
     foundryApi.pushToFoundry.mockResolvedValue({ command: { id: "k", kind: "create_actor", status: "queued" }, delivery: "waiting" });
     const drawer = await conjure();
-    await userEvent.click(await within(drawer).findByRole("button", { name: "Send Aldous Pellow to Foundry" }));
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Send to Foundry: Aldous Pellow" }));
     expect(foundryApi.pushToFoundry).toHaveBeenCalledWith("c-1", {
       source_type: "generation_result",
       source_id: "run-n",

@@ -78,7 +78,7 @@ beforeEach(() => {
 describe("Rules \u00b7 Send to Foundry", () => {
   it("is on an opened creature for a GM of a paired world, and sends the reference entry", async () => {
     setup();
-    const button = await screen.findByRole("button", { name: "Send Animated broom to Foundry" });
+    const button = await screen.findByRole("button", { name: "Send to Foundry: Animated broom" });
     foundryApi.pushToFoundry.mockResolvedValue({
       command: { id: "k", kind: "create_actor", status: "queued" },
       delivery: "waiting",

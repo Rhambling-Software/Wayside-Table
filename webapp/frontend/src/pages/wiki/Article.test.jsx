@@ -378,7 +378,7 @@ describe("Article — Send to Foundry (#9, D343)", () => {
     foundryApi.fetchFoundry.mockResolvedValue(PAIRED);
     foundryApi.pushToFoundry.mockResolvedValue({ command: { id: "k", kind: "create_actor", status: "queued" }, delivery: "waiting" });
     setup();
-    const button = await screen.findByRole("button", { name: "Send Odile Marsh to Foundry" });
+    const button = await screen.findByRole("button", { name: "Send to Foundry: Odile Marsh" });
     await userEvent.click(button);
     expect(foundryApi.pushToFoundry).toHaveBeenCalledWith("campaign-1", {
       source_type: "lore_entry",
@@ -390,7 +390,7 @@ describe("Article — Send to Foundry (#9, D343)", () => {
   it("is on a creature page too", async () => {
     foundryApi.fetchFoundry.mockResolvedValue(PAIRED);
     setup({ entry: { entry_type: "creature", title: "Blackfen adder" } });
-    expect(await screen.findByRole("button", { name: "Send Blackfen adder to Foundry" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Send to Foundry: Blackfen adder" })).toBeInTheDocument();
   });
 
   it("is absent on a page that is not an NPC or a creature", async () => {

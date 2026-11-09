@@ -36,7 +36,7 @@ const click = (el) =>
   });
 const settle = () => act(async () => {});
 const tick = (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
-const sendButton = (name = "Send Aldous Pellow to Foundry") => screen.getByRole("button", { name });
+const sendButton = (name = "Send to Foundry: Aldous Pellow") => screen.getByRole("button", { name });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -138,7 +138,7 @@ describe("SendToFoundry · sending", () => {
     );
     await tick(POLL_MS);
     expect(screen.getByRole("status")).toHaveTextContent("Updated in Foundry");
-    expect(screen.getByRole("button", { name: "Send Aldous Pellow to Foundry again" })).toHaveTextContent(
+    expect(screen.getByRole("button", { name: "Send again: Aldous Pellow" })).toHaveTextContent(
       "Send again",
     );
   });
@@ -190,7 +190,7 @@ describe("SendToFoundry · failing", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Foundry couldn’t add it: No such folder.");
 
     api.pushToFoundry.mockClear();
-    await click(screen.getByRole("button", { name: "Try again: send Aldous Pellow to Foundry" }));
+    await click(screen.getByRole("button", { name: "Try again: Aldous Pellow" }));
     expect(api.pushToFoundry).toHaveBeenCalledTimes(1);
     expect(api.pushToFoundry.mock.calls[0][1]).not.toHaveProperty("force");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -221,7 +221,7 @@ describe("SendToFoundry · already sent", () => {
     api.fetchPushStatus.mockResolvedValue(standing({ linked: true }));
     setup();
     await settle();
-    expect(sendButton("Send Aldous Pellow to Foundry again")).toHaveTextContent("Send again");
+    expect(sendButton("Send again: Aldous Pellow")).toHaveTextContent("Send again");
     expect(screen.queryByText("To Foundry’s actors")).not.toBeInTheDocument();
   });
 
@@ -242,13 +242,13 @@ describe("SendToFoundry · unchanged", () => {
     api.pushToFoundry.mockResolvedValueOnce({ command: null, delivery: "unchanged" });
     setup();
     await settle();
-    await click(sendButton("Send Aldous Pellow to Foundry again"));
+    await click(sendButton("Send again: Aldous Pellow"));
     expect(api.pushToFoundry.mock.calls[0][1]).not.toHaveProperty("force");
     expect(screen.getByRole("status")).toHaveTextContent("Already in Foundry, unchanged.");
     expect(screen.getAllByRole("button")).toHaveLength(1);
 
     api.pushToFoundry.mockResolvedValueOnce({ command: command(), delivery: "now" });
-    await click(sendButton("Send Aldous Pellow to Foundry again"));
+    await click(sendButton("Send again: Aldous Pellow"));
     expect(api.pushToFoundry.mock.calls[1][1]).toMatchObject({ source_id: "e1", force: true });
     expect(screen.getByRole("button", { name: "Sending…" })).toBeInTheDocument();
   });
@@ -296,6 +296,6 @@ describe("SendToFoundry · its lines", () => {
     expect(screen.getByRole("button", { name: "Sending…" })).toBeInTheDocument();
     rerender(<SendToFoundry {...SOURCE} sourceId="e2" name="Wenna Stroud" />);
     await settle();
-    expect(screen.getByRole("button", { name: "Send Wenna Stroud to Foundry" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send to Foundry: Wenna Stroud" })).toBeInTheDocument();
   });
 });

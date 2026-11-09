@@ -173,7 +173,9 @@ function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured 
           size="sm"
           busy={phase === "sending"}
           aria-label={
-            phase === "sending" ? undefined : `Send${who} to Foundry${again ? " again" : ""}`
+            // WCAG 2.5.3: the accessible name starts with the visible label,
+            // then says which one, for screens with several (render check).
+            phase === "sending" ? undefined : who ? `${label}:${who}` : undefined
           }
           onClick={() => send({ force: phase === "unchanged" })}
         >
@@ -200,7 +202,7 @@ function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured 
           <button
             type="button"
             className="linkish sendf__retry"
-            aria-label={`${SAYS.retry}: send${who} to Foundry`}
+            aria-label={who ? `${SAYS.retry}:${who}` : undefined}
             onClick={() => send()}
           >
             {SAYS.retry}
