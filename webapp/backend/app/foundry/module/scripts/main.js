@@ -32,6 +32,11 @@ function statusText(state) {
   }
 }
 
+// The marker's one word: no "held by", which lives in its title instead.
+function shortStatusText(state) {
+  return state.status === State.WAITING ? t("QUESTBOARD.Status.Waiting") : statusText(state);
+}
+
 // Messages from the server are shown as sent; ours come from lang/en.json.
 function messageText(state, token) {
   if (state.message) return state.message;
@@ -156,9 +161,13 @@ function renderIndicator() {
     host.appendChild(el);
   }
   el.querySelector(".qb-dot").className = `qb-dot qb-${lastState.status}`;
-  const text = `${t("QUESTBOARD.Indicator.Label")}: ${statusText(lastState)}`;
-  el.querySelector(".qb-label").textContent = text;
-  el.title = text; // the full text, for when the line is cut off
+  // The players list is narrow (the live test saw "Quest ..." cut off), so the
+  // line shows only the state word; the full sentence is the accessible name
+  // and the hover title.
+  const full = `${t("QUESTBOARD.Indicator.Label")}: ${statusText(lastState)}`;
+  el.querySelector(".qb-label").textContent = shortStatusText(lastState);
+  el.setAttribute("aria-label", full);
+  el.title = full;
 }
 
 function onChange(state) {
