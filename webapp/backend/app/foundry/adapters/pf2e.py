@@ -170,7 +170,7 @@ def _speed_remainder(text: str) -> str:
     match = _SPEED_LEAD.match(text)
     if not match:
         return text
-    return text[match.end():].strip()
+    return text[match.end() :].strip()
 
 
 def _row(label: str, value: str) -> str:

@@ -95,7 +95,9 @@ def test_a_plain_mapped_speed_is_never_repeated_in_the_notes(text):
 
 
 def test_a_mapped_sidebar_speed_is_not_repeated_either():
-    doc = actor(sidebar=[{"label": "Speed", "value": "20 feet", "visibility": "public"}])
+    doc = actor(
+        sidebar=[{"label": "Speed", "value": "20 feet", "visibility": "public"}]
+    )
     assert doc["system"]["attributes"]["speed"]["value"] == 20
     assert "details" not in doc["system"]
 
