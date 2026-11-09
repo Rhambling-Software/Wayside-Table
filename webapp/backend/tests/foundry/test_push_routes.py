@@ -827,7 +827,11 @@ async def test_sidebar_rows_go_by_an_allowlist(db, ready, gm_client):
         sidebar_fields=[
             {"label": "Home", "value": "Port Vell", "audience": {"kind": "table"}},
             {"label": "Debt", "value": "Owes the guild", "audience": {"kind": "gm"}},
-            {"label": "Oath", "value": "Sworn to the party", "audience": {"kind": "party"}},
+            {
+                "label": "Oath",
+                "value": "Sworn to the party",
+                "audience": {"kind": "party"},
+            },
             {"label": "Crush", "value": "Chosen only", "audience": {"kind": "chosen"}},
             {"label": "Odd", "value": "Unknown kind", "audience": {"kind": "martian"}},
             {"label": "Old", "value": "Legacy private", "visibility": "player_private"},
@@ -842,5 +846,11 @@ async def test_sidebar_rows_go_by_an_allowlist(db, ready, gm_client):
     assert "Owes the guild" in notes["privateNotes"]
     assert "Owes the guild" not in notes["publicNotes"]
     everything = json.dumps(cmd.payload)
-    for gone in ("Sworn to the party", "Chosen only", "Unknown kind", "Legacy private", "Legacy weird"):
+    for gone in (
+        "Sworn to the party",
+        "Chosen only",
+        "Unknown kind",
+        "Legacy private",
+        "Legacy weird",
+    ):
         assert gone not in everything
