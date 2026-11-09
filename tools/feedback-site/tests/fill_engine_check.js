@@ -88,7 +88,8 @@ function checkData() {
     if (!t.namePatterns.some((n) => /\{(given|given's|surname)\}/.test(n.p))) fail(where + " has no pattern on the owner's name");
     if (t.does.length < 4) fail(where + " has fewer than four what-it-does lines");
     for (const n of t.namePatterns) if (/& (Sons|Daughters?)\b/.test(n.p)) fail(where + " has a gendered family name pattern: " + n.p + " (D346)");
-    for (let a = 0; a < t.does.length; a++) for (let b = a + 1; b < t.does.length; b++) if (E.nearlySame(t.does[a], t.does[b])) fail(where + " has two what-it-does lines that say nearly the same: " + t.does[a] + " | " + t.does[b]);
+    // Templates are compared on their own words: the slots ({beer}) are filled differently each roll.
+    for (let a = 0; a < t.does.length; a++) for (let b = a + 1; b < t.does.length; b++) if (E.nearlySame(t.does[a].replace(/\{[^}]*\}/g, " "), t.does[b].replace(/\{[^}]*\}/g, " "))) fail(where + " has two what-it-does lines that say nearly the same: " + t.does[a] + " | " + t.does[b]);
     // Every {slot} a line or pattern uses has a word list or a fixed value.
     const slots = [...t.namePatterns.map((n) => n.p), ...t.does].join(" ").match(/\{[a-z0-9']+\}/g) || [];
     for (const raw of slots) {
