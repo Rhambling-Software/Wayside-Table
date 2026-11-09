@@ -140,8 +140,14 @@ function renderIndicator() {
   // CHECK: v14's players list element id. v13 renders `#players`; the hook is
   // "renderPlayers" in v13. If v14 renamed either, only this function and the
   // hook name below need changing.
-  const host = document.getElementById("players");
-  if (!host) return;
+  // Foundry 14's players list (templates/ui/players.hbs): #players holds
+  // #players-inactive and #players-active, whose last child is the narrow
+  // #performance-stats row (Latency, FPS, expand). The marker gets a full-width
+  // row of its own just above that row; inside it, it was cut to "Quest ...".
+  const players = document.getElementById("players");
+  if (!players) return;
+  const host = document.getElementById("players-active") ?? players;
+  const stats = document.getElementById("performance-stats");
   let el = document.getElementById("quest-board-indicator");
   if (!el) {
     el = document.createElement("div");
@@ -158,14 +164,15 @@ function renderIndicator() {
     // CHECK: appended as the last child of #players. If v14's list is a grid or
     // a flex row, the indicator must still span the box (see .qb-indicator);
     // confirm in Foundry that it takes the full width on one line.
-    host.appendChild(el);
+    if (stats && stats.parentElement === host) host.insertBefore(el, stats);
+    else host.appendChild(el);
   }
   el.querySelector(".qb-dot").className = `qb-dot qb-${lastState.status}`;
-  // The players list is narrow (the live test saw "Quest ..." cut off), so the
-  // line shows only the state word; the full sentence is the accessible name
-  // and the hover title.
+  // The line says "Quest Board: Connected" (or Waiting, without who holds it);
+  // the full sentence is the accessible name and the hover title.
   const full = `${t("QUESTBOARD.Indicator.Label")}: ${statusText(lastState)}`;
-  el.querySelector(".qb-label").textContent = shortStatusText(lastState);
+  el.querySelector(".qb-label").textContent =
+    `${t("QUESTBOARD.Indicator.Label")}: ${shortStatusText(lastState)}`;
   el.setAttribute("aria-label", full);
   el.title = full;
 }
