@@ -278,26 +278,32 @@ function GmRow({ gm, data, me, onRemove, busy }) {
 function WaitingList({ campaignId, count, refresh }) {
   const [commands, setCommands] = useState(null);
   const [failed, setFailed] = useState(false);
-  const load = useCallback(async () => {
-    try {
-      const r = await fetchFoundryCommands(campaignId, "waiting");
-      setCommands(r?.commands ?? []);
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
-  }, [campaignId]);
-  // Again whenever the page's own poll says the count moved.
+  // Bumped to read the list again: a retry, or a Cancel that was accepted.
+  const [again, setAgain] = useState(0);
+  // Read again whenever the page's own poll says the count moved.
   useEffect(() => {
-    load();
-  }, [load, count]);
+    let gone = false;
+    fetchFoundryCommands(campaignId, "waiting")
+      .then((r) => {
+        if (gone) return;
+        setCommands(r?.commands ?? []);
+        setFailed(false);
+      })
+      .catch(() => {
+        if (!gone) setFailed(true);
+      });
+    return () => {
+      gone = true;
+    };
+  }, [campaignId, count, again]);
   const cancel = useAsync(async (id) => {
     await cancelFoundryCommand(campaignId, id);
-    await Promise.all([load(), refresh()]);
+    setAgain((n) => n + 1);
+    await refresh();
   });
 
   if (failed && !commands) {
-    return <InlineError onRetry={load}>Could not load the list just now. Try again in a moment.</InlineError>;
+    return <InlineError onRetry={() => setAgain((n) => n + 1)}>Could not load the list just now. Try again in a moment.</InlineError>;
   }
   if (!commands) return <Busy>Loading…</Busy>;
   return (

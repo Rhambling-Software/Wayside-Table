@@ -4,8 +4,7 @@
  * the warning and the conjured-NPC line.
  */
 
-import { act, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import SendToFoundry, { POLL_FOR_MS, POLL_MS, SAYS } from "./SendToFoundry.jsx";
 
 const api = vi.hoisted(() => ({ fetchFoundry: vi.fn(), fetchPushStatus: vi.fn(), pushToFoundry: vi.fn() }));
@@ -27,10 +26,14 @@ const command = (over = {}) => ({
 const standing = (over = {}) => ({ linked: false, last_pushed_at: null, command: null, ...over });
 
 function setup(props = {}) {
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   const view = render(<SendToFoundry {...SOURCE} {...props} />);
-  return { user, ...view };
+  return view;
 }
+/** userEvent waits on real timers, which a fake clock never fires; a click is enough here. */
+const click = (el) =>
+  act(async () => {
+    fireEvent.click(el);
+  });
 const settle = () => act(async () => {});
 const tick = (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
 const sendButton = (name = "Send Aldous Pellow to Foundry") => screen.getByRole("button", { name });
@@ -91,9 +94,9 @@ describe("SendToFoundry · when it is drawn", () => {
 
 describe("SendToFoundry · sending", () => {
   it("sends the source, shows Sending…, polls every 2 s, and ends at In Foundry", async () => {
-    const { user } = setup({ sourceType: "generation_result", sourceId: "run-1", sourceIndex: 2 });
+    setup({ sourceType: "generation_result", sourceId: "run-1", sourceIndex: 2 });
     await settle();
-    await user.click(sendButton());
+    await click(sendButton());
     expect(api.pushToFoundry).toHaveBeenCalledWith(CAMPAIGN, {
       source_type: "generation_result",
       source_id: "run-1",
@@ -114,9 +117,9 @@ describe("SendToFoundry · sending", () => {
   });
 
   it("stops polling once it is done", async () => {
-    const { user } = setup();
+    setup();
     await settle();
-    await user.click(sendButton());
+    await click(sendButton());
     api.fetchPushStatus.mockClear();
     api.fetchPushStatus.mockResolvedValue(standing({ linked: true, command: command({ status: "done" }) }));
     await tick(POLL_MS);
@@ -126,9 +129,9 @@ describe("SendToFoundry · sending", () => {
   });
 
   it("an update reads Updated in Foundry, and the button then reads Send again", async () => {
-    const { user } = setup();
+    setup();
     await settle();
-    await user.click(sendButton());
+    await click(sendButton());
     api.fetchPushStatus.mockResolvedValue(
       standing({ linked: true, command: command({ kind: "update_actor", status: "done" }) }),
     );
@@ -140,9 +143,9 @@ describe("SendToFoundry · sending", () => {
   });
 
   it("goes to waiting when it is still queued after 30 s, and then stops asking", async () => {
-    const { user } = setup();
+    setup();
     await settle();
-    await user.click(sendButton());
+    await click(sendButton());
     api.fetchPushStatus.mockClear();
     api.fetchPushStatus.mockResolvedValue(standing({ command: command({ status: "queued" }) }));
     await tick(POLL_FOR_MS);
@@ -154,9 +157,9 @@ describe("SendToFoundry · sending", () => {
 
   it("goes straight to waiting, without polling, when no GM has the world open", async () => {
     api.pushToFoundry.mockResolvedValue({ command: command(), delivery: "waiting" });
-    const { user } = setup();
+    setup();
     await settle();
-    await user.click(sendButton());
+    await click(sendButton());
     api.fetchPushStatus.mockClear();
     expect(screen.getByRole("status")).toHaveTextContent(
       "Waiting for Foundry. It goes when a GM opens the world.",
@@ -166,9 +169,9 @@ describe("SendToFoundry · sending", () => {
   });
 
   it("stops polling when it is left", async () => {
-    const { user, unmount } = setup();
+    const { unmount } = setup();
     await settle();
-    await user.click(sendButton());
+    await click(sendButton());
     unmount();
     api.fetchPushStatus.mockClear();
     await tick(POLL_FOR_MS);
@@ -178,15 +181,15 @@ describe("SendToFoundry · sending", () => {
 
 describe("SendToFoundry · failing", () => {
   it("shows the error Foundry gave, and Try again sends again", async () => {
-    const { user } = setup();
+    setup();
     await settle();
-    await user.click(sendButton());
+    await click(sendButton());
     api.fetchPushStatus.mockResolvedValue(standing({ command: command({ status: "failed", error: "No such folder." }) }));
     await tick(POLL_MS);
     expect(screen.getByRole("alert")).toHaveTextContent("Foundry couldn’t add it: No such folder.");
 
     api.pushToFoundry.mockClear();
-    await user.click(screen.getByRole("button", { name: "Try again: send Aldous Pellow to Foundry" }));
+    await click(screen.getByRole("button", { name: "Try again: send Aldous Pellow to Foundry" }));
     expect(api.pushToFoundry).toHaveBeenCalledTimes(1);
     expect(api.pushToFoundry.mock.calls[0][1]).not.toHaveProperty("force");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -196,9 +199,9 @@ describe("SendToFoundry · failing", () => {
     api.pushToFoundry.mockRejectedValue(
       Object.assign(new Error("Foundry can’t take this as an actor."), { status: 422 }),
     );
-    const { user } = setup();
+    setup();
     await settle();
-    await user.click(sendButton());
+    await click(sendButton());
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Foundry couldn’t add it: Foundry can’t take this as an actor.",
     );
@@ -236,15 +239,15 @@ describe("SendToFoundry · unchanged", () => {
   it("says so, offers Send again only, and Send again sends force", async () => {
     api.fetchPushStatus.mockResolvedValue(standing({ linked: true }));
     api.pushToFoundry.mockResolvedValueOnce({ command: null, delivery: "unchanged" });
-    const { user } = setup();
+    setup();
     await settle();
-    await user.click(sendButton("Send Aldous Pellow to Foundry again"));
+    await click(sendButton("Send Aldous Pellow to Foundry again"));
     expect(api.pushToFoundry.mock.calls[0][1]).not.toHaveProperty("force");
     expect(screen.getByRole("status")).toHaveTextContent("Already in Foundry, unchanged.");
     expect(screen.getAllByRole("button")).toHaveLength(1);
 
     api.pushToFoundry.mockResolvedValueOnce({ command: command(), delivery: "now" });
-    await user.click(sendButton("Send Aldous Pellow to Foundry again"));
+    await click(sendButton("Send Aldous Pellow to Foundry again"));
     expect(api.pushToFoundry.mock.calls[1][1]).toMatchObject({ source_id: "e1", force: true });
     expect(screen.getByRole("button", { name: "Sending…" })).toBeInTheDocument();
   });
@@ -257,38 +260,38 @@ describe("SendToFoundry · its lines", () => {
       delivery: "now",
       warning: "No attacks went with it.",
     });
-    const { user, unmount } = setup();
+    const { unmount } = setup();
     await settle();
-    await user.click(sendButton());
+    await click(sendButton());
     expect(screen.getByText("No attacks went with it.")).toBeInTheDocument();
     unmount();
 
     api.pushToFoundry.mockResolvedValue({ command: command(), delivery: "now", warning: true });
-    const second = setup();
+    setup();
     await settle();
-    await second.user.click(sendButton());
+    await click(sendButton());
     expect(screen.getByText(SAYS.noAttacks)).toBeInTheDocument();
   });
 
   it("shows no warning when there is none", async () => {
-    const { user } = setup();
+    setup();
     await settle();
-    await user.click(sendButton());
+    await click(sendButton());
     expect(screen.queryByText(/Sent without/)).not.toBeInTheDocument();
   });
 
   it("a conjured NPC carries the name-and-notes line once, under the button", async () => {
-    const { user } = setup({ conjured: true });
+    setup({ conjured: true });
     await settle();
     expect(screen.getAllByText(SAYS.conjured)).toHaveLength(1);
-    await user.click(sendButton());
+    await click(sendButton());
     expect(screen.getAllByText(SAYS.conjured)).toHaveLength(1);
   });
 
   it("another thing is a fresh button, not the last one's state", async () => {
-    const { user, rerender } = setup();
+    const { rerender } = setup();
     await settle();
-    await user.click(sendButton());
+    await click(sendButton());
     expect(screen.getByRole("button", { name: "Sending…" })).toBeInTheDocument();
     rerender(<SendToFoundry {...SOURCE} sourceId="e2" name="Wenna Stroud" />);
     await settle();
