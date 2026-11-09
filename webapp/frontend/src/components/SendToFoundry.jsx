@@ -9,7 +9,8 @@
  *
  * **Absent, not greyed (D36).** Nothing is drawn unless the campaign's world is
  * paired and its system is the campaign's (`world` set, no
- * `world_system_mismatch`). `useFoundryReady` reads that once; a caller with
+ * `world_system_mismatch`, and the server's `can_send`, which also knows whether
+ * the game system has an adapter). `useFoundryReady` reads that once; a caller with
  * several buttons on screen passes the answer down as `ready` so they do not
  * each ask.
  *
@@ -62,7 +63,7 @@ export function useFoundryReady(campaignId, enabled = true) {
     if (!enabled || !campaignId) return undefined;
     const ctrl = new AbortController();
     fetchFoundry(campaignId, { signal: ctrl.signal })
-      .then((s) => setSeen({ id: campaignId, ready: Boolean(s?.world) && !s?.world_system_mismatch }))
+      .then((s) => setSeen({ id: campaignId, ready: s?.can_send === true }))
       .catch((err) => {
         if (err?.name !== "AbortError") setSeen({ id: campaignId, ready: false });
       });

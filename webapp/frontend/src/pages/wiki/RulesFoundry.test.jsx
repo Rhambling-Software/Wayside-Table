@@ -30,7 +30,7 @@ vi.mock("react-router", async () => {
   return { ...actual, useParams: () => ({ id: "c1" }) };
 });
 
-const PAIRED = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null };
+const PAIRED = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null, can_send: true };
 const row = (id, name, kind = "creature") => ({
   id,
   kind,
@@ -107,14 +107,14 @@ describe("Rules \u00b7 Send to Foundry", () => {
   });
 
   it("is absent with no paired world", async () => {
-    setup({ foundry: { world: null, world_system_mismatch: null } });
+    setup({ foundry: { world: null, world_system_mismatch: null, can_send: false } });
     await screen.findByText("Its text.");
     await waitFor(() => expect(foundryApi.fetchFoundry).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: /to Foundry/ })).not.toBeInTheDocument();
   });
 
   it("is absent on a mismatch", async () => {
-    setup({ foundry: { ...PAIRED, world_system_mismatch: { campaign: "pf2e", world: "dnd5e" } } });
+    setup({ foundry: { ...PAIRED, world_system_mismatch: { campaign: "pf2e", world: "dnd5e" }, can_send: false } });
     await screen.findByText("Its text.");
     await waitFor(() => expect(foundryApi.fetchFoundry).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: /to Foundry/ })).not.toBeInTheDocument();

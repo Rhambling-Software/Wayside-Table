@@ -129,7 +129,7 @@ function renderAt(path = "/sessions/s-14/prep") {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  foundryApi.fetchFoundry.mockResolvedValue({ world: null, world_system_mismatch: null });
+  foundryApi.fetchFoundry.mockResolvedValue({ world: null, world_system_mismatch: null, can_send: false });
   foundryApi.fetchPushStatus.mockResolvedValue({ linked: false, last_pushed_at: null, command: null });
   prepApi.fetchPrepSheet.mockResolvedValue(sheet());
   prepApi.insertPrepItem.mockResolvedValue({ id: "item-9" });
@@ -829,7 +829,7 @@ describe("the Tools sheet (D42)", () => {
 
 describe("NPCs · Send to Foundry (#9, IS-277)", () => {
   const NPC = { name: "Aldous Pellow", pronouns: "he/him", occupation: "assay clerk", want: "the ledger back" };
-  const paired = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null };
+  const paired = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null, can_send: true };
   const conjure = async () => {
     workbenchApi.drawWorkbenchItem.mockResolvedValue({ item: NPC, result_id: "run-n" });
     renderAt();
@@ -861,7 +861,7 @@ describe("NPCs · Send to Foundry (#9, IS-277)", () => {
   });
 
   it("is absent on a system mismatch", async () => {
-    foundryApi.fetchFoundry.mockResolvedValue({ ...paired, world_system_mismatch: { campaign: "pf2e", world: "dnd5e" } });
+    foundryApi.fetchFoundry.mockResolvedValue({ ...paired, world_system_mismatch: { campaign: "pf2e", world: "dnd5e" }, can_send: false });
     const drawer = await conjure();
     await waitFor(() => expect(foundryApi.fetchFoundry).toHaveBeenCalled());
     expect(within(drawer).queryByRole("button", { name: /to Foundry/ })).not.toBeInTheDocument();

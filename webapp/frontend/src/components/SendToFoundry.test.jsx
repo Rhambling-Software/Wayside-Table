@@ -12,7 +12,7 @@ vi.mock("../api/foundry.js", () => api);
 
 const CAMPAIGN = "c1";
 const SOURCE = { campaignId: CAMPAIGN, sourceType: "lore_entry", sourceId: "e1", name: "Aldous Pellow" };
-const PAIRED = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null };
+const PAIRED = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null, can_send: true };
 
 const command = (over = {}) => ({
   id: "k1",
@@ -58,8 +58,9 @@ describe("SendToFoundry · when it is drawn", () => {
   });
 
   it.each([
-    ["no world is paired", { world: null, world_system_mismatch: null }],
-    ["the world runs another system", { ...PAIRED, world_system_mismatch: { campaign: "pf2e", world: "dnd5e" } }],
+    ["no world is paired", { world: null, world_system_mismatch: null, can_send: false }],
+    ["the world runs another system", { ...PAIRED, world_system_mismatch: { campaign: "pf2e", world: "dnd5e" }, can_send: false }],
+    ["the game system has no Foundry adapter", { ...PAIRED, can_send: false }],
   ])("is absent, not greyed, when %s", async (_why, status) => {
     api.fetchFoundry.mockResolvedValue(status);
     const { container } = setup();

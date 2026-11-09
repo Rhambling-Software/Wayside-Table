@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import redis_pool
 from app.foundry.adapters import NpcSource, adapter_for
+from app.models.audience import AUDIENCE_GM, AUDIENCE_TABLE
 from app.models.campaign import Campaign
 from app.models.foundry import FoundryCommand, FoundryLink, FoundryWorld
 from app.models.game_system import GameSystem
@@ -182,8 +183,10 @@ def values_from_stats(stats: Any, system_key: str, viewer: Viewer) -> dict[str, 
 
 
 def _sidebar_rows(rows: Any) -> list[dict[str, Any]]:
-    """Facts for the notes, as ``public`` or ``gm``. A row that is a player's
-    own (private, or chosen people) is left out."""
+    """Facts for the notes, as ``public`` or ``gm``, by an allowlist: public
+    only when the audience is the whole table, GM only when it is the GMs.
+    Anything else (a party, a player's own, chosen people, or an audience this
+    does not know) is left out, as with the page's text."""
     out: list[dict[str, Any]] = []
     for item in rows if isinstance(rows, list) else []:
         if not isinstance(item, dict):
@@ -191,9 +194,19 @@ def _sidebar_rows(rows: Any) -> list[dict[str, Any]]:
         audience = item.get("audience")
         kind = audience.get("kind") if isinstance(audience, dict) else None
         visibility = item.get("visibility")
-        if kind in ("mine", "chosen") or visibility == "player_private":
+        if kind is not None:
+            if kind == AUDIENCE_TABLE:
+                gm = False
+            elif kind == AUDIENCE_GM:
+                gm = True
+            else:
+                continue
+        elif visibility in (None, "public"):
+            gm = False
+        elif visibility == "gm":
+            gm = True
+        else:
             continue
-        gm = kind == "gm" or (kind is None and visibility == "gm")
         out.append(
             {
                 "label": _s(item.get("label")),
@@ -907,11 +920,17 @@ async def push_status(
 
 
 async def status_extras(db: AsyncSession, campaign_id: uuid.UUID) -> dict:
-    """What ``GET /foundry`` gains: the waiting count and any system mismatch."""
+    """What ``GET /foundry`` gains: the waiting count, any system mismatch, and
+    ``can_send``: a world is paired, the campaign's game system has an adapter,
+    and the two match. The Send to Foundry buttons show only when it is true
+    (D36: absent, not greyed)."""
     ready = await readiness(db, campaign_id)
     return {
         "waiting": await waiting_count(db, campaign_id),
         "world_system_mismatch": ready.mismatch,
+        "can_send": ready.world is not None
+        and ready.adapter is not None
+        and ready.mismatch is None,
     }
 
 

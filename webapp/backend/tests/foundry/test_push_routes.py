@@ -176,12 +176,14 @@ async def test_mismatch_shows_in_the_status(db, pf2e_campaign, gm_user, gm_clien
     await make_world(db, pf2e_campaign, gm_user, system_id="dnd5e")
     body = (await gm_client.get(url(pf2e_campaign))).json()
     assert body["world_system_mismatch"] == {"campaign": "pf2e", "world": "dnd5e"}
+    assert body["can_send"] is False
     assert body["waiting"] == 0
 
 
 async def test_no_mismatch_when_the_systems_agree(db, ready, gm_client):
     body = (await gm_client.get(url(ready))).json()
     assert body["world_system_mismatch"] is None
+    assert body["can_send"] is True
 
 
 async def test_no_adapter_is_422(db, campaign, gm_user, gm_client, game_systems):
@@ -813,3 +815,32 @@ async def test_gm_only_page_has_no_public_text(db, ready, gm_client):
     assert "spy" not in notes.get("publicNotes", "").lower()
     assert "A spy in the guild." in notes["privateNotes"]
     assert "Reports to the duke." in notes["privateNotes"]
+
+
+async def test_sidebar_rows_go_by_an_allowlist(db, ready, gm_client):
+    """Only the table's rows are public and only the GMs' are GM notes; a
+    party's, a player's own, chosen people's or an unknown audience's row is
+    never sent (security review, #9)."""
+    entry = await page(
+        db,
+        ready,
+        sidebar_fields=[
+            {"label": "Home", "value": "Port Vell", "audience": {"kind": "table"}},
+            {"label": "Debt", "value": "Owes the guild", "audience": {"kind": "gm"}},
+            {"label": "Oath", "value": "Sworn to the party", "audience": {"kind": "party"}},
+            {"label": "Crush", "value": "Chosen only", "audience": {"kind": "chosen"}},
+            {"label": "Odd", "value": "Unknown kind", "audience": {"kind": "martian"}},
+            {"label": "Old", "value": "Legacy private", "visibility": "player_private"},
+            {"label": "Old2", "value": "Legacy weird", "visibility": "sometimes"},
+        ],
+    )
+    r = await push(gm_client, ready, "lore_entry", entry.id)
+    assert r.status_code == 202
+    cmd = await only_command(db, ready)
+    notes = cmd.payload["document"]["system"]["details"]
+    assert "Port Vell" in notes["publicNotes"]
+    assert "Owes the guild" in notes["privateNotes"]
+    assert "Owes the guild" not in notes["publicNotes"]
+    everything = json.dumps(cmd.payload)
+    for gone in ("Sworn to the party", "Chosen only", "Unknown kind", "Legacy private", "Legacy weird"):
+        assert gone not in everything

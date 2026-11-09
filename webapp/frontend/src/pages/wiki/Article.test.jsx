@@ -99,11 +99,11 @@ function setup({ role = GM_ROLE, text = GM_TEXT, members = [{ user_id: "u-dana",
   );
 }
 
-const PAIRED = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null };
+const PAIRED = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null, can_send: true };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  foundryApi.fetchFoundry.mockResolvedValue({ world: null, world_system_mismatch: null });
+  foundryApi.fetchFoundry.mockResolvedValue({ world: null, world_system_mismatch: null, can_send: false });
   foundryApi.fetchPushStatus.mockResolvedValue({ linked: false, last_pushed_at: null, command: null });
 });
 
@@ -409,7 +409,7 @@ describe("Article — Send to Foundry (#9, D343)", () => {
   });
 
   it("is absent when the world runs another system", async () => {
-    foundryApi.fetchFoundry.mockResolvedValue({ ...PAIRED, world_system_mismatch: { campaign: "pf2e", world: "dnd5e" } });
+    foundryApi.fetchFoundry.mockResolvedValue({ ...PAIRED, world_system_mismatch: { campaign: "pf2e", world: "dnd5e" }, can_send: false });
     setup();
     await screen.findByRole("button", { name: "More" });
     await waitFor(() => expect(foundryApi.fetchFoundry).toHaveBeenCalled());
