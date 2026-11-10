@@ -723,7 +723,10 @@
 
 /* A page type with dice: the die (or Roll again) is the third cell of the row. */
 .ed-rows__row--roll {
-  grid-template-columns: minmax(8rem, 1fr) minmax(10rem, 2fr) auto minmax(9rem, 11.5rem) auto;
+  /* No hard floors on the name and value: beside the side rail on a tablet
+     the facts column is narrower than 8rem + 10rem + 9rem plus the die and
+     Remove, and the render check saw Remove cut off at 820 px. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto minmax(7rem, 11.5rem) auto;
 }
 
 .ed-rows__row--rolled {
@@ -940,8 +943,11 @@
 .fill-co__bar {
   margin: 0;
   padding: var(--sp-2) var(--sp-3);
-  background: var(--accent);
-  color: var(--paper-raised);
+  /* The page's own ink on raised paper, with an accent rule: a solid accent
+     block read as a bright banner in the dark theme (render check). */
+  background: var(--paper-raised);
+  color: var(--ink);
+  border-bottom: 2px solid var(--accent);
   font: 600 var(--step-1) / 1.25 var(--serif);
   overflow-wrap: anywhere;
 }

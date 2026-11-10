@@ -44,7 +44,7 @@ export function Company({ draft }) {
   const place = draft.location?.place;
   return (
     <section className="fill-co" aria-label={draft.title}>
-      <h3 className="fill-co__bar">{draft.title}</h3>
+      <h2 className="fill-co__bar">{draft.title}</h2>
       <p className="fill-co__meta">{WORDS.meta(sizeLabel(draft.size), tradeLabel(draft.trade))}</p>
       {draft.does?.length > 0 && <p className="fill-co__what">{draft.does.join(" ")}</p>}
       <p className="fill-co__ppl-h">{(big ? WORDS.peopleBig : WORDS.peopleSmall)(people.length)}</p>
