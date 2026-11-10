@@ -276,6 +276,8 @@ for 4xx.
 
 ## Open questions for the owner
 
+**Answered 2026-11-09:** all four as recommended (D347 name styles, D348 summaries, D349 magic, D350 where things go). The backend is built to them (`app/fill/policy.py`).
+
 1. **Name styles for rolled people.** Recommended: from the campaign's game system,
    for pf2e the human styles plus the core ancestries in rough proportion. A "names
    for this campaign" setting is a later, small addition (#1328's comment
