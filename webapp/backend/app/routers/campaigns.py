@@ -51,6 +51,7 @@ from app.models.plot_thread import QuestStatus
 from app.models.shelf_reveal import ShelfReveal
 from app.models.session import Session, SessionStatus
 from app.models.user import User
+from app.schemas.fill import FillCompanyIn, FillRollIn, FillSaveIn
 from app.schemas.campaign import (
     CampaignArchiveResponse,
     CampaignCreate,
@@ -125,6 +126,7 @@ from app.services import (
     wiki_audience,
     wiki_edit,
     fact_suggestions,
+    fill_service,
     wiki_facts,
     wiki_feed,
     wiki_health,
@@ -5091,6 +5093,114 @@ async def get_suggested_facts(
     )
     out.pop("dismissed")
     return out
+
+
+# ── Fill it in (#1328, docs/design/fill-it-in.md) ────────────────────────────
+#
+# Who may call: the people who may make pages (``wiki_edit.create_right``). A
+# GM always; a player where the campaign lets players write or suggest, and
+# under "players suggest" Save makes proposals, as a hand-made page does.
+
+
+async def _fill_reader(
+    db: AsyncSession, campaign_id: uuid.UUID, current_user: User
+) -> tuple[_PageReader, str]:
+    reader = await _page_reader(db, campaign_id, current_user.id)
+    right = wiki_edit.create_right(reader.edit_mode, reader.viewer)
+    if right is None:
+        raise _refuse_edit(reader)
+    return reader, right
+
+
+@router.post("/{campaign_id}/wiki/fill/roll")
+@limiter.limit("60/minute")
+async def fill_roll(
+    request: Request,
+    campaign_id: uuid.UUID,
+    data: FillRollIn,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """One suggested fact rolled, or the rest of the page. Stateless: nothing
+    is written."""
+    reader, _right = await _fill_reader(db, campaign_id, current_user)
+    return await fill_service.roll(db, campaign_id, reader, data)
+
+
+@router.post("/{campaign_id}/wiki/fill/company")
+@limiter.limit("60/minute")
+async def fill_company(
+    request: Request,
+    campaign_id: uuid.UUID,
+    data: FillCompanyIn,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """The company template's draft: a business and its people. Stateless."""
+    reader, _right = await _fill_reader(db, campaign_id, current_user)
+    return await fill_service.roll_company(db, campaign_id, reader, data)
+
+
+@router.post("/{campaign_id}/wiki/fill/save", status_code=status.HTTP_201_CREATED)
+@limiter.limit("10/minute")
+async def fill_save(
+    request: Request,
+    campaign_id: uuid.UUID,
+    data: FillSaveIn,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Save a draft bundle: the editor's page and the pages it points at, in
+    one transaction. A name another page has is a 409 naming the clashing keys;
+    nothing is renamed (D72)."""
+    reader, right = await _fill_reader(db, campaign_id, current_user)
+    try:
+        result = await fill_service.save(
+            db,
+            campaign_id=campaign_id,
+            user_id=current_user.id,
+            reader=reader,
+            right=right,
+            data=data,
+        )
+    except fill_service.FillClash as exc:
+        only = exc.clashes[0]["title"] if len(exc.clashes) == 1 else None
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content=jsonable_encoder(
+                {
+                    "detail": (
+                        f"{only} is already a page."
+                        if only
+                        else "Some of those names are already pages."
+                    ),
+                    "clashes": exc.clashes,
+                }
+            ),
+        )
+    await db.commit()
+    made = [{"key": k, "id": e.id, "title": e.title} for k, e in result.made]
+    if result.suggested:
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content=jsonable_encoder(
+                {
+                    "detail": wiki_edit.SUGGESTED,
+                    "suggested": True,
+                    "page_id": result.page.id if result.page else None,
+                    "made": made,
+                }
+            ),
+        )
+    for entry in result.summarise:
+        await lore_service.enqueue_lore_entry_summary(entry)
+    entry = await lore_service.get_lore_entry(
+        db, result.page.id, campaign_id, fresh=True
+    )
+    out = _lore_response(entry, reader=reader)
+    await _with_sheets(db, [out], reader)
+    await _with_infobox(db, out, entry, reader, current_user)
+    return {"page": out, "made": made}
 
 
 class FactSuggestionUse(BaseModel):
