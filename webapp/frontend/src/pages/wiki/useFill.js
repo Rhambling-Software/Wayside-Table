@@ -29,7 +29,8 @@ export function useFill({ campaignId, draft, setDraft, draftRef }) {
   const [busy, setBusy] = useState(null); // a row id, or "rest"
   const [error, setError] = useState(null);
   const [said, setSaid] = useState("");
-  const [focus, setFocus] = useState(null); // "<row id>:<what>" or "rest"
+  const [focus, ask] = useState(null); // {name: "<row id>:<what>" | "rest"}, a new object per request
+  const setFocus = (name) => ask({ name });
 
   const rows = draft?.sidebarFields ?? [];
   const bundle = bundleOf(rows);
@@ -38,10 +39,8 @@ export function useFill({ campaignId, draft, setDraft, draftRef }) {
   // Put the focus where the control that was pressed has gone.
   useEffect(() => {
     if (!focus) return;
-    const el = document.querySelector(`[data-fill="${focus}"]`);
-    if (el) el.focus();
-    setFocus(null);
-  }, [focus, rows]);
+    document.querySelector(`[data-fill="${focus.name}"]`)?.focus();
+  }, [focus]);
 
   const mapRows = useCallback((fn) => setDraft((d) => ({ ...d, sidebarFields: fn(d.sidebarFields) })), [setDraft]);
 

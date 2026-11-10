@@ -892,13 +892,15 @@ async def test_a_player_cannot_set_what_only_a_gm_may(api, world, db):
         json={"page": _page_in("Forge", body=":::gm\nsecret\n:::")},
     )
     assert 400 <= response.status_code < 500
-    # No field on the request sets an audience: it is ignored, the page is the table's.
-    saved = await _save(
-        api, world, {"page": _page_in("Forge", audience={"kind": "gm"})}, who="priya"
+    # An audience is a GM's to set, as on a hand-made page (see the audience tests below).
+    await _save(
+        api,
+        world,
+        {"page": _page_in("Forge", audience={"kind": "gm"})},
+        who="priya",
+        expect=403,
     )
-    entry = await db.get(LoreEntry, uuid.UUID(saved["page"]["id"]))
-    assert entry.audience_kind == "table"
-    assert await _count(db, world) == before + 1
+    assert await _count(db, world) == before
 
 
 async def test_saving_is_limited_to_10_a_minute(api, world):
@@ -914,3 +916,116 @@ async def test_a_gms_save_sets_the_default_audience_everyone_at_the_table(
     entry = await db.get(LoreEntry, uuid.UUID(saved["page"]["id"]))
     assert entry.audience_kind == "table"
     assert saved["page"]["campaign_id"] == str(world.campaign.id)
+
+
+# ── Save: what a hand-made new page takes besides text and facts ─────────────
+
+
+async def test_a_gm_only_page_is_saved_gm_only_in_one_go(api, world, db):
+    page = _page_in(
+        "Secret hideout",
+        facts=[{"label": "Home", "page_key": "p1"}],
+        audience={"kind": "gm"},
+        pronouns="she/her",
+        timeline_events=[{"title": "Found", "details": "By Brenna"}],
+        image_caption="A map",
+    )
+    with patch(ENQUEUE, new=AsyncMock()), patch.object(
+        lore_service, "update_lore_entry", new=AsyncMock()
+    ) as updated:
+        saved = await _save(
+            api,
+            world,
+            {
+                "page": page,
+                "pages": [_page_in("Ickhurst", key="p1", entry_type="settlement")],
+            },
+        )
+    entry = await db.get(LoreEntry, uuid.UUID(saved["page"]["id"]))
+    assert entry.audience_kind == "gm"
+    assert entry.pronouns == "she/her"
+    assert [e["title"] for e in entry.timeline_events] == ["Found"]
+    assert entry.image_caption == "A map"
+    updated.assert_not_awaited()  # no follow-up write: it was never stored any other way
+    other = await db.get(LoreEntry, uuid.UUID(saved["made"][0]["id"]))
+    assert other.audience_kind == "table"
+
+
+async def test_a_players_disallowed_audience_is_refused_and_nothing_is_written(
+    api, world, db
+):
+    await _mode(api, world, wiki_edit.EVERYONE)
+    before = await _count(db, world)
+    for extra in (
+        {"audience": {"kind": "gm"}},
+        {"audience": {"kind": "party"}},
+        {"image_caption": "A map"},
+    ):
+        await _save(
+            api,
+            world,
+            {
+                "page": _page_in(
+                    "Forge", facts=[{"label": "Owner", "page_key": "p1"}], **extra
+                ),
+                "pages": [_page_in("Hask", key="p1")],
+            },
+            who="priya",
+            expect=403,
+        )
+    assert await _count(db, world) == before
+
+
+async def test_a_bad_audience_writes_nothing(api, world, db):
+    before = await _count(db, world)
+    response = await api(
+        "dana",
+        "POST",
+        _url(world, "fill", "save"),
+        json={
+            "page": _page_in("Forge", audience={"kind": "chosen", "people": []}),
+            "pages": [_page_in("Hask", key="p1")],
+        },
+    )
+    assert 400 <= response.status_code < 500
+    assert await _count(db, world) == before
+
+
+async def test_a_failure_setting_the_audience_leaves_nothing(api, world, db):
+    from app.services import wiki_audience
+
+    before = await _count(db, world)
+    payload = {
+        "page": _page_in(
+            "Forge",
+            facts=[{"label": "Owner", "page_key": "p1"}],
+            audience={"kind": "gm"},
+        ),
+        "pages": [_page_in("Hask", key="p1")],
+    }
+    with patch.object(
+        wiki_audience, "set_page_audience", AsyncMock(side_effect=RuntimeError("down"))
+    ), patch(ENQUEUE, new=AsyncMock()) as queued:
+        with pytest.raises(RuntimeError):
+            await api("dana", "POST", _url(world, "fill", "save"), json=payload)
+    assert await _count(db, world) == before
+    queued.assert_not_awaited()
+
+
+async def test_those_fields_are_refused_on_a_page_that_exists(api, world, db):
+    page = await _page(db, world, "Hask Pennick", LoreType.npc, audience_kind="table")
+    response = await api(
+        "dana",
+        "POST",
+        _url(world, "fill", "save"),
+        json={
+            "page": {
+                "id": str(page.id),
+                "entry_type": "npc",
+                "title": "x",
+                "facts": [],
+                "audience": {"kind": "gm"},
+            }
+        },
+    )
+    assert response.status_code == 422

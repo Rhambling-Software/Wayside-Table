@@ -3802,6 +3802,15 @@ _Today:_ `/campaigns/:id/wiki/:entryId/draft` (WikiDraftReview)
 | WK-179 | Approve action, label varies by draft kind | GM | `pages/WikiDraftReview.jsx:494-510,1001-1008` | "Approve and replace article" / "Approve merged article" / "Approve and add to article" / "Approve stat block"; disabled unless status is "ready"; flushes pending edits first |
 | WK-192 | "Review merge…" (update-type proposals) — routes to the draft-review flow instead of writing directly | GM | `pages/WikiProposals.jsx:235-242,414-421` | distinct button from Approve so a GM isn't surprised the click navigates away · also: WIKI-10 |
 
+**Fill it in (lane 6k, slice 2, D327 to D329; built in #1328):** the editor's rolls and the company template, in the wiki editor (WIKI-7) and shown on the lane 6k page as WIKI-9.
+
+| Ref | Feature | Who | Where today | States, variants, notes |
+|---|---|---|---|---|
+| IS-539 | The editor's dice: a die on each empty, rollable suggested fact, named "Roll {fact}" or "Roll {fact}: a new page or one you have"; a rolled value marked "Rolled, not saved yet" with "Roll again"; a link fact showing "New: {title}" and a "One you have…" menu of up to 8 pages; "Roll the rest" above the facts, which never touches a known value or a filled one | GM / player where players may make pages | `pages/wiki/FillParts.jsx`, `useFill.js`, `Editor.jsx` | built in #1328 · die absent where the page type has no tables (D36) · typing over a rolled value makes it the writer's own · errors: "Couldn't roll that just now. Try again." or the API's sentence |
+| IS-540 | The bundle before saving: "This will also make", each page with its type and the fact it is for, Keep or Drop (Drop empties that fact), the explanatory line, "Save, and make {n} page(s)", Discard | GM / player | `pages/wiki/FillParts.jsx` (`Bundle`), `Editor.jsx` | built in #1328 · one page (singular) · all dropped (plain Save) · a name clash on Save: "{title} is already a page." with Roll again or Use the one you have |
+| IS-541 | The company template on a new Business page: Size, Trade (with Surprise me; Magic only where the game system sells magic), Roll the company, Fill it in myself, and the result (name, "Business · Size · Trade", what it does, "Owner and staff" or "Owner, manager and key people", one line per person, Location "(one you have)" or "(new)"); saved through the same bundle | GM / player | `pages/wiki/FillCompany.jsx`, `Editor.jsx` | built in #1328 · small vs medium/large heading · place the campaign has vs a new one |
+| IS-542 | A player's Save under "players suggest": the bundle becomes proposals and the editor shows the app's own "Sent to the GM" answer, not an error | player | `pages/wiki/Editor.jsx` | built in #1328 |
+
 **Also shown or reached here** (8): CA-101 (CAMP-9), IS-002 (WIKI-10), PR-101 (PREP-2), PR-121 (PREP-2), PR-141 (PREP-2), TB-058 (TABLE-5), WK-048 (WIKI-6), WK-053 (WIKI-3)
 
 <a id="wiki-10"></a>

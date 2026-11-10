@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
+
+from app.services import wiki_facts
+from app.services.audience_service import AudienceIn
 
 #: At most this many new pages in one save, and facts on one page.
 MAX_NEW_PAGES = 12
@@ -65,6 +68,18 @@ class FillPageIn(BaseModel):
     title: str = Field(max_length=200)
     body: str = Field(default="", max_length=100000)
     facts: list[FillFactIn] = Field(default_factory=list, max_length=MAX_FACTS)
+    # What a hand-made new page takes besides its text and facts, for the
+    # editor's own page when it is new (``id`` null): written in the same
+    # savepoint, so the page is never stored with the wrong audience. Checked
+    # the way ``POST /lore`` checks them; refused on a page that exists.
+    audience: AudienceIn | None = None
+    pronouns: str | None = Field(default=None, max_length=100)
+    timeline_events: list[dict] = Field(default_factory=list, max_length=100)
+    image_caption: str | None = Field(default=None, max_length=wiki_facts.MAX_CAPTION)
+    image_map_id: uuid.UUID | None = None
+    facts_dismissed: list[Annotated[str, Field(max_length=wiki_facts.MAX_LABEL)]] = (
+        Field(default_factory=list, max_length=wiki_facts.MAX_DISMISSED)
+    )
 
 
 class FillSaveIn(BaseModel):

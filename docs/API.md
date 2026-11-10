@@ -5556,6 +5556,7 @@ them). `Staff` is one fact per person.
 - `page.id` null: the editor's page is made too. Set: the page exists, only its facts
   are added (a label the page already has filled is kept; `title`, `body` and
   `entry_type` are ignored), and only by someone who may edit it (`403`, `404`).
+- **The editor's new page** (`page.id` null) also takes what a hand-made page takes, written in the same savepoint so the page is never stored with another audience: `audience` (a GM's; a player's is refused `403` except her own handout, as on `POST …/lore`), `pronouns`, `timeline_events`, `image_caption`, `image_map_id` and `facts_dismissed`. They are refused (`422`) on a page that exists.
 - A fact points at another page of the save by `page_key` (its value is that page's
   title), or at a page the campaign has by `related_entry_id`. That page must be in
   this campaign and visible to the reader, else `422` (a page elsewhere and one the

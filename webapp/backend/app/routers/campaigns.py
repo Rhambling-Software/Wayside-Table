@@ -51,7 +51,7 @@ from app.models.plot_thread import QuestStatus
 from app.models.shelf_reveal import ShelfReveal
 from app.models.session import Session, SessionStatus
 from app.models.user import User
-from app.schemas.fill import FillCompanyIn, FillRollIn, FillSaveIn
+from app.schemas.fill import FillCompanyIn, FillPageIn, FillRollIn, FillSaveIn
 from app.schemas.campaign import (
     CampaignArchiveResponse,
     CampaignCreate,
@@ -5141,6 +5141,86 @@ async def fill_company(
     return await fill_service.roll_company(db, campaign_id, reader, data)
 
 
+async def _fill_extras(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    page: "FillPageIn",
+    reader: _PageReader,
+    entry_type_value: str,
+) -> dict:
+    """What the editor's new page takes besides text and facts (audience,
+    pronouns, timeline, caption, picture, removed suggestions), checked the way
+    ``POST /lore`` checks a hand-made page, before anything is written."""
+    from app.models.lore_entry import LoreType
+    from pydantic import ValidationError
+
+    present = bool(
+        page.audience is not None
+        or (page.pronouns or "").strip()
+        or page.timeline_events
+        or (page.image_caption or "").strip()
+        or page.image_map_id is not None
+        or page.facts_dismissed
+    )
+    if page.id is not None:
+        if present:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Only a new page takes those fields here.",
+            )
+        return {}
+    own_handout = (
+        not reader.is_gm
+        and entry_type_value == LoreType.document.value
+        and page.audience is not None
+        and page.audience.kind == "mine"
+    )
+    if not reader.is_gm and (
+        (page.audience is not None and not own_handout)
+        or page.image_map_id is not None
+        or (page.image_caption or "").strip()
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot set those fields on a new page",
+        )
+    if page.image_map_id is not None and not await wiki_facts.check_map(
+        db, campaign_id, page.image_map_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_NOT_THIS_CAMPAIGNS_MAP,
+        )
+    try:
+        audience = wiki_audience.audience_from_request(
+            page.audience, reader.roster, reader.viewer.user_id
+        )
+    except AudienceError as exc:
+        raise _audience_error(exc) from None
+    try:
+        events = [
+            LoreTimelineEventInput.model_validate(e) for e in page.timeline_events
+        ]
+    except ValidationError:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A timeline event isn't valid.",
+        ) from None
+    timeline = _normalise_item_audiences(
+        await _normalise_timeline_events(db, campaign_id, events),
+        reader,
+        owner_role=None,
+    )
+    return {
+        "audience": audience,
+        "pronouns": (page.pronouns or "").strip() or None,
+        "timeline_events": timeline,
+        "image_caption": (page.image_caption or "").strip() or None,
+        "image_map_id": page.image_map_id,
+        "facts_dismissed": wiki_facts.clean_dismissed(page.facts_dismissed),
+    }
+
+
 @router.post("/{campaign_id}/wiki/fill/save", status_code=status.HTTP_201_CREATED)
 @limiter.limit("10/minute")
 async def fill_save(
@@ -5154,6 +5234,9 @@ async def fill_save(
     one transaction. A name another page has is a 409 naming the clashing keys;
     nothing is renamed (D72)."""
     reader, right = await _fill_reader(db, campaign_id, current_user)
+    extras = await _fill_extras(
+        db, campaign_id, data.page, reader, data.page.entry_type.strip()
+    )
     try:
         result = await fill_service.save(
             db,
@@ -5162,6 +5245,7 @@ async def fill_save(
             reader=reader,
             right=right,
             data=data,
+            extras=extras,
         )
     except fill_service.FillClash as exc:
         only = exc.clashes[0]["title"] if len(exc.clashes) == 1 else None

@@ -259,6 +259,9 @@ class _Draft:
     title: str
     body: str
     facts: list[dict]
+    #: What a hand-made page takes besides text and facts (the editor's own
+    #: new page only): audience, pronouns, timeline, caption, picture.
+    extras: dict = field(default_factory=dict)
 
 
 def _facts_for(
@@ -349,6 +352,7 @@ async def save(
     reader,
     right: str,
     data: FillSaveIn,
+    extras: dict | None = None,
 ) -> SaveResult:
     """``POST .../fill/save``. Every check first, then every write in one
     transaction (a savepoint, so a failure part-way leaves nothing); the caller
@@ -423,6 +427,7 @@ async def save(
                 title=p.title.strip(),
                 body=p.body,
                 facts=_facts_for(p, key, ids, titles, linked, is_gm=is_gm),
+                extras=(extras or {}) if key is None else {},
             )
         )
     existing_facts = (
@@ -468,7 +473,8 @@ async def save(
                     title=d.title,
                     body=wiki_text.normalise(d.body),
                     sidebar_fields=d.facts,
-                    timeline_events=[],
+                    pronouns=d.extras.get("pronouns"),
+                    timeline_events=d.extras.get("timeline_events") or [],
                     proposed_by_bot=True,
                     bot_proposed_at=datetime.now(timezone.utc),
                 )
@@ -487,6 +493,7 @@ async def save(
                     sidebar_fields=d.facts,
                     entry_id=d.id,
                     relink=i == last,
+                    **d.extras,
                 )
                 if policy.should_summarise(d.body):
                     result.summarise.append(entry)

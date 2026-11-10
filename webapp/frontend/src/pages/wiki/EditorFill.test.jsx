@@ -40,6 +40,7 @@ const NPC_FACTS = FACTS("NPC", [
   "Role",
   "Ancestry",
   "Home",
+  "Allegiances",
   "Status",
   { label: "First met", known: { value: "Session 9", source: "sessions" } },
 ]);
@@ -115,7 +116,7 @@ const user = () => userEvent.setup();
 const said = () => document.querySelector("p.sr-only[role=status]");
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   localStorage.clear();
 });
 
@@ -279,7 +280,7 @@ describe("Fill it in: the pages a Save would also make", () => {
   it("saves the kept pages and the facts that point at them in one go", async () => {
     const s = await rolled();
     await user().click(screen.getByRole("button", { name: "Drop Bram's Boarding House" }));
-    const fresh = { ...ENTRY, version_id: "v2", sidebar_fields: [{ id: "s1", label: "Role", value: "Boatwright", audience: { kind: "table" } }, { id: "s2", label: "Home", value: "Ickhurst", related_entry_id: "made-1", visibility: "public" }] };
+    const fresh = { ...ENTRY, version_id: "v2", sidebar_fields: [{ id: "f1", label: "Role", value: "Boatwright", audience: { kind: "table" } }, { id: "s2", label: "Home", value: "Ickhurst", related_entry_id: "made-1", visibility: "public" }] };
     fill.saveFill.mockResolvedValue({ page: fresh, made: [{ key: "k1", id: "made-1", title: "Ickhurst" }] });
     await user().click(screen.getByRole("button", { name: "Save, and make 1 page" }));
     await waitFor(() => expect(fill.saveFill).toHaveBeenCalledTimes(1));
@@ -299,13 +300,16 @@ describe("Fill it in: the pages a Save would also make", () => {
     setup({ path: "/campaigns/campaign-1/wiki/new?kind=npc" });
     const s = await facts();
     await user().type(screen.getByRole("textbox", { name: /^Name/ }), "Brenna Hask");
+    await user().type(screen.getByRole("textbox", { name: "Pronouns" }), "she/her");
     await user().click(within(s).getByRole("button", { name: "Roll the rest" }));
     await waitFor(() => expect(valueOf(s, "Home")).toHaveValue("Ickhurst"));
     fill.saveFill.mockResolvedValue({ page: { ...ENTRY, id: "new-1", sidebar_fields: [{ id: "s2", label: "Home", value: "Ickhurst", related_entry_id: "made-1" }] }, made: [] });
     await user().click(screen.getByRole("button", { name: "Save, and make 1 page" }));
     await waitFor(() => expect(screen.getByText("The page")).toBeInTheDocument());
     expect(fill.saveFill.mock.calls[0][1].page).toMatchObject({ id: null, entry_type: "npc", title: "Brenna Hask" });
+    expect(fill.saveFill.mock.calls[0][1].page.pronouns).toBe("she/her"); // in the one request, not a second one
     expect(api.createLoreEntry).not.toHaveBeenCalled();
+    expect(api.updateLoreEntry).not.toHaveBeenCalled();
   });
 });
 
@@ -380,7 +384,7 @@ describe("Fill it in: the company", () => {
     const trade = within(ask).getByRole("combobox", { name: "Trade" });
     expect(within(trade).getByRole("option", { name: "Surprise me" }).selected).toBe(true);
     expect(within(trade).getByRole("option", { name: "Smithy" })).toBeInTheDocument();
-    expect(within(trade).getByRole("option", { name: "Magic & enchantments" })).toBeInTheDocument();
+    expect(await within(trade).findByRole("option", { name: "Magic & enchantments" })).toBeInTheDocument();
     await user().click(within(ask).getByRole("button", { name: "Roll the company" }));
     await waitFor(() => expect(fill.rollCompany).toHaveBeenCalledWith("campaign-1", { size: null, trade: null }));
   });

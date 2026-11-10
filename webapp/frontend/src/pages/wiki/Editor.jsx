@@ -94,7 +94,7 @@ import { useFill } from "./useFill.js";
 import { anyRollable, isRollable } from "../../wiki/fillData.js";
 import { applyCompany, settleTyped, withSavedFacts } from "../../wiki/fillRows.js";
 import { LinkSuggestions, OwnerManager, PagePicture, RelationshipManager, RowsEditor } from "./EditorParts.jsx";
-import { afterRowsChange, changeKindFacts, composeFacts, dismissedLabels, filledCount, withArticle } from "../../wiki/infobox.js";
+import { afterRowsChange, changeKindFacts, dismissedLabels, filledCount, withArticle } from "../../wiki/infobox.js";
 import "./Editor.css";
 
 const FACT_COLUMNS = [
@@ -762,7 +762,16 @@ export default function Editor() {
     setCreating(true);
     setCreateError(null);
     try {
-      const made = await fill.save({ page: { id: null, entry_type: draft.entryType, title: draft.title.trim(), body: draft.text } });
+      // The same fields a hand-made page sends, in the same request: the page
+      // is never stored with another audience than the one chosen.
+      const page = { id: null, entry_type: draft.entryType, title: draft.title.trim(), body: draft.text };
+      if (HAS_PRONOUNS.has(draft.entryType) && draft.pronouns.trim()) page.pronouns = draft.pronouns.trim();
+      const events = rowsOnWire(draft.timelineEvents, ["title", "details"]);
+      if (events.length) page.timeline_events = events;
+      const dismissed = dismissedLabels(draft);
+      if (dismissed.length) page.facts_dismissed = dismissed;
+      if (isGm && draft.audience && draft.audience.kind !== "table") page.audience = toWire(draft.audience);
+      const made = await fill.save({ page });
       if (made.clashed) {
         if (made.page) setCreateError(FILL.clash(made.page.title));
         return;
@@ -772,14 +781,7 @@ export default function Editor() {
         setSuggested(true);
         return;
       }
-      // What the fill route does not carry (pronouns, the timeline, the picture's caption, who sees the page).
       const fresh = made.page;
-      const rest = savePayload({
-        entry: fresh,
-        draft: { ...draftRef.current, sidebarFields: composeFacts(fresh.sidebar_fields, fresh.facts?.suggested) },
-        isGm,
-      });
-      if (rest) await updateLoreEntry(campaignId, fresh.id, rest).catch(() => null);
       setCreatedId(fresh.id);
     } catch (err) {
       setCreateError(err?.status && err.status < 500 ? err.message : "The page was not created. Nothing you wrote is lost; try again.");
