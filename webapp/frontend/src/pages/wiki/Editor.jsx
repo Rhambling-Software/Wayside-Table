@@ -633,6 +633,14 @@ export default function Editor() {
           setDraft(sec ? { ...draftFrom(base), text: sec.text } : draftFrom(base));
           return;
         }
+        // The server answers with the page; with no answer there is nothing to
+        // go on from, so keep the editor as it is rather than drafting from
+        // nothing (CI caught a draftFrom(undefined) here).
+        if (!res) {
+          setSaveState("idle");
+          setSavedAt(new Date());
+          return;
+        }
         setEntry(res);
         // A map chosen as the picture clears the uploaded one (D321).
         if (!sec && body.image_map_id && res.image_url) {

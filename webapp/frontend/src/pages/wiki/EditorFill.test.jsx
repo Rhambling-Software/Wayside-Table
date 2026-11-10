@@ -348,6 +348,7 @@ describe("Fill it in: a name that is already a page (409)", () => {
     expect(screen.queryByText("Ickhurst is already a page.")).toBeNull();
     expect(screen.getByRole("button", { name: "Save, and make 1 page" })).toBeInTheDocument();
     fill.saveFill.mockResolvedValueOnce({ page: ENTRY, made: [] });
+    api.updateLoreEntry.mockResolvedValueOnce(ENTRY); // the server answers with the page
     await user().click(screen.getByRole("button", { name: "Save, and make 1 page" }));
     await waitFor(() => expect(fill.saveFill).toHaveBeenCalledTimes(2));
     expect(fill.saveFill.mock.calls[1][1].page.facts).toContainEqual({ label: "Home", related_entry_id: "p-ick", value: "Ickhurst", visibility: "public" });
