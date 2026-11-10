@@ -88,8 +88,13 @@ import { OPEN_THE_SHEET, WIKI } from "../../vocabulary.js";
 import { WorldCell, useWorldContext } from "../../wiki/TimelineWorld.jsx";
 import { FactQuote } from "../../wiki/FactSuggestions.jsx";
 import EditorPane from "./EditorPane.jsx";
+import FillCompany from "./FillCompany.jsx";
+import { Bundle, LinkChoice, RolledMark, RollRest, RowDice, WORDS as FILL } from "./FillParts.jsx";
+import { useFill } from "./useFill.js";
+import { anyRollable, isRollable } from "../../wiki/fillData.js";
+import { applyCompany, settleTyped, withSavedFacts } from "../../wiki/fillRows.js";
 import { LinkSuggestions, OwnerManager, PagePicture, RelationshipManager, RowsEditor } from "./EditorParts.jsx";
-import { afterRowsChange, changeKindFacts, dismissedLabels, filledCount, withArticle } from "../../wiki/infobox.js";
+import { afterRowsChange, changeKindFacts, composeFacts, dismissedLabels, filledCount, withArticle } from "../../wiki/infobox.js";
 import "./Editor.css";
 
 const FACT_COLUMNS = [
@@ -428,6 +433,27 @@ export default function Editor() {
 
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
 
+  /* ── Fill it in (#1328): the dice, the bundle and the company ──────────── */
+
+  const fill = useFill({ campaignId, draft, setDraft, draftRef });
+  const [company, setCompany] = useState({ skipped: false, result: null, lastBody: null });
+  const factSystem = draft?.factsMeta?.system ?? "generic";
+  const fillRollable = (row) => Boolean(row._sugg) && !row._known?.value && isRollable(factSystem, draft.entryType, row.label);
+  const fillHasDice = Boolean(draft) && anyRollable(factSystem, draft.entryType);
+  const putCompany = (res) => {
+    setDraft((d) => {
+      const untouched = !d.text.trim() || d.text === d.fromTemplate || d.text === company.lastBody;
+      const text = !res.body ? d.text : untouched ? res.body : `${d.text}\n\n${res.body}`;
+      return { ...d, title: res.title, text, sidebarFields: applyCompany(d.sidebarFields, res) };
+    });
+    setCompany((c) => ({ ...c, result: res, lastBody: res.body ?? null }));
+    fill.setSaid(`${res.title}. ${FILL.rolled}`);
+  };
+  const skipCompany = () => {
+    document.querySelector('.ed-fields input[placeholder="What it is called"]')?.focus();
+    setCompany((c) => ({ ...c, skipped: true }));
+  };
+
   /* ── Facts a session may have changed (#1280) ──────────────────────────── */
 
   useEffect(() => {
@@ -648,6 +674,48 @@ export default function Editor() {
     [entry, section, isGm, rewriteLinks, campaignId, entryId, key],
   );
 
+  // A page that also makes pages (#1328): the rolled facts and the new pages
+  // in one transaction, then whatever else was typed as an ordinary save.
+  const saveWithBundle = async () => {
+    const current = draftRef.current;
+    if (!entry || !current) return;
+    if (incompleteRows(current.sidebarFields, current.timelineEvents).length) {
+      setSaveState("failed");
+      setSaveDetail("every fact needs a name and a value, and every event a line saying what happened");
+      return;
+    }
+    setSaveState("saving");
+    setSaveDetail(null);
+    try {
+      const made = await fill.save({
+        only: true,
+        page: { id: entryId, entry_type: entry.entry_type, title: entry.title, body: entry.text ?? "" },
+      });
+      if (made.clashed) {
+        setSaveState("idle");
+        return;
+      }
+      if (made?.suggested) {
+        setSuggested(true);
+        setSaveState("idle");
+        return;
+      }
+      const fresh = made.page;
+      const rows = (r) => withSavedFacts(r, fresh.sidebar_fields);
+      draftRef.current = { ...draftRef.current, sidebarFields: rows(draftRef.current.sidebarFields) };
+      setDraft((d) => ({ ...d, sidebarFields: rows(d.sidebarFields) }));
+      setEntry(fresh);
+      writeDevice(key, null);
+      await save({ entry: fresh });
+      setSaveState((s) => (s === "saving" ? "idle" : s));
+      setSavedAt(new Date());
+    } catch (err) {
+      setSaveState("failed");
+      setSaveDetail(err?.status && err.status < 500 ? err.message : null);
+    }
+  };
+  const saveOrBundle = () => (fill.kept > 0 ? saveWithBundle() : save());
+
   /* ── Someone else saved: she chooses (IS-049) ─────────────────────────── */
 
   const adoptBase = (current) => {
@@ -689,12 +757,44 @@ export default function Editor() {
 
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState(null);
+  // A new page that also makes pages (#1328): one save, one transaction.
+  const createWithBundle = async () => {
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const made = await fill.save({ page: { id: null, entry_type: draft.entryType, title: draft.title.trim(), body: draft.text } });
+      if (made.clashed) {
+        if (made.page) setCreateError(FILL.clash(made.page.title));
+        return;
+      }
+      writeDevice(key, null);
+      if (made?.suggested) {
+        setSuggested(true);
+        return;
+      }
+      // What the fill route does not carry (pronouns, the timeline, the picture's caption, who sees the page).
+      const fresh = made.page;
+      const rest = savePayload({
+        entry: fresh,
+        draft: { ...draftRef.current, sidebarFields: composeFacts(fresh.sidebar_fields, fresh.facts?.suggested) },
+        isGm,
+      });
+      if (rest) await updateLoreEntry(campaignId, fresh.id, rest).catch(() => null);
+      setCreatedId(fresh.id);
+    } catch (err) {
+      setCreateError(err?.status && err.status < 500 ? err.message : "The page was not created. Nothing you wrote is lost; try again.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const create = async (nameClash = null) => {
     if (!draft.title.trim()) return;
     if (incompleteRows(draft.sidebarFields, draft.timelineEvents).length) {
       setCreateError("Every fact needs a name and a value, and every event a line saying what happened.");
       return;
     }
+    if (fill.kept > 0) return createWithBundle();
     setCreating(true);
     setCreateError(null);
     try {
@@ -1036,6 +1136,16 @@ export default function Editor() {
         <p className="faint ed-from">Started from the {ENTRY_TYPE_LABELS[draft.entryType] ?? "page"} template.</p>
       )}
 
+      {isNew && !section && draft.entryType === "business" && !company.skipped && (
+        <FillCompany
+          campaignId={campaignId}
+          system={factSystem}
+          result={company.result}
+          onRolled={putCompany}
+          onSkip={skipCompany}
+        />
+      )}
+
       <EditorPane
         value={draft.text}
         onChange={(text) => set({ text })}
@@ -1053,7 +1163,7 @@ export default function Editor() {
         badge={sectionBadge}
         resolveLink={resolveLink}
         wantedHref={wantedHref}
-        onSave={() => (isNew ? create() : save())}
+        onSave={() => (isNew ? create() : saveOrBundle())}
         onUploadState={setUpload}
         mayAddPictures={mayAddPictures}
         canBringIn={canBringIn}
@@ -1089,10 +1199,19 @@ export default function Editor() {
             onChange={(rows) =>
               setDraft((d) => ({
                 ...d,
-                sidebarFields: rows,
+                sidebarFields: settleTyped(d.sidebarFields, rows),
                 factsDismissed: afterRowsChange(d.sidebarFields, rows, d.factsDismissed),
               }))
             }
+            headActs={fillHasDice ? <RollRest busy={fill.busy === "rest"} onClick={fill.rollRest} /> : undefined}
+            dice={
+              fillHasDice
+                ? (row) => (
+                    <RowDice row={row} rollable={fillRollable(row)} busy={fill.busy !== null} onRoll={fill.roll} />
+                  )
+                : undefined
+            }
+            valueNote={fillHasDice ? (row) => <RolledMark row={row} /> : undefined}
             sub={
               draft.factsMeta?.type_label
                 ? `Suggested for ${withArticle(draft.factsMeta.type_label)}${draft.factsMeta.system_label && draft.factsMeta.system !== "generic" ? ` in ${draft.factsMeta.system_label}` : ""}`
@@ -1100,10 +1219,40 @@ export default function Editor() {
             }
             note={kindNote}
             quiet="Empty facts aren't shown."
-            after={factSugg.length ? factAfter : undefined}
+            after={
+              fillHasDice || factSugg.length
+                ? (row) => (
+                    <>
+                      {fillHasDice && (
+                        <LinkChoice
+                          row={row}
+                          busy={fill.busy !== null}
+                          onNew={fill.useNew}
+                          onAgain={fill.roll}
+                          onPick={fill.pickExisting}
+                        />
+                      )}
+                      {factSugg.length ? factAfter(row) : null}
+                    </>
+                  )
+                : undefined
+            }
             columns={FACT_COLUMNS}
             roster={roster}
             isGm={isGm}
+          />
+          <p className="sr-only" role="status">
+            {fill.said}
+          </p>
+          {fill.error && <InlineError>{fill.error}</InlineError>}
+          <Bundle
+            items={fill.bundle}
+            busy={fill.busy !== null}
+            onKeep={fill.keep}
+            onDrop={fill.drop}
+            onAgain={fill.rollAgain}
+            onUse={fill.useTheOneYouHave}
+            onDiscard={fill.discard}
           />
           <RowsEditor
             title="Timeline"
@@ -1202,7 +1351,7 @@ export default function Editor() {
               </p>
             )}
             <Button variant="primary" busy={creating} disabled={!draft.title.trim() || creating} onClick={() => create()}>
-              {creating ? "Creating…" : suggestOnly ? "Suggest this page" : "Create the page"}
+              {creating ? "Creating…" : fill.kept > 0 ? FILL.saveMake(fill.kept) : suggestOnly ? "Suggest this page" : "Create the page"}
             </Button>
             <Link className="btn btn--ghost" to={backTo}>
               Cancel
@@ -1215,15 +1364,15 @@ export default function Editor() {
               at={savedAt}
               dirty={dirty}
               detail={saveDetail}
-              onRetry={dirty ? () => save() : null}
+              onRetry={dirty ? () => saveOrBundle() : null}
             />
             <Button
               variant="primary"
               busy={saveState === "saving"}
               disabled={!dirty || saveState === "saving" || saveState === "conflict"}
-              onClick={() => save()}
+              onClick={() => saveOrBundle()}
             >
-              {suggestOnly ? "Suggest it" : "Save"}
+              {fill.kept > 0 ? FILL.saveMake(fill.kept) : suggestOnly ? "Suggest it" : "Save"}
             </Button>
             <Link className="btn btn--ghost" to={backTo}>
               {dirty ? "Cancel" : "Done"}

@@ -45,10 +45,21 @@ const TABLE = { kind: "table" };
  * row only an audience that includes her (the picker offers no "GMs only"
  * to her, and the server checks it again).
  */
-export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster, isGm, extra, after, sub, note, quiet }) {
+export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster, isGm, extra, after, sub, note, quiet, dice, valueNote, headActs }) {
   const set = (id, patch) => onChange(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   return (
-    <Section title={title} className="ed-rows" head={sub ? <span className="ed-rows__sub">{sub}</span> : undefined}>
+    <Section
+      title={title}
+      className="ed-rows"
+      head={
+        sub || headActs ? (
+          <>
+            {sub && <span className="ed-rows__sub">{sub}</span>}
+            {headActs && <span className="ed-rows__acts">{headActs}</span>}
+          </>
+        ) : undefined
+      }
+    >
       {note && <p className="ed-rows__note" role="status">{note}</p>}
       {rows.length ? (
         <ul className="ed-rows__list">
@@ -62,7 +73,7 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
                   Suggested for {withArticle(row._split)}
                 </li>
               )}
-              <li className={`ed-rows__row${aud.kind === "gm" ? " ed-rows__row--gm" : ""}`}>
+              <li className={`ed-rows__row${aud.kind === "gm" ? " ed-rows__row--gm" : ""}${dice ? " ed-rows__row--roll" : ""}${row._fill ? " ed-rows__row--rolled" : ""}`}>
                 {columns.map((c, ci) => {
                   const withKnown = known && ci === 1;
                   const tagId = `ed-src-${row.id ?? i}`;
@@ -83,9 +94,11 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
                           {SOURCE_TAG[known.source] ?? "from Quest Board"}
                         </span>
                       )}
+                      {ci === 1 && valueNote?.(row)}
                     </label>
                   );
                 })}
+                {dice && <div className="ed-rows__dice">{dice(row)}</div>}
                 <div className="ed-rows__cell ed-rows__aud">
                   <span className="ed-rows__lab">Who sees it</span>
                   <AudienceControl

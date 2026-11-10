@@ -705,3 +705,337 @@
   border-radius: var(--r-1);
   background: var(--paper-sunk);
 }
+
+/* ── Fill it in (#1328, lane 6k): dice, rolled rows, the bundle, the company ── */
+
+.ed-rows__acts {
+  margin-left: auto;
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.ed-rows__acts svg,
+.fill-tpl svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
+/* A page type with dice: the die (or Roll again) is the third cell of the row. */
+.ed-rows__row--roll {
+  grid-template-columns: minmax(8rem, 1fr) minmax(10rem, 2fr) auto minmax(9rem, 11.5rem) auto;
+}
+
+.ed-rows__row--rolled {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Level with the value box: the label above it, then a die as tall as the field. */
+.ed-rows__dice {
+  align-self: start;
+  margin-top: 1.675rem;
+  min-height: 2.45rem;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.die {
+  display: inline-grid;
+  place-items: center;
+  width: 2.45rem;
+  height: 2.45rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-2);
+  background: var(--paper-raised);
+  color: var(--accent-ink);
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.die svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.die:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.fill-rolled {
+  justify-self: start;
+  white-space: nowrap;
+  font: 600 var(--step--2) / 1 var(--sans);
+  color: var(--accent-ink);
+  background: var(--paper-raised);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 0.2rem 0.45rem;
+}
+
+/* Under a link fact: the new page, Roll again, One you have... */
+.fill-choice {
+  list-style: none;
+  margin: -0.2rem 0 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--accent);
+  border-top: 0;
+  border-radius: 0 0 var(--r-2) var(--r-2);
+  background: var(--paper);
+  display: grid;
+  gap: var(--sp-2);
+  font-size: var(--step--1);
+}
+
+.fill-choice__opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.fill-choice__opts .btn[aria-pressed="true"],
+.fill-bundle__acts .btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.fill-choice__menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+}
+
+.fill-choice__menu .linkish {
+  min-height: 24px;
+  min-width: 24px;
+}
+
+/* "This will also make": above Save. */
+.fill-bundle {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-3);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  display: grid;
+  gap: var(--sp-2);
+  font-size: var(--step--1);
+}
+
+.fill-bundle__h {
+  margin: 0;
+  font: 600 var(--step-0) / 1.2 var(--sans);
+  color: var(--ink);
+}
+
+.fill-bundle__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.fill-bundle__list > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-2);
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+
+.fill-bundle__list > li.is-dropped {
+  background: transparent;
+  color: var(--ink-faint);
+}
+
+.fill-bundle__list > li.is-dropped .fill-bundle__name {
+  text-decoration: line-through;
+}
+
+.fill-bundle__name {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fill-bundle__type {
+  color: var(--ink-soft);
+}
+
+.fill-bundle__acts {
+  margin-left: auto;
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.fill-bundle__clash {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+.fill-bundle__note {
+  margin: 0;
+  color: var(--accent-ink);
+}
+
+.fill-bundle__discard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+/* The company template on a new Business page. */
+.fill-tpl {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-4);
+}
+
+.fill-tpl__ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3) var(--sp-5);
+  align-items: end;
+}
+
+.fill-tpl__ask .form__row {
+  margin: 0;
+}
+
+.fill-tpl__ask select {
+  width: auto;
+  min-width: 12rem;
+  max-width: 100%;
+}
+
+.fill-tpl .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.fill-co {
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3);
+  background: var(--paper-raised);
+  overflow: hidden;
+}
+
+.fill-co__bar {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--accent);
+  color: var(--paper-raised);
+  font: 600 var(--step-1) / 1.25 var(--serif);
+  overflow-wrap: anywhere;
+}
+
+.fill-co__meta {
+  margin: 0;
+  padding: 0.35rem var(--sp-3);
+  font: 600 var(--step--1) / 1.3 var(--sans);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--rule);
+}
+
+.fill-co__what {
+  margin: 0;
+  padding: var(--sp-3);
+  font: var(--step-0) / 1.55 var(--serif);
+  border-bottom: 1px solid var(--rule);
+}
+
+.fill-co__ppl-h {
+  margin: 0;
+  padding: 0.45rem var(--sp-3);
+  font: 600 var(--step--2) / 1 var(--sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  background: var(--paper-sunk);
+}
+
+.fill-co__ppl {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fill-co__ppl li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.1rem var(--sp-3);
+  padding: 0.5rem var(--sp-3);
+  border-top: 1px solid var(--rule);
+  font-size: var(--step--1);
+}
+
+.fill-co__ppl li:first-child {
+  border-top: 0;
+}
+
+.fill-co__who {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.fill-co__role {
+  color: var(--ink-soft);
+  text-align: right;
+}
+
+.fill-co__trait {
+  grid-column: 1 / -1;
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.fill-co__new {
+  font: 600 var(--step--2) / 1 var(--sans);
+  color: var(--accent-ink);
+}
+
+.fill-co__loc {
+  margin: 0;
+  padding: 0.5rem var(--sp-3);
+  border-top: 1px solid var(--rule);
+  font-size: var(--step--1);
+}
+
+/* Phone: three rows, not five. The fact's name across the top; the value with
+   its die (or Roll again) beside it; Who sees it with Remove beside it. */
+@media (max-width: 640px) {
+  .ed-rows__row--roll {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--sp-1) var(--sp-2);
+  }
+
+  .ed-rows__row--roll > :nth-child(1) {
+    grid-column: 1 / -1;
+  }
+
+  .ed-rows__row--roll .ed-rows__rm {
+    align-self: end;
+  }
+
+  .fill-bundle__acts {
+    margin-left: 0;
+  }
+}
