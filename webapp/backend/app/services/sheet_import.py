@@ -35,13 +35,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
+from app.models.lore_entry import LoreEntry, LoreType
 from app.models.content_pack import utcnow
 from app.models.reference_entry import ReferenceEntry
 from app.models.sheet import CharacterSheet
 from app.models.user import User
 from app.reference import search_service
 from app.services import sheet_definitions_service as defs
-from app.services import sheet_service
+from app.services import sheet_creation, sheet_service
 from app.services.sheet_service import (
     Change,
     Ctx,
@@ -63,6 +64,7 @@ READ_TIMEOUT = 30
 READ_WORKERS = 2
 MAX_READS = 4
 BUSY = "Quest Board is busy reading other files. Try again in a moment."
+HAS_A_PAGE = "That character already has a page. Open its sheet and import from there."
 _reads_lock = threading.Lock()
 _reads = 0
 _read_pool: ThreadPoolExecutor | None = None
@@ -356,29 +358,57 @@ async def _blank_ctx(
 async def run(
     db: AsyncSession,
     campaign_id: uuid.UUID,
-    entry_id: uuid.UUID,
+    entry_id: uuid.UUID | None,
     user: User,
     read: Callable[[Mapping[str, Any]], ImportResult],
     *,
     commit: bool = False,
     expected_version: int | None = None,
     replace: bool = False,
+    for_user_id: uuid.UUID | None = None,
+    character_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """Preview (or, with *commit*, make or update) the page's sheet from
     *read*, which takes the pack's ``imports.pathbuilder`` map and answers an
     :class:`ImportResult` (blocking: it runs off the event loop).
 
+    With no *entry_id* the build is a new character (#1388): committing
+    makes its page, links it to *for_user_id* (or the caller) or to the
+    named *character_id* that has no page yet, and makes the sheet, all in
+    the caller's one transaction. The rules for who may are Start a
+    character's (``sheet_creation.who_for``).
+
     Refusals are :class:`SheetError` (the router answers ``{"detail"}``)."""
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(user.id)
-    entry = await sheet_service._readable_page(db, campaign_id, entry_id, viewer)
-    if entry is None:
-        raise SheetError("Lore entry not found", 404)
-    entry_type = getattr(entry.entry_type, "value", entry.entry_type)
-    if defs.PAGE_KINDS.get(str(entry_type)) != "character":
-        raise SheetError(NOT_A_PC, 422)
-    if not (viewer.is_gm or roster.plays_page(user.id, entry.id)):
-        raise SheetError(NOT_ALLOWED, 403)
+    new_for: tuple[uuid.UUID, uuid.UUID | None] | None = None
+    if entry_id is None:
+        if not viewer.is_member:
+            raise SheetError("You are not a member of this campaign", 403)
+        for_user, character = await sheet_creation.who_for(
+            db, campaign_id, roster, viewer, user, for_user_id, character_id
+        )
+        if character is not None and character.lore_entry_id is not None:
+            raise SheetError(HAS_A_PAGE, 409)
+        new_for = (for_user, character.id if character is not None else None)
+        # Not added to the session: it stands in for the page until the
+        # import is committed, when ``sheet_creation.make_page`` makes it.
+        entry = LoreEntry(
+            id=uuid.uuid4(),
+            campaign_id=campaign_id,
+            created_by=user.id,
+            entry_type=LoreType.player_character,
+            title="",
+        )
+    else:
+        entry = await sheet_service._readable_page(db, campaign_id, entry_id, viewer)
+        if entry is None:
+            raise SheetError("Lore entry not found", 404)
+        entry_type = getattr(entry.entry_type, "value", entry.entry_type)
+        if defs.PAGE_KINDS.get(str(entry_type)) != "character":
+            raise SheetError(NOT_A_PC, 422)
+        if not (viewer.is_gm or roster.plays_page(user.id, entry.id)):
+            raise SheetError(NOT_ALLOWED, 403)
     campaign = await db.get(Campaign, campaign_id)
     ref = await defs.for_campaign(db, campaign, "character")
     if ref.system_key != "pf2e":
@@ -396,13 +426,21 @@ async def run(
         raise SheetError("That took too long to read.", 422) from None
     importers.fit(result, sheet_service.fields_of(cd), cd.scales)
 
-    existing_id = await db.scalar(
-        select(CharacterSheet.id).where(CharacterSheet.lore_entry_id == entry.id)
+    existing_id = (
+        None
+        if new_for is not None
+        else await db.scalar(
+            select(CharacterSheet.id).where(CharacterSheet.lore_entry_id == entry.id)
+        )
     )
     now = utcnow()
     if existing_id is None:
         mode = "create"
         ctx = await _blank_ctx(db, campaign, entry, roster, viewer, user, ref)
+        if new_for is not None and new_for[0] == user.id:
+            # The page will be theirs: read the sheet as its player will.
+            ctx.is_owner = True
+            ctx.access = sheet_service.access("character", viewer, is_owner=True)
     else:
         ctx = await sheet_service.open_page_sheet(
             db, campaign_id, entry_id, user, for_update=commit
@@ -496,6 +534,7 @@ async def run(
         "sheet_id": None if mode == "create" else str(ctx.sheet.id),
         "version": None if mode == "create" else ctx.sheet.version,
         "needs_confirmation": mode == "replace",
+        "new_page": new_for is not None,
         "data": result.data,
         "values": {c["path"]: values.get(c["path"]) for c in checks},
         "changes": changes,
@@ -527,6 +566,18 @@ async def run(
         return out
 
     summary = f"Imported from Pathbuilder ({result.format})"
+    if new_for is not None:
+        name = (
+            str(result.source_ref.get("name") or change.data.get("name") or "").strip()
+            or "New character"
+        )
+        page = await sheet_creation.make_page(db, ctx, name)
+        out["character_id"] = await sheet_creation.link_character(
+            db, ctx, page, new_for[0], new_for[1], name
+        )
+        out["lore_entry_id"] = page.id
+        await db.flush()
+        entry_id = page.id
     if mode == "create":
         body = {"data": dict(change.data), "entries": items}
         sheet = await sheet_service.create_sheet(
