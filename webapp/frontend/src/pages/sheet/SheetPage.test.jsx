@@ -37,7 +37,7 @@ const ENTRY = {
   entry_type: "player_character",
   title: "Ossian Vale",
   can_edit: true,
-  sheet: { id: "sheet-1", entity_kind: "character", system_short_name: "Pathfinder 2e", status: "active", can_edit: true },
+  sheet: { id: "sheet-1", entity_kind: "character", system_key: "pf2e", system_short_name: "PF2e", status: "active", can_edit: true },
 };
 const MEMBERS = [
   { user_id: "u-priya", display_name: "Priya", characters: [{ id: "c-1", name: "Ossian Vale", lore_entry_id: "entry-1" }] },
@@ -492,7 +492,7 @@ describe("a condition on the sheet", () => {
 describe("Tam Ridley, D&D 5e", () => {
   beforeEach(() => {
     serve({
-      entry: { title: "Tam Ridley", sheet: { ...ENTRY.sheet, system_short_name: "D&D 5e" } },
+      entry: { title: "Tam Ridley", sheet: { ...ENTRY.sheet, system_key: "dnd5e", system_short_name: "D&D 5e" } },
       with: tam(),
       members: [{ user_id: "u-tomas", display_name: "Tomás", characters: [{ id: "c-2", name: "Tam Ridley", lore_entry_id: "entry-1" }] }],
     });
@@ -595,7 +595,7 @@ describe("Tam Ridley, D&D 5e", () => {
 describe("a 5e caster's spells, by level", () => {
   it("draws each level with its slots, and the cantrips and spells the sheet holds", async () => {
     serve({
-      entry: { title: "Sister Ines", sheet: { ...ENTRY.sheet, system_short_name: "D&D 5e" } },
+      entry: { title: "Sister Ines", sheet: { ...ENTRY.sheet, system_key: "dnd5e", system_short_name: "D&D 5e" } },
       with: buildSheet("dnd5e", "cleric-level-5-full-caster"),
       members: [],
     });
@@ -644,7 +644,7 @@ describe("declaring its place to the frame", () => {
 describe("the generic sheet", () => {
   beforeEach(() => {
     serve({
-      entry: { title: "Vasko", sheet: { ...ENTRY.sheet, system_short_name: "Generic" } },
+      entry: { title: "Vasko", sheet: { ...ENTRY.sheet, system_key: "generic", system_short_name: "Generic" } },
       with: buildSheet("generic", "character-rows"),
       members: [],
     });

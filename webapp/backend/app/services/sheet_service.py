@@ -3288,8 +3288,9 @@ async def sheet_ids_for_pages(
 async def page_sheets(
     db: AsyncSession, entry_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, dict[str, Any]]:
-    """``{page id: {id, entity_kind, system_short_name, status}}`` for the
-    pages that have a sheet, in one query."""
+    """``{page id: {id, entity_kind, system_key, system_short_name, status}}``
+    for the pages that have a sheet, in one query. Decide by ``system_key``;
+    the short name is for showing (it is "PF2e", not "Pathfinder 2e")."""
     if not entry_ids:
         return {}
     rows = await db.execute(
@@ -3298,6 +3299,7 @@ async def page_sheets(
             CharacterSheet.id,
             CharacterSheet.entity_kind,
             CharacterSheet.status,
+            GameSystem.key,
             GameSystem.short_name,
         )
         .join(GameSystem, GameSystem.id == CharacterSheet.system_id)
@@ -3307,6 +3309,7 @@ async def page_sheets(
         row.lore_entry_id: {
             "id": row.id,
             "entity_kind": row.entity_kind,
+            "system_key": row.key,
             "system_short_name": row.short_name,
             "status": row.status,
         }
