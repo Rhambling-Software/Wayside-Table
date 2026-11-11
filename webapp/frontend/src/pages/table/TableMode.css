@@ -1610,3 +1610,11 @@
   font-size: var(--step-0);
   text-decoration: none;
 }
+
+/* The two ways to stop at the table (TB1): side by side, wrapping on a narrow bar. */
+.rec-stops {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+  align-items: center;
+}
