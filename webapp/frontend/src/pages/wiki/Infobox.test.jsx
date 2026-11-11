@@ -154,4 +154,20 @@ describe("Article — the infobox", () => {
     expect(within(p).queryByText("True allegiance")).toBeNull();
     expect(within(p).queryByText("GMs only")).toBeNull();
   });
+  it("draws a fact that points at a page as a link, when the page's answer says the reader may open it", async () => {
+    const ruler = { id: "r", label: "Ruler", value: "Findan Dagrasson", related_entry_id: "e-findan" };
+    const guild = { id: "a", label: "Allegiance", value: "The Wheelwrights' Guild", related_entry_id: "e-guild" };
+    setup({
+      entry: { entry_type: "settlement", title: "Amberwake", sidebar_fields: [ruler, guild], facts: { type_label: "Settlement", suggested: [] } },
+      links: [{ title: "Findan Dagrasson", state: "page", entry_id: "e-findan", entry_type: "npc" }],
+    });
+    const b = await box();
+    expect(within(b).getByRole("link", { name: "Findan Dagrasson" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/wiki/e-findan",
+    );
+    // Not in the answer: the words, no link.
+    expect(within(b).getByText("The Wheelwrights' Guild")).toBeInTheDocument();
+    expect(within(b).queryByRole("link", { name: "The Wheelwrights' Guild" })).toBeNull();
+  });
 });

@@ -1,0 +1,1 @@
+- **[webapp] A fact that points at a page is a link, and that page lists it under "Mentioned in".** Facts linked to a page by picking it, as Fill it in does for a settlement's Ruler or Allegiance, showed as plain words, and the page they named didn't say who mentioned it. Both now follow who may see the page and the fact.

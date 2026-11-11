@@ -17,7 +17,7 @@ const filled = (r) => Boolean(String(r?.value ?? "").trim());
 
 function storedRow(r, key) {
   const gm = r.audience?.kind === "gm" || r.visibility === "gm";
-  return { key, label: r.label, text: r.value, href: null, gm, stored: true };
+  return { key, label: r.label, text: r.value, href: null, gm, stored: true, related: r.related_entry_id ?? null };
 }
 
 /** The rows of the reader's box, in order (D322). */

@@ -642,3 +642,61 @@ async def test_a_renamed_character_keeps_their_blocks(api, world, db):
     assert block == ":::for Ossian Marr"
     entry = await db.get(LoreEntry, page["id"])
     assert entry is not None
+
+
+# ── Facts that link by page id (Fill it in, a picked page) ───────────────────
+
+
+async def test_a_fact_that_points_at_a_page_links_and_is_mentioned_in(api, world):
+    """Amberwake's Ruler fact points at Findan's page by id: the margin can
+    draw it as a link, and Findan's page says Amberwake mentions it. A fact
+    or a page the reader can't see does neither."""
+    findan = await _create(api, world, "Findan Dagrasson", "")
+    guild = await _create(
+        api, world, "The Wheelwrights' Guild", "", entry_type="organization"
+    )
+    secret = await _create(api, world, "Mercy Adlam", "", audience={"kind": "gm"})
+    town = await _create(
+        api,
+        world,
+        "Amberwake",
+        "A harbour city.",
+        entry_type="settlement",
+        sidebar_fields=[
+            {
+                "label": "Ruler",
+                "value": "Findan Dagrasson",
+                "related_entry_id": findan["id"],
+                "visibility": "public",
+            },
+            {
+                "label": "Allegiance",
+                "value": "The Wheelwrights' Guild",
+                "related_entry_id": guild["id"],
+                "visibility": "gm",
+            },
+            {
+                "label": "Spymaster",
+                "value": "Mercy Adlam",
+                "related_entry_id": secret["id"],
+                "visibility": "public",
+            },
+        ],
+    )
+
+    def page_links(article):
+        return {l["entry_id"] for l in article["links"] if l["state"] == "page"}
+
+    as_priya = await _article(api, world, "priya", town["id"])
+    assert findan["id"] in page_links(as_priya)
+    assert guild["id"] not in page_links(as_priya)  # a GM-only fact
+    assert secret["id"] not in page_links(as_priya)  # a page she can't see
+    as_dana = await _article(api, world, "dana", town["id"])
+    assert {findan["id"], guild["id"], secret["id"]} <= page_links(as_dana)
+
+    findan_as_priya = await _article(api, world, "priya", findan["id"])
+    assert [p["title"] for p in findan_as_priya["mentioned_in"]] == ["Amberwake"]
+    guild_as_priya = await _article(api, world, "priya", guild["id"])
+    assert guild_as_priya["mentioned_in"] == []
+    guild_as_dana = await _article(api, world, "dana", guild["id"])
+    assert [p["title"] for p in guild_as_dana["mentioned_in"]] == ["Amberwake"]
