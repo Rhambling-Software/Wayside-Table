@@ -1,0 +1,1 @@
+- **[webapp] Stopping the recording from Table mode now marks the session played, as the session page's Stop does by default.** Before, the table only stopped the recording and the session stayed "in session" until it was marked played by hand.

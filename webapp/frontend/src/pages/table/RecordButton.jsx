@@ -12,7 +12,9 @@
  * - It also waits, saying why, while the bot is recording another session or
  *   the campaign has no Discord server; and, with nothing to say, until the
  *   recorder has answered once (the bar says "Status unknown" beside it).
- * - Stop is there whenever this session is being recorded.
+ * - Stop is there whenever this session is being recorded, and it ends the
+ *   session too (marks it played), as the session page's Stop does by default
+ *   (SE-040): at the table, the usual stop is the end of the evening.
  */
 
 import { Button, Icon } from "../../ui/index.js";
@@ -38,7 +40,7 @@ export function RecordButton({ rec, session, campaign, actions, size = "sm", blo
         block={block}
         className="btn--stop"
         busy={actions.busy === "stop"}
-        onClick={() => actions.stop()}
+        onClick={() => actions.stop({ end: true })}
       >
         <Icon name="record" /> Stop recording
       </Button>

@@ -1175,6 +1175,7 @@ describe("the recording in the bar", () => {
       here: { players_present: 4, players_total: 5 },
     });
     sessionsApi.stopRecording.mockResolvedValue({});
+    sessionsApi.completeSession.mockResolvedValue({});
     renderBoard();
     await loaded();
     expect(await within(bar()).findByText("Recording")).toBeInTheDocument();
@@ -1182,8 +1183,9 @@ describe("the recording in the bar", () => {
     expect(within(bar()).getByText("4 of 5 here")).toBeInTheDocument();
     await userEvent.click(within(bar()).getByRole("button", { name: /Stop recording/ }));
     await waitFor(() => expect(sessionsApi.stopRecording).toHaveBeenCalledWith("s-14"));
-    // The bar only stops: ending the session is the session page's switch.
-    expect(sessionsApi.completeSession).not.toHaveBeenCalled();
+    // Stopping at the table ends the evening: the session is marked played,
+    // as the session page's Stop does by default (SE-040).
+    await waitFor(() => expect(sessionsApi.completeSession).toHaveBeenCalledWith("s-14"));
   });
 
   it("warns when nobody could be told the recording had started (D171)", async () => {
