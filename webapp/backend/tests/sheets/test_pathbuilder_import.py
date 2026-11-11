@@ -37,6 +37,7 @@ from app.models.lore_entry import LoreEntry, LoreType
 from app.models.reference_entry import ReferenceEntry
 from app.models.sheet import CharacterSheet, CharacterSheetVersion
 from app.services import (
+    campaign_character_service,
     game_system_service,
     sheet_definitions_service,
     sheet_import,
@@ -1117,3 +1118,17 @@ async def test_someone_outside_the_campaign_cannot(api, world, db):
     await _world(db, world)
     r = await _post_new(api, "kit", "?commit=1")
     assert r.status_code == 403
+
+
+async def test_a_refused_new_character_leaves_no_page_behind(api, world, db):
+    """A name the player already has is refused part-way, after the page was
+    made: the page goes back with it (the review of #1390)."""
+    await _world(db, world)
+    await campaign_character_service.create_character(
+        db, world.campaign.id, world.id("marcus"), name="Skell Eton"
+    )
+    await db.flush()
+    before = len(await _pages_titled(db, world, "Skell Eton"))
+    r = await _post_new(api, "marcus", "?commit=1")
+    assert r.status_code == 422, r.text
+    assert len(await _pages_titled(db, world, "Skell Eton")) == before

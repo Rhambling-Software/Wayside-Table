@@ -566,20 +566,35 @@ async def run(
         return out
 
     summary = f"Imported from Pathbuilder ({result.format})"
+    body = {"data": dict(change.data), "entries": items}
     if new_for is not None:
         name = (
             str(result.source_ref.get("name") or change.data.get("name") or "").strip()
             or "New character"
         )
-        page = await sheet_creation.make_page(db, ctx, name)
-        out["character_id"] = await sheet_creation.link_character(
-            db, ctx, page, new_for[0], new_for[1], name
-        )
-        out["lore_entry_id"] = page.id
-        await db.flush()
-        entry_id = page.id
-    if mode == "create":
-        body = {"data": dict(change.data), "entries": items}
+        # One savepoint: a refusal part-way (a name the player already has,
+        # say) takes the page back with it rather than leaving it empty and
+        # unlinked, since the router answers a refusal without raising.
+        async with db.begin_nested():
+            page = await sheet_creation.make_page(db, ctx, name)
+            out["character_id"] = await sheet_creation.link_character(
+                db, ctx, page, new_for[0], new_for[1], name
+            )
+            out["lore_entry_id"] = page.id
+            await db.flush()
+            sheet = await sheet_service.create_sheet(
+                db,
+                campaign_id,
+                page.id,
+                user,
+                body,
+                source_ref=change.source_ref,
+                version_kind="import",
+                version_summary=summary,
+            )
+        out["sheet"] = sheet
+        out["sheet_id"] = str(sheet["id"])
+    elif mode == "create":
         sheet = await sheet_service.create_sheet(
             db,
             campaign_id,
