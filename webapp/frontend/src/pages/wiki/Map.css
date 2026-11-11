@@ -62,9 +62,13 @@
   gap: 0.4em;
 }
 
-/* The canvas and the panel beside it. */
+/* The canvas and the panel beside it. `isolation` keeps Leaflet's panes
+   (z-index 400 to 1000) and the marker panel's 500 stacking inside the map:
+   without it they outranked the app bar's 5, and the notifications panel and
+   the search's results opened behind the map. */
 .qmap__frame {
   position: relative;
+  isolation: isolate;
   margin-top: var(--sp-3);
 }
 .qmap__canvas {
