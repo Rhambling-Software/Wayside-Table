@@ -235,6 +235,7 @@ async def test_the_player_makes_their_characters_sheet_on_the_generic_definition
     assert entry["sheet"]["id"] == sheet["id"]
     assert entry["sheet"]["can_edit"] is True
     assert entry["sheet"]["system_short_name"] == "Generic"
+    assert entry["sheet"]["system_key"] == "generic"
     assert entry["stats"]["kind"] == "sheet"
     assert entry["stats"]["block"][0] == {
         "type": "heading",
