@@ -2147,7 +2147,9 @@ def _is_echo_fragment(tokens: list[str], fragments: set[str]) -> bool:
 
 
 #: Words that end a list item but never a name: "Office of" is not a term.
-_LIST_STOPWORDS = frozenset({"of", "the", "a", "an", "and", "to", "in", "on", "at", "for", "s"})
+_LIST_STOPWORDS = frozenset(
+    {"of", "the", "a", "an", "and", "to", "in", "on", "at", "for", "s"}
+)
 
 _LIST_SPLIT_RE = re.compile(r"[,;]|&|\band\b", re.IGNORECASE)
 
@@ -2230,7 +2232,9 @@ def _is_list_echo(
     dangling = bool(re.match(r"(?i)and\b", stripped)) or stripped.endswith(",")
     for core in pieces:
         key = " ".join(core)
-        if not (_matches_term(core, all_terms) or key in term_prefixes or key in fragments):
+        if not (
+            _matches_term(core, all_terms) or key in term_prefixes or key in fragments
+        ):
             return False
     if len(pieces) >= 2 or dangling:
         return True
