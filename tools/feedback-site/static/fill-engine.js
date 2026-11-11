@@ -19,7 +19,11 @@
      - the headcount is within the trade's range for the size
      - no two people share a trait
      - a name built on the owner uses the rolled owner's name
-     - a relative of the owner shares the owner's surname, and nobody else does */
+     - a blood relative of the owner shares the owner's surname, and nobody
+       else does: an in-law married in, so keeps their own (#1328)
+     - a name on the family ("{surname} & Kin", "& Family", "& Children";
+       D346) is only chosen when the company has a blood relative in it
+     - a company's two "what it does" lines are never the same or nearly so */
 window.QB_FILL_ENGINE = (function () {
   var D = window.QB_FILL, N = window.QB_NAME_ENGINE;
   var ORDER = D.SIZES;
@@ -27,6 +31,19 @@ window.QB_FILL_ENGINE = (function () {
   function rnd(n) { return Math.floor(Math.random() * n); }
   function pick(a) { return a[rnd(a.length)]; }
   function between(lo, hi) { return lo + rnd(hi - lo + 1); }
+  var FAMILY_NAME = /& (Kin|Family|Children)\b/;
+  /* Two lines say nearly the same thing when, past the small words, most of
+     their words are shared (or one is the other). */
+  var SMALL = { the: 1, a: 1, an: 1, and: 1, of: 1, to: 1, in: 1, for: 1, with: 1, on: 1, at: 1, by: 1, from: 1 };
+  function words(s) { return s.toLowerCase().replace(/[^a-z' ]+/g, " ").split(/\s+/).filter(function (w) { return w && !SMALL[w]; }); }
+  function nearlySame(a, b) {
+    if (a.trim().toLowerCase() === b.trim().toLowerCase()) return true;
+    var x = words(a), y = words(b);
+    if (!x.length || !y.length) return false;
+    var setY = {}; y.forEach(function (w) { setY[w] = 1; });
+    var shared = x.filter(function (w) { return setY[w]; }).length;
+    return shared / Math.min(x.length, y.length) >= 0.75;
+  }
   function shuffled(a) {
     var out = a.slice();
     for (var i = out.length - 1; i > 0; i--) { var j = rnd(i + 1), t = out[i]; out[i] = out[j]; out[j] = t; }
@@ -177,15 +194,17 @@ window.QB_FILL_ENGINE = (function () {
       } else {
         var kinHere = kin < maxKin && Math.random() < job.relativeChance;
         var pool = D.RELATIONS.filter(function (r) { return r.young === !!job.young; });
-        if (kinHere) {
-          // The owner's kin: a given name from the owner's style, the owner's surname.
+        var relation = kinHere ? pick(pool) : null;
+        if (relation && !relation.inLaw) {
+          // The owner's blood kin: a given name from the owner's style, the owner's surname.
           for (var tries = 0; tries < 60; tries++) {
             var k = split(draw(ownerStyle));
             if (givens[k.given]) continue;
             p.given = k.given; p.surname = o.surname; p.name = k.given + " " + o.surname; p.style = ownerStyle;
             break;
           }
-          p.relation = pick(pool).label;
+          p.relation = relation.label;
+          p.blood = true;
           kin++;
         } else {
           for (var t2 = 0; t2 < 200; t2++) {
@@ -194,6 +213,8 @@ window.QB_FILL_ENGINE = (function () {
             p.given = s.given; p.surname = s.surname; p.name = n; p.style = st;
             break;
           }
+          // An in-law married in: kin, but with a family name of their own.
+          if (relation) { p.relation = relation.label; kin++; }
         }
         if (!p.name) throw new Error("could not draw a name for " + job.id);
       }
@@ -209,7 +230,12 @@ window.QB_FILL_ENGINE = (function () {
     for (var s3 = 0; s3 < 40; s3++) { surname2 = N.surname(); if (surname2 && surname2 !== owner.surname) break; }
     var ctx = { words: words, fixed: { given: owner.given, "given's": N.possessive(owner.given), surname: owner.surname, surname2: surname2 || "Marsh", place: location.place, town: location.place } };
     PLACE_SLOTS.forEach(function (k) { if (location.features[k]) ctx.fixed[k] = location.features[k]; });
-    var patterns = trade.namePatterns.filter(function (n) { return !n.sizes || n.sizes.indexOf(size) !== -1; });
+    var hasBlood = people.some(function (p) { return p.blood; });
+    var patterns = trade.namePatterns.filter(function (n) {
+      if (n.sizes && n.sizes.indexOf(size) === -1) return false;
+      // "& Kin", "& Family", "& Children" promise a relative in the business.
+      return hasBlood || !FAMILY_NAME.test(n.p);
+    });
     var name = null, chosen = null;
     for (var tries2 = 0; tries2 < 60 && !name; tries2++) {
       chosen = pick(patterns);
@@ -222,7 +248,13 @@ window.QB_FILL_ENGINE = (function () {
 
     /* What it does: one line for a small place, two for the rest. */
     var lines = shuffled(trade.does.filter(function (l) { return !usesMissingPlace(l, location); }));
-    var does = lines.slice(0, size === "small" ? 1 : 2).map(function (l) { return fill(l, ctx); });
+    var want = size === "small" ? 1 : 2, does = [];
+    for (var li = 0; li < lines.length && does.length < want; li++) {
+      var filled = fill(lines[li], ctx);
+      // Never the same line twice, nor one that says nearly the same thing.
+      if (does.some(function (d) { return nearlySame(d, filled); })) continue;
+      does.push(filled);
+    }
 
     /* The owner's secret, want and fear; two rumours. */
     var inText = name.replace(/^The /, "the "); // mid-sentence, a leading "The" is lower case
@@ -243,5 +275,5 @@ window.QB_FILL_ENGINE = (function () {
     };
   }
 
-  return { roll: roll, eligibleJobs: eligibleJobs, personStyles: personStyles };
+  return { roll: roll, eligibleJobs: eligibleJobs, personStyles: personStyles, nearlySame: nearlySame };
 })();

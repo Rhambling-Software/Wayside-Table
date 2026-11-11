@@ -66,6 +66,26 @@ PAGE_TITLES = {
         1,
         "the page beside its suggestion; only GM routes build it",
     ),
+    # Fill it in (#1328): the "One you have..." menu, a company's place and a
+    # save's links read the title column and hand it to ``title_for`` with the
+    # row, so the reader gets the name they are allowed to know.
+    ("services/fill_service.py", "existing_offers", "LoreEntry"): (
+        1,
+        "the column, handed to title_for with its row for the viewer",
+    ),
+    ("services/fill_service.py", "_place", "LoreEntry"): (
+        1,
+        "the column, handed to title_for with its row for the viewer",
+    ),
+    ("services/fill_service.py", "_linked", "LoreEntry"): (
+        1,
+        "the column, handed to title_for with its row for the viewer",
+    ),
+    # The page a save just made, named in its answer: the writer's own words.
+    ("routers/campaigns.py", "fill_save", "e"): (
+        1,
+        "the writer's side: the title the writer just saved, in her own answer",
+    ),
     # The Names drawer (#1257): a draw leaves out every page's name, so the
     # GM never gets a name the wiki already holds. Compared, never shown.
     ("services/name_service.py", "excluded_keys", "LoreEntry"): (
@@ -475,6 +495,16 @@ NOT_A_PAGE = {
     ("routers/campaigns.py", "_settle_name", "choice"),  # the writer's own words
     ("routers/campaigns.py", "create_arc", "data"),
     ("routers/campaigns.py", "create_lore_entry", "data"),  # the request's
+    # Fill it in (#1328): a draft's own title, in the engine's dataclasses and
+    # the save's request, and the editor's title sent as roll context.
+    ("fill/engine.py", "roll_company", "p"),
+    ("fill/engine.py", "roll_company", "page"),
+    ("fill/engine.py", "roll_company", "pages[0]"),
+    ("fill/engine.py", "roll_company", "settlement"),
+    ("fill/engine.py", "to_wire", "self"),
+    ("services/fill_service.py", "roll", "data.context"),
+    ("services/fill_service.py", "save", "d"),
+    ("services/fill_service.py", "save", "p"),
     ("routers/campaigns.py", "create_milestone", "data"),
     ("routers/campaigns.py", "create_quest_page", "data"),  # the request's
     ("routers/campaigns.py", "build_campaign_export", "m"),

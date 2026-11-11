@@ -256,3 +256,26 @@ def test_the_fact_tables_cover_suggested_facts(engine_report):
     # The check itself ran inside the rolls (checkFacts); this makes sure it ran at all.
     assert engine_report["factTables"] >= 30
     assert SUGGESTED_FACTS.is_file()
+
+
+def test_family_names_are_neutral_and_need_a_relative(engine_report):
+    """No "& Sons" or "& Daughters" (D346: the names cannot yet agree with the
+    kin they promise, #1376); a "& Kin" or "& Family" company has a blood
+    relative in it. Asserted per roll in fill_engine_check.js; here, that the
+    rule was exercised."""
+    data = (HERE.parent / "static" / "fill-data.js").read_text(encoding="utf-8")
+    assert "& Sons" not in data and "& Daughter" not in data
+    assert engine_report["stats"]["familyNames"] > 0
+
+
+def test_in_laws_keep_their_own_surname(engine_report):
+    """An in-law married in: kin, but not the owner's surname (#1328)."""
+    data = (HERE.parent / "static" / "fill-data.js").read_text(encoding="utf-8")
+    assert "inLaw: true" in data
+    assert engine_report["stats"]["inLaws"] > 0
+
+
+def test_what_it_does_lines_never_repeat(engine_report):
+    """The two lines are never the same nor nearly so: checked for every roll and
+    every pair in each trade's list by fill_engine_check.js."""
+    assert not [f for f in engine_report["failures"] if "nearly the same" in f]
