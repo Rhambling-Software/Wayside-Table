@@ -108,7 +108,7 @@ const LINK_LABELS = new Set([
 ]);
 export const isLinkFact = (label) => LINK_LABELS.has(String(label ?? "").trim().toLowerCase());
 
-/** "Rolled, not saved yet", under the value. */
+/** "Rolled, not saved yet", beside the Value label. */
 export function RolledMark({ row }) {
   const fill = row._fill;
   if (!fill || fill.dropped || !String(row.value ?? "").trim()) return null;

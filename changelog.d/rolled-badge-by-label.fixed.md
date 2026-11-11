@@ -1,0 +1,1 @@
+- **[webapp] Fill it in's "Rolled, not saved yet" sits beside the Value label.** Under the box, it pushed that box up out of line with the fact's name and "Who sees it".
