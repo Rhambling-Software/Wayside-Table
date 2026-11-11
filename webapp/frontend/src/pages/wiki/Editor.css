@@ -508,7 +508,8 @@
   color: var(--ink-soft);
 }
 
-/* A label with "Rolled, not saved yet" beside it. */
+/* A label with a badge beside it: "Rolled, not saved yet", or where a
+   suggested value came from. */
 .ed-rows__labrow {
   display: flex;
   flex-wrap: wrap;
@@ -655,7 +656,6 @@
 }
 
 .ed-rows__src {
-  justify-self: start;
   font: 500 var(--step--2) / 1 var(--sans);
   color: var(--ink-soft);
   background: var(--paper-sunk);
@@ -807,7 +807,8 @@
   background: var(--paper-raised);
   border: 1px solid var(--accent);
   border-radius: 999px;
-  padding: 0.2rem 0.45rem;
+  /* No taller than the label beside it, or the row's boxes step again. */
+  padding: 0.05rem 0.45rem;
 }
 
 /* Under a link fact: the new page, Roll again, One you have... */

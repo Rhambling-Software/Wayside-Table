@@ -79,11 +79,16 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
                   const tagId = `ed-src-${row.id ?? i}`;
                   return (
                     <label key={c.key} className={`ed-rows__cell${c.wide ? " ed-rows__cell--wide" : ""}`}>
-                      {ci === 1 && valueNote?.(row) ? (
+                      {(ci === 1 && valueNote?.(row)) || withKnown ? (
                         // Beside the label, not under the box, so the boxes in a row stay level.
                         <span className="ed-rows__labrow">
                           <span className="ed-rows__lab">{c.label}</span>
-                          {valueNote(row)}
+                          {withKnown && (
+                            <span className="ed-rows__src" id={tagId}>
+                              {SOURCE_TAG[known.source] ?? "from Quest Board"}
+                            </span>
+                          )}
+                          {ci === 1 && valueNote?.(row)}
                         </span>
                       ) : (
                         <span className="ed-rows__lab">{c.label}</span>
@@ -97,11 +102,6 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
                         data-col={c.key}
                         onChange={(e) => set(row.id, { [c.key]: e.target.value })}
                       />
-                      {withKnown && (
-                        <span className="ed-rows__src" id={tagId}>
-                          {SOURCE_TAG[known.source] ?? "from Quest Board"}
-                        </span>
-                      )}
                     </label>
                   );
                 })}
