@@ -1051,3 +1051,71 @@ def test_the_migration_adds_the_column_as_raw_ddl_and_leaves_old_rows_null():
     # say — a DEFAULT would make every historic run claim it was measured.
     assert "DEFAULT" not in source
     assert "sa.Enum(" not in source
+
+
+# ── Lists of terms (#1383) ────────────────────────────────────────────────────
+#
+# The owner's session of 2026-11-11 carried nineteen lines that were the
+# hotword list coming back as a *list*: several different terms, or pieces of
+# them, joined by commas or "and", on a second of crosstalk. Every rule above
+# judges one term at a time, so none fired. These are those lines (the campaign
+# terms are its own; the people are its NPCs and characters).
+
+LIST_VOCABULARY = (
+    "Dying tree symbol",
+    "Camp Timberwolf",
+    "Amphora of Greater Alchemist's Fire",
+    "Coming of Page",
+    "Office of Prophetic Fulfillment",
+    "Shifting Caverns",
+    "Aramore",
+    "The Miller",
+    "Skragg",
+    "Harrowhark",
+)
+LIST_PEOPLE = ("The Miller", "Skragg", "Harrowhark")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Dying tree symbol, Camp Timberwolves,",  # a plural on the last word
+        "Dying tree symbol, Camp Timberwolf,",
+        "Dying tree symbol, Amphora of Greater Alchemist's Fire",
+        "and Coming of Page, Office of Prophetic",  # cut off mid-term
+        "and Coming of Page,",  # a dangling "and" and comma
+        "The Miller, Skragg.",  # two people and nothing else
+        "Shifting Caverns, Shifting Caverns, Shifting",
+        "Dying Tree.",  # the leading run of a term, alone
+        "and Aramore.",
+    ],
+)
+def test_a_list_of_campaign_terms_is_an_echo(text):
+    kept, dropped = drop_hallucinations(
+        [_seg(text)], vocabulary=LIST_VOCABULARY, people=LIST_PEOPLE
+    )
+
+    assert kept == []
+    assert _reasons(dropped) == [DROP_PROMPT_ECHO]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # The GM's real line from the same session: a term inside a sentence.
+        "Yeah, and I think that there was that book on prophecy from back in "
+        "Aramore from the bookstore there, Coming of Page.",
+        "Skragg.",  # one person's name alone is plausible speech
+        "The Miller?",
+        "Skragg and the Miller went down to the mill.",  # names in a sentence
+        "Dying, tree, everything.",  # ordinary words, not terms
+        "Office of",  # a run that ends on a function word is not a name
+    ],
+)
+def test_a_sentence_or_a_lone_name_is_still_speech(text):
+    kept, dropped = drop_hallucinations(
+        [_seg(text)], vocabulary=LIST_VOCABULARY, people=LIST_PEOPLE
+    )
+
+    assert _texts(kept) == [text]
+    assert dropped == []

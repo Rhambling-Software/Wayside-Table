@@ -2146,6 +2146,102 @@ def _is_echo_fragment(tokens: list[str], fragments: set[str]) -> bool:
     return " ".join(core) in fragments
 
 
+#: Words that end a list item but never a name: "Office of" is not a term.
+_LIST_STOPWORDS = frozenset({"of", "the", "a", "an", "and", "to", "in", "on", "at", "for", "s"})
+
+_LIST_SPLIT_RE = re.compile(r"[,;]|&|\band\b", re.IGNORECASE)
+
+
+def _term_index(terms: Iterable[str]) -> dict[tuple, list[str]]:
+    """Terms by (word count, every word but the last) -> their last words.
+
+    So a list item can match a term whose last word it bends ("Camp
+    Timberwolves" for *Camp Timberwolf*, "Skraggs" for *Skragg*) without the
+    cost growing with the term list.
+    """
+    index: dict[tuple, list[str]] = {}
+    for term in terms:
+        tokens = _echo_core(_drop_tokens(term))
+        if tokens:
+            index.setdefault((len(tokens), tuple(tokens[:-1])), []).append(tokens[-1])
+    return index
+
+
+def _matches_term(tokens: list[str], index: dict[tuple, list[str]]) -> bool:
+    """True when *tokens* are a term, allowing the last word a plural ending."""
+    for last in index.get((len(tokens), tuple(tokens[:-1])), ()):
+        word = tokens[-1]
+        shared = 0
+        for a, b in zip(word, last):
+            if a != b:
+                break
+            shared += 1
+        if word == last or (shared >= 4 and shared >= len(last) - 1):
+            return True
+    return False
+
+
+def _term_prefixes(terms: Iterable[str]) -> set[str]:
+    """Leading runs of two or more words of each term, ending on a real word.
+
+    The echo cut off mid-term: "Office of Prophetic" for *Office of Prophetic
+    Fulfillment*, "Dying Tree" for *Charcoal Drawing of a Dying Tree*'s
+    neighbour *Dying tree symbol*. "Office of" is not one: a run ending on a
+    function word is not a name.
+    """
+    prefixes: set[str] = set()
+    for term in terms:
+        tokens = _echo_core(_drop_tokens(term))
+        for end in range(2, len(tokens)):
+            if tokens[end - 1] not in _LIST_STOPWORDS:
+                prefixes.add(" ".join(tokens[:end]))
+    return prefixes
+
+
+def _is_list_echo(
+    text: str,
+    all_terms: dict[tuple, list[str]],
+    non_person_terms: dict[tuple, list[str]],
+    term_prefixes: set[str],
+    fragments: set[str],
+) -> bool:
+    """True when the segment is nothing but campaign terms, listed (#1383).
+
+    The prompt comes back as a *list*: "Dying tree symbol, Camp Timberwolves,"
+    or "The Miller, Skragg." or "and Coming of Page, Office of Prophetic" —
+    several different terms, or pieces of them, joined by commas or "and", on
+    a second or two of crosstalk. Every rule above judges one term at a time,
+    so none fired; the owner found nine such lines in one session (2026-11-11).
+
+    The segment is cut on commas, semicolons, "&" and the word "and". It is an
+    echo when every piece is a term (any term, a person's name included, with
+    a plural allowed on its last word), a leading run of two or more words of
+    a non-person term, or one of the fragments above, *and* it reads as a
+    list: two or more pieces, or a dangling "and" or comma, or a single piece
+    of two or more words that is a non-person term or its leading run ("Dying
+    Tree."). A person's name alone is still speech, as the allow-list says;
+    two names and nothing else is the prompt.
+    """
+    raw_pieces = _LIST_SPLIT_RE.split(text)
+    pieces = [core for raw in raw_pieces if (core := _echo_core(_drop_tokens(raw)))]
+    if not pieces:
+        return False
+    stripped = text.strip()
+    dangling = bool(re.match(r"(?i)and\b", stripped)) or stripped.endswith(",")
+    for core in pieces:
+        key = " ".join(core)
+        if not (_matches_term(core, all_terms) or key in term_prefixes or key in fragments):
+            return False
+    if len(pieces) >= 2 or dangling:
+        return True
+    only = pieces[0]
+    if len(only) < 2:
+        return False
+    # Alone, only a non-person term (or its leading run) is the prompt: "The
+    # Miller." by itself is a name somebody can say.
+    return " ".join(only) in term_prefixes or _matches_term(only, non_person_terms)
+
+
 def _is_repeated_person(tokens: list[str], people_keys: set[str]) -> bool:
     """True when the segment is one person's name, said twice or more, alone (#576).
 
@@ -2244,6 +2340,11 @@ def drop_hallucinations(
     # same reason the whole-term set is: a fragment of a person's name ("Viq")
     # is plausible speech, and the allow-list is what says so.
     fragments = _echo_fragments(non_person_terms) if echoes else set()
+    # Every term, a person's name included, for the list rule (#1383): two
+    # names and nothing else is the prompt even though one name alone is not.
+    all_terms = _term_index(vocabulary) if vocabulary else {}
+    term_prefixes = _term_prefixes(non_person_terms) if echoes else set()
+    non_person_index = _term_index(non_person_terms) if echoes else {}
 
     kept: list[dict] = []
     dropped: list[DroppedSegment] = []
@@ -2266,6 +2367,10 @@ def drop_hallucinations(
         elif fragments and _is_echo_fragment(tokens, fragments):
             reason = DROP_PROMPT_ECHO
         elif _is_repeated_person(tokens, people_keys):
+            reason = DROP_PROMPT_ECHO
+        elif all_terms and _is_list_echo(
+            text, all_terms, non_person_index, term_prefixes, fragments
+        ):
             reason = DROP_PROMPT_ECHO
         elif latin_expected:
             share = _latin_letter_share(text)
