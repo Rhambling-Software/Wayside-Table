@@ -19,11 +19,21 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, Check, Field, Fold, InlineError, Modal, TabPanel, Tabs, Textarea } from "../../ui/index.js";
-import { importPathbuilderJson, importPathbuilderPdf } from "../../api/sheets.js";
+import {
+  importPathbuilderCharacterJson,
+  importPathbuilderCharacterPdf,
+  importPathbuilderJson,
+  importPathbuilderPdf,
+} from "../../api/sheets.js";
 import { cleanCode, fetchBuild, pathbuilderUrl } from "./pathbuilder.js";
 import "./ImportPathbuilder.css";
 
 export const IMPORT_FROM_PATHBUILDER = "Import from Pathbuilder";
+/** The preview's line for a new character (#1388); `whose` is null when it is your own. */
+export const newCharacterLine = (whose) =>
+  whose
+    ? `Importing makes a new character for ${whose}: a page in the wiki, and its sheet from this build.`
+    : "Importing makes a new character for you: a page in the wiki, and its sheet from this build.";
 
 const TABS = [
   { id: "code", label: "Code" },
@@ -36,7 +46,25 @@ const show = (v) => (v === null || v === undefined || v === "" ? "nothing" : Str
 /** The warning the server writes about the same numbers the Differences list shows. */
 const isCheckWarning = (w) => /numbers Pathbuilder worked out differ/.test(w);
 
-export function ImportPathbuilder({ campaignId, entryId, onBeforeCommit, onStale, onImported, onClose }) {
+/**
+ * With no `entryId` the build is a new character (#1388): `newFor` says whose
+ * (`forUserId`, a GM's choice; `characterId`, a character of theirs with no page
+ * yet; `whose`, their name for the preview, when it isn't you), and Import makes
+ * the page, links it and makes the sheet. `onImported` gets `lore_entry_id`.
+ */
+export function ImportPathbuilder({ campaignId, entryId = null, newFor = null, onBeforeCommit, onStale, onImported, onClose }) {
+  const isNew = !entryId;
+  /** Preview `src` (no `opts`) or save it (`opts` says how). */
+  const send = (src, opts) => {
+    const body = src.kind === "pdf" ? { file: src.file, code: src.code } : { json: src.json, code: src.code };
+    if (isNew) {
+      const who = { forUserId: newFor?.forUserId ?? null, characterId: newFor?.characterId ?? null };
+      const call = src.kind === "pdf" ? importPathbuilderCharacterPdf : importPathbuilderCharacterJson;
+      return call(campaignId, body, { ...opts, ...who });
+    }
+    const call = src.kind === "pdf" ? importPathbuilderPdf : importPathbuilderJson;
+    return opts ? call(campaignId, entryId, body, opts) : call(campaignId, entryId, body);
+  };
   const [tab, setTab] = useState("code");
   const [code, setCode] = useState("");
   const [text, setText] = useState("");
@@ -75,10 +103,7 @@ export function ImportPathbuilder({ campaignId, entryId, onBeforeCommit, onStale
 
   /** Ask the server what the build would do. `src` is what to send; nothing is saved. */
   const previewFrom = async (src) => {
-    const answer =
-      src.kind === "pdf"
-        ? await importPathbuilderPdf(campaignId, entryId, { file: src.file, code: src.code })
-        : await importPathbuilderJson(campaignId, entryId, { json: src.json, code: src.code });
+    const answer = await send(src);
     setSource(src);
     setPreview(answer);
     setConfirmed(false);
@@ -147,11 +172,10 @@ export function ImportPathbuilder({ campaignId, entryId, onBeforeCommit, onStale
     try {
       let version = preview.version;
       if (preview.mode !== "create" && onBeforeCommit) version = (await onBeforeCommit()) ?? version;
-      const opts = { commit: true, expectedVersion: version, replace: preview.mode === "replace" && confirmed };
-      const answer =
-        source.kind === "pdf"
-          ? await importPathbuilderPdf(campaignId, entryId, { file: source.file, code: source.code }, opts)
-          : await importPathbuilderJson(campaignId, entryId, { json: source.json, code: source.code }, opts);
+      const opts = isNew
+        ? { commit: true }
+        : { commit: true, expectedVersion: version, replace: preview.mode === "replace" && confirmed };
+      const answer = await send(source, opts);
       onImported(answer);
     } catch (e) {
       if (e?.status === 409 && e.body?.current) {
@@ -276,6 +300,7 @@ export function ImportPathbuilder({ campaignId, entryId, onBeforeCommit, onStale
       ) : (
         <Preview
           preview={preview}
+          whose={isNew ? (newFor?.whose ?? null) : undefined}
           headingRef={headingRef}
           staleNote={staleNote}
           confirmed={confirmed}
@@ -291,7 +316,7 @@ export function ImportPathbuilder({ campaignId, entryId, onBeforeCommit, onStale
   );
 }
 
-function Preview({ preview, headingRef, staleNote, confirmed, onConfirm }) {
+function Preview({ preview, whose, headingRef, staleNote, confirmed, onConfirm }) {
   const { report, mode } = preview;
   const counts = report.counts;
   const cls = preview.data?.class;
@@ -313,7 +338,10 @@ function Preview({ preview, headingRef, staleNote, confirmed, onConfirm }) {
         </p>
       )}
       <p>
-        {mode === "create" && "This page has no sheet yet. Importing makes it from this build."}
+        {mode === "create" &&
+          whose === undefined &&
+          "This page has no sheet yet. Importing makes it from this build."}
+        {mode === "create" && whose !== undefined && newCharacterLine(whose)}
         {mode === "update" && "This sheet came from this Pathbuilder character. Importing updates it; the earlier state stays in its history."}
         {mode === "replace" &&
           "This page’s sheet didn’t come from this Pathbuilder character. Importing replaces what the build covers; the earlier state stays in the sheet’s history."}

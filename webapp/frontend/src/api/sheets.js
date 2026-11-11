@@ -347,6 +347,34 @@ export const importPathbuilderJson = (campaignId, entryId, { json, code = null }
     ...options,
   });
 
+const newCharacterQuery = ({ commit = false, forUserId = null, characterId = null, code = null } = {}) => {
+  const q = new URLSearchParams();
+  if (code) q.set("code", code);
+  if (commit) q.set("commit", "1");
+  if (forUserId) q.set("for_user_id", forUserId);
+  if (characterId) q.set("character_id", characterId);
+  const text = q.toString();
+  return text ? `?${text}` : "";
+};
+
+/** A new character from a build (#1388): the page, who plays it and the sheet, made together on commit. */
+export const importPathbuilderCharacterJson = (campaignId, { json, code = null }, opts = {}, options = {}) =>
+  request(`${campaignBase(campaignId)}/characters/import/pathbuilder${newCharacterQuery(opts)}`, {
+    method: "POST",
+    body: JSON.stringify(code ? { json, code } : { json }),
+    ...options,
+  });
+
+export const importPathbuilderCharacterPdf = (campaignId, { file, code = null }, opts = {}, options = {}) => {
+  const form = new FormData();
+  form.append("file", file);
+  return requestUpload(
+    `${campaignBase(campaignId)}/characters/import/pathbuilder/pdf${newCharacterQuery({ ...opts, code })}`,
+    form,
+    options,
+  );
+};
+
 /** `file` is the PDF Pathbuilder filled in; `code` is optional provenance. */
 export const importPathbuilderPdf = (campaignId, entryId, { file, code = null }, opts = {}, options = {}) => {
   const form = new FormData();

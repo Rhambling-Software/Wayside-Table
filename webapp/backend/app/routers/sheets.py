@@ -223,13 +223,15 @@ async def create_page_sheet(
 async def _import_answer(
     db: AsyncSession,
     campaign_id: uuid.UUID,
-    entry_id: uuid.UUID,
+    entry_id: uuid.UUID | None,
     user: User,
     read,
     *,
     commit: bool,
-    expected_version: int | None,
-    replace: bool,
+    expected_version: int | None = None,
+    replace: bool = False,
+    for_user_id: uuid.UUID | None = None,
+    character_id: uuid.UUID | None = None,
 ):
     try:
         try:
@@ -242,6 +244,8 @@ async def _import_answer(
                 commit=commit,
                 expected_version=expected_version,
                 replace=replace,
+                for_user_id=for_user_id,
+                character_id=character_id,
             )
         except SheetChanged as exc:
             ctx = await sheet_service.open_page_sheet(db, campaign_id, entry_id, user)
@@ -254,22 +258,9 @@ async def _import_answer(
     return _json(out)
 
 
-@router.post("/{campaign_id}/lore/{entry_id}/sheet/import/pathbuilder")
-async def import_pathbuilder_json(
-    request: Request,
-    campaign_id: uuid.UUID,
-    entry_id: uuid.UUID,
-    commit: bool = Query(default=False),
-    expected_version: int | None = Query(default=None, ge=1),
-    replace: bool = Query(default=False),
-    user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db, scope="function"),
-):
-    """Pathbuilder's build JSON in: ``{"json": <object or its text>, "code":
-    "484225"?}``. Without ``commit`` it is a preview (nothing is saved) with
-    the report of what was read and what was not; with ``commit=1`` it makes
-    the page's sheet or updates it (D82). The server never fetches Pathbuilder:
-    the browser does, and posts what it got."""
+async def _json_build_reader(request: Request):
+    """The JSON import's body, ``{"json": <build or its text>, "code"?}``, read
+    under the 1 MB cap as it arrives: the reader to import, or the refusal."""
     declared = request.headers.get("content-length")
     limit = pathbuilder.MAX_JSON_BYTES + 4096
     if declared and declared.isdigit() and int(declared) > limit:
@@ -298,12 +289,59 @@ async def import_pathbuilder_json(
         pathbuilder.clean_code(code)
     except ImportRefused as exc:
         return _json({"detail": exc.detail}, exc.status)
+    return sheet_import.reader_for_json(body["json"], code)
+
+
+async def _pdf_build_reader(request: Request, code: str | None):
+    """The PDF import's upload (multipart ``file``, up to 10 MB, judged before
+    it is held): the reader to import, or the refusal."""
+    try:
+        pathbuilder.clean_code(code)
+    except ImportRefused as exc:
+        return _json({"detail": exc.detail}, exc.status)
+    try:
+        upload = await archive_zip.spool_upload(
+            request, pathbuilder.MAX_PDF_BYTES, suffix=".pdf"
+        )
+    except HTTPException as exc:
+        detail = {
+            413: "That PDF is larger than 10 MB.",
+            422: "Send the sheet as a .pdf file (multipart field 'file').",
+        }.get(exc.status_code, exc.detail)
+        return _json({"detail": detail}, exc.status_code)
+    try:
+        upload.file.seek(0)
+        data = upload.file.read(pathbuilder.MAX_PDF_BYTES + 1)
+    finally:
+        upload.file.close()
+    return sheet_import.reader_for_pdf(data, code)
+
+
+@router.post("/{campaign_id}/lore/{entry_id}/sheet/import/pathbuilder")
+async def import_pathbuilder_json(
+    request: Request,
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    commit: bool = Query(default=False),
+    expected_version: int | None = Query(default=None, ge=1),
+    replace: bool = Query(default=False),
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Pathbuilder's build JSON in: ``{"json": <object or its text>, "code":
+    "484225"?}``. Without ``commit`` it is a preview (nothing is saved) with
+    the report of what was read and what was not; with ``commit=1`` it makes
+    the page's sheet or updates it (D82). The server never fetches Pathbuilder:
+    the browser does, and posts what it got."""
+    read = await _json_build_reader(request)
+    if isinstance(read, Response):
+        return read
     return await _import_answer(
         db,
         campaign_id,
         entry_id,
         user,
-        sheet_import.reader_for_json(body["json"], code),
+        read,
         commit=commit,
         expected_version=expected_version,
         replace=replace,
@@ -328,34 +366,75 @@ async def import_pathbuilder_pdf(
     rendered, nothing run); up to 10 MB, judged on ``Content-Length`` and as
     the body arrives, before the file is held. Same preview and ``commit=1``
     as the JSON route."""
-    try:
-        pathbuilder.clean_code(code)
-    except ImportRefused as exc:
-        return _json({"detail": exc.detail}, exc.status)
-    try:
-        upload = await archive_zip.spool_upload(
-            request, pathbuilder.MAX_PDF_BYTES, suffix=".pdf"
-        )
-    except HTTPException as exc:
-        detail = {
-            413: "That PDF is larger than 10 MB.",
-            422: "Send the sheet as a .pdf file (multipart field 'file').",
-        }.get(exc.status_code, exc.detail)
-        return _json({"detail": detail}, exc.status_code)
-    try:
-        upload.file.seek(0)
-        data = upload.file.read(pathbuilder.MAX_PDF_BYTES + 1)
-    finally:
-        upload.file.close()
+    read = await _pdf_build_reader(request, code)
+    if isinstance(read, Response):
+        return read
     return await _import_answer(
         db,
         campaign_id,
         entry_id,
         user,
-        sheet_import.reader_for_pdf(data, code),
+        read,
         commit=commit,
         expected_version=expected_version,
         replace=replace,
+    )
+
+
+@router.post("/{campaign_id}/characters/import/pathbuilder")
+async def import_pathbuilder_character_json(
+    request: Request,
+    campaign_id: uuid.UUID,
+    commit: bool = Query(default=False),
+    for_user_id: uuid.UUID | None = Query(default=None),
+    character_id: uuid.UUID | None = Query(default=None),
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """A new character from Pathbuilder's build JSON (#1388): the same body and
+    preview as the page's import, and ``commit=1`` makes the page, links it to
+    ``for_user_id`` (a GM's choice; yourself otherwise) or to a ``character_id``
+    with no page yet, and makes the sheet, in one transaction."""
+    read = await _json_build_reader(request)
+    if isinstance(read, Response):
+        return read
+    return await _import_answer(
+        db,
+        campaign_id,
+        None,
+        user,
+        read,
+        commit=commit,
+        for_user_id=for_user_id,
+        character_id=character_id,
+    )
+
+
+@router.post("/{campaign_id}/characters/import/pathbuilder/pdf")
+async def import_pathbuilder_character_pdf(
+    request: Request,
+    campaign_id: uuid.UUID,
+    code: str | None = Query(default=None, max_length=40),
+    commit: bool = Query(default=False),
+    for_user_id: uuid.UUID | None = Query(default=None),
+    character_id: uuid.UUID | None = Query(default=None),
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """A new character from Pathbuilder's filled-in sheet PDF (#1388); as the
+    JSON route, with the PDF's limits."""
+    read = await _pdf_build_reader(request, code)
+    if isinstance(read, Response):
+        return read
+    return await _import_answer(
+        db,
+        campaign_id,
+        None,
+        user,
+        read,
+        commit=commit,
+        for_user_id=for_user_id,
+        character_id=character_id,
     )
 
 

@@ -1443,6 +1443,23 @@ describe("Members · the sheet and starting a character (IS-416, Q7)", () => {
     expect(within(marcus).queryByRole("link", { name: /Start a character/ })).not.toBeInTheDocument();
   });
 
+  it("offers Import from Pathbuilder beside Start a character only in a Pathfinder 2e campaign (#1388)", async () => {
+    renderPage();
+    const marcus = await rowFor("Marcus Vane");
+    expect(within(marcus).queryByRole("button", { name: /Import from Pathbuilder/ })).not.toBeInTheDocument();
+  });
+
+  it("opens the new-character import for that member (#1388)", async () => {
+    api.fetchCampaign.mockResolvedValue({
+      ...CAMPAIGN_ROW,
+      game_system_ref: { id: "gs-pf2e", key: "pf2e", name: "Pathfinder Second Edition", short_name: "PF2e" },
+    });
+    renderPage();
+    const marcus = await rowFor("Marcus Vane");
+    await userEvent.click(within(marcus).getByRole("button", { name: "Import from Pathbuilder for Marcus Vane…" }));
+    expect(await screen.findByRole("dialog", { name: "Import from Pathbuilder" })).toBeInTheDocument();
+  });
+
   it("carries on with a character left half-made, under the person it is for", async () => {
     sheetsApi.fetchCreations.mockResolvedValue([
       { sheet_id: "s-tam", name: "Tam Ridley", for_user_id: "u-marcus", for_name: "Marcus Vane" },

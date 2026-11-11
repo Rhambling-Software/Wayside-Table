@@ -84,6 +84,7 @@ import {
 import { useAuth } from "../hooks/useAuth.jsx";
 import { CARRY_ON_WITH, MEMBERS, OPEN_THE_SHEET, START_A_CHARACTER } from "../vocabulary.js";
 import { fetchCreations } from "../api/sheets.js";
+import { IMPORT_FROM_PATHBUILDER, ImportPathbuilder } from "./sheet/ImportPathbuilder.jsx";
 import {
   activateCharacter,
   addMember,
@@ -651,6 +652,7 @@ export default function Members() {
   const [failure, setFailure] = useState(null);
   const [queued, setQueued] = useState(null);
   const [rowBusy, setRowBusy] = useState(null); // { userId, what }
+  const [importingFor, setImportingFor] = useState(null); // a member: a new character from Pathbuilder (#1388)
 
   const load = useAsync(async () => {
     const [campaign, members] = await Promise.all([fetchCampaign(campaignId), fetchMembers(campaignId)]);
@@ -694,6 +696,8 @@ export default function Members() {
   const isOwner = Boolean(campaign?.is_owner);
   const ownerId = campaign?.owner?.id ?? null;
   const canManage = isGm || isOwner;
+  // Pathbuilder builds Pathfinder 2e characters only (#1388).
+  const takesPathbuilder = campaign?.game_system_ref?.key === "pf2e";
   const scope = campaign?.member_search_scope ?? "anyone";
   // A handful of player-character entries, rebuilt per render rather than
   // memoised: `entries` is a fresh array every time `data` is null, so a
@@ -1137,6 +1141,18 @@ export default function Members() {
               >
                 {START_A_CHARACTER}
               </Link>
+              {takesPathbuilder && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="qb-mem__flush"
+                  aria-haspopup="dialog"
+                  aria-label={you ? `${IMPORT_FROM_PATHBUILDER}…` : `${IMPORT_FROM_PATHBUILDER} for ${member.display_name}…`}
+                  onClick={() => setImportingFor(member)}
+                >
+                  {IMPORT_FROM_PATHBUILDER}…
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -1515,6 +1531,22 @@ export default function Members() {
           document with `open` false: four of the five are *about* somebody,
           and a dialog holding a half-written title for nobody is a sentence
           waiting to be read out by mistake. */}
+
+      {importingFor && (
+        <ImportPathbuilder
+          campaignId={campaignId}
+          newFor={{
+            forUserId: importingFor.user_id === user?.id ? null : importingFor.user_id,
+            whose: importingFor.user_id === user?.id ? null : importingFor.display_name,
+          }}
+          onImported={(answer) => {
+            setImportingFor(null);
+            if (answer?.lore_entry_id) navigate(`/campaigns/${campaignId}/wiki/${answer.lore_entry_id}/sheet`);
+            else run();
+          }}
+          onClose={() => setImportingFor(null)}
+        />
+      )}
 
       {asked === "step" && (
       <Modal

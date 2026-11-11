@@ -9,7 +9,12 @@ import { ApiError } from "../../api/client.js";
 import { ImportPathbuilder } from "./ImportPathbuilder.jsx";
 import { cleanCode, pathbuilderUrl } from "./pathbuilder.js";
 
-const api = vi.hoisted(() => ({ importPathbuilderJson: vi.fn(), importPathbuilderPdf: vi.fn() }));
+const api = vi.hoisted(() => ({
+  importPathbuilderJson: vi.fn(),
+  importPathbuilderPdf: vi.fn(),
+  importPathbuilderCharacterJson: vi.fn(),
+  importPathbuilderCharacterPdf: vi.fn(),
+}));
 vi.mock("../../api/sheets.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
 
 const BUILD = { success: true, build: { name: "Ossian Vale", class: "Rogue", level: 6 } };
@@ -69,6 +74,8 @@ const readIt = () => userEvent.click(screen.getByRole("button", { name: "Read it
 beforeEach(() => {
   api.importPathbuilderJson.mockReset();
   api.importPathbuilderPdf.mockReset();
+  api.importPathbuilderCharacterJson.mockReset();
+  api.importPathbuilderCharacterPdf.mockReset();
 });
 
 describe("the code", () => {
@@ -370,5 +377,46 @@ describe("saving", () => {
     await toPreview(preview());
     await userEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByLabelText("Pathbuilder code")).toBeInTheDocument();
+  });
+});
+
+describe("a new character (#1388)", () => {
+  const paste = async () => {
+    await userEvent.click(screen.getByRole("tab", { name: "Paste or file" }));
+    await userEvent.click(screen.getByLabelText("Paste the JSON"));
+    await userEvent.paste(JSON.stringify(BUILD));
+    await readIt();
+  };
+
+  it("previews against the new-character route and says it makes the page, for you", async () => {
+    api.importPathbuilderCharacterJson.mockResolvedValue(preview({ new_page: true }));
+    setup({ entryId: null, newFor: { forUserId: null, whose: null } });
+    await paste();
+    await screen.findByRole("heading", { name: "Ossian Vale, Rogue 6" });
+    expect(api.importPathbuilderCharacterJson).toHaveBeenCalledWith(
+      "c-1",
+      { json: BUILD, code: null },
+      { forUserId: null, characterId: null },
+    );
+    expect(api.importPathbuilderJson).not.toHaveBeenCalled();
+    expect(screen.getByText(/makes a new character for you: a page in the wiki/)).toBeInTheDocument();
+    expect(screen.queryByText(/This page has no sheet yet/)).toBeNull();
+  });
+
+  it("names the player a GM is making it for, sends them, and hands back the new page", async () => {
+    api.importPathbuilderCharacterJson.mockResolvedValue(preview({ new_page: true }));
+    const { onImported } = setup({ entryId: null, newFor: { forUserId: "u-7", whose: "Marcus" } });
+    await paste();
+    await screen.findByText(/makes a new character for Marcus/);
+    api.importPathbuilderCharacterJson.mockResolvedValueOnce(
+      preview({ committed: true, new_page: true, lore_entry_id: "e-new", sheet: { id: "s-9" } }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(onImported).toHaveBeenCalledWith(expect.objectContaining({ lore_entry_id: "e-new" })));
+    expect(api.importPathbuilderCharacterJson.mock.calls.at(-1)[2]).toEqual({
+      commit: true,
+      forUserId: "u-7",
+      characterId: null,
+    });
   });
 });
