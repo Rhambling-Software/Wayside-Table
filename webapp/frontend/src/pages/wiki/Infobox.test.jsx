@@ -158,7 +158,7 @@ describe("Article — the infobox", () => {
     const ruler = { id: "r", label: "Ruler", value: "Findan Dagrasson", related_entry_id: "e-findan" };
     const guild = { id: "a", label: "Allegiance", value: "The Wheelwrights' Guild", related_entry_id: "e-guild" };
     setup({
-      entry: { entry_type: "settlement", title: "Amberwake", sidebar_fields: [ruler, guild], facts: { type_label: "Settlement", suggested: [] } },
+      entry: { entry_type: "settlement", sidebar_fields: [ruler, guild], facts: { type_label: "Settlement", suggested: [] } },
       links: [{ title: "Findan Dagrasson", state: "page", entry_id: "e-findan", entry_type: "npc" }],
     });
     const b = await box();
