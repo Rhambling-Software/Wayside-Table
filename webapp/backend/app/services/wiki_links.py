@@ -640,12 +640,43 @@ async def pages_named(
     return [{**_page_out(names, e, viewer), "summary": summaries.get(e)} for e in found]
 
 
+async def fact_links(
+    db: AsyncSession, viewer: Viewer, items: list[dict] | None, names: NameIndex
+) -> list[dict]:
+    """The pages the facts *items* (already as *viewer* reads them) link to
+    by ``related_entry_id`` and *viewer* may open, as ``links_for`` rows
+    (``state`` ``page``), so the margin can draw them as links. A page they
+    can't see is left out, so the answer says nothing about it."""
+    ids: set[uuid.UUID] = set()
+    for item in items or []:
+        raw = item.get("related_entry_id") if isinstance(item, dict) else None
+        if raw:
+            try:
+                ids.add(uuid.UUID(str(raw)))
+            except ValueError:
+                continue
+    ids &= set(names.pages)
+    if not ids:
+        return []
+    visible = await wiki_audience.visible_page_ids(db, viewer, ids)
+    return [
+        {
+            "title": names.title_for(e, viewer),
+            "state": "page",
+            "entry_id": e,
+            "entry_type": names.pages[e][1],
+        }
+        for e in sorted(visible, key=str)
+    ]
+
+
 async def mentioned_in(
     db: AsyncSession, entry: LoreEntry, viewer: Viewer, roster: Roster | None
 ) -> list[dict]:
     """The pages that link to *entry* where *viewer* can read the link: the
     page itself visible to them, and the link outside every block they
-    aren't in. Sorted by title."""
+    aren't in, or a fact of theirs they can read that points here by
+    ``related_entry_id``. Sorted by title."""
     rows = (
         await db.execute(
             select(LoreLink.from_entry_id, LoreLink.block).where(
@@ -661,6 +692,28 @@ async def mentioned_in(
             row.block.split("\n") if row.block else (), viewer, roster
         )
     }
+    # A page whose facts point here mentions it too (a settlement's Ruler, a
+    # Fill it in page's Allegiance), where the reader can read that fact.
+    by_fact = (
+        await db.scalars(
+            select(LoreEntry).where(
+                LoreEntry.campaign_id == entry.campaign_id,
+                LoreEntry.id != entry.id,
+                LoreEntry.deleted_at.is_(None),
+                LoreEntry.sidebar_fields.contains(
+                    [{"related_entry_id": str(entry.id)}]
+                ),
+            )
+        )
+    ).all()
+    for page in by_fact:
+        if any(
+            str(item.get("related_entry_id")) == str(entry.id)
+            for item in wiki_audience.visible_items(
+                viewer, page.sidebar_fields or [], page
+            )
+        ):
+            readable.add(page.id)
     if not readable:
         return []
     visible = await wiki_audience.visible_page_ids(db, viewer, readable)

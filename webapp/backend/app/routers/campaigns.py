@@ -6089,22 +6089,7 @@ async def get_lore_entry(
         ),
         # The facts in the margin are read with the body's links (D296): one
         # list, for one reader, of what each name in either means to them.
-        links=await wiki_links.links_for(
-            db,
-            campaign_id,
-            "\n\n".join(
-                [
-                    entry_out.text or "",
-                    *(
-                        str(f.get("value") or "")
-                        for f in entry_out.sidebar_fields or []
-                        if isinstance(f, dict)
-                    ),
-                ]
-            ),
-            reader.viewer,
-            names,
-        ),
+        links=await _article_links(db, campaign_id, entry_out, reader.viewer, names),
         references=await wiki_links.references_for(
             db, campaign_id, entry_out.text, reader.viewer
         ),
@@ -6358,6 +6343,32 @@ async def _conflict(db: AsyncSession, entry_id: uuid.UUID, campaign_id, reader):
             mode="json"
         )
     return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=content)
+
+
+async def _article_links(db, campaign_id, entry_out, viewer, names) -> list[dict]:
+    """What each name in the body and the facts means to this reader (D296),
+    then the pages a fact links to by id that they may open, once each."""
+    rows = await wiki_links.links_for(
+        db,
+        campaign_id,
+        "\n\n".join(
+            [
+                entry_out.text or "",
+                *(
+                    str(f.get("value") or "")
+                    for f in entry_out.sidebar_fields or []
+                    if isinstance(f, dict)
+                ),
+            ]
+        ),
+        viewer,
+        names,
+    )
+    have = {r.get("entry_id") for r in rows if r.get("state") == "page"}
+    for row in await wiki_links.fact_links(db, viewer, entry_out.sidebar_fields, names):
+        if row["entry_id"] not in have:
+            rows.append(row)
+    return rows
 
 
 async def _rewrite_links_to(
