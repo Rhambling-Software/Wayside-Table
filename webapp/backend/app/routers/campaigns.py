@@ -6365,9 +6365,7 @@ async def _article_links(db, campaign_id, entry_out, viewer, names) -> list[dict
         names,
     )
     have = {r.get("entry_id") for r in rows if r.get("state") == "page"}
-    for row in await wiki_links.fact_links(
-        db, viewer, entry_out.sidebar_fields, names
-    ):
+    for row in await wiki_links.fact_links(db, viewer, entry_out.sidebar_fields, names):
         if row["entry_id"] not in have:
             rows.append(row)
     return rows
