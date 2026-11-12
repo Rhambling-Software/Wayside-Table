@@ -1252,7 +1252,10 @@ async def test_a_binned_page_comes_back_in_the_bin_and_restore_brings_it_back_wh
         assert read["aliases"] == [ALIAS] and read["has_picture"]
         assert read["facts"] == [("Hand", FACT)] and read["timeline"] == [TIMELINE]
         assert read["stats"]["values"] == {"note": FACT}
-        assert read["mentioned_in"] == [LINKER]
+        # The Ledger's "See also" fact points here by id, which a GM reads (#1328).
+        assert read["mentioned_in"] == [LINKER] + (
+            ["The Tidewatch Ledger"] if who == "dana" else []
+        )
         assert read["links"] == [("The Tidewatch Ledger", "page")]
         assert read["sessions"] == [world.played.title]
         assert [label for _, label, _ in read["relationships"]] == sorted(

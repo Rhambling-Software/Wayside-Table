@@ -685,7 +685,9 @@ async def test_a_fact_that_points_at_a_page_links_and_is_mentioned_in(api, world
     )
 
     def page_links(article):
-        return {l["entry_id"] for l in article["links"] if l["state"] == "page"}
+        return {
+            link["entry_id"] for link in article["links"] if link["state"] == "page"
+        }
 
     as_priya = await _article(api, world, "priya", town["id"])
     assert findan["id"] in page_links(as_priya)
