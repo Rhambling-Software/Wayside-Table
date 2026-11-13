@@ -80,9 +80,7 @@ def upgrade() -> None:
         "CREATE INDEX IF NOT EXISTS ix_foundry_events_session_at "
         "ON foundry_events (session_id, at)"
     )
-    op.execute(
-        "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS recording_t0 TIMESTAMPTZ"
-    )
+    op.execute("ALTER TABLE sessions ADD COLUMN IF NOT EXISTS recording_t0 TIMESTAMPTZ")
 
 
 def downgrade() -> None:

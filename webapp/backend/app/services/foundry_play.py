@@ -205,7 +205,11 @@ def _roll(item: Any) -> dict | None:
     raw = item.get("d20")
     if isinstance(raw, list):
         d20 = [n for n in (_number(x) for x in raw[:MAX_D20]) if n is not None]
-    return {"formula": plain(item.get("formula"), FORMULA_MAX), "total": total, "d20": d20}
+    return {
+        "formula": plain(item.get("formula"), FORMULA_MAX),
+        "total": total,
+        "d20": d20,
+    }
 
 
 def validate_event(item: Any, field_keys: set[str]) -> dict | None:
@@ -252,7 +256,9 @@ def validate_event(item: Any, field_keys: set[str]) -> dict | None:
     }
 
 
-def validate_batch(data: Any, field_keys: set[str]) -> tuple[list[dict], float | None] | None:
+def validate_batch(
+    data: Any, field_keys: set[str]
+) -> tuple[list[dict], float | None] | None:
     """(events, offset_ms) from a ``play`` event's data; None when the batch as
     a whole is malformed or too big (nothing is stored then)."""
     if not isinstance(data, dict):
@@ -290,7 +296,9 @@ def _core(raw: dict) -> PlayEvent | None:
     if hint == "combat_end":
         return PlayEvent("combat_end", "Combat ended", data)
     if hint == "round":
-        return PlayEvent("round", f"Round {rnd} began" if rnd else "A new round began", data)
+        return PlayEvent(
+            "round", f"Round {rnd} began" if rnd else "A new round began", data
+        )
     if hint == "turn":
         if turn is not None:
             data["turn"] = turn
@@ -301,7 +309,9 @@ def _core(raw: dict) -> PlayEvent | None:
         label = (raw["text"] or raw["flavor"])[:LABEL_MAX]
         if label:
             data["text"] = label
-        return PlayEvent("bookmark", f"Bookmark: {label}" if label else "Bookmark", data)
+        return PlayEvent(
+            "bookmark", f"Bookmark: {label}" if label else "Bookmark", data
+        )
     return None
 
 
@@ -365,9 +375,7 @@ def span_start(session: Session) -> datetime | None:
     points = [p for p in (session.started_at, session.recording_t0) if p is not None]
     if not points:
         return None
-    return min(
-        p if p.tzinfo else p.replace(tzinfo=timezone.utc) for p in points
-    )
+    return min(p if p.tzinfo else p.replace(tzinfo=timezone.utc) for p in points)
 
 
 def timeline_offset(event_at: datetime, session: Session) -> float | None:

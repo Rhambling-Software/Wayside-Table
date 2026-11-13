@@ -18,7 +18,9 @@ from sqlalchemy.exc import IntegrityError
 from app.models.foundry import FoundryEvent
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent.parent
-MIGRATION = BACKEND_ROOT / "alembic" / "versions" / "c7004a1b2c3d_foundry_play_record.py"
+MIGRATION = (
+    BACKEND_ROOT / "alembic" / "versions" / "c7004a1b2c3d_foundry_play_record.py"
+)
 
 
 def _module():
@@ -73,11 +75,15 @@ async def test_upgrade_downgrade_upgrade(engine):
                 )
 
             await conn.run_sync(run, "upgrade")
-            assert await columns("foundry_events") == set(FoundryEvent.__table__.c.keys())
+            assert await columns("foundry_events") == set(
+                FoundryEvent.__table__.c.keys()
+            )
             assert "recording_t0" in await columns("sessions")
 
             campaign, session = uuid.uuid4(), uuid.uuid4()
-            await conn.execute(text("INSERT INTO campaigns VALUES (:i)"), {"i": campaign})
+            await conn.execute(
+                text("INSERT INTO campaigns VALUES (:i)"), {"i": campaign}
+            )
             await conn.execute(text("INSERT INTO sessions VALUES (:i)"), {"i": session})
             insert = text(
                 "INSERT INTO foundry_events (id, campaign_id, session_id, source_id,"
@@ -97,7 +103,9 @@ async def test_upgrade_downgrade_upgrade(engine):
                 }
 
             await conn.execute(insert, args())
-            row = (await conn.execute(text("SELECT data, world_id FROM foundry_events"))).one()
+            row = (
+                await conn.execute(text("SELECT data, world_id FROM foundry_events"))
+            ).one()
             assert row.data == {} and row.world_id is None
             for over in ({}, {"k": "travel"}, {"a": "everyone", "src": "chat:2"}):
                 sp = await conn.begin_nested()
@@ -106,7 +114,9 @@ async def test_upgrade_downgrade_upgrade(engine):
                 await sp.rollback()
 
             await conn.execute(text("DELETE FROM sessions"))
-            assert (await conn.execute(text("SELECT count(*) FROM foundry_events"))).scalar() == 0
+            assert (
+                await conn.execute(text("SELECT count(*) FROM foundry_events"))
+            ).scalar() == 0
 
             await conn.run_sync(run, "downgrade")
             assert await columns("foundry_events") == set()

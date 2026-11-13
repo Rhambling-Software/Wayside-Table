@@ -102,11 +102,23 @@ def test_pf2e_damage_with_type_and_target():
 
 def test_pf2e_save_skill_and_perception():
     save = PF2E.play_event(
-        raw({"type": "saving-throw", "outcome": "failure", "label": "Saving Throw: Reflex"})
+        raw(
+            {
+                "type": "saving-throw",
+                "outcome": "failure",
+                "label": "Saving Throw: Reflex",
+            }
+        )
     )
     assert (save.kind, save.summary) == ("save", "Mira's Reflex: 24, a failure")
     skill = PF2E.play_event(
-        raw({"type": "skill-check", "outcome": "success", "label": "Skill Check: Athletics"})
+        raw(
+            {
+                "type": "skill-check",
+                "outcome": "success",
+                "label": "Skill Check: Athletics",
+            }
+        )
     )
     assert (skill.kind, skill.summary) == ("skill", "Mira's Athletics: 24, a success")
     perception = PF2E.play_event(raw({"type": "perception-check"}))
@@ -119,9 +131,7 @@ def test_pf2e_initiative():
 
 
 def test_pf2e_spell_with_and_without_a_roll():
-    cast = PF2E.play_event(
-        raw({"type": "spell-cast", "label": "Fireball"}, total=None)
-    )
+    cast = PF2E.play_event(raw({"type": "spell-cast", "label": "Fireball"}, total=None))
     assert (cast.kind, cast.summary) == ("spell", "Mira cast Fireball")
     attack = PF2E.play_event(
         raw({"type": "spell-cast", "label": "Spell Cast: Telekinetic Projectile"})
@@ -139,21 +149,25 @@ def test_pf2e_missing_and_bad_values():
     g = PF2E.play_event(raw({"type": ["x"]}))
     assert (g.kind, g.summary) == ("roll", "Mira rolled 24")
     # No actor: someone.
-    assert PF2E.play_event(raw({"type": "initiative"}, actor=None, user=None)).summary == (
-        "Someone rolled initiative: 24"
-    )
+    assert PF2E.play_event(
+        raw({"type": "initiative"}, actor=None, user=None)
+    ).summary == ("Someone rolled initiative: 24")
     for junk in (None, "x", {"values": 3}, {"values": None}):
         assert PF2E.play_event(junk) is None
 
 
 def test_pf2e_tags_in_a_label_are_removed():
-    e = PF2E.play_event(raw({"type": "attack-roll", "label": "<b>Strike</b>: <i>Dagger</i>"}))
+    e = PF2E.play_event(
+        raw({"type": "attack-roll", "label": "<b>Strike</b>: <i>Dagger</i>"})
+    )
     assert "<" not in e.summary and "Dagger" in e.summary
 
 
 def test_generic_roll_chat_and_empty():
     assert generic_play_event(raw()).summary == "Mira rolled 24"
-    assert generic_play_event(raw(flavor="Stealth")).summary == "Mira rolled 24 (Stealth)"
+    assert (
+        generic_play_event(raw(flavor="Stealth")).summary == "Mira rolled 24 (Stealth)"
+    )
     chat = generic_play_event(raw(total=None, text="Hello there", kind_hint="chat"))
     assert (chat.kind, chat.summary, chat.data) == (
         "chat",
@@ -197,14 +211,26 @@ def test_validate_event_keeps_only_requested_keys_and_cleans():
 
 
 def test_validate_event_audience_defaults_to_gm():
-    assert foundry_play.validate_event(sent(audience="public"), KEYS)["audience"] == "public"
+    assert (
+        foundry_play.validate_event(sent(audience="public"), KEYS)["audience"]
+        == "public"
+    )
     for odd in ("gm", "everyone", None, 5, ["public"]):
         assert foundry_play.validate_event(sent(audience=odd), KEYS)["audience"] == "gm"
 
 
 @pytest.mark.parametrize(
     "bad",
-    [None, "x", [], {}, sent(id=""), sent(id="x" * 101), sent(id=5), sent(kind_hint="travel")],
+    [
+        None,
+        "x",
+        [],
+        {},
+        sent(id=""),
+        sent(id="x" * 101),
+        sent(id=5),
+        sent(kind_hint="travel"),
+    ],
 )
 def test_validate_event_refuses_the_unusable(bad):
     assert foundry_play.validate_event(bad, KEYS) is None
@@ -218,7 +244,11 @@ def test_validate_event_rolls_and_numbers():
                 {"total": True},
                 {"total": "5"},
                 {"total": 10**12},
-                {"total": 7, "d20": [1, "x", True, 20] + [3] * 30, "formula": "f" * 300},
+                {
+                    "total": 7,
+                    "d20": [1, "x", True, 20] + [3] * 30,
+                    "formula": "f" * 300,
+                },
                 "junk",
             ]
             + [{"total": 1}] * 20,
@@ -245,7 +275,10 @@ def test_validate_batch_caps_and_shape():
         {"events": [one, "junk", {"id": 1}], "offset_ms": 12.5}, KEYS
     )
     assert len(events) == 1 and offset == 12.5
-    assert foundry_play.validate_batch({"events": [], "offset_ms": "x"}, KEYS) == ([], None)
+    assert foundry_play.validate_batch({"events": [], "offset_ms": "x"}, KEYS) == (
+        [],
+        None,
+    )
 
 
 def test_request_frame():
@@ -316,7 +349,9 @@ def make_session(campaign, gm_user, **kw):
 
 
 def test_timeline_offset_counts_from_t0_else_started_at():
-    s = Session(started_at=NOW - timedelta(hours=1), recording_t0=NOW - timedelta(seconds=3000))
+    s = Session(
+        started_at=NOW - timedelta(hours=1), recording_t0=NOW - timedelta(seconds=3000)
+    )
     at = NOW - timedelta(seconds=2000)
     assert foundry_play.timeline_offset(at, s) == 1000
     s.recording_t0 = None
@@ -351,7 +386,9 @@ async def store(db, campaign, world, events, offset=None, adapter=PF2E, at=NOW):
     data = {"events": events}
     if offset is not None:
         data["offset_ms"] = offset
-    result = await foundry_play.store_events(db, campaign.id, world.id, adapter, data, at)
+    result = await foundry_play.store_events(
+        db, campaign.id, world.id, adapter, data, at
+    )
     await db.flush()
     return result
 
@@ -386,10 +423,26 @@ async def test_an_in_progress_session_gets_the_events(
             ),
             {"id": "combat:c1:start", "kind_hint": "combat_start", "round": 1},
             {"id": "combat:c1:r2", "kind_hint": "round", "round": 2},
-            {"id": "combat:c1:r2t1", "kind_hint": "turn", "round": 2, "turn": 1, "actor": "Mira"},
+            {
+                "id": "combat:c1:r2t1",
+                "kind_hint": "turn",
+                "round": 2,
+                "turn": 1,
+                "actor": "Mira",
+            },
             {"id": "combat:c1:end", "kind_hint": "combat_end", "round": 2},
-            {"id": "bookmark:z", "kind_hint": "bookmark", "text": "The vault opens", "user": "Ryan"},
-            {"id": "chat:t", "kind_hint": "chat", "actor": "Mira", "text": "Hello <b>all</b>"},
+            {
+                "id": "bookmark:z",
+                "kind_hint": "bookmark",
+                "text": "The vault opens",
+                "user": "Ryan",
+            },
+            {
+                "id": "chat:t",
+                "kind_hint": "chat",
+                "actor": "Mira",
+                "text": "Hello <b>all</b>",
+            },
         ],
     )
     assert (r.received, r.stored) == (8, 8)
@@ -455,8 +508,15 @@ async def test_a_resent_event_is_a_no_op(db, pf2e_campaign, world_row, playing):
     assert both.stored == 1
 
 
-async def test_caps_and_a_bad_batch_store_nothing(db, pf2e_campaign, world_row, playing):
-    assert await store(db, pf2e_campaign, world_row, [sent(f"chat:{i}") for i in range(21)]) is None
+async def test_caps_and_a_bad_batch_store_nothing(
+    db, pf2e_campaign, world_row, playing
+):
+    assert (
+        await store(
+            db, pf2e_campaign, world_row, [sent(f"chat:{i}") for i in range(21)]
+        )
+        is None
+    )
     r = await foundry_play.store_events(
         db, pf2e_campaign.id, world_row.id, PF2E, "nope", NOW
     )
@@ -499,7 +559,11 @@ async def test_nul_and_surrogates_are_stripped_before_storing(
                 "user": "Bre\x00nna",
                 "text": "he\x00llo\udfff there",
             },
-            sent("chat:nul2", flavor="a\x00b", values={"type": "attack-roll", "label": "x\x00y"}),
+            sent(
+                "chat:nul2",
+                flavor="a\x00b",
+                values={"type": "attack-roll", "label": "x\x00y"},
+            ),
         ],
     )
     got = await rows(db)
@@ -532,7 +596,10 @@ async def test_no_adapter_reads_generically(db, campaign, gm_user):
         db,
         campaign,
         world,
-        [sent("chat:r"), {"id": "chat:t", "kind_hint": "chat", "actor": "Mira", "text": "Hi"}],
+        [
+            sent("chat:r"),
+            {"id": "chat:t", "kind_hint": "chat", "actor": "Mira", "text": "Hi"},
+        ],
         adapter=None,
     )
     got = {e.source_id: e for e in await rows(db)}
@@ -540,7 +607,9 @@ async def test_no_adapter_reads_generically(db, campaign, gm_user):
     assert got["chat:t"].kind == "chat"
 
 
-async def test_audience_is_kept_and_defaults_to_gm(db, pf2e_campaign, world_row, playing):
+async def test_audience_is_kept_and_defaults_to_gm(
+    db, pf2e_campaign, world_row, playing
+):
     await store(
         db,
         pf2e_campaign,
@@ -560,7 +629,9 @@ async def test_audience_is_kept_and_defaults_to_gm(db, pf2e_campaign, world_row,
     }
 
 
-async def test_clock_with_a_buffered_at_and_an_offset(db, pf2e_campaign, world_row, playing):
+async def test_clock_with_a_buffered_at_and_an_offset(
+    db, pf2e_campaign, world_row, playing
+):
     happened = NOW - timedelta(minutes=7)
     # The module's clock ran 400 ms behind the server's.
     await store(
@@ -574,9 +645,7 @@ async def test_clock_with_a_buffered_at_and_an_offset(db, pf2e_campaign, world_r
     assert got["chat:old"] == happened
     assert got["chat:live"] == NOW
     # No offset yet: when it arrived.
-    await store(
-        db, pf2e_campaign, world_row, [sent("chat:noofs", at=ms(happened))]
-    )
+    await store(db, pf2e_campaign, world_row, [sent("chat:noofs", at=ms(happened))])
     assert {e.source_id: e.at for e in await rows(db)}["chat:noofs"] == NOW
 
 
@@ -602,7 +671,14 @@ async def test_nothing_is_logged_but_counts(
         db,
         pf2e_campaign,
         world_row,
-        [{"id": "chat:s", "kind_hint": "chat", "actor": "SECRET-NAME", "text": "SECRET-TEXT"}],
+        [
+            {
+                "id": "chat:s",
+                "kind_hint": "chat",
+                "actor": "SECRET-NAME",
+                "text": "SECRET-TEXT",
+            }
+        ],
     )
     assert "SECRET" not in caplog.text
 
@@ -615,7 +691,9 @@ async def test_nudge_needs_a_paired_world(env, db, pf2e_campaign):
     assert env.redis.strings == {} and env.redis.published == []
 
 
-async def test_nudge_leaves_the_key_and_wakes_the_holder(env, db, pf2e_campaign, world_row):
+async def test_nudge_leaves_the_key_and_wakes_the_holder(
+    env, db, pf2e_campaign, world_row
+):
     await foundry_play.nudge(db, pf2e_campaign.id)
     key = foundry_play.play_key(pf2e_campaign.id)
     assert key == f"qb:foundry:play:{pf2e_campaign.id}"
@@ -654,9 +732,7 @@ async def set_status(env, db, session, status):
 
 async def stored_ids(env):
     async with env.reading() as s:
-        return sorted(
-            (await s.execute(select(FoundryEvent.source_id))).scalars().all()
-        )
+        return sorted((await s.execute(select(FoundryEvent.source_id))).scalars().all())
 
 
 async def wait_stored(env, expected):
@@ -788,8 +864,16 @@ async def test_a_play_batch_with_no_session_stores_nothing(
         {"type": "event", "name": "play", "data": "nope"},
         {"type": "event", "name": "play", "data": {"events": "x"}},
         {"type": "event", "name": "play"},
-        {"type": "event", "name": "play", "data": {"events": [sent(f"chat:{i}") for i in range(21)]}},
-        {"type": "event", "name": "play", "data": {"events": [None, 5, "x", {"id": {}}]}},
+        {
+            "type": "event",
+            "name": "play",
+            "data": {"events": [sent(f"chat:{i}") for i in range(21)]},
+        },
+        {
+            "type": "event",
+            "name": "play",
+            "data": {"events": [None, 5, "x", {"id": {}}]},
+        },
     ],
 )
 async def test_a_bad_batch_keeps_the_socket_and_the_earlier_events(
@@ -822,7 +906,9 @@ async def test_a_store_that_raises_does_not_drop_the_socket(
     assert ws.closed is None and not task.done()
 
 
-async def test_the_log_has_counts_only(env, db, pf2e_campaign, gm_user, playing, caplog):
+async def test_the_log_has_counts_only(
+    env, db, pf2e_campaign, gm_user, playing, caplog
+):
     caplog.set_level(logging.DEBUG)
     task, ws, _ = await pair(env, pf2e_campaign, gm_user)
     await until(lambda: requests_named(ws, "events"))
@@ -840,7 +926,12 @@ async def test_the_log_has_counts_only(env, db, pf2e_campaign, gm_user, playing,
 
 
 def mark(i):
-    return {"id": f"bookmark:{i}", "kind_hint": "bookmark", "text": f"m{i}", "user": "Ryan"}
+    return {
+        "id": f"bookmark:{i}",
+        "kind_hint": "bookmark",
+        "text": f"m{i}",
+        "user": "Ryan",
+    }
 
 
 def test_a_batch_keeps_at_most_ten_bookmarks_and_all_other_events():
@@ -851,9 +942,13 @@ def test_a_batch_keeps_at_most_ten_bookmarks_and_all_other_events():
     assert kinds.count("roll") == 5
 
 
-async def test_a_session_takes_at_most_sixty_bookmarks(db, pf2e_campaign, world_row, playing):
+async def test_a_session_takes_at_most_sixty_bookmarks(
+    db, pf2e_campaign, world_row, playing
+):
     for start in range(0, 70, 10):
-        await store(db, pf2e_campaign, world_row, [mark(i) for i in range(start, start + 10)])
+        await store(
+            db, pf2e_campaign, world_row, [mark(i) for i in range(start, start + 10)]
+        )
     marks = [e for e in await rows(db) if e.kind == "bookmark"]
     assert len(marks) == foundry_play.MAX_BOOKMARKS_PER_SESSION == 60
     # Other events still get in once bookmarks are full.
@@ -881,7 +976,12 @@ async def test_one_person_stops_at_fifteen_while_another_can_still_bookmark(
     db, pf2e_campaign, world_row, playing
 ):
     for start in (0, 10, 20):
-        await store(db, pf2e_campaign, world_row, [by("Brenna", i) for i in range(start, start + 10)])
+        await store(
+            db,
+            pf2e_campaign,
+            world_row,
+            [by("Brenna", i) for i in range(start, start + 10)],
+        )
     got = [e for e in await rows(db) if e.kind == "bookmark"]
     assert len(got) == foundry_play.MAX_BOOKMARKS_PER_PERSON == 15
     r = await store(db, pf2e_campaign, world_row, [by("Skell", 100)])
@@ -892,7 +992,12 @@ async def test_a_gm_is_not_stopped_at_fifteen_but_a_missing_flag_is_a_player(
     db, pf2e_campaign, world_row, playing
 ):
     for start in (0, 10, 20):
-        await store(db, pf2e_campaign, world_row, [by("Ryan", i, gm=True) for i in range(start, start + 10)])
+        await store(
+            db,
+            pf2e_campaign,
+            world_row,
+            [by("Ryan", i, gm=True) for i in range(start, start + 10)],
+        )
     assert len([e for e in await rows(db) if e.user_name == "Ryan"]) == 30
     plain_ = [{**by("Ryan", 100 + i), "by_gm": "yes"} for i in range(3)]
     assert foundry_play.validate_event(plain_[0], KEYS)["by_gm"] is False
@@ -905,8 +1010,12 @@ async def test_the_backstop_stops_everyone_at_sixty_gm_included(
     n = 0
     for who in ("A", "B", "C", "D"):
         for start in (0, 10):
-            await store(db, pf2e_campaign, world_row, [by(who, n + i) for i in range(10)])
+            await store(
+                db, pf2e_campaign, world_row, [by(who, n + i) for i in range(10)]
+            )
             n += 10
     assert len([e for e in await rows(db) if e.kind == "bookmark"]) == 60
-    r = await store(db, pf2e_campaign, world_row, [by("E", 900), by("Ryan", 901, gm=True)])
+    r = await store(
+        db, pf2e_campaign, world_row, [by("E", 900), by("Ryan", 901, gm=True)]
+    )
     assert r.stored == 0
