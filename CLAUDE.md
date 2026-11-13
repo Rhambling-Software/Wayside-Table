@@ -131,8 +131,15 @@ The bot records **per-speaker** audio rather than mixing to a single track:
    (`app/services/discord_summary.py` holds the rule every Discord-bound route
    uses).
 
-The per-session audio directory is **not** deleted automatically — it is kept
-until a GM approves it, so it can be re-processed if transcription fails.
+The per-session audio directory is **not** deleted at the end of processing,
+so a session can be re-processed. How long it stays is the retention policy
+(instance default, per-campaign override, admin cap; `settings_service`,
+`app/retention.py`). Under the usual `retain_days` mode the clock starts when
+the audio is **first processed** (`sessions.audio_processed_at`, #791) and runs
+**whether or not a GM approves the session** (#119: unapproved sessions used to
+keep everyone's audio forever). `trash_after_approval` is the mode that waits
+for approval. Every mode reaches deletion through the audio trash and its grace
+(#427), never in one step.
 
 **"Test the bot" (D124, #824)** uses the same capture path and the same invariants
 (one t0, absolute placement, streamed to disk), but writes under
