@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import uuid
 from pathlib import Path
 
 import pytest
@@ -28,13 +29,15 @@ from pypdf.generic import (
     NameObject,
     TextStringObject,
 )
-from sqlalchemy import select
+from sqlalchemy import func, select
 
+from app.models.campaign_character import CampaignCharacter
 from app.models.content_pack import ContentPack
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.reference_entry import ReferenceEntry
 from app.models.sheet import CharacterSheet, CharacterSheetVersion
 from app.services import (
+    campaign_character_service,
     game_system_service,
     sheet_definitions_service,
     sheet_import,
@@ -999,3 +1002,133 @@ def test_shown_reads_numbers_and_blanks_as_a_person_would():
     assert _shown(None) == _shown("") == ""
     assert _shown("Rogue") == _shown(" Rogue ")
     assert _shown(8) != _shown(9)
+
+
+# ── A new character from a build (#1388) ─────────────────────────────────────
+
+
+def _new_url(world, tail="") -> str:
+    return f"/api/campaigns/{world.campaign.id}/characters/import/pathbuilder{tail}"
+
+
+async def _post_new(api, who, tail="", doc=None, **kw):
+    body = {"json": BUILD if doc is None else doc, **kw}
+    return await api(who, "POST", _new_url(api.world, tail), json=body)
+
+
+async def _pages_titled(db, world, title):
+    return (
+        await db.scalars(
+            select(LoreEntry).where(
+                LoreEntry.campaign_id == world.campaign.id, LoreEntry.title == title
+            )
+        )
+    ).all()
+
+
+async def test_a_new_characters_preview_makes_nothing(api, world, db):
+    await _world(db, world)
+    before = len(await _pages_titled(db, world, "Skell Eton"))
+    r = await _post_new(api, "marcus", code="484225")
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["mode"] == "create" and out["new_page"] is True
+    assert out["committed"] is False and out["sheet_id"] is None
+    assert out["data"]["name"] == "Skell Eton"
+    assert out["report"]["counts"]["read"] == len(out["data"])
+    assert len(await _pages_titled(db, world, "Skell Eton")) == before
+
+
+async def test_confirming_makes_the_page_the_character_and_the_sheet(api, world, db):
+    await _world(db, world)
+    r = await _post_new(api, "marcus", "?commit=1", code="484225")
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["committed"] is True
+    page = await db.get(LoreEntry, uuid.UUID(out["lore_entry_id"]))
+    assert page.title == "Skell Eton"
+    assert page.entry_type == LoreType.player_character
+    character = await db.get(CampaignCharacter, uuid.UUID(out["character_id"]))
+    assert character.user_id == world.id("marcus")
+    assert character.lore_entry_id == page.id and character.name == "Skell Eton"
+    sheet = await _sheet_row(db, page)
+    assert str(sheet.id) == out["sheet_id"] and sheet.status == "active"
+    assert sheet.data["level"] == 8 and sheet.source_ref["id"] == "484225"
+    kinds = (
+        await db.scalars(
+            select(CharacterSheetVersion.kind).where(
+                CharacterSheetVersion.sheet_id == sheet.id
+            )
+        )
+    ).all()
+    assert kinds == ["import"]
+    # The player can open what they made.
+    r = await api("marcus", "GET", f"/api/campaigns/{world.campaign.id}/lore/{page.id}")
+    assert r.status_code == 200 and r.json()["entry"]["sheet"]["can_edit"] is True
+
+
+async def test_a_gm_makes_one_for_a_player(api, world, db):
+    await _world(db, world)
+    r = await _post_new(api, "dana", f"?commit=1&for_user_id={world.id('tomas')}")
+    assert r.status_code == 200, r.text
+    character = await db.get(CampaignCharacter, uuid.UUID(r.json()["character_id"]))
+    assert character.user_id == world.id("tomas")
+
+
+async def test_a_player_cannot_make_one_for_someone_else(api, world, db):
+    await _world(db, world)
+    r = await _post_new(api, "marcus", f"?commit=1&for_user_id={world.id('tomas')}")
+    assert r.status_code == 403
+    # Only the page _world made: nothing new.
+    assert len(await _pages_titled(db, world, "Skell Eton")) == 1
+
+
+async def test_a_named_character_with_no_page_gets_this_one(api, world, db):
+    await _world(db, world)
+    wren = world.characters["Wren Halloway"]
+    r = await _post_new(api, "marcus", f"?commit=1&character_id={wren.id}")
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["character_id"] == str(wren.id)
+    await db.refresh(wren)
+    assert str(wren.lore_entry_id) == out["lore_entry_id"]
+    count = await db.scalar(
+        select(func.count())
+        .select_from(CampaignCharacter)
+        .where(CampaignCharacter.user_id == world.id("marcus"))
+    )
+    assert count == 1
+
+
+async def test_a_character_that_has_a_page_imports_on_it_instead(api, world, db):
+    await _world(db, world)
+    ossian = world.characters["Ossian Vale"]
+    r = await _post_new(api, "priya", f"?character_id={ossian.id}")
+    assert r.status_code == 409 and "already has a page" in r.json()["detail"]
+
+
+async def test_a_new_character_needs_a_pf2e_campaign(api, world, db):
+    await _world(db, world, system="dnd5e")
+    r = await _post_new(api, "marcus", "?commit=1")
+    assert r.status_code == 422 and "Pathfinder 2e" in r.json()["detail"]
+    assert len(await _pages_titled(db, world, "Skell Eton")) == 1
+
+
+async def test_someone_outside_the_campaign_cannot(api, world, db):
+    await _world(db, world)
+    r = await _post_new(api, "kit", "?commit=1")
+    assert r.status_code == 403
+
+
+async def test_a_refused_new_character_leaves_no_page_behind(api, world, db):
+    """A name the player already has is refused part-way, after the page was
+    made: the page goes back with it (the review of #1390)."""
+    await _world(db, world)
+    await campaign_character_service.create_character(
+        db, world.campaign.id, world.id("marcus"), name="Skell Eton"
+    )
+    await db.flush()
+    before = len(await _pages_titled(db, world, "Skell Eton"))
+    r = await _post_new(api, "marcus", "?commit=1")
+    assert r.status_code == 422, r.text
+    assert len(await _pages_titled(db, world, "Skell Eton")) == before

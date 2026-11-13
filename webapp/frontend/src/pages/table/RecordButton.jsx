@@ -12,7 +12,9 @@
  * - It also waits, saying why, while the bot is recording another session or
  *   the campaign has no Discord server; and, with nothing to say, until the
  *   recorder has answered once (the bar says "Status unknown" beside it).
- * - Stop is there whenever this session is being recorded.
+ * - While this session is being recorded there are two ways to stop (TB1):
+ *   "Stop and end the session" marks it played, as the session page's Stop
+ *   does by default (SE-040); "Pause for a break" only stops the recording.
  */
 
 import { Button, Icon } from "../../ui/index.js";
@@ -27,21 +29,38 @@ export function startHeld({ rec, session, campaign }) {
   return null;
 }
 
+/** Wording part "af" (proposed): the two ways to stop at the table. */
+export const STOP_WORDS = { end: "Stop and end the session", pause: "Pause for a break" };
+
 export function RecordButton({ rec, session, campaign, actions, size = "sm", block = false }) {
   const opens = opensAt(session, campaign);
   useWhenPassed(opens);
 
   if (rec.isLive) {
+    // Two ways to stop at the table (TB1, owner, 2026-11-11): the end of the
+    // evening marks the session played; a break only stops the recording, so
+    // Start works again afterwards (a played session can't be recorded, D10).
     return (
-      <Button
-        size={size}
-        block={block}
-        className="btn--stop"
-        busy={actions.busy === "stop"}
-        onClick={() => actions.stop()}
-      >
-        <Icon name="record" /> Stop recording
-      </Button>
+      <span className="rec-stops">
+        <Button
+          size={size}
+          block={block}
+          className="btn--stop"
+          busy={actions.busy === "stop"}
+          onClick={() => actions.stop({ end: true })}
+        >
+          <Icon name="record" /> {STOP_WORDS.end}
+        </Button>
+        <Button
+          size={size}
+          block={block}
+          variant="ghost"
+          disabled={actions.busy === "stop"}
+          onClick={() => actions.stop()}
+        >
+          {STOP_WORDS.pause}
+        </Button>
+      </span>
     );
   }
   if (!RECORDABLE.has(session.status)) return null;

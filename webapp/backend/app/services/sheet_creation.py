@@ -482,6 +482,40 @@ def _empty(sheet: CharacterSheet) -> bool:
     return not sheet.entries and set(sheet.data or {}) <= {"name"}
 
 
+async def who_for(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    roster,
+    viewer,
+    user: User,
+    for_user_id: uuid.UUID | None,
+    character_id: uuid.UUID | None,
+) -> tuple[uuid.UUID, CampaignCharacter | None]:
+    """Whose character is being started, and which of their characters it is,
+    when one is named: the rules route #22 and a Pathbuilder import (#1388)
+    share. A GM may start one for anyone at the table, a player only for
+    themselves."""
+    for_user = for_user_id or user.id
+    if for_user != user.id and not viewer.is_gm:
+        raise S.SheetError("Only a GM can start a character for someone else.", 403)
+    if for_user not in roster.people:
+        raise S.SheetError(
+            "They aren't at this table.",
+            422,
+            [{"path": "for_user_id", "message": "is not a member of this campaign"}],
+        )
+    character = None
+    if character_id is not None:
+        character = await db.get(CampaignCharacter, character_id)
+        if character is None or character.campaign_id != campaign_id:
+            raise S.SheetError("Character not found.", 404)
+        if for_user_id is None:
+            for_user = character.user_id
+        if character.user_id != for_user or (for_user != user.id and not viewer.is_gm):
+            raise S.SheetError("That character isn't theirs.", 403)
+    return for_user, character
+
+
 async def start(
     db: AsyncSession, campaign_id: uuid.UUID, user: User, body: Mapping[str, Any]
 ) -> tuple[dict, bool]:
@@ -492,24 +526,15 @@ async def start(
     viewer = roster.viewer(user.id)
     if not viewer.is_member:
         raise S.SheetError("You are not a member of this campaign", 403)
-    for_user = body.get("for_user_id") or user.id
-    if for_user != user.id and not viewer.is_gm:
-        raise S.SheetError("Only a GM can start a character for someone else.", 403)
-    if for_user not in roster.people:
-        raise S.SheetError(
-            "They aren't at this table.",
-            422,
-            [{"path": "for_user_id", "message": "is not a member of this campaign"}],
-        )
-    character = None
-    if body.get("character_id") is not None:
-        character = await db.get(CampaignCharacter, body["character_id"])
-        if character is None or character.campaign_id != campaign_id:
-            raise S.SheetError("Character not found.", 404)
-        if body.get("for_user_id") is None:
-            for_user = character.user_id
-        if character.user_id != for_user or (for_user != user.id and not viewer.is_gm):
-            raise S.SheetError("That character isn't theirs.", 403)
+    for_user, character = await who_for(
+        db,
+        campaign_id,
+        roster,
+        viewer,
+        user,
+        body.get("for_user_id"),
+        body.get("character_id"),
+    )
     entry_id = body.get("lore_entry_id") or (character and character.lore_entry_id)
     entry = None
     if entry_id is not None:
@@ -826,6 +851,63 @@ def _page_body(ctx: S.Ctx) -> str:
     return "\n".join(f"## {s}\n" for s in seen)
 
 
+async def make_page(db: AsyncSession, ctx: S.Ctx, name: str) -> LoreEntry:
+    """A new player character's page (D202), with the prose sections the
+    sheet reads from it, indexed and announced like any page."""
+    entry = LoreEntry(
+        id=uuid.uuid4(),
+        campaign_id=ctx.campaign.id,
+        created_by=ctx.user.id,
+        entry_type=LoreType.player_character,
+        title=name,
+        body=_page_body(ctx),
+    )
+    db.add(entry)
+    await db.flush()
+    await wiki_links.index_page(db, entry)
+    await wiki_links.relink(db, ctx.campaign.id)
+    await wiki_feed.record_event(db, entry, "created", actor_id=ctx.user.id)
+    return entry
+
+
+async def link_character(
+    db: AsyncSession,
+    ctx: S.Ctx,
+    entry: LoreEntry,
+    for_user: uuid.UUID,
+    character_id: uuid.UUID | None,
+    name: str,
+) -> uuid.UUID | None:
+    """Point the named character at *entry*, or make one for *for_user* when
+    nobody plays the page yet. Answers the character's id (None when the page
+    was already someone's)."""
+    try:
+        if character_id is not None:
+            character = await db.get(CampaignCharacter, character_id)
+            if character is None:
+                raise S.SheetError("That character has gone.", 409)
+            if character.lore_entry_id != entry.id:
+                await campaign_character_service.update_character(
+                    db,
+                    character,
+                    fields={"lore_entry_id": entry.id},
+                    actor_id=ctx.user.id,
+                )
+        elif not ctx.roster.plays_page(for_user, entry.id):
+            character = await campaign_character_service.create_character(
+                db,
+                ctx.campaign.id,
+                for_user,
+                name=name,
+                lore_entry_id=entry.id,
+                actor_id=ctx.user.id,
+            )
+            character_id = character.id
+    except ValueError as exc:
+        raise S.SheetError(str(exc), 422) from None
+    return character_id
+
+
 async def finish(db: AsyncSession, ctx: S.Ctx, expected_version: int) -> dict[str, Any]:
     """Route #24: the page (made now if there is none, D202), the character
     (linked, or made), status active, and the sheet's first version."""
@@ -852,44 +934,10 @@ async def finish(db: AsyncSession, ctx: S.Ctx, expected_version: int) -> dict[st
     name = str((sheet.data or {}).get("name") or "").strip() or "New character"
     entry = ctx.entry
     if entry is None:
-        entry = LoreEntry(
-            id=uuid.uuid4(),
-            campaign_id=ctx.campaign.id,
-            created_by=ctx.user.id,
-            entry_type=LoreType.player_character,
-            title=name,
-            body=_page_body(ctx),
-        )
-        db.add(entry)
-        await db.flush()
-        await wiki_links.index_page(db, entry)
-        await wiki_links.relink(db, ctx.campaign.id)
-        await wiki_feed.record_event(db, entry, "created", actor_id=ctx.user.id)
-    character_id = _uuid(creation.get("character_id"))
-    try:
-        if character_id is not None:
-            character = await db.get(CampaignCharacter, character_id)
-            if character is None:
-                raise S.SheetError("That character has gone.", 409)
-            if character.lore_entry_id != entry.id:
-                await campaign_character_service.update_character(
-                    db,
-                    character,
-                    fields={"lore_entry_id": entry.id},
-                    actor_id=ctx.user.id,
-                )
-        elif not ctx.roster.plays_page(for_user, entry.id):
-            character = await campaign_character_service.create_character(
-                db,
-                ctx.campaign.id,
-                for_user,
-                name=name,
-                lore_entry_id=entry.id,
-                actor_id=ctx.user.id,
-            )
-            character_id = character.id
-    except ValueError as exc:
-        raise S.SheetError(str(exc), 422) from None
+        entry = await make_page(db, ctx, name)
+    character_id = await link_character(
+        db, ctx, entry, for_user, _uuid(creation.get("character_id")), name
+    )
     now = utcnow()
     sheet.lore_entry_id = entry.id
     sheet.status = "active"

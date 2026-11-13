@@ -1,1 +1,0 @@
-- **[repo] The secret scanner no longer reports 34 known-false findings** (#132): rules-pack record keys, model names beside a provider host, and the invented Discord ids and dummy key in tests are allowlisted by exact value shape in `.gitleaks.toml`, each with its reason, so a real finding stands out.

@@ -27,7 +27,7 @@ const ENTRY = {
   entry_type: "player_character",
   title: "Ossian Vale",
   can_edit: true,
-  sheet: { id: "sheet-ossian-vale-level-6", entity_kind: "character", system_short_name: "Pathfinder 2e", status: "active", can_edit: true },
+  sheet: { id: "sheet-ossian-vale-level-6", entity_kind: "character", system_key: "pf2e", system_short_name: "PF2e", status: "active", can_edit: true },
 };
 
 const PREVIEW = {

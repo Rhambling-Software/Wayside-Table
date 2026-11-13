@@ -45,10 +45,21 @@ const TABLE = { kind: "table" };
  * row only an audience that includes her (the picker offers no "GMs only"
  * to her, and the server checks it again).
  */
-export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster, isGm, extra, after, sub, note, quiet }) {
+export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster, isGm, extra, after, sub, note, quiet, dice, valueNote, headActs }) {
   const set = (id, patch) => onChange(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   return (
-    <Section title={title} className="ed-rows" head={sub ? <span className="ed-rows__sub">{sub}</span> : undefined}>
+    <Section
+      title={title}
+      className="ed-rows"
+      head={
+        sub || headActs ? (
+          <>
+            {sub && <span className="ed-rows__sub">{sub}</span>}
+            {headActs && <span className="ed-rows__acts">{headActs}</span>}
+          </>
+        ) : undefined
+      }
+    >
       {note && <p className="ed-rows__note" role="status">{note}</p>}
       {rows.length ? (
         <ul className="ed-rows__list">
@@ -62,13 +73,26 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
                   Suggested for {withArticle(row._split)}
                 </li>
               )}
-              <li className={`ed-rows__row${aud.kind === "gm" ? " ed-rows__row--gm" : ""}`}>
+              <li className={`ed-rows__row${aud.kind === "gm" ? " ed-rows__row--gm" : ""}${dice ? " ed-rows__row--roll" : ""}${row._fill ? " ed-rows__row--rolled" : ""}`}>
                 {columns.map((c, ci) => {
                   const withKnown = known && ci === 1;
                   const tagId = `ed-src-${row.id ?? i}`;
                   return (
                     <label key={c.key} className={`ed-rows__cell${c.wide ? " ed-rows__cell--wide" : ""}`}>
-                      <span className="ed-rows__lab">{c.label}</span>
+                      {(ci === 1 && valueNote?.(row)) || withKnown ? (
+                        // Beside the label, not under the box, so the boxes in a row stay level.
+                        <span className="ed-rows__labrow">
+                          <span className="ed-rows__lab">{c.label}</span>
+                          {withKnown && (
+                            <span className="ed-rows__src" id={tagId}>
+                              {SOURCE_TAG[known.source] ?? "from Quest Board"}
+                            </span>
+                          )}
+                          {ci === 1 && valueNote?.(row)}
+                        </span>
+                      ) : (
+                        <span className="ed-rows__lab">{c.label}</span>
+                      )}
                       <input
                         className="field"
                         value={row[c.key] ?? ""}
@@ -78,14 +102,10 @@ export function RowsEditor({ title, noun, empty, rows, onChange, columns, roster
                         data-col={c.key}
                         onChange={(e) => set(row.id, { [c.key]: e.target.value })}
                       />
-                      {withKnown && (
-                        <span className="ed-rows__src" id={tagId}>
-                          {SOURCE_TAG[known.source] ?? "from Quest Board"}
-                        </span>
-                      )}
                     </label>
                   );
                 })}
+                {dice && <div className="ed-rows__dice">{dice(row)}</div>}
                 <div className="ed-rows__cell ed-rows__aud">
                   <span className="ed-rows__lab">Who sees it</span>
                   <AudienceControl

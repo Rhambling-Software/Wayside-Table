@@ -344,8 +344,13 @@ function MapFigure({ campaignId, map, caption }) {
   );
 }
 
-function InfoValue({ row, links }) {
+function InfoValue({ row, links, campaignId }) {
   if (row.href) return <Link to={row.href}>{row.text}</Link>;
+  // A fact that points at a page by id (a picked page, or Fill it in's new one) is a link
+  // when the page's answer lists it among those this reader may open.
+  if (row.related && (links ?? []).some((l) => String(l.id) === String(row.related))) {
+    return <Link to={`/campaigns/${campaignId}/wiki/${row.related}`}>{row.text}</Link>;
+  }
   if (row.stored) return <RecapText text={row.text} links={links} />;
   return row.text;
 }
@@ -380,7 +385,7 @@ function Infobox({ campaignId, entry, typeLabel, isGm, links }) {
                 {isGm && r.gm && <Chip kind="gm">GMs only</Chip>}
               </dt>
               <dd>
-                <InfoValue row={r} links={links} />
+                <InfoValue row={r} links={links} campaignId={campaignId} />
               </dd>
             </div>
           ))}

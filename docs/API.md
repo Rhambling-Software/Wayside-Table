@@ -5479,6 +5479,106 @@ duplicate entry.
 
 ---
 
+### Fill it in — `/api/campaigns/{campaign_id}/wiki/fill/…` (#1328)
+
+Dice for the wiki editor and the company template. Design: `docs/design/fill-it-in.md`.
+All three routes are for **whoever may make pages** (`wiki_edit.create_right`): a GM
+always; a player where the campaign lets players write, and where it says "players
+suggest" Save makes **proposals** for the GMs' queue, as a hand-made page does. Where
+the GMs write the wiki, a player gets `403` with the campaign's sentence. Errors are
+`{"detail": "..."}`. Rate limits (per client address, the app's limiter): rolls and
+the company `60/minute`, save `10/minute` (`429`).
+
+**`POST …/wiki/fill/roll`** → `200`. Stateless; nothing is written.
+
+```json
+{ "entry_type": "npc",
+  "fact": "Status",                    // a suggested fact's label, or null = "Roll the rest"
+  "filled": { "Role": "Harbourmaster" },  // what the editor has; never rolled over
+  "known": ["Population"],             // optional: known values (D320), never rolled
+  "context": { "title": "Brenna Hask" } }
+```
+```json
+{ "facts": [
+    { "label": "Status", "value": "Alive", "kind": "value" },
+    { "label": "Home", "kind": "page",
+      "new": { "key": "n1", "entry_type": "settlement", "title": "Ickhurst", "body": "",
+               "facts": [ { "label": "Size", "value": "Village" } ] },
+      "existing": [ { "id": "uuid", "title": "Kettlebridge" } ] } ] }
+```
+A value comes from the page type's table for the campaign's game system (a
+`dependsOn` table, such as a settlement's Population, reads the Size in `filled`). A
+link fact is a **new page** from the right name generator, with its own value facts
+rolled and its own links empty (one level deep), and `existing` offers up to 8 of the
+campaign's pages of the fitting types that the reader can see. `422` for an unknown
+`entry_type`, a label the type doesn't suggest, a known value, or free text
+(`player_character` Role).
+
+**`POST …/wiki/fill/company`** → `200`. Stateless.
+
+```json
+{ "size": "small | medium | large | null", "trade": "smithy | … | null", "location_id": "uuid | null" }
+```
+`null` is "Surprise me". The magic trade is only offered where the game system sells
+magic (`pf2e`, `dnd5e`), else `422`. `location_id` is a settlement the reader can see
+(else `422`); without one a new settlement page is offered. The response is the
+business page's draft:
+```json
+{ "size": "medium", "trade": "smithy", "title": "Hask & Kin", "body": "…",
+  "facts": [ { "label": "Trade", "value": "Smithy" },
+             { "label": "Owner", "value": "Hask Pennick", "page_key": "p1" },
+             { "label": "Staff", "value": "…", "page_key": "p2" },
+             { "label": "Location", "value": "Ickhurst", "page_key": "p5" },
+             { "label": "Prices", "value": "Fair" }, { "label": "Hours", "value": "Dawn to dusk" } ],
+  "does": ["…", "…"],
+  "location": { "place": "Ickhurst", "need": "river", "text": "…", "existing_id": null },
+  "pages": [ { "key": "p1", "entry_type": "npc", "title": "Hask Pennick", "body": ":::gm\nSecret: …\n:::",
+               "facts": [ { "label": "Role", "value": "Master of the ironworks" },
+                          { "label": "Trait", "value": "…" },
+                          { "label": "Want", "value": "…", "visibility": "gm" },
+                          { "label": "Fear", "value": "…", "visibility": "gm" } ] } ] }
+```
+What it does is the business page's text; the owner's secret and each rumour are
+`:::gm` blocks on the page they are about; want and fear are GM-only facts on the
+owner. A **player's** draft leaves the GM-only parts out (a player could not save
+them). `Staff` is one fact per person.
+
+**`POST …/wiki/fill/save`** → `201`. One transaction.
+
+```json
+{ "page": { "id": "uuid | null", "entry_type": "business", "title": "Hask's Forge", "body": "…",
+            "facts": [ { "label": "Owner", "page_key": "p1" },
+                       { "label": "Location", "related_entry_id": "uuid" },
+                       { "label": "Trade", "value": "Smithy" } ] },
+  "pages": [ { "key": "p1", "entry_type": "npc", "title": "Hask Pennick", "body": "",
+               "facts": [ { "label": "Role", "value": "Owner and smith" } ] } ] }
+```
+- `page.id` null: the editor's page is made too. Set: the page exists, only its facts
+  are added (a label the page already has filled is kept; `title`, `body` and
+  `entry_type` are ignored), and only by someone who may edit it (`403`, `404`).
+- **The editor's new page** (`page.id` null) also takes what a hand-made page takes, written in the same savepoint so the page is never stored with another audience: `audience` (a GM's; a player's is refused `403` except her own handout, as on `POST …/lore`), `pronouns`, `timeline_events`, `image_caption`, `image_map_id` and `facts_dismissed`. They are refused (`422`) on a page that exists.
+- A fact points at another page of the save by `page_key` (its value is that page's
+  title), or at a page the campaign has by `related_entry_id`. That page must be in
+  this campaign and visible to the reader, else `422` (a page elsewhere and one the
+  reader can't see are not told apart).
+- Limits: 12 new pages (counting the editor's own new page), 40 facts per page, the
+  existing title (200) and value (300) lengths; the text goes through the wiki's text
+  checks (a player can't write a `:::gm` block or a non-public fact: `403`/`422`).
+  The request sets no audience: new pages are for everyone at the table (D166).
+- **D72:** every title is checked before anything is written (the same name a page the
+  reader can see has, ignoring case and spacing, or two titles in the save alike). `409`:
+  `{ "detail": "…", "clashes": [ { "key": "p1", "title": "Hask Pennick", "existing_id": "uuid | null" } ] }`
+  (`key` is `"page"` for the editor's page; `existing_id` is null when the clash is
+  between two pages of the save). Nothing is renamed.
+- A page's one-line AI summary is queued after the commit, **only for a page the
+  request gave text** (and not for a proposal).
+
+**Response `201`:** `{ "page": {…lore entry…}, "made": [ { "key": "p1", "id": "uuid", "title": "…" } ] }`.
+Under "players suggest": **`202`** `{ "detail": "…", "suggested": true, "page_id": "uuid", "made": […] }`,
+the pages being proposals (`proposed_by_bot`), and `403` for facts on an existing page.
+
+---
+
 ### `GET /api/campaigns/{campaign_id}/lore/{entry_id}/versions`
 
 Returns the edit history for a lore entry, newest first. Requires GM role.

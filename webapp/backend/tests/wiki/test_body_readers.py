@@ -139,6 +139,11 @@ NOT_A_PAGE = {
     ("routers/campaigns.py", "list_lore_versions", "split"),
     ("routers/campaigns.py", "update_lore_entry", "split"),
     ("routers/campaigns.py", "create_lore_entry", "data"),
+    # Fill it in (#1328): a draft's own text (the engine's dataclass and the
+    # save's request), never a stored page's.
+    ("fill/engine.py", "to_wire", "self"),
+    ("services/fill_service.py", "save", "d"),
+    ("services/fill_service.py", "save", "p"),
     ("routers/campaigns.py", "build_campaign_export", "storyline"),
     ("routers/campaigns.py", "patch_storyline", "body"),
     # The campaign's storyline, read to find the pages its links name (#1135).
