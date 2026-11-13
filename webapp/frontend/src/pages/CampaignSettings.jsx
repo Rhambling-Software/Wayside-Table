@@ -40,8 +40,8 @@ import { mayOpen, settingsFor } from "../shell/settingsSections.js";
 import { SETTINGS } from "../vocabulary.js";
 import "./CampaignSettings.css";
 
-/** Small numbers read better as words in a sentence, and nine is the most. */
-const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+/** Small numbers read better as words in a sentence, and eleven is the most. */
+const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven"];
 const count = (n) => `${WORDS[n] ?? n} section${n === 1 ? "" : "s"}`;
 
 /**

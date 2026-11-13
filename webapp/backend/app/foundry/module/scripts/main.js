@@ -1,0 +1,199 @@
+// Quest Board for Foundry VTT (v14 only). GMs only: a non-GM gets the settings
+// registered at init and nothing else, and never opens a socket.
+// Contract: docs/design/foundry-connection.md, "The socket" and "The module".
+//
+// V14 API names marked "CHECK" below were written from the v13/v14 docs and
+// the #4 test, not run against the live instance.
+
+import { QB } from "./config.js"; // generated per server by the backend
+import { createLink, State } from "./link.js";
+
+const ID = "quest-board";
+
+let link = null;
+let lastState = { status: State.NOT_CONNECTED, heldBy: null, message: "", messageKey: "" };
+let formApp = null;
+
+const t = (key, data) => (data ? game.i18n.format(key, data) : game.i18n.localize(key));
+const camel = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function statusText(state) {
+  switch (state.status) {
+    case State.CONNECTED: return t("QUESTBOARD.Status.Connected");
+    case State.WAITING:
+      return state.heldBy
+        ? t("QUESTBOARD.Status.WaitingHeld", { name: state.heldBy })
+        : t("QUESTBOARD.Status.Waiting");
+    case State.CONNECTING: return t("QUESTBOARD.Status.Connecting");
+    default: return t("QUESTBOARD.Status.NotConnected");
+  }
+}
+
+// Messages from the server are shown as sent; ours come from lang/en.json.
+function messageText(state) {
+  if (state.message) return state.message;
+  return state.messageKey ? t(`QUESTBOARD.Message.${camel(state.messageKey)}`) : "";
+}
+
+function registerSettings() {
+  // The token must not be readable by players, so it is per user, not "world".
+  // "user" scope is the v13+ per-user store; fall back to "client" as in the #4 test.
+  const token = { name: "Pairing token", scope: "user", config: false, type: String, default: "" };
+  const campaign = { name: "Paired campaign", scope: "user", config: false, type: String, default: "" };
+  let scope = "user";
+  try {
+    game.settings.register(ID, "token", token);
+  } catch (err) {
+    console.warn(`${ID} | "user" scope unavailable, using "client"`);
+    scope = "client";
+    game.settings.register(ID, "token", { ...token, scope });
+  }
+  game.settings.register(ID, "campaign", { ...campaign, scope });
+
+  game.settings.registerMenu(ID, "connect", {
+    name: "QUESTBOARD.Menu.Name",
+    label: "QUESTBOARD.Menu.Label",
+    hint: "QUESTBOARD.Menu.Hint",
+    icon: "fa-solid fa-link",
+    type: ConnectForm,
+    restricted: true,
+  });
+}
+
+// CHECK: foundry.applications.api.ApplicationV2 and HandlebarsApplicationMixin
+// are the v13+ names; DEFAULT_OPTIONS / PARTS / _prepareContext / _onRender
+// follow the v13 ApplicationV2 documentation.
+const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+
+class ConnectForm extends HandlebarsApplicationMixin(ApplicationV2) {
+  static DEFAULT_OPTIONS = {
+    id: "quest-board-connect",
+    classes: ["quest-board"],
+    tag: "div",
+    window: { title: "QUESTBOARD.Title", icon: "fa-solid fa-link", resizable: false },
+    position: { width: 420 },
+    actions: {
+      pair: ConnectForm.#onPair,
+      forget: ConnectForm.#onForget,
+    },
+  };
+
+  static PARTS = {
+    body: { template: `modules/${ID}/templates/connect.hbs` },
+  };
+
+  async _prepareContext() {
+    return {
+      status: lastState.status,
+      statusText: statusText(lastState),
+      message: messageText(lastState),
+      campaign: game.settings.get(ID, "campaign"),
+      paired: Boolean(game.settings.get(ID, "token")),
+    };
+  }
+
+  _onFirstRender(context, options) {
+    super._onFirstRender?.(context, options);
+    formApp = this;
+  }
+
+  _onClose(options) {
+    super._onClose?.(options);
+    if (formApp === this) formApp = null;
+  }
+
+  _onRender(context, options) {
+    super._onRender?.(context, options);
+    const input = this.element.querySelector("#qb-code");
+    input?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        this.#pair();
+      }
+    });
+  }
+
+  #pair() {
+    const input = this.element.querySelector("#qb-code");
+    const raw = input?.value ?? "";
+    if (input) input.value = ""; // the code is never kept
+    link.pair(raw);
+  }
+
+  static #onPair() { this.#pair(); }
+  static #onForget() { link.forget(); }
+}
+
+// ---- The indicator under the players list --------------------------------
+
+function renderIndicator() {
+  // CHECK: v14's players list element id. v13 renders `#players`; the hook is
+  // "renderPlayers" in v13. If v14 renamed either, only this function and the
+  // hook name below need changing.
+  const host = document.getElementById("players");
+  if (!host) return;
+  let el = document.getElementById("quest-board-indicator");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "quest-board-indicator";
+    el.className = "qb-indicator";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    const dot = document.createElement("span");
+    dot.className = "qb-dot";
+    dot.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    label.className = "qb-label";
+    el.append(dot, label);
+    host.appendChild(el);
+  }
+  el.querySelector(".qb-dot").className = `qb-dot qb-${lastState.status}`;
+  el.querySelector(".qb-label").textContent = `${t("QUESTBOARD.Indicator.Label")}: ${statusText(lastState)}`;
+}
+
+function onChange(state) {
+  lastState = state;
+  renderIndicator();
+  formApp?.render();
+}
+
+// ---- Wiring ---------------------------------------------------------------
+
+Hooks.once("init", registerSettings);
+
+Hooks.once("ready", () => {
+  // Only a full Gamemaster holds a link (the server refuses anyone else).
+  if (game.user.role !== 4) return;
+
+  link = createLink({
+    WebSocket: globalThis.WebSocket,
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    now: () => Date.now(),
+    url: QB.server,
+    moduleVersion: QB.version,
+    isGM: () => game.user.role === 4,
+    role: () => game.user.role,
+    identity: () => ({
+      world: {
+        id: game.world.id,
+        title: game.world.title,
+        system_id: game.system.id,
+        system_version: game.system.version,
+        core_version: game.version,
+      },
+      user: { id: game.user.id, name: game.user.name, role: game.user.role },
+    }),
+    getToken: () => game.settings.get(ID, "token"),
+    setToken: (value) => game.settings.set(ID, "token", value),
+    setCampaign: (name) => game.settings.set(ID, "campaign", name),
+    onChange,
+    log: { debug: (msg) => console.debug(msg) },
+  });
+
+  // CHECK: "renderPlayers" is the v13 hook for the players list; v14 may name
+  // it differently. Rendering at ready as well keeps the indicator visible.
+  Hooks.on("renderPlayers", renderIndicator);
+  renderIndicator();
+  link.start();
+});

@@ -337,7 +337,7 @@ const SET = [
   ['recording', 'Recording, retention &amp; AI','record',      'What is recorded, how long it is kept, and which models do the work.', 'GM'],
   ['cwiki',     'Wiki',                         'wiki',        'Who may edit the campaign&rsquo;s pages, and how reputation is counted.',                       'GM'],
   ['packs',     'Content packs',                'rules',       'Rules and bestiary content loaded for this campaign only.',      'GM'],
-  ['foundry',   'Foundry',                      'table',       'The Foundry server this campaign talks to.',                     'GM'],
+  ['foundry',   'Foundry',                      'table',       'The Foundry world this campaign is paired with.',                     'GM'],
   ['archive',   'Archive, export &amp; delete', 'lock',        'Take a copy, put it away, or end it.',                           'GM exports · owner archives and deletes'],
 ];
 /* The Contents sub-list wants plain text, not entities -- tocList escapes. */
@@ -960,35 +960,70 @@ function licenceModal() {
 }
 
 /* ══ CAMP-16 · Foundry ═══════════════════════════════════════════════════ */
-/* Nothing exists today: four planned rows and no code at all. Drawn as it
-   would be once #5 and #6 land, because the Settings index already promises
-   the door and a reviewer will open it. */
+/* Redrawn 2026-11-07 for the module design (D333-D337, #5, #6): no address and
+   no key. The GM installs Quest Board's own Foundry module from this server's
+   manifest link, and pairs the world with a code; the module connects out, so
+   nothing here has to reach Foundry. States: o.state = 'new' | 'code' |
+   'connected' | 'closed'. o.player draws what a GM who is not the owner sees
+   (no Unpair). Scenes and maps (IS-321) wait for v5.1 (#689, D113). */
+function fdyInstall(open) {
+  return `<section class="sec sec--first">
+      <h2>${ic('add')} 1. Add the Quest Board module to Foundry</h2>
+      <p class="muted" style="max-width: 62ch">In Foundry&rsquo;s setup screen, open Add-on Modules, choose Install Module,
+        and paste this link into Manifest URL. It is this server&rsquo;s own copy, so it always matches this version of Quest Board.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-2)">
+        <input class="field" readonly value="https://questboard.example/api/foundry/module.json" aria-label="Manifest URL" style="max-width: 30rem; font-family: var(--mono); font-size: var(--step--1)">
+        ${b('Copy')}</div>
+      <p class="faint" style="font-size: var(--step--1); margin-top: var(--sp-2)">Then turn it on in your world&rsquo;s Manage Modules. It needs Foundry 14.</p>
+    </section>`;
+}
+function fdyCode(made, again) {
+  return `<section class="sec">
+      <h2>${ic('invite')} ${again ? 'Pair another GM' : '2. Pair your world'}</h2>
+      ${made
+        ? `<p class="muted" style="max-width: 62ch">In Foundry, open Game Settings, then Quest Board, and type this code.</p>
+           <p style="font: 600 var(--step-2)/1.2 var(--mono); letter-spacing: .12em; margin: var(--sp-3) 0" aria-label="Pairing code A B C D, E F G H">ABCD-EFGH</p>
+           <p class="faint" style="font-size: var(--step--1)">It works once, for the next 10 minutes. Each GM who opens the world pairs once, with their own code.</p>
+           <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Copy')}${b('Make a new code', { ghost: true })}</div>`
+        : `<p class="muted" style="max-width: 62ch">${again
+            ? 'Another GM who opens the world in Foundry pairs once, with a code of their own.'
+            : 'With the module on, make a code here and type it into Foundry. Only a Foundry Gamemaster can pair.'}</p>
+           <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Get a code', { primary: !again })}</div>`}
+    </section>`;
+}
+function fdyWorld(o) {
+  const on = o.state === 'connected';
+  const status = on
+    ? `<p>${ic('good')} <b>Connected</b> &middot; Ryan&rsquo;s browser holds the link<span class="faint"> &middot; 1 more GM waiting</span></p>`
+    : `<p>${ic('warning')} <b>Not connected:</b> open the world in Foundry.<span class="faint"> Last seen yesterday at 22:40.</span></p>`;
+  const gms = [
+    ['Ryan', 'Paired by you on 7 Nov', on ? 'Holds the link' : 'Last seen yesterday', false],
+    ['Test-GM', 'Paired by Sam Okafor on 7 Nov', on ? 'Waiting' : 'Last seen 3 days ago', !o.player],
+  ];
+  return `<section class="sec sec--first">
+      <h2>${ic('table')} The Amberwake Accord</h2>
+      <p class="faint" style="font-size: var(--step--1)">Pathfinder 2e 8.7.0 &middot; Foundry 14.369 &middot; module 5.0.0</p>
+      <div style="margin-top: var(--sp-3)" role="status">${status}</div>
+    </section>
+    <section class="sec">
+      <h2>${ic('gm')} Foundry GMs paired</h2>
+      <ul class="pairs">${gms.map(([n, by, st, rm]) => `<li class="pair"><span class="pair__scene">${n}</span><span class="pair__map">${by} &middot; ${st}</span>${rm || n === 'Ryan' ? b('Remove', { ghost: true }) : ''}</li>`).join('')}</ul>
+      <p class="faint" style="font-size: var(--step--1); margin-top: var(--sp-2)">Only one GM&rsquo;s browser holds the link at a time. When it closes, the next one takes over.</p>
+    </section>
+    ${fdyCode(false, true)}
+    ${o.player ? '' : `<section class="sec sec--danger">
+      <h2>${ic('warning')} Unpair this world</h2>
+      <p class="muted" style="max-width: 62ch">Every GM&rsquo;s pairing goes, and Foundry stops hearing from Quest Board until
+        the world is paired again. Nothing in Foundry is deleted.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)">${b('Unpair&hellip;', { danger: true })}</div>
+    </section>`}`;
+}
 function foundryDoc(o) {
   o = o || {};
-  return setDoc('foundry',
-    'If you run a Foundry server, Quest Board can talk to it &mdash; so a monster you look up here is the one on the map there.',
-    `<section class="sec sec--first">
-      <form class="form" onsubmit="return false">
-        <div class="form__row"><label class="form__lab" for="fu">Your Foundry</label>
-          <input class="field" id="fu" value="${o.blank ? '' : 'https://foundry.amberwake.example'}" placeholder="https://foundry.example.com">
-          <div class="form__hint">The address you open Foundry at. It has to be reachable from wherever Quest Board runs, which is not always the same as from your desk.</div></div>
-        <div class="form__row"><label class="form__lab" for="fk">Key</label>
-          <input class="field" id="fk" type="password" value="${o.blank ? '' : '&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;'}" placeholder="No key set">
-          <div class="form__hint">${ic('lock')} ${o.blank ? 'Made in Foundry, under the Quest Board module.' : 'A key is set. It is never shown again — replace it or remove it, but you cannot read it back.'}</div>
-          ${o.blank ? '' : `<div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Remove the key</button></div>`}</div>
-        <div class="form__row"><label class="form__lab" for="fs">System over there</label>
-          <select class="field" id="fs" style="max-width: 24rem"><option selected>Pathfinder 2e (pf2e)</option><option>D&amp;D 5e (dnd5e)</option></select>
-          <div class="form__hint">Guessed from this campaign&rsquo;s game system. Change it if your Foundry world uses another.</div></div>
-        <div class="row-wrap">
-          <button type="button" class="btn btn--sm">Test it</button>
-          ${o.fail
-            ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Reached the server, but the key was refused. Check it is the Quest Board module&rsquo;s key and not a user&rsquo;s.</span>`
-            : o.blank ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Answered · Foundry v12 · world &ldquo;Amberwake&rdquo; · pf2e</span>`}
-        </div>
-        <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
-      </form>
-    </section>
-    ${pairsSec(o)}`, o);
+  const st = o.state || 'new';
+  const lead = 'Pair a Foundry world with this campaign, so what you prepare here can go straight to your table there.';
+  const body = (st === 'new' || st === 'code') ? fdyInstall() + fdyCode(st === 'code') : fdyWorld(o);
+  return setDoc('foundry', lead, body, o);
 }
 /* IS-321 (D33): a scene can be paired with a Foundry map, both ways. One of
    each state: paired, not paired, a paired map Foundry no longer has -- and,
@@ -1571,17 +1606,20 @@ SECTIONS.push(`<section class="screen" id="camp15">
 /* ══ CAMP-16 ═════════════════════════════════════════════════════════════ */
 SECTIONS.push(`<section class="screen" id="camp16">
   <div class="screen__head"><span class="sid">CAMP-16</span><h2>Foundry</h2></div>
-  <p class="screen__cap">Four planned rows and <b>no code at all</b> &mdash; #5 and #6 have not started. Drawn as it
-    would be once they land, because the Settings index already promises the door and a reviewer will open it.</p>
+  <p class="screen__cap"><b>Redrawn for v5.0 (#5, #6), 7 Nov.</b> There is no address or key any more (D333): Quest Board&rsquo;s
+    own Foundry module connects out from the GM&rsquo;s open world, paired with a code. It worked on The Amberwake Accord
+    in the D337 test (#4). Scenes and maps (IS-321) come in v5.1 (#689).</p>
   <div class="grid grid--wide">
-    ${shot('Connected', 'The test says what it found, not just that it worked — the version and the world, which is how you tell you have pointed it at the right server. Below it are the scenes and maps D33 pairs, one of each state (IS-321).',
-      appPage({ viewer: 'gm', set: 'foundry', setName: 'Foundry' }, foundryDoc({})), 'shot--page')}
-    ${shot('Refused', 'An error you can act on. &ldquo;Connection failed&rdquo; would send someone to check their firewall when the address was fine.',
-      appPage({ viewer: 'gm', set: 'foundry', setName: 'Foundry' }, foundryDoc({ fail: true })), 'shot--page')}
+    ${shot('Not paired yet', 'Where every campaign starts. Two steps, in the order they happen: the module first, then the code.',
+      appPage({ viewer: 'gm', set: 'foundry', setName: 'Foundry' }, foundryDoc({ state: 'new' })), 'shot--page')}
+    ${shot('A code made', 'Big enough to read across a room and type into another window. It works once, for ten minutes, and making a new one does not cancel it.',
+      appPage({ viewer: 'gm', set: 'foundry', setName: 'Foundry' }, foundryDoc({ state: 'code' })), 'shot--page')}
   </div>
   <div class="grid grid--wide">
-    ${shot('Nothing set up yet', 'Where every group starts, and where a group stays until someone pastes an address in. It has to read as an invitation rather than as a feature that is missing.',
-      appPage({ viewer: 'gm', set: 'foundry', setName: 'Foundry' }, foundryDoc({ blank: true })), 'shot--page')}
+    ${shot('Paired and connected', 'Seen by the owner. The world, its system and versions, who holds the link and who is waiting behind them (D336: any GM pairs, the owner unpairs). The owner may remove any GM; another GM only the ones they paired.',
+      appPage({ viewer: 'gm', set: 'foundry', setName: 'Foundry' }, foundryDoc({ state: 'connected' })), 'shot--page')}
+    ${shot('Paired, world closed', 'Seen by a GM who is not the owner: no Unpair, and Remove only on the GM they paired. A health check could not reach a closed world, so this says when it was last seen and what to do.',
+      appPage({ viewer: 'gm', set: 'foundry', setName: 'Foundry' }, foundryDoc({ state: 'closed', player: true })), 'shot--page')}
   </div>
 </section>`);
 

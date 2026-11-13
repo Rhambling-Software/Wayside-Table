@@ -2072,8 +2072,8 @@ _Today:_ new (#5, #6)
 - **Who:** GM only.
 - **Devices:** no rows exist yet to show a device split.
 - **Reached from:** Campaign Contents → Settings → Foundry (new, #5/#6).
-- **In Design A:** not drawn; nothing is placed on it yet — introduced by #5/#6, no feature exists today.
-- **States to mock:** connection fields unset vs. set (server URL, API key, system selector); the stored API key is write-only and never returned by the API once set; "Test connection" pass vs. fail with an actionable error message.
+- **In Design A:** drawn on lane 2b (redrawn 2026-11-07 for D333: pairing, not an address and key).
+- **States to mock:** not paired; a code made; paired and connected (holder, GMs waiting); paired with the world closed (last seen); the owner's Unpair; a GM who is not the owner (no Unpair, Remove only on the GMs they paired).
 - **Opens:** nothing defined yet.
 - **Decided (D33, 2026-09-17):** a scene can be **paired with a Foundry map**, in both directions (#689): switching the map in Foundry brings up that scene’s cards, and opening the scene in Quest Board loads the map. This is the argument that made scenes an entity rather than a string, and it is what #16’s speculative Phase 4 hooks attach to. `IS-321`.
 - **Decided (D113, 2026-09-25):** lane 5 builds scenes as entities (D33) but adds **no `foundry_map_ref` column yet**; v5.0.0's Foundry connection (#5, #6) adds it alongside the connection itself, once there is a use for it. `IS-321`'s map mark is deferred until then.
@@ -2082,10 +2082,10 @@ _Today:_ new (#5, #6)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
-| IS-268 | Campaign settings: Foundry server URL, API key, system selector fields | GM | #5 | — |
-| IS-269 | GM sets and clears the stored Foundry API key (never returned by the API) | GM | #5 | — |
-| IS-270 | "Test connection" action in campaign Foundry settings | GM | #6 | — |
-| IS-271 | Clear pass/fail result with an actionable error message | GM | #6 | pass / fail |
+| IS-268 | Add the Quest Board module to Foundry: this server's own manifest link with Copy (D334) | GM | #5 | Foundry 14 only; built in #5 |
+| IS-269 | Pair the world with a code: 8 characters, once, for 10 minutes; each Foundry GM pairs once; one world per campaign (D333, D336) | GM | #5 | not paired / a code made / a code refused (in Foundry) / another world already paired; built in #5 |
+| IS-270 | The paired world and its link: name, system and versions, Connected (whose browser holds it, how many wait) or Not connected with last seen (D335) | GM | #6 | connected / standby / world closed; built in #5 |
+| IS-271 | The paired Foundry GMs, Remove one (the owner, or whoever paired them), and Unpair the world (the owner) | GM, owner | #5 | owner / another GM; built in #5 |
 | IS-321 | A scene can be paired with a Foundry map, in both directions: switching the map in Foundry brings up that scene’s cards, and opening the scene in Quest Board loads the map | GM | #689 (D33); gives #16’s speculative Phase 4 hooks (`IS-266`, `IS-267`) something on the Quest Board side to attach to; depends on #5/#6’s connection | unpaired; paired; the paired map missing from Foundry; Foundry not connected at all · also: TABLE-1 |
 
 <a id="camp-17"></a>

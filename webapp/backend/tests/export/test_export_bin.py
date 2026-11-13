@@ -2368,6 +2368,10 @@ LEDGER: dict[str, Filtered | Travels | IntoTheBin | NotExported] = {
     "generation_results": NotExported("Workbench runs never travel (#830)."),
     "reputation_changes": NotExported("The party's standing is not in the file."),
     "downtime_entries": NotExported("Downtime is not in the file."),
+    "foundry_tokens": NotExported(
+        "A Foundry pairing belongs to this server, not the campaign's content: "
+        "its tokens (revoked or not) never travel, and a copy pairs anew (#5)."
+    ),
 }
 
 

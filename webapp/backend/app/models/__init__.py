@@ -190,6 +190,11 @@ from app.models.fact_suggestion import (
 
 from app.models.name_offer import NameOffer as NameOffer  # noqa: F401
 
+from app.models.foundry import (
+    FoundryToken as FoundryToken,
+    FoundryWorld as FoundryWorld,
+)  # noqa: F401
+
 # Last, once every model is mapped: registers the before-flush hook that gives
 # a new session its number (#760, D86), wherever in the app it was made.
 import app.services.session_numbering  # noqa: E402,F401

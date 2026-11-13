@@ -116,10 +116,8 @@ const CampaignAnalytics = lazy(() => import("./pages/CampaignAnalytics.jsx"));
 // Settings: the index, and a page per section (CAMP-9…17, lane 3). Each
 // section keeps its own address, which is what makes it linkable, makes Back
 // work, and makes the unsaved-changes prompt fire at all — `SH-036` only
-// triggers on a change of pathname (`IS-310`, D22). The two sections with no
-// server behind them — the wiki's rules and Foundry — are deliberately not
-// mounted: an address that does not exist says so (PUB-7) rather than drawing
-// an empty page.
+// triggers on a change of pathname (`IS-310`, D22). Foundry (CAMP-16, #5) is
+// the last one mounted.
 const CampaignSettings = lazy(() => import("./pages/CampaignSettings.jsx"));
 const CampaignSettingsGeneral = lazy(() => import("./pages/CampaignSettingsGeneral.jsx"));
 const CampaignSettingsInvites = lazy(() => import("./pages/CampaignSettingsInvites.jsx"));
@@ -131,6 +129,7 @@ const CampaignSettingsArchive = lazy(() => import("./pages/CampaignSettingsArchi
 // Settings → Wiki (CAMP-14, lane 8 PR P3): who may edit, the templates, reputation.
 const CampaignSettingsWiki = lazy(() => import("./pages/CampaignSettingsWiki.jsx"));
 const CampaignSettingsFiles = lazy(() => import("./pages/CampaignSettingsFiles.jsx"));
+const CampaignSettingsFoundry = lazy(() => import("./pages/CampaignSettingsFoundry.jsx"));
 const CampaignSettingsCalendar = lazy(() => import("./pages/CampaignSettingsCalendar.jsx"));
 // The editor and a new page (WIKI-7, WIKI-8, lane 8 PR P3, #734), replacing
 // `WikiArticle.jsx`'s edit form and `WikiNewEntry.jsx` (both deleted); and
@@ -465,6 +464,7 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/settings/packs" element={<CampaignSettingsPacks />} />
       <Route path="/campaigns/:id/settings/archive" element={<CampaignSettingsArchive />} />
       <Route path="/campaigns/:id/settings/wiki" element={<CampaignSettingsWiki />} />
+      <Route path="/campaigns/:id/settings/foundry" element={<CampaignSettingsFoundry />} />
       <Route path="/campaigns/:id/settings/files" element={<CampaignSettingsFiles />} />
       <Route path="/campaigns/:id/settings/calendar" element={<CampaignSettingsCalendar />} />
       {/* D47 split the old `/wiki` page in two: the story and the timeline are

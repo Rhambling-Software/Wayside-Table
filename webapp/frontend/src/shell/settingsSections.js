@@ -116,12 +116,11 @@ export const SETTINGS_SECTIONS = [
     id: "foundry",
     label: "Foundry",
     icon: "table",
-    summary: "The Foundry server this campaign talks to.",
+    summary: "The Foundry world this campaign is paired with.",
     who: "GM",
-    // Deliberately not built (CAMP-16): no Foundry fields on the campaign, no
-    // Foundry router, and scenes are not yet things a map could be paired
-    // with (#689, D33). D36: a Foundry action is never a dead button.
-    built: false,
+    // Built in #5 and #6: the Quest Board module and a pairing code (D333),
+    // no address and no key.
+    built: true,
   },
   {
     id: "archive",

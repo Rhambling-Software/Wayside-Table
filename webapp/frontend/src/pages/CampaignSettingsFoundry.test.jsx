@@ -1,0 +1,284 @@
+/**
+ * Settings → Foundry (CAMP-16), with the server stubbed.
+ *
+ * The four states lane 2b drew (not paired, a code made, connected, world
+ * closed), who may remove whom and who may unpair, the code's failure, the
+ * clipboard, and the polling that follows the page being shown or hidden.
+ */
+
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+import CampaignSettingsFoundry, { spellCode } from "./CampaignSettingsFoundry.jsx";
+
+const api = vi.hoisted(() => ({ fetchCampaign: vi.fn(), fetchCampaigns: vi.fn() }));
+const fdy = vi.hoisted(() => ({
+  fetchFoundry: vi.fn(),
+  makePairingCode: vi.fn(),
+  removeFoundryGm: vi.fn(),
+  unpairFoundry: vi.fn(),
+}));
+const auth = vi.hoisted(() => ({ user: { id: "u-ryan", display_name: "Ryan" } }));
+
+vi.mock("../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
+vi.mock("../api/foundry.js", () => fdy);
+vi.mock("../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: auth.user }) }));
+
+const CAMPAIGN = "c1";
+const URL_ = "https://questboard.example/api/foundry/module.json";
+const WORLD = {
+  world_id: "w",
+  world_title: "The Amberwake Accord",
+  system_id: "pf2e",
+  system_version: "8.7.0",
+  core_version: "14.369",
+  module_version: "5.0.0",
+  paired_at: "2026-11-07T10:00:00Z",
+  last_seen_at: null,
+};
+const ME = { id: "u-ryan", display_name: "Ryan" };
+const SAM = { id: "u-sam", display_name: "Sam Okafor" };
+const gm = (id, name, by, last = null) => ({
+  id,
+  foundry_user_name: name,
+  paired_by: by,
+  created_at: "2026-11-07T10:00:00Z",
+  last_seen_at: last,
+});
+const RYAN_GM = gm("t1", "Ryan", ME);
+const TEST_GM = gm("t2", "Test-GM", SAM);
+
+const status = (over = {}) => ({
+  world: null,
+  link: { state: "not_connected", holder: null, standby: 0 },
+  gms: [],
+  module: { manifest_url: URL_, version: "5.0.0" },
+  can_unpair: true,
+  ...over,
+});
+const connected = (over = {}) =>
+  status({
+    world: WORLD,
+    link: { state: "connected", holder: { foundry_user_name: "Ryan", since: "x" }, standby: 1 },
+    gms: [RYAN_GM, TEST_GM],
+    ...over,
+  });
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={[`/campaigns/${CAMPAIGN}/settings/foundry`]}>
+      <Routes>
+        <Route path="/campaigns/:id/settings/foundry" element={<CampaignSettingsFoundry />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+let writeText;
+beforeEach(() => {
+  api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "gm" }]);
+  api.fetchCampaign.mockResolvedValue({
+    id: CAMPAIGN,
+    name: "The Amberwake Accord",
+    is_owner: true,
+    owner: ME,
+  });
+  fdy.fetchFoundry.mockResolvedValue(status());
+  fdy.makePairingCode.mockResolvedValue({ code: "ABCD-EFGH", expires_at: "x" });
+  fdy.removeFoundryGm.mockResolvedValue(undefined);
+  fdy.unpairFoundry.mockResolvedValue(undefined);
+  writeText = vi.fn().mockResolvedValue(undefined);
+});
+
+/** setup() installs its own clipboard, so ours goes in after it. */
+function setup() {
+  const user = userEvent.setup();
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  return user;
+}
+
+/** The paired page has drawn (the loading line is a status too). */
+const paired = () => screen.findByText("Foundry GMs paired");
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.useRealTimers();
+});
+
+describe("Foundry · not paired", () => {
+  it("draws both steps and copies the manifest link", async () => {
+    const user = setup();
+    renderPage();
+    expect(await screen.findByText("1. Add the Quest Board module to Foundry")).toBeInTheDocument();
+    expect(screen.getByText("2. Pair your world")).toBeInTheDocument();
+    expect(screen.getByLabelText("Manifest URL")).toHaveValue(URL_);
+    await user.click(screen.getByRole("button", { name: "Copy the manifest link" }));
+    expect(writeText).toHaveBeenCalledWith(URL_);
+  });
+
+  it("makes a code, spells it out, and copies it", async () => {
+    const user = setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Get a code" }));
+    const code = await screen.findByRole("img", { name: "Pairing code A B C D, E F G H" });
+    expect(code).toHaveTextContent("ABCD-EFGH");
+    expect(fdy.makePairingCode).toHaveBeenCalledWith(CAMPAIGN);
+    expect(
+      screen.getByText(/It works once, for the next 10 minutes\./),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy the code" }));
+    expect(writeText).toHaveBeenCalledWith("ABCD-EFGH");
+    await user.click(screen.getByRole("button", { name: "Make a new code" }));
+    await waitFor(() => expect(fdy.makePairingCode).toHaveBeenCalledTimes(2));
+  });
+
+  it("shows the server's sentence when a code cannot be made", async () => {
+    const user = setup();
+    fdy.makePairingCode.mockRejectedValue(
+      Object.assign(new Error("Too many codes. Wait a minute."), { status: 429 }),
+    );
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Get a code" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many codes. Wait a minute.");
+  });
+
+  it("falls back to the plain sentence on a server error", async () => {
+    const user = setup();
+    fdy.makePairingCode.mockRejectedValue(Object.assign(new Error("boom"), { status: 500 }));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Get a code" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not make a pairing code just now. Try again in a moment.",
+    );
+  });
+});
+
+describe("Foundry · paired", () => {
+  it("connected: names the holder, the waiting GM (singular) and each row", async () => {
+    fdy.fetchFoundry.mockResolvedValue(connected());
+    renderPage();
+    await paired();
+    const live = screen.getByRole("status");
+    expect(live).toHaveTextContent("Connected · Ryan’s browser holds the link · 1 more GM waiting");
+    expect(screen.getByText("The Amberwake Accord")).toBeInTheDocument();
+    const rows = screen.getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("RyanPaired by you on");
+    expect(rows[0]).toHaveTextContent("Holds the link");
+    expect(rows[1]).toHaveTextContent("Paired by Sam Okafor on");
+    expect(rows[1]).toHaveTextContent("Waiting");
+    expect(screen.getByText("Pair another GM")).toBeInTheDocument();
+  });
+
+  it("says GMs (plural) from two up, and nothing at none", async () => {
+    fdy.fetchFoundry.mockResolvedValue(
+      connected({ link: { state: "connected", holder: { foundry_user_name: "Ryan" }, standby: 2 } }),
+    );
+    const { unmount } = renderPage();
+    await paired();
+    expect(screen.getByRole("status")).toHaveTextContent("· 2 more GMs waiting");
+    unmount();
+    fdy.fetchFoundry.mockResolvedValue(
+      connected({ link: { state: "connected", holder: { foundry_user_name: "Ryan" }, standby: 0 } }),
+    );
+    renderPage();
+    await paired();
+    expect(screen.getByRole("status")).toHaveTextContent("Connected · Ryan’s browser holds the link");
+    expect(screen.getByRole("status")).not.toHaveTextContent("waiting");
+  });
+
+  it("world closed: says so, with last seen only when known", async () => {
+    const seen = new Date(Date.now() - 3 * 3600 * 1000).toISOString();
+    fdy.fetchFoundry.mockResolvedValue(
+      connected({
+        world: { ...WORLD, last_seen_at: seen },
+        link: { state: "not_connected", holder: null, standby: 0 },
+        gms: [gm("t1", "Ryan", ME, seen)],
+      }),
+    );
+    const { unmount } = renderPage();
+    await paired();
+    const live = screen.getByRole("status");
+    expect(live).toHaveTextContent("Not connected: open the world in Foundry. Last seen 3 hours ago.");
+    expect(screen.getByRole("listitem")).toHaveTextContent("Last seen 3 hours ago");
+    unmount();
+    fdy.fetchFoundry.mockResolvedValue(
+      connected({ link: { state: "not_connected", holder: null, standby: 0 } }),
+    );
+    renderPage();
+    await paired();
+    expect(screen.getByRole("status")).toHaveTextContent("Not connected: open the world in Foundry.");
+    expect(screen.getByRole("status")).not.toHaveTextContent("Last seen");
+  });
+
+  it("an unknown pairer shows just the date", async () => {
+    fdy.fetchFoundry.mockResolvedValue(connected({ gms: [gm("t9", "Orphan", null)] }));
+    renderPage();
+    const row = await screen.findByRole("listitem");
+    expect(row).toHaveTextContent(/^OrphanPaired on .+ · WaitingRemove$/);
+    expect(row).not.toHaveTextContent("Paired by");
+  });
+
+  it("the owner removes any GM, then the status is read again", async () => {
+    const user = setup();
+    fdy.fetchFoundry.mockResolvedValue(connected());
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Remove Test-GM" }));
+    expect(fdy.removeFoundryGm).toHaveBeenCalledWith(CAMPAIGN, "t2");
+    await waitFor(() => expect(fdy.fetchFoundry).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: "Remove Ryan" })).toBeInTheDocument();
+  });
+
+  it("a GM who is not the owner removes only the ones they paired, and cannot unpair", async () => {
+    fdy.fetchFoundry.mockResolvedValue(connected({ can_unpair: false }));
+    renderPage();
+    await paired();
+    expect(screen.getByRole("button", { name: "Remove Ryan" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove Test-GM" })).toBeNull();
+    expect(screen.queryByText("Unpair this world")).toBeNull();
+  });
+
+  it("unpair asks first, then calls the endpoint and reads the status again", async () => {
+    const user = setup();
+    fdy.fetchFoundry.mockResolvedValueOnce(connected());
+    fdy.fetchFoundry.mockResolvedValue(status());
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Unpair…" }));
+    expect(fdy.unpairFoundry).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Unpair" }));
+    expect(fdy.unpairFoundry).toHaveBeenCalledWith(CAMPAIGN);
+    expect(await screen.findByText("1. Add the Quest Board module to Foundry")).toBeInTheDocument();
+  });
+});
+
+describe("Foundry · polling", () => {
+  it("asks every 15 seconds while visible, and stops while hidden", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fdy.fetchFoundry.mockResolvedValue(connected());
+    renderPage();
+    await paired();
+    const base = fdy.fetchFoundry.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15000);
+    });
+    expect(fdy.fetchFoundry.mock.calls.length).toBe(base + 1);
+
+    let state = "hidden";
+    Object.defineProperty(document, "visibilityState", { get: () => state, configurable: true });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+    expect(fdy.fetchFoundry.mock.calls.length).toBe(base + 1);
+
+    state = "visible";
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(fdy.fetchFoundry.mock.calls.length).toBe(base + 2);
+    delete document.visibilityState;
+  });
+});
+
+it("spells a code half by half", () => {
+  expect(spellCode("ABCD-EFGH")).toBe("A B C D, E F G H");
+});
