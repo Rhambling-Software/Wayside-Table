@@ -1,0 +1,1 @@
+- **[webapp] A "From Foundry" timeline on a played session's page (#1382).** When Foundry recorded play, the session shows its rolls, attacks, saves, chat and bookmarks as lines at their time; GM-only lines are marked and shown to GMs only, and on the Review tab a line's time opens the transcript at that second.

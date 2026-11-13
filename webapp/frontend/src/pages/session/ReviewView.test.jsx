@@ -51,6 +51,7 @@ vi.mock("../../api/sessions.js", () => ({
   fetchSession: vi.fn(),
   fetchAttendance: vi.fn(),
   fetchSessionEventLog: vi.fn(),
+  fetchSessionPlay: vi.fn(),
   fetchPendingCorrections: vi.fn(),
   fetchEventPeople: vi.fn(),
   discardPendingCorrections: vi.fn(),
