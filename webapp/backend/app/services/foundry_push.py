@@ -794,7 +794,9 @@ async def apply_result(
         cmd.status = "failed"
         cmd.error_code = code if code in RESULT_ERROR_CODES else "foundry_error"
         error = msg.get("error")
-        cmd.error = clean_text(error if isinstance(error, str) else "")[:ERROR_MAX] or None
+        cmd.error = (
+            clean_text(error if isinstance(error, str) else "")[:ERROR_MAX] or None
+        )
         return cmd
 
     cmd.status = "done"
