@@ -1,0 +1,461 @@
+"""Foundry member sync: the world's player characters and who they are (#7, #8).
+
+Contract: ``docs/design/foundry-members.md``. The holder's module sends a
+snapshot of the world's player characters; this module validates it again (the
+browser is not trusted), replaces the world's rows in one transaction, links
+each actor to a character by name, and answers the three routes and the
+members list.
+
+Nothing in here logs a name, an owner or a value: only counts.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from redis.exceptions import RedisError
+from sqlalchemy import delete, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.foundry.adapters import MemberField, MemberSummary
+from app.foundry.text import clean_text
+from app.models.campaign_character import CampaignCharacter
+from app.models.foundry import FoundryActor
+from app.services import foundry_push
+
+logger = logging.getLogger(__name__)
+
+# ── Caps from the contract ───────────────────────────────────────────────────
+
+MAX_ACTORS = 50
+MAX_FIELDS = 20
+MAX_OWNERS = 10
+ID_MAX = 64
+NAME_MAX = 200
+OWNER_MAX = 100
+VALUE_MAX = 200
+WANT_TTL_SECONDS = 300
+
+#: The shape of a path the module may read. The module checks it again.
+PATH_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.]{0,99}$")
+
+MSG_NOT_OPEN = (
+    "The Foundry world isn't open. Open it, and the characters refresh by themselves."
+)
+MSG_ASKED = "Asked the world for its characters."
+MSG_UNSUPPORTED = "This campaign's game system can't list its Foundry characters yet."
+
+
+class MemberError(Exception):
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+def want_actors_key(campaign_id: uuid.UUID | str) -> str:
+    return f"qb:foundry:want-actors:{campaign_id}"
+
+
+# ── The request ──────────────────────────────────────────────────────────────
+
+
+def request_frame(fields: list[MemberField]) -> dict | None:
+    """The ``request`` frame for the holder, or None when there is nothing to
+    ask (no fields, too many, or a path that fails the shape check)."""
+    if not fields or len(fields) > MAX_FIELDS:
+        return None
+    if any(not PATH_RE.match(f.path) for f in fields):
+        return None
+    return {
+        "type": "request",
+        "name": "actors",
+        "fields": [{"key": f.key, "path": f.path} for f in fields],
+    }
+
+
+async def ask_for_actors(redis, campaign_id: uuid.UUID) -> None:
+    """A Refresh: leave a note for whichever worker holds the socket, and wake it.
+    Raises ``RedisError`` if the note cannot be left."""
+    await redis.set(want_actors_key(campaign_id), "1", ex=WANT_TTL_SECONDS)
+    await foundry_push.publish_nudge(redis, campaign_id)
+
+
+async def take_want(redis, campaign_id: uuid.UUID) -> bool:
+    """The holder's drain: was a Refresh asked for? Clears the note."""
+    try:
+        return await redis.getdel(want_actors_key(campaign_id)) is not None
+    except RedisError:
+        logger.warning("Foundry actors request note could not be read")
+        return False
+
+
+# ── Validating what the module sent ──────────────────────────────────────────
+
+
+def _clean_value(value: Any) -> tuple[bool, Any]:
+    """(keep, value): a string (cut), a finite number or null; nothing else."""
+    if value is None:
+        return True, None
+    if isinstance(value, bool):
+        return False, None
+    if isinstance(value, str):
+        return True, clean_text(value)[:VALUE_MAX]
+    if isinstance(value, (int, float)):
+        if isinstance(value, float) and not math.isfinite(value):
+            return False, None
+        return True, value
+    return False, None
+
+
+def validate_snapshot(data: Any, field_keys: set[str]) -> list[dict] | None:
+    """The actors in an ``actors`` event's data, cleaned; None when the event
+    as a whole is malformed or too big (nothing is stored then). An actor entry
+    that is itself unusable is skipped, the rest are kept."""
+    if not isinstance(data, dict):
+        return None
+    raw = data.get("actors")
+    if not isinstance(raw, list) or len(raw) > MAX_ACTORS:
+        return None
+    out: list[dict] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        doc_id, name = item.get("id"), item.get("name")
+        if not isinstance(doc_id, str) or not isinstance(name, str):
+            continue
+        doc_id, name = clean_text(doc_id), clean_text(name)
+        if not 0 < len(doc_id) <= ID_MAX:
+            continue
+        if not name.strip() or doc_id in seen:
+            continue
+        owners: list[str] = []
+        raw_owners = item.get("owners")
+        if isinstance(raw_owners, list):
+            for o in raw_owners:
+                if isinstance(o, str) and len(owners) < MAX_OWNERS:
+                    o = clean_text(o)
+                    if o.strip():
+                        owners.append(o[:OWNER_MAX])
+        values: dict[str, Any] = {}
+        raw_values = item.get("values")
+        if isinstance(raw_values, dict):
+            for key in field_keys:
+                if key in raw_values:
+                    keep, v = _clean_value(raw_values[key])
+                    if keep:
+                        values[key] = v
+        seen.add(doc_id)
+        out.append(
+            {
+                "document_id": doc_id,
+                "name": name.strip()[:NAME_MAX],
+                "owners": owners,
+                "values": values,
+            }
+        )
+    return out
+
+
+# ── Storing it ───────────────────────────────────────────────────────────────
+
+
+def _norm(name: str | None) -> str:
+    return (name or "").strip().casefold()
+
+
+async def store_snapshot(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    world_id: uuid.UUID,
+    actors: list[dict],
+    now: datetime,
+) -> int:
+    """Replace the world's rows with *actors* and auto-link. Does not commit.
+    Returns how many characters were linked by this snapshot."""
+    ids = [a["document_id"] for a in actors]
+    gone = delete(FoundryActor).where(FoundryActor.world_id == world_id)
+    if ids:
+        gone = gone.where(FoundryActor.document_id.not_in(ids))
+    await db.execute(gone)
+    if actors:
+        stmt = pg_insert(FoundryActor).values(
+            [
+                {
+                    "id": uuid.uuid4(),
+                    "campaign_id": campaign_id,
+                    "world_id": world_id,
+                    "document_id": a["document_id"],
+                    "name": a["name"],
+                    "owners": a["owners"],
+                    "values": a["values"],
+                    "synced_at": now,
+                }
+                for a in actors
+            ]
+        )
+        stmt = stmt.on_conflict_do_update(
+            constraint="uq_foundry_actors_world_document",
+            set_={
+                "campaign_id": stmt.excluded.campaign_id,
+                "name": stmt.excluded.name,
+                "owners": stmt.excluded.owners,
+                "values": stmt.excluded["values"],
+                "synced_at": stmt.excluded.synced_at,
+            },
+        )
+        await db.execute(stmt)
+    return await auto_link(db, campaign_id, actors)
+
+
+async def auto_link(
+    db: AsyncSession, campaign_id: uuid.UUID, actors: list[dict]
+) -> int:
+    """Link each actor no character holds yet to the one character whose name
+    (or a "heard as" name) equals the actor's, ignoring case and surrounding
+    spaces. Two characters for one actor, or two actors for one character, mean
+    no link. Never touches a link that exists (so never a ``gm`` link)."""
+    chars = (
+        (
+            await db.execute(
+                select(CampaignCharacter)
+                .where(CampaignCharacter.campaign_id == campaign_id)
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    taken = {c.foundry_document_id for c in chars if c.foundry_document_id}
+    free = [c for c in chars if not c.foundry_document_id]
+    names = {
+        c.id: {n for n in [_norm(c.name), *(_norm(h) for h in c.heard_as or [])] if n}
+        for c in free
+    }
+    todo = [a for a in actors if a["document_id"] not in taken]
+    matches: dict[str, list[CampaignCharacter]] = {}
+    for a in todo:
+        key = _norm(a["name"])
+        matches[a["document_id"]] = [c for c in free if key and key in names[c.id]]
+    claims: dict[uuid.UUID, int] = {}
+    for found in matches.values():
+        for c in found:
+            claims[c.id] = claims.get(c.id, 0) + 1
+    linked = 0
+    for a in todo:
+        found = matches[a["document_id"]]
+        if len(found) == 1 and claims[found[0].id] == 1:
+            found[0].foundry_document_id = a["document_id"]
+            found[0].foundry_link_source = "auto"
+            linked += 1
+    if linked:
+        await db.flush()
+    return linked
+
+
+async def clear_links(db: AsyncSession, campaign_id: uuid.UUID) -> None:
+    """Unpairing: the campaign's characters no longer point at any actor."""
+    await db.execute(
+        update(CampaignCharacter)
+        .where(
+            CampaignCharacter.campaign_id == campaign_id,
+            CampaignCharacter.foundry_document_id.is_not(None),
+        )
+        .values(foundry_document_id=None, foundry_link_source=None)
+    )
+
+
+async def snapshot_rows(db: AsyncSession, campaign_id: uuid.UUID) -> list[FoundryActor]:
+    return list(
+        (
+            await db.execute(
+                select(FoundryActor)
+                .where(FoundryActor.campaign_id == campaign_id)
+                .order_by(FoundryActor.name, FoundryActor.document_id)
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+# ── Linking by hand ──────────────────────────────────────────────────────────
+
+
+async def set_link(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    character_id: uuid.UUID,
+    document_id: str | None,
+) -> uuid.UUID | None:
+    """Link the character to an actor (source ``gm``) or, with None, unlink it.
+    One actor links to at most one character: the old one is unlinked, and its
+    id returned. Does not commit."""
+    character = await db.get(CampaignCharacter, character_id)
+    if character is None or character.campaign_id != campaign_id:
+        raise MemberError(404, "That character isn't in this campaign")
+    if document_id is None:
+        character.foundry_document_id = None
+        character.foundry_link_source = None
+        await db.flush()
+        return None
+    actor = (
+        await db.execute(
+            select(FoundryActor.id).where(
+                FoundryActor.campaign_id == campaign_id,
+                FoundryActor.document_id == document_id,
+            )
+        )
+    ).first()
+    if actor is None:
+        raise MemberError(422, "That character isn't in the Foundry world now")
+    others = (
+        (
+            await db.execute(
+                select(CampaignCharacter)
+                .where(
+                    CampaignCharacter.campaign_id == campaign_id,
+                    CampaignCharacter.foundry_document_id == document_id,
+                    CampaignCharacter.id != character_id,
+                )
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    unlinked: uuid.UUID | None = None
+    for other in others:
+        other.foundry_document_id = None
+        other.foundry_link_source = None
+        unlinked = other.id
+    character.foundry_document_id = document_id
+    character.foundry_link_source = "gm"
+    await db.flush()
+    return unlinked
+
+
+# ── What the routes and the members list show ────────────────────────────────
+
+
+def summary_out(summary: MemberSummary | None) -> dict | None:
+    """The summary as JSON: only the parts the actor had."""
+    if summary is None:
+        return None
+    out: dict[str, Any] = {}
+    if summary.level is not None:
+        out["level"] = summary.level
+    if summary.class_name:
+        out["class"] = summary.class_name
+    if summary.ancestry:
+        out["ancestry"] = summary.ancestry
+    if summary.heritage:
+        out["heritage"] = summary.heritage
+    if summary.hp is not None:
+        out["hp"] = {"value": summary.hp[0], "max": summary.hp[1]}
+    if summary.ac is not None:
+        out["ac"] = summary.ac
+    return out
+
+
+def _summary_of(adapter: Any, row: FoundryActor) -> dict | None:
+    if adapter is None or not hasattr(adapter, "actor_to_member"):
+        return None
+    try:
+        return summary_out(adapter.actor_to_member(dict(row.values or {})))
+    except Exception:
+        return None
+
+
+def supports_members(adapter: Any) -> bool:
+    return adapter is not None and hasattr(adapter, "member_fields")
+
+
+def fields_for(adapter: Any) -> list[MemberField]:
+    return list(adapter.member_fields()) if supports_members(adapter) else []
+
+
+async def actors_view(
+    db: AsyncSession, redis, campaign_id: uuid.UUID, ready: Any
+) -> dict:
+    """The body of ``GET /api/campaigns/{id}/foundry/actors``."""
+    supported = (
+        supports_members(ready.adapter)
+        and ready.world is not None
+        and not ready.mismatch
+    )
+    rows = await snapshot_rows(db, campaign_id) if ready.world is not None else []
+    linked = {
+        c.foundry_document_id: c.id
+        for c in (
+            (
+                await db.execute(
+                    select(CampaignCharacter).where(
+                        CampaignCharacter.campaign_id == campaign_id,
+                        CampaignCharacter.foundry_document_id.is_not(None),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    }
+    return {
+        "synced_at": (max(r.synced_at for r in rows).isoformat() if rows else None),
+        "connected": await foundry_push.holder_connected(redis, campaign_id),
+        "supported": supported,
+        "actors": [
+            {
+                "document_id": r.document_id,
+                "name": r.name,
+                "owners": list(r.owners or []),
+                "summary": _summary_of(ready.adapter, r),
+                "character_id": (
+                    str(linked[r.document_id]) if r.document_id in linked else None
+                ),
+            }
+            for r in rows
+        ],
+    }
+
+
+@dataclass
+class MemberLinks:
+    """What the members list needs to fill ``foundry`` on a character."""
+
+    rows: dict[str, FoundryActor]
+    adapter: Any
+    synced_at: datetime | None
+
+    def for_character(self, character: CampaignCharacter) -> dict | None:
+        doc = character.foundry_document_id
+        if not doc:
+            return None
+        row = self.rows.get(doc)
+        return {
+            "document_id": doc,
+            "summary": _summary_of(self.adapter, row) if row is not None else None,
+            "synced_at": (row.synced_at if row is not None else self.synced_at),
+            "in_world": row is not None,
+        }
+
+
+async def load_member_links(db: AsyncSession, campaign_id: uuid.UUID) -> MemberLinks:
+    from app.services.foundry_push import readiness
+
+    ready = await readiness(db, campaign_id)
+    rows = await snapshot_rows(db, campaign_id) if ready.world is not None else []
+    return MemberLinks(
+        rows={r.document_id: r for r in rows},
+        adapter=ready.adapter,
+        synced_at=max((r.synced_at for r in rows), default=None),
+    )

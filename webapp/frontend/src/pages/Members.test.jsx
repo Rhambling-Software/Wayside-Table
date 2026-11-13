@@ -57,6 +57,12 @@ const invites = vi.hoisted(() => ({
   declineJoinRequest: vi.fn(),
 }));
 
+const foundryApi = vi.hoisted(() => ({
+  fetchFoundryActors: vi.fn(),
+  refreshFoundryActors: vi.fn(),
+  linkFoundryActor: vi.fn(),
+}));
+
 const sheetsApi = vi.hoisted(() => ({ fetchCreations: vi.fn() }));
 
 const auth = vi.hoisted(() => ({ user: { value: null } }));
@@ -64,6 +70,11 @@ const auth = vi.hoisted(() => ({ user: { value: null } }));
 vi.mock("../api/campaigns.js", async (importOriginal) => ({
   ...(await importOriginal()),
   ...api,
+}));
+
+vi.mock("../api/foundry.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  ...foundryApi,
 }));
 
 vi.mock("../api/sheets.js", async (importOriginal) => ({
@@ -238,6 +249,7 @@ beforeEach(() => {
   api.fetchCampaign.mockResolvedValue(CAMPAIGN_ROW);
   api.fetchMembers.mockResolvedValue(MEMBERS);
   api.fetchOwnershipOffer.mockResolvedValue(null);
+  foundryApi.fetchFoundryActors.mockRejectedValue(Object.assign(new Error("Not found"), { status: 404 }));
   api.fetchUnlinkedMembers.mockResolvedValue([]);
   api.fetchLoreEntries.mockResolvedValue(ENTRIES);
   sheetsApi.fetchCreations.mockResolvedValue([]);
@@ -1516,5 +1528,173 @@ describe("Members · Start a character on an existing character", () => {
     expect(screen.queryByRole("link", { name: "Start a character for Ossian Vale" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Start a character for Wren Halloway" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Start a character for Hessa Dunn" })).not.toBeInTheDocument();
+  });
+});
+
+/* ── Foundry (#8): the line under a character and the GM's block ──────────── */
+
+describe("Members · Foundry characters (#8)", () => {
+  const SUMMARY = { level: 8, class: "Investigator", ancestry: "Skeleton", hp: { value: 106, max: 106 }, ac: 23 };
+  const FOUNDRY = { document_id: "a1", summary: SUMMARY, synced_at: ago(5 * 60_000), in_world: true };
+  const withFoundry = (foundry) => [
+    member(DANA, { role: "gm" }),
+    member(PRIYA, { characters: [{ ...OSSIAN, foundry }] }),
+    member(ADE, { characters: [QUILL] }),
+  ];
+  const ACTORS = (over = {}) => ({
+    synced_at: ago(5 * 60_000),
+    connected: true,
+    supported: true,
+    actors: [
+      { document_id: "a1", name: "Ossian", owners: [], summary: SUMMARY, character_id: "ch-ossian" },
+      { document_id: "a2", name: "Skell Eton", owners: [], summary: null, character_id: null },
+    ],
+    ...over,
+  });
+
+  it("prints the line under a character that has one", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+    renderPage();
+    expect(
+      await screen.findByText(
+        "Foundry: Level 8 Investigator · Skeleton · HP 106/106 · AC 23 · refreshed 5 minutes ago",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("leaves out the parts that are missing", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry({ ...FOUNDRY, summary: { level: 3, ac: 17 } }));
+    renderPage();
+    expect(await screen.findByText("Foundry: Level 3 · AC 17 · refreshed 5 minutes ago")).toBeInTheDocument();
+  });
+
+  it("says so when the actor is not in the world", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry({ ...FOUNDRY, in_world: false }));
+    renderPage();
+    expect(await screen.findByText("Foundry: not in the world now")).toBeInTheDocument();
+  });
+
+  it("prints no line when there is no foundry", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(null));
+    renderPage();
+    await screen.findByText("Ossian Vale");
+    expect(screen.queryByText(/^Foundry:/)).toBeNull();
+  });
+
+  it("hides the GM block from a player, and without asking", async () => {
+    auth.user.value = PRIYA;
+    api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+    renderPage();
+    await screen.findByText(/^Foundry: Level 8/);
+    expect(foundryApi.fetchFoundryActors).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Unlink/ })).toBeNull();
+  });
+
+  it("hides the block when the adapter does not support members", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+    foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS({ supported: false }));
+    renderPage();
+    await screen.findByText(/^Foundry: Level 8/);
+    await waitFor(() => expect(foundryApi.fetchFoundryActors).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+  });
+
+  it("shows the GM the block with when it was refreshed", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+    foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    expect(screen.getByText("refreshed 5 minutes ago", { selector: ".char__meta" })).toBeInTheDocument();
+  });
+
+  it("says not refreshed yet before the first snapshot", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(null));
+    foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS({ synced_at: null, actors: [] }));
+    renderPage();
+    expect(await screen.findByText("not refreshed yet")).toBeInTheDocument();
+  });
+
+  it("says the world was asked on a 202", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+    foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
+    foundryApi.refreshFoundryActors.mockResolvedValue({ detail: "Asked the world for its characters." });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText("Asked the world for its characters.")).toBeInTheDocument();
+    expect(foundryApi.refreshFoundryActors).toHaveBeenCalledWith(CAMPAIGN);
+  });
+
+  it("shows the server's words on a 409", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+    foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
+    foundryApi.refreshFoundryActors.mockRejectedValue(
+      Object.assign(new Error("The Foundry world isn't open. Open it, and the characters refresh by themselves."), {
+        status: 409,
+      }),
+    );
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText(/The Foundry world isn't open/)).toBeInTheDocument();
+  });
+
+  it("counts the unlinked ones, singular and plural", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+    foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
+    renderPage();
+    expect(await screen.findByText("1 Foundry character isn’t linked:")).toBeInTheDocument();
+    expect(screen.getByText("Skell Eton")).toBeInTheDocument();
+  });
+
+  it("uses the plural for two", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+    foundryApi.fetchFoundryActors.mockResolvedValue(
+      ACTORS({
+        actors: [
+          { document_id: "a2", name: "Skell Eton", owners: [], summary: null, character_id: null },
+          { document_id: "a3", name: "Brenna", owners: [], summary: null, character_id: null },
+        ],
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText("2 Foundry characters aren’t linked:")).toBeInTheDocument();
+  });
+
+  it("links an actor to the chosen character", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+    foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
+    foundryApi.linkFoundryActor.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Link to… Skell Eton" }));
+    await userEvent.selectOptions(screen.getByLabelText("Choose a character for Skell Eton"), "ch-quill");
+    await userEvent.click(screen.getByRole("button", { name: "Link" }));
+    await waitFor(() =>
+      expect(foundryApi.linkFoundryActor).toHaveBeenCalledWith(CAMPAIGN, "ch-quill", "a2"),
+    );
+    await waitFor(() => expect(api.fetchMembers).toHaveBeenCalledTimes(2));
+  });
+
+  it("unlinks with null", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+    foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
+    foundryApi.linkFoundryActor.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Unlink, Ossian Vale" }));
+    await waitFor(() =>
+      expect(foundryApi.linkFoundryActor).toHaveBeenCalledWith(CAMPAIGN, "ch-ossian", null),
+    );
+  });
+
+  it("changes a link to another actor", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+    foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
+    foundryApi.linkFoundryActor.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Change, Ossian Vale" }));
+    await userEvent.selectOptions(screen.getByLabelText("Choose a Foundry character for Ossian Vale"), "a2");
+    await userEvent.click(screen.getByRole("button", { name: "Link" }));
+    await waitFor(() =>
+      expect(foundryApi.linkFoundryActor).toHaveBeenCalledWith(CAMPAIGN, "ch-ossian", "a2"),
+    );
   });
 });

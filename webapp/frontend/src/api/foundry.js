@@ -54,3 +54,24 @@ export const fetchFoundryCommands = (campaignId, status, options = {}) =>
 /** Cancel a command that is still queued. 204; 409 once it has been sent. */
 export const cancelFoundryCommand = (campaignId, commandId, options = {}) =>
   request(`${base(campaignId)}/commands/${commandId}`, { ...options, method: "DELETE" });
+
+/* ── Members: the world's characters (#8) ────────────────────────────────── */
+
+/**
+ * `{synced_at, connected, supported, actors: [{document_id, name, owners,
+ * summary, character_id}]}`. GM only; 404 when the campaign has no world.
+ */
+export const fetchFoundryActors = (campaignId, options = {}) =>
+  request(`${base(campaignId)}/actors`, { ...options, cache: false });
+
+/** Ask the world to send its characters again. 202; 409 when it is not open. */
+export const refreshFoundryActors = (campaignId, options = {}) =>
+  request(`${base(campaignId)}/actors/refresh`, { ...options, method: "POST" });
+
+/** Link a character to an actor, or unlink it with `documentId` null. GM only. */
+export const linkFoundryActor = (campaignId, characterId, documentId, options = {}) =>
+  request(`/api/campaigns/${campaignId}/characters/${characterId}/foundry`, {
+    ...options,
+    method: "PUT",
+    body: JSON.stringify({ document_id: documentId }),
+  });

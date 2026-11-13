@@ -36,6 +36,7 @@ export function normaliseCode(raw) {
  *   log                           { debug }: never given a token or a frame
  *   hooks (all optional; slice 2, push):
  *     onCommand(frame)            a command frame arrived while this browser is the holder
+ *     onRequest(frame)            a request frame (slice 3, members) arrived while the holder
  *     onPaired(campaignName)      a `paired` frame arrived
  *     onHolder(isHolder)          a holder (true) or standby (false) frame arrived
  *     onLost()                    the socket dropped while this browser was the holder
@@ -133,6 +134,14 @@ export function createLink(deps) {
           break;
         }
         hook("onCommand", frame);
+        break;
+      case "request":
+        // A question for the holder only (docs/design/foundry-members.md).
+        if (!holder) {
+          log.debug("quest-board | ignoring request while on standby");
+          break;
+        }
+        hook("onRequest", frame);
         break;
       default:
         log.debug("quest-board | ignoring unknown frame type");

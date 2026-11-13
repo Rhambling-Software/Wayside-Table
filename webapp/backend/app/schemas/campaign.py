@@ -681,6 +681,16 @@ def _validate_heard_as(v):
     return normalise_heard_as(v)
 
 
+class FoundryCharacterLink(BaseModel):
+    """The Foundry actor a character is linked to (#8). ``summary`` is None when
+    the actor is not in the latest snapshot (``in_world`` false)."""
+
+    document_id: str
+    summary: dict | None = None
+    synced_at: datetime | None = None
+    in_world: bool
+
+
 class CharacterResponse(BaseModel):
     """One character a member runs in a campaign (#330)."""
 
@@ -703,6 +713,9 @@ class CharacterResponse(BaseModel):
     sheet_id: uuid.UUID | None = None
     """The character's sheet, when its page has a finished one (lane 11
     PR 14, CAMP-8's "Open the sheet"). Filled by the members list only."""
+    foundry: FoundryCharacterLink | None = None
+    """The linked Foundry actor (#8, [FM1]): filled by the members list only, and
+    only for the campaign's GMs and the character's own player."""
 
     model_config = {"from_attributes": True}
 

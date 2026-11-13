@@ -31,6 +31,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -99,6 +100,12 @@ class CampaignCharacter(Base):
     already gets right needs nothing here.
     """
 
+    foundry_document_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The Foundry actor this character is linked to (#8), or None. Whether that
+    actor is still in the world is read from the latest snapshot, not stored."""
+    foundry_link_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """``auto`` (matched by name) or ``gm`` (chosen). A snapshot never overrides ``gm``."""
+
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="true"
     )
@@ -125,6 +132,10 @@ class CampaignCharacter(Base):
             ["campaign_id", "user_id"],
             ["campaign_members.campaign_id", "campaign_members.user_id"],
             ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "foundry_link_source IN ('auto', 'gm')",
+            name="ck_campaign_characters_foundry_link_source",
         ),
         Index("ix_campaign_characters_campaign_user", "campaign_id", "user_id"),
         Index("ix_campaign_characters_campaign", "campaign_id"),

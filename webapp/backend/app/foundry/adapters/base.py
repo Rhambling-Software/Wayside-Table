@@ -49,6 +49,28 @@ class NpcSource:
     lacks_attacks: bool = False
 
 
+@dataclass(frozen=True)
+class MemberField:
+    """One value the module reads off each player character: ``path`` is
+    evaluated on the Actor document with ``foundry.utils.getProperty``."""
+
+    key: str
+    path: str
+
+
+@dataclass
+class MemberSummary:
+    """What Members shows under a linked character (#7). A part the actor did
+    not have is None."""
+
+    level: int | None = None
+    class_name: str | None = None
+    ancestry: str | None = None
+    heritage: str | None = None
+    hp: tuple[int, int] | None = None
+    ac: int | None = None
+
+
 class FoundryAdapter(Protocol):
     system_key: str  # game_systems.key, e.g. "pf2e"
 
@@ -60,4 +82,16 @@ class FoundryAdapter(Protocol):
         """Where a world might already hold a rules-library creature, as
         ``{"pack": "<system>.<pack>", "id": "<_id>"}``, or None. The one place
         a different answer to the owner's FV3 would change."""
+        ...
+
+    # Optional (docs/design/foundry-members.md): an adapter without these two
+    # methods means no Foundry line in Members and no Refresh.
+
+    def member_fields(self) -> list[MemberField]:
+        """The values to read off each player character."""
+        ...
+
+    def actor_to_member(self, values: dict[str, Any]) -> MemberSummary | None:
+        """A summary from the values the module sent, tolerant of anything
+        missing or of the wrong type; None when nothing usable is there."""
         ...

@@ -7,7 +7,13 @@ not offered (D36).
 
 from __future__ import annotations
 
-from app.foundry.adapters.base import ActorDoc, FoundryAdapter, NpcSource
+from app.foundry.adapters.base import (
+    ActorDoc,
+    FoundryAdapter,
+    MemberField,
+    MemberSummary,
+    NpcSource,
+)
 from app.foundry.adapters.pf2e import Pf2eAdapter
 
 REGISTRY: dict[str, FoundryAdapter] = {"pf2e": Pf2eAdapter()}
@@ -17,4 +23,12 @@ def adapter_for(system_key: str | None) -> FoundryAdapter | None:
     return REGISTRY.get(system_key) if system_key else None
 
 
-__all__ = ["ActorDoc", "FoundryAdapter", "NpcSource", "REGISTRY", "adapter_for"]
+__all__ = [
+    "ActorDoc",
+    "FoundryAdapter",
+    "MemberField",
+    "MemberSummary",
+    "NpcSource",
+    "REGISTRY",
+    "adapter_for",
+]

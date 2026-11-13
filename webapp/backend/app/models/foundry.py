@@ -220,3 +220,49 @@ class FoundryLink(Base):
         DateTime(timezone=True), nullable=True
     )
     last_push_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class FoundryActor(Base):
+    """The latest snapshot of one world's player characters (#7, #8).
+
+    Contract: ``docs/design/foundry-members.md``. A snapshot replaces the world's
+    rows. ``owners`` holds Foundry user *names*, never ids; ``values`` holds
+    only what the campaign's adapter asked for.
+    """
+
+    __tablename__ = "foundry_actors"
+    __table_args__ = (
+        UniqueConstraint(
+            "world_id", "document_id", name="uq_foundry_actors_world_document"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    world_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("foundry_worlds.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    document_id: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    owners: Mapped[list] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    values: Mapped[dict] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

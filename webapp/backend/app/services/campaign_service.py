@@ -23,6 +23,7 @@ from app.schemas.campaign import (
     CampaignSummary,
     CampaignUpdate,
     CharacterResponse,
+    FoundryCharacterLink,
     MemberResponse,
     MemberUpdate,
     OneShotSpec,
@@ -1209,12 +1210,28 @@ async def list_members(
         [c.lore_entry_id for row in rows for c in row.CampaignMember.characters],
     )
 
+    # #8 [FM1]: the Foundry line is for the GMs and the character's own player,
+    # decided here and not in the frontend.
+    from app.services import foundry_members
+
+    foundry_links = None
+    if any(
+        c.foundry_document_id for row in rows for c in row.CampaignMember.characters
+    ):
+        foundry_links = await foundry_members.load_member_links(db, campaign_id)
+
     def characters_of(member: CampaignMember) -> list[CharacterResponse]:
         out = []
         for c in member.characters:
             character = CharacterResponse.model_validate(c)
             if c.lore_entry_id is not None:
                 character.sheet_id = sheets.get(c.lore_entry_id)
+            if foundry_links is not None and (
+                viewer_is_gm or (viewer_id is not None and member.user_id == viewer_id)
+            ):
+                link = foundry_links.for_character(c)
+                if link is not None:
+                    character.foundry = FoundryCharacterLink(**link)
             out.append(character)
         return out
 

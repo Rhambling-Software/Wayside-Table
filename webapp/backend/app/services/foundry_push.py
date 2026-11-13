@@ -35,6 +35,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import redis_pool
+from app.foundry.text import clean_text
 from app.foundry.adapters import NpcSource, adapter_for
 from app.models.audience import AUDIENCE_GM, AUDIENCE_TABLE
 from app.models.campaign import Campaign
@@ -793,7 +794,9 @@ async def apply_result(
         cmd.status = "failed"
         cmd.error_code = code if code in RESULT_ERROR_CODES else "foundry_error"
         error = msg.get("error")
-        cmd.error = (error if isinstance(error, str) else "")[:ERROR_MAX] or None
+        cmd.error = (
+            clean_text(error if isinstance(error, str) else "")[:ERROR_MAX] or None
+        )
         return cmd
 
     cmd.status = "done"

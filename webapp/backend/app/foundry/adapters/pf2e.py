@@ -11,10 +11,16 @@ read, ``privateNotes`` for the GM's.
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
-from app.foundry.adapters.base import ActorDoc, NpcSource
+from app.foundry.adapters.base import (
+    ActorDoc,
+    MemberField,
+    MemberSummary,
+    NpcSource,
+)
 from app.foundry.adapters.markup import cap_bytes, markdown_to_html
 from app.reference.sanitize import clean_html
 
@@ -177,8 +183,60 @@ def _row(label: str, value: str) -> str:
     return f"**{label}:** {value}"
 
 
+MEMBER_FIELDS: tuple[MemberField, ...] = (
+    MemberField("level", "system.details.level.value"),
+    MemberField("class", "class.name"),
+    MemberField("ancestry", "ancestry.name"),
+    MemberField("heritage", "heritage.name"),
+    MemberField("hp", "system.attributes.hp.value"),
+    MemberField("hp_max", "system.attributes.hp.max"),
+    MemberField("ac", "system.attributes.ac.value"),
+)
+
+
+def _whole(value: Any) -> int | None:
+    """A whole number from a number or a numeric string; anything else None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        try:
+            value = float(value.strip())
+        except ValueError:
+            return None
+    if isinstance(value, (int, float)) and math.isfinite(value):
+        return int(value)
+    return None
+
+
+def _label(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return value.strip()[:NAME_MAX] or None
+
+
 class Pf2eAdapter:
     system_key = "pf2e"
+
+    # -- members (docs/design/foundry-members.md) -----------------------------
+
+    def member_fields(self) -> list[MemberField]:
+        return list(MEMBER_FIELDS)
+
+    def actor_to_member(self, values: dict[str, Any]) -> MemberSummary | None:
+        if not isinstance(values, dict):
+            return None
+        hp, hp_max = _whole(values.get("hp")), _whole(values.get("hp_max"))
+        summary = MemberSummary(
+            level=_whole(values.get("level")),
+            class_name=_label(values.get("class")),
+            ancestry=_label(values.get("ancestry")),
+            heritage=_label(values.get("heritage")),
+            hp=(hp, hp_max) if hp is not None and hp_max is not None else None,
+            ac=_whole(values.get("ac")),
+        )
+        if all(getattr(summary, f) is None for f in summary.__dataclass_fields__):
+            return None
+        return summary
 
     # -- the actor ------------------------------------------------------------
 

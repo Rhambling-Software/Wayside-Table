@@ -45,7 +45,7 @@ from app import redis_pool
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.foundry import FoundryToken, FoundryWorld
 from app.models.user import User
-from app.services import foundry_push
+from app.services import foundry_members, foundry_push
 from app.version import APP_VERSION
 
 logger = logging.getLogger(__name__)
@@ -195,6 +195,8 @@ async def unpair_world(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     # What was waiting for this world is not for the next one (links go with
     # the world, by cascade).
     await foundry_push.cancel_all_for_unpair(db, campaign_id, _utcnow())
+    # The characters' links to the old world's actors (its snapshot cascades).
+    await foundry_members.clear_links(db, campaign_id)
     await db.flush()
 
 
@@ -777,6 +779,7 @@ class FoundrySession:
     async def _serve(self, ident: _Ident) -> None:
         if await self._try_hold(ident):
             await self._announce_holder()
+            await self._ask_for_actors(ident)
         else:
             await self._enter_standby(ident)
 
@@ -804,11 +807,15 @@ class FoundrySession:
             if kind == "result":
                 await self._on_result(ident, msg)
             elif kind == "event":
-                # Stored by no one this slice. The name only, never the data.
                 name = msg.get("name")
-                logger.info(
-                    "Foundry event: name=%s", name[:40] if isinstance(name, str) else ""
-                )
+                if name == "actors":
+                    await self._on_actors(ident, msg)
+                else:
+                    # Stored by no one. The name only, never the data.
+                    logger.info(
+                        "Foundry event: name=%s",
+                        name[:40] if isinstance(name, str) else "",
+                    )
             elif kind != "pong":
                 logger.debug("Foundry frame ignored: type=%s", kind[:40])
 
@@ -841,6 +848,11 @@ class FoundrySession:
                     "created_at": row.created_at.isoformat(),
                 }
             )
+        # A Refresh was asked for on some worker (docs/design/foundry-members.md).
+        if self.is_holder and await foundry_members.take_want(
+            self.redis, ident.campaign_id
+        ):
+            await self._ask_for_actors(ident)
 
     async def _claim(self, ident: _Ident) -> tuple[list, bool]:
         claimed: list = []
@@ -893,6 +905,67 @@ class FoundrySession:
             await db.commit()
             return done.status if done is not None else None
 
+    # -- the world's characters (docs/design/foundry-members.md) ---------------
+
+    async def _member_fields(self, ident: _Ident) -> list:
+        """The campaign's adapter's member fields, for this session's world; empty
+        when there is no adapter, or it is for a different system."""
+        try:
+            async with self._db() as db:
+                ready = await foundry_push.readiness(db, ident.campaign_id)
+        except Exception:
+            logger.warning("Foundry members: could not read the campaign's system")
+            return []
+        if ready.world is None or ready.mismatch:
+            return []
+        return foundry_members.fields_for(ready.adapter)
+
+    async def _ask_for_actors(self, ident: _Ident) -> None:
+        """Holder only: ask the module for the world's player characters."""
+        if not self.is_holder:
+            return
+        frame = foundry_members.request_frame(await self._member_fields(ident))
+        if frame is not None:
+            await self._send(frame)
+
+    async def _on_actors(self, ident: _Ident, msg: dict) -> None:
+        # Trusted only from the current holder.
+        if not self.is_holder:
+            logger.debug("Foundry actors event ignored: not the holder")
+            return
+        try:
+            stored = await self._shield(self._store_actors(ident, msg.get("data")))
+        except Exception:  # noqa: BLE001 - a bad snapshot must not drop the socket
+            # Raising here would close the connection, the module would
+            # reconnect and send the same frame, and the campaign's link would
+            # loop. Refuse it instead; never log the data.
+            logger.warning("Foundry actors event could not be stored")
+            return
+        if stored is None:
+            logger.info("Foundry actors event refused")
+        else:
+            logger.info("Foundry actors stored: count=%d linked=%d", *stored)
+
+    async def _store_actors(self, ident: _Ident, data: Any) -> tuple[int, int] | None:
+        async with self._db() as db:
+            tok = await self._authorised_token(db, ident)
+            if tok is None:
+                return None
+            ready = await foundry_push.readiness(db, ident.campaign_id)
+            if ready.world is None or ready.world.id != tok.world_id or ready.mismatch:
+                return None
+            fields = foundry_members.fields_for(ready.adapter)
+            if not fields:
+                return None
+            actors = foundry_members.validate_snapshot(data, {f.key for f in fields})
+            if actors is None:
+                return None
+            linked = await foundry_members.store_snapshot(
+                db, ident.campaign_id, tok.world_id, actors, self._now()
+            )
+            await db.commit()
+            return len(actors), linked
+
     async def _requeue_mine(self, ident: _Ident) -> None:
         """This session no longer holds (or is closing): what it sent and has no
         answer for goes back in the queue."""
@@ -919,6 +992,7 @@ class FoundrySession:
             await asyncio.sleep(self.t.takeover_poll)
             if not self.is_holder and await self._try_hold(ident):
                 await self._announce_holder()
+                await self._ask_for_actors(ident)
 
     async def _heartbeat(self, ident: _Ident) -> None:
         loop = asyncio.get_running_loop()
