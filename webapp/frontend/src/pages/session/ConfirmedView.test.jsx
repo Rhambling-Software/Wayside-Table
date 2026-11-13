@@ -38,6 +38,7 @@ vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: mockUser }) 
 vi.mock("../../api/sessions.js", () => ({
   // Read by a played session only; here it only has to exist (#730).
   fetchAttendance: vi.fn(),
+  fetchSessionPlay: vi.fn(),
   fetchSession: vi.fn(),
   fetchVotes: vi.fn(),
   confirmSession: vi.fn(),
