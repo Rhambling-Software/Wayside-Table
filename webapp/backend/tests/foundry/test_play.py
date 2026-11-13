@@ -834,3 +834,37 @@ async def test_the_log_has_counts_only(env, db, pf2e_campaign, gm_user, playing,
     await wait_stored(env, ["chat:s"])
     assert "SECRET" not in caplog.text
     assert "received=1 stored=1" in caplog.text
+
+
+# ── Bookmark limits ──────────────────────────────────────────────────────────
+
+
+def mark(i):
+    return {"id": f"bookmark:{i}", "kind_hint": "bookmark", "text": f"m{i}", "user": "Ryan"}
+
+
+def test_a_batch_keeps_at_most_ten_bookmarks_and_all_other_events():
+    batch = [mark(i) for i in range(15)] + [sent(f"chat:{i}") for i in range(5)]
+    events, _ = foundry_play.validate_batch({"events": batch}, KEYS)
+    kinds = [e["kind_hint"] for e in events]
+    assert kinds.count("bookmark") == foundry_play.MAX_BOOKMARKS_PER_BATCH == 10
+    assert kinds.count("roll") == 5
+
+
+async def test_a_session_takes_at_most_sixty_bookmarks(db, pf2e_campaign, world_row, playing):
+    for start in range(0, 70, 10):
+        await store(db, pf2e_campaign, world_row, [mark(i) for i in range(start, start + 10)])
+    marks = [e for e in await rows(db) if e.kind == "bookmark"]
+    assert len(marks) == foundry_play.MAX_BOOKMARKS_PER_SESSION == 60
+    # Other events still get in once bookmarks are full.
+    r = await store(db, pf2e_campaign, world_row, [mark(99), sent("chat:real")])
+    assert r.stored == 1
+    assert "chat:real" in {e.source_id for e in await rows(db)}
+
+
+async def test_a_resent_bookmark_does_not_use_up_the_session_cap(
+    db, pf2e_campaign, world_row, playing
+):
+    await store(db, pf2e_campaign, world_row, [mark(1)])
+    await store(db, pf2e_campaign, world_row, [mark(1)])
+    assert len([e for e in await rows(db) if e.kind == "bookmark"]) == 1

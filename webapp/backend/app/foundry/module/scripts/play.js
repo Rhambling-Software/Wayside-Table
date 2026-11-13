@@ -20,6 +20,9 @@ export const ROLLS_MAX = 10;
 export const D20_MAX = 10;
 // After becoming the holder, a buffer nobody asked for is thrown away.
 export const STALE_AFTER_MS = 2000;
+// A flood of bookmarks must not push real events out of the buffer or the record.
+export const BOOKMARK_GAP_MS = 5000;
+export const BOOKMARKS_BUFFERED_MAX = 20;
 
 const UUID_RE = /^(Actor|Scene)\.[A-Za-z0-9.]{1,200}$/;
 
@@ -81,6 +84,27 @@ export function createPlay(deps) {
   let timer = null;
   let staleTimer = null;
   let lastSent = -Infinity;
+  const lastBookmark = new Map(); // sender id -> when their last bookmark was taken
+
+  /**
+   * Who may mark a moment: the ONE place to change if the owner restricts it
+   * to GMs (Q269, FR4). For now anyone may.
+   */
+  function mayBookmark(/* senderId */) { return true; }
+
+  /** Rate limit and buffer cap for a bookmark; true if it may go in. */
+  function admitBookmark(senderId) {
+    if (!mayBookmark(senderId)) return false;
+    const key = String(senderId);
+    const last = lastBookmark.get(key);
+    if (last !== undefined && now() - last < BOOKMARK_GAP_MS) return false;
+    const held = buffer.reduce((n, e) => n + (e.kind_hint === "bookmark" ? 1 : 0), 0);
+    // Full of bookmarks, or no room: drop the new one, never a real event.
+    if (held >= BOOKMARKS_BUFFERED_MAX || buffer.length >= BUFFER_MAX) return false;
+    lastBookmark.set(key, now());
+    if (lastBookmark.size > 200) lastBookmark.delete(lastBookmark.keys().next().value);
+    return true;
+  }
 
   function frame(events) {
     const data = { events };
@@ -277,6 +301,7 @@ export function createPlay(deps) {
       const text = plainText(label, LABEL_MAX);
       if (enabled) {
         const me = currentUser();
+        if (!admitBookmark(me?.id)) return false;
         push({
           id: `bookmark:${randomId()}`, kind_hint: "bookmark", at: now(), audience: "public",
           user: plainText(me?.name, NAME_MAX) || undefined, text,
@@ -294,6 +319,7 @@ export function createPlay(deps) {
       let who = null;
       try { who = userName(senderId); } catch { /* unknown sender */ }
       if (typeof who !== "string") return;
+      if (!admitBookmark(senderId)) return;
       push({
         id: `bookmark:${randomId()}`, kind_hint: "bookmark", at: now(), audience: "public",
         user: plainText(who, NAME_MAX) || undefined, text,

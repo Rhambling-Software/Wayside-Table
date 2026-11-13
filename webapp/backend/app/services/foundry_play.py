@@ -29,7 +29,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from redis.exceptions import RedisError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,6 +57,9 @@ VALUE_MAX = 200
 DATA_MAX_BYTES = 4096
 NUMBER_MAX = 1_000_000_000
 WANT_TTL_SECONDS = 300
+#: Bookmarks are rate limited in the module; the server holds the line too.
+MAX_BOOKMARKS_PER_BATCH = 10
+MAX_BOOKMARKS_PER_SESSION = 60
 #: An event time this far past the moment it arrived is clock noise, not the future.
 SKEW_GRACE = timedelta(seconds=5)
 
@@ -253,7 +256,17 @@ def validate_batch(data: Any, field_keys: set[str]) -> tuple[list[dict], float |
     if not isinstance(raw, list) or len(raw) > MAX_EVENTS:
         return None
     offset = _number(data.get("offset_ms"))
-    events = [e for e in (validate_event(i, field_keys) for i in raw) if e]
+    events: list[dict] = []
+    bookmarks = 0
+    for item in raw:
+        e = validate_event(item, field_keys)
+        if e is None:
+            continue
+        if e["kind_hint"] == "bookmark":
+            bookmarks += 1
+            if bookmarks > MAX_BOOKMARKS_PER_BATCH:
+                continue
+        events.append(e)
     return events, offset
 
 
@@ -393,7 +406,22 @@ async def store_events(
         return PlayResult(len(events), 0)
     start = span_start(session)
     rows: dict[str, dict] = {}
+    held = (
+        await db.execute(
+            select(func.count())
+            .select_from(FoundryEvent)
+            .where(
+                FoundryEvent.session_id == session.id,
+                FoundryEvent.kind == "bookmark",
+            )
+        )
+    ).scalar_one()
+    room = max(0, MAX_BOOKMARKS_PER_SESSION - held)
     for raw in events:
+        if raw["kind_hint"] == "bookmark":
+            if room <= 0:
+                continue
+            room -= 1
         read = read_event(adapter, raw)
         if read is None or read.kind not in PLAY_KINDS:
             continue

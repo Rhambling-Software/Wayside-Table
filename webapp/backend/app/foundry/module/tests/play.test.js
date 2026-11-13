@@ -297,7 +297,9 @@ test("a bookmark on the holder is an event", () => {
   const env = setup();
   env.on();
   assert.equal(env.play.bookmark("The vault <b>opens</b>"), true);
+  env.clock += 5000;
   assert.equal(env.play.bookmark(), true);
+  env.clock += 5000;
   assert.equal(env.play.bookmark("x".repeat(500)), true);
   env.tick();
   const [a, b, c] = events(env);
@@ -395,4 +397,54 @@ test("through the link: holder, events, a ping with the clock, a batch", () => {
   // A standby frame ends it.
   sock.receive({ type: "standby", held_by: "Other" });
   assert.equal(play.enabled, false);
+});
+
+// ---- bookmark limits ----
+
+test("one bookmark per sender every 5 seconds; extras are dropped silently", () => {
+  const env = setup();
+  env.on();
+  env.play.onSocket({ type: "bookmark", label: "a" }, "u2");
+  env.play.onSocket({ type: "bookmark", label: "b" }, "u2");
+  env.clock += 4999;
+  env.play.onSocket({ type: "bookmark", label: "c" }, "u2");
+  assert.equal(env.play.buffered, 1);
+  // Another sender is not held back by u2.
+  env.play.onSocket({ type: "bookmark", label: "d" }, "u1");
+  assert.equal(env.play.buffered, 2);
+  env.clock += 5000;
+  env.play.onSocket({ type: "bookmark", label: "e" }, "u2");
+  assert.equal(env.play.buffered, 3);
+});
+
+test("the holder's own bookmark follows the same limit", () => {
+  const env = setup();
+  env.on();
+  assert.equal(env.play.bookmark("one"), true);
+  assert.equal(env.play.bookmark("two"), false);
+  assert.equal(env.play.buffered, 1);
+  assert.equal(env.emitted.length, 0); // dropped, not handed on
+  env.clock += 5000;
+  assert.equal(env.play.bookmark("three"), true);
+});
+
+test("at most 20 bookmarks wait in the buffer, and real events are never evicted for them", () => {
+  const env = setup({ canSend: false });
+  env.on();
+  for (let i = 0; i < 40; i += 1) {
+    env.clock += 5000;
+    env.play.onSocket({ type: "bookmark", label: `m${i}` }, "u2");
+  }
+  assert.equal(env.play.buffered, 20);
+  for (let i = 0; i < 180; i += 1) env.play.onChat(message({ id: `m${i}` }));
+  assert.equal(env.play.buffered, 200);
+  env.clock += 5000;
+  env.play.onSocket({ type: "bookmark", label: "late" }, "u2"); // full: dropped
+  assert.equal(env.play.buffered, 200);
+  env.canSend = true;
+  env.on();
+  while (env.live().length) env.tick();
+  const all = events(env);
+  assert.equal(all.filter((e) => e.kind_hint === "bookmark").length, 20);
+  assert.equal(all.filter((e) => e.kind_hint === "roll").length, 180);
 });
