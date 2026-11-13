@@ -1,1 +1,0 @@
-- **[webapp] Settings → Notifications no longer skips a heading level** (#1360): "Per campaign" is now a second-level heading under the page title, so screen readers navigate the page in order. It looks the same.

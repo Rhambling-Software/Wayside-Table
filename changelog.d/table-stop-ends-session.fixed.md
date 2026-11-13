@@ -1,1 +1,0 @@
-- **[webapp] Stopping the recording from Table mode: "Stop and end the session" marks the session played, as the session page's Stop does by default; "Pause for a break" only stops the recording, so it can start again.** Before, the table only stopped the recording and the session stayed "in session" until it was marked played by hand.

@@ -1,1 +1,0 @@
-- **[webapp] A Pathfinder 2e character's sheet offers Import from Pathbuilder again.** The sheet page checked for a system called "Pathfinder 2e", but its name is "PF2e", so the import only appeared on a page with no sheet yet. It now checks the system's key.
