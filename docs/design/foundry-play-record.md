@@ -19,6 +19,9 @@ them and are built first; the timeline UI and the summariser wait for them.
 - **Only while a session is being played.** An event is kept only when the
   campaign has a session `in_progress` at the moment it arrives. Otherwise it
   is dropped and nothing is stored.
+- **A name the players can't see is the GM's.** A hidden combatant, a hidden token,
+  or a token whose name players can't see (pf2e's unidentified creatures) makes
+  any event that names it GM-only.
 - **Audience is kept.** What Foundry showed only to the GMs (blind rolls,
   whispers to a GM, GM-only rolls) is GM-only in Quest Board. A whisper between
   players is GM-only too, until Foundry users are linked to members (a later
@@ -48,6 +51,9 @@ Events need to land on the recording's timeline to within about a second.
   session's span, and `received_at` otherwise. (The server's `ping` frame
   carries `t`, its clock in ms; the module's offset is `t` minus its own clock
   when the ping arrives, and rides on each `play` batch as `offset_ms`.)
+- **Never the message's own time.** A chat message's `timestamp` is set by whoever
+  created it, so a player (or a wrong clock) could place it anywhere; the module
+  stamps every event with the holder's clock when the holder sees it.
 - **Offset on the timeline** = event time − `recording_t0`, or − `started_at`
   when there is no t0 (an older bot, or a session played without recording).
 

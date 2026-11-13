@@ -205,6 +205,16 @@ function makePlay(log, canSend, send) {
     getProperty: (doc, path) => foundry.utils.getProperty(doc, path),
     // CHECK: fromUuidSync resolves an "Actor.<id>" or a token's actor UUID in memory.
     nameOf: (uuid) => fromUuidSync(uuid)?.name ?? null,
+    // CHECK: against a live pf2e world. True only for a token the players can
+    // see whose name they can see; an actor counts through its active token,
+    // and one with no token on the scene is treated as not seen.
+    nameSeen: (uuid) => {
+      const doc = fromUuidSync(uuid);
+      if (!doc) return false;
+      const token = doc.documentName === "Token" ? doc : doc.getActiveTokens?.()[0]?.document;
+      if (!token || token.hidden) return false;
+      return token.playersCanSeeName !== false;
+    },
     userName: (id) => game.users.get(id)?.name ?? null,
     currentUser: () => ({ id: game.user.id, name: game.user.name, isGM: game.user.isGM }),
     isGM: (id) => game.users.get(id)?.isGM === true,

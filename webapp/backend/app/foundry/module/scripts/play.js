@@ -66,6 +66,9 @@ function d20Results(roll) {
  *   emit(payload)         the module's socket channel to the other clients
  *   getProperty(doc, path)  foundry.utils.getProperty
  *   nameOf(uuid)          the name of the document a UUID points at, or null
+ *   nameSeen(uuid)        true only when the players can see that name in
+ *                         Foundry (a visible token whose name is shown); a
+ *                         name they can't see makes the event GM-only
  *   userName(id)          a Foundry user's name, or null
  *   currentUser()         { id, name, isGM }
  *   isGM(userId)          whether a Foundry user is a GM (marks each bookmark `by_gm`)
@@ -75,7 +78,7 @@ function d20Results(roll) {
 export function createPlay(deps) {
   const {
     now, setTimeout, clearTimeout, canSend, send, emit,
-    getProperty, nameOf, userName, currentUser, randomId, log,
+    getProperty, nameOf, nameSeen, userName, currentUser, randomId, log,
   } = deps;
   const isGM = (id) => { try { return deps.isGM?.(id) === true; } catch { return false; } };
 
@@ -148,8 +151,10 @@ export function createPlay(deps) {
     staleTimer = null;
   }
 
+  /** The requested values, and whether any resolved name is one the players can't see. */
   function read(message) {
     const values = {};
+    let hidden = false;
     for (const { key, path } of fields) {
       let v;
       try { v = getProperty(message, path); } catch { continue; }
@@ -159,12 +164,17 @@ export function createPlay(deps) {
         let name = null;
         try { name = nameOf(v); } catch { /* unresolved */ }
         if (typeof name !== "string" || !name) continue;
+        // A hidden token, or one whose name the players can't see (a pf2e
+        // creature they haven't identified): the event is the GM's only.
+        let seen = false;
+        try { seen = typeof nameSeen === "function" && nameSeen(v) === true; } catch { seen = false; }
+        if (!seen) hidden = true;
         v = name;
       }
       const c = cleanValue(v);
       if (c.keep) values[key] = c.value;
     }
-    return values;
+    return { values, hidden };
   }
 
   function chatEvent(message) {
@@ -178,16 +188,18 @@ export function createPlay(deps) {
     }
     const flavor = plainText(message.flavor);
     const text = rolls.length === 0 ? plainText(message.content) : "";
-    const values = read(message);
+    const { values, hidden } = read(message);
     if (rolls.length === 0 && !text && !flavor && Object.keys(values).length === 0) return null;
     const private_ = message.blind === true || (Array.isArray(message.whisper) && message.whisper.length > 0);
     const author = message.author ?? message.user;
-    const stamp = typeof message.timestamp === "number" ? message.timestamp : now();
     return {
       id: `chat:${message.id}`,
       kind_hint: rolls.length > 0 ? "roll" : "chat",
-      at: stamp,
-      audience: private_ ? "gm" : "public",
+      // When the holder saw it, on the holder's clock: a message's own
+      // timestamp is set by whoever created it, and a player's clock (or a
+      // player) could put it anywhere in the session.
+      at: now(),
+      audience: private_ || hidden ? "gm" : "public",
       actor: plainText(message.speaker?.alias, NAME_MAX) || undefined,
       user: plainText(author?.name ?? userName(author?.id ?? author), NAME_MAX) || undefined,
       flavor,
@@ -283,8 +295,15 @@ export function createPlay(deps) {
       }
       if (change && ("turn" in change || "round" in change)) {
         const turn = whole(combat.turn);
-        const who = plainText(combat.combatant?.name, NAME_MAX) || undefined;
-        const e = combatEvent(combat, `r${round}t${turn}`, "turn", { round, turn, actor: who });
+        const c = combat.combatant;
+        const who = plainText(c?.name, NAME_MAX) || undefined;
+        // A hidden combatant, or one whose token name the players can't see,
+        // makes its turn the GM's only.
+        let hiddenTurn = c?.hidden === true;
+        try { if (c?.token?.playersCanSeeName === false) hiddenTurn = true; } catch { hiddenTurn = true; }
+        const e = combatEvent(combat, `r${round}t${turn}`, "turn", {
+          round, turn, actor: who, audience: hiddenTurn ? "gm" : "public",
+        });
         if (e) push(e);
       }
     },

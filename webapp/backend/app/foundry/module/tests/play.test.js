@@ -13,7 +13,7 @@ const CHAT = [
   { key: "target", path: "flags.pf2e.context.target.actor" },
 ];
 
-function setup({ canSend = true, names = { "Actor.t1": "the bandit" } } = {}) {
+function setup({ canSend = true, names = { "Actor.t1": "the bandit" }, seen = { "Actor.t1": true } } = {}) {
   const env = {
     clock: 1_000_000, timers: [], sent: [], emitted: [], logs: [], canSend, ids: 0,
   };
@@ -26,6 +26,7 @@ function setup({ canSend = true, names = { "Actor.t1": "the bandit" } } = {}) {
     emit: (p) => env.emitted.push(p),
     getProperty,
     nameOf: (uuid) => names[uuid] ?? null,
+    nameSeen: (uuid) => seen[uuid] === true,
     userName: (id) => ({ u1: "Ryan", u2: "Brenna" }[id] ?? null),
     currentUser: () => ({ id: "u1", name: "Ryan", isGM: true }),
     isGM: (id) => id === "u1",
@@ -95,7 +96,7 @@ test("a chat message is read through the requested paths only", () => {
   assert.equal(e.actor, "Mira");
   assert.equal(e.user, "Brenna");
   assert.equal(e.flavor, "Strike");
-  assert.equal(e.at, 999_000);
+  assert.equal(e.at, 1_000_000); // the holder's clock when it saw it, not the message's own timestamp
   assert.deepEqual(e.rolls, [{ formula: "1d20+5", total: 24, d20: [19] }]);
 });
 
@@ -459,4 +460,35 @@ test("each bookmark says whether a GM made it, from the world and not the payloa
   const [a, b] = events(env);
   assert.equal(a.by_gm, true);
   assert.equal(b.by_gm, false);
+});
+
+test("a target name the players can't see makes the event GM-only", () => {
+  const env = setup({ names: { "Actor.t1": "Doppelganger (the mayor)" }, seen: {} });
+  env.on([{ key: "target", path: "flags.pf2e.context.target.actor" }]);
+  env.play.onChat(message());
+  env.tick();
+  const [e] = events(env);
+  assert.equal(e.values.target, "Doppelganger (the mayor)");
+  assert.equal(e.audience, "gm");
+});
+
+test("a visible target leaves a public roll public", () => {
+  const env = setup();
+  env.on([{ key: "target", path: "flags.pf2e.context.target.actor" }]);
+  env.play.onChat(message());
+  env.tick();
+  assert.equal(events(env)[0].audience, "public");
+});
+
+test("a hidden combatant's turn, or one whose name players can't see, is GM-only", () => {
+  const env = setup();
+  env.on();
+  env.play.onCombatUpdate({ id: "c1", round: 1, turn: 0, combatant: { name: "Skell" } }, { turn: 0 });
+  env.play.onCombatUpdate({ id: "c1", round: 1, turn: 1, combatant: { name: "The mayor", hidden: true } }, { turn: 1 });
+  env.play.onCombatUpdate({ id: "c1", round: 1, turn: 2, combatant: { name: "Shade", token: { playersCanSeeName: false } } }, { turn: 2 });
+  env.tick();
+  assert.deepEqual(
+    events(env).map((e) => [e.actor, e.audience]),
+    [["Skell", "public"], ["The mayor", "gm"], ["Shade", "gm"]],
+  );
 });
