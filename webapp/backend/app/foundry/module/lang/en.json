@@ -32,6 +32,15 @@
       "Reconnecting": "Trying to reconnect.",
       "Forgotten": "Pairing forgotten for this user.",
       "BadCodeShape": "A pairing code has 8 letters or numbers, like ABCD-EFGH."
+    },
+    "Whisper": {
+      "Arrived": "{name} was added from Quest Board.",
+      "Updated": "{name} was updated from Quest Board.",
+      "Backlog": "{count} things from Quest Board arrived while the world was closed.",
+      "Failed": "{name} couldn't be added from Quest Board: {error}",
+      "Paired": "This world is now paired with Quest Board ({campaign}).",
+      "Unpaired": "This world is no longer paired with Quest Board.",
+      "Down": "Quest Board has been out of reach for {minutes} minutes. Things sent from it will wait until it's back."
     }
   }
 }

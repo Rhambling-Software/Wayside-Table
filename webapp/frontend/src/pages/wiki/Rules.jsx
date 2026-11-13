@@ -33,6 +33,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Banner, Busy, Button, Doc, Field, Icon, InlineError, Label, Modal, Section } from "../../ui/index.js";
 import { useIsGm } from "../../hooks/useCampaignRole.js";
 import { fetchCampaign } from "../../api/campaigns.js";
+import SendToFoundry from "../../components/SendToFoundry.jsx";
 import { fetchReferenceEntry, fetchRuleKinds, fetchRulesFilters, fetchRulesPage, listPacks } from "../../api/contentPacks.js";
 import { makeRuleOurs, searchRules } from "../../api/handouts.js";
 import { CONTENT_PACKS, RULES_AND_BESTIARY } from "../../vocabulary.js";
@@ -147,6 +148,9 @@ export default function Rules() {
           <Button size="sm" onClick={() => setOurs(e)}>
             Make it ours
           </Button>
+        )}
+        {gm && e.kind === "creature" && (
+          <SendToFoundry campaignId={campaignId} sourceType="reference_entry" sourceId={e.id} name={e.name} />
         )}
       </>
     ),

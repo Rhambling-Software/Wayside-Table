@@ -9,16 +9,20 @@ token, not by cookie. Contract: ``docs/design/foundry-connection.md``.
 import json
 import logging
 import uuid
+from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
+    Query,
     Request,
     Response,
     WebSocket,
     status,
 )
+from pydantic import BaseModel, Field
 from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -35,7 +39,7 @@ from app.limiter import limiter
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.foundry import FoundryToken
 from app.models.user import User
-from app.services import foundry_link
+from app.services import foundry_link, foundry_push
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +135,8 @@ async def remove_foundry_gm(
             detail="Only the campaign's owner, or the person who paired this GM, can remove them",
         )
     await foundry_link.revoke_token(db, token)
+    await db.commit()
+    await foundry_push.end_holder(foundry_link.redis_client(), campaign_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -143,7 +149,105 @@ async def unpair_foundry_world(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     await foundry_link.unpair_world(db, campaign_id)
+    await db.commit()
+    await foundry_push.end_holder(foundry_link.redis_client(), campaign_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ── Sending things to the world (docs/design/foundry-push.md) ───────────────
+
+SourceType = Literal["generation_result", "lore_entry", "reference_entry"]
+
+
+class PushRequest(BaseModel):
+    source_type: SourceType
+    source_id: uuid.UUID
+    source_index: int = Field(default=0, ge=0, le=1000)
+    #: Send even though nothing changed since the last send (the actor may have
+    #: been deleted in Foundry). Optional; the button's "Send again".
+    force: bool = False
+
+
+@router.post("/campaigns/{campaign_id}/foundry/push", status_code=202)
+@limiter.limit("30/minute")
+async def push_to_foundry(
+    request: Request,
+    response: Response,
+    campaign_id: uuid.UUID,
+    body: PushRequest,
+    user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    try:
+        result = await foundry_push.push_source(
+            db,
+            foundry_link.redis_client(),
+            campaign_id,
+            user,
+            source_type=body.source_type,
+            source_id=body.source_id,
+            source_index=body.source_index,
+            force=body.force,
+        )
+    except foundry_push.PushError as err:
+        raise HTTPException(status_code=err.status_code, detail=err.detail)
+    if not result.created:
+        response.status_code = status.HTTP_200_OK
+    out: dict = {
+        "command": (
+            foundry_push.command_out(result.command, brief=True)
+            if result.command is not None
+            else None
+        ),
+        "delivery": result.delivery,
+    }
+    if result.warning:
+        out["warning"] = result.warning
+    return out
+
+
+@router.get("/campaigns/{campaign_id}/foundry/commands")
+async def list_foundry_commands(
+    campaign_id: uuid.UUID,
+    which: Literal["waiting", "recent"] = Query("waiting", alias="status"),
+    _gm: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    rows = await foundry_push.list_commands(db, campaign_id, which)
+    return {"commands": [foundry_push.command_out(c) for c in rows]}
+
+
+@router.delete(
+    "/campaigns/{campaign_id}/foundry/commands/{command_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def cancel_foundry_command(
+    campaign_id: uuid.UUID,
+    command_id: uuid.UUID,
+    _gm: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    try:
+        await foundry_push.cancel_command(
+            db, campaign_id, command_id, datetime.now(timezone.utc)
+        )
+    except foundry_push.PushError as err:
+        raise HTTPException(status_code=err.status_code, detail=err.detail)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/campaigns/{campaign_id}/foundry/push-status")
+async def foundry_push_status(
+    campaign_id: uuid.UUID,
+    source_type: SourceType,
+    source_id: uuid.UUID,
+    source_index: int = Query(0, ge=0, le=1000),
+    _gm: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    return await foundry_push.push_status(
+        db, campaign_id, source_type, source_id, source_index
+    )
 
 
 # ── The module, served per server (D334) ─────────────────────────────────────

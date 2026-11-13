@@ -7938,18 +7938,23 @@ The batch is **all-or-nothing**: if any action fails, none of them is applied.
 
 ## Foundry
 
-Connects a campaign to a Foundry VTT world (#5, #6). The build contract, with
-every message shape and timing, is `docs/design/foundry-connection.md`. Errors
+Connects a campaign to a Foundry VTT world (#5, #6) and sends it things (#9).
+The build contracts, with every message shape and timing, are
+`docs/design/foundry-connection.md` and `docs/design/foundry-push.md`. Errors
 are `{"detail": "..."}`.
 
 ### Campaign routes (signed in)
 
 | Method and path | Who | Result |
 |---|---|---|
-| `GET /api/campaigns/{id}/foundry` | GM | `200` `{world, link, gms, module, can_unpair}`. `world` is `null` until paired. `link.state` is `connected` or `not_connected`, `link.holder` names the Foundry GM whose browser holds the link, `link.standby` counts the others waiting. `can_unpair` is true for the campaign's owner. No token is ever in this body. |
+| `GET /api/campaigns/{id}/foundry` | GM | `200` `{world, link, gms, module, can_unpair, waiting, world_system_mismatch, can_send}`. `can_send` is true when a world is paired, the campaign's game system has a Foundry adapter, and the two systems match: the Send to Foundry buttons show only then. `world` is `null` until paired. `waiting` counts commands queued or sent; `world_system_mismatch` is `null` or `{campaign, world}` system keys. `link.state` is `connected` or `not_connected`, `link.holder` names the Foundry GM whose browser holds the link, `link.standby` counts the others waiting. `can_unpair` is true for the campaign's owner. No token is ever in this body. |
 | `POST /api/campaigns/{id}/foundry/pairing-code` | GM | `201` `{code: "ABCD-EFGH", expires_at}`. Valid 10 minutes, used once. Several may be live. Limited to 10 a minute. |
 | `DELETE /api/campaigns/{id}/foundry/gms/{token_id}` | The owner, or the person whose code paired that GM | `204`. Revokes that GM's token; their open socket closes with 4401 within a heartbeat. `404` if it isn't paired, `403` otherwise. |
-| `DELETE /api/campaigns/{id}/foundry` | Owner | `204`. Unpairs the world: every token goes. |
+| `DELETE /api/campaigns/{id}/foundry` | Owner | `204`. Unpairs the world: every token goes, its links go, and what was waiting for it is cancelled. |
+| `POST /api/campaigns/{id}/foundry/push` | GM | Send one thing as an actor (#9). Body `{source_type: "generation_result" \| "lore_entry" \| "reference_entry", source_id, source_index?: 0, force?: false}`. `202` `{command: {id, kind, label, status, created_at}, delivery: "now" \| "waiting", warning?}`; `kind` is `create_actor`, or `update_actor` when the source was sent before. `200` with the command already queued or sent for that source (a double click), or `200` `{command: null, delivery: "unchanged"}` when nothing changed since the last send (`force: true` sends anyway). `404` if the source is not this campaign's (or not visible to it); `409` with no paired world, or when the world's game system is not the campaign's; `422` when there is no adapter for the campaign's system or the source cannot be an actor, or the actor is over 256 KiB. `warning` is set for a rules-library creature sent without its attacks. Limited to 30 a minute. |
+| `GET /api/campaigns/{id}/foundry/commands?status=waiting\|recent` | GM | `200` `{commands: [{id, kind, label, status, attempts, error_code, error, created_at, done_at}]}`. `waiting` is queued or sent, oldest first; `recent` is the last 20 of any status. |
+| `DELETE /api/campaigns/{id}/foundry/commands/{command_id}` | GM | `204`. Cancels a command still `queued`. `404` if it is not this campaign's, `409` once it has been sent. |
+| `GET /api/campaigns/{id}/foundry/push-status?source_type=&source_id=&source_index=0` | GM | `200` `{linked, last_pushed_at, command}` where `command` is the source's latest command or `null`; for the button's state after a reload. |
 
 ### The module (public)
 
@@ -7967,6 +7972,8 @@ ever sent), `holder` or `standby`, and pings every 30 seconds. Close codes: 4400
 protocol, 4401 unpaired or bad code, 4403 not a Gamemaster, 4409 another world
 is paired, 1009 too big. Behind a proxy the path needs the WebSocket upgrade
 headers (the bundled `nginx.conf` has them).
+
+Slice 2 fills the reserved frames. Server to module: `command` `{id, kind: "create_actor" \| "update_actor", payload, label, created_at}` (to the holder only), and `notice` `{kind: "paired" \| "unpaired", data}`. Module to server: `result` `{id, ok, result?: {document_id, duplicate, created, from_compendium}, error_code?, error?}` (trusted only from the holder, for a command it was sent) and `event` `{name, data}` (its name is logged, nothing is stored). A command not answered in 60 seconds goes back to the queue, as does every command a closing holder had sent; after 5 attempts it fails with `no_answer`, and after 14 days waiting it fails with `expired`.
 
 ---
 

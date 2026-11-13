@@ -7,6 +7,9 @@
 
 import { QB } from "./config.js"; // generated per server by the backend
 import { createLink, State } from "./link.js";
+import { createApplier, sceneEvent } from "./apply.js";
+import { createWhispers } from "./whispers.js";
+import { pairingView, messageKeyToShow } from "./form.js";
 
 const ID = "quest-board";
 
@@ -29,10 +32,16 @@ function statusText(state) {
   }
 }
 
+// The marker's one word: no "held by", which lives in its title instead.
+function shortStatusText(state) {
+  return state.status === State.WAITING ? t("QUESTBOARD.Status.Waiting") : statusText(state);
+}
+
 // Messages from the server are shown as sent; ours come from lang/en.json.
-function messageText(state) {
+function messageText(state, token) {
   if (state.message) return state.message;
-  return state.messageKey ? t(`QUESTBOARD.Message.${camel(state.messageKey)}`) : "";
+  const key = messageKeyToShow({ token, state });
+  return key ? t(`QUESTBOARD.Message.${camel(key)}`) : "";
 }
 
 function registerSettings() {
@@ -83,12 +92,13 @@ class ConnectForm extends HandlebarsApplicationMixin(ApplicationV2) {
   };
 
   async _prepareContext() {
+    const token = game.settings.get(ID, "token");
+    const view = pairingView({ token, campaign: game.settings.get(ID, "campaign") });
     return {
       status: lastState.status,
       statusText: statusText(lastState),
-      message: messageText(lastState),
-      campaign: game.settings.get(ID, "campaign"),
-      paired: Boolean(game.settings.get(ID, "token")),
+      message: messageText(lastState, token),
+      ...view,
     };
   }
 
@@ -130,8 +140,14 @@ function renderIndicator() {
   // CHECK: v14's players list element id. v13 renders `#players`; the hook is
   // "renderPlayers" in v13. If v14 renamed either, only this function and the
   // hook name below need changing.
-  const host = document.getElementById("players");
-  if (!host) return;
+  // Foundry 14's players list (templates/ui/players.hbs): #players holds
+  // #players-inactive and #players-active, whose last child is the narrow
+  // #performance-stats row (Latency, FPS, expand). The marker gets a full-width
+  // row of its own just above that row; inside it, it was cut to "Quest ...".
+  const players = document.getElementById("players");
+  if (!players) return;
+  const host = document.getElementById("players-active") ?? players;
+  const stats = document.getElementById("performance-stats");
   let el = document.getElementById("quest-board-indicator");
   if (!el) {
     el = document.createElement("div");
@@ -145,10 +161,20 @@ function renderIndicator() {
     const label = document.createElement("span");
     label.className = "qb-label";
     el.append(dot, label);
-    host.appendChild(el);
+    // CHECK: appended as the last child of #players. If v14's list is a grid or
+    // a flex row, the indicator must still span the box (see .qb-indicator);
+    // confirm in Foundry that it takes the full width on one line.
+    if (stats && stats.parentElement === host) host.insertBefore(el, stats);
+    else host.appendChild(el);
   }
   el.querySelector(".qb-dot").className = `qb-dot qb-${lastState.status}`;
-  el.querySelector(".qb-label").textContent = `${t("QUESTBOARD.Indicator.Label")}: ${statusText(lastState)}`;
+  // The line says "Quest Board: Connected" (or Waiting, without who holds it);
+  // the full sentence is the accessible name and the hover title.
+  const full = `${t("QUESTBOARD.Indicator.Label")}: ${statusText(lastState)}`;
+  el.querySelector(".qb-label").textContent =
+    `${t("QUESTBOARD.Indicator.Label")}: ${shortStatusText(lastState)}`;
+  el.setAttribute("aria-label", full);
+  el.title = full;
 }
 
 function onChange(state) {
@@ -165,7 +191,54 @@ Hooks.once("ready", () => {
   // Only a full Gamemaster holds a link (the server refuses anyone else).
   if (game.user.role !== 4) return;
 
+  const log = { debug: (msg) => console.debug(msg) };
+
+  const applier = createApplier({
+    actors: () => game.actors,
+    getActor: (id) => game.actors.get(id) ?? null,
+    // CHECK: Actor.create(data) returns the document; v14 may want { renderSheet: false }.
+    createActor: (data) => Actor.create(data),
+    // CHECK: Document#update(changes) with plain name/img/system keys.
+    updateActor: (actor, patch) => actor.update(patch),
+    // CHECK: game.packs.get(id).getDocument(entryId) then toObject(); pack ids like "pf2e.pathfinder-bestiary".
+    fromCompendium: async (pack, id) => {
+      const doc = await game.packs.get(pack)?.getDocument(id);
+      return doc ? doc.toObject() : null;
+    },
+    log,
+  });
+
+  const whispers = createWhispers({
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    isHolder: () => link?.isHolder === true,
+    // Never players: GM users only.
+    gmIds: () => game.users.filter((u) => u.isGM).map((u) => u.id),
+    gmPresent: () => game.users.some((u) => u.isGM && u.active),
+    // CHECK: ChatMessage.create({ content, whisper: [userIds] }) is the v13 shape.
+    createMessage: (data) => ChatMessage.create(data),
+    t,
+    log,
+  });
+
+  async function onCommand(frame) {
+    const name = typeof frame.label === "string" ? frame.label : "";
+    // `created_at` is optional on the frame; without it a command counts as fresh.
+    const queuedAt = Date.parse(frame.created_at ?? "");
+    const waitedMs = Number.isNaN(queuedAt) ? 0 : Math.max(0, Date.now() - queuedAt);
+    const outcome = await applier.apply(frame);
+    if (!outcome) return;
+    link.send(outcome.frame);
+    whispers.result({ kind: outcome.kind, name, ok: outcome.ok, error: outcome.error, waitedMs });
+  }
+
   link = createLink({
+    onCommand,
+    onPaired: (campaign) => whispers.paired(campaign),
+    onHolder: (isHolder) => whispers.holderChanged(isHolder),
+    onLost: () => whispers.lost(),
+    onStopped: () => whispers.stopped(),
+    onUnpaired: (wasHolder) => whispers.unpaired(wasHolder),
     WebSocket: globalThis.WebSocket,
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
@@ -188,12 +261,20 @@ Hooks.once("ready", () => {
     setToken: (value) => game.settings.set(ID, "token", value),
     setCampaign: (name) => game.settings.set(ID, "campaign", name),
     onChange,
-    log: { debug: (msg) => console.debug(msg) },
+    log,
   });
 
   // CHECK: "renderPlayers" is the v13 hook for the players list; v14 may name
   // it differently. Rendering at ready as well keeps the indicator visible.
   Hooks.on("renderPlayers", renderIndicator);
   renderIndicator();
+
+  // CHECK: "updateScene" with change.active === true is how a scene becomes the
+  // active one; v14 may also offer a dedicated hook. Sent only by the holder.
+  Hooks.on("updateScene", (scene, change) => {
+    if (!link.isHolder) return;
+    const frame = sceneEvent(scene, change);
+    if (frame) link.send(frame);
+  });
   link.start();
 });

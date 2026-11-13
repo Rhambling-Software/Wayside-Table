@@ -22,6 +22,7 @@ import * as searchApi from "../../../api/search.js";
 import * as contentPacksApi from "../../../api/contentPacks.js";
 import * as sheetsApi from "../../../api/sheets.js";
 import * as namesApi from "../../../api/names.js";
+import * as foundryApi from "../../../api/foundry.js";
 import { ApiError } from "../../../api/client.js";
 
 vi.mock("../../../api/prep.js", () => ({
@@ -81,6 +82,7 @@ vi.mock("../../../api/sheets.js", async (importOriginal) => ({
   draftSheetBlock: vi.fn(),
 }));
 vi.mock("../../../api/loot.js", () => ({ createLoot: vi.fn() }));
+vi.mock("../../../api/foundry.js", () => ({ fetchFoundry: vi.fn(), fetchPushStatus: vi.fn(), pushToFoundry: vi.fn() }));
 
 const SESSION = {
   id: "s-14",
@@ -127,6 +129,8 @@ function renderAt(path = "/sessions/s-14/prep") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  foundryApi.fetchFoundry.mockResolvedValue({ world: null, world_system_mismatch: null, can_send: false });
+  foundryApi.fetchPushStatus.mockResolvedValue({ linked: false, last_pushed_at: null, command: null });
   prepApi.fetchPrepSheet.mockResolvedValue(sheet());
   prepApi.insertPrepItem.mockResolvedValue({ id: "item-9" });
   sessionsApi.fetchRsvps.mockResolvedValue([]);
@@ -820,5 +824,46 @@ describe("the Tools sheet (D42)", () => {
     expect(within(dialog).getByRole("button", { name: /^Names/ })).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Tools" })).not.toBeInTheDocument());
+  });
+});
+
+describe("NPCs · Send to Foundry (#9, IS-277)", () => {
+  const NPC = { name: "Aldous Pellow", pronouns: "he/him", occupation: "assay clerk", want: "the ledger back" };
+  const paired = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null, can_send: true };
+  const conjure = async () => {
+    workbenchApi.drawWorkbenchItem.mockResolvedValue({ item: NPC, result_id: "run-n" });
+    renderAt();
+    const drawer = await openDrawer("NPCs");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
+    await within(drawer).findByText("Aldous Pellow");
+    return drawer;
+  };
+
+  it("sends the conjured NPC as a generation result, with the name-and-notes line once", async () => {
+    foundryApi.fetchFoundry.mockResolvedValue(paired);
+    foundryApi.pushToFoundry.mockResolvedValue({ command: { id: "k", kind: "create_actor", status: "queued" }, delivery: "waiting" });
+    const drawer = await conjure();
+    await userEvent.click(await within(drawer).findByRole("button", { name: "Send to Foundry: Aldous Pellow" }));
+    expect(foundryApi.pushToFoundry).toHaveBeenCalledWith("c-1", {
+      source_type: "generation_result",
+      source_id: "run-n",
+      source_index: 0,
+    });
+    expect(within(drawer).getAllByText("A name and notes only: conjured NPCs have no stat block.")).toHaveLength(1);
+    expect(foundryApi.fetchFoundry).toHaveBeenCalledTimes(1);
+  });
+
+  it("is absent when no world is paired", async () => {
+    const drawer = await conjure();
+    await waitFor(() => expect(foundryApi.fetchFoundry).toHaveBeenCalled());
+    expect(within(drawer).queryByRole("button", { name: /to Foundry/ })).not.toBeInTheDocument();
+    expect(within(drawer).queryByText(/conjured NPCs have no stat block/)).not.toBeInTheDocument();
+  });
+
+  it("is absent on a system mismatch", async () => {
+    foundryApi.fetchFoundry.mockResolvedValue({ ...paired, world_system_mismatch: { campaign: "pf2e", world: "dnd5e" }, can_send: false });
+    const drawer = await conjure();
+    await waitFor(() => expect(foundryApi.fetchFoundry).toHaveBeenCalled());
+    expect(within(drawer).queryByRole("button", { name: /to Foundry/ })).not.toBeInTheDocument();
   });
 });

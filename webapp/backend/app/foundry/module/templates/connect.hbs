@@ -6,8 +6,8 @@
   </p>
   {{#if message}}<p class="qb-message">{{message}}</p>{{/if}}
   <p class="qb-campaign">
-    {{#if campaign}}{{localize "QUESTBOARD.Form.Campaign"}}: <strong>{{campaign}}</strong>
-    {{else}}{{localize "QUESTBOARD.Form.NotPaired"}}{{/if}}
+    {{#if showCampaign}}{{localize "QUESTBOARD.Form.Campaign"}}: <strong>{{campaign}}</strong>
+    {{else if notPaired}}{{localize "QUESTBOARD.Form.NotPaired"}}{{/if}}
   </p>
   <div class="qb-pair">
     <label for="qb-code">{{localize "QUESTBOARD.Form.CodeLabel"}}</label>

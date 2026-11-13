@@ -402,6 +402,25 @@ def render_for(text: str | None, viewer: Viewer, roster: Roster | None = None) -
     return "\n".join(line for kind, line in units if kind == "v")
 
 
+def gm_block_text(text: str | None) -> str:
+    """Only the lines inside ``:::gm`` blocks, markers dropped: what is the
+    GMs' and nobody else's. Not ``:::for`` or ``:::party`` (a GM reads those,
+    but they are players' text), and not the table's open text. A block that
+    can't be resolved reads as the GMs' (reading fails closed). For a copy that
+    goes only to GMs, such as a Foundry actor's private notes (#9)."""
+    lines = normalise(text).split("\n")
+    scan = _scan(lines)
+    gm_kinds = (KIND_GM, KIND_UNKNOWN)
+    out = []
+    for i, line in enumerate(lines):
+        stack = scan.stacks[i]
+        if not stack or MARKER.match(line):
+            continue
+        if all(scan.blocks[b].header.kind in gm_kinds for b in stack):
+            out.append(line)
+    return "\n".join(out).strip()
+
+
 def strip_markers(text: str | None) -> str:
     """A rendered text without its marker lines: for a search haystack, an
     excerpt, or a prompt, where ``:::for Ossian Vale`` is not prose."""

@@ -24,3 +24,33 @@ export const removeFoundryGm = (campaignId, tokenId, options = {}) =>
 /** Unpair the world: every GM's pairing goes. Owner only. */
 export const unpairFoundry = (campaignId, options = {}) =>
   request(base(campaignId), { ...options, method: "DELETE" });
+
+/* ── Sending things to Foundry (#9) ──────────────────────────────────────── */
+
+/**
+ * Send one thing as an actor: `{source_type, source_id, source_index?, force?}`.
+ * 202 or 200: `{command, delivery: "now" | "waiting" | "unchanged", warning?}`.
+ */
+export const pushToFoundry = (campaignId, body, options = {}) =>
+  request(`${base(campaignId)}/push`, { ...options, method: "POST", body: JSON.stringify(body) });
+
+/**
+ * Where a source stands, for the button after a reload and while it is being
+ * sent: `{linked, last_pushed_at, command}`. Never cached: it is polled.
+ */
+export const fetchPushStatus = (campaignId, { sourceType, sourceId, sourceIndex = 0 }, options = {}) => {
+  const q = new URLSearchParams({
+    source_type: sourceType,
+    source_id: sourceId,
+    source_index: String(sourceIndex),
+  });
+  return request(`${base(campaignId)}/push-status?${q}`, { ...options, cache: false });
+};
+
+/** `status` is `waiting` (queued or sent) or `recent` (the last 20): `{commands: [...]}`. */
+export const fetchFoundryCommands = (campaignId, status, options = {}) =>
+  request(`${base(campaignId)}/commands?status=${status}`, { ...options, cache: false });
+
+/** Cancel a command that is still queued. 204; 409 once it has been sent. */
+export const cancelFoundryCommand = (campaignId, commandId, options = {}) =>
+  request(`${base(campaignId)}/commands/${commandId}`, { ...options, method: "DELETE" });

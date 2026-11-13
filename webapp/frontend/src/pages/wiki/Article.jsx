@@ -73,6 +73,7 @@ import { GROUP_ICON, groupOfType } from "../../wiki/entryGroups.js";
 import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { OPEN_THE_SHEET, WIKI, sessionLabel } from "../../vocabulary.js";
 import { ArticleMore, DeletedBanner } from "./ArticleMore.jsx";
+import SendToFoundry from "../../components/SendToFoundry.jsx";
 import { ArticleHandout } from "./ArticleHandout.jsx";
 import "./Article.css";
 
@@ -580,6 +581,15 @@ export default function Article() {
               currentDraft={hasDraft === false ? null : currentDraft}
               navigate={navigate}
               onDeleted={() => setDeletedFor(articleKey)}
+            />
+          )}
+          {/* An NPC or a creature can go to Foundry as an actor (#9, D343). */}
+          {isGm && !viewingAs && (entry.entry_type === "npc" || entry.entry_type === "creature") && (
+            <SendToFoundry
+              campaignId={campaignId}
+              sourceType="lore_entry"
+              sourceId={entry.id}
+              name={entry.title}
             />
           )}
           {/* A page with a sheet (lane 11, D202): the numbers are on the sheet,

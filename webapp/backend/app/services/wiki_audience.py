@@ -463,6 +463,20 @@ def render(entry: LoreEntry, viewer: Viewer, roster: Roster | None) -> str:
     return wiki_text.render_for(entry.body, viewer, roster)
 
 
+def gm_text(entry: LoreEntry) -> str:
+    """What the page's GMs read and nobody else: its ``:::gm`` blocks
+    (wiki_text.gm_block_text), and, on a page whose audience is the GMs only,
+    its open text too. Never ``:::for`` or ``:::party`` text. For copies that
+    go to GMs alone."""
+    blocks = wiki_text.gm_block_text(entry.body)
+    if page_audience(entry).kind != AUDIENCE_GM:
+        return blocks
+    open_text = wiki_text.strip_markers(
+        wiki_text.render_for(entry.body, wiki_text.TABLE_VIEWER)
+    ).strip()
+    return "\n\n".join(p for p in (open_text, blocks) if p)
+
+
 def table_text(entry: LoreEntry) -> str:
     """What everyone at the table reads of this page's text, markers and
     all stripped — for a model's prompt, a summary, a shelf card's face. A

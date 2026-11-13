@@ -45,6 +45,7 @@ from app import redis_pool
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.foundry import FoundryToken, FoundryWorld
 from app.models.user import User
+from app.services import foundry_push
 from app.version import APP_VERSION
 
 logger = logging.getLogger(__name__)
@@ -191,6 +192,9 @@ async def unpair_world(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     await db.execute(
         delete(FoundryWorld).where(FoundryWorld.campaign_id == campaign_id)
     )
+    # What was waiting for this world is not for the next one (links go with
+    # the world, by cascade).
+    await foundry_push.cancel_all_for_unpair(db, campaign_id, _utcnow())
     await db.flush()
 
 
@@ -290,6 +294,7 @@ async def build_status(
         "gms": gms,
         "module": {"manifest_url": manifest_url(), "version": APP_VERSION},
         "can_unpair": can_unpair,
+        **await foundry_push.status_extras(db, campaign_id),
     }
 
 
@@ -397,6 +402,8 @@ class Timings:
     holder_ttl: int = 30
     standby_ttl: int = 30
     touch_interval: float = 60.0
+    #: A sent command with no result in this long goes back to the queue.
+    command_timeout: float = foundry_push.SENT_TIMEOUT_SECONDS
 
 
 class _Close(Exception):
@@ -443,6 +450,13 @@ class FoundrySession:
         self.is_holder = False
         self._ident: _Ident | None = None
         self._db_lock = asyncio.Lock()
+        # Commands this session has sent (the only ones it may take a result for).
+        self._sent: set[str] = set()
+        self._wake = asyncio.Event()
+        # Database work in flight, shielded from cancellation (see ``_shield``).
+        self._pending: set[asyncio.Future] = set()
+        # Set by a fresh pairing; the holder's browser whispers it once.
+        self._pending_paired: str | None = None
 
     # -- plumbing -------------------------------------------------------------
 
@@ -474,6 +488,16 @@ class FoundrySession:
     async def _reject(self, code: str, message: str, close_code: int) -> None:
         await self._send({"type": "error", "code": code, "message": message})
         raise _Close(close_code, code)
+
+    async def _shield(self, coro):
+        """Run database work that a closing session must not interrupt: a task
+        cancelled in the middle of a query leaves its connection unusable, and a
+        claim that committed must reach ``_sent`` so that closing requeues it.
+        ``_cleanup`` waits for whatever is still running."""
+        task = asyncio.ensure_future(coro)
+        self._pending.add(task)
+        task.add_done_callback(self._pending.discard)
+        return await asyncio.shield(task)
 
     @staticmethod
     def _parse(raw: str) -> dict:
@@ -640,6 +664,7 @@ class FoundrySession:
             )
 
         assert ident is not None
+        self._pending_paired = campaign_name
         # The one place the token leaves this process.
         await self._send(
             {
@@ -731,11 +756,13 @@ class FoundrySession:
         if won:
             self.is_holder = True
             await self.redis.srem(standby_key(ident.campaign_id), self.conn)
+            self._wake.set()  # drain what waited while nobody held
             return True
         return False
 
     async def _enter_standby(self, ident: _Ident) -> None:
         self.is_holder = False
+        await self._requeue_mine(ident)
         held = _parse_holder(await self.redis.get(holder_key(ident.campaign_id))) or {}
         await self._send(
             {"type": "standby", "held_by": held.get("foundry_user_name") or ""}
@@ -749,44 +776,158 @@ class FoundrySession:
 
     async def _serve(self, ident: _Ident) -> None:
         if await self._try_hold(ident):
-            await self._send({"type": "holder"})
+            await self._announce_holder()
         else:
             await self._enter_standby(ident)
 
         tasks = [
-            asyncio.create_task(self._receiver()),
+            asyncio.create_task(self._receiver(ident)),
             asyncio.create_task(self._heartbeat(ident)),
             asyncio.create_task(self._takeover(ident)),
+            asyncio.create_task(self._delivery(ident)),
         ]
+        foundry_push.HUB.register(ident.campaign_id, self)
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
                 task.result()  # re-raise _Close / _Gone
         finally:
+            foundry_push.HUB.unregister(ident.campaign_id, self)
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def _receiver(self) -> None:
+    async def _receiver(self, ident: _Ident) -> None:
         while True:
             msg = self._parse(await self._recv())
             kind = msg["type"]
-            if kind != "pong":
-                # Reserved for later slices. The type only, never the content.
+            if kind == "result":
+                await self._on_result(ident, msg)
+            elif kind == "event":
+                # Stored by no one this slice. The name only, never the data.
+                name = msg.get("name")
+                logger.info(
+                    "Foundry event: name=%s", name[:40] if isinstance(name, str) else ""
+                )
+            elif kind != "pong":
                 logger.debug("Foundry frame ignored: type=%s", kind[:40])
+
+    # -- the command queue (docs/design/foundry-push.md) -----------------------
+
+    def wake(self) -> None:
+        """A nudge: something may be waiting for this campaign's holder."""
+        self._wake.set()
+
+    async def _delivery(self, ident: _Ident) -> None:  # also re-checks the token
+        while True:
+            await self._wake.wait()
+            self._wake.clear()
+            await self._drain(ident)
+
+    async def _drain(self, ident: _Ident) -> None:
+        """Holder only: fail what expired, requeue what got no answer, claim
+        what is next, and send it."""
+        claimed, revoked = await self._shield(self._claim(ident))
+        if revoked:
+            await self._unpaired()
+        for row in claimed:
+            await self._send(
+                {
+                    "type": "command",
+                    "id": str(row.id),
+                    "kind": row.kind,
+                    "payload": row.payload,
+                    "label": row.label,
+                    "created_at": row.created_at.isoformat(),
+                }
+            )
+
+    async def _claim(self, ident: _Ident) -> tuple[list, bool]:
+        claimed: list = []
+        revoked = False
+        async with self._db() as db:
+            # Every drain, nudged or on the heartbeat, re-checks the token first:
+            # a revoked or unpaired socket is sent nothing while it waits for
+            # its next heartbeat to notice.
+            tok = await self._authorised_token(db, ident)
+            if tok is None:
+                revoked = True
+            elif self.is_holder:
+                now = self._now()
+                await foundry_push.expire_commands(db, now, ident.campaign_id)
+                await foundry_push.requeue_commands(
+                    db,
+                    ident.campaign_id,
+                    now,
+                    stale_before=now - timedelta(seconds=self.t.command_timeout),
+                )
+                claimed = await foundry_push.claim_commands(
+                    db, ident.campaign_id, now, world_id=tok.world_id
+                )
+                await db.commit()
+        for row in claimed:
+            self._sent.add(str(row.id))
+        return claimed, revoked
+
+    async def _on_result(self, ident: _Ident, msg: dict) -> None:
+        raw = msg.get("id")
+        # Trusted only from the current holder, for a command it was sent.
+        if not self.is_holder or not isinstance(raw, str) or raw not in self._sent:
+            logger.debug("Foundry result ignored")
+            return
+        try:
+            command_id = uuid.UUID(raw)
+        except ValueError:
+            return
+        done = await self._shield(self._apply(ident, command_id, msg))
+        self._sent.discard(raw)
+        if done is not None:
+            logger.info("Foundry command %s: %s", raw, done)
+            self._wake.set()  # the in-flight cap may have room again
+
+    async def _apply(self, ident: _Ident, command_id: uuid.UUID, msg: dict):
+        async with self._db() as db:
+            done = await foundry_push.apply_result(
+                db, ident.campaign_id, command_id, msg, self._now()
+            )
+            await db.commit()
+            return done.status if done is not None else None
+
+    async def _requeue_mine(self, ident: _Ident) -> None:
+        """This session no longer holds (or is closing): what it sent and has no
+        answer for goes back in the queue."""
+        if not self._sent:
+            return
+        ids = [uuid.UUID(i) for i in self._sent]
+        self._sent.clear()
+        async with self._db() as db:
+            await foundry_push.requeue_commands(
+                db, ident.campaign_id, self._now(), ids=ids
+            )
+            await db.commit()
+
+    async def _announce_holder(self) -> None:
+        await self._send({"type": "holder"})
+        if self._pending_paired is not None:
+            name, self._pending_paired = self._pending_paired, None
+            await self._send(
+                {"type": "notice", "kind": "paired", "data": {"campaign": name}}
+            )
 
     async def _takeover(self, ident: _Ident) -> None:
         while True:
             await asyncio.sleep(self.t.takeover_poll)
             if not self.is_holder and await self._try_hold(ident):
-                await self._send({"type": "holder"})
+                await self._announce_holder()
 
     async def _heartbeat(self, ident: _Ident) -> None:
         loop = asyncio.get_running_loop()
         last_ping = loop.time()
         while True:
             await asyncio.sleep(self.t.heartbeat)
-            if not await self._token_still_good(ident):
+            if not await self._shield(self._token_still_good(ident)):
+                if self.is_holder:
+                    await self._send({"type": "notice", "kind": "unpaired", "data": {}})
                 await self._send(
                     {"type": "error", "code": "unpaired", "message": MSG_UNPAIRED}
                 )
@@ -801,28 +942,50 @@ class FoundrySession:
                 )
                 if not ok and not await self._try_hold(ident):
                     await self._enter_standby(ident)
+                else:
+                    # A lost nudge costs at most one tick.
+                    await self._drain(ident)
             else:
                 await self._mark_standby(ident)
             if loop.time() - last_ping >= self.t.ping:
                 last_ping = loop.time()
                 await self._send({"type": "ping"})
 
+    async def _authorised_token(
+        self, db: AsyncSession, ident: _Ident
+    ) -> FoundryToken | None:
+        """The session's token row if it still works: it exists (so its world is
+        still the paired one, tokens cascade from it), is not revoked, its
+        campaign is live and its pairer is still a GM. Read fresh."""
+        row = (
+            await db.execute(
+                select(FoundryToken, Campaign, FoundryWorld.id)
+                .join(Campaign, Campaign.id == FoundryToken.campaign_id)
+                .outerjoin(FoundryWorld, FoundryWorld.id == FoundryToken.world_id)
+                .where(FoundryToken.id == ident.token_id)
+                .execution_options(populate_existing=True)
+            )
+        ).first()
+        if row is None:
+            return None
+        tok, campaign, world_id = row
+        if world_id is None or tok.revoked_at is not None:
+            return None
+        if not await _token_authorised(db, tok, campaign):
+            return None
+        return tok
+
+    async def _unpaired(self) -> None:
+        """Tell the module, then close 4401 (as the heartbeat does)."""
+        if self.is_holder:
+            await self._send({"type": "notice", "kind": "unpaired", "data": {}})
+        await self._send({"type": "error", "code": "unpaired", "message": MSG_UNPAIRED})
+        raise _Close(CLOSE_UNPAIRED, "unpaired")
+
     async def _token_still_good(self, ident: _Ident) -> bool:
         async with self._db() as db:
-            row = (
-                await db.execute(
-                    select(FoundryToken, Campaign)
-                    .join(Campaign, Campaign.id == FoundryToken.campaign_id)
-                    .where(FoundryToken.id == ident.token_id)
-                    .execution_options(populate_existing=True)
-                )
-            ).first()
-            if row is None:
-                return False
-            tok, campaign = row
-            if tok.revoked_at is not None:
-                return False
-            if not await _token_authorised(db, tok, campaign):
+            tok = await self._authorised_token(db, ident)
+            if tok is None:
                 return False
             now = self._now()
             if (
@@ -841,6 +1004,12 @@ class FoundrySession:
         if ident is None:
             return
         try:
+            if self._pending:
+                await asyncio.gather(*list(self._pending), return_exceptions=True)
+            try:
+                await self._requeue_mine(ident)
+            except Exception:
+                logger.warning("Foundry socket cleanup could not requeue commands")
             if self.is_holder:
                 await self.redis.eval(
                     RELEASE_SCRIPT, 1, holder_key(ident.campaign_id), self.conn

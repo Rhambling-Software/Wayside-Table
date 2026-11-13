@@ -30,6 +30,7 @@ PAGE_TEXT_RAW = {
     # The renderer itself, and the page-audience module around it.
     ("services/wiki_audience.py", "render", "entry"): "the renderer",
     ("services/wiki_audience.py", "table_text", "entry"): "the table's view",
+    ("services/wiki_audience.py", "gm_text", "entry"): "the :::gm blocks only",
     ("routers/campaigns.py", "_legacy_view", "entry"): "rendered for the reader",
     ("routers/campaigns.py", "list_lore_versions", "v"): "rendered for the reader",
     ("routers/campaigns.py", "list_lore_versions", "entry"): (

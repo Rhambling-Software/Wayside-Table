@@ -3,9 +3,9 @@
  * the background, and Voice cues for somebody already in the wiki.
  *
  * An NPC drawn here is a run of its own (#693), so it can be inserted, put on
- * the shelf or found in History like anything else. Send to Foundry is not
- * here: nothing talks to Foundry until v5.0.0 (P2), and a button that cannot
- * work is not drawn (D36).
+ * the shelf or found in History like anything else. Send to Foundry (#9,
+ * IS-277) sits by Conjure another, and is not drawn at all unless the
+ * campaign's world is paired and can take an actor (D36).
  */
 
 import { useEffect, useState } from "react";
@@ -14,6 +14,7 @@ import { createLoreEntry } from "../../../api/campaigns.js";
 import { draftSheetBlock, fetchCampaignSheetDefinitions } from "../../../api/sheets.js";
 import { triggerWorkbenchPrefetch } from "../../../api/workbench.js";
 import { SAVE_WITH_A_BLOCK } from "../../../vocabulary.js";
+import SendToFoundry, { useFoundryReady } from "../../../components/SendToFoundry.jsx";
 import { ArticlePicker } from "./ArticlePicker.jsx";
 import { RunState, ToolChips } from "./bits.jsx";
 import { Failed, ResultActions } from "./ResultActions.jsx";
@@ -125,6 +126,9 @@ function InstantNpc({ initialRun }) {
     triggerWorkbenchPrefetch(campaignId, "instant_npc").catch(() => {});
   }, [campaignId]);
 
+  // Asked once for the drawer, not for each NPC drawn in it.
+  const foundryReady = useFoundryReady(campaignId);
+
   const n = run.output ?? {};
   const drawn = run.status === "done" && n.name;
   return (
@@ -172,6 +176,17 @@ function InstantNpc({ initialRun }) {
         </>
       )}
       <div className="drawer__acts">
+        {drawn && run.runId && (
+          <SendToFoundry
+            campaignId={campaignId}
+            sourceType="generation_result"
+            sourceId={run.runId}
+            sourceIndex={0}
+            name={n.name}
+            conjured
+            ready={foundryReady}
+          />
+        )}
         <Button
           size="sm"
           variant={drawn ? "ghost" : "primary"}

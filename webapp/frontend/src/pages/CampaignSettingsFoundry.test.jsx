@@ -17,6 +17,8 @@ const fdy = vi.hoisted(() => ({
   makePairingCode: vi.fn(),
   removeFoundryGm: vi.fn(),
   unpairFoundry: vi.fn(),
+  fetchFoundryCommands: vi.fn(),
+  cancelFoundryCommand: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({ user: { id: "u-ryan", display_name: "Ryan" } }));
 
@@ -87,6 +89,8 @@ beforeEach(() => {
   fdy.makePairingCode.mockResolvedValue({ code: "ABCD-EFGH", expires_at: "x" });
   fdy.removeFoundryGm.mockResolvedValue(undefined);
   fdy.unpairFoundry.mockResolvedValue(undefined);
+  fdy.fetchFoundryCommands.mockResolvedValue({ commands: [] });
+  fdy.cancelFoundryCommand.mockResolvedValue(undefined);
   writeText = vi.fn().mockResolvedValue(undefined);
 });
 
@@ -281,4 +285,166 @@ describe("Foundry · polling", () => {
 
 it("spells a code half by half", () => {
   expect(spellCode("ABCD-EFGH")).toBe("A B C D, E F G H");
+});
+
+/* ── Sending (#9): what is waiting, what failed, the mismatch ──────────────── */
+
+const hoursAgo = (h) => new Date(Date.now() - h * 3600 * 1000).toISOString();
+const cmd = (over = {}) => ({
+  id: "c1",
+  kind: "create_actor",
+  label: "Aldous Pellow",
+  status: "queued",
+  attempts: 0,
+  error_code: null,
+  error: null,
+  created_at: hoursAgo(3),
+  done_at: null,
+  ...over,
+});
+/** The two reads the page makes: the waiting list, and the recent ones. */
+const commandsAre = ({ waiting = [], recent = [] } = {}) =>
+  fdy.fetchFoundryCommands.mockImplementation(async (_id, which) => ({
+    commands: which === "waiting" ? waiting : recent,
+  }));
+
+describe("Foundry · what is waiting", () => {
+  it("says nothing at none", async () => {
+    fdy.fetchFoundry.mockResolvedValue(connected({ waiting: 0 }));
+    renderPage();
+    await paired();
+    expect(screen.queryByText(/waiting for Foundry/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "See them" })).not.toBeInTheDocument();
+  });
+
+  it("says one thing, singular, and then many, plural", async () => {
+    fdy.fetchFoundry.mockResolvedValue(connected({ waiting: 1 }));
+    const { unmount } = renderPage();
+    await paired();
+    expect(screen.getByRole("status")).toHaveTextContent("1 thing waiting for Foundry");
+    unmount();
+    fdy.fetchFoundry.mockResolvedValue(connected({ waiting: 3 }));
+    renderPage();
+    await paired();
+    expect(screen.getByRole("status")).toHaveTextContent("3 things waiting for Foundry");
+  });
+
+  it("See them lists each with when and status, and Cancel only on a queued one", async () => {
+    const user = setup();
+    fdy.fetchFoundry.mockResolvedValue(connected({ waiting: 2 }));
+    commandsAre({
+      waiting: [cmd(), cmd({ id: "c2", label: "Wenna Stroud", status: "sent", created_at: hoursAgo(1) })],
+    });
+    renderPage();
+    await paired();
+    await user.click(screen.getByRole("button", { name: "See them" }));
+    expect(await screen.findByText("Aldous Pellow · sent 3 hours ago · Waiting")).toBeInTheDocument();
+    expect(screen.getByText("Wenna Stroud · sent 1 hour ago · Sending")).toBeInTheDocument();
+    expect(fdy.fetchFoundryCommands).toHaveBeenCalledWith(CAMPAIGN, "waiting");
+    expect(screen.getByRole("button", { name: "Cancel sending Aldous Pellow" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel sending Wenna Stroud" })).not.toBeInTheDocument();
+  });
+
+  it("Cancel deletes the command, then reads the list and the count again", async () => {
+    const user = setup();
+    fdy.fetchFoundry.mockResolvedValue(connected({ waiting: 1 }));
+    let waiting = [cmd()];
+    fdy.fetchFoundryCommands.mockImplementation(async (_id, which) => ({
+      commands: which === "waiting" ? waiting : [],
+    }));
+    fdy.cancelFoundryCommand.mockImplementation(async () => {
+      waiting = [];
+      fdy.fetchFoundry.mockResolvedValue(connected({ waiting: 0 }));
+    });
+    renderPage();
+    await paired();
+    await user.click(screen.getByRole("button", { name: "See them" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel sending Aldous Pellow" }));
+    expect(fdy.cancelFoundryCommand).toHaveBeenCalledWith(CAMPAIGN, "c1");
+    await waitFor(() => expect(screen.queryByText(/Aldous Pellow/)).not.toBeInTheDocument());
+    expect(screen.queryByText(/waiting for Foundry/)).not.toBeInTheDocument();
+  });
+
+  it("a Cancel that is refused shows the server's sentence", async () => {
+    const user = setup();
+    fdy.fetchFoundry.mockResolvedValue(connected({ waiting: 1 }));
+    commandsAre({ waiting: [cmd()] });
+    fdy.cancelFoundryCommand.mockRejectedValue(
+      Object.assign(new Error("It has already been sent."), { status: 409 }),
+    );
+    renderPage();
+    await paired();
+    await user.click(screen.getByRole("button", { name: "See them" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel sending Aldous Pellow" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("It has already been sent.");
+  });
+});
+
+describe("Foundry · recent failures", () => {
+  it("lists a failure from the last 7 days, and leaves out an older one and a success", async () => {
+    fdy.fetchFoundry.mockResolvedValue(connected());
+    commandsAre({
+      recent: [
+        cmd({ id: "f1", status: "failed", error: "The world has no such folder.", done_at: hoursAgo(5) }),
+        cmd({ id: "f2", label: "Old One", status: "failed", error: "x", done_at: hoursAgo(24 * 8) }),
+        cmd({ id: "d1", label: "Fine One", status: "done", done_at: hoursAgo(2) }),
+      ],
+    });
+    renderPage();
+    await paired();
+    expect(await screen.findByText("Aldous Pellow couldn’t be added: The world has no such folder.")).toBeInTheDocument();
+    expect(screen.queryByText(/Old One/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Fine One/)).not.toBeInTheDocument();
+    expect(fdy.fetchFoundryCommands).toHaveBeenCalledWith(CAMPAIGN, "recent");
+  });
+
+  it("an expired one has its own line", async () => {
+    fdy.fetchFoundry.mockResolvedValue(connected());
+    commandsAre({
+      recent: [cmd({ status: "failed", error_code: "expired", error: "expired", done_at: hoursAgo(1) })],
+    });
+    renderPage();
+    await paired();
+    expect(
+      await screen.findByText(
+        "Aldous Pellow · Waited 14 days for the world to open, so it wasn’t sent. Send it again from its page.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/couldn’t be added/)).not.toBeInTheDocument();
+  });
+});
+
+describe("Foundry · a system mismatch", () => {
+  it("says what each plays, with the campaign's game by name", async () => {
+    fdy.fetchFoundry.mockResolvedValue(
+      connected({ world_system_mismatch: { campaign: "pf2e", world: "dnd5e" } }),
+    );
+    api.fetchCampaign.mockResolvedValue({
+      id: CAMPAIGN,
+      is_owner: true,
+      owner: ME,
+      game_system_ref: { id: "g", key: "pf2e", name: "Pathfinder 2e" },
+    });
+    renderPage();
+    await paired();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This campaign plays Pathfinder 2e, but the paired world runs dnd5e. Sending to Foundry is off until they match.",
+    );
+  });
+
+  it("falls back to the key when the game has no name", async () => {
+    fdy.fetchFoundry.mockResolvedValue(
+      connected({ world_system_mismatch: { campaign: "pf2e", world: "dnd5e" } }),
+    );
+    renderPage();
+    await paired();
+    expect(screen.getByRole("status")).toHaveTextContent("This campaign plays pf2e, but");
+  });
+
+  it("is absent when they match", async () => {
+    fdy.fetchFoundry.mockResolvedValue(connected({ world_system_mismatch: null }));
+    renderPage();
+    await paired();
+    expect(screen.getByRole("status")).not.toHaveTextContent("Sending to Foundry is off");
+  });
 });
