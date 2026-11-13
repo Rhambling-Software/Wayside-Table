@@ -20,7 +20,8 @@ def test_shape_has_no_system():
     assert doc["img"] == "https://example.com/a.png"
     assert doc["journal"]["title"] == "Aldous Pellow"
     assert "A ferryman." in doc["journal"]["html"]
-    assert set(doc) == {"name", "type", "img", "journal"}
+    assert set(doc) == {"name", "type", "img", "journal", "prototypeToken"}
+    assert doc["prototypeToken"] == {"texture": {"src": "https://example.com/a.png"}}
 
 
 def test_unsafe_image_is_left_out_and_name_capped():

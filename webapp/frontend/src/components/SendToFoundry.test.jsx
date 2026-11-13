@@ -5,7 +5,7 @@
  */
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import SendToFoundry, { POLL_FOR_MS, POLL_MS, SAYS } from "./SendToFoundry.jsx";
+import SendToFoundry, { JOURNAL_DONE, POLL_FOR_MS, POLL_MS, SAYS } from "./SendToFoundry.jsx";
 
 const api = vi.hoisted(() => ({ fetchFoundry: vi.fn(), fetchPushStatus: vi.fn(), pushToFoundry: vi.fn() }));
 vi.mock("../api/foundry.js", () => api);
@@ -127,6 +127,27 @@ describe("SendToFoundry · sending", () => {
     expect(api.fetchPushStatus).toHaveBeenCalledTimes(1);
     await tick(POLL_FOR_MS);
     expect(api.fetchPushStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("a journal reads Added to Foundry as a journal, and its update Updated in Foundry", async () => {
+    setup();
+    await settle();
+    await click(sendButton());
+    api.fetchPushStatus.mockResolvedValue(
+      standing({ linked: true, command: command({ kind: "create_journal", status: "done" }) }),
+    );
+    await tick(POLL_MS);
+    expect(screen.getByRole("status")).toHaveTextContent(JOURNAL_DONE);
+    expect(JOURNAL_DONE).toBe("Added to Foundry as a journal");
+  });
+
+  it("a journal's update reads Updated in Foundry", async () => {
+    api.fetchPushStatus.mockResolvedValue(
+      standing({ linked: true, command: command({ kind: "update_journal", status: "done" }) }),
+    );
+    setup();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Updated in Foundry");
   });
 
   it("an update reads Updated in Foundry, and the button then reads Send again", async () => {

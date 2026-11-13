@@ -95,7 +95,10 @@ class GenericAdapter:
             "type": NPC_PLACEHOLDER,
             "journal": {"title": name, "html": journal_html},
         }
-        img = safe_img(source.img)
+        img = source.img if source.own_img else safe_img(source.img)
         if img:
             doc["img"] = img
+            # The token's picture is the portrait's. The only token field the
+            # module ever sets (#150).
+            doc["prototypeToken"] = {"texture": {"src": img}}
         return doc

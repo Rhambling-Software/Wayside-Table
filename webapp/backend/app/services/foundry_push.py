@@ -37,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import redis_pool
 from app.foundry.text import clean_text
 from app.foundry.adapters import NpcSource, adapter_for
+from app.foundry.adapters.pf2e import safe_img
 from app.models.audience import AUDIENCE_GM, AUDIENCE_TABLE
 from app.models.campaign import Campaign
 from app.models.foundry import FoundryCommand, FoundryLink, FoundryWorld
@@ -46,7 +47,12 @@ from app.models.lore_entry import LoreEntry
 from app.models.reference_entry import ReferenceEntry
 from app.models.user import User
 from app.reference import search_service
-from app.services import sheet_projection, wiki_audience
+from app.services import (
+    foundry_images,
+    foundry_journal,
+    sheet_projection,
+    wiki_audience,
+)
 from app.services.audience_service import Viewer
 
 logger = logging.getLogger(__name__)
@@ -67,6 +73,12 @@ ERROR_MAX = 500
 NUDGE_CHANNEL = "qb:foundry:nudge"
 
 SOURCE_TYPES = ("generation_result", "lore_entry", "reference_entry")
+#: A wiki page of one of these types is sent as an actor (D343); every other
+#: type is sent as a journal (D362).
+ACTOR_PAGE_TYPES = ("npc", "creature")
+DOC_ACTOR = "Actor"
+DOC_JOURNAL = "JournalEntry"
+JOURNAL_KINDS = ("create_journal", "update_journal")
 RESULT_ERROR_CODES = ("invalid", "not_allowed", "foundry_error")
 ACTIVE = ("queued", "sent")
 
@@ -253,9 +265,9 @@ async def _generation_source(
     )
 
 
-async def _lore_source(
-    db: AsyncSession, ready: Readiness, source_id: uuid.UUID, viewer: Viewer
-) -> NpcSource:
+async def _lore_entry(
+    db: AsyncSession, ready: Readiness, source_id: uuid.UUID
+) -> LoreEntry:
     entry = (
         await db.execute(
             select(LoreEntry).where(
@@ -267,6 +279,25 @@ async def _lore_source(
     ).scalar_one_or_none()
     if entry is None:
         raise PushError(404, MSG_NOT_FOUND)
+    return entry
+
+
+def is_actor_page(entry: LoreEntry) -> bool:
+    """Whether a wiki page goes to Foundry as an actor (else a journal)."""
+    return getattr(entry.entry_type, "value", entry.entry_type) in ACTOR_PAGE_TYPES
+
+
+def _page_picture(entry: LoreEntry) -> tuple[str | None, bool]:
+    """The page's picture for Foundry and whether the link is ours: a signed
+    link for a stored picture; a GM-typed address as it is (the adapter keeps
+    only an ``https:`` one); nothing else."""
+    signed = foundry_images.signed_url(entry.campaign_id, entry.id, entry.image_url)
+    if signed is not None:
+        return signed, True
+    return entry.image_url, False
+
+
+def _lore_source(entry: LoreEntry, ready: Readiness, viewer: Viewer) -> NpcSource:
     # The push is the GM's and lands in a GM-only actor: the true title, not an
     # unidentified item's player title.
     name = entry.title
@@ -283,6 +314,7 @@ async def _lore_source(
     gm_parts = [
         p for p in (_s(entry.gm_notes), "" if for_table else summary, gm_extra) if p
     ]
+    img, own_img = _page_picture(entry)
     return NpcSource(
         name=_s(name),
         pronouns=_s(entry.pronouns),
@@ -291,8 +323,43 @@ async def _lore_source(
         gm_notes_md="\n\n".join(gm_parts),
         values=values_from_stats(entry.stats, ready.system_key, viewer),
         sidebar=_sidebar_rows(entry.sidebar_fields),
-        img=entry.image_url,
+        img=img,
+        own_img=own_img,
     )
+
+
+def _journal_source(entry: LoreEntry) -> foundry_journal.JournalSource:
+    """A wiki page as the journal builder reads it (D362). Only the table's
+    text and the GM's text are read: never ``:::for`` or ``:::party``, and
+    nothing a single player owns."""
+    for_table = wiki_audience.page_audience(entry).kind == wiki_audience.AUDIENCE_TABLE
+    summary = _s(entry.summary)
+    gm_parts = [
+        p
+        for p in (
+            _s(entry.gm_notes),
+            "" if for_table else summary,
+            wiki_audience.gm_text(entry),
+        )
+        if p
+    ]
+    rows = _sidebar_rows(entry.sidebar_fields)
+    image, _own = _page_picture(entry)
+    return foundry_journal.JournalSource(
+        title=_s(wiki_audience.table_title(entry)),
+        table_md="\n\n".join(
+            p for p in (summary if for_table else "", _s(wiki_audience.table_text(entry))) if p
+        ),
+        gm_md="\n\n".join(gm_parts),
+        public_facts=[r for r in rows if r["visibility"] == "public"],
+        gm_facts=[r for r in rows if r["visibility"] == "gm"],
+        image=_journal_image(image, _own),
+        observable=for_table,
+    )
+
+
+def _journal_image(image: str | None, own: bool) -> str | None:
+    return image if own else safe_img(image)
 
 
 async def _reference_source(
@@ -345,7 +412,8 @@ async def load_source(
     if source_type == "generation_result":
         return await _generation_source(db, ready, source_id, index)
     if source_type == "lore_entry":
-        return await _lore_source(db, ready, source_id, viewer)
+        entry = await _lore_entry(db, ready, source_id)
+        return _lore_source(entry, ready, viewer)
     if source_type == "reference_entry":
         return await _reference_source(db, ready, user, source_id, viewer)
     raise PushError(422, MSG_CANT)
@@ -452,6 +520,7 @@ async def _link_for(
     source_type: str,
     source_id: uuid.UUID,
     index: int,
+    document_type: str = DOC_ACTOR,
 ) -> FoundryLink | None:
     return (
         await db.execute(
@@ -460,7 +529,7 @@ async def _link_for(
                 FoundryLink.source_type == source_type,
                 FoundryLink.source_id == source_id,
                 FoundryLink.source_index == index,
-                FoundryLink.document_type == "Actor",
+                FoundryLink.document_type == document_type,
             )
         )
     ).scalar_one_or_none()
@@ -478,17 +547,34 @@ async def push_source(
     force: bool = False,
     now: datetime | None = None,
 ) -> PushResult:
-    """Queue one source as an actor. Raises :class:`PushError`."""
+    """Queue one source as an actor, or a wiki page that isn't an NPC or a
+    creature as a journal (D362). Raises :class:`PushError`."""
     now = now or _utcnow()
     ready = await readiness(db, campaign_id)
     if ready.world is None:
         raise PushError(409, MSG_NO_WORLD)
-    if ready.adapter is None:
-        raise PushError(422, MSG_CANT)
-    if ready.mismatch:
-        raise PushError(409, _mismatch_message(ready))
 
-    source = await load_source(db, ready, user, source_type, source_id, source_index)
+    # The server chooses the document from the page's type. A journal is Foundry
+    # core: it needs a paired world and nothing of the game system.
+    entry: LoreEntry | None = None
+    if source_type == "lore_entry":
+        entry = await _lore_entry(db, ready, source_id)
+    as_journal = entry is not None and not is_actor_page(entry)
+    doc_type = DOC_JOURNAL if as_journal else DOC_ACTOR
+
+    source: NpcSource | None = None
+    if not as_journal:
+        if ready.adapter is None:
+            raise PushError(422, MSG_CANT)
+        if ready.mismatch:
+            raise PushError(409, _mismatch_message(ready))
+        if entry is not None:
+            viewer = Viewer(user_id=user.id, is_member=True, is_gm=True)
+            source = _lore_source(entry, ready, viewer)
+        else:
+            source = await load_source(
+                db, ready, user, source_type, source_id, source_index
+            )
 
     delivery = "now" if await holder_connected(redis, campaign_id) else "waiting"
     existing = await _active_command(
@@ -497,13 +583,18 @@ async def push_source(
     if existing is not None:
         return PushResult(existing, delivery, False)
 
-    actor = ready.adapter.npc_actor(source)
-    if actor is None:
-        raise PushError(422, MSG_CANT)
+    if as_journal:
+        document = foundry_journal.journal(_journal_source(entry))
+    else:
+        document = ready.adapter.npc_actor(source)
+        if document is None:
+            raise PushError(422, MSG_CANT)
 
-    link = await _link_for(db, ready.world.id, source_type, source_id, source_index)
+    link = await _link_for(
+        db, ready.world.id, source_type, source_id, source_index, doc_type
+    )
     link_uuid = link.id if link is not None else uuid.uuid4()
-    document = dict(actor)
+    document = dict(document)
     flags = dict(document.get("flags") or {})
     flags["quest-board"] = {"link": str(link_uuid)}
     document["flags"] = flags
@@ -513,14 +604,18 @@ async def push_source(
         return PushResult(None, "unchanged", False)
 
     if link is not None:
-        kind = "update_actor"
+        kind = "update_journal" if as_journal else "update_actor"
         payload: dict[str, Any] = {
             "document_id": link.document_id,
             "document": document,
         }
     else:
-        kind = "create_actor"
-        payload = {"document": document, "compendium": source.compendium}
+        kind = "create_journal" if as_journal else "create_actor"
+        payload = {"document": document}
+        if not as_journal:
+            payload["compendium"] = source.compendium
+    if as_journal:
+        payload["document_type"] = DOC_JOURNAL
     size = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
     if size > PAYLOAD_MAX_BYTES:
         raise PushError(422, MSG_TOO_BIG)
@@ -554,7 +649,11 @@ async def push_source(
 
     await publish_nudge(redis, campaign_id)
     warning = None
-    if source_type == "reference_entry" and source.compendium is None:
+    if (
+        source_type == "reference_entry"
+        and source is not None
+        and source.compendium is None
+    ):
         warning = "Sent without its attacks, actions or spells."
     return PushResult(command, delivery, True, warning)
 
@@ -819,8 +918,9 @@ async def apply_result(
         document = (
             cmd.payload.get("document") if isinstance(cmd.payload, dict) else None
         )
+        doc_type = DOC_JOURNAL if cmd.kind in JOURNAL_KINDS else DOC_ACTOR
         link = await _link_for(
-            db, world.id, cmd.source_type, cmd.source_id, cmd.source_index
+            db, world.id, cmd.source_type, cmd.source_id, cmd.source_index, doc_type
         )
         if link is None:
             flag = (
@@ -839,7 +939,7 @@ async def apply_result(
                 source_type=cmd.source_type,
                 source_id=cmd.source_id,
                 source_index=cmd.source_index,
-                document_type="Actor",
+                document_type=doc_type,
                 document_id=document_id,
             )
             db.add(link)
@@ -901,8 +1001,9 @@ async def push_status(
                 FoundryLink.source_type == source_type,
                 FoundryLink.source_id == source_id,
                 FoundryLink.source_index == index,
-                FoundryLink.document_type == "Actor",
             )
+            .order_by(FoundryLink.last_pushed_at.desc().nulls_last(), FoundryLink.id)
+            .limit(1)
         )
     ).scalar_one_or_none()
     cmd = (

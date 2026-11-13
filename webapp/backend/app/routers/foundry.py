@@ -22,6 +22,7 @@ from fastapi import (
     WebSocket,
     status,
 )
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from redis.exceptions import RedisError
 from sqlalchemy import select
@@ -38,9 +39,16 @@ from app.database import get_db
 from app.limiter import limiter
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_character import CampaignCharacter
-from app.models.foundry import FoundryToken
+from app.models.foundry import FoundryToken, FoundryWorld
+from app.models.lore_entry import LoreEntry
 from app.models.user import User
-from app.services import foundry_link, foundry_members, foundry_push
+from app.services import (
+    foundry_images,
+    foundry_link,
+    foundry_members,
+    foundry_push,
+    image_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -342,6 +350,73 @@ async def foundry_zip() -> Response:
         content=foundry_link.build_module_zip(),
         media_type="application/zip",
         headers={"Content-Disposition": 'attachment; filename="quest-board.zip"'},
+    )
+
+
+# ── A page's picture, for Foundry (#150, D363) ───────────────────────────────
+
+#: One body for every reason a picture is not served, so a caller cannot tell a
+#: wrong token from a binned page or an unpaired campaign.
+_NO_PICTURE = "Not found"
+
+
+def _no_picture() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NO_PICTURE)
+
+
+@router.get("/foundry/img/{token}", response_model=None)
+@limiter.limit("120/minute")
+async def foundry_picture(
+    request: Request,
+    token: str,
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """One wiki page's stored picture, to a Foundry world that was sent its
+    link. No sign-in: the token is the credential, and it serves that one
+    page's picture and nothing else.
+
+    The token is checked first (length, alphabet, one HMAC) and the database
+    is not touched until it passes. A campaign with no paired world serves
+    nothing, so unpairing revokes every link at once. The file is found from
+    the two ids in the token and never from a path; a GM-typed outside address
+    is never served (Foundry loads those itself)."""
+    ids = foundry_images.parse(token)
+    if ids is None:
+        raise _no_picture()
+    campaign_id, entry_id = ids
+
+    paired = select(FoundryWorld.id).where(FoundryWorld.campaign_id == campaign_id)
+    live = await db.scalar(
+        select(LoreEntry.id)
+        .join(Campaign, Campaign.id == LoreEntry.campaign_id)
+        .where(
+            LoreEntry.id == entry_id,
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.deleted_at.is_(None),
+            Campaign.deleted_at.is_(None),
+            paired.exists(),
+        )
+    )
+    if live is None:
+        raise _no_picture()
+
+    path = image_service.get_entry_image_path(campaign_id, entry_id)
+    if path is None:
+        raise _no_picture()
+    try:
+        with path.open("rb") as handle:
+            media_type = image_service.allowed_image_type(handle.read(4096))
+    except (OSError, image_service.ImageError):
+        raise _no_picture()
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "public, max-age=3600",
+            "Access-Control-Allow-Origin": "*",
+            "Content-Disposition": "inline",
+        },
     )
 
 

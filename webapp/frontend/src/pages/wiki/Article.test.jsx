@@ -393,12 +393,18 @@ describe("Article — Send to Foundry (#9, D343)", () => {
     expect(await screen.findByRole("button", { name: "Send to Foundry: Blackfen adder" })).toBeInTheDocument();
   });
 
-  it("is absent on a page that is not an NPC or a creature", async () => {
+  it("is on every other page type too, as a journal (#13, D362)", async () => {
     foundryApi.fetchFoundry.mockResolvedValue(PAIRED);
-    setup({ entry: { entry_type: "location", title: "The sea wall" } });
-    await screen.findByRole("button", { name: "More" });
-    expect(screen.queryByRole("button", { name: /to Foundry/ })).not.toBeInTheDocument();
-    expect(foundryApi.fetchFoundry).not.toHaveBeenCalled();
+    foundryApi.pushToFoundry.mockResolvedValue({ command: { id: "k", kind: "create_journal", status: "queued" }, delivery: "waiting" });
+    setup({ entry: { entry_type: "settlement", title: "The sea wall" } });
+    const button = await screen.findByRole("button", { name: "Send to Foundry: The sea wall" });
+    expect(screen.getByText("To Foundry\u2019s journals")).toBeInTheDocument();
+    await userEvent.click(button);
+    expect(foundryApi.pushToFoundry).toHaveBeenCalledWith("campaign-1", {
+      source_type: "lore_entry",
+      source_id: "entry-1",
+      source_index: 0,
+    });
   });
 
   it("is absent when no world is paired", async () => {

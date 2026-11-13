@@ -1,6 +1,8 @@
 /**
  * SendToFoundry (#9, D343 to D345; IS-277, IS-285): the GM's button that sends
- * one thing to the campaign's Foundry world as an actor.
+ * one thing to the campaign's Foundry world as an actor, or, for a wiki page
+ * that is neither an NPC nor a creature, as a journal (#13, D362: the server
+ * chooses from the page's type; `journal` only changes the sub-line).
  *
  * It is used in three places, each with a `sourceType` and `sourceId`:
  * a conjured NPC (`generation_result`, `sourceIndex` its place in the run), an
@@ -30,9 +32,14 @@ import { Button, Icon } from "../ui/index.js";
 import { fetchFoundry, fetchPushStatus, pushToFoundry } from "../api/foundry.js";
 import "./SendToFoundry.css";
 
+/** The journal's first done line (Wording Review part "ak"); a second send
+ *  reads `SAYS.doneAgain`, "Updated in Foundry", as for an actor. */
+export const JOURNAL_DONE = "Added to Foundry as a journal";
+
 export const SAYS = {
   button: "Send to Foundry",
   sub: "To Foundry’s actors",
+  subJournal: "To Foundry’s journals",
   again: "Send again",
   sending: "Sending…",
   done: "In Foundry",
@@ -72,7 +79,7 @@ export function useFoundryReady(campaignId, enabled = true) {
   return seen.id === campaignId ? seen.ready : null;
 }
 
-function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured }) {
+function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured, journal }) {
   // phase: loading | idle | sending | done | waiting | failed | unchanged
   const [s, setS] = useState({ phase: "loading", linked: false, kind: null, error: null, warning: null });
   const alive = useRef(true);
@@ -161,7 +168,12 @@ function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured 
   if (phase === "loading") return null;
 
   const who = name ? ` ${name}` : "";
-  const doneSays = s.kind === "update_actor" ? SAYS.doneAgain : SAYS.done;
+  const doneSays =
+    s.kind === "update_actor" || s.kind === "update_journal"
+      ? SAYS.doneAgain
+      : s.kind === "create_journal"
+        ? JOURNAL_DONE
+        : SAYS.done;
   const showButton = phase === "idle" || phase === "sending" || phase === "done" || phase === "unchanged";
   const again = linked || phase === "unchanged";
   const label = again ? SAYS.again : SAYS.button;
@@ -182,7 +194,7 @@ function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured 
           {phase === "sending" ? SAYS.sending : label}
         </Button>
       )}
-      {!linked && phase === "idle" && <span className="sendf__sub">{SAYS.sub}</span>}
+      {!linked && phase === "idle" && <span className="sendf__sub">{journal ? SAYS.subJournal : SAYS.sub}</span>}
       <div className="sendf__state" role="status">
         {phase === "done" && (
           <span>
@@ -226,10 +238,11 @@ function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured 
  * @param {string} props.sourceId
  * @param {number} [props.sourceIndex]
  * @param {string} [props.name] the thing's name, for the button's accessible name
+ * @param {boolean} [props.journal] the thing is a wiki page that goes as a journal, not an actor
  * @param {boolean} [props.conjured] adds the "name and notes only" line
  * @param {boolean|null} [props.ready] the answer of `useFoundryReady`, when the caller asked once for several buttons
  */
-export default function SendToFoundry({ campaignId, sourceType, sourceId, sourceIndex = 0, name, conjured = false, ready }) {
+export default function SendToFoundry({ campaignId, sourceType, sourceId, sourceIndex = 0, name, conjured = false, journal = false, ready }) {
   const own = useFoundryReady(campaignId, ready === undefined);
   const can = ready === undefined ? own : ready;
   if (!can || !sourceId) return null;
@@ -242,6 +255,7 @@ export default function SendToFoundry({ campaignId, sourceType, sourceId, source
       sourceIndex={sourceIndex}
       name={name}
       conjured={conjured}
+      journal={journal}
     />
   );
 }
