@@ -1,0 +1,1 @@
+- **[webapp] Members shows each character's Foundry level, class, HP and AC, and lets the GM link Foundry characters.** The GM also gets Refresh and a list of Foundry characters not yet linked to a character.

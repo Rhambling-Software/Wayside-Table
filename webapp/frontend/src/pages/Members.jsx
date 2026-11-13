@@ -117,6 +117,7 @@ import {
 // component and CAMP-10 (lane 2b) replaces it, but these are plain functions
 // with tests of their own and one wording between the two pages is the point.
 import { describeExpiry, describeUses, inviteUrl } from "../components/InvitePanel.jsx";
+import { fetchFoundryActors, linkFoundryActor, refreshFoundryActors } from "../api/foundry.js";
 import "./Members.css";
 import { plainError } from "../utils/plainError.js";
 
@@ -444,6 +445,72 @@ function FindSomeone({ campaignId, label, hint, addLabel, onPick, busyFor, empty
         </>
       )}
     </div>
+  );
+}
+
+
+/* ── Foundry (#8): the wording, in one place for the wording review ───────── */
+
+const FOUNDRY_PREFIX = "Foundry:";
+const FOUNDRY_NOT_IN_WORLD = "Foundry: not in the world now";
+const FOUNDRY_BLOCK_TITLE = "Foundry characters";
+const FOUNDRY_NOT_REFRESHED = "not refreshed yet";
+const FOUNDRY_REFRESH = "Refresh";
+const FOUNDRY_ASKED = "Asked the world for its characters.";
+const FOUNDRY_REFRESH_FAILED = "The world could not be asked.";
+const FOUNDRY_LINK_TO = "Link to…";
+const FOUNDRY_LINK = "Link";
+const FOUNDRY_CHANGE = "Change";
+const FOUNDRY_UNLINK = "Unlink";
+const FOUNDRY_CANCEL = "Cancel";
+const FOUNDRY_PICK_CHARACTER = "Choose a character";
+const FOUNDRY_PICK_ACTOR = "Choose a Foundry character";
+const FOUNDRY_LINK_FAILED = "The link was not changed.";
+/** "1 Foundry character isn't linked:" / "2 Foundry characters aren't linked:" */
+export const unlinkedLine = (n) =>
+  n === 1 ? "1 Foundry character isn’t linked:" : `${n} Foundry characters aren’t linked:`;
+/** How long to wait before asking again after a refresh was accepted. */
+const FOUNDRY_REFETCH_MS = 3000;
+
+/** "Level 8 Investigator · Skeleton · HP 106/106 · AC 23 · refreshed 5 minutes ago" */
+export function foundryText(foundry, now = Date.now()) {
+  if (!foundry) return null;
+  if (foundry.in_world === false) return FOUNDRY_NOT_IN_WORLD;
+  const s = foundry.summary ?? {};
+  const has = (v) => v !== null && v !== undefined && v !== "";
+  const parts = [];
+  const levelClass = [has(s.level) ? `Level ${s.level}` : null, s.class_name || null].filter(Boolean).join(" ");
+  if (levelClass) parts.push(levelClass);
+  const kin = s.ancestry || s.heritage;
+  if (kin) parts.push(kin);
+  if (Array.isArray(s.hp) && has(s.hp[0]) && has(s.hp[1])) parts.push(`HP ${s.hp[0]}/${s.hp[1]}`);
+  if (has(s.ac)) parts.push(`AC ${s.ac}`);
+  const ago = agoText(foundry.synced_at, now);
+  if (ago) parts.push(`refreshed ${ago}`);
+  return [FOUNDRY_PREFIX, parts.join(" · ")].filter(Boolean).join(" ");
+}
+
+/** A select and its Link button, for choosing what to link to. */
+function FoundryPicker({ label, placeholder, options, busy, failed, onLink, onCancel }) {
+  const [value, setValue] = useState("");
+  return (
+    <span className="char__link">
+      <Select label={label} value={value} onChange={(e) => setValue(e.target.value)}>
+        <option value="">{placeholder}</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </Select>
+      <Button size="sm" variant="primary" busy={busy} disabled={!value} onClick={() => onLink(value)}>
+        {FOUNDRY_LINK}
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onCancel}>
+        {FOUNDRY_CANCEL}
+      </Button>
+      {failed && <InlineError>{failed}</InlineError>}
+    </span>
   );
 }
 
@@ -938,6 +1005,155 @@ export default function Members() {
     setAsking({ kind: "erase", member });
   };
 
+  /* ── Foundry (#8) ───────────────────────────────────────────────────────── */
+
+  const [foundry, setFoundry] = useState(null); // the actors answer; null when there is nothing to show
+  const [foundryNote, setFoundryNote] = useState(null);
+  const [foundryError, setFoundryError] = useState(null);
+  const [picking, setPicking] = useState(null); // an actor's document id, or a character id
+
+  const actorsLoad = useAsync(async () => {
+    try {
+      setFoundry(await fetchFoundryActors(campaignId));
+    } catch {
+      setFoundry(null);
+    }
+  });
+  const { run: loadActors } = actorsLoad;
+  useEffect(() => {
+    if (isGm) loadActors();
+  }, [isGm, campaignId, loadActors]);
+
+  // After the list has redrawn, put focus where the action was, not on <body>.
+  const focusSoon = (id) => setTimeout(() => document.getElementById(id)?.focus(), 0);
+
+  const refreshActors = useAsync(async () => {
+    setFoundryNote(null);
+    setFoundryError(null);
+    try {
+      await refreshFoundryActors(campaignId);
+    } catch (err) {
+      setFoundryError(plainError(err, FOUNDRY_REFRESH_FAILED));
+      return;
+    }
+    setFoundryNote(FOUNDRY_ASKED);
+    setTimeout(loadActors, FOUNDRY_REFETCH_MS);
+  });
+
+  const relink = useAsync(async (characterId, documentId, focusTo) => {
+    setFoundryError(null);
+    try {
+      await linkFoundryActor(campaignId, characterId, documentId);
+    } catch (err) {
+      setFoundryError(plainError(err, FOUNDRY_LINK_FAILED));
+      return;
+    }
+    setPicking(null);
+    const [fresh] = await Promise.all([fetchMembers(campaignId).catch(() => null), loadActors()]);
+    if (fresh) patchMembers(() => fresh);
+    focusSoon(focusTo);
+  });
+
+  const allCharacters = members.flatMap((m) =>
+    (m.characters ?? []).map((c) => ({ value: c.id, label: `${c.name} (${m.display_name})` })),
+  );
+  const actors = foundry?.supported ? foundry.actors ?? [] : [];
+  const unlinkedActors = actors.filter((a) => !a.character_id);
+  const actorOptions = actors.map((a) => ({ value: a.document_id, label: a.name }));
+
+  const foundryLine = (c) => {
+    const text = foundryText(c.foundry);
+    const lineId = `foundry-line-${c.id}`;
+    return (
+      <div className="char char--foundry" id={lineId} tabIndex={-1}>
+        <span className="char__meta">{text}</span>
+        {isGm && foundry?.supported && picking !== c.id && (
+          <span className="char__acts">
+            <Button size="sm" variant="ghost" aria-label={`${FOUNDRY_CHANGE}, ${c.name}`} onClick={() => setPicking(c.id)}>
+              {FOUNDRY_CHANGE}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`${FOUNDRY_UNLINK}, ${c.name}`}
+              onClick={() => relink.run(c.id, null, lineId)}
+            >
+              {FOUNDRY_UNLINK}
+            </Button>
+          </span>
+        )}
+        {isGm && picking === c.id && (
+          <FoundryPicker
+            label={`${FOUNDRY_PICK_ACTOR} for ${c.name}`}
+            placeholder={FOUNDRY_PICK_ACTOR}
+            options={actorOptions}
+            busy={relink.busy}
+            failed={foundryError}
+            onLink={(documentId) => relink.run(c.id, documentId, lineId)}
+            onCancel={() => setPicking(null)}
+          />
+        )}
+      </div>
+    );
+  };
+
+  const foundryBlock = () => {
+    if (!isGm || !foundry?.supported) return null;
+    const ago = agoText(foundry.synced_at);
+    return (
+      <div className="qb-mem__foundry" id="foundry-block" tabIndex={-1}>
+        <div className="char">
+          <span className="char__name">
+            {FOUNDRY_BLOCK_TITLE} · <span className="char__meta">{ago ? `refreshed ${ago}` : FOUNDRY_NOT_REFRESHED}</span>
+          </span>
+          <span className="char__acts">
+            <Button size="sm" busy={refreshActors.busy} onClick={() => refreshActors.run()}>
+              {FOUNDRY_REFRESH}
+            </Button>
+          </span>
+        </div>
+        {foundryNote && (
+          <p className="char__meta qb-mem__flat" role="status">
+            {foundryNote}
+          </p>
+        )}
+        {foundryError && picking === null && <InlineError>{foundryError}</InlineError>}
+        {unlinkedActors.length > 0 && (
+          <div className="qb-mem__unlinked">
+            <p className="qb-mem__flat">{unlinkedLine(unlinkedActors.length)}</p>
+            <ul className="qb-mem__actors">
+              {unlinkedActors.map((a) => (
+                <li key={a.document_id} className="char">
+                  <span className="char__name">{a.name}</span>
+                  {picking === a.document_id ? (
+                    <FoundryPicker
+                      label={`${FOUNDRY_PICK_CHARACTER} for ${a.name}`}
+                      placeholder={FOUNDRY_PICK_CHARACTER}
+                      options={allCharacters}
+                      busy={relink.busy}
+                      failed={foundryError}
+                      onLink={(characterId) => relink.run(characterId, a.document_id, "foundry-block")}
+                      onCancel={() => setPicking(null)}
+                    />
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`${FOUNDRY_LINK_TO} ${a.name}`}
+                      onClick={() => setPicking(a.document_id)}
+                    >
+                      {FOUNDRY_LINK_TO}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const characterLines = (member) => {
     const list = [...(member.characters ?? [])].sort((a, b) => a.position - b.position);
     return list.map((c) => {
@@ -1099,6 +1315,7 @@ export default function Members() {
                     : null
                 }
               />
+              {c.foundry && foundryLine(c)}
               {waitingFor(c).map((w) => carryOn(w))}
               {editing?.userId === member.user_id && editing?.characterId === c.id && (
                 <CharacterForm
@@ -1402,6 +1619,7 @@ export default function Members() {
                 </>
               }
             >
+              {foundryBlock()}
               <div className="mlist">{members.map(memberRow)}</div>
             </Section>
           </SectionBoundary>
