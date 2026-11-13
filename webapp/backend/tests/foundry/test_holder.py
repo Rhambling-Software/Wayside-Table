@@ -31,8 +31,11 @@ async def test_takeover_after_clean_close(env, campaign, gm_user):
     task_a, ws_a, _, ws_b = await _two(env, campaign, gm_user)
     ws_a.hang_up()
     await task_a
-    # Released at once, not left to expire.
-    assert await env.redis.get(foundry_link.holder_key(campaign.id)) is None
+    # Released at once, not left to expire: Ryan's record is gone. The standby
+    # may already have taken the key (the release nudges it), so the key is
+    # either empty or Sam's, never Ryan's.
+    raw = await env.redis.get(foundry_link.holder_key(campaign.id))
+    assert raw is None or json.loads(raw)["foundry_user_name"] == "Sam"
     await until(lambda: "holder" in ws_b.types())
     value = json.loads(await env.redis.get(foundry_link.holder_key(campaign.id)))
     assert value["foundry_user_name"] == "Sam"
