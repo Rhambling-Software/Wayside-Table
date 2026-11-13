@@ -35,7 +35,8 @@ export function createWhispers(deps) {
     const safe = {};
     for (const [k, v] of Object.entries(data)) safe[k] = escapeHtml(v);
     try {
-      await createMessage({ content: t(`QUESTBOARD.Whisper.${key}`, safe), whisper: [...to] });
+      // Flagged, so the play record never mistakes a notice for table talk.
+      await createMessage({ content: t(`QUESTBOARD.Whisper.${key}`, safe), whisper: [...to], flags: { "quest-board": { notice: true } } });
     } catch {
       log.debug("quest-board | whisper failed");
     }

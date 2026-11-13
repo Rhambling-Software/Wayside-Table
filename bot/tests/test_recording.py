@@ -372,6 +372,7 @@ async def test_process_success(cog, bot, channel, tmp_path):
         text_channel=channel,
         audio_dir=tmp_path,
         started_at=0.0,
+        started_utc=1_760_000_000.5,
     )
 
     async def fake_convert(input_path, output_path, **kwargs):
@@ -384,6 +385,11 @@ async def test_process_success(cog, bot, channel, tmp_path):
     call_kwargs = bot.api.post_audio_tracks.call_args.kwargs
     assert call_kwargs["session_id"] == SESSION_UUID
     assert call_kwargs["duration_seconds"] == 120
+    # The wall-clock t0 taken beside the monotonic one rides on the handoff (#1382).
+    assert call_kwargs["t0_utc"] == 1_760_000_000.5
+    # ...and in the manifest, so a retry after a failed post sends the same t0.
+    manifest = json.loads((Path(call_kwargs["session_dir"]) / ".recording.json").read_text())
+    assert manifest["t0_utc"] == 1_760_000_000.5
     assert str(SESSION_UUID) in call_kwargs["session_dir"]
 
     # Success embed posted.

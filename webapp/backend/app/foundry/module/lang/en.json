@@ -33,6 +33,9 @@
       "Forgotten": "Pairing forgotten for this user.",
       "BadCodeShape": "A pairing code has 8 letters or numbers, like ABCD-EFGH."
     },
+    "Bookmark": {
+      "MacroName": "Mark this moment"
+    },
     "Whisper": {
       "Arrived": "{name} was added from Quest Board.",
       "Updated": "{name} was updated from Quest Board.",

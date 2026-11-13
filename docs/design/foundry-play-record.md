@@ -45,7 +45,9 @@ Events need to land on the recording's timeline to within about a second.
   For an event the module buffered while disconnected, the module sends its own
   `at` (ms since epoch) and the clock offset it last measured from the socket's
   ping and pong. The server then uses `at + offset` when that is within the
-  session's span, and `received_at` otherwise.
+  session's span, and `received_at` otherwise. (The server's `ping` frame
+  carries `t`, its clock in ms; the module's offset is `t` minus its own clock
+  when the ping arrives, and rides on each `play` batch as `offset_ms`.)
 - **Offset on the timeline** = event time − `recording_t0`, or − `started_at`
   when there is no t0 (an older bot, or a session played without recording).
 

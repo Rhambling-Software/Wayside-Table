@@ -1,0 +1,303 @@
+// The play record: what happens in the world while a session is played, sent to
+// Quest Board in batches (#1382). Contract: docs/design/foundry-play-record.md,
+// "The socket". No Foundry globals in here: the world is reached through
+// injected functions, so the tests drive every path with fakes.
+//
+// The module captures only between the server's `events` and `events_off`
+// requests, reads only the chat paths the server sent (after checking their
+// shape), and never logs a name, a roll or a line of chat.
+
+import { PATH_RE, KEY_RE, cleanValue } from "./members.js";
+
+export const MAX_FIELDS = 20;
+export const BATCH_SIZE = 20;
+export const BUFFER_MAX = 200;
+export const SEND_INTERVAL_MS = 1000;
+export const TEXT_MAX = 300;
+export const LABEL_MAX = 100;
+export const NAME_MAX = 100;
+export const ROLLS_MAX = 10;
+export const D20_MAX = 10;
+// After becoming the holder, a buffer nobody asked for is thrown away.
+export const STALE_AFTER_MS = 2000;
+
+const UUID_RE = /^(Actor|Scene)\.[A-Za-z0-9.]{1,200}$/;
+
+/** Plain text from a string that may hold HTML: tags gone, spaces collapsed, cut. */
+export function plainText(value, limit = TEXT_MAX) {
+  if (typeof value !== "string") return "";
+  return value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, limit);
+}
+
+/** The request's chat fields if every one passes the shape check, else null.
+ *  An empty list is fine: a system with no adapter reads no paths. */
+export function checkChatFields(fields) {
+  if (!Array.isArray(fields) || fields.length > MAX_FIELDS) return null;
+  const out = [];
+  for (const f of fields) {
+    if (!f || typeof f.key !== "string" || typeof f.path !== "string") return null;
+    if (!KEY_RE.test(f.key) || !PATH_RE.test(f.path)) return null;
+    out.push({ key: f.key, path: f.path });
+  }
+  return out;
+}
+
+function d20Results(roll) {
+  const out = [];
+  for (const term of roll?.dice ?? []) {
+    if (term?.faces !== 20) continue;
+    for (const r of term.results ?? []) {
+      if (r?.active === false) continue;
+      if (typeof r?.result === "number" && Number.isFinite(r.result) && out.length < D20_MAX) out.push(r.result);
+    }
+  }
+  return out;
+}
+
+/**
+ * deps:
+ *   now()                 ms since epoch
+ *   setTimeout, clearTimeout
+ *   canSend()             true while this browser holds the link and the socket is open
+ *   send(frame)           send a frame on the link
+ *   emit(payload)         the module's socket channel to the other clients
+ *   getProperty(doc, path)  foundry.utils.getProperty
+ *   nameOf(uuid)          the name of the document a UUID points at, or null
+ *   userName(id)          a Foundry user's name, or null
+ *   currentUser()         { id, name }
+ *   randomId()            a fresh id for a bookmark
+ *   log                   { debug }: never given a name, a roll or a line of chat
+ */
+export function createPlay(deps) {
+  const {
+    now, setTimeout, clearTimeout, canSend, send, emit,
+    getProperty, nameOf, userName, currentUser, randomId, log,
+  } = deps;
+
+  let enabled = false;
+  let fields = [];
+  let offset = null; // server clock minus ours, ms, from the last ping
+  let buffer = [];
+  let timer = null;
+  let staleTimer = null;
+  let lastSent = -Infinity;
+
+  function frame(events) {
+    const data = { events };
+    if (offset !== null) data.offset_ms = offset;
+    return { type: "event", name: "play", data };
+  }
+
+  function flush() {
+    timer = null;
+    if (buffer.length === 0 || !canSend()) return;
+    const events = buffer.splice(0, BATCH_SIZE);
+    lastSent = now();
+    send(frame(events));
+    schedule();
+  }
+
+  function schedule() {
+    if (timer !== null || buffer.length === 0 || !canSend()) return;
+    const wait = Math.max(0, SEND_INTERVAL_MS - (now() - lastSent));
+    timer = setTimeout(flush, wait);
+  }
+
+  function push(event) {
+    if (!enabled) return;
+    buffer.push(event);
+    // Past the cap the oldest go first.
+    while (buffer.length > BUFFER_MAX) buffer.shift();
+    schedule();
+  }
+
+  function drop() {
+    buffer = [];
+    clearTimeout(timer);
+    timer = null;
+  }
+
+  function stopStale() {
+    clearTimeout(staleTimer);
+    staleTimer = null;
+  }
+
+  function read(message) {
+    const values = {};
+    for (const { key, path } of fields) {
+      let v;
+      try { v = getProperty(message, path); } catch { continue; }
+      if (v === undefined) continue;
+      // A UUID is never sent: it becomes the name it points at, or nothing.
+      if (typeof v === "string" && UUID_RE.test(v)) {
+        let name = null;
+        try { name = nameOf(v); } catch { /* unresolved */ }
+        if (typeof name !== "string" || !name) continue;
+        v = name;
+      }
+      const c = cleanValue(v);
+      if (c.keep) values[key] = c.value;
+    }
+    return values;
+  }
+
+  function chatEvent(message) {
+    if (!message || typeof message.id !== "string" || !message.id) return null;
+    // Our own whispers (the connection's notices) are not play.
+    if (message.flags?.["quest-board"]) return null;
+    const rolls = [];
+    for (const r of (message.rolls ?? []).slice(0, ROLLS_MAX)) {
+      if (typeof r?.total !== "number" || !Number.isFinite(r.total)) continue;
+      rolls.push({ formula: String(r.formula ?? "").slice(0, 100), total: r.total, d20: d20Results(r) });
+    }
+    const flavor = plainText(message.flavor);
+    const text = rolls.length === 0 ? plainText(message.content) : "";
+    const values = read(message);
+    if (rolls.length === 0 && !text && !flavor && Object.keys(values).length === 0) return null;
+    const private_ = message.blind === true || (Array.isArray(message.whisper) && message.whisper.length > 0);
+    const author = message.author ?? message.user;
+    const stamp = typeof message.timestamp === "number" ? message.timestamp : now();
+    return {
+      id: `chat:${message.id}`,
+      kind_hint: rolls.length > 0 ? "roll" : "chat",
+      at: stamp,
+      audience: private_ ? "gm" : "public",
+      actor: plainText(message.speaker?.alias, NAME_MAX) || undefined,
+      user: plainText(author?.name ?? userName(author?.id ?? author), NAME_MAX) || undefined,
+      flavor,
+      text,
+      rolls,
+      values,
+    };
+  }
+
+  function combatEvent(combat, suffix, hint, extra = {}) {
+    if (!combat || typeof combat.id !== "string") return null;
+    return { id: `combat:${combat.id}:${suffix}`, kind_hint: hint, at: now(), audience: "public", ...extra };
+  }
+
+  function whole(n) { return Number.isInteger(n) && n >= 0 && n <= 9999 ? n : undefined; }
+
+  return {
+    get enabled() { return enabled; },
+    get buffered() { return buffer.length; },
+    get offset() { return offset; },
+
+    /** The server's `events` / `events_off` request. Returns true if it was ours. */
+    request(req) {
+      if (req?.name === "events") {
+        const checked = checkChatFields(req.chat ?? []);
+        if (!checked) {
+          log.debug("quest-board | events request refused: bad fields");
+          enabled = false;
+          return true;
+        }
+        stopStale();
+        fields = checked;
+        enabled = true;
+        schedule();
+        return true;
+      }
+      if (req?.name === "events_off") {
+        // The session ended: one last try for what is waiting, then forget it.
+        if (enabled && canSend()) {
+          while (buffer.length > 0) send(frame(buffer.splice(0, BATCH_SIZE)));
+        }
+        enabled = false;
+        drop();
+        return true;
+      }
+      return false;
+    },
+
+    /** The server's ping carried its clock (ms). */
+    onPing(serverMs) {
+      if (typeof serverMs === "number" && Number.isFinite(serverMs)) offset = Math.round(serverMs - now());
+    },
+
+    /** A holder frame (true) or a standby frame (false). */
+    onHolder(isHolder) {
+      stopStale();
+      if (isHolder) {
+        // Capturing waits for the server's `events`, which follows straight
+        // away while a session is being played. If it does not come, whatever
+        // was buffered during an outage belongs to a session that is over.
+        enabled = false;
+        staleTimer = setTimeout(() => { staleTimer = null; if (!enabled) drop(); }, STALE_AFTER_MS);
+      } else {
+        enabled = false;
+        drop();
+      }
+    },
+
+    /** The socket dropped: keep capturing, the buffer holds it for the reconnect. */
+    onLost() { clearTimeout(timer); timer = null; },
+
+    /** Pairing ended or the link stopped for good. */
+    onStopped() { enabled = false; drop(); stopStale(); },
+
+    onChat(message) {
+      if (!enabled) return;
+      let event = null;
+      try { event = chatEvent(message); } catch { log.debug("quest-board | a chat message could not be read"); }
+      if (event) push(event);
+    },
+
+    onCombatStart(combat, update) {
+      const e = combatEvent(combat, "start", "combat_start", { round: whole(update?.round ?? combat?.round) });
+      if (e) push(e);
+    },
+
+    onCombatUpdate(combat, change) {
+      if (!enabled || !combat || (combat.round ?? 0) < 1) return;
+      const round = whole(combat.round);
+      if (change && "round" in change) {
+        const e = combatEvent(combat, `r${round}`, "round", { round });
+        if (e) push(e);
+      }
+      if (change && ("turn" in change || "round" in change)) {
+        const turn = whole(combat.turn);
+        const who = plainText(combat.combatant?.name, NAME_MAX) || undefined;
+        const e = combatEvent(combat, `r${round}t${turn}`, "turn", { round, turn, actor: who });
+        if (e) push(e);
+      }
+    },
+
+    onCombatDelete(combat) {
+      const e = combatEvent(combat, "end", "combat_end", { round: whole(combat?.round) });
+      if (e) push(e);
+    },
+
+    /**
+     * Mark this moment. The holder records it; any other client hands it to
+     * the holder over the module's socket channel, which never trusts the
+     * sender's own claim of who it is.
+     */
+    bookmark(label) {
+      const text = plainText(label, LABEL_MAX);
+      if (enabled) {
+        const me = currentUser();
+        push({
+          id: `bookmark:${randomId()}`, kind_hint: "bookmark", at: now(), audience: "public",
+          user: plainText(me?.name, NAME_MAX) || undefined, text,
+        });
+        return true;
+      }
+      emit({ type: "bookmark", label: text });
+      return false;
+    },
+
+    /** A payload from the module's socket channel, with the sender's user id. */
+    onSocket(payload, senderId) {
+      if (!enabled || payload?.type !== "bookmark") return;
+      const text = plainText(payload.label, LABEL_MAX);
+      let who = null;
+      try { who = userName(senderId); } catch { /* unknown sender */ }
+      if (typeof who !== "string") return;
+      push({
+        id: `bookmark:${randomId()}`, kind_hint: "bookmark", at: now(), audience: "public",
+        user: plainText(who, NAME_MAX) || undefined, text,
+      });
+    },
+  };
+}

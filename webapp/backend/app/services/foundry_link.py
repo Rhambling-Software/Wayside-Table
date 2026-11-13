@@ -334,6 +334,8 @@ def build_manifest() -> dict:
         "url": base,
         "manifest": f"{base}/api/foundry/module.json",
         "download": f"{base}/api/foundry/quest-board.zip",
+        # The module's socket channel: a player's bookmark reaches the holder.
+        "socket": True,
         "esmodules": ["scripts/main.js"],
         "styles": ["styles/quest-board.css"],
         "languages": [{"lang": "en", "name": "English", "path": "lang/en.json"}],

@@ -10,6 +10,7 @@ import { createLink, State } from "./link.js";
 import { createApplier, sceneEvent } from "./apply.js";
 import { createWhispers } from "./whispers.js";
 import { createMembers } from "./members.js";
+import { createPlay } from "./play.js";
 import { pairingView, messageKeyToShow } from "./form.js";
 
 const ID = "quest-board";
@@ -188,11 +189,57 @@ function onChange(state) {
 
 Hooks.once("init", registerSettings);
 
+// The play record's bookmark: any user may press it (who may is still open,
+// #1382 FR4). The holder records it; anyone else hands it to the holder over
+// the module's socket channel.
+const SOCKET = `module.${ID}`;
+
+function makePlay(log, canSend, send) {
+  return createPlay({
+    now: () => Date.now(),
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    canSend,
+    send,
+    emit: (payload) => game.socket.emit(SOCKET, payload),
+    getProperty: (doc, path) => foundry.utils.getProperty(doc, path),
+    // CHECK: fromUuidSync resolves an "Actor.<id>" or a token's actor UUID in memory.
+    nameOf: (uuid) => fromUuidSync(uuid)?.name ?? null,
+    userName: (id) => game.users.get(id)?.name ?? null,
+    currentUser: () => ({ id: game.user.id, name: game.user.name }),
+    randomId: () => foundry.utils.randomID(),
+    log,
+  });
+}
+
+// A world macro that presses it, made once by the active GM.
+async function ensureBookmarkMacro() {
+  if (game.users.activeGM?.id !== game.user.id) return;
+  if (game.macros.some((m) => m.getFlag(ID, "bookmark"))) return;
+  try {
+    await Macro.create({
+      name: t("QUESTBOARD.Bookmark.MacroName"),
+      type: "script",
+      img: "icons/svg/book.svg",
+      command: `game.modules.get("${ID}").api.bookmark();`,
+      // CHECK: 2 is OBSERVER; a player also needs the "Use Script Macros" permission to run it.
+      ownership: { default: 2 },
+      flags: { [ID]: { bookmark: true } },
+    });
+  } catch {
+    console.debug(`${ID} | the bookmark macro could not be made`);
+  }
+}
+
 Hooks.once("ready", () => {
+  const log = { debug: (msg) => console.debug(msg) };
+
+  // Every user can mark a moment; only the holder's browser records it.
+  let play = makePlay(log, () => false, () => {});
+  game.modules.get(ID).api = { bookmark: (label) => play.bookmark(label) };
+
   // Only a full Gamemaster holds a link (the server refuses anyone else).
   if (game.user.role !== 4) return;
-
-  const log = { debug: (msg) => console.debug(msg) };
 
   const applier = createApplier({
     actors: () => game.actors,
@@ -241,6 +288,7 @@ Hooks.once("ready", () => {
   });
 
   function onRequest(frame) {
+    if (play.request(frame)) return;
     const reply = members.answer(frame);
     if (reply) link.send(reply);
   }
@@ -248,11 +296,12 @@ Hooks.once("ready", () => {
   link = createLink({
     onCommand,
     onRequest,
+    onPing: (serverMs) => play.onPing(serverMs),
     onPaired: (campaign) => whispers.paired(campaign),
-    onHolder: (isHolder) => whispers.holderChanged(isHolder),
-    onLost: () => whispers.lost(),
-    onStopped: () => whispers.stopped(),
-    onUnpaired: (wasHolder) => whispers.unpaired(wasHolder),
+    onHolder: (isHolder) => { play.onHolder(isHolder); whispers.holderChanged(isHolder); },
+    onLost: () => { play.onLost(); whispers.lost(); },
+    onStopped: () => { play.onStopped(); whispers.stopped(); },
+    onUnpaired: (wasHolder) => { play.onStopped(); whispers.unpaired(wasHolder); },
     WebSocket: globalThis.WebSocket,
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
@@ -290,5 +339,16 @@ Hooks.once("ready", () => {
     const frame = sceneEvent(scene, change);
     if (frame) link.send(frame);
   });
+
+  // The play record: every hook goes through the module, which drops what it
+  // sees unless the server asked for events (a session is being played).
+  play = makePlay(log, () => link.isHolder, (frame) => link.send(frame));
+  Hooks.on("createChatMessage", (message) => play.onChat(message));
+  Hooks.on("combatStart", (combat, update) => play.onCombatStart(combat, update));
+  Hooks.on("updateCombat", (combat, change) => play.onCombatUpdate(combat, change));
+  Hooks.on("deleteCombat", (combat) => play.onCombatDelete(combat));
+  game.socket.on(SOCKET, (payload, senderId) => play.onSocket(payload, senderId));
+  ensureBookmarkMacro();
+
   link.start();
 });

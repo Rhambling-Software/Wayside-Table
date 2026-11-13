@@ -37,6 +37,7 @@ export function normaliseCode(raw) {
  *   hooks (all optional; slice 2, push):
  *     onCommand(frame)            a command frame arrived while this browser is the holder
  *     onRequest(frame)            a request frame (slice 3, members) arrived while the holder
+ *     onPing(serverMs)            a ping arrived, with the server's clock in ms (or undefined)
  *     onPaired(campaignName)      a `paired` frame arrived
  *     onHolder(isHolder)          a holder (true) or standby (false) frame arrived
  *     onLost()                    the socket dropped while this browser was the holder
@@ -122,6 +123,9 @@ export function createLink(deps) {
         hook("onHolder", false);
         break;
       case "ping":
+        // The server's clock rides along (ms) so the play record can place
+        // events that were buffered while the socket was down.
+        hook("onPing", frame.t);
         send({ type: "pong" });
         break;
       case "error":
