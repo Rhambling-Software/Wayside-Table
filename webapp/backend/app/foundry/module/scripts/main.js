@@ -208,12 +208,19 @@ function makePlay(log, canSend, send) {
     // CHECK: against a live pf2e world. True only for a token the players can
     // see whose name they can see; an actor counts through its active token,
     // and one with no token on the scene is treated as not seen.
+    // A token: seen when it isn't hidden and its name is shown (nameOf then
+    // gives the token's own name). An actor: seen only when it has active
+    // tokens and every one of them is visible, shows its name, and shows the
+    // actor's real name (a token renamed "Hooded figure" over "The mayor"
+    // must not let the real name through).
     nameSeen: (uuid) => {
       const doc = fromUuidSync(uuid);
       if (!doc) return false;
-      const token = doc.documentName === "Token" ? doc : doc.getActiveTokens?.()[0]?.document;
-      if (!token || token.hidden) return false;
-      return token.playersCanSeeName !== false;
+      const shown = (t) => Boolean(t) && !t.hidden && t.playersCanSeeName !== false;
+      if (doc.documentName === "Token") return shown(doc);
+      const tokens = (doc.getActiveTokens?.() ?? []).map((t) => t?.document ?? t);
+      if (tokens.length === 0) return false;
+      return tokens.every((t) => shown(t) && t.name === doc.name);
     },
     userName: (id) => game.users.get(id)?.name ?? null,
     currentUser: () => ({ id: game.user.id, name: game.user.name, isGM: game.user.isGM }),
