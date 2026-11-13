@@ -234,8 +234,9 @@ def test_typed_lines_merge_and_order_with_the_spoken_ones():
     ]
     typed = play_evidence.typed_chat_segments(PlayEvidence(lines=[chat(6, "hi")]), 60)
     merged = audio_service.merge_attributed_transcript([*typed, *spoken])
+    # A typed line is an instant: it does not turn speech into a range.
     assert merged.splitlines() == [
-        "[00:00:05-00:00:08] Kira: Hello.",
+        "[00:00:05] Kira: Hello.",
         "[00:00:06] [typed] Mira: hi",
     ]
     assert audio_service.merge_attributed_transcript(typed) == (
@@ -571,8 +572,18 @@ def test_an_actor_id_is_kept_only_when_it_is_a_plain_id():
 def test_typed_lines_take_the_owner_of_a_linked_actor_only():
     evidence = PlayEvidence(
         lines=[
-            PlayLine(5, "chat", "Mira", "B", "Mira: a", text="a", actor_document_id="act1"),
-            PlayLine(6, "chat", "Bandit", "G", "Bandit: b", text="b", actor_document_id="npc9"),
+            PlayLine(
+                5, "chat", "Mira", "B", "Mira: a", text="a", actor_document_id="act1"
+            ),
+            PlayLine(
+                6,
+                "chat",
+                "Bandit",
+                "G",
+                "Bandit: b",
+                text="b",
+                actor_document_id="npc9",
+            ),
             PlayLine(7, "chat", "Eve", "E", "Eve: c", text="c"),
         ]
     )
@@ -618,7 +629,15 @@ async def seeded_erasure(db):
     # What process_audio does: resolve the owner, then store the row.
     evidence = PlayEvidence(
         lines=[
-            PlayLine(2, "chat", "Thoradin", "Bob", "Thoradin: my secret", text="my secret", actor_document_id="act1"),
+            PlayLine(
+                2,
+                "chat",
+                "Thoradin",
+                "Bob",
+                "Thoradin: my secret",
+                text="my secret",
+                actor_document_id="act1",
+            ),
         ]
     )
     owners = await play_evidence.chat_owners(db, data["campaign"].id, evidence)

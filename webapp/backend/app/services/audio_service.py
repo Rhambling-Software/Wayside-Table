@@ -3003,7 +3003,16 @@ def mark_overlapping(segments: list[dict]) -> set[int]:
     intersect it either — so this stays close to linear on real transcripts,
     where overlapping speech is the exception rather than the rule.
     """
-    order = sorted(range(len(segments)), key=lambda i: segments[i]["start"])
+    # A line somebody typed in Foundry (#1382) is an instant, not speech: it
+    # neither overlaps what was being said nor makes it a range.
+    order = sorted(
+        (
+            i
+            for i, s in enumerate(segments)
+            if not str(s.get("speaker") or "").startswith(play_evidence.TYPED_PREFIX)
+        ),
+        key=lambda i: segments[i]["start"],
+    )
     overlapping: set[int] = set()
     for a, i in enumerate(order):
         end_i = segments[i]["end"]
@@ -5315,7 +5324,12 @@ async def extract_highlights(
         if not data:
             return None
         return _highlights_from_response(
-            data, max_quotes=max_quotes, normalized_transcript=normalized_transcript
+            data,
+            # A wider intake when there are bookmarks, so a bookmarked quote the
+            # model listed late is not cut before it can lead; the session's cap
+            # is applied below (D353).
+            max_quotes=max_quotes * 4 if bookmarks_s else max_quotes,
+            normalized_transcript=normalized_transcript,
         )
 
     for window in windows:
