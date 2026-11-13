@@ -1032,8 +1032,9 @@ async def push_status(
 async def status_extras(db: AsyncSession, campaign_id: uuid.UUID) -> dict:
     """What ``GET /foundry`` gains: the waiting count, any system mismatch, and
     ``can_send``: a world is paired, the campaign's game system has an adapter,
-    and the two match. The Send to Foundry buttons show only when it is true
-    (D36: absent, not greyed)."""
+    and the two match; ``can_send_journal``: a world is paired. The Send to
+    Foundry buttons show only when the one that applies is true (D36: absent,
+    not greyed)."""
     ready = await readiness(db, campaign_id)
     return {
         "waiting": await waiting_count(db, campaign_id),
@@ -1042,6 +1043,9 @@ async def status_extras(db: AsyncSession, campaign_id: uuid.UUID) -> dict:
         "can_send": ready.world is not None
         and ready.adapter is not None
         and ready.mismatch is None,
+        # A journal is Foundry core (#13, D362): it needs a paired world, not
+        # an adapter or a matching game system.
+        "can_send_journal": ready.world is not None,
     }
 
 

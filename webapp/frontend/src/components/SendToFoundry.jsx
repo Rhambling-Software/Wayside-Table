@@ -12,7 +12,8 @@
  * **Absent, not greyed (D36).** Nothing is drawn unless the campaign's world is
  * paired and its system is the campaign's (`world` set, no
  * `world_system_mismatch`, and the server's `can_send`, which also knows whether
- * the game system has an adapter). `useFoundryReady` reads that once; a caller with
+ * the game system has an adapter). A journal needs only the paired world
+ * (`can_send_journal`). `useFoundryReady` reads that once; a caller with
  * several buttons on screen passes the answer down as `ready` so they do not
  * each ask.
  *
@@ -62,20 +63,22 @@ const OPEN = new Set(["queued", "sent"]);
  * Whether Send to Foundry may be drawn for this campaign: `true`, `false`, or
  * `null` while the answer is on its way. A failed read (a player has no
  * Foundry status) is `false`: the button is absent. `enabled: false` asks
- * nothing, for a caller that passes `ready` down.
+ * nothing, for a caller that passes `ready` down. `journal` asks whether a
+ * journal may go instead: a journal is Foundry core, so it needs only a
+ * paired world (`can_send_journal`), not an adapter or a matching system.
  */
-export function useFoundryReady(campaignId, enabled = true) {
+export function useFoundryReady(campaignId, enabled = true, journal = false) {
   const [seen, setSeen] = useState({ id: null, ready: null });
   useEffect(() => {
     if (!enabled || !campaignId) return undefined;
     const ctrl = new AbortController();
     fetchFoundry(campaignId, { signal: ctrl.signal })
-      .then((s) => setSeen({ id: campaignId, ready: s?.can_send === true }))
+      .then((s) => setSeen({ id: campaignId, ready: (journal ? s?.can_send_journal : s?.can_send) === true }))
       .catch((err) => {
         if (err?.name !== "AbortError") setSeen({ id: campaignId, ready: false });
       });
     return () => ctrl.abort();
-  }, [campaignId, enabled]);
+  }, [campaignId, enabled, journal]);
   return seen.id === campaignId ? seen.ready : null;
 }
 
@@ -243,7 +246,7 @@ function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured,
  * @param {boolean|null} [props.ready] the answer of `useFoundryReady`, when the caller asked once for several buttons
  */
 export default function SendToFoundry({ campaignId, sourceType, sourceId, sourceIndex = 0, name, conjured = false, journal = false, ready }) {
-  const own = useFoundryReady(campaignId, ready === undefined);
+  const own = useFoundryReady(campaignId, ready === undefined, journal);
   const can = ready === undefined ? own : ready;
   if (!can || !sourceId) return null;
   return (

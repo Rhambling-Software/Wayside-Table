@@ -99,7 +99,7 @@ function setup({ role = GM_ROLE, text = GM_TEXT, members = [{ user_id: "u-dana",
   );
 }
 
-const PAIRED = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null, can_send: true };
+const PAIRED = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null, can_send: true, can_send_journal: true };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -420,6 +420,12 @@ describe("Article — Send to Foundry (#9, D343)", () => {
     await screen.findByRole("button", { name: "More" });
     await waitFor(() => expect(foundryApi.fetchFoundry).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: /to Foundry/ })).not.toBeInTheDocument();
+  });
+
+  it("is still on a journal page when the world runs another system", async () => {
+    foundryApi.fetchFoundry.mockResolvedValue({ ...PAIRED, world_system_mismatch: { campaign: "pf2e", world: "dnd5e" }, can_send: false });
+    setup({ entry: { entry_type: "settlement", title: "The sea wall" } });
+    expect(await screen.findByRole("button", { name: "Send to Foundry: The sea wall" })).toBeInTheDocument();
   });
 
   it("is not drawn for a player", async () => {

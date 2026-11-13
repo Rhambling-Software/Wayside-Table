@@ -12,7 +12,7 @@ vi.mock("../api/foundry.js", () => api);
 
 const CAMPAIGN = "c1";
 const SOURCE = { campaignId: CAMPAIGN, sourceType: "lore_entry", sourceId: "e1", name: "Aldous Pellow" };
-const PAIRED = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null, can_send: true };
+const PAIRED = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null, can_send: true, can_send_journal: true };
 
 const command = (over = {}) => ({
   id: "k1",
@@ -67,6 +67,25 @@ describe("SendToFoundry · when it is drawn", () => {
     await settle();
     expect(container).toBeEmptyDOMElement();
     expect(api.fetchPushStatus).not.toHaveBeenCalled();
+  });
+
+  it("is drawn for a journal when a world is paired, whatever its system (#13)", async () => {
+    api.fetchFoundry.mockResolvedValue({
+      ...PAIRED,
+      world_system_mismatch: { campaign: "pf2e", world: "dnd5e" },
+      can_send: false,
+      can_send_journal: true,
+    });
+    setup({ journal: true });
+    await settle();
+    expect(screen.getByText(SAYS.subJournal)).toBeInTheDocument();
+  });
+
+  it("is absent for a journal when no world is paired", async () => {
+    api.fetchFoundry.mockResolvedValue({ world: null, world_system_mismatch: null, can_send: false, can_send_journal: false });
+    const { container } = setup({ journal: true });
+    await settle();
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("is absent when the status cannot be read (a player has none)", async () => {
