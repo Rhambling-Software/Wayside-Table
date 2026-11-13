@@ -379,8 +379,9 @@ def test_a_token_is_not_forgeable_or_reusable_across_campaigns():
     assert other != token
     swapped = other[:22] + token[22:]  # another campaign's ids, this MAC
     assert foundry_images.parse(swapped) is None
-    flipped = token[:-1] + ("A" if token[-1] != "A" else "B")
-    assert foundry_images.parse(flipped) is None
+    for i in (0, 30, 50, len(token) - 1):
+        flipped = token[:i] + ("A" if token[i] != "A" else "B") + token[i + 1 :]
+        assert foundry_images.parse(flipped) is None, i
     for bad in ("", "short", token + "A", token[:-1], "!" * 64, "A" * 64, None, 5):
         assert foundry_images.parse(bad) is None
 
@@ -511,7 +512,9 @@ async def test_a_replaced_picture_is_a_changed_document(
     assert r.json()["command"]["kind"] == "update_actor"
     # "Send again" carries the new link, which is not the old one.
     new = (await commands(db, ready))[-1].payload["document"]["img"]
-    assert new != old and foundry_images.parse(new.split("/img/")[1])[2] == "newversion1"
+    assert (
+        new != old and foundry_images.parse(new.split("/img/")[1])[2] == "newversion1"
+    )
 
 
 # ── The image route ──────────────────────────────────────────────────────────

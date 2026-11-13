@@ -54,13 +54,13 @@ def _key() -> bytes:
 
 
 def _mac(campaign_id: uuid.UUID, entry_id: uuid.UUID, version: bytes) -> bytes:
-    message = _CONTEXT + campaign_id.bytes + entry_id.bytes + bytes([len(version)]) + version
+    message = (
+        _CONTEXT + campaign_id.bytes + entry_id.bytes + bytes([len(version)]) + version
+    )
     return hmac.new(_key(), message, hashlib.sha256).digest()[:MAC_BYTES]
 
 
-def make_token(
-    campaign_id: uuid.UUID, entry_id: uuid.UUID, version: str = ""
-) -> str:
+def make_token(campaign_id: uuid.UUID, entry_id: uuid.UUID, version: str = "") -> str:
     ver = version.encode("ascii")
     raw = (
         campaign_id.bytes
@@ -96,6 +96,9 @@ def parse(token: str) -> tuple[uuid.UUID, uuid.UUID, str] | None:
     except UnicodeDecodeError:
         return None
     if version and not _VERSION_RE.match(version):
+        return None
+    # One spelling per token: the last character's spare bits must be zero.
+    if make_token(campaign_id, entry_id, version) != token:
         return None
     return campaign_id, entry_id, version
 
