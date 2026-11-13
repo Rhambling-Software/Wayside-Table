@@ -210,7 +210,9 @@ test.describe("J4 a live session", () => {
     await expect(bar.getByText("Recording", { exact: true })).toBeVisible();
     await expect(bar.getByText(/^\d+(:\d{2}){1,2}$/)).toBeVisible();
     await expect(bar.getByText("1 of 1 here", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Stop recording" })).toBeVisible();
+    // Two ways to stop at the table (TB1, D351): end the evening, or a break.
+    await expect(page.getByRole("button", { name: "Stop and end the session" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pause for a break" })).toBeVisible();
 
     // D116: the session is being played now, stamped when it started.
     const now = await api(page, "GET", `/api/sessions/${session.id}`);
@@ -513,7 +515,7 @@ test.describe("J4 a live session", () => {
     const bar = page.getByRole("banner");
 
     const since = await fakebotNow(page);
-    await activate(project, page.getByRole("button", { name: "Stop recording" }));
+    await activate(project, page.getByRole("button", { name: "Pause for a break" }));
     await expect
       .poll(async () => (await botRequests("/record/stop", since)).map((r) => r.body?.guild_id), {
         message: "the bot should be asked to stop",
@@ -522,7 +524,7 @@ test.describe("J4 a live session", () => {
       .toEqual([TABLE.campaign.guild_id]);
     await expect(bar.getByText("Not recording", { exact: true })).toBeVisible();
     await expect(bar.getByText("1 of 1 here", { exact: true })).toHaveCount(0);
-    // The bar's Stop stops the bot and nothing else: the evening is still on.
+    // A break stops the bot and nothing else: the evening is still on (D351).
     expect((await api(page, "GET", `/api/sessions/${session.id}`)).status).toBe("in_progress");
 
     // ── What to keep from tonight ────────────────────────────────────────

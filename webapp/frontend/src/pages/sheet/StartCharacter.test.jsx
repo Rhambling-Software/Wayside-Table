@@ -890,7 +890,7 @@ describe("the sheet page of a character still being started", () => {
     entry_type: "player_character",
     title: "Ossian Vale",
     can_edit: true,
-    sheet: { id: "sheet-new", entity_kind: "character", system_short_name: "Pathfinder 2e", status: "creating", can_edit: true, ...sheet },
+    sheet: { id: "sheet-new", entity_kind: "character", system_key: "pf2e", system_short_name: "PF2e", status: "creating", can_edit: true, ...sheet },
   });
 
   beforeEach(() => {

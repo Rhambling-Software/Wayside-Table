@@ -706,7 +706,7 @@ export default function SheetPage() {
   }
 
   const sheet = editor.live;
-  const mayImport = isCharacter && canEdit && entry.sheet?.system_short_name === "Pathfinder 2e";
+  const mayImport = isCharacter && canEdit && entry.sheet?.system_key === "pf2e";
   const pageEditUrl = entry.can_edit ? `${pageUrl}/edit` : null;
   // A GM gets "played by" as the way to change it (#1121), so the line leaves it out for them.
   const gmPlayer = isGm && isCharacter && members !== null;

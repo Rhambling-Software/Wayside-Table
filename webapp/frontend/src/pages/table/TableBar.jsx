@@ -11,7 +11,7 @@
  *   4 of 5 here            and who is in the voice channel (D120) when known
  *   Find  Ctrl K           tonight's cards, then the wiki (TB-006, TB-046)
  *   Players' view ↗        what the table sees, in a new tab (TB-007, D111)
- *   Stop recording         or Start recording, where the GM is (D35)
+ *   Stop and end the session / Pause for a break, or Start recording, where the GM is (D35, TB1)
  *   Sweep the shelf…       the sweep (TB-009), by the name the session page
  *                          gives it; drawn as "End of session…" (IS-476)
  *   ?                      the keys (TB-043 to TB-045)

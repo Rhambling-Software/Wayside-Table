@@ -456,7 +456,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "brewer", medium: "brewer", large: "senior-partner" },
       requires: { small: ["labourer"], medium: ["manager", "maltster"], large: ["manager", "junior-partner", "maltster", "cellarman", "distiller"] }, needs: [],
-      namePatterns: [{ p: "{given's} Brewhouse" }, { p: "The {sign} Brewery" }, { p: "{surname} & Sons, Brewers", sizes: ["medium", "large"] }, { p: "{surname} Brewery", sizes: ["medium", "large"] }, { p: "The {place} Brewing Company", sizes: ["large"] }],
+      namePatterns: [{ p: "{given's} Brewhouse" }, { p: "The {sign} Brewery" }, { p: "{surname} & Kin, Brewers", sizes: ["medium", "large"] }, { p: "{surname} Brewery", sizes: ["medium", "large"] }, { p: "The {place} Brewing Company", sizes: ["large"] }],
       does: ["{beer} and {beer2} by the barrel to the {customers}.", "Brews {beer} for the {customers}, and a little {spirit} that is not discussed.", "Sells {beer} by the cask, and takes the empties back for a penny.", "The house {beer} is known for miles; the {beer2} is bought by {customers}."],
       slotWords: { sign: ["Black Barrel", "Hopvine", "Two Hounds", "Golden Mash", "Old Kiln", "Red Cooper", "Standing Stone", "Bright Spring"], beer: ["brown ale", "small beer", "dark stout", "pale bitter", "honey mead", "barley wine", "spiced porter", "cider"], spirit: ["plum brandy", "barley spirit", "pear brandy", "herb liqueur"], customers: ["taverns of the town", "villages round about", "garrison", "waterfront inns", "coaching houses"] } },
 
@@ -464,7 +464,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "shopkeeper", medium: "shopkeeper", large: "senior-partner" },
       requires: { small: ["baker"], medium: ["manager", "baker"], large: ["manager", "junior-partner", "baker", "butcher", "counter-hand"] }, needs: [],
-      namePatterns: [{ p: "{given's} {kind}" }, { p: "The {sign} {kind}" }, { p: "{surname} & Daughters", sizes: ["medium", "large"] }, { p: "{surname} & Sons", sizes: ["medium", "large"] }, { p: "{place} Provisioners", sizes: ["large"] }, { p: "{surname} Victuallers", sizes: ["large"] }],
+      namePatterns: [{ p: "{given's} {kind}" }, { p: "The {sign} {kind}" }, { p: "{surname} & Family", sizes: ["medium", "large"] }, { p: "{place} Provisioners", sizes: ["large"] }, { p: "{surname} Victuallers", sizes: ["large"] }],
       does: ["{bread} baked at dawn, and {goods} by the pound.", "A shop for everything on a short list: {goods}, {goods2} and {bread}.", "Sells {goods} and {goods2}, and keeps a slate for the regulars.", "Supplies the street with {bread}, {goods} and whatever else is wanted by noon."],
       slotWords: { kind: ["Bakehouse", "Stores", "Grocery", "Provisions", "Pantry", "Larder"], sign: ["Wheatsheaf", "Golden Loaf", "Bushel", "Full Basket", "Honey Pot", "Three Sacks", "Salt Cellar"], bread: ["Crusty loaves", "Rye bread and buns", "Oatcakes and bread", "Seeded rolls and loaves", "Honey cakes and bread"], goods: ["salt pork", "cheese", "dried peas", "butter", "smoked sausage", "tallow candles", "apples", "pickled onions", "lamp oil"] } },
 
@@ -472,7 +472,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "smith", medium: "smith", large: "senior-partner" },
       requires: { small: ["apprentice"], medium: ["manager", "apprentice"], large: ["manager", "junior-partner", "journeyman", "armourer", "toolmaker"] }, needs: [],
-      namePatterns: [{ p: "{given's} Forge" }, { p: "The {sign} Smithy" }, { p: "{surname} & Sons", sizes: ["small", "medium"] }, { p: "{surname} Ironworks", sizes: ["medium", "large"] }, { p: "{place} Forge & Foundry", sizes: ["large"] }, { p: "{surname} & Daughters, Smiths", sizes: ["medium", "large"] }],
+      namePatterns: [{ p: "{given's} Forge" }, { p: "The {sign} Smithy" }, { p: "{surname} & Kin", sizes: ["small", "medium"] }, { p: "{surname} Ironworks", sizes: ["medium", "large"] }, { p: "{place} Forge & Foundry", sizes: ["large"] }, { p: "{surname} & Family, Smiths", sizes: ["medium", "large"] }],
       does: ["{iron} for the street, and ploughs mended before the spring.", "Makes {iron} and {iron2}; will sharpen anything for a copper.", "Turns out {iron} by the dozen, and {iron2} to order.", "Mostly {iron}, and the occasional blade for someone who pays in advance."],
       slotWords: { sign: ["Black Anvil", "Glowing Coal", "Iron Hare", "Hammer and Tongs", "Red Horseshoe", "Seven Nails", "Cinder", "Bright Bellows"], iron: ["horseshoes", "hinges and nails", "ploughshares", "pots and kettles", "tools and chains", "gate-bars and hooks", "knives and shears", "wagon tyres"] } },
 
@@ -480,7 +480,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "carpenter", medium: "carpenter", large: "senior-partner" },
       requires: { small: ["apprentice"], medium: ["manager", "joiner"], large: ["manager", "junior-partner", "joiner", "sawyer", "wheelwright"] }, needs: [],
-      namePatterns: [{ p: "{given's} Yard" }, { p: "{surname} & Sons, Builders", sizes: ["small", "medium"] }, { p: "The {sign} Yard" }, { p: "{surname} Building Works", sizes: ["medium", "large"] }, { p: "{place} Builders", sizes: ["large"] }],
+      namePatterns: [{ p: "{given's} Yard" }, { p: "{surname} & Kin, Builders", sizes: ["small", "medium"] }, { p: "The {sign} Yard" }, { p: "{surname} Building Works", sizes: ["medium", "large"] }, { p: "{place} Builders", sizes: ["large"] }],
       does: ["{wood} for the town, and roofs mended before the rains.", "Builds {wood}, and repairs anything with a hinge.", "Makes {wood} to order and always starts a week late.", "A yard of seasoned timber, with {wood} and {wood2} for sale."],
       slotWords: { sign: ["Square and Rule", "Oak Beam", "Three Planes", "Mortice", "Long Saw", "Cedar", "Open Roof"], wood: ["doors and windows", "carts and barrows", "barns and sheds", "stairs and shutters", "tables and chairs", "gates and fences", "scaffolds and ladders", "coffins and cradles"] } },
 
@@ -488,7 +488,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "tailor", medium: "tailor", large: "senior-partner" },
       requires: { small: ["apprentice"], medium: ["manager", "weaver"], large: ["manager", "junior-partner", "weaver", "dyer", "draper"] }, needs: [],
-      namePatterns: [{ p: "{given's} {kind}" }, { p: "The {sign} {kind}" }, { p: "{surname} & Daughters", sizes: ["small", "medium"] }, { p: "{surname} Clothiers", sizes: ["medium", "large"] }, { p: "The {place} Weaving Company", sizes: ["large"] }],
+      namePatterns: [{ p: "{given's} {kind}" }, { p: "The {sign} {kind}" }, { p: "{surname} & Family", sizes: ["small", "medium"] }, { p: "{surname} Clothiers", sizes: ["medium", "large"] }, { p: "The {place} Weaving Company", sizes: ["large"] }],
       does: ["Cuts {cloth} to measure, and turns a hem by the next market day.", "Weaves {cloth} and sells {cloth2} by the ell.", "Makes {cloth} for the {customers} and mends anything for a fee.", "Fine {cloth} for those who can pay, and honest {cloth2} for those who cannot."],
       slotWords: { kind: ["Tailoring", "Drapery", "Cloth House", "Needle Shop", "Weaving Shed"], sign: ["Blue Needle", "Silver Thimble", "Open Shears", "Red Spool", "Fine Thread", "Folded Cloth"], cloth: ["wool coats", "linen shirts", "dyed cloaks", "wedding clothes", "work smocks", "fine gowns", "caps and gloves", "heavy blankets"], customers: ["merchants' houses", "guildhall", "market stalls", "temple"] } },
 
@@ -496,7 +496,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "tanner", medium: "tanner", large: "senior-partner" },
       requires: { small: ["labourer"], medium: ["manager", "currier"], large: ["manager", "junior-partner", "currier", "cobbler", "saddler"] }, needs: ["water"],
-      namePatterns: [{ p: "{given's} Tannery" }, { p: "{surname} & Sons, Tanners", sizes: ["medium", "large"] }, { p: "The {sign} Leatherworks" }, { p: "{place} Hides & Leather", sizes: ["medium", "large"] }, { p: "{surname} Leather Company", sizes: ["large"] }],
+      namePatterns: [{ p: "{given's} Tannery" }, { p: "{surname} & Kin, Tanners", sizes: ["medium", "large"] }, { p: "The {sign} Leatherworks" }, { p: "{place} Hides & Leather", sizes: ["medium", "large"] }, { p: "{surname} Leather Company", sizes: ["large"] }],
       does: ["{leather} cured by the {water}, and sold to the cobblers.", "Tans {leather} and {leather2}, and buys hides from every butcher in the district.", "Sells {leather} and {leather2}; the smell comes free.", "Turns raw hides into {leather} in a long, loud and unmistakable way."],
       slotWords: { sign: ["Oak Bark", "Red Hide", "Steady Last", "Long Strap", "Brown Bull", "Waxed Thread"], leather: ["boots and belts", "harness and saddles", "gloves and aprons", "bags and satchels", "armour padding", "book covers", "waterskins", "heavy straps"] } },
 
@@ -504,7 +504,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "goldsmith", medium: "goldsmith", large: "senior-partner" },
       requires: { small: ["apprentice"], medium: ["manager", "gem-cutter"], large: ["manager", "junior-partner", "gem-cutter", "engraver", "assayer"] }, needs: [],
-      namePatterns: [{ p: "{given's} Goldsmith" }, { p: "{surname} & Daughter, Goldsmiths" }, { p: "The {sign}" }, { p: "{surname} & {surname2}, Jewellers", sizes: ["medium", "large"] }, { p: "The {place} Goldsmiths' House", sizes: ["large"] }],
+      namePatterns: [{ p: "{given's} Goldsmith" }, { p: "{surname} & Kin, Goldsmiths" }, { p: "The {sign}" }, { p: "{surname} & {surname2}, Jewellers", sizes: ["medium", "large"] }, { p: "The {place} Goldsmiths' House", sizes: ["large"] }],
       does: ["{pieces} made to order, with a good eye for gold and a better one for flaws.", "Sells {pieces} and {pieces2}; will value anything, honestly, for a fee.", "Rings, chains and settings; {pieces} are the speciality.", "Buys old gold, remakes it, and keeps no questions."],
       slotWords: { sign: ["Gilded Hand", "Little Crown", "Bright Stone", "Silver Hare", "Open Locket", "Fine Scale"], pieces: ["wedding rings", "chains and pendants", "signet rings", "brooches and clasps", "cups and plate", "seals and badges", "chased bracelets", "ornamental buckles"] } },
 
@@ -512,7 +512,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "miller", medium: "miller", large: "senior-partner" },
       requires: { small: ["apprentice"], medium: ["manager", "dam-keeper"], large: ["manager", "junior-partner", "millwright", "grain-factor", "dam-keeper"] }, needs: ["water"],
-      namePatterns: [{ p: "{given's} Mill" }, { p: "The {sign} Mill" }, { p: "{surname} Mill" }, { p: "{place} Mill" }, { p: "{surname} & Sons, Millers", sizes: ["medium", "large"] }, { p: "The {place} Milling Company", sizes: ["large"] }],
+      namePatterns: [{ p: "{given's} Mill" }, { p: "The {sign} Mill" }, { p: "{surname} Mill" }, { p: "{place} Mill" }, { p: "{surname} & Kin, Millers", sizes: ["medium", "large"] }, { p: "The {place} Milling Company", sizes: ["large"] }],
       does: ["Grinds {grain} for the farms round about, turned by the {water}.", "Mills {grain} and {grain2}, and takes a toll of the grain and the gossip.", "The wheel turns on the {water}; {grain} comes out white and flour goes out by cart.", "{grain} ground to order, and stored dry for the winter."],
       slotWords: { sign: ["Old Wheel", "White Sluice", "Dusty Hopper", "Millrace", "Grey Stones", "Willow Weir"], grain: ["wheat", "barley", "oats", "rye", "malt", "beans and peas"] } },
 
@@ -520,7 +520,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "quarrymaster", medium: "quarrymaster", large: "senior-partner" },
       requires: { small: ["miner"], medium: ["manager", "mason"], large: ["manager", "junior-partner", "mason", "stone-carver", "surveyor"] }, needs: ["hills"],
-      namePatterns: [{ p: "{surname} Quarry" }, { p: "The {sign} Quarry" }, { p: "{place} Stoneworks" }, { p: "{surname} & Sons, Stone", sizes: ["medium", "large"] }, { p: "The {place} Stone & Slate Company", sizes: ["large"] }],
+      namePatterns: [{ p: "{surname} Quarry" }, { p: "The {sign} Quarry" }, { p: "{place} Stoneworks" }, { p: "{surname} & Kin, Stone", sizes: ["medium", "large"] }, { p: "The {place} Stone & Slate Company", sizes: ["large"] }],
       does: ["Cuts {stone} from the face under {hills}, and sells it by the cartload.", "Quarries {stone} and {stone2}; dressed stone costs half as much again.", "Works the old face for {stone}, and a little {stone2} when the vein is kind.", "Supplies {stone} for walls and roads, and rubble for anyone who will haul it."],
       slotWords: { sign: ["Grey Face", "Deep Cut", "Old Vein", "Lime Kiln", "White Scar", "Slate Heap"], stone: ["building stone", "roofing slate", "limestone", "lime for mortar", "cobbles and kerbs", "flagstones", "millstones", "clay and sand"] } },
 
@@ -536,7 +536,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "fisher", medium: "fisher", large: "senior-partner" },
       requires: { small: ["labourer"], medium: ["manager", "net-mender"], large: ["manager", "junior-partner", "net-mender", "barge-captain", "smoker"] }, needs: ["coast", "river"],
-      namePatterns: [{ p: "{given's} Boats" }, { p: "The {sign}" }, { p: "{surname} & Sons, Fishers", sizes: ["small", "medium"] }, { p: "{place} Fisheries", sizes: ["medium", "large"] }, { p: "The {place} Fishing Company", sizes: ["large"] }],
+      namePatterns: [{ p: "{given's} Boats" }, { p: "The {sign}" }, { p: "{surname} & Kin, Fishers", sizes: ["small", "medium"] }, { p: "{place} Fisheries", sizes: ["medium", "large"] }, { p: "The {place} Fishing Company", sizes: ["large"] }],
       does: ["{catch} landed daily at {coast} and sold from the quay.", "Fishes the {river} for {catch}, and sells what the market will take.", "Brings in {catch} and {catch2}, and smokes what does not sell.", "Boats go out before dawn for {catch}; the catch is sold by noon."],
       slotWords: { sign: ["Silver Shoal", "Net and Gull", "Lucky Herring", "Tidewalker", "Low Water", "Salt Spray"], catch: ["herring", "cod and haddock", "eels", "mackerel", "salmon", "oysters and mussels", "river trout", "crab and lobster"] } },
 
@@ -552,7 +552,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "apothecary", medium: "apothecary", large: "senior-partner" },
       requires: { small: ["apprentice"], medium: ["manager", "dispenser"], large: ["manager", "junior-partner", "dispenser", "alchemist", "herbalist"] }, needs: [],
-      namePatterns: [{ p: "{given's} Apothecary" }, { p: "The {sign}" }, { p: "{surname} & Daughters, Apothecaries", sizes: ["medium", "large"] }, { p: "{surname} Physic House", sizes: ["medium", "large"] }, { p: "The {place} Dispensary", sizes: ["large"] }],
+      namePatterns: [{ p: "{given's} Apothecary" }, { p: "The {sign}" }, { p: "{surname} & Family, Apothecaries", sizes: ["medium", "large"] }, { p: "{surname} Physic House", sizes: ["medium", "large"] }, { p: "The {place} Dispensary", sizes: ["large"] }],
       does: ["{remedies}, ground and mixed on the premises.", "Sells {remedies} and {remedies2}; will not discuss the blue bottle.", "A narrow shop full of jars: {remedies}, and a cabinet kept locked.", "Mixes {remedies} to order and writes the label before the potion."],
       slotWords: { sign: ["Blue Bottle", "Golden Mortar", "Green Leaf", "Three Roots", "Mortar and Star", "Dried Thyme"], remedies: ["cough syrup and salves", "tonics and tinctures", "sleeping draughts", "fever powders", "poultices and plasters", "herbal teas and tisanes", "poisons for rats and a few for others", "cordials and balms"] } },
 
@@ -560,7 +560,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "stable-master", medium: "stable-master", large: "senior-partner" },
       requires: { small: ["groom"], medium: ["manager", "smith"], large: ["manager", "junior-partner", "smith", "horse-trainer", "saddler"] }, needs: [],
-      namePatterns: [{ p: "{given's} Stables" }, { p: "The {sign} Stables" }, { p: "{surname} & Sons, Horse Dealers", sizes: ["medium", "large"] }, { p: "{place} Livery", sizes: ["medium", "large"] }, { p: "The {place} Riding School", sizes: ["large"] }],
+      namePatterns: [{ p: "{given's} Stables" }, { p: "The {sign} Stables" }, { p: "{surname} & Kin, Horse Dealers", sizes: ["medium", "large"] }, { p: "{place} Livery", sizes: ["medium", "large"] }, { p: "The {place} Riding School", sizes: ["large"] }],
       does: ["{horses}, with a farrier on the premises.", "Lets {horses} by the day, and boards anything that does not bite.", "Trains and sells {horses}; the farrier shoes while you wait.", "Livery, shoeing and feed: {horses}, and a stall for a traveller's own."],
       slotWords: { sign: ["Grey Mare", "Iron Hoof", "Bay Colt", "Brass Bridle", "Green Paddock", "White Blaze"], horses: ["riding horses and ponies", "carriage horses", "plough horses and mules", "war-horses and palfreys", "pack animals"] } },
 
@@ -568,7 +568,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "carter", medium: "carter", large: "senior-partner" },
       requires: { small: ["labourer"], medium: ["yard-master", "manager"], large: ["yard-master", "manager", "junior-partner", "head-carter", "factor", "barge-captain", "warehouse-keeper"] }, needs: ["river", "coast"],
-      namePatterns: [{ p: "{given's} Cartage" }, { p: "{surname} & Sons, Carriers", sizes: ["small", "medium"] }, { p: "{surname} Carrying Company", sizes: ["medium", "large"] }, { p: "The {surname} & {surname2} Carrying Company", sizes: ["large"] }, { p: "The {place} Freight Company", sizes: ["medium", "large"] }, { p: "The {place} Carrying Company", sizes: ["large"] }],
+      namePatterns: [{ p: "{given's} Cartage" }, { p: "{surname} & Kin, Carriers", sizes: ["small", "medium"] }, { p: "{surname} Carrying Company", sizes: ["medium", "large"] }, { p: "The {surname} & {surname2} Carrying Company", sizes: ["large"] }, { p: "The {place} Freight Company", sizes: ["medium", "large"] }, { p: "The {place} Carrying Company", sizes: ["large"] }],
       does: ["{goods} down the {river} to the coast, and {goods2} back up.", "{goods} along the coast past {coast} to the next harbour, by cart and coaster.", "Carts and barges for hire: {goods}, {goods2}, and anything that fits.", "Carries {goods} by road on market days, and {goods2} by water."],
       slotWords: { goods: ["Wool", "Timber", "Salt", "Grain", "Barrel-staves", "Hides", "Stone", "Cloth", "Cheese", "Iron bars"], goods2: ["wine", "cloth", "salt fish", "oil", "spices", "tools", "coal", "dyes"] } },
 
@@ -584,7 +584,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "bookseller", medium: "bookseller", large: "senior-partner" },
       requires: { small: ["apprentice"], medium: ["manager", "scribe"], large: ["manager", "junior-partner", "scribe", "binder", "illuminator", "mapmaker"] }, needs: [],
-      namePatterns: [{ p: "{given's} Books" }, { p: "The {sign} Bookshop" }, { p: "{surname} & Daughter, Booksellers", sizes: ["small", "medium"] }, { p: "{place} Scriptorium", sizes: ["medium", "large"] }, { p: "The {place} Library & Press", sizes: ["large"] }],
+      namePatterns: [{ p: "{given's} Books" }, { p: "The {sign} Bookshop" }, { p: "{surname} & Kin, Booksellers", sizes: ["small", "medium"] }, { p: "{place} Scriptorium", sizes: ["medium", "large"] }, { p: "The {place} Library & Press", sizes: ["large"] }],
       does: ["{wares} bought, sold and copied by hand.", "Sells {wares} and copies letters for those who cannot write.", "A narrow shop crammed with {wares}, and a desk at the back for the scribe.", "Makes {wares} to order, and hunts for any book that is wanted."],
       slotWords: { sign: ["Open Book", "Quiet Page", "Brass Quill", "Folded Map", "Red Ribbon", "Candle and Quill"], wares: ["books and pamphlets", "maps and charts", "psalters and prayer books", "ledgers and account books", "stories and songbooks", "legal copies and contracts", "inks, papers and pens", "illuminated manuscripts"] } },
 
@@ -616,7 +616,7 @@ window.QB_FILL = (function () {
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "enchanter", medium: "enchanter", large: "senior-partner" },
       requires: { small: ["apprentice"], medium: ["manager", "rune-carver"], large: ["manager", "junior-partner", "rune-carver", "warder", "appraiser", "curator"] }, needs: [],
-      namePatterns: [{ p: "{given's} Enchantments" }, { p: "The {sign}" }, { p: "{surname} & Sons, Enchanters", sizes: ["medium", "large"] }, { p: "The {place} Arcanum", sizes: ["medium", "large"] }, { p: "House {surname}", sizes: ["large"] }],
+      namePatterns: [{ p: "{given's} Enchantments" }, { p: "The {sign}" }, { p: "{surname} & Kin, Enchanters", sizes: ["medium", "large"] }, { p: "The {place} Arcanum", sizes: ["medium", "large"] }, { p: "House {surname}", sizes: ["large"] }],
       does: ["{works}, with a fee for the spell and another for the silence.", "Sells {works} and {works2}; the shop does not guarantee the results.", "Enchants {works}; the apprentice is not to be spoken to before noon.", "A small, dim shop: {works}, and a door that is kept shut."],
       slotWords: { sign: ["Silver Eye", "Sleeping Lamp", "Tide Bell", "Unlit Candle", "Whispering Door", "Seventh Star"], works: ["charms and wards", "enchanted blades and tools", "potions and philtres", "scrying glasses", "luck charms and curses lifted", "enchanted locks and seals", "scrolls and spell-casting", "identification of strange objects"] } }
   ];
@@ -635,7 +635,7 @@ window.QB_FILL = (function () {
     { label: "the owner's child", young: true }, { label: "the owner's sibling's child", young: true },
     { label: "the owner's godchild", young: true }, { label: "the owner's grandchild", young: true },
     { label: "the owner's cousin", young: false }, { label: "the owner's sibling", young: false },
-    { label: "the owner's in-law", young: false }, { label: "the owner's parent's cousin", young: false },
+    { label: "the owner's in-law", young: false, inLaw: true }, { label: "the owner's parent's cousin", young: false },
     { label: "the owner's old friend's child", young: true }, { label: "the owner's former ward", young: false }
   ];
 

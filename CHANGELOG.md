@@ -10,6 +10,88 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.8.0] — 2026-11-13
+
+A Living World Fills In. Fill it in rolls a wiki page's empty facts, and the
+people and places they point to, and a whole company; character sheets take
+Pathbuilder characters (onto a sheet, or as a new character from Members),
+convert a sheet from another game as a draft, and update to a newer version of
+their definition; a weekly email digest; new versions are picked up without
+Reload; the table's Stop can end the session or pause for a break; and
+transcripts drop the campaign's name list when Whisper echoes it back.
+
+**Two migrations** (`b0011d1ae570` the weekly digest's settings on `users`,
+`d958c0a1b2c3` the game system on each sheet version, backfilled), both
+additive. `BOT_CONTRACT_VERSION` is unchanged (2). To upgrade from 4.7.x:
+`make backup-now`, `git checkout v4.8.0 && docker compose pull`, then
+`make migrate-safe` and `docker compose up -d`. Tried on the dev server as
+`4.8.0-rc1` to `4.8.0-rc4`. After upgrading, reprocessing a recent session
+cleans hotword echoes out of its transcript, and the fact-suggestions backfill
+can re-ask sessions that asked about nothing before (`force_zero_asked`).
+
+**Added**
+
+- **[webapp] The weekly email digest.** Turn on "Weekly digest" in Settings → Notifications (it appears wherever the instance can send mail, and starts off), pick the day of the week, and once a week, at 8am in your own time zone on that day, you get one email across all your live campaigns: the sessions coming up in the next seven days with your answer, the sessions played in the last seven days, and the time votes still waiting for you. It lists titles and links only, never a summary or transcript, skips archived, deleted and muted campaigns, and is not sent in a week with nothing to say. Every digest ends with a "Stop these emails" link, and carries the one-click unsubscribe headers so a mail app's own Unsubscribe button turns it off (#11).
+- **[repo] The feedback site has a company-rating page at `/companies`.** It rolls a
+  whole business offline from reviewed recipes (23 trades, about 140 jobs, with the
+  names from the name generator); testers mark each trade up or down and leave notes,
+  and the admin readout tallies them. It is where Fill it in's recipes were reviewed (#1328).
+- **[webapp] Fill it in, in the wiki editor.** An empty fact that Quest Board can fill now has a die: press it for a value, or for a new page when the fact is another page (Home, Allegiances, Owner), with "One you have…" to choose a page the campaign already has. "Roll the rest" fills every empty fact at once and never goes over a value you wrote or one Quest Board already knows. Before saving, "This will also make" lists the new pages with Keep or Drop, and one Save makes them all together; a name that is already a page asks you to roll again or use the one you have. A new Business page can roll a whole company, with its people and where it is, from a size and a trade (#1328).
+- **[webapp] Fill it in, the backend (#1328, slice 2).** The editor's dice and the company template have an engine on the server: `POST /api/campaigns/{id}/wiki/fill/roll` rolls one suggested fact or the rest of a page (a value from its table for the campaign's game system, or a new page for a link fact, rolled one level deep, with up to 8 of the campaign's own pages to pick instead), `…/fill/company` rolls a business with its owner, staff and place from the owner's trades and jobs, and `…/fill/save` saves the editor's page and every page it points at in one transaction. Anyone who may make pages may roll; under "players suggest" a save makes proposals. A name another page already has is a `409` naming the clashing pages and nothing is renamed, links can only go to pages the reader can see, and at most 12 pages are made per save. No new table and no migration (the recipes are committed as `app/fill/fill_data.json`, exported from the feedback site's `fill-data.js` by `scripts/port_fill_data.py` and checked against it by a test).
+- **[webapp] Convert a sheet saved for another game into the campaign's, as a draft (#958, IS-424, D5).**
+  A sheet whose system is not the campaign's says so (to the GM and the
+  character's player) and offers "Convert into <game>, as a draft" or "Keep it
+  as it is"; with no AI set up the button says AI is needed. The campaign's own
+  AI reads the old sheet and the new definition and proposes values and
+  feats, spells and items, each with how sure it was and why, which the person
+  reviews, edits or leaves out before one confirm. Every value is held to the
+  new definition (type, range, choices); what does not fit, and what nothing
+  took, is listed as not converted with the reason; entries are matched by name
+  to the new system's rules or kept as text. Nothing is saved until the
+  confirm, and the model is not asked again then. Converting moves the page's
+  sheet to the new definition in place and keeps the old sheet in its history
+  (versions now carry their game system, and one written for the old game can't
+  be put back onto the new). A GM's locks hold: a player can't convert a sheet
+  whose locks the new sheet can't keep, and a GM's original locks are recorded.
+  Migration `d958c0a1b2c3` adds `character_sheet_versions.system_id`
+  (backfilled). `BOT_CONTRACT_VERSION` is unchanged.
+- **[webapp] Import a Pathfinder 2e character from Pathbuilder.** "Import from Pathbuilder…" is in a character sheet's More menu, and beside "Make a sheet" on a player character's page that has none. Give the six-digit code from Pathbuilder (Menu, Export, Export JSON), paste its JSON or choose a .json file, or upload the character sheet PDF it fills in. A preview comes first and saves nothing: what will happen, what was not read and why, which feats, items and spells matched the loaded content, and where Pathbuilder's numbers differ from Quest Board's. Replacing a sheet that came from somewhere else asks first. Your browser fetches the code from pathbuilder2e.com, so the web server's `connect-src` now allows that one origin (#958).
+- **[webapp] Pathbuilder import, the backend: a Pathfinder 2e character comes in from Pathbuilder's build JSON or its filled character-sheet PDF (#958, D82).**
+  A preview first, with a report of what was read and what was not (and the
+  numbers Pathbuilder worked out held against Quest Board's); then one confirm
+  makes the page's sheet or, when the provenance matches, updates the same one.
+  The mapping is the pack's `imports.pathbuilder` map in the Pathfinder 2e
+  definition. Feats, items and spells are matched to the campaign's rules by
+  name and kept as text when not found. The server never calls Pathbuilder
+  (its site blocks servers): the browser fetches the JSON and posts it. The
+  PDF's form fields are read, never rendered, off the event loop, with size,
+  page and field limits.
+- **[webapp] Character sheets: Update to version n, with what changes (#958, D83).** A sheet made under an older version of its system's definition keeps reading as it is; when a newer version exists and ships a migration, the GM sees "Saved against version 1 of the Pathfinder 2e sheet" with **Update to version 2** and **What changes** (what is renamed, moved, filled in, dropped or worked out, from and to). Nothing happens until the GM confirms, and it is the GM's alone. The sheet as it was is kept as a version first, so a dropped value is recoverable and the update can be put back from Versions (which also puts the old definition back). A definition's `migrations` are now typed and checked when a pack is uploaded: `rename`, `move`, `default`, `drop` and `compute` (the formula language, no dice), with paths checked against the version they start from and the one they arrive at; chains (v1 to v2 to v3) run in order. Every built-in definition is still version 1, so nothing offers an update yet.
+- **[webapp] Make a character straight from Pathbuilder.** In a Pathfinder 2e campaign, Members has "Import from Pathbuilder…" beside "Start a character". It takes the same code, JSON or sheet PDF as the sheet's import, shows the same preview, and then makes the character's wiki page, links it to its player and makes its sheet in one go. A GM can do this for anyone at the table.
+
+**Changed**
+
+- **[webapp] The recording panel and Table mode now share one live recording stream per session in a tab**, instead of each opening its own; it closes when the last view of the session goes away (#1247).
+- **[repo] The secret scanner no longer reports 34 known-false findings** (#132): rules-pack record keys, model names beside a provider host, and the invented Discord ids and dummy key in tests are allowlisted by exact value shape in `.gitleaks.toml`, each with its reason, so a real finding stands out.
+- **[webapp] A new version is picked up without pressing Reload, at a safe moment.** When one is waiting, Quest Board applies it on your next move to another page, when the tab is hidden, or after two minutes with no input, but never with anything unsaved, while offline, on the table or on the page of a session being played. Afterwards a short notice says "Quest Board was updated." The Reload banner now appears only if the update has waited half an hour (#1341).
+- **[webapp] Suggested wiki fact changes also ask about pages the transcript names, not only pages linked to the session** (#1342): every live, non-proposed page of the campaign whose title or alias is spoken in the session (and whose type has facts to suggest) is now asked about, after the linked ones and the most-named first, up to 12 a session; the rest are counted as `skipped_cap`. Titles shorter than three characters and small words are never used to find a page. The backfill task takes `force_zero_asked` to re-run sessions that asked about nothing before.
+- **[repo] The backend image no longer downloads the PostgreSQL apt signing key at build time.** The PGDG key is committed at `docker/keys/pgdg.asc` (fingerprint recorded in the Dockerfile and checked by a test) and copied in, so a build no longer depends on postgresql.org being reachable. apt still verifies the repository against it. (#1346)
+- **[docs] D341 records where a sheet conversion is reviewed: in the dialog, not Suggested wiki updates (#958).**
+
+**Removed**
+
+- **[webapp] Cleanup after the built-in name generator: the old AI names code is gone, and names runs nothing used are kept for a day, not 30 days.** The model-written names function and its prompts were no longer reached by any route; they are removed (Describe, the one line a model writes under a name, is unchanged). The daily sweep now deletes a names run older than 24 hours unless it is in a prep sheet or For later, or one of its names is now a page in the wiki. The campaign's memory of names already offered is untouched, so a name is still never offered twice.
+
+**Fixed**
+
+- **[webapp] Settings → Notifications no longer skips a heading level** (#1360): "Per campaign" is now a second-level heading under the page title, so screen readers navigate the page in order. It looks the same.
+- **[webapp] A fact that points at a page is a link, and that page lists it under "Mentioned in".** Facts linked to a page by picking it, as Fill it in does for a settlement's Ruler or Allegiance, showed as plain words, and the page they named didn't say who mentioned it. Both now follow who may see the page and the fact.
+- **[webapp] Transcripts no longer keep the campaign's name list when Whisper echoes it back as a list.** With hotwords on, quiet stretches could come back as "Dying tree symbol, Camp Timberwolves," or "The Miller, Skragg." on a line nobody said; a segment that is nothing but campaign terms, or pieces of them, joined by commas or "and" is now dropped like the other echoes. A real sentence that mentions a term, and a person's name said on its own, are kept.
+- **[webapp] The notifications panel opens over a map, not behind it.** The map's layers outranked the app bar, so on a map page the panel, and the search's results, opened behind the map. The map's layers now stack only against each other.
+- **[webapp] A Pathfinder 2e character's sheet offers Import from Pathbuilder again.** The sheet page checked for a system called "Pathfinder 2e", but its name is "PF2e", so the import only appeared on a page with no sheet yet. It now checks the system's key.
+- **[webapp] Fill it in's "Rolled, not saved yet" sits beside the Value label.** So does the tag saying where a suggested value came from. Under the box, they pushed that box out of line with the fact's name and "Who sees it".
+- **[webapp] Stopping the recording from Table mode: "Stop and end the session" marks the session played, as the session page's Stop does by default; "Pause for a break" only stops the recording, so it can start again.** Before, the table only stopped the recording and the session stayed "in session" until it was marked played by hand.
+
 ## [4.7.1] — 2026-11-06
 
 One security fix for the bot, found by scanning the published 4.7.0 images.

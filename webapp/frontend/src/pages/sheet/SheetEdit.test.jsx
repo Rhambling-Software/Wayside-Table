@@ -36,7 +36,7 @@ const ENTRY = {
   entry_type: "player_character",
   title: "Ossian Vale",
   can_edit: true,
-  sheet: { id: SHEET_ID, entity_kind: "character", system_short_name: "Pathfinder 2e", status: "active", can_edit: true },
+  sheet: { id: SHEET_ID, entity_kind: "character", system_key: "pf2e", system_short_name: "PF2e", status: "active", can_edit: true },
 };
 const MEMBERS = [
   { user_id: "u-priya", role: "player", display_name: "Priya Raghunathan", characters: [{ id: "c-1", name: "Ossian Vale", is_active: true, lore_entry_id: "entry-1" }] },

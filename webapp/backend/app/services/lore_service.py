@@ -948,6 +948,66 @@ async def enqueue_lore_entry_summary(entry: LoreEntry) -> None:
         )
 
 
+async def create_lore_entry_draft(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    creator_id: uuid.UUID,
+    entry_type: LoreType,
+    title: str,
+    body: str,
+    linked_session_id: uuid.UUID | None,
+    gm_notes: str | None = None,
+    pronouns: str | None = None,
+    player_private_notes: str | None = None,
+    sidebar_fields: list[dict] | None = None,
+    timeline_events: list[dict] | None = None,
+    stats: dict | None = None,
+    audience: Audience | None = None,
+    image_caption: str | None = None,
+    image_map_id: uuid.UUID | None = None,
+    facts_dismissed: list[str] | None = None,
+    entry_id: uuid.UUID | None = None,
+    relink: bool = True,
+) -> LoreEntry:
+    """A new page, **not committed**: everything :func:`create_lore_entry`
+    does except the commit, the reload and the summary (#1328, a bundle's
+    pages are one transaction). *entry_id* lets the caller choose the id, so a
+    fact on another page of the same bundle can name it before it exists;
+    *relink* is turned off for all but the last page of a bundle.
+    """
+    if (gm_notes or "").strip() or (player_private_notes or "").strip():
+        body = wiki_text.compose_legacy(gm_notes, body)
+        if (player_private_notes or "").strip():
+            body = wiki_text.compose_legacy(None, body, player_private_notes, ":::gm")
+    entry = LoreEntry(
+        id=entry_id or uuid.uuid4(),
+        campaign_id=campaign_id,
+        created_by=creator_id,
+        entry_type=entry_type,
+        title=title,
+        body=body,
+        linked_session_id=linked_session_id,
+        pronouns=pronouns,
+        sidebar_fields=sidebar_fields or [],
+        timeline_events=timeline_events or [],
+        stats=stats,
+        image_caption=image_caption,
+        image_map_id=image_map_id,
+        facts_dismissed=facts_dismissed or [],
+    )
+    db.add(entry)
+    await db.flush()
+    if audience is not None and audience.kind != wiki_audience.TABLE.kind:
+        await wiki_audience.set_page_audience(db, entry, audience)
+    # Its links are records from the first save, and a link anyone wrote to
+    # this name before the page existed now finds it (lane 8 PR 2a).
+    await wiki_links.index_page(db, entry, fresh=True)
+    if relink:
+        await wiki_links.relink(db, campaign_id)
+    await wiki_feed.record_event(db, entry, "created", actor_id=creator_id)
+    return entry
+
+
 async def create_lore_entry(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -977,35 +1037,25 @@ async def create_lore_entry(
     """
     from sqlalchemy.orm import selectinload
 
-    if (gm_notes or "").strip() or (player_private_notes or "").strip():
-        body = wiki_text.compose_legacy(gm_notes, body)
-        if (player_private_notes or "").strip():
-            body = wiki_text.compose_legacy(None, body, player_private_notes, ":::gm")
-    entry = LoreEntry(
-        id=uuid.uuid4(),
+    entry = await create_lore_entry_draft(
+        db,
         campaign_id=campaign_id,
-        created_by=creator_id,
+        creator_id=creator_id,
         entry_type=entry_type,
         title=title,
         body=body,
         linked_session_id=linked_session_id,
+        gm_notes=gm_notes,
         pronouns=pronouns,
-        sidebar_fields=sidebar_fields or [],
-        timeline_events=timeline_events or [],
+        player_private_notes=player_private_notes,
+        sidebar_fields=sidebar_fields,
+        timeline_events=timeline_events,
         stats=stats,
+        audience=audience,
         image_caption=image_caption,
         image_map_id=image_map_id,
-        facts_dismissed=facts_dismissed or [],
+        facts_dismissed=facts_dismissed,
     )
-    db.add(entry)
-    await db.flush()
-    if audience is not None and audience.kind != wiki_audience.TABLE.kind:
-        await wiki_audience.set_page_audience(db, entry, audience)
-    # Its links are records from the first save, and a link anyone wrote to
-    # this name before the page existed now finds it (lane 8 PR 2a).
-    await wiki_links.index_page(db, entry)
-    await wiki_links.relink(db, campaign_id)
-    await wiki_feed.record_event(db, entry, "created", actor_id=creator_id)
     await db.commit()
     await db.refresh(entry)
     await db.execute(
@@ -1317,8 +1367,12 @@ async def update_lore_entry(
     *,
     keep_old_title: bool = True,
     made: dict | None = None,
+    commit: bool = True,
 ) -> LoreEntry:
     """Snapshot current content, then apply a partial update.
+
+    With *commit* off the change is flushed and the page returned as it is,
+    for a caller whose save is one transaction with others (#1328).
 
     *made*, if given, is filled with ``snapshot_id`` (the version row this save
     wrote, the page as it was) and ``version_id`` (the page's new version), as
@@ -1462,6 +1516,9 @@ async def update_lore_entry(
             actor_id=editor_id,
             version_id=snapshotted_version_id,
         )
+    if not commit:
+        await db.flush()
+        return entry
     await db.commit()
     if body_changed:
         await enqueue_lore_entry_summary(entry)

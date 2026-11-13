@@ -1175,14 +1175,32 @@ describe("the recording in the bar", () => {
       here: { players_present: 4, players_total: 5 },
     });
     sessionsApi.stopRecording.mockResolvedValue({});
+    sessionsApi.completeSession.mockResolvedValue({});
     renderBoard();
     await loaded();
     expect(await within(bar()).findByText("Recording")).toBeInTheDocument();
     expect(within(bar()).getByText(/^1:42:\d\d$/)).toBeInTheDocument();
     expect(within(bar()).getByText("4 of 5 here")).toBeInTheDocument();
-    await userEvent.click(within(bar()).getByRole("button", { name: /Stop recording/ }));
+    await userEvent.click(within(bar()).getByRole("button", { name: /Stop and end the session/ }));
     await waitFor(() => expect(sessionsApi.stopRecording).toHaveBeenCalledWith("s-14"));
-    // The bar only stops: ending the session is the session page's switch.
+    // The end of the evening: the session is marked played, as the session
+    // page's Stop does by default (SE-040, TB1).
+    await waitFor(() => expect(sessionsApi.completeSession).toHaveBeenCalledWith("s-14"));
+  });
+
+  it("pauses for a break without ending the session (TB1)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({
+      active: true,
+      session_id: "s-14",
+      elapsed_seconds: 600,
+      speakers: [],
+    });
+    sessionsApi.stopRecording.mockResolvedValue({});
+    renderBoard();
+    await loaded();
+    expect(await within(bar()).findByText("Recording")).toBeInTheDocument();
+    await userEvent.click(within(bar()).getByRole("button", { name: "Pause for a break" }));
+    await waitFor(() => expect(sessionsApi.stopRecording).toHaveBeenCalledWith("s-14"));
     expect(sessionsApi.completeSession).not.toHaveBeenCalled();
   });
 
