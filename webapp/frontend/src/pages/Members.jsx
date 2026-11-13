@@ -55,7 +55,7 @@
  *   "Ade's audio from 11 sessions" and means it.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   Banner,
@@ -1011,25 +1011,21 @@ export default function Members() {
   const [foundryNote, setFoundryNote] = useState(null);
   const [foundryError, setFoundryError] = useState(null);
   const [picking, setPicking] = useState(null); // an actor's document id, or a character id
-  const [focusId, setFocusId] = useState(null);
 
-  const loadActors = useCallback(async () => {
+  const actorsLoad = useAsync(async () => {
     try {
       setFoundry(await fetchFoundryActors(campaignId));
     } catch {
       setFoundry(null);
     }
-  }, [campaignId]);
+  });
+  const { run: loadActors } = actorsLoad;
   useEffect(() => {
     if (isGm) loadActors();
-    else setFoundry(null);
-  }, [isGm, loadActors]);
+  }, [isGm, campaignId, loadActors]);
 
-  useEffect(() => {
-    if (!focusId) return;
-    document.getElementById(focusId)?.focus();
-    setFocusId(null);
-  }, [focusId]);
+  // After the list has redrawn, put focus where the action was, not on <body>.
+  const focusSoon = (id) => setTimeout(() => document.getElementById(id)?.focus(), 0);
 
   const refreshActors = useAsync(async () => {
     setFoundryNote(null);
@@ -1055,7 +1051,7 @@ export default function Members() {
     setPicking(null);
     const [fresh] = await Promise.all([fetchMembers(campaignId).catch(() => null), loadActors()]);
     if (fresh) patchMembers(() => fresh);
-    setFocusId(focusTo);
+    focusSoon(focusTo);
   });
 
   const allCharacters = members.flatMap((m) =>
