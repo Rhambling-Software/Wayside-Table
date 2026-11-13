@@ -982,22 +982,27 @@ class FoundrySession:
 
     # -- the play record (docs/design/foundry-play-record.md) ------------------
 
+    async def _read_play_state(self, ident: _Ident) -> tuple[bool, Any]:
+        """(is a session being played, the campaign's adapter). Shielded by the
+        caller: a task cancelled mid-query would leave its connection unusable."""
+        async with self._db() as db:
+            ready = await foundry_push.readiness(db, ident.campaign_id)
+            playing = (
+                ready.world is not None
+                and not ready.mismatch
+                and await foundry_play.playing_session(db, ident.campaign_id)
+                is not None
+            )
+            return playing, ready.adapter
+
     async def _sync_events(self, ident: _Ident, *, force: bool = False) -> None:
         """Holder only: tell the module to capture play events while the
         campaign has a session in progress, and to stop when it has not. Sends
-        only a change (or, with *force*, the current state again)."""
+        only a change (or, with *force* while a session is played, the request again)."""
         if not self.is_holder:
             return
         try:
-            async with self._db() as db:
-                ready = await foundry_push.readiness(db, ident.campaign_id)
-                playing = (
-                    ready.world is not None
-                    and not ready.mismatch
-                    and await foundry_play.playing_session(db, ident.campaign_id)
-                    is not None
-                )
-                adapter = ready.adapter
+            playing, adapter = await self._shield(self._read_play_state(ident))
         except Exception:  # noqa: BLE001 - checked again on the next drain
             logger.warning("Foundry play: could not read the campaign's session")
             return
@@ -1007,7 +1012,9 @@ class FoundrySession:
         elif not playing:
             was_on = self._play_on is True
             self._play_on = False
-            if was_on or force:
+            # Only a change: a stale note after the stop was already seen must
+            # not send a second ``events_off``.
+            if was_on:
                 await self._send(foundry_play.request_frame(adapter, False))
 
     async def _on_play(self, ident: _Ident, msg: dict) -> None:

@@ -168,12 +168,16 @@ def plain(value: Any, limit: int) -> str:
     return " ".join(text.split())[:limit]
 
 
-def _number(value: Any) -> float | int | None:
+#: A time in ms since epoch, and a clock offset in ms, are far bigger than a roll.
+TIME_MAX = 10**14
+
+
+def _number(value: Any, high: float = NUMBER_MAX) -> float | int | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     if isinstance(value, float) and not math.isfinite(value):
         return None
-    if abs(value) > NUMBER_MAX:
+    if abs(value) > high:
         return None
     return value
 
@@ -236,7 +240,7 @@ def validate_event(item: Any, field_keys: set[str]) -> dict | None:
     raw_rolls = item.get("rolls")
     if isinstance(raw_rolls, list):
         rolls = [r for r in (_roll(x) for x in raw_rolls[:MAX_ROLLS]) if r]
-    at = _number(item.get("at"))
+    at = _number(item.get("at"), TIME_MAX)
     return {
         "id": event_id,
         "kind_hint": hint,
@@ -266,7 +270,7 @@ def validate_batch(
     raw = data.get("events")
     if not isinstance(raw, list) or len(raw) > MAX_EVENTS:
         return None
-    offset = _number(data.get("offset_ms"))
+    offset = _number(data.get("offset_ms"), TIME_MAX)
     events: list[dict] = []
     bookmarks = 0
     for item in raw:

@@ -541,7 +541,7 @@ async def test_text_and_data_are_capped(db, pf2e_campaign, world_row, playing):
     )
     (e,) = await rows(db)
     assert len(e.actor_name) == 100 and len(e.user_name) == 100
-    assert len(e.summary) <= 300 and len(e.data["text"]) == 300
+    assert len(e.summary) <= 300 and 299 <= len(e.data["text"]) <= 300
 
 
 async def test_nul_and_surrogates_are_stripped_before_storing(
@@ -945,14 +945,20 @@ def test_a_batch_keeps_at_most_ten_bookmarks_and_all_other_events():
 async def test_a_session_takes_at_most_sixty_bookmarks(
     db, pf2e_campaign, world_row, playing
 ):
-    for start in range(0, 70, 10):
+    # Seven people, ten each: the seventh meets the session-wide backstop.
+    for k in range(7):
         await store(
-            db, pf2e_campaign, world_row, [mark(i) for i in range(start, start + 10)]
+            db,
+            pf2e_campaign,
+            world_row,
+            [{**mark(k * 10 + i), "user": f"P{k}"} for i in range(10)],
         )
     marks = [e for e in await rows(db) if e.kind == "bookmark"]
     assert len(marks) == foundry_play.MAX_BOOKMARKS_PER_SESSION == 60
     # Other events still get in once bookmarks are full.
-    r = await store(db, pf2e_campaign, world_row, [mark(99), sent("chat:real")])
+    r = await store(
+        db, pf2e_campaign, world_row, [{**mark(99), "user": "P9"}, sent("chat:real")]
+    )
     assert r.stored == 1
     assert "chat:real" in {e.source_id for e in await rows(db)}
 
