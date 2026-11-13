@@ -1225,6 +1225,10 @@ class RecordingCog(commands.Cog, name="Recording"):
             # so track lengths and the duration reported to the backend share a
             # single origin and the duration invariant (#324) is exact.
             started_at = time.monotonic()
+            # The same moment on the wall clock, sent as ``t0_utc`` on the
+            # audio handoff so the Foundry play record can line its events up
+            # with the recording (#1382). Both run on one host, so the clocks agree.
+            started_utc = time.time()
             sink = PerUserPCMSink(audio_dir, session_uuid, started_at=started_at)
             vc.listen(sink)
 
@@ -1254,6 +1258,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 text_channel=text_channel,
                 audio_dir=audio_dir,
                 started_at=started_at,
+                started_utc=started_utc,
                 announced_in=announced_in,
                 session_number=session_number,
             )
@@ -1407,6 +1412,7 @@ class RecordingCog(commands.Cog, name="Recording"):
 
             # See the /record start path: one monotonic sample is the session t0.
             started_at = time.monotonic()
+            started_utc = time.time()  # t0 on the wall clock (#1382), as above
             sink = PerUserPCMSink(audio_dir, session_id, started_at=started_at)
             vc.listen(sink)
 
@@ -1424,6 +1430,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 text_channel=text_channel,
                 audio_dir=audio_dir,
                 started_at=started_at,
+                started_utc=started_utc,
                 announced_in=announced_in,
                 session_number=session_number,
             )
@@ -2146,6 +2153,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 session_dir,
                 duration_seconds=duration_s,
                 uncaptured_member_ids=uncaptured_member_ids or [],
+                t0_utc=rec.started_utc,
             )
             try:
                 await self.bot.api.post_audio_tracks(
@@ -2155,6 +2163,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                     channel_id=rec.channel_id,
                     duration_seconds=duration_s,
                     uncaptured_member_ids=uncaptured_member_ids or [],
+                    t0_utc=rec.started_utc,
                 )
                 log.info("Audio tracks submitted for session %s.", rec.session_id)
                 # Mark the dir as backend-owned so the bot's startup sweep never
@@ -2267,7 +2276,7 @@ class _RecordingSession:
         "session_id", "session_title", "campaign_name", "game_system",
         "guild_id", "channel_id",
         "voice_client", "sink", "text_channel", "audio_dir",
-        "started_at", "auto_stop_handle", "announced_in",
+        "started_at", "started_utc", "auto_stop_handle", "announced_in",
         "test_id", "started_by", "test_seconds", "session_number",
     )
 
@@ -2289,6 +2298,7 @@ class _RecordingSession:
         started_by: str | None = None,
         test_seconds: int | None = None,
         session_number: int | None = None,
+        started_utc: float | None = None,
     ) -> None:
         self.session_id = session_id
         self.session_title = session_title
@@ -2301,6 +2311,9 @@ class _RecordingSession:
         self.text_channel = text_channel
         self.audio_dir = audio_dir
         self.started_at = started_at
+        # The same moment as ``started_at``, on the wall clock (epoch seconds):
+        # sent as ``t0_utc`` on the audio handoff (#1382). None for a test.
+        self.started_utc = started_utc
         self.auto_stop_handle: asyncio.TimerHandle | None = None
         # Where the start announcement landed: "command", "channel" or
         # "voice_chat", or None when nobody could be told (D171) — carried

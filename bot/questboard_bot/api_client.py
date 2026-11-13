@@ -585,6 +585,7 @@ class QuestBoardClient:
         channel_id: str,
         duration_seconds: int = 0,
         uncaptured_member_ids: list[str] | None = None,
+        t0_utc: float | None = None,
     ) -> dict:
         """Notify the backend that per-speaker WAVs have been written to the shared volume.
 
@@ -597,18 +598,25 @@ class QuestBoardClient:
         them to propose attendance for silent-but-present members. Additive —
         omitting it leaves attendance proposals to captured speakers only.
 
+        *t0_utc* is the recording's t0 on the wall clock (epoch seconds, taken
+        beside the monotonic t0, #1382); the backend lines the Foundry play
+        record up with it. Additive — omitted when unknown, and an older bot
+        never sends it.
+
         The backend Celery task reads the WAVs, transcribes each speaker in
         parallel, merges an attributed transcript, and summarises.
         """
+        body: dict = {
+            "session_dir": session_dir,
+            "guild_id": guild_id,
+            "channel_id": channel_id,
+            "duration_seconds": duration_seconds,
+            "uncaptured_member_ids": list(uncaptured_member_ids or []),
+        }
+        if t0_utc is not None:
+            body["t0_utc"] = t0_utc
         resp = await self._http.post(
-            f"/api/bot/sessions/{session_id}/audio",
-            json={
-                "session_dir": session_dir,
-                "guild_id": guild_id,
-                "channel_id": channel_id,
-                "duration_seconds": duration_seconds,
-                "uncaptured_member_ids": list(uncaptured_member_ids or []),
-            },
+            f"/api/bot/sessions/{session_id}/audio", json=body
         )
         if resp.status_code == 409:
             # The session already has a transcript and the backend refuses to

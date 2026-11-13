@@ -266,3 +266,79 @@ class FoundryActor(Base):
         server_default=text("'{}'::jsonb"),
     )
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+#: The kinds a play event may have (docs/design/foundry-play-record.md, "Data").
+PLAY_KINDS = (
+    "roll",
+    "attack",
+    "damage",
+    "save",
+    "skill",
+    "spell",
+    "initiative",
+    "combat_start",
+    "combat_end",
+    "round",
+    "turn",
+    "chat",
+    "bookmark",
+)
+
+
+class FoundryEvent(Base):
+    """One thing that happened in Foundry while a session was played (#1382).
+
+    Contract: ``docs/design/foundry-play-record.md``. Compact facts only, never
+    chat HTML. ``source_id`` is Foundry's own id (plus a suffix for sub-events),
+    unique per session, so a re-sent event is a no-op. ``audience`` ``gm`` is
+    what Foundry showed only to the GMs.
+    """
+
+    __tablename__ = "foundry_events"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN (" + ", ".join(f"'{k}'" for k in PLAY_KINDS) + ")",
+            name="ck_foundry_events_kind",
+        ),
+        CheckConstraint(
+            "audience IN ('public', 'gm')", name="ck_foundry_events_audience"
+        ),
+        UniqueConstraint(
+            "session_id", "source_id", name="uq_foundry_events_session_source"
+        ),
+        Index("ix_foundry_events_session_at", "session_id", "at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    world_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("foundry_worlds.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    source_id: Mapped[str] = mapped_column(Text, nullable=False)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    audience: Mapped[str] = mapped_column(Text, nullable=False)
+    actor_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    user_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    data: Mapped[dict] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
