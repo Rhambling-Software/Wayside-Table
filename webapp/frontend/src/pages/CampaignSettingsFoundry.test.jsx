@@ -414,6 +414,25 @@ describe("Foundry · recent failures", () => {
   });
 });
 
+describe("Foundry · the generic fallback (#10)", () => {
+  const LINE =
+    "This game system doesn\u2019t have full Foundry support yet: Send to Foundry adds the name and a journal page with the description.";
+
+  it("says how much a send carries when the adapter is generic", async () => {
+    fdy.fetchFoundry.mockResolvedValue(connected({ adapter: "generic" }));
+    renderPage();
+    await paired();
+    expect(screen.getByRole("status")).toHaveTextContent(LINE);
+  });
+
+  it("says nothing for a full adapter or none", async () => {
+    fdy.fetchFoundry.mockResolvedValue(connected({ adapter: "pf2e" }));
+    renderPage();
+    await paired();
+    expect(screen.getByRole("status")).not.toHaveTextContent("full Foundry support");
+  });
+});
+
 describe("Foundry · a system mismatch", () => {
   it("says what each plays, with the campaign's game by name", async () => {
     fdy.fetchFoundry.mockResolvedValue(

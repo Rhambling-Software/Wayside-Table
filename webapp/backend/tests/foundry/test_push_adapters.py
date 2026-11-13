@@ -3,6 +3,7 @@
 import pytest
 
 from app.foundry.adapters import REGISTRY, NpcSource, adapter_for
+from app.foundry.adapters.generic import GenericAdapter
 from app.foundry.adapters.pf2e import Pf2eAdapter, first_number, safe_img
 
 adapter = Pf2eAdapter()
@@ -32,7 +33,9 @@ def actor(**kw):
 def test_registry_is_keyed_by_the_game_system():
     assert set(REGISTRY) == {"pf2e"}
     assert adapter_for("pf2e") is REGISTRY["pf2e"]
-    assert adapter_for("dnd5e") is None
+    # A system with no adapter of its own gets the generic fallback (D357).
+    assert isinstance(adapter_for("dnd5e"), GenericAdapter)
+    assert adapter_for("dnd5e").system_key == "generic"
     assert adapter_for(None) is None
 
 

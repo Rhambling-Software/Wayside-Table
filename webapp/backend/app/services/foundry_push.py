@@ -107,6 +107,9 @@ class Readiness:
     def mismatch(self) -> dict | None:
         if self.world is None or self.adapter is None:
             return None
+        # The generic fallback takes any world's NPC type (D357).
+        if getattr(self.adapter, "system_key", None) == "generic":
+            return None
         if self.world.system_id == self.system_key:
             return None
         return {"campaign": self.system_key, "world": self.world.system_id}
@@ -931,6 +934,7 @@ async def status_extras(db: AsyncSession, campaign_id: uuid.UUID) -> dict:
     return {
         "waiting": await waiting_count(db, campaign_id),
         "world_system_mismatch": ready.mismatch,
+        "adapter": getattr(ready.adapter, "system_key", None),
         "can_send": ready.world is not None
         and ready.adapter is not None
         and ready.mismatch is None,

@@ -186,13 +186,72 @@ async def test_no_mismatch_when_the_systems_agree(db, ready, gm_client):
     assert body["can_send"] is True
 
 
-async def test_no_adapter_is_422(db, campaign, gm_user, gm_client, game_systems):
+async def test_generic_campaign_has_no_mismatch(
+    db, campaign, gm_user, gm_client, game_systems
+):
+    campaign.game_system_id = game_systems["dnd5e"].id
+    await make_world(db, campaign, gm_user, system_id="swade")
+    body = (await gm_client.get(url(campaign))).json()
+    assert body["adapter"] == "generic"
+    assert body["world_system_mismatch"] is None
+    assert body["can_send"] is True
+
+
+async def test_pf2e_campaign_reports_its_adapter(db, ready, gm_client):
+    assert (await gm_client.get(url(ready))).json()["adapter"] == "pf2e"
+
+
+async def test_status_adapter_is_null_without_a_system(
+    db, campaign, gm_user, gm_client
+):
+    await make_world(db, campaign, gm_user)
+    body = (await gm_client.get(url(campaign))).json()
+    assert body["adapter"] is None and body["can_send"] is False
+
+
+async def test_generic_push_queues_an_actor_with_a_journal(
+    db, campaign, gm_user, gm_client, game_systems
+):
+    campaign.game_system_id = game_systems["dnd5e"].id
+    await make_world(db, campaign, gm_user, system_id="dnd5e")
+    entry = await page(
+        db,
+        campaign,
+        body="A harbour captain.\n\n:::gm\nTakes bribes.\n:::\n\n"
+        ":::for Wren\nWren's own secret.\n:::",
+        sidebar_fields=[
+            {"label": "Home", "value": "Port Vell", "visibility": "public"},
+            {"label": "Dream", "value": "Mine only", "visibility": "player_private"},
+        ],
+    )
+    r = await push(gm_client, campaign, "lore_entry", entry.id)
+    assert r.status_code == 202
+    cmd = await only_command(db, campaign)
+    assert cmd.kind == "create_actor"
+    doc = cmd.payload["document"]
+    assert doc["type"] == "@npc" and "system" not in doc
+    assert doc["flags"]["quest-board"]["link"]
+    journal = doc["journal"]
+    assert journal["title"] == "Captain Mirelle"
+    assert "A harbour captain." in journal["html"]
+    assert "GM notes" in journal["html"] and "Takes bribes." in journal["html"]
+    assert "Port Vell" in journal["html"]
+    everything = json.dumps(cmd.payload)
+    assert "Wren's own secret" not in everything
+    assert "Mine only" not in everything
+
+
+async def test_generic_conjured_npc_pushes_too(
+    db, campaign, gm_user, gm_client, game_systems
+):
     campaign.game_system_id = game_systems["dnd5e"].id
     await make_world(db, campaign, gm_user, system_id="dnd5e")
     run = await npc_run(db, campaign)
     r = await push(gm_client, campaign, "generation_result", run.id)
-    assert r.status_code == 422
-    assert r.json()["detail"] == "Foundry can't take this as an actor."
+    assert r.status_code == 202
+    doc = (await only_command(db, campaign)).payload["document"]
+    assert "Ferryman" in doc["journal"]["html"]
+    assert "smugglers" in doc["journal"]["html"]
 
 
 async def test_campaign_without_a_system_is_422(db, campaign, gm_user, gm_client):
