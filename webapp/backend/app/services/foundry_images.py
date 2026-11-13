@@ -5,13 +5,15 @@ names its picture by a long link, ``{APP_URL}/api/foundry/img/{token}``, that
 serves one page's stored picture and nothing else. Foundry's browser loads it
 with no cookie, so the token is the only credential.
 
-The token is ``base64url(campaign_id || entry_id || mac)`` with a 16-byte
-prefix of HMAC-SHA256 over ``campaign_id || entry_id``, keyed by a key of its
-own derived from ``SECRET_KEY`` (never the secret itself, so it is useless for
-anything else, and no other HMAC under the raw secret can mint one). Both ids
-are inside the MAC, so a token for one campaign's page is not a token for any
-other page. The two ids are 16 raw bytes each: a token carries no path, and
-the file is found from the ids alone.
+The token is ``base64url(campaign_id || entry_id || len || version || mac)``
+with a 16-byte prefix of HMAC-SHA256 over the same fields, keyed by a key of
+its own derived from ``SECRET_KEY`` (never the secret itself, so it is useless
+for anything else, and no other HMAC under the raw secret can mint one). The
+ids and the picture's *version* (the ``?v=`` of the page's stored
+``image_url``) are inside the MAC, so a token for one campaign's page is not a
+token for any other page, and a picture that changes gets a new link while the
+old one stops working. The ids are 16 raw bytes each: a token carries no path,
+and the file is found from the ids alone.
 
 :func:`parse` does the cheap work only (length, alphabet, decode, one HMAC and
 a constant-time compare). The route touches the database after it has passed.
@@ -34,10 +36,11 @@ _LABEL = b"questboard/foundry-img/v1"
 #: Mixed into the MAC input, next to the ids.
 _CONTEXT = b"foundry-img:"
 MAC_BYTES = 16
-_RAW_BYTES = 16 + 16 + MAC_BYTES
-#: 48 bytes is 64 base64url characters without padding.
-TOKEN_LENGTH = 64
-_TOKEN_RE = re.compile(r"\A[A-Za-z0-9_-]{64}\Z")
+#: Two ids, a length byte and the mac, around a version of up to 64 bytes.
+_MIN_RAW = 16 + 16 + 1 + MAC_BYTES
+#: The longest token there can be, in characters (checked before any decoding).
+MAX_TOKEN_LENGTH = 4 * ((_MIN_RAW + 64 + 2) // 3)
+_TOKEN_RE = re.compile(r"\A[A-Za-z0-9_-]{1,%d}\Z" % MAX_TOKEN_LENGTH)
 
 PATH_PREFIX = "/api/foundry/img/"
 _VERSION_RE = re.compile(r"\A[\w.-]{1,64}\Z")
@@ -50,31 +53,51 @@ def _key() -> bytes:
     ).digest()
 
 
-def _mac(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> bytes:
-    message = _CONTEXT + campaign_id.bytes + entry_id.bytes
+def _mac(campaign_id: uuid.UUID, entry_id: uuid.UUID, version: bytes) -> bytes:
+    message = _CONTEXT + campaign_id.bytes + entry_id.bytes + bytes([len(version)]) + version
     return hmac.new(_key(), message, hashlib.sha256).digest()[:MAC_BYTES]
 
 
-def make_token(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> str:
-    raw = campaign_id.bytes + entry_id.bytes + _mac(campaign_id, entry_id)
+def make_token(
+    campaign_id: uuid.UUID, entry_id: uuid.UUID, version: str = ""
+) -> str:
+    ver = version.encode("ascii")
+    raw = (
+        campaign_id.bytes
+        + entry_id.bytes
+        + bytes([len(ver)])
+        + ver
+        + _mac(campaign_id, entry_id, ver)
+    )
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
-def parse(token: str) -> tuple[uuid.UUID, uuid.UUID] | None:
-    """The ``(campaign_id, entry_id)`` a genuine token names, else None."""
+def parse(token: str) -> tuple[uuid.UUID, uuid.UUID, str] | None:
+    """The ``(campaign_id, entry_id, version)`` a genuine token names, else
+    None."""
     if not isinstance(token, str) or not _TOKEN_RE.match(token):
         return None
     try:
-        raw = base64.urlsafe_b64decode(token + "==")
+        raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
     except (binascii.Error, ValueError):
         return None
-    if len(raw) != _RAW_BYTES:
+    if len(raw) < _MIN_RAW:
         return None
+    size = raw[32]
+    if size > 64 or len(raw) != _MIN_RAW + size:
+        return None
+    ver = raw[33 : 33 + size]
     campaign_id = uuid.UUID(bytes=raw[:16])
     entry_id = uuid.UUID(bytes=raw[16:32])
-    if not hmac.compare_digest(raw[32:], _mac(campaign_id, entry_id)):
+    if not hmac.compare_digest(raw[33 + size :], _mac(campaign_id, entry_id, ver)):
         return None
-    return campaign_id, entry_id
+    try:
+        version = ver.decode("ascii")
+    except UnicodeDecodeError:
+        return None
+    if version and not _VERSION_RE.match(version):
+        return None
+    return campaign_id, entry_id, version
 
 
 def origin() -> str:
@@ -102,15 +125,20 @@ def is_stored_picture(
     )
 
 
+def picture_version(image_url: str | None) -> str:
+    """The ``?v=`` of a page's stored picture, or "" when it has none."""
+    match = _VERSION_IN_URL.search(image_url or "")
+    return match.group(1) if match else ""
+
+
 def signed_url(
     campaign_id: uuid.UUID, entry_id: uuid.UUID, image_url: str | None
 ) -> str | None:
     """The link Foundry loads a page's stored picture by, or None when the page
-    has none. The picture's version rides along as ``?v=`` (the route ignores
-    it) so a replaced picture is a different link: the push's unchanged check
-    sees it, and Foundry does not keep showing the old one."""
+    has none. The picture's version is inside the token, so a replaced picture
+    is a different link: the push's unchanged check sees it, "Send again"
+    carries the new link, and the old one stops working."""
     if not is_stored_picture(image_url, campaign_id, entry_id):
         return None
-    url = f"{url_prefix()}{make_token(campaign_id, entry_id)}"
-    match = _VERSION_IN_URL.search(image_url or "")
-    return f"{url}?v={match.group(1)}" if match else url
+    token = make_token(campaign_id, entry_id, picture_version(image_url))
+    return f"{url_prefix()}{token}"

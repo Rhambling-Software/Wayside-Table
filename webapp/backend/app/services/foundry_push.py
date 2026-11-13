@@ -348,7 +348,9 @@ def _journal_source(entry: LoreEntry) -> foundry_journal.JournalSource:
     return foundry_journal.JournalSource(
         title=_s(wiki_audience.table_title(entry)),
         table_md="\n\n".join(
-            p for p in (summary if for_table else "", _s(wiki_audience.table_text(entry))) if p
+            p
+            for p in (summary if for_table else "", _s(wiki_audience.table_text(entry)))
+            if p
         ),
         gm_md="\n\n".join(gm_parts),
         public_facts=[r for r in rows if r["visibility"] == "public"],
@@ -996,7 +998,8 @@ async def push_status(
     source id from another campaign finds nothing."""
     link = (
         await db.execute(
-            select(FoundryLink).where(
+            select(FoundryLink)
+            .where(
                 FoundryLink.campaign_id == campaign_id,
                 FoundryLink.source_type == source_type,
                 FoundryLink.source_id == source_id,

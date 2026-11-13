@@ -383,11 +383,11 @@ async def foundry_picture(
     ids = foundry_images.parse(token)
     if ids is None:
         raise _no_picture()
-    campaign_id, entry_id = ids
+    campaign_id, entry_id, version = ids
 
     paired = select(FoundryWorld.id).where(FoundryWorld.campaign_id == campaign_id)
-    live = await db.scalar(
-        select(LoreEntry.id)
+    image_url = await db.scalar(
+        select(LoreEntry.image_url)
         .join(Campaign, Campaign.id == LoreEntry.campaign_id)
         .where(
             LoreEntry.id == entry_id,
@@ -397,7 +397,11 @@ async def foundry_picture(
             paired.exists(),
         )
     )
-    if live is None:
+    # The page's picture *now*: a file left on disk after the GM removed it or
+    # set an outside address, or an old version's link, is not served.
+    if not foundry_images.is_stored_picture(
+        image_url, campaign_id, entry_id
+    ) or version != foundry_images.picture_version(image_url):
         raise _no_picture()
 
     path = image_service.get_entry_image_path(campaign_id, entry_id)
@@ -413,7 +417,7 @@ async def foundry_picture(
         media_type=media_type,
         headers={
             "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "public, max-age=3600",
+            "Cache-Control": "private, max-age=300",
             "Access-Control-Allow-Origin": "*",
             "Content-Disposition": "inline",
         },

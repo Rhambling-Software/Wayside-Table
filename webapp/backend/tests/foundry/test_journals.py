@@ -138,7 +138,14 @@ def test_everything_is_escaped_and_the_picture_goes_first():
 
 
 def test_the_title_is_capped_and_never_empty():
-    assert len(foundry_journal.journal(foundry_journal.JournalSource(title="x" * 300))["name"]) == 200
+    assert (
+        len(
+            foundry_journal.journal(foundry_journal.JournalSource(title="x" * 300))[
+                "name"
+            ]
+        )
+        == 200
+    )
     assert foundry_journal.journal(foundry_journal.JournalSource())["name"] == "Unnamed"
 
 
@@ -146,7 +153,11 @@ def test_each_page_is_capped():
     big = "word " * 80_000
     doc = foundry_journal.journal(
         foundry_journal.JournalSource(
-            title="X", table_md=big, gm_md=big, image="https://e.org/a.png", observable=True
+            title="X",
+            table_md=big,
+            gm_md=big,
+            image="https://e.org/a.png",
+            observable=True,
         )
     )
     for p in doc["pages"]:
@@ -337,11 +348,26 @@ async def test_the_payload_over_the_cap_is_refused(db, ready, gm_client, monkeyp
 # ── The signed link ──────────────────────────────────────────────────────────
 
 
-def test_a_token_names_its_ids_and_nothing_else():
+def test_a_token_names_its_ids_and_version_and_nothing_else():
     c, e = uuid.uuid4(), uuid.uuid4()
-    token = foundry_images.make_token(c, e)
-    assert len(token) == foundry_images.TOKEN_LENGTH
-    assert foundry_images.parse(token) == (c, e)
+    token = foundry_images.make_token(c, e, "abc123def456")
+    assert len(token) <= foundry_images.MAX_TOKEN_LENGTH
+    assert foundry_images.parse(token) == (c, e, "abc123def456")
+    assert foundry_images.parse(foundry_images.make_token(c, e)) == (c, e, "")
+
+
+def test_the_version_is_inside_the_mac():
+    c, e = uuid.uuid4(), uuid.uuid4()
+    old = foundry_images.make_token(c, e, "v1")
+    new = foundry_images.make_token(c, e, "v2")
+    assert old != new
+    # The version bytes cannot be edited without breaking the MAC.
+    import base64
+
+    raw = bytearray(base64.urlsafe_b64decode(old + "=="))
+    raw[33:35] = b"v2"
+    edited = base64.urlsafe_b64encode(bytes(raw)).decode().rstrip("=")
+    assert foundry_images.parse(edited) is None
 
 
 def test_a_token_is_not_forgeable_or_reusable_across_campaigns():
@@ -355,7 +381,7 @@ def test_a_token_is_not_forgeable_or_reusable_across_campaigns():
     assert foundry_images.parse(swapped) is None
     flipped = token[:-1] + ("A" if token[-1] != "A" else "B")
     assert foundry_images.parse(flipped) is None
-    for bad in ("", "short", token + "A", token[:-1], "!" * 64, None, 5):
+    for bad in ("", "short", token + "A", token[:-1], "!" * 64, "A" * 64, None, 5):
         assert foundry_images.parse(bad) is None
 
 
@@ -366,13 +392,21 @@ def test_the_key_is_its_own(monkeypatch):
     c, e = uuid.uuid4(), uuid.uuid4()
     token = foundry_images.make_token(c, e)
     raw_key_mac = hmac.new(
-        settings.secret_key.encode(), b"foundry-img:" + c.bytes + e.bytes, hashlib.sha256
+        settings.secret_key.encode(),
+        b"foundry-img:" + c.bytes + e.bytes + b"\x00",
+        hashlib.sha256,
     ).digest()[:16]
     import base64
 
-    forged = base64.urlsafe_b64encode(c.bytes + e.bytes + raw_key_mac).decode().rstrip("=")
+    forged = (
+        base64.urlsafe_b64encode(c.bytes + e.bytes + b"\x00" + raw_key_mac)
+        .decode()
+        .rstrip("=")
+    )
     assert forged != token and foundry_images.parse(forged) is None
-    monkeypatch.setattr(settings, "secret_key", "another-secret-key-0000000000000000000000000")
+    monkeypatch.setattr(
+        settings, "secret_key", "another-secret-key-0000000000000000000000000"
+    )
     assert foundry_images.parse(token) is None
 
 
@@ -381,7 +415,8 @@ def test_only_a_stored_picture_is_signed():
     own = f"/api/campaigns/{c}/lore/{e}/image?v=abc123"
     signed = foundry_images.signed_url(c, e, own)
     assert signed.startswith(settings.app_url.rstrip("/") + "/api/foundry/img/")
-    assert signed.endswith("?v=abc123")
+    assert foundry_images.parse(signed.split("/img/")[1]) == (c, e, "abc123")
+    assert "?" not in signed
     assert foundry_images.signed_url(c, e, f"/api/campaigns/{c}/lore/{e}/image")
     # Outside addresses, attachments and another page's picture are not.
     for other in (
@@ -406,9 +441,10 @@ async def test_push_payloads_carry_the_signed_url(
     signed = foundry_images.signed_url(ready.id, entry.id, entry.image_url)
     assert signed and doc["img"] == signed
     assert doc["prototypeToken"] == {"texture": {"src": signed}}
-    assert foundry_images.parse(signed.split("/img/")[1].split("?")[0]) == (
+    assert foundry_images.parse(signed.split("/img/")[1]) == (
         ready.id,
         entry.id,
+        foundry_images.picture_version(entry.image_url),
     )
 
 
@@ -468,13 +504,24 @@ async def test_a_replaced_picture_is_a_changed_document(
     await push(gm_client, ready, entry.id)
     await finish(db, (await commands(db, ready))[0], "A1")
     assert (await push(gm_client, ready, entry.id)).json()["delivery"] == "unchanged"
+    old = (await commands(db, ready))[0].payload["document"]["img"]
     entry.image_url = entry.image_url.split("?v=")[0] + "?v=newversion1"
     await db.flush()
     r = await push(gm_client, ready, entry.id)
     assert r.json()["command"]["kind"] == "update_actor"
+    # "Send again" carries the new link, which is not the old one.
+    new = (await commands(db, ready))[-1].payload["document"]["img"]
+    assert new != old and foundry_images.parse(new.split("/img/")[1])[2] == "newversion1"
 
 
 # ── The image route ──────────────────────────────────────────────────────────
+
+
+def tok(campaign, entry):
+    """The token a push would sign for the page's picture as it stands."""
+    return foundry_images.make_token(
+        campaign.id, entry.id, foundry_images.picture_version(entry.image_url)
+    )
 
 
 def img_path(token):
@@ -490,11 +537,11 @@ async def stored(db, ready, lore_image_file):
 async def test_a_valid_token_serves_the_bytes_with_the_headers(
     db, ready, stored, anon_client, tiny_png_bytes
 ):
-    r = await anon_client.get(img_path(foundry_images.make_token(ready.id, stored.id)))
+    r = await anon_client.get(img_path(tok(ready, stored)))
     assert r.status_code == 200
     assert r.headers["content-type"] == "image/png"
     assert r.headers["x-content-type-options"] == "nosniff"
-    assert r.headers["cache-control"] == "public, max-age=3600"
+    assert r.headers["cache-control"] == "private, max-age=300"
     assert r.headers["access-control-allow-origin"] == "*"
     assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
 
@@ -503,14 +550,14 @@ NOT_FOUND = {"detail": "Not found"}
 
 
 async def test_a_tampered_token_is_the_404(db, ready, stored, anon_client):
-    token = foundry_images.make_token(ready.id, stored.id)
+    token = tok(ready, stored)
     for bad in (token[:-2] + "AA", token[:30], token + "x", "x" * 64, "%00" * 8):
         r = await anon_client.get(img_path(bad))
         assert (r.status_code, r.json()) == (404, NOT_FOUND)
 
 
 async def test_every_failure_is_the_same_404(db, ready, stored, anon_client, gm_user):
-    good = foundry_images.make_token(ready.id, stored.id)
+    good = tok(ready, stored)
     seen = []
 
     async def get(token):
@@ -547,7 +594,7 @@ async def test_a_token_never_serves_another_pages_file(
     db, ready, stored, anon_client, media_root
 ):
     other = await page(db, ready, entry_type=LoreType.npc, title="Other")
-    r = await anon_client.get(img_path(foundry_images.make_token(ready.id, other.id)))
+    r = await anon_client.get(img_path(tok(ready, other)))
     assert r.status_code == 404
 
 
@@ -562,7 +609,9 @@ async def test_an_entry_of_another_campaign_is_not_served_under_this_token(
     await make_world(db, other, gm_user, world_id="w2")
     # A genuine token for (other campaign, this entry): it is signed, but the
     # entry is not that campaign's.
-    token = foundry_images.make_token(other.id, stored.id)
+    token = foundry_images.make_token(
+        other.id, stored.id, foundry_images.picture_version(stored.image_url)
+    )
     r = await anon_client.get(img_path(token))
     assert (r.status_code, r.json()) == (404, NOT_FOUND)
 
@@ -574,8 +623,41 @@ async def test_a_non_image_file_is_never_served(
 
     path = image_service.get_entry_image_path(ready.id, stored.id)
     path.write_bytes(b"<html><script>alert(1)</script></html>")
-    r = await anon_client.get(img_path(foundry_images.make_token(ready.id, stored.id)))
+    r = await anon_client.get(img_path(tok(ready, stored)))
     assert (r.status_code, r.json()) == (404, NOT_FOUND)
+
+
+async def test_a_file_left_on_disk_is_not_served_once_the_page_has_no_picture(
+    db, ready, stored, anon_client
+):
+    """The file is still there; the page's picture is an outside address now."""
+    from app.services import image_service
+
+    token = tok(ready, stored)
+    assert (await anon_client.get(img_path(token))).status_code == 200
+    assert image_service.get_entry_image_path(ready.id, stored.id) is not None
+
+    stored.image_url = "https://example.org/other.png"
+    await db.flush()
+    r = await anon_client.get(img_path(token))
+    assert (r.status_code, r.json()) == (404, NOT_FOUND)
+    assert image_service.get_entry_image_path(ready.id, stored.id) is not None
+
+    stored.image_url = None
+    await db.flush()
+    assert (await anon_client.get(img_path(token))).status_code == 404
+
+
+async def test_an_old_versions_token_stops_working_when_the_picture_changes(
+    db, ready, stored, anon_client
+):
+    old = tok(ready, stored)
+    assert (await anon_client.get(img_path(old))).status_code == 200
+    stored.image_url = stored.image_url.split("?v=")[0] + "?v=replaced99"
+    await db.flush()
+    r = await anon_client.get(img_path(old))
+    assert (r.status_code, r.json()) == (404, NOT_FOUND)
+    assert (await anon_client.get(img_path(tok(ready, stored)))).status_code == 200
 
 
 async def test_a_token_is_checked_before_the_database_is_touched(
@@ -595,7 +677,9 @@ async def test_a_token_is_checked_before_the_database_is_touched(
 
 
 async def test_the_image_route_is_rate_limited(db, ready, anon_client):
-    codes = [(await anon_client.get(img_path("A" * 64))).status_code for _ in range(125)]
+    codes = [
+        (await anon_client.get(img_path("A" * 64))).status_code for _ in range(125)
+    ]
     assert codes[0] == 404 and codes[-1] == 429
 
 
@@ -678,7 +762,12 @@ async def test_migration_up_down_up_with_one_head(engine):
             assert not await accepts("foundry_commands", "kind", "create_journal")
             assert await accepts("foundry_links", "document_type", "Actor")
             await conn.run_sync(run, "upgrade")
-            for kind in ("create_actor", "update_actor", "create_journal", "update_journal"):
+            for kind in (
+                "create_actor",
+                "update_actor",
+                "create_journal",
+                "update_journal",
+            ):
                 assert await accepts("foundry_commands", "kind", kind)
             assert await accepts("foundry_links", "document_type", "JournalEntry")
             assert not await accepts("foundry_commands", "kind", "run_macro")

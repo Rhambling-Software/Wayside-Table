@@ -58,18 +58,28 @@ for a second send. The strings go to the Wording Review as part "ak".
 ## Pictures (#150)
 
 **The link.** `GET /api/foundry/img/{token}` takes no sign-in. The token is
-`base64url(campaign_id ‖ entry_id ‖ HMAC-SHA256(key, "foundry-img:" ‖
-campaign_id ‖ entry_id))[:…]`, where the key is derived from `SECRET_KEY` with
-its own label, so it is useless for anything else. The route:
+`base64url(campaign_id ‖ entry_id ‖ len ‖ version ‖ HMAC-SHA256(key,
+"foundry-img:" ‖ campaign_id ‖ entry_id ‖ len ‖ version)[:16])`, where the key is
+derived from `SECRET_KEY` with its own label, so it is useless for anything
+else, and `version` is the `?v=` of the page's stored picture (empty when it
+has none). A new picture is a new version, so it gets a new link, "Send again"
+carries it, and the old link stops working. The route checks the token first
+(length, alphabet, one HMAC with `hmac.compare_digest`) and touches the database
+only after it passes. It:
 - answers 404, with the same body for every reason, when the HMAC is wrong, the
-  page is gone or binned, the page has no stored picture, or **the campaign has
-  no paired Foundry world** (unpairing revokes every link);
+  page is gone or binned, **the page's current `image_url` is not a stored
+  picture of this page** (removed, or replaced by an outside web address, even
+  though the file is still on disk), **the token's version is not the current
+  one**, the file is missing or isn't an image, or **the campaign has no paired
+  Foundry world** (unpairing revokes every link);
 - serves only that page's stored picture (never a GM-typed outside web address,
-  which Foundry can load by itself), with its stored content type,
-  `X-Content-Type-Options: nosniff`, `Cache-Control: public, max-age=3600`, and
+  which Foundry can load by itself), with its content type read from the file,
+  `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=300`
+  (so unpairing and a changed picture take effect within minutes), and
   `Access-Control-Allow-Origin: *`. Foundry's canvas loads token textures
   cross-origin, and the link is already public by design;
-- is rate-limited like the other unauthenticated routes.
+- is rate-limited (120 a minute per address) like the other unauthenticated
+  routes.
 
 **Where it's used.** The push service turns a page's stored picture into
 `{APP_URL}/api/foundry/img/{token}`. It sets the actor's `img` and
