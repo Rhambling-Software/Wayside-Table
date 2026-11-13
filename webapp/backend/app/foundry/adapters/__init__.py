@@ -14,13 +14,21 @@ from app.foundry.adapters.base import (
     MemberSummary,
     NpcSource,
 )
+from app.foundry.adapters.generic import GenericAdapter
 from app.foundry.adapters.pf2e import Pf2eAdapter
 
 REGISTRY: dict[str, FoundryAdapter] = {"pf2e": Pf2eAdapter()}
 
 
+GENERIC = GenericAdapter()
+
+
 def adapter_for(system_key: str | None) -> FoundryAdapter | None:
-    return REGISTRY.get(system_key) if system_key else None
+    """The named adapter, else the generic fallback (#10, D357). None only when
+    the campaign has no game system at all."""
+    if not system_key:
+        return None
+    return REGISTRY.get(system_key, GENERIC)
 
 
 __all__ = [
@@ -29,6 +37,8 @@ __all__ = [
     "MemberField",
     "MemberSummary",
     "NpcSource",
+    "GENERIC",
+    "GenericAdapter",
     "REGISTRY",
     "adapter_for",
 ]
