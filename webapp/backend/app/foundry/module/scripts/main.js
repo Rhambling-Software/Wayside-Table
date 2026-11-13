@@ -9,6 +9,7 @@ import { QB } from "./config.js"; // generated per server by the backend
 import { createLink, State } from "./link.js";
 import { createApplier, sceneEvent } from "./apply.js";
 import { createWhispers } from "./whispers.js";
+import { createMembers } from "./members.js";
 import { pairingView, messageKeyToShow } from "./form.js";
 
 const ID = "quest-board";
@@ -232,8 +233,21 @@ Hooks.once("ready", () => {
     whispers.result({ kind: outcome.kind, name, ok: outcome.ok, error: outcome.error, waitedMs });
   }
 
+  const members = createMembers({
+    actors: () => game.actors.contents ?? Array.from(game.actors),
+    users: () => game.users.map((u) => ({ id: u.id, name: u.name, isGM: u.isGM })),
+    getProperty: (doc, path) => foundry.utils.getProperty(doc, path),
+    log,
+  });
+
+  function onRequest(frame) {
+    const reply = members.answer(frame);
+    if (reply) link.send(reply);
+  }
+
   link = createLink({
     onCommand,
+    onRequest,
     onPaired: (campaign) => whispers.paired(campaign),
     onHolder: (isHolder) => whispers.holderChanged(isHolder),
     onLost: () => whispers.lost(),

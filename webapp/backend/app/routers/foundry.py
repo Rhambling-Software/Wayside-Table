@@ -37,9 +37,10 @@ from app.auth.dependencies import (
 from app.database import get_db
 from app.limiter import limiter
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_character import CampaignCharacter
 from app.models.foundry import FoundryToken
 from app.models.user import User
-from app.services import foundry_link, foundry_push
+from app.services import foundry_link, foundry_members, foundry_push
 
 logger = logging.getLogger(__name__)
 
@@ -248,6 +249,80 @@ async def foundry_push_status(
     return await foundry_push.push_status(
         db, campaign_id, source_type, source_id, source_index
     )
+
+
+# ── The world's characters (docs/design/foundry-members.md) ─────────────────
+
+
+@router.get("/campaigns/{campaign_id}/foundry/actors")
+async def list_foundry_actors(
+    campaign_id: uuid.UUID,
+    _gm: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    ready = await foundry_push.readiness(db, campaign_id)
+    return await foundry_members.actors_view(
+        db, foundry_link.redis_client(), campaign_id, ready
+    )
+
+
+@router.post("/campaigns/{campaign_id}/foundry/actors/refresh", status_code=202)
+@limiter.limit("20/minute")
+async def refresh_foundry_actors(
+    request: Request,
+    campaign_id: uuid.UUID,
+    _gm: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    ready = await foundry_push.readiness(db, campaign_id)
+    if (
+        ready.world is None
+        or ready.mismatch
+        or not foundry_members.fields_for(ready.adapter)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=foundry_members.MSG_UNSUPPORTED
+        )
+    redis = foundry_link.redis_client()
+    if not await foundry_push.holder_connected(redis, campaign_id):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=foundry_members.MSG_NOT_OPEN
+        )
+    try:
+        await foundry_members.ask_for_actors(redis, campaign_id)
+    except RedisError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not ask the world just now. Try again in a moment.",
+        )
+    return {"detail": foundry_members.MSG_ASKED}
+
+
+class CharacterFoundryLink(BaseModel):
+    document_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+@router.put("/campaigns/{campaign_id}/characters/{character_id}/foundry")
+async def set_character_foundry_link(
+    campaign_id: uuid.UUID,
+    character_id: uuid.UUID,
+    body: CharacterFoundryLink,
+    _gm: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    try:
+        unlinked = await foundry_members.set_link(
+            db, campaign_id, character_id, body.document_id
+        )
+    except foundry_members.MemberError as err:
+        raise HTTPException(status_code=err.status_code, detail=err.detail)
+    await db.commit()
+    links = await foundry_members.load_member_links(db, campaign_id)
+    character = await db.get(CampaignCharacter, character_id)
+    return {
+        "foundry": links.for_character(character) if character is not None else None,
+        "unlinked_character_id": str(unlinked) if unlinked else None,
+    }
 
 
 # ── The module, served per server (D334) ─────────────────────────────────────

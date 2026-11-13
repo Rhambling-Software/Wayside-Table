@@ -191,6 +191,7 @@ from app.models.fact_suggestion import (
 from app.models.name_offer import NameOffer as NameOffer  # noqa: F401
 
 from app.models.foundry import (
+    FoundryActor as FoundryActor,
     FoundryCommand as FoundryCommand,
     FoundryLink as FoundryLink,
     FoundryToken as FoundryToken,
