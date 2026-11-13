@@ -479,11 +479,11 @@ export function foundryText(foundry, now = Date.now()) {
   const s = foundry.summary ?? {};
   const has = (v) => v !== null && v !== undefined && v !== "";
   const parts = [];
-  const levelClass = [has(s.level) ? `Level ${s.level}` : null, s.class_name || null].filter(Boolean).join(" ");
+  const levelClass = [has(s.level) ? `Level ${s.level}` : null, s.class || null].filter(Boolean).join(" ");
   if (levelClass) parts.push(levelClass);
   const kin = s.ancestry || s.heritage;
   if (kin) parts.push(kin);
-  if (Array.isArray(s.hp) && has(s.hp[0]) && has(s.hp[1])) parts.push(`HP ${s.hp[0]}/${s.hp[1]}`);
+  if (s.hp && has(s.hp.value) && has(s.hp.max)) parts.push(`HP ${s.hp.value}/${s.hp.max}`);
   if (has(s.ac)) parts.push(`AC ${s.ac}`);
   const ago = agoText(foundry.synced_at, now);
   if (ago) parts.push(`refreshed ${ago}`);

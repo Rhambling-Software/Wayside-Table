@@ -8,9 +8,9 @@ socket to Quest Board (`docs/design/foundry-connection.md`), and Quest Board
 sends it commands (`docs/design/foundry-push.md`). Member sync rides on the same
 socket, as a request and an event, not as a queued command.
 
-Owner questions Q263 (FM1, who sees the line) and Q264 (FM2, when it
-refreshes) are open; this contract builds to the recommended answers, marked
-**[FM1]** and **[FM2]**, and each is one switch to change.
+Owner answers: Q263 (FM1, who sees the line) and Q264 (FM2, when it
+refreshes) were answered (a) on 2026-11-13 and are recorded as D355 and D356.
+They are marked **[FM1]** and **[FM2]** below.
 
 ## What it does
 
@@ -65,8 +65,8 @@ sent are deleted, the rest upserted. Links are never removed by a snapshot.
 def member_fields(self) -> list[MemberField]: ...
     # MemberField(key="level", path="system.details.level.value")
 def actor_to_member(self, values: dict[str, Any]) -> MemberSummary | None: ...
-    # MemberSummary(level=8, class_name="Investigator", ancestry="Skeleton",
-    #               heritage="Sturdy Skeleton", hp=(106, 106), ac=23)
+    # MemberSummary(level=8, class="Investigator", ancestry="Skeleton",
+    #   heritage="Sturdy Skeleton", hp={"value": 106, "max": 106}, ac=23)  # as JSON
 ```
 
 pf2e fields (the module evaluates each `path` on the Actor document with

@@ -1534,7 +1534,7 @@ describe("Members · Start a character on an existing character", () => {
 /* ── Foundry (#8): the line under a character and the GM's block ──────────── */
 
 describe("Members · Foundry characters (#8)", () => {
-  const SUMMARY = { level: 8, class_name: "Investigator", ancestry: "Skeleton", hp: [106, 106], ac: 23 };
+  const SUMMARY = { level: 8, class: "Investigator", ancestry: "Skeleton", hp: { value: 106, max: 106 }, ac: 23 };
   const FOUNDRY = { document_id: "a1", summary: SUMMARY, synced_at: ago(5 * 60_000), in_world: true };
   const withFoundry = (foundry) => [
     member(DANA, { role: "gm" }),
