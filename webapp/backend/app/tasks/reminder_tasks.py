@@ -3664,6 +3664,33 @@ def process_audio(
                         session_id_str,
                     )
 
+                # ── The Foundry play record (#1382) ──────────────────────────
+                # Public events only (D360: players read the summary). Typed
+                # chat joins the transcript as its own lines (D358), after the
+                # filter and the name snapping so neither touches what a person
+                # typed, and with no track owner. Best-effort: a failure here
+                # costs the play record's help, never the transcript.
+                from app.services import play_evidence
+
+                try:
+                    play = await play_evidence.load(db, session)
+                except Exception as play_exc:  # noqa: BLE001
+                    logger.warning(
+                        "process_audio: play record unavailable (session=%s): %s",
+                        session_id_str,
+                        type(play_exc).__name__,
+                    )
+                    play = play_evidence.PlayEvidence()
+                typed = play_evidence.typed_chat_segments(play, duration_seconds)
+                if typed:
+                    all_segments = [*all_segments, *typed]
+                    logger.info(
+                        "process_audio: %d typed chat line(s) joined the "
+                        "transcript (session=%s)",
+                        len(typed),
+                        session_id_str,
+                    )
+
                 transcript = merge_attributed_transcript(all_segments)
                 if not transcript.strip():
                     raise RuntimeError(
@@ -3786,6 +3813,9 @@ def process_audio(
                             await get_summarisation_mode(db) == SUMMARISATION_MODE_BEATS
                         ),
                         pronoun_notes=pronoun_notes,
+                        # Only when there is a record, so a session with no
+                        # Foundry play calls it exactly as before (#1382).
+                        **({"play": play} if play else {}),
                     )
                 # ─────────────────────────────────────────────────────────────
                 # Did any summarisation call report reading far less than was
@@ -3874,6 +3904,13 @@ def process_audio(
                             max_quotes=max_quotes,
                             # A key moment is a sentence about someone (#999).
                             pronoun_notes=pronoun_notes,
+                            # Quotes within ten seconds of a bookmark go first
+                            # (D353).
+                            **(
+                                {"bookmarks_s": play.bookmarks_s}
+                                if play.bookmarks_s
+                                else {}
+                            ),
                         )
                     highlights = highlights_result.highlights
                     if highlights_result.failed_windows:
@@ -3924,6 +3961,11 @@ def process_audio(
                         # quote is not mistaken for "extraction found nothing".
                         highlights, anchoring = anchor_highlights(
                             highlights, all_segments
+                        )
+                        # Anchoring may have moved a quote's stamp; the
+                        # bookmarked ones lead on the corrected one (D353).
+                        highlights = play_evidence.bookmarked_first(
+                            highlights, play.bookmarks_s
                         )
                         if anchoring.total:
                             logger.info(

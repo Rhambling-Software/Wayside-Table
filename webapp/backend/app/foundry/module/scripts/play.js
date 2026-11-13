@@ -73,6 +73,7 @@ function d20Results(roll) {
  *   currentUser()         { id, name, isGM }
  *   isGM(userId)          whether a Foundry user is a GM (marks each bookmark `by_gm`)
  *   randomId()            a fresh id for a bookmark
+ *   onCapture(on)         optional: capture started or stopped (the holder's, near or far)
  *   log                   { debug }: never given a name, a roll or a line of chat
  */
 export function createPlay(deps) {
@@ -83,6 +84,26 @@ export function createPlay(deps) {
   const isGM = (id) => { try { return deps.isGM?.(id) === true; } catch { return false; } };
 
   let enabled = false;
+  // Whether the holder, in another browser, is capturing (told over the socket
+  // channel). Only a hint for whether to show the "Mark this moment" button.
+  let remoteOn = false;
+  let shown = false;
+
+  /** Tell this browser's UI whether the button should show, when that changes. */
+  function announceCapturing() {
+    const now_ = enabled || remoteOn;
+    if (now_ === shown) return;
+    shown = now_;
+    try { deps.onCapture?.(shown); } catch { /* a UI hook must not stop capture */ }
+  }
+
+  /** Capture on or off. The holder tells the other clients when it changes. */
+  function setEnabled(value) {
+    if (value === enabled) return;
+    enabled = value;
+    try { emit({ type: "capture", on: value }); } catch { /* the channel is only a hint */ }
+    announceCapturing();
+  }
   let fields = [];
   let offset = null; // server clock minus ours, ms, from the last ping
   let buffer = [];
@@ -92,8 +113,9 @@ export function createPlay(deps) {
   const lastBookmark = new Map(); // sender id -> when their last bookmark was taken
 
   /**
-   * Who may mark a moment: the ONE place to change if the owner restricts it
-   * to GMs (Q269, FR4). For now anyone may.
+   * Who may mark a moment: anyone at the table (D361, Q269 (a)). The limits
+   * below stay: 5 seconds per person, and the buffer cap. The server keeps 15
+   * per person and 60 per session.
    */
   function mayBookmark(/* senderId */) { return true; }
 
@@ -227,12 +249,12 @@ export function createPlay(deps) {
         const checked = checkChatFields(req.chat ?? []);
         if (!checked) {
           log.debug("quest-board | events request refused: bad fields");
-          enabled = false;
+          setEnabled(false);
           return true;
         }
         stopStale();
         fields = checked;
-        enabled = true;
+        setEnabled(true);
         schedule();
         return true;
       }
@@ -241,7 +263,7 @@ export function createPlay(deps) {
         if (enabled && canSend()) {
           while (buffer.length > 0) send(frame(buffer.splice(0, BATCH_SIZE)));
         }
-        enabled = false;
+        setEnabled(false);
         drop();
         return true;
       }
@@ -260,10 +282,10 @@ export function createPlay(deps) {
         // Capturing waits for the server's `events`, which follows straight
         // away while a session is being played. If it does not come, whatever
         // was buffered during an outage belongs to a session that is over.
-        enabled = false;
+        setEnabled(false);
         staleTimer = setTimeout(() => { staleTimer = null; if (!enabled) drop(); }, STALE_AFTER_MS);
       } else {
-        enabled = false;
+        setEnabled(false);
         drop();
       }
     },
@@ -272,7 +294,7 @@ export function createPlay(deps) {
     onLost() { clearTimeout(timer); timer = null; },
 
     /** Pairing ended or the link stopped for good. */
-    onStopped() { enabled = false; drop(); stopStale(); },
+    onStopped() { setEnabled(false); drop(); stopStale(); },
 
     onChat(message) {
       if (!enabled) return;
@@ -333,8 +355,29 @@ export function createPlay(deps) {
       return false;
     },
 
+    /** True while this user can mark a moment: the holder is capturing. */
+    get capturing() { return enabled || remoteOn; },
+
+    /** Ask the holder, if there is one, whether it is capturing. */
+    ask() {
+      try { emit({ type: "capture?" }); } catch { /* nobody to ask */ }
+    },
+
     /** A payload from the module's socket channel, with the sender's user id. */
     onSocket(payload, senderId) {
+      if (payload?.type === "capture") {
+        // Only a hint for a button: never trusted for anything else, and the
+        // holder's own state is its own.
+        if (!enabled && typeof payload.on === "boolean") {
+          remoteOn = payload.on;
+          announceCapturing();
+        }
+        return;
+      }
+      if (payload?.type === "capture?") {
+        if (enabled) { try { emit({ type: "capture", on: true }); } catch { /* hint only */ } }
+        return;
+      }
       if (!enabled || payload?.type !== "bookmark") return;
       const text = plainText(payload.label, LABEL_MAX);
       let who = null;

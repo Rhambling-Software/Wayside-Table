@@ -45,7 +45,9 @@ from app.models.session import (
 )
 from app.models.session_attendance import RsvpStatus
 from app.models.session_note import NOTE_GM, NOTE_MINE, NOTE_TABLE, SessionNote
+from app.models.foundry import FoundryEvent
 from app.models.user import User
+from app.schemas.play import PlayEventResponse
 from app.schemas.campaign import SessionCharacterOverrideUpdate, SessionCharacterPin
 from app.schemas.session_beat import (
     RecomposeRequest,
@@ -92,6 +94,7 @@ from app.services import (
     availability_service,
     calendar_service,
     campaign_service,
+    foundry_play,
     lore_service,
     loot_service,
     pending_corrections_service,
@@ -890,6 +893,45 @@ def _legacy_response(note: SessionNote) -> SessionNoteResponse:
         created_at=note.created_at,
         updated_at=note.updated_at,
     )
+
+
+@router.get("/sessions/{session_id}/play", response_model=list[PlayEventResponse])
+async def get_session_play(
+    session_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session_for_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[PlayEventResponse]:
+    """What Foundry recorded while the session was played, in time order (#1382).
+
+    Everyone in the campaign sees what Foundry showed everyone; GMs also see
+    what it showed only them (D360). An empty list means no Foundry play was
+    recorded. ``offset_s`` counts from the recording's t0, else the session's
+    start, and is null when neither is set.
+    """
+    gm = await session_note_service.is_gm(db, session.campaign_id, current_user.id)
+    query = select(FoundryEvent).where(FoundryEvent.session_id == session.id)
+    if not gm:
+        query = query.where(FoundryEvent.audience == "public")
+    rows = (
+        (await db.execute(query.order_by(FoundryEvent.at, FoundryEvent.source_id)))
+        .scalars()
+        .all()
+    )
+    return [
+        PlayEventResponse(
+            id=row.id,
+            kind=row.kind,
+            at=row.at,
+            offset_s=foundry_play.timeline_offset(row.at, session),
+            actor_name=row.actor_name,
+            user_name=row.user_name,
+            summary=row.summary,
+            data=row.data if isinstance(row.data, dict) else {},
+            audience=row.audience,
+        )
+        for row in rows
+    ]
 
 
 @router.get("/sessions/{session_id}/my-notes", response_model=list[SessionNoteResponse])

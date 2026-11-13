@@ -311,7 +311,8 @@ test("a bookmark on the holder is an event", () => {
   );
   assert.equal(b.text, "");
   assert.equal(c.text.length, 100);
-  assert.equal(env.emitted.length, 0);
+  // Only the capture hint went out on the channel, never a bookmark.
+  assert.deepEqual(env.emitted, [{ type: "capture", on: true }]);
 });
 
 test("a bookmark from anyone else goes to the holder over the socket channel", () => {
@@ -491,4 +492,70 @@ test("a hidden combatant's turn, or one whose name players can't see, is GM-only
     events(env).map((e) => [e.actor, e.audience]),
     [["Skell", "public"], ["The mayor", "gm"], ["Shade", "gm"]],
   );
+});
+
+// ---- the capture hint for the button (D361) ----
+
+
+test("the holder tells the other clients when capture starts and stops", () => {
+  const env = setup();
+  env.on();
+  env.on(); // a second request while on says nothing new
+  env.play.request({ type: "request", name: "events_off" });
+  env.play.onHolder(false); // already off
+  assert.deepEqual(env.emitted, [{ type: "capture", on: true }, { type: "capture", on: false }]);
+});
+
+test("a holder that loses the link says capture is off", () => {
+  const env = setup();
+  env.on();
+  env.play.onStopped();
+  assert.deepEqual(env.emitted.at(-1), { type: "capture", on: false });
+});
+
+test("another client learns the state from the channel and tells the UI once", () => {
+  const seen = [];
+  const env = setup();
+  const play = createPlay({
+    now: () => 0, setTimeout: () => ({}), clearTimeout: () => {}, canSend: () => false, send() {},
+    emit: (p) => env.emitted.push(p), getProperty, nameOf: () => null, nameSeen: () => false,
+    userName: () => null, currentUser: () => ({ id: "u2", name: "Brenna", isGM: false }),
+    isGM: () => false, randomId: () => "x", onCapture: (on) => seen.push(on), log: { debug() {} },
+  });
+  assert.equal(play.capturing, false);
+  play.onSocket({ type: "capture", on: true }, "u1");
+  play.onSocket({ type: "capture", on: true }, "u1");
+  assert.equal(play.capturing, true);
+  play.onSocket({ type: "capture", on: "yes" }, "u1");
+  play.onSocket({ type: "capture", on: false }, "u1");
+  assert.equal(play.capturing, false);
+  assert.deepEqual(seen, [true, false]);
+  play.ask();
+  assert.deepEqual(env.emitted.at(-1), { type: "capture?" });
+  // A hint is not a bookmark: this client still only hands bookmarks on.
+  assert.equal(play.bookmark("here"), false);
+  assert.deepEqual(env.emitted.at(-1), { type: "bookmark", label: "here" });
+});
+
+test("the holder answers a question with its state, and a hint never overrides it", () => {
+  const env = setup();
+  env.play.onSocket({ type: "capture?" }, "u2");
+  assert.equal(env.emitted.length, 0); // not capturing: nothing to say
+  env.on();
+  env.emitted.length = 0;
+  env.play.onSocket({ type: "capture?" }, "u2");
+  assert.deepEqual(env.emitted, [{ type: "capture", on: true }]);
+  env.play.onSocket({ type: "capture", on: false }, "u2");
+  assert.equal(env.play.capturing, true);
+});
+
+test("a player's press while the holder captures is recorded under the player", () => {
+  const holder = setup();
+  holder.on();
+  holder.play.onSocket({ type: "bookmark", label: "Now" }, "u2");
+  holder.clock += 5000;
+  holder.play.onSocket({ type: "bookmark", label: "Again" }, "u2");
+  holder.tick();
+  const list = events(holder);
+  assert.deepEqual(list.map((e) => [e.text, e.user, e.by_gm]), [["Now", "Brenna", false], ["Again", "Brenna", false]]);
 });

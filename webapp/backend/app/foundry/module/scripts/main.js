@@ -12,6 +12,7 @@ import { createWhispers } from "./whispers.js";
 import { createMembers } from "./members.js";
 import { createPlay } from "./play.js";
 import { pairingView, messageKeyToShow } from "./form.js";
+import { keybindingSpec, syncButton } from "./bookmark.js";
 
 const ID = "quest-board";
 
@@ -189,8 +190,23 @@ function onChange(state) {
 
 Hooks.once("init", registerSettings);
 
-// The play record's bookmark: any user may press it (who may is still open,
-// #1382 FR4). The holder records it; anyone else hands it to the holder over
+// Anyone may mark a moment (D361): a keybinding with no default key, set in
+// Configure Controls. It needs no script permission, unlike the macro.
+Hooks.once("init", () => {
+  try {
+    // CHECK: game.keybindings.register(namespace, action, data) is the v13 shape.
+    game.keybindings.register(
+      ID,
+      "bookmark",
+      keybindingSpec({ t, press: () => pressBookmark() }),
+    );
+  } catch {
+    console.debug(`${ID} | the bookmark keybinding could not be registered`);
+  }
+});
+
+// The play record's bookmark: any user may press it (D361, #1382). The holder
+// records it; anyone else hands it to the holder over
 // the module's socket channel.
 const SOCKET = `module.${ID}`;
 
@@ -226,7 +242,34 @@ function makePlay(log, canSend, send) {
     currentUser: () => ({ id: game.user.id, name: game.user.name, isGM: game.user.isGM }),
     isGM: (id) => game.users.get(id)?.isGM === true,
     randomId: () => foundry.utils.randomID(),
+    onCapture: () => renderBookmarkButton(),
     log,
+  });
+}
+
+// ---- Mark this moment: the keybinding and the chat panel's button -----------
+
+let currentPlay = null;
+
+function pressBookmark() {
+  if (!currentPlay?.capturing) return;
+  currentPlay.bookmark();
+  ui.notifications?.info(t("QUESTBOARD.Bookmark.Marked"));
+}
+
+// The button sits in the chat panel's controls for every user while capture is on.
+// CHECK: v13's ChatLog renders `#chat-controls`, with the buttons in
+// `.control-buttons`; v14 may name them differently. Confirm in Foundry.
+function renderBookmarkButton() {
+  const root =
+    document.querySelector("#chat-controls .control-buttons") ??
+    document.getElementById("chat-controls");
+  syncButton({
+    root,
+    doc: document,
+    capturing: currentPlay?.capturing === true,
+    label: t("QUESTBOARD.Bookmark.ButtonLabel"),
+    press: pressBookmark,
   });
 }
 
@@ -254,7 +297,14 @@ Hooks.once("ready", () => {
 
   // Every user can mark a moment; only the holder's browser records it.
   let play = makePlay(log, () => false, () => {});
+  currentPlay = play;
   game.modules.get(ID).api = { bookmark: (label) => play.bookmark(label) };
+  // The other clients hear from the holder over this channel, and so does the
+  // holder from them, for every user: a player's bookmark and the button's
+  // visibility both ride on it.
+  game.socket.on(SOCKET, (payload, senderId) => play.onSocket(payload, senderId));
+  Hooks.on("renderChatLog", renderBookmarkButton);
+  play.ask();
 
   // Only a full Gamemaster holds a link (the server refuses anyone else).
   if (game.user.role !== 4) return;
@@ -361,11 +411,12 @@ Hooks.once("ready", () => {
   // The play record: every hook goes through the module, which drops what it
   // sees unless the server asked for events (a session is being played).
   play = makePlay(log, () => link.isHolder, (frame) => link.send(frame));
+  currentPlay = play;
+  play.ask();
   Hooks.on("createChatMessage", (message) => play.onChat(message));
   Hooks.on("combatStart", (combat, update) => play.onCombatStart(combat, update));
   Hooks.on("updateCombat", (combat, change) => play.onCombatUpdate(combat, change));
   Hooks.on("deleteCombat", (combat) => play.onCombatDelete(combat));
-  game.socket.on(SOCKET, (payload, senderId) => play.onSocket(payload, senderId));
   ensureBookmarkMacro();
 
   link.start();
