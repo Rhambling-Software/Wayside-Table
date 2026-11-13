@@ -283,3 +283,32 @@
     min-height: var(--touch);
   }
 }
+
+/* Foundry (#8): the GM's block above the list, and the quiet line under a character. */
+.qb-mem .qb-mem__foundry {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-4);
+  padding-bottom: var(--sp-3);
+  border-bottom: 1px solid var(--rule);
+}
+.qb-mem .qb-mem__actors {
+  display: grid;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.qb-mem .char--foundry {
+  margin-top: var(--sp-1);
+}
+.qb-mem .char__link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--sp-2);
+  max-width: 100%;
+}
+.qb-mem .char__link select {
+  max-width: 100%;
+}
