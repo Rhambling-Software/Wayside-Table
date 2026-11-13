@@ -234,6 +234,28 @@ async def test_snapshot_replaces_and_upserts(db, pf2e_campaign, world_row):
     assert await actors_in(db) == []
 
 
+async def test_nul_and_lone_surrogates_are_stripped_before_storing(
+    db, pf2e_campaign, world_row
+):
+    """A player can put a NUL in their actor's name; PostgreSQL refuses it in
+    TEXT and JSONB, and a raise in the socket loop would drop the campaign's
+    link over and over (the review of #1398)."""
+    bad = sent_actor("A\x001", "Bren\x00na\ud800", owners=["Sk\x00ell", "\x00"])
+    bad["values"] = {"class": "Inves\x00tigator", "level": 3}
+    await store(db, pf2e_campaign, world_row, bad)
+    (row,) = await actors_in(db)
+    assert row.document_id == "A1" and row.name == "Brenna"
+    assert row.owners == ["Skell"]
+    assert row.values["class"] == "Investigator"
+
+
+def test_clean_text():
+    from app.foundry.text import clean_text
+
+    assert clean_text("a\x00b\udc00c") == "abc"
+    assert clean_text("Brenna") == "Brenna"
+
+
 async def test_auto_link_exact_case_and_spaces(db, pf2e_campaign, world_row, gm_user):
     skell = await add_character(db, pf2e_campaign, gm_user, "Skell Eton")
     other = await add_character(db, pf2e_campaign, gm_user, "Brenna", is_active=False)

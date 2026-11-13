@@ -933,7 +933,14 @@ class FoundrySession:
         if not self.is_holder:
             logger.debug("Foundry actors event ignored: not the holder")
             return
-        stored = await self._shield(self._store_actors(ident, msg.get("data")))
+        try:
+            stored = await self._shield(self._store_actors(ident, msg.get("data")))
+        except Exception:  # noqa: BLE001 - a bad snapshot must not drop the socket
+            # Raising here would close the connection, the module would
+            # reconnect and send the same frame, and the campaign's link would
+            # loop. Refuse it instead; never log the data.
+            logger.warning("Foundry actors event could not be stored")
+            return
         if stored is None:
             logger.info("Foundry actors event refused")
         else:

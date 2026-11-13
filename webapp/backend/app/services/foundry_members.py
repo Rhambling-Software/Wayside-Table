@@ -25,6 +25,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.foundry.adapters import MemberField, MemberSummary
+from app.foundry.text import clean_text
 from app.models.campaign_character import CampaignCharacter
 from app.models.foundry import FoundryActor
 from app.services import foundry_push
@@ -106,7 +107,7 @@ def _clean_value(value: Any) -> tuple[bool, Any]:
     if isinstance(value, bool):
         return False, None
     if isinstance(value, str):
-        return True, value[:VALUE_MAX]
+        return True, clean_text(value)[:VALUE_MAX]
     if isinstance(value, (int, float)):
         if isinstance(value, float) and not math.isfinite(value):
             return False, None
@@ -129,16 +130,21 @@ def validate_snapshot(data: Any, field_keys: set[str]) -> list[dict] | None:
         if not isinstance(item, dict):
             continue
         doc_id, name = item.get("id"), item.get("name")
-        if not isinstance(doc_id, str) or not 0 < len(doc_id) <= ID_MAX:
+        if not isinstance(doc_id, str) or not isinstance(name, str):
             continue
-        if not isinstance(name, str) or not name.strip() or doc_id in seen:
+        doc_id, name = clean_text(doc_id), clean_text(name)
+        if not 0 < len(doc_id) <= ID_MAX:
+            continue
+        if not name.strip() or doc_id in seen:
             continue
         owners: list[str] = []
         raw_owners = item.get("owners")
         if isinstance(raw_owners, list):
             for o in raw_owners:
-                if isinstance(o, str) and o.strip() and len(owners) < MAX_OWNERS:
-                    owners.append(o[:OWNER_MAX])
+                if isinstance(o, str) and len(owners) < MAX_OWNERS:
+                    o = clean_text(o)
+                    if o.strip():
+                        owners.append(o[:OWNER_MAX])
         values: dict[str, Any] = {}
         raw_values = item.get("values")
         if isinstance(raw_values, dict):
