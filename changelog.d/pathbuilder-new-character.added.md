@@ -1,1 +1,0 @@
-- **[webapp] Make a character straight from Pathbuilder.** In a Pathfinder 2e campaign, Members has "Import from Pathbuilder…" beside "Start a character". It takes the same code, JSON or sheet PDF as the sheet's import, shows the same preview, and then makes the character's wiki page, links it to its player and makes its sheet in one go. A GM can do this for anyone at the table.

@@ -1,1 +1,0 @@
-- **[repo] The backend image no longer downloads the PostgreSQL apt signing key at build time.** The PGDG key is committed at `docker/keys/pgdg.asc` (fingerprint recorded in the Dockerfile and checked by a test) and copied in, so a build no longer depends on postgresql.org being reachable. apt still verifies the repository against it. (#1346)

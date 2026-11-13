@@ -1,1 +1,0 @@
-- **[webapp] The notifications panel opens over a map, not behind it.** The map's layers outranked the app bar, so on a map page the panel, and the search's results, opened behind the map. The map's layers now stack only against each other.

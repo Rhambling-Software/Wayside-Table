@@ -13,7 +13,7 @@ The bot compares this value against its own ``BOT_CONTRACT_VERSION`` at startup
 and refuses to run on a mismatch.
 """
 
-APP_VERSION = "4.8.0-rc4"
+APP_VERSION = "4.8.0"
 # 2 (D96): /api/bot/sessions/{id}/summary returns `summary: null` until a GM
 #   approves it, with `summary_status` saying so, and never the accuracy tally.
 #   A version-1 bot would read that null as "nothing was recorded".
