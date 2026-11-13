@@ -27,7 +27,8 @@ function setup({ canSend = true, names = { "Actor.t1": "the bandit" } } = {}) {
     getProperty,
     nameOf: (uuid) => names[uuid] ?? null,
     userName: (id) => ({ u1: "Ryan", u2: "Brenna" }[id] ?? null),
-    currentUser: () => ({ id: "u1", name: "Ryan" }),
+    currentUser: () => ({ id: "u1", name: "Ryan", isGM: true }),
+    isGM: (id) => id === "u1",
     randomId: () => `id${++env.ids}`,
     log: { debug: (...a) => env.logs.push(a) },
   };
@@ -447,4 +448,15 @@ test("at most 20 bookmarks wait in the buffer, and real events are never evicted
   const all = events(env);
   assert.equal(all.filter((e) => e.kind_hint === "bookmark").length, 20);
   assert.equal(all.filter((e) => e.kind_hint === "roll").length, 180);
+});
+
+test("each bookmark says whether a GM made it, from the world and not the payload", () => {
+  const env = setup();
+  env.on();
+  env.play.bookmark("mine");
+  env.play.onSocket({ type: "bookmark", label: "x", by_gm: true }, "u2");
+  env.tick();
+  const [a, b] = events(env);
+  assert.equal(a.by_gm, true);
+  assert.equal(b.by_gm, false);
 });

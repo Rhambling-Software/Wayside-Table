@@ -206,7 +206,8 @@ function makePlay(log, canSend, send) {
     // CHECK: fromUuidSync resolves an "Actor.<id>" or a token's actor UUID in memory.
     nameOf: (uuid) => fromUuidSync(uuid)?.name ?? null,
     userName: (id) => game.users.get(id)?.name ?? null,
-    currentUser: () => ({ id: game.user.id, name: game.user.name }),
+    currentUser: () => ({ id: game.user.id, name: game.user.name, isGM: game.user.isGM }),
+    isGM: (id) => game.users.get(id)?.isGM === true,
     randomId: () => foundry.utils.randomID(),
     log,
   });

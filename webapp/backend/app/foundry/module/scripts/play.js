@@ -67,7 +67,8 @@ function d20Results(roll) {
  *   getProperty(doc, path)  foundry.utils.getProperty
  *   nameOf(uuid)          the name of the document a UUID points at, or null
  *   userName(id)          a Foundry user's name, or null
- *   currentUser()         { id, name }
+ *   currentUser()         { id, name, isGM }
+ *   isGM(userId)          whether a Foundry user is a GM (marks each bookmark `by_gm`)
  *   randomId()            a fresh id for a bookmark
  *   log                   { debug }: never given a name, a roll or a line of chat
  */
@@ -76,6 +77,7 @@ export function createPlay(deps) {
     now, setTimeout, clearTimeout, canSend, send, emit,
     getProperty, nameOf, userName, currentUser, randomId, log,
   } = deps;
+  const isGM = (id) => { try { return deps.isGM?.(id) === true; } catch { return false; } };
 
   let enabled = false;
   let fields = [];
@@ -304,7 +306,7 @@ export function createPlay(deps) {
         if (!admitBookmark(me?.id)) return false;
         push({
           id: `bookmark:${randomId()}`, kind_hint: "bookmark", at: now(), audience: "public",
-          user: plainText(me?.name, NAME_MAX) || undefined, text,
+          user: plainText(me?.name, NAME_MAX) || undefined, text, by_gm: me?.isGM === true,
         });
         return true;
       }
@@ -322,7 +324,7 @@ export function createPlay(deps) {
       if (!admitBookmark(senderId)) return;
       push({
         id: `bookmark:${randomId()}`, kind_hint: "bookmark", at: now(), audience: "public",
-        user: plainText(who, NAME_MAX) || undefined, text,
+        user: plainText(who, NAME_MAX) || undefined, text, by_gm: isGM(senderId),
       });
     },
   };

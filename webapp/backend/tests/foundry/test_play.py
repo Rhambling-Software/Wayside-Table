@@ -868,3 +868,45 @@ async def test_a_resent_bookmark_does_not_use_up_the_session_cap(
     await store(db, pf2e_campaign, world_row, [mark(1)])
     await store(db, pf2e_campaign, world_row, [mark(1)])
     assert len([e for e in await rows(db) if e.kind == "bookmark"]) == 1
+
+
+# ── Per-person bookmark allowance ────────────────────────────────────────────
+
+
+def by(user, i, gm=False):
+    return {**mark(i), "user": user, "by_gm": gm}
+
+
+async def test_one_person_stops_at_fifteen_while_another_can_still_bookmark(
+    db, pf2e_campaign, world_row, playing
+):
+    for start in (0, 10, 20):
+        await store(db, pf2e_campaign, world_row, [by("Brenna", i) for i in range(start, start + 10)])
+    got = [e for e in await rows(db) if e.kind == "bookmark"]
+    assert len(got) == foundry_play.MAX_BOOKMARKS_PER_PERSON == 15
+    r = await store(db, pf2e_campaign, world_row, [by("Skell", 100)])
+    assert r.stored == 1
+
+
+async def test_a_gm_is_not_stopped_at_fifteen_but_a_missing_flag_is_a_player(
+    db, pf2e_campaign, world_row, playing
+):
+    for start in (0, 10, 20):
+        await store(db, pf2e_campaign, world_row, [by("Ryan", i, gm=True) for i in range(start, start + 10)])
+    assert len([e for e in await rows(db) if e.user_name == "Ryan"]) == 30
+    plain_ = [{**by("Ryan", 100 + i), "by_gm": "yes"} for i in range(3)]
+    assert foundry_play.validate_event(plain_[0], KEYS)["by_gm"] is False
+    assert foundry_play.validate_event(mark(1), KEYS)["by_gm"] is False
+
+
+async def test_the_backstop_stops_everyone_at_sixty_gm_included(
+    db, pf2e_campaign, world_row, playing
+):
+    n = 0
+    for who in ("A", "B", "C", "D"):
+        for start in (0, 10):
+            await store(db, pf2e_campaign, world_row, [by(who, n + i) for i in range(10)])
+            n += 10
+    assert len([e for e in await rows(db) if e.kind == "bookmark"]) == 60
+    r = await store(db, pf2e_campaign, world_row, [by("E", 900), by("Ryan", 901, gm=True)])
+    assert r.stored == 0

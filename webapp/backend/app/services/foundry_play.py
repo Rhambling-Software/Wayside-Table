@@ -60,6 +60,9 @@ WANT_TTL_SECONDS = 300
 #: Bookmarks are rate limited in the module; the server holds the line too.
 MAX_BOOKMARKS_PER_BATCH = 10
 MAX_BOOKMARKS_PER_SESSION = 60
+#: Each person's own allowance, so one player cannot use the pool up. A GM (as
+#: the holder's module marks it, ``by_gm``) is exempt but counts toward the 60.
+MAX_BOOKMARKS_PER_PERSON = 15
 #: An event time this far past the moment it arrived is clock noise, not the future.
 SKEW_GRACE = timedelta(seconds=5)
 
@@ -242,6 +245,8 @@ def validate_event(item: Any, field_keys: set[str]) -> dict | None:
         "text": plain(item.get("text"), FLAVOR_MAX),
         "rolls": rolls,
         "values": values,
+        # Set by the holder's module from the Foundry user; missing is False.
+        "by_gm": item.get("by_gm") is True,
         "round": _whole(item.get("round")),
         "turn": _whole(item.get("turn")),
     }
@@ -406,22 +411,29 @@ async def store_events(
         return PlayResult(len(events), 0)
     start = span_start(session)
     rows: dict[str, dict] = {}
-    held = (
-        await db.execute(
-            select(func.count())
-            .select_from(FoundryEvent)
-            .where(
-                FoundryEvent.session_id == session.id,
-                FoundryEvent.kind == "bookmark",
+    per_person: dict[str, int] = {
+        (name or ""): n
+        for name, n in (
+            await db.execute(
+                select(FoundryEvent.user_name, func.count())
+                .where(
+                    FoundryEvent.session_id == session.id,
+                    FoundryEvent.kind == "bookmark",
+                )
+                .group_by(FoundryEvent.user_name)
             )
-        )
-    ).scalar_one()
-    room = max(0, MAX_BOOKMARKS_PER_SESSION - held)
+        ).all()
+    }
+    room = max(0, MAX_BOOKMARKS_PER_SESSION - sum(per_person.values()))
     for raw in events:
         if raw["kind_hint"] == "bookmark":
+            who = raw["user"] or ""
             if room <= 0:
                 continue
+            if not raw["by_gm"] and per_person.get(who, 0) >= MAX_BOOKMARKS_PER_PERSON:
+                continue
             room -= 1
+            per_person[who] = per_person.get(who, 0) + 1
         read = read_event(adapter, raw)
         if read is None or read.kind not in PLAY_KINDS:
             continue
