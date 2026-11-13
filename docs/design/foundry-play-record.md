@@ -9,10 +9,9 @@ later. The connection is v5.0's (`foundry-connection.md`, `foundry-push.md`).
 Decided: D352 (#1382 accepted, travel excluded), D353 (a bookmark is a pivotal
 moment: the events around it are essential, #607, and its quotes lead the
 highlights), D354 (an actor's portrait becomes its page's picture by default,
-later phase). **Open (Q266–Q269):** where typed chat goes, dice versus
-transcript in summaries, who sees the timeline, who drops bookmarks. This
-document marks them **[FR1]**–**[FR4]**. Capture and storage don't depend on
-them and are built first; the timeline UI and the summariser wait for them.
+later phase). **Answered 2026-11-13, all (a):** Q266–Q269 are D358 (typed chat), D359 (dice
+versus transcript), D360 (who sees the timeline) and D361 (who bookmarks),
+marked **[FR1]**–**[FR4]** below.
 
 ## Rules that hold everywhere
 
@@ -149,3 +148,48 @@ rolls are game data and stay. Retention follows the transcript's.
 - Socket: `events` on becoming the holder and on the session's start, and
   `events_off` on its end; a non-holder's batch is ignored.
 - Module: hook capture, the path read, the buffer cap, batching, the bookmark.
+
+## Phase A, the second half (built after D358–D361)
+
+**`GET /api/sessions/{id}/play`** (`get_session_for_member`): the session's events
+in time order, `{id, kind, at, offset_s, actor_name, user_name, summary, data,
+audience}`. `offset_s` is seconds from `recording_t0` (or `started_at`), and
+null when neither is set. A non-GM reader gets only `public` events (D360). An
+empty list means no Foundry play was recorded.
+
+**Typed chat in the transcript (D358).** When `process_audio` builds the merged
+transcript, it adds the session's **public** `chat` events whose offset falls
+within the recording. Each is a line spoken by `"[typed] {actor_name or
+user_name}"` at its offset, with the event's text. The lines are never run
+through the hallucination filter, and are kept in `transcript_segments` with
+no `track_owner_id`. A reprocess includes them again. GM-only chat (whispers)
+never enters the transcript.
+
+**Grounded summaries (D359).** The extractor's prompt for each window gains a
+"What the dice said" block. It lists the window's **public** events (not chat),
+one line each: time, summary, outcome. Only public events are used, because
+players read the summary. The instruction is that numbers and outcomes come
+from this block when it covers them, and that what people said and decided
+comes from the transcript. This phase grounds the prompt only; it does not
+add a beat validator that rewrites numbers.
+
+**Bookmarks (D353).** After beats are extracted, a beat whose time is within
+±60 s of a bookmark is marked essential (#607's mechanism). When highlights are
+proposed, quotes within ±10 s of a bookmark go first.
+
+**Player bookmarks (D361).** The module registers a keybinding, "Quest Board:
+Mark this moment" (no default key, set in Foundry's Configure Controls), and a
+small button in the chat panel's controls, visible to every user while capture
+is on. Both call `api.bookmark()`, which reaches the holder over the module
+socket with the limits above. Neither needs Foundry's script permission.
+
+**The session page.** When the session has events, a "From Foundry" section
+appears, either beside the transcript on a wide screen or below it on a phone:
+- each event is a line with its time (`1:03:56`), a small mark for its kind, and
+  its summary;
+- a bookmark stands out, with its label if it has one;
+- GM-only lines carry the app's "GMs only" chip, and only GMs see them;
+- selecting a line's time moves the transcript to that second, in the same way
+  a quote's time does today.
+
+The strings go to the Wording Review as part "aj".
