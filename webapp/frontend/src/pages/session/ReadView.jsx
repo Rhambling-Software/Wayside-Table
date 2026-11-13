@@ -44,6 +44,7 @@ import ErasureNotes from "./ErasureNotes.jsx";
 import EventLog from "./EventLog.jsx";
 import Ledger from "./Ledger.jsx";
 import LooksRight from "./LooksRight.jsx";
+import PlayTimeline from "./PlayTimeline.jsx";
 import PickedFold from "./PickedFold.jsx";
 import ReadHighlights from "./ReadHighlights.jsx";
 import ShelfLeft from "./ShelfLeft.jsx";
@@ -213,6 +214,8 @@ export default function ReadView({
 
         {summary && !working && <EventLog session={session} />}
       </Section>
+
+      <PlayTimeline sessionId={session.id} />
 
       {drawn.has("shown") && (
         <Section id="shown" title={<><Icon name="reveal" /> {SHOWN_AT_THE_TABLE}</>}>

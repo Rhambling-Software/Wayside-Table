@@ -1311,3 +1311,64 @@ p.sess-hl__voting {
   display: inline-flex;
   gap: var(--sp-2);
 }
+
+/* From Foundry (#1382). */
+.play {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.play__row {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: var(--sp-3);
+  align-items: baseline;
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--rule, var(--line));
+}
+.play__t {
+  font: var(--step--1) / 1.5 var(--mono);
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+.play__jump {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  min-width: 24px;
+  font: inherit;
+}
+.play__what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.play__kind {
+  display: inline-block;
+  margin-right: var(--sp-2);
+  font: 600 var(--step--1) / 1 var(--sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.play__gm {
+  margin-left: var(--sp-2);
+}
+.play__row--quiet .play__what,
+.play__row--quiet .play__kind {
+  color: var(--ink-faint);
+  font-size: var(--step--1);
+}
+.play__row--bookmark {
+  border-left: 3px solid var(--accent-ink);
+  padding-left: var(--sp-2);
+  font-weight: 600;
+}
+.play__row--bookmark .play__kind {
+  color: var(--accent-ink);
+}
+.play__more {
+  margin: var(--sp-3) 0 0;
+}
+.play__showall {
+  min-height: 24px;
+}

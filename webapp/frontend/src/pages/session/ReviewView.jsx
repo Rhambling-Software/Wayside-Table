@@ -61,6 +61,7 @@ import {
   WHO_WAS_THERE,
 } from "../../vocabulary.js";
 import { useMinute } from "../../utils/when.js";
+import PlayTimeline from "./PlayTimeline.jsx";
 import PendingBanner from "./PendingBanner.jsx";
 import ReviewEvents from "./ReviewEvents.jsx";
 import ReviewFeedback from "./ReviewFeedback.jsx";
@@ -237,6 +238,7 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
 
   // An event's citation opens the transcript at its line (D104).
   const [jump, setJump] = useState(null);
+  const canCiteTranscript = Boolean((session.transcript ?? "").trim());
   const cite = useCallback((t) => setJump((j) => ({ t, n: (j?.n ?? 0) + 1 })), []);
 
   /* ── One approval (D95) ────────────────────────────────────────────── */
@@ -325,6 +327,8 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
           onChanged={refresh}
         />
       </Section>
+
+      <PlayTimeline sessionId={id} onJump={canCiteTranscript ? cite : undefined} />
 
       <Section id="summary" title={<><Icon name="recap" /> {THE_SUMMARY}</>}>
         <ReviewSummary

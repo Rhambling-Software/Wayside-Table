@@ -161,6 +161,15 @@ export const addQuickNote = (sessionId, text) =>
     body: JSON.stringify({ text }),
   });
 
+// ── Foundry play record (#1382) ───────────────────────────────────────────────
+
+/**
+ * The session's play events, in time order: `{id, kind, at, offset_s,
+ * actor_name, user_name, summary, data, audience}`. A player gets only the
+ * public ones; an empty list means no Foundry play was recorded.
+ */
+export const fetchSessionPlay = (sessionId) => request(`/api/sessions/${sessionId}/play`);
+
 // ── Attendance ──────────────────────────────────────────────────────────────────
 
 export const fetchAttendance = (sessionId) =>
