@@ -3,7 +3,9 @@
 ``foundry_events`` is what happened in Foundry while a session was played:
 rolls, combat, typed chat, bookmarks. Each row belongs to one session, is
 unique per ``(session_id, source_id)`` so a re-sent event is a no-op, and
-cascades with its campaign and session. ``sessions.recording_t0`` is the
+cascades with its campaign and session. A chat row also keeps the speaking
+actor's Foundry id (``actor_document_id``), so erasing a member can find what
+they typed. ``sessions.recording_t0`` is the
 recording's t0 in UTC, as the bot sends it on the audio handoff; the timeline's
 offsets count from it. Contract: ``docs/design/foundry-play-record.md``.
 
@@ -61,6 +63,7 @@ def upgrade() -> None:
             kind TEXT NOT NULL,
             audience TEXT NOT NULL,
             actor_name TEXT,
+            actor_document_id VARCHAR(64),
             user_name TEXT,
             summary TEXT NOT NULL,
             data JSONB NOT NULL DEFAULT '{{}}'::jsonb,

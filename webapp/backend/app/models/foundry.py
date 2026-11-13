@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    String,
     Text,
     UniqueConstraint,
     func,
@@ -334,6 +335,11 @@ class FoundryEvent(Base):
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     audience: Mapped[str] = mapped_column(Text, nullable=False)
     actor_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The speaking actor's Foundry id, kept on chat events only: it ties a typed
+    # line to a member's linked character, so erasing the member can find it.
+    actor_document_id: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, index=False
+    )
     user_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     data: Mapped[dict] = mapped_column(

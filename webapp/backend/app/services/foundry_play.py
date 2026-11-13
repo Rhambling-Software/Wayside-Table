@@ -216,6 +216,15 @@ def _roll(item: Any) -> dict | None:
     }
 
 
+ACTOR_ID_RE = re.compile(r"^[A-Za-z0-9]{1,64}$")
+
+
+def _actor_id(value: Any) -> str | None:
+    """The speaking actor's Foundry id (a plain id, never a UUID), else None.
+    It is how a typed line is tied to a member's character for erasure."""
+    return value if isinstance(value, str) and ACTOR_ID_RE.match(value) else None
+
+
 def validate_event(item: Any, field_keys: set[str]) -> dict | None:
     """One event, cleaned, or None if it is unusable (the rest of the batch is
     kept)."""
@@ -248,6 +257,7 @@ def validate_event(item: Any, field_keys: set[str]) -> dict | None:
         # Anything but "public" is GM-only: the safe way to be wrong.
         "audience": "public" if item.get("audience") == "public" else "gm",
         "actor": plain(item.get("actor"), NAME_MAX) or None,
+        "actor_id": _actor_id(item.get("actor_id")),
         "user": plain(item.get("user"), NAME_MAX) or None,
         "flavor": plain(item.get("flavor"), FLAVOR_MAX),
         "text": plain(item.get("text"), FLAVOR_MAX),
@@ -465,6 +475,7 @@ async def store_events(
                 "kind": read.kind,
                 "audience": raw["audience"],
                 "actor_name": raw["actor"],
+                "actor_document_id": raw["actor_id"] if read.kind == "chat" else None,
                 "user_name": raw["user"],
                 "summary": summary,
                 "data": facts,

@@ -45,6 +45,13 @@ export function checkChatFields(fields) {
   return out;
 }
 
+const ACTOR_ID_RE = /^[A-Za-z0-9]{1,64}$/;
+
+/** A Foundry document id as a plain string, or undefined. */
+export function actorId(value) {
+  return typeof value === "string" && ACTOR_ID_RE.test(value) ? value : undefined;
+}
+
 function d20Results(roll) {
   const out = [];
   for (const term of roll?.dice ?? []) {
@@ -223,6 +230,9 @@ export function createPlay(deps) {
       at: now(),
       audience: private_ || hidden ? "gm" : "public",
       actor: plainText(message.speaker?.alias, NAME_MAX) || undefined,
+      // The speaking actor's plain Foundry id (never a UUID), so the server can
+      // tie a typed line to a member's linked character, for erasure.
+      actor_id: actorId(message.speaker?.actor),
       user: plainText(author?.name ?? userName(author?.id ?? author), NAME_MAX) || undefined,
       flavor,
       text,

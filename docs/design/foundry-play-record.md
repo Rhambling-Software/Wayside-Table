@@ -78,7 +78,8 @@ One migration.
 - **`sessions.recording_t0`** timestamptz null.
 
 Members' erasure (D94) removes their `chat` events' text with their recordings;
-rolls are game data and stay. Retention follows the transcript's.
+rolls are game data and stay.
+A chat event keeps its speaking actor's Foundry id (`actor_document_id`, at most 64 characters), and the actor's linked character (member sync) names the member. Typed chat from an actor that is not linked to a character can't be erased per member, until Foundry users are linked to members. Retention follows the transcript's.
 
 ## The socket
 

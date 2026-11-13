@@ -5425,9 +5425,7 @@ async def extract_highlights(
             for q in quotes
             if play_evidence.is_bookmarked_quote(q, bookmarks_s)
         ][:max_quotes]
-        others = [
-            [q for q in quotes if q not in led] for quotes in quotes_by_window
-        ]
+        others = [[q for q in quotes if q not in led] for quotes in quotes_by_window]
         results = led + _interleave(others, max_quotes - len(led))
     else:
         results = _interleave(quotes_by_window, max_quotes)

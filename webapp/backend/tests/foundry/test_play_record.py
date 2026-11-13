@@ -224,7 +224,13 @@ def test_typed_chat_outside_the_recording_is_left_out():
 
 def test_typed_lines_merge_and_order_with_the_spoken_ones():
     spoken = [
-        {"start": 5.0, "end": 8.0, "text": "Hello.", "speaker": "Kira", "track_owner_id": "2"}
+        {
+            "start": 5.0,
+            "end": 8.0,
+            "text": "Hello.",
+            "speaker": "Kira",
+            "track_owner_id": "2",
+        }
     ]
     typed = play_evidence.typed_chat_segments(PlayEvidence(lines=[chat(6, "hi")]), 60)
     merged = audio_service.merge_attributed_transcript([*typed, *spoken])
@@ -243,13 +249,11 @@ def seam(monkeypatch, tmp_path):
 
 
 def test_typed_chat_reaches_the_transcript_unfiltered(seam, monkeypatch):
-    """"Thank you." typed by a person is a line; the filter is for Whisper."""
+    """ "Thank you." typed by a person is a line; the filter is for Whisper."""
     from app.tasks import reminder_tasks
 
     async def _load(db, session):
-        return PlayEvidence(
-            lines=[chat(9.2, "Thank you."), chat(400, "after the end")]
-        )
+        return PlayEvidence(lines=[chat(9.2, "Thank you."), chat(400, "after the end")])
 
     monkeypatch.setattr(play_evidence, "load", _load)
     reminder_tasks.process_audio.run(seam["session_id"], "/audio/session", "", "", 300)
@@ -296,11 +300,17 @@ async def test_typed_rows_are_stored_with_no_owner(db: AsyncSession, campaign, g
     )
     await db.flush()
     rows = (
-        (await db.execute(select(TranscriptSegment).where(TranscriptSegment.session_id == s.id)))
+        (
+            await db.execute(
+                select(TranscriptSegment).where(TranscriptSegment.session_id == s.id)
+            )
+        )
         .scalars()
         .all()
     )
-    assert audio_service.render_transcript_from_rows(rows) == "[00:00:06] [typed] Mira: hi"
+    assert (
+        audio_service.render_transcript_from_rows(rows) == "[00:00:06] [typed] Mira: hi"
+    )
     assert rows[0].track_owner_id == ""
 
 
@@ -317,7 +327,11 @@ TRANSCRIPT = "\n".join(
 IDENTITIES = [
     SpeakerIdentity(owner_id="1", label=GM_LABEL, role="gm", display_name="Ryan"),
     SpeakerIdentity(
-        owner_id="2", label="Kira", role="player", display_name="ash", character_name="Kira"
+        owner_id="2",
+        label="Kira",
+        role="player",
+        display_name="ash",
+        character_name="Kira",
     ),
 ]
 BEAT = {
@@ -403,7 +417,9 @@ async def test_gm_only_events_never_reach_the_extractor(
     requests_seen, db: AsyncSession, campaign, gm_user
 ):
     s = await seeded(db, campaign, gm_user, recording_t0=T0 - timedelta(seconds=5))
-    add_event(db, s, "secret", 25, summary="The assassin rolled a 3 in secret", audience="gm")
+    add_event(
+        db, s, "secret", 25, summary="The assassin rolled a 3 in secret", audience="gm"
+    )
     add_event(db, s, "gmchat", 26, kind="chat", audience="gm", data={"text": "whisper"})
     await db.flush()
     evidence = await play_evidence.load(db, s)
@@ -514,7 +530,11 @@ async def test_a_bookmarked_quote_beats_the_cap(monkeypatch):
 
     monkeypatch.setattr(audio_service, "generate_structured_text", fake)
     target = LLMConfig(
-        endpoint_url="http://llm.local", api_key="", model="m", context_tokens=200_000, provider=""
+        endpoint_url="http://llm.local",
+        api_key="",
+        model="m",
+        context_tokens=200_000,
+        provider="",
     )
 
     async def run(**kw):
@@ -528,3 +548,164 @@ async def test_a_bookmarked_quote_beats_the_cap(monkeypatch):
     assert [h["text"] for h in plain] == ["first line here.", "some later line."]
     led = await run(bookmarks_s=[303.0])
     assert [h["text"] for h in led] == ["the moment that mattered.", "first line here."]
+
+
+# ── Erasure of what a member typed (D94) ─────────────────────────────────────
+
+
+def test_an_actor_id_is_kept_only_when_it_is_a_plain_id():
+    from app.services import foundry_play
+
+    def ev(actor_id):
+        item = {"id": "chat:1", "kind_hint": "chat", "text": "hi", "actor_id": actor_id}
+        return foundry_play.validate_event(item, set())["actor_id"]
+
+    assert ev("abc123XYZ") == "abc123XYZ"
+    assert ev("Actor.abc") is None
+    assert ev("x" * 65) is None
+    assert ev("") is None
+    assert ev(7) is None
+    assert ev(None) is None
+
+
+def test_typed_lines_take_the_owner_of_a_linked_actor_only():
+    evidence = PlayEvidence(
+        lines=[
+            PlayLine(5, "chat", "Mira", "B", "Mira: a", text="a", actor_document_id="act1"),
+            PlayLine(6, "chat", "Bandit", "G", "Bandit: b", text="b", actor_document_id="npc9"),
+            PlayLine(7, "chat", "Eve", "E", "Eve: c", text="c"),
+        ]
+    )
+    segs = play_evidence.typed_chat_segments(evidence, 100, {"act1": "user-1"})
+    assert [s.get("track_owner_id") for s in segs] == ["user-1", None, None]
+
+
+async def seeded_erasure(db):
+    from sqlalchemy import select
+
+    from app.models.campaign_character import CampaignCharacter
+    from app.models.transcript_segment import TranscriptSegment
+    from tests.test_member_erasure_rows import _seed
+
+    data = await _seed(
+        db,
+        rows=[
+            (0, "rows-other-222", "Alice", "Spoken by someone else."),
+            (1, "", "[typed] Unlinked", "Typed by nobody we know."),
+        ],
+        with_discord=False,
+    )
+    char = (
+        await db.execute(
+            select(CampaignCharacter).where(
+                CampaignCharacter.campaign_id == data["campaign"].id
+            )
+        )
+    ).scalar_one()
+    char.foundry_document_id = "act1"
+    other = CampaignCharacter(
+        campaign_id=data["campaign"].id,
+        user_id=data["gm"].id,
+        name="Gm Npc",
+        is_active=True,
+        position=0,
+        foundry_document_id="act2",
+    )
+    db.add(other)
+    await db.flush()
+    session = data["session"]
+    session.recording_t0 = T0
+    # What process_audio does: resolve the owner, then store the row.
+    evidence = PlayEvidence(
+        lines=[
+            PlayLine(2, "chat", "Thoradin", "Bob", "Thoradin: my secret", text="my secret", actor_document_id="act1"),
+        ]
+    )
+    owners = await play_evidence.chat_owners(db, data["campaign"].id, evidence)
+    assert owners == {"act1": str(data["member"].id)}
+    (typed,) = play_evidence.typed_chat_segments(evidence, 100, owners)
+    db.add(
+        TranscriptSegment(
+            session_id=session.id,
+            seq=2,
+            track_owner_id=typed["track_owner_id"],
+            speaker_label=typed["speaker"],
+            start_seconds=typed["start"],
+            end_seconds=typed["end"],
+            text=typed["text"],
+        )
+    )
+    await db.flush()
+    from tests.test_member_erasure_rows import _rows
+    from app.services.audio_service import render_transcript_from_rows
+
+    session.transcript = render_transcript_from_rows(await _rows(db, session.id))
+    for sid, kind, actor, doc, text, data_ in [
+        ("m1", "chat", "Thoradin", "act1", "my secret", {"text": "my secret"}),
+        ("m2", "chat", "Thoradin", "act1", None, None),
+        ("m3", "chat", "Npc", "act2", "gm text", {"text": "gm text"}),
+        ("m4", "roll", "Thoradin", None, None, {"total": 17}),
+    ]:
+        db.add(
+            FoundryEvent(
+                campaign_id=data["campaign"].id,
+                session_id=session.id,
+                source_id=sid,
+                at=T0,
+                kind=kind,
+                audience="public" if sid != "m2" else "gm",
+                actor_name=actor,
+                actor_document_id=doc,
+                summary=f"{actor}: {text}" if text else f"{actor} rolled 17",
+                data=data_ or {},
+            )
+        )
+    await db.flush()
+    return data
+
+
+async def test_erasing_a_member_removes_their_typed_lines_only(db: AsyncSession):
+    from app.tasks.reminder_tasks import run_member_erasure
+    from tests.test_member_erasure_rows import _rows
+
+    data = await seeded_erasure(db)
+    await run_member_erasure(db, data["campaign"].id, data["member"].id)
+    rows = await _rows(db, data["session"].id)
+    assert [r.text for r in rows] == [
+        "Spoken by someone else.",
+        "Typed by nobody we know.",
+        "[removed]",
+    ]
+    await db.refresh(data["session"])
+    assert "my secret" not in data["session"].transcript
+
+
+async def test_erasing_a_member_clears_the_text_of_their_chat_events(
+    db: AsyncSession,
+):
+    from sqlalchemy import select
+
+    from app.tasks.reminder_tasks import run_member_erasure
+
+    data = await seeded_erasure(db)
+    await run_member_erasure(db, data["campaign"].id, data["member"].id)
+    events = {
+        e.source_id: e
+        for e in (
+            await db.execute(
+                select(FoundryEvent).execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    }
+    # Theirs, in either audience: gone, with the line that quoted it.
+    assert events["m1"].data == {"text": "[removed]"}
+    assert events["m1"].summary == "Thoradin: [removed]"
+    assert events["m2"].data == {"text": "[removed]"}
+    assert "secret" not in events["m1"].summary
+    # Someone else's chat, and the member's own roll, are untouched.
+    assert events["m3"].data == {"text": "gm text"}
+    assert events["m3"].summary == "Npc: gm text"
+    assert events["m4"].data == {"total": 17}
+    assert events["m4"].summary == "Thoradin rolled 17"

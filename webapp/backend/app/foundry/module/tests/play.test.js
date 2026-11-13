@@ -426,7 +426,7 @@ test("the holder's own bookmark follows the same limit", () => {
   assert.equal(env.play.bookmark("one"), true);
   assert.equal(env.play.bookmark("two"), false);
   assert.equal(env.play.buffered, 1);
-  assert.equal(env.emitted.length, 0); // dropped, not handed on
+  assert.deepEqual(env.emitted, [{ type: "capture", on: true }]); // dropped, not handed on
   env.clock += 5000;
   assert.equal(env.play.bookmark("three"), true);
 });
@@ -558,4 +558,14 @@ test("a player's press while the holder captures is recorded under the player", 
   holder.tick();
   const list = events(holder);
   assert.deepEqual(list.map((e) => [e.text, e.user, e.by_gm]), [["Now", "Brenna", false], ["Again", "Brenna", false]]);
+});
+
+test("a chat event carries the speaking actor's plain id, and never a UUID", () => {
+  const env = setup();
+  env.on();
+  env.play.onChat(message({ id: "a1", speaker: { alias: "Mira", actor: "abc123XYZ" } }));
+  env.play.onChat(message({ id: "a2", speaker: { alias: "Mira", actor: "Actor.abc123" } }));
+  env.play.onChat(message({ id: "a3", speaker: { alias: "Mira" } }));
+  env.tick();
+  assert.deepEqual(events(env).map((e) => e.actor_id), ["abc123XYZ", undefined, undefined]);
 });

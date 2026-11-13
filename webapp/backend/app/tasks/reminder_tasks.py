@@ -3681,7 +3681,15 @@ def process_audio(
                         type(play_exc).__name__,
                     )
                     play = play_evidence.PlayEvidence()
-                typed = play_evidence.typed_chat_segments(play, duration_seconds)
+                try:
+                    typed_owners = await play_evidence.chat_owners(
+                        db, session.campaign_id, play
+                    )
+                except Exception:  # noqa: BLE001 - unowned is the safe default
+                    typed_owners = {}
+                typed = play_evidence.typed_chat_segments(
+                    play, duration_seconds, typed_owners
+                )
                 if typed:
                     all_segments = [*all_segments, *typed]
                     logger.info(
@@ -5714,7 +5722,11 @@ async def _load_transcript_rows(db, session) -> list:
 
 
 def _plan_session_scrub(
-    session, rows, labels: set[str], discord_user_id: str | None
+    session,
+    rows,
+    labels: set[str],
+    discord_user_id: str | None,
+    member_user_id=None,
 ) -> _SessionScrubPlan:
     """Decide how one session's record of *discord_user_id* / *labels* is redacted.
 
@@ -5746,7 +5758,13 @@ def _plan_session_scrub(
     # edited it by hand since. Decided before anything is redacted.
     row_derived = session.transcript == render_transcript_from_rows(rows)
 
+    # A typed Foundry line (#1382) is owned by the member's user id, through the
+    # character its actor is linked to; no audio, so no Discord id involved.
+    typed_owner = str(member_user_id) if member_user_id else None
+
     def _is_members(row) -> bool:
+        if typed_owner and row.track_owner_id == typed_owner:
+            return True
         if discord_user_id:
             # The authoritative key (#342): precise, and immune to a speaker
             # whose label has changed since the session was recorded.
@@ -5951,6 +5969,12 @@ async def run_member_erasure(
             scrub.session.transcript_updated_at = _dt.now(_tz.utc)
             scrubbed_ids.add(scrub.session.id)
             affected_ids.add(scrub.session.id)
+
+    # ── 2b. What they typed in Foundry (#1382) ────────────────────────────────
+    # The text of their chat events goes (their lines, any audience), found by
+    # the Foundry actors their characters are linked to. Rolls are game data and
+    # stay.
+    await _erase_foundry_chat(db, campaign_id, member_user_id)
 
     # ── 3. Audio: delete the member's per-speaker WAV from any session dir ─────
     for session_id, wav in plan.wavs.items():
@@ -6186,7 +6210,9 @@ async def plan_member_erasure(db, campaign_id, member_user_id) -> MemberErasureP
     scrubs = []
     for session in sessions:
         rows = await _load_transcript_rows(db, session)
-        scrub = _plan_session_scrub(session, rows, safe_labels, discord_user_id)
+        scrub = _plan_session_scrub(
+            session, rows, safe_labels, discord_user_id, member_user_id
+        )
         seen_labels |= scrub.owner_labels
         scrubs.append(scrub)
 
@@ -6219,6 +6245,55 @@ async def plan_member_erasure(db, campaign_id, member_user_id) -> MemberErasureP
         wavs=wavs,
         deletable_labels=seen_labels - ambiguous,
     )
+
+
+async def _erase_foundry_chat(db, campaign_id, member_user_id) -> int:
+    """Clear the text of the member's typed Foundry chat; returns how many events.
+
+    Matched by the actor ids of the characters linked to them in this campaign.
+    The summary carries the text too, so it is reduced to who and the marker.
+    """
+    import json as _json
+
+    from sqlalchemy import cast, func, literal, select as _select, update as _update
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    from app.models.campaign_character import CampaignCharacter
+    from app.models.foundry import FoundryEvent
+
+    actor_ids = list(
+        (
+            await db.execute(
+                _select(CampaignCharacter.foundry_document_id).where(
+                    CampaignCharacter.campaign_id == campaign_id,
+                    CampaignCharacter.user_id == member_user_id,
+                    CampaignCharacter.foundry_document_id.is_not(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not actor_ids:
+        return 0
+    cleared = cast(literal(_json.dumps({"text": _ERASURE_MARKER})), JSONB)
+    res = await db.execute(
+        _update(FoundryEvent)
+        .where(
+            FoundryEvent.campaign_id == campaign_id,
+            FoundryEvent.kind == "chat",
+            FoundryEvent.actor_document_id.in_(actor_ids),
+        )
+        .values(
+            summary=func.coalesce(
+                FoundryEvent.actor_name, FoundryEvent.user_name, literal("Someone")
+            )
+            + literal(f": {_ERASURE_MARKER}"),
+            data=FoundryEvent.data.op("||")(cleared),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return res.rowcount or 0
 
 
 async def count_member_erasure(db, campaign_id, member_user_id) -> dict:

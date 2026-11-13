@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.campaign_character import CampaignCharacter
 from app.models.foundry import FoundryEvent
 from app.models.session import Session
 from app.services.foundry_play import timeline_offset
@@ -55,6 +56,7 @@ class PlayLine:
     summary: str
     outcome: str | None = None
     text: str | None = None
+    actor_document_id: str | None = None
 
 
 @dataclass
@@ -72,7 +74,9 @@ class PlayEvidence:
         """``(offset, line)`` for the "What the dice said" block: public events
         that are not chat."""
         return [
-            (line.offset_s, dice_line(line)) for line in self.lines if line.kind != "chat"
+            (line.offset_s, dice_line(line))
+            for line in self.lines
+            if line.kind != "chat"
         ]
 
 
@@ -125,6 +129,7 @@ async def load(db: AsyncSession, session: Session) -> PlayEvidence:
                 summary=row.summary,
                 outcome=outcome if isinstance(outcome, str) else None,
                 text=text if isinstance(text, str) else None,
+                actor_document_id=row.actor_document_id,
             )
         )
         if row.kind == "bookmark":
@@ -135,8 +140,32 @@ async def load(db: AsyncSession, session: Session) -> PlayEvidence:
 # ── D358: typed chat ─────────────────────────────────────────────────────────
 
 
+async def chat_owners(
+    db: AsyncSession, campaign_id, evidence: PlayEvidence
+) -> dict[str, str]:
+    """``actor_document_id -> member user id`` for the actors the chat came
+    from, through the campaign's linked characters (member sync). An actor with
+    no linked character is absent: nobody can be said to own those lines."""
+    ids = {
+        line.actor_document_id
+        for line in evidence.lines
+        if line.kind == "chat" and line.actor_document_id
+    }
+    if not ids:
+        return {}
+    rows = await db.execute(
+        select(CampaignCharacter.foundry_document_id, CampaignCharacter.user_id).where(
+            CampaignCharacter.campaign_id == campaign_id,
+            CampaignCharacter.foundry_document_id.in_(ids),
+        )
+    )
+    return {doc: str(user) for doc, user in rows.all()}
+
+
 def typed_chat_segments(
-    evidence: PlayEvidence, duration_seconds: float | None
+    evidence: PlayEvidence,
+    duration_seconds: float | None,
+    owners: dict[str, str] | None = None,
 ) -> list[dict]:
     """Segment dicts for the public chat inside the recording, one per message.
 
@@ -153,14 +182,18 @@ def typed_chat_segments(
         if duration_seconds is not None and line.offset_s > duration_seconds:
             continue
         who = (line.actor_name or line.user_name or "").strip() or "Someone"
-        segments.append(
-            {
-                "start": float(line.offset_s),
-                "end": float(line.offset_s),
-                "text": line.text.strip(),
-                "speaker": f"{TYPED_PREFIX}{who}",
-            }
-        )
+        segment = {
+            "start": float(line.offset_s),
+            "end": float(line.offset_s),
+            "text": line.text.strip(),
+            "speaker": f"{TYPED_PREFIX}{who}",
+        }
+        # The member whose linked character typed it, so erasing the member
+        # removes it like a spoken line. Unlinked actors keep no owner.
+        owner = (owners or {}).get(line.actor_document_id or "")
+        if owner:
+            segment["track_owner_id"] = owner
+        segments.append(segment)
     return segments
 
 
