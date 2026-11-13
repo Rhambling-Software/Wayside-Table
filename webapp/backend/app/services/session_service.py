@@ -1176,6 +1176,7 @@ async def cancel_session(
 
     await shelf_service.prune_shelf_on_cancel(db, session)
     await db.commit()
+    await _play_changed(db, session.campaign_id)
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
 
@@ -1278,6 +1279,15 @@ def recording_refusal(
     )
 
 
+async def _play_changed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
+    """A session of the campaign started or stopped being played: tell its
+    Foundry link, if it has one, so the play record starts or stops capturing
+    (#1382). Call after the commit. Never raises."""
+    from app.services import foundry_play
+
+    await foundry_play.nudge(db, campaign_id)
+
+
 async def start_by_recording(
     db: AsyncSession, session_id: uuid.UUID
 ) -> tuple[SessionStatus, datetime | None] | None:
@@ -1319,6 +1329,7 @@ async def start_by_recording(
 
         await sheet_rest.session_started_safely(db, row[2], session_id)
         await db.commit()
+        await _play_changed(db, row[2])
     return (row[0], row[1])
 
 
@@ -1384,6 +1395,7 @@ async def complete_session(
     # (D161, #736). Never the bell — Home asks.
     await session_feedback_service.notify_asked(db, session)
     await db.commit()
+    await _play_changed(db, session.campaign_id)
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
 

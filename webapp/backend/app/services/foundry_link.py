@@ -45,7 +45,7 @@ from app import redis_pool
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.foundry import FoundryToken, FoundryWorld
 from app.models.user import User
-from app.services import foundry_members, foundry_push
+from app.services import foundry_members, foundry_play, foundry_push
 from app.version import APP_VERSION
 
 logger = logging.getLogger(__name__)
@@ -459,6 +459,9 @@ class FoundrySession:
         self._pending: set[asyncio.Future] = set()
         # Set by a fresh pairing; the holder's browser whispers it once.
         self._pending_paired: str | None = None
+        # What this holder was last told about capturing play events: True after
+        # ``events``, False after ``events_off``, None before either.
+        self._play_on: bool | None = None
 
     # -- plumbing -------------------------------------------------------------
 
@@ -764,6 +767,7 @@ class FoundrySession:
 
     async def _enter_standby(self, ident: _Ident) -> None:
         self.is_holder = False
+        self._play_on = None
         await self._requeue_mine(ident)
         held = _parse_holder(await self.redis.get(holder_key(ident.campaign_id))) or {}
         await self._send(
@@ -780,6 +784,7 @@ class FoundrySession:
         if await self._try_hold(ident):
             await self._announce_holder()
             await self._ask_for_actors(ident)
+            await self._sync_events(ident)
         else:
             await self._enter_standby(ident)
 
@@ -810,6 +815,8 @@ class FoundrySession:
                 name = msg.get("name")
                 if name == "actors":
                     await self._on_actors(ident, msg)
+                elif name == "play":
+                    await self._on_play(ident, msg)
                 else:
                     # Stored by no one. The name only, never the data.
                     logger.info(
@@ -853,6 +860,11 @@ class FoundrySession:
             self.redis, ident.campaign_id
         ):
             await self._ask_for_actors(ident)
+        # A session started or stopped being played (docs/design/foundry-play-record.md).
+        # Checked on every drain, so a transition nobody nudged for costs one tick.
+        if self.is_holder:
+            nudged = await foundry_play.take_nudge(self.redis, ident.campaign_id)
+            await self._sync_events(ident, force=nudged)
 
     async def _claim(self, ident: _Ident) -> tuple[list, bool]:
         claimed: list = []
@@ -966,6 +978,73 @@ class FoundrySession:
             await db.commit()
             return len(actors), linked
 
+    # -- the play record (docs/design/foundry-play-record.md) ------------------
+
+    async def _sync_events(self, ident: _Ident, *, force: bool = False) -> None:
+        """Holder only: tell the module to capture play events while the
+        campaign has a session in progress, and to stop when it has not. Sends
+        only a change (or, with *force*, the current state again)."""
+        if not self.is_holder:
+            return
+        try:
+            async with self._db() as db:
+                ready = await foundry_push.readiness(db, ident.campaign_id)
+                playing = (
+                    ready.world is not None
+                    and not ready.mismatch
+                    and await foundry_play.playing_session(db, ident.campaign_id)
+                    is not None
+                )
+                adapter = ready.adapter
+        except Exception:  # noqa: BLE001 - checked again on the next drain
+            logger.warning("Foundry play: could not read the campaign's session")
+            return
+        if playing and (self._play_on is not True or force):
+            self._play_on = True
+            await self._send(foundry_play.request_frame(adapter, True))
+        elif not playing:
+            was_on = self._play_on is True
+            self._play_on = False
+            if was_on or force:
+                await self._send(foundry_play.request_frame(adapter, False))
+
+    async def _on_play(self, ident: _Ident, msg: dict) -> None:
+        # Trusted only from the current holder.
+        if not self.is_holder:
+            logger.debug("Foundry play event ignored: not the holder")
+            return
+        try:
+            result = await self._shield(self._store_play(ident, msg.get("data")))
+        except Exception:  # noqa: BLE001 - a bad batch must not drop the socket
+            # Raising here would close the connection, the module would
+            # reconnect and send the same batch, and the link would loop.
+            # Refuse it instead; never log the data.
+            logger.warning("Foundry play event could not be stored")
+            return
+        if result is None:
+            logger.info("Foundry play event refused")
+        else:
+            logger.info(
+                "Foundry play stored: received=%d stored=%d",
+                result.received,
+                result.stored,
+            )
+
+    async def _store_play(self, ident: _Ident, data: Any):
+        async with self._db() as db:
+            tok = await self._authorised_token(db, ident)
+            if tok is None:
+                return None
+            ready = await foundry_push.readiness(db, ident.campaign_id)
+            if ready.world is None or ready.world.id != tok.world_id or ready.mismatch:
+                return None
+            result = await foundry_play.store_events(
+                db, ident.campaign_id, tok.world_id, ready.adapter, data, self._now()
+            )
+            if result is not None:
+                await db.commit()
+            return result
+
     async def _requeue_mine(self, ident: _Ident) -> None:
         """This session no longer holds (or is closing): what it sent and has no
         answer for goes back in the queue."""
@@ -993,6 +1072,7 @@ class FoundrySession:
             if not self.is_holder and await self._try_hold(ident):
                 await self._announce_holder()
                 await self._ask_for_actors(ident)
+                await self._sync_events(ident)
 
     async def _heartbeat(self, ident: _Ident) -> None:
         loop = asyncio.get_running_loop()
@@ -1023,7 +1103,14 @@ class FoundrySession:
                 await self._mark_standby(ident)
             if loop.time() - last_ping >= self.t.ping:
                 last_ping = loop.time()
-                await self._send({"type": "ping"})
+                # ``t`` is the server's clock in ms: the module measures its own
+                # offset from it for the play record's timestamps (#1382).
+                await self._send(
+                    {
+                        "type": "ping",
+                        "t": int(self._now().timestamp() * 1000),
+                    }
+                )
 
     async def _authorised_token(
         self, db: AsyncSession, ident: _Ident

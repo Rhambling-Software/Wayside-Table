@@ -2676,7 +2676,15 @@ async def _auto_complete_sessions_async() -> None:
         if not starting and not finishing:
             return
 
+        play_campaigns = {s.campaign_id for s in (*starting, *finishing)}
         await db.commit()
+
+        # The Foundry play record starts and stops capturing with the session
+        # (#1382). Best effort: it never raises.
+        from app.services import foundry_play
+
+        for campaign_id in play_campaigns:
+            await foundry_play.nudge(db, campaign_id)
 
         # Notify the bot for each newly completed session (if bot-connected)
         for session in finishing:

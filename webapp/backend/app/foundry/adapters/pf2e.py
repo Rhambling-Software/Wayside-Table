@@ -20,6 +20,11 @@ from app.foundry.adapters.base import (
     MemberField,
     MemberSummary,
     NpcSource,
+    PlayEvent,
+    PlayField,
+    fmt_num,
+    generic_play_event,
+    roll_facts,
 )
 from app.foundry.adapters.markup import cap_bytes, markdown_to_html
 from app.reference.sanitize import clean_html
@@ -194,6 +199,70 @@ MEMBER_FIELDS: tuple[MemberField, ...] = (
 )
 
 
+#: The chat message paths the play record reads (docs/design/foundry-play-record.md).
+#: CHECK against a live pf2e 8.7 world: ``type`` and ``outcome`` are the documented
+#: context flags; ``target`` is an actor UUID the module turns into a name;
+#: ``label`` and ``damage_type`` are best guesses, and an absent path is simply
+#: left out of the event.
+PLAY_FIELDS: tuple[PlayField, ...] = (
+    PlayField("type", "flags.pf2e.context.type"),
+    PlayField("outcome", "flags.pf2e.context.outcome"),
+    PlayField("target", "flags.pf2e.context.target.actor"),
+    PlayField("label", "flags.pf2e.context.title"),
+    PlayField("damage_type", "rolls.0.options.damage.damage.base.0.damageType"),
+)
+
+#: pf2e's ``flags.pf2e.context.type`` to our event kind.
+PLAY_KINDS: dict[str, str] = {
+    "attack-roll": "attack",
+    "spell-attack-roll": "attack",
+    "damage-roll": "damage",
+    "saving-throw": "save",
+    "skill-check": "skill",
+    "perception-check": "skill",
+    "flat-check": "skill",
+    "counteract-check": "skill",
+    "spell-cast": "spell",
+    "initiative": "initiative",
+}
+
+OUTCOMES = ("criticalSuccess", "success", "failure", "criticalFailure")
+
+#: How an outcome reads, for an attack and for everything else.
+_ATTACK_WORDS = {
+    "criticalSuccess": "a critical hit",
+    "success": "a hit",
+    "failure": "a miss",
+    "criticalFailure": "a critical miss",
+}
+_CHECK_WORDS = {
+    "criticalSuccess": "a critical success",
+    "success": "a success",
+    "failure": "a failure",
+    "criticalFailure": "a critical failure",
+}
+_DEFAULT_LABEL = {
+    "attack": "attack",
+    "damage": "damage",
+    "save": "saving throw",
+    "skill": "check",
+    "spell": "spell",
+    "initiative": "initiative",
+}
+
+
+def _plain(value: Any, *, after_colon: bool = False) -> str | None:
+    """A short plain label: tags removed. With *after_colon*, a title like
+    "Strike: Longsword" or "Skill Check: Athletics" keeps what follows it."""
+    if not isinstance(value, str):
+        return None
+    text = re.sub(r"<[^>]*>", " ", value)
+    text = " ".join(text.split())
+    if after_colon and ":" in text:
+        text = text.rsplit(":", 1)[1].strip() or text
+    return text[:80] or None
+
+
 def _whole(value: Any) -> int | None:
     """A whole number from a number or a numeric string; anything else None."""
     if isinstance(value, bool):
@@ -237,6 +306,64 @@ class Pf2eAdapter:
         if all(getattr(summary, f) is None for f in summary.__dataclass_fields__):
             return None
         return summary
+
+    # -- the play record (docs/design/foundry-play-record.md) ------------------
+
+    def play_fields(self) -> list[PlayField]:
+        return list(PLAY_FIELDS)
+
+    def play_event(self, raw: dict[str, Any]) -> PlayEvent | None:
+        if not isinstance(raw, dict):
+            return None
+        values = raw.get("values")
+        if not isinstance(values, dict):
+            return None
+        ctype = values.get("type")
+        kind = PLAY_KINDS.get(ctype) if isinstance(ctype, str) else None
+        if kind is None:
+            return generic_play_event(raw)
+        outcome = values.get("outcome")
+        if outcome not in OUTCOMES:
+            outcome = None
+        target = _plain(values.get("target"))
+        label = _plain(values.get("label"), after_colon=True)
+        damage_type = _plain(values.get("damage_type"))
+        facts = roll_facts(raw)
+        data: dict[str, Any] = dict(facts)
+        if outcome:
+            data["outcome"] = outcome
+        if target:
+            data["target"] = target
+        if damage_type and kind == "damage":
+            data["damage_type"] = damage_type
+
+        who = str(raw.get("actor") or raw.get("user") or "").strip() or "Someone"
+        words = (_ATTACK_WORDS if kind == "attack" else _CHECK_WORDS).get(outcome or "")
+        total = fmt_num(facts["total"]) if "total" in facts else None
+        what = label or _DEFAULT_LABEL[kind]
+        against = f" against {target}" if target else ""
+
+        if kind == "initiative":
+            line = f"{who} rolled initiative"
+        elif kind == "spell" and total is None:
+            line = f"{who} cast {label or 'a spell'}" + (
+                f" at {target}" if target else ""
+            )
+        elif kind == "damage":
+            line = f"{who}'s {what}{against}"
+            if total is not None and damage_type:
+                line += f": {total} {damage_type} damage"
+            elif total is not None:
+                line += f": {total} damage"
+        else:
+            line = f"{who}'s {what}{against}"
+        if kind != "damage" and total is not None:
+            line += f": {total}"
+            if words:
+                line += f", {words}"
+        elif kind != "damage" and words:
+            line += f": {words}"
+        return PlayEvent(kind, line, data)
 
     # -- the actor ------------------------------------------------------------
 
