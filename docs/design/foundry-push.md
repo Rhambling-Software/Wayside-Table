@@ -364,3 +364,57 @@ New user-facing features get CATALOGUE rows: IS-277 and IS-285 move from
 3. **How long things wait for a closed world:** 14 days, then failed with a
    reason. Recommended: 14 days, the gap between most groups' sessions plus a
    week.
+
+## Generic fallback (#10, D357)
+
+**The rule (owner, Q265, D357):** every game system Quest Board supports gets a
+full adapter (NPCs with stats, member sync, sheet import and export); pf2e is
+the first, D&D 5e is #1399. The **generic** adapter is only for a campaign whose
+system has no adapter yet. It sends what every Foundry system shares: an actor
+with the NPC's name and portrait, in the world's NPC type, plus a **journal
+entry** with the description, linked from the actor, so nothing is lost.
+
+**Server**
+- `app/foundry/adapters/generic.py`: `GenericAdapter`, `system_key = "generic"`.
+  `adapter_for(key)` returns the named adapter when there is one, else the
+  generic one. It has no `member_fields`, so member sync stays off (D36), and
+  `compendium_ref` returns None.
+- `npc_actor(source)` returns `{"name", "type": "@npc", "img"?, "journal":
+  {"title": name, "html": "..."}}` and **no `system`**. The HTML is built with
+  `markup.py` (every text escaped; only tags we write): the summary and the
+  table's text, then "GM notes" with the `:::gm` text, then the facts as
+  "Label: value" lines (public and GM rows). Players' blocks and private values
+  are never sent, as for pf2e. The journal is GM-only in Foundry (below), which
+  is why GM text may go in it.
+- **No world-system check for generic.** `Readiness.mismatch` is None when the
+  campaign's adapter is the generic one: any world may take a generic actor. A
+  named adapter still requires the world to run its system.
+- `GET /foundry` status gains `"adapter": "pf2e" | "generic" | null`, so the UI
+  can say how much a send carries.
+- No migration: the kinds stay `create_actor` / `update_actor`; the journal
+  rides in the payload (the 256 KiB cap applies to the whole payload).
+
+**Module (`apply.js`)**
+- A document whose `type` is `"@npc"` gets the world's NPC type: `"npc"` when
+  `game.documentTypes.Actor` has it, otherwise the first type that isn't
+  `"base"`; with none, the command is refused (`not_allowed`). A `"@npc"`
+  document must not carry `system` (refused `invalid` if it does).
+- `journal`, when present, must be `{title: string 1–200, html: string up to
+  200 KiB}`. The module creates a `JournalEntry` named `title`, with
+  `ownership: {default: 0}` (GMs only), in a folder named "Quest Board" (made
+  once, type JournalEntry), one text page named "Quest Board" with `html`, and
+  `flags["quest-board"] = {link, command}`. It passes `html` through Foundry's
+  own HTML cleaning when the core offers it. The actor gets
+  `flags["quest-board"].journal = <journal uuid>`.
+- **Applied once:** the journal is found by its `command` flag first, then the
+  actor, so a retry after a half-done create neither duplicates the journal nor
+  the actor.
+- `update_actor` with `journal`: updates the actor's name and image, and the
+  linked journal's page (found by the actor's flag, and only if that journal
+  carries our `link` flag); a journal that is gone is created again.
+- Nothing else widens: the module still creates only Actors and, now,
+  JournalEntries carrying our flags, in our folder, GM-only.
+
+**UI:** Settings → Foundry, when `adapter` is `"generic"`: one line, "This game
+system doesn't have full Foundry support yet: Send to Foundry adds the name and
+a journal page with the description." (wording part "ai").
