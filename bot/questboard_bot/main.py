@@ -735,6 +735,7 @@ async def _retry_pending_handoffs(audio_temp_dir: str, api) -> int:
                 channel_id=manifest.get("channel_id", ""),
                 duration_seconds=int(manifest.get("duration_seconds") or 0),
                 uncaptured_member_ids=manifest.get("uncaptured_member_ids") or [],
+                t0_utc=manifest.get("t0_utc"),
             )
         except Exception as exc:
             # Including AudioAlreadySubmittedError: the backend declining to

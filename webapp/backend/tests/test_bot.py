@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1390,3 +1391,82 @@ async def test_bot_reveal_dm_message_unknown_reveal_is_404(bot_client: AsyncClie
         json={"channel_id": "111", "message_id": "222"},
     )
     assert resp.status_code == 404
+
+
+# ── The recording's t0 on the wall clock (#1382) ──────────────────────────────
+
+
+async def _handoff_session(db, campaign, gm_user):
+    campaign.guild_id = "g1"
+    s = Session(
+        campaign_id=campaign.id,
+        title="Recording Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.in_progress,
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+    return s
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_audio_handoff_stores_t0_utc(
+    mock_task, bot_client: AsyncClient, campaign: Campaign, db, gm_user: User
+):
+    mock_task.delay = lambda *a, **kw: None
+    s = await _handoff_session(db, campaign, gm_user)
+    t0 = datetime.now(timezone.utc).timestamp() - 3600.25
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{s.id}/audio",
+        json={
+            "session_dir": f"{settings.audio_temp_dir}/{s.id}",
+            "guild_id": "g1",
+            "channel_id": "c1",
+            "duration_seconds": 3600,
+            "t0_utc": t0,
+        },
+    )
+    assert resp.status_code == 202
+    await db.refresh(s)
+    assert s.recording_t0.timestamp() == pytest.approx(t0, abs=0.001)
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_audio_handoff_without_t0_utc_leaves_it_null(
+    mock_task, bot_client: AsyncClient, campaign: Campaign, db, gm_user: User
+):
+    mock_task.delay = lambda *a, **kw: None
+    s = await _handoff_session(db, campaign, gm_user)
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{s.id}/audio",
+        json={
+            "session_dir": f"{settings.audio_temp_dir}/{s.id}",
+            "guild_id": "g1",
+            "channel_id": "c1",
+        },
+    )
+    assert resp.status_code == 202
+    await db.refresh(s)
+    assert s.recording_t0 is None
+
+
+@pytest.mark.parametrize("bad", [0, 5, 1e18, -1.0])
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_audio_handoff_ignores_an_unbelievable_t0_utc(
+    mock_task, bad, bot_client: AsyncClient, campaign: Campaign, db, gm_user: User
+):
+    mock_task.delay = lambda *a, **kw: None
+    s = await _handoff_session(db, campaign, gm_user)
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{s.id}/audio",
+        json={
+            "session_dir": f"{settings.audio_temp_dir}/{s.id}",
+            "guild_id": "g1",
+            "channel_id": "c1",
+            "t0_utc": bad,
+        },
+    )
+    assert resp.status_code == 202
+    await db.refresh(s)
+    assert s.recording_t0 is None

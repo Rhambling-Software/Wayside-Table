@@ -193,6 +193,7 @@ from app.models.name_offer import NameOffer as NameOffer  # noqa: F401
 from app.models.foundry import (
     FoundryActor as FoundryActor,
     FoundryCommand as FoundryCommand,
+    FoundryEvent as FoundryEvent,
     FoundryLink as FoundryLink,
     FoundryToken as FoundryToken,
     FoundryWorld as FoundryWorld,

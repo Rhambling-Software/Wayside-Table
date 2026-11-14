@@ -52,7 +52,7 @@ from app.providers.registry import (
     resolve_asr_provider,
     resolve_llm_provider,
 )
-from app.services import beat_service, pronoun_context, provider_slots
+from app.services import beat_service, play_evidence, pronoun_context, provider_slots
 from app.services.provider_slots import raise_for_rate_limit
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
@@ -3003,7 +3003,16 @@ def mark_overlapping(segments: list[dict]) -> set[int]:
     intersect it either — so this stays close to linear on real transcripts,
     where overlapping speech is the exception rather than the rule.
     """
-    order = sorted(range(len(segments)), key=lambda i: segments[i]["start"])
+    # A line somebody typed in Foundry (#1382) is an instant, not speech: it
+    # neither overlaps what was being said nor makes it a range.
+    order = sorted(
+        (
+            i
+            for i, s in enumerate(segments)
+            if not str(s.get("speaker") or "").startswith(play_evidence.TYPED_PREFIX)
+        ),
+        key=lambda i: segments[i]["start"],
+    )
     overlapping: set[int] = set()
     for a, i in enumerate(order):
         end_i = segments[i]["end"]
@@ -3275,6 +3284,9 @@ class TranscriptWindow:
     text: str
     start_label: str | None = None
     end_label: str | None = None
+    dice: tuple[str, ...] = ()
+    """The window's public Foundry events, one line each (D359). Empty for a
+    session with no play record, which then prompts exactly as it always did."""
 
     @property
     def range_label(self) -> str:
@@ -3518,6 +3530,7 @@ def _beats_prompt(header: str, window) -> str:
         f"{header}"
         f"Transcript excerpt {window.index + 1} of {window.total} "
         f"({window.range_label}):\n{window.text}\n\n"
+        f"{play_evidence.dice_block(window.dice)}"
         f"Extract the beats from this excerpt now."
     )
 
@@ -3617,6 +3630,12 @@ async def _extract_one_pass(
                     - 512,
                 )
                 sub_windows = split_transcript_windows(window.text, corrected_budget)
+                if window.dice:
+                    # The parent's events, shared out among the pieces by time
+                    # (D359), so a re-split prompt keeps the block.
+                    sub_windows = play_evidence.attach_dice(
+                        sub_windows, _dice_pairs(window.dice)
+                    )
                 sub_found: list = []
                 sub_ok = bool(sub_windows)
                 for sub in sub_windows:
@@ -3952,6 +3971,38 @@ def _prose_fallback(record: "SummarisationRecord | None") -> None:
     return None
 
 
+def _dice_pairs(lines: tuple[str, ...]) -> list[tuple[float, str]]:
+    """Read ``[HH:MM:SS] ...`` dice lines back into ``(offset, line)``."""
+    pairs = []
+    for line in lines:
+        m = _TIMESTAMP_RE.match(line)
+        at = play_evidence._seconds_of(m.group(1)) if m else None
+        if at is not None:
+            pairs.append((float(at), line))
+    return pairs
+
+
+def mark_bookmarked_beats(validations: list, bookmarks_s: list[float]) -> list:
+    """Mark beats within a minute of a bookmark essential (D353, #607).
+
+    The same mechanism as a GM's emphasis: ``Beat.emphasised`` puts the beat on
+    top of the compose cap, marks it in the compose input and makes it required.
+    Only in this run: nothing is stored as the GM's own emphasis.
+    """
+    out = []
+    for result in validations:
+        beat = result.beat
+        if not beat.emphasised and play_evidence.near_a_bookmark(
+            beat.t_start,
+            beat.t_end,
+            bookmarks_s,
+            play_evidence.BOOKMARK_BEAT_WINDOW_S,
+        ):
+            result = replace(result, beat=replace(beat, emphasised=True))
+        out.append(result)
+    return out
+
+
 async def _summarise_from_beats(
     transcript: str,
     *,
@@ -3960,8 +4011,13 @@ async def _summarise_from_beats(
     target: LLMConfig,
     record: "SummarisationRecord | None" = None,
     raw_transcript: str | None = None,
+    play: "play_evidence.PlayEvidence | None" = None,
 ) -> str | None:
     """Extract structured beats, validate them in code, then compose prose.
+
+    *play* is the session's public Foundry record (D359, D353): its non-chat
+    events ride in each window's prompt as "What the dice said", and a beat
+    within a minute of a bookmark is marked essential before compose.
 
     *transcript* is the compacted view every prompt and every citation works
     from. *raw_transcript* is the same session before compaction, carried down
@@ -3984,6 +4040,8 @@ async def _summarise_from_beats(
     windows = extraction_windows(transcript, header, context_tokens)
     if not windows:
         return None
+    if play:
+        windows = play_evidence.attach_dice(windows, play.dice)
     log.info(
         "Extracting beats from %d window(s) of a %d-token context",
         len(windows),
@@ -4023,6 +4081,8 @@ async def _summarise_from_beats(
         for index in failed_windows
         if 0 <= index < len(windows)
     ]
+    if play and play.bookmarks_s:
+        validations = mark_bookmarked_beats(validations, play.bookmarks_s)
 
     if record is not None:
         # Recorded before the survival check below, so a run where nothing
@@ -4779,8 +4839,12 @@ async def summarise(
     record: "SummarisationRecord | None" = None,
     use_beats: bool = True,
     pronoun_notes: str = "",
+    play: "play_evidence.PlayEvidence | None" = None,
 ) -> str:
     """Return a summary string for *transcript*.
+
+    *play* is the session's public Foundry record (#1382): see
+    :func:`_summarise_from_beats`. Only the beats path uses it.
 
     *target* names the endpoint, model, window and provider to summarise with —
     one object, passed on unchanged to every call this makes (#484).
@@ -4877,6 +4941,7 @@ async def summarise(
             target=target,
             record=record,
             raw_transcript=raw_transcript,
+            play=play,
         )
         if summary is not None and record is not None:
             record.used_beats = True
@@ -5151,6 +5216,7 @@ async def extract_highlights(
     *,
     max_quotes: int = 5,
     pronoun_notes: str = "",
+    bookmarks_s: list[float] | None = None,
 ) -> HighlightsExtraction:
     """Extract validated quotes + key moments from a diarized *transcript*.
 
@@ -5258,7 +5324,12 @@ async def extract_highlights(
         if not data:
             return None
         return _highlights_from_response(
-            data, max_quotes=max_quotes, normalized_transcript=normalized_transcript
+            data,
+            # A wider intake when there are bookmarks, so a bookmarked quote the
+            # model listed late is not cut before it can lead; the session's cap
+            # is applied below (D353).
+            max_quotes=max_quotes * 4 if bookmarks_s else max_quotes,
+            normalized_transcript=normalized_transcript,
         )
 
     for window in windows:
@@ -5358,7 +5429,20 @@ async def extract_highlights(
 
     # The caps are the session's, not each call's. Taken round-robin so a long
     # session's quotes come from all of it rather than from its first window.
-    results = _interleave(quotes_by_window, max_quotes)
+    #
+    # A quote within ten seconds of a bookmark goes first (D353): the table
+    # said that moment mattered, so it is taken before the round-robin.
+    if bookmarks_s:
+        led = [
+            q
+            for quotes in quotes_by_window
+            for q in quotes
+            if play_evidence.is_bookmarked_quote(q, bookmarks_s)
+        ][:max_quotes]
+        others = [[q for q in quotes if q not in led] for quotes in quotes_by_window]
+        results = led + _interleave(others, max_quotes - len(led))
+    else:
+        results = _interleave(quotes_by_window, max_quotes)
     results.extend(_interleave(moments_by_window, _moments_cap(max_quotes)))
     return HighlightsExtraction(highlights=results, failed_windows=failed_windows)
 

@@ -1,0 +1,196 @@
+# The play record from Foundry (v5.0.0, #1382 phase A)
+
+What happened in Foundry during a recorded session, kept beside the recording:
+rolls, attacks, spells, saves, initiative, combat rounds and turns, typed chat,
+and bookmarks. Phase A builds capture, storage, the session timeline and the
+summariser's use of it (#1382 items 1–3, 13, 16). Everything else in #1382 is
+later. The connection is v5.0's (`foundry-connection.md`, `foundry-push.md`).
+
+Decided: D352 (#1382 accepted, travel excluded), D353 (a bookmark is a pivotal
+moment: the events around it are essential, #607, and its quotes lead the
+highlights), D354 (an actor's portrait becomes its page's picture by default,
+later phase). **Answered 2026-11-13, all (a):** Q266–Q269 are D358 (typed chat), D359 (dice
+versus transcript), D360 (who sees the timeline) and D361 (who bookmarks),
+marked **[FR1]**–**[FR4]** below.
+
+## Rules that hold everywhere
+
+- **Only while a session is being played.** An event is kept only when the
+  campaign has a session `in_progress` at the moment it arrives. Otherwise it
+  is dropped and nothing is stored.
+- **A name the players can't see is the GM's.** A hidden combatant, a hidden token,
+  or a token whose name players can't see (pf2e's unidentified creatures) makes
+  any event that names it GM-only.
+- **Audience is kept.** What Foundry showed only to the GMs (blind rolls,
+  whispers to a GM, GM-only rolls) is GM-only in Quest Board. A whisper between
+  players is GM-only too, until Foundry users are linked to members (a later
+  phase), because the recipients can't be named in Quest Board yet.
+- **Compact facts, never chat HTML.** The module sends what it read, typed and
+  capped; the server re-checks it. Flavour text is stripped to plain text and
+  cut to 300 characters.
+- **System-specific reading lives on the server.** As with member sync, the
+  server's adapter sends the module the paths it wants from each chat message
+  (pf2e: `flags.pf2e.context.type`, `.outcome`, `.target.actor`, …). The module
+  reads only those paths, and the adapter turns them into an event kind. A
+  system without an adapter gets the generic reading: "a roll with a total".
+
+## The clock
+
+Events need to land on the recording's timeline to within about a second.
+- **Recording t0 in UTC.** The bot already has one monotonic t0 per recording.
+  It now also takes `time.time()` at the same moment, and sends it as `t0_utc`
+  (epoch seconds, float) on the audio handoff (`POST /bot/sessions/{id}/audio`).
+  The field is additive, so no `BOT_CONTRACT_VERSION` bump: an older bot omits
+  it. The backend stores it as `sessions.recording_t0` (timestamptz, null). The
+  bot and backend run on the same host, so their clocks agree.
+- **Event time.** The server stamps each event when it arrives (`received_at`).
+  For an event the module buffered while disconnected, the module sends its own
+  `at` (ms since epoch) and the clock offset it last measured from the socket's
+  ping and pong. The server then uses `at + offset` when that is within the
+  session's span, and `received_at` otherwise. (The server's `ping` frame
+  carries `t`, its clock in ms; the module's offset is `t` minus its own clock
+  when the ping arrives, and rides on each `play` batch as `offset_ms`.)
+- **Never the message's own time.** A chat message's `timestamp` is set by whoever
+  created it, so a player (or a wrong clock) could place it anywhere; the module
+  stamps every event with the holder's clock when the holder sees it.
+- **Offset on the timeline** = event time − `recording_t0`, or − `started_at`
+  when there is no t0 (an older bot, or a session played without recording).
+
+## Data
+
+One migration.
+
+**`foundry_events`**
+- `id` uuid pk; `campaign_id` fk `ON DELETE CASCADE`; `session_id` fk sessions
+  `ON DELETE CASCADE` (indexed with `at`); `world_id` fk foundry_worlds
+  `ON DELETE SET NULL`.
+- `source_id` text: Foundry's message, combat or bookmark id plus a suffix for
+  sub-events; unique `(session_id, source_id)`, so a re-sent event is a no-op.
+- `at` timestamptz; `kind` text with CHECK `IN ('roll', 'attack', 'damage',
+  'save', 'skill', 'spell', 'initiative', 'combat_start', 'combat_end',
+  'round', 'turn', 'chat', 'bookmark')`.
+- `audience` text, CHECK `IN ('public', 'gm')`.
+- `actor_name`, `user_name` text, at most 100 characters each, both nullable.
+- `summary` text, at most 300: the line a person reads ("Mira's Strike against
+  the bandit: 24, a critical hit").
+- `data` jsonb, at most 4 KiB: `{total, d20, outcome, target, damage_type,
+  round, turn, text}`, only the keys that apply.
+- **`sessions.recording_t0`** timestamptz null.
+
+Members' erasure (D94) removes their `chat` events' text with their recordings;
+rolls are game data and stay, words typed on them included (D364, Q272 (b)).
+A chat event keeps its speaking actor's Foundry id (`actor_document_id`, at most 64 characters), and the actor's linked character (member sync) names the member. Typed chat from an actor that is not linked to a character can't be erased per member, until Foundry users are linked to members. Retention follows the transcript's.
+
+## The socket
+
+- **server → module (holder):** `{"type": "request", "name": "events", "chat":
+  [{"key": "type", "path": "flags.pf2e.context.type"}, …]}` on becoming the
+  holder, and again whenever the campaign's session starts or stops being
+  `in_progress` (with `"name": "events_off"` when it stops). The module captures
+  only between `events` and `events_off`.
+- **module → server:** `{"type": "event", "name": "play", "data": {"events":
+  [ … up to 20 … ], "offset_ms": n}}`. Each event is `{id, kind_hint, at,
+  audience, actor, user, flavor, rolls: [{formula, total, d20: [..]}],
+  values: {key: value}}`.
+  - `kind_hint` is the module's core reading: chat, roll, combat_start,
+    combat_end, round, turn or bookmark.
+  - `values` are only the requested paths, holding primitives only.
+  - Sent at most once a second, batched. Up to 200 events are buffered while
+    disconnected; past that, the oldest go first.
+- **Capture hooks:** `createChatMessage` (the holder sees whispers too, since
+  Foundry shows GMs every whisper), `combatStart`, `updateCombat` (round and
+  turn changes), `deleteCombat`, and the bookmark macro.
+- **The bookmark macro:** the module adds a "Mark this moment" macro (and a
+  `game.modules.get("quest-board").api.bookmark(label?)` call). **[FR4]**
+  decides who may use it. A player's press reaches the holder over the module's
+  socket channel. The label is optional, at most 100 characters.
+
+## Server
+
+- `app/services/foundry_play.py`: validate (counts, lengths, kinds, the 4 KiB
+  `data` cap, NUL-free text via `clean_text`), pick the campaign's in-progress
+  session, ask the adapter for the kind, summary and data, then insert with
+  `ON CONFLICT DO NOTHING`. A bad batch is refused and logged as counts only,
+  and never drops the socket (the #1398 lesson).
+- **Adapters:** `play_fields()` (the chat paths) and `play_event(raw) ->
+  PlayEvent | None`. pf2e first. Generic: a chat message with rolls is a `roll`
+  with its total, otherwise a `chat`.
+- **Bot:** `t0_utc` on the audio handoff, plus the backend column and the
+  handoff route storing it (an additive change on both sides, in one commit).
+
+## The timeline (waits for [FR1], [FR3])
+
+- `GET /api/sessions/{id}/play` returns events in order, each with `offset_s`
+  (seconds into the recording, or null), filtered by audience for the reader
+  **[FR3]**.
+- The session page shows a "Foundry" timeline beside the transcript: each event
+  is a line at its time, and a bookmark is a marker. Selecting a line jumps the
+  transcript to that second.
+- **[FR1]:** public typed chat as transcript lines, or timeline only.
+
+## The summariser (waits for [FR2])
+
+- The extractor gets the play events of each window beside the transcript
+  lines: kind, actor, target, outcome and totals, plus bookmarks.
+- **[FR2]:** for numbers and outcomes the dice win, and the beat validator
+  checks a beat's claims against the events and corrects them.
+- **Bookmarks (D353):** beats within ±60 s of a bookmark are marked essential
+  (#607), and quotes within ±10 s go to the top of the highlight candidates.
+
+## Tests
+
+- Adapter: pf2e `play_event` for attack, damage, save, skill, spell and
+  initiative, each with its outcome, plus missing and bad values. Generic.
+- Service: an in-progress session gets the events and none get dropped; an
+  event with no session in progress is dropped; a resend is idempotent;
+  audience; caps; NUL; a bad batch keeps the socket.
+- Clock: `t0_utc` stored; offsets with t0, with only `started_at`, and with a
+  buffered `at` plus an offset.
+- Socket: `events` on becoming the holder and on the session's start, and
+  `events_off` on its end; a non-holder's batch is ignored.
+- Module: hook capture, the path read, the buffer cap, batching, the bookmark.
+
+## Phase A, the second half (built after D358–D361)
+
+**`GET /api/sessions/{id}/play`** (`get_session_for_member`): the session's events
+in time order, `{id, kind, at, offset_s, actor_name, user_name, summary, data,
+audience}`. `offset_s` is seconds from `recording_t0` (or `started_at`), and
+null when neither is set. A non-GM reader gets only `public` events (D360). An
+empty list means no Foundry play was recorded.
+
+**Typed chat in the transcript (D358).** When `process_audio` builds the merged
+transcript, it adds the session's **public** `chat` events whose offset falls
+within the recording. Each is a line spoken by `"[typed] {actor_name or
+user_name}"` at its offset, with the event's text. The lines are never run
+through the hallucination filter, and are kept in `transcript_segments` with
+no `track_owner_id`. A reprocess includes them again. GM-only chat (whispers)
+never enters the transcript.
+
+**Grounded summaries (D359).** The extractor's prompt for each window gains a
+"What the dice said" block. It lists the window's **public** events (not chat),
+one line each: time, summary, outcome. Only public events are used, because
+players read the summary. The instruction is that numbers and outcomes come
+from this block when it covers them, and that what people said and decided
+comes from the transcript. This phase grounds the prompt only; it does not
+add a beat validator that rewrites numbers.
+
+**Bookmarks (D353).** After beats are extracted, a beat whose time is within
+±60 s of a bookmark is marked essential (#607's mechanism). When highlights are
+proposed, quotes within ±10 s of a bookmark go first.
+
+**Player bookmarks (D361).** The module registers a keybinding, "Quest Board:
+Mark this moment" (no default key, set in Foundry's Configure Controls), and a
+small button in the chat panel's controls, visible to every user while capture
+is on. Both call `api.bookmark()`, which reaches the holder over the module
+socket with the limits above. Neither needs Foundry's script permission.
+
+**The session page.** When the session has events, a "From Foundry" section
+appears, either beside the transcript on a wide screen or below it on a phone:
+- each event is a line with its time (`1:03:56`), a small mark for its kind, and
+  its summary;
+- a bookmark stands out, with its label if it has one;
+- GM-only lines carry the app's "GMs only" chip, and only GMs see them;
+- selecting a line's time moves the transcript to that second, in the same way
+  a quote's time does today.
+
+The strings go to the Wording Review as part "aj".

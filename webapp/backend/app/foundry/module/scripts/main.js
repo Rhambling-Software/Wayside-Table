@@ -10,7 +10,9 @@ import { createLink, State } from "./link.js";
 import { createApplier, sceneEvent } from "./apply.js";
 import { createWhispers } from "./whispers.js";
 import { createMembers } from "./members.js";
+import { createPlay } from "./play.js";
 import { pairingView, messageKeyToShow } from "./form.js";
+import { keybindingSpec, syncButton } from "./bookmark.js";
 
 const ID = "quest-board";
 
@@ -188,11 +190,124 @@ function onChange(state) {
 
 Hooks.once("init", registerSettings);
 
+// Anyone may mark a moment (D361): a keybinding with no default key, set in
+// Configure Controls. It needs no script permission, unlike the macro.
+Hooks.once("init", () => {
+  try {
+    // CHECK: game.keybindings.register(namespace, action, data) is the v13 shape.
+    game.keybindings.register(
+      ID,
+      "bookmark",
+      keybindingSpec({ t, press: () => pressBookmark() }),
+    );
+  } catch {
+    console.debug(`${ID} | the bookmark keybinding could not be registered`);
+  }
+});
+
+// The play record's bookmark: any user may press it (D361, #1382). The holder
+// records it; anyone else hands it to the holder over
+// the module's socket channel.
+const SOCKET = `module.${ID}`;
+
+function makePlay(log, canSend, send) {
+  return createPlay({
+    now: () => Date.now(),
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    canSend,
+    send,
+    emit: (payload) => game.socket.emit(SOCKET, payload),
+    getProperty: (doc, path) => foundry.utils.getProperty(doc, path),
+    // CHECK: fromUuidSync resolves an "Actor.<id>" or a token's actor UUID in memory.
+    nameOf: (uuid) => fromUuidSync(uuid)?.name ?? null,
+    // CHECK: against a live pf2e world. True only for a token the players can
+    // see whose name they can see; an actor counts through its active token,
+    // and one with no token on the scene is treated as not seen.
+    // A token: seen when it isn't hidden and its name is shown (nameOf then
+    // gives the token's own name). An actor: seen only when it has active
+    // tokens and every one of them is visible, shows its name, and shows the
+    // actor's real name (a token renamed "Hooded figure" over "The mayor"
+    // must not let the real name through).
+    nameSeen: (uuid) => {
+      const doc = fromUuidSync(uuid);
+      if (!doc) return false;
+      const shown = (t) => Boolean(t) && !t.hidden && t.playersCanSeeName !== false;
+      if (doc.documentName === "Token") return shown(doc);
+      const tokens = (doc.getActiveTokens?.() ?? []).map((t) => t?.document ?? t);
+      if (tokens.length === 0) return false;
+      return tokens.every((t) => shown(t) && t.name === doc.name);
+    },
+    userName: (id) => game.users.get(id)?.name ?? null,
+    currentUser: () => ({ id: game.user.id, name: game.user.name, isGM: game.user.isGM }),
+    isGM: (id) => game.users.get(id)?.isGM === true,
+    randomId: () => foundry.utils.randomID(),
+    onCapture: () => renderBookmarkButton(),
+    log,
+  });
+}
+
+// ---- Mark this moment: the keybinding and the chat panel's button -----------
+
+let currentPlay = null;
+
+function pressBookmark() {
+  if (!currentPlay?.capturing) return;
+  currentPlay.bookmark();
+  ui.notifications?.info(t("QUESTBOARD.Bookmark.Marked"));
+}
+
+// The button sits in the chat panel's controls for every user while capture is on.
+// CHECK: v13's ChatLog renders `#chat-controls`, with the buttons in
+// `.control-buttons`; v14 may name them differently. Confirm in Foundry.
+function renderBookmarkButton() {
+  const root =
+    document.querySelector("#chat-controls .control-buttons") ??
+    document.getElementById("chat-controls");
+  syncButton({
+    root,
+    doc: document,
+    capturing: currentPlay?.capturing === true,
+    label: t("QUESTBOARD.Bookmark.ButtonLabel"),
+    press: pressBookmark,
+  });
+}
+
+// A world macro that presses it, made once by the active GM.
+async function ensureBookmarkMacro() {
+  if (game.users.activeGM?.id !== game.user.id) return;
+  if (game.macros.some((m) => m.getFlag(ID, "bookmark"))) return;
+  try {
+    await Macro.create({
+      name: t("QUESTBOARD.Bookmark.MacroName"),
+      type: "script",
+      img: "icons/svg/book.svg",
+      command: `game.modules.get("${ID}").api.bookmark();`,
+      // CHECK: 2 is OBSERVER; a player also needs the "Use Script Macros" permission to run it.
+      ownership: { default: 2 },
+      flags: { [ID]: { bookmark: true } },
+    });
+  } catch {
+    console.debug(`${ID} | the bookmark macro could not be made`);
+  }
+}
+
 Hooks.once("ready", () => {
+  const log = { debug: (msg) => console.debug(msg) };
+
+  // Every user can mark a moment; only the holder's browser records it.
+  let play = makePlay(log, () => false, () => {});
+  currentPlay = play;
+  game.modules.get(ID).api = { bookmark: (label) => play.bookmark(label) };
+  // The other clients hear from the holder over this channel, and so does the
+  // holder from them, for every user: a player's bookmark and the button's
+  // visibility both ride on it.
+  game.socket.on(SOCKET, (payload, senderId) => play.onSocket(payload, senderId));
+  Hooks.on("renderChatLog", renderBookmarkButton);
+  play.ask();
+
   // Only a full Gamemaster holds a link (the server refuses anyone else).
   if (game.user.role !== 4) return;
-
-  const log = { debug: (msg) => console.debug(msg) };
 
   const applier = createApplier({
     actors: () => game.actors,
@@ -262,6 +377,7 @@ Hooks.once("ready", () => {
   });
 
   function onRequest(frame) {
+    if (play.request(frame)) return;
     const reply = members.answer(frame);
     if (reply) link.send(reply);
   }
@@ -269,11 +385,12 @@ Hooks.once("ready", () => {
   link = createLink({
     onCommand,
     onRequest,
+    onPing: (serverMs) => play.onPing(serverMs),
     onPaired: (campaign) => whispers.paired(campaign),
-    onHolder: (isHolder) => whispers.holderChanged(isHolder),
-    onLost: () => whispers.lost(),
-    onStopped: () => whispers.stopped(),
-    onUnpaired: (wasHolder) => whispers.unpaired(wasHolder),
+    onHolder: (isHolder) => { play.onHolder(isHolder); whispers.holderChanged(isHolder); },
+    onLost: () => { play.onLost(); whispers.lost(); },
+    onStopped: () => { play.onStopped(); whispers.stopped(); },
+    onUnpaired: (wasHolder) => { play.onStopped(); whispers.unpaired(wasHolder); },
     WebSocket: globalThis.WebSocket,
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
@@ -311,5 +428,17 @@ Hooks.once("ready", () => {
     const frame = sceneEvent(scene, change);
     if (frame) link.send(frame);
   });
+
+  // The play record: every hook goes through the module, which drops what it
+  // sees unless the server asked for events (a session is being played).
+  play = makePlay(log, () => link.isHolder, (frame) => link.send(frame));
+  currentPlay = play;
+  play.ask();
+  Hooks.on("createChatMessage", (message) => play.onChat(message));
+  Hooks.on("combatStart", (combat, update) => play.onCombatStart(combat, update));
+  Hooks.on("updateCombat", (combat, change) => play.onCombatUpdate(combat, change));
+  Hooks.on("deleteCombat", (combat) => play.onCombatDelete(combat));
+  ensureBookmarkMacro();
+
   link.start();
 });

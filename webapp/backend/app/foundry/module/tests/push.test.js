@@ -205,6 +205,8 @@ test("an arrival whispers to GMs only", async () => {
   assert.equal(e.msgs.length, 1);
   assert.deepEqual(e.msgs[0].whisper, ["g1", "g2"]);
   assert.match(e.msgs[0].content, /^Arrived/);
+  // Flagged as ours, so the play record never mistakes a notice for table talk.
+  assert.deepEqual(e.msgs[0].flags, { "quest-board": { notice: true } });
 });
 
 test("with no GM id there is no whisper at all (never everyone)", async () => {

@@ -16,7 +16,13 @@ from __future__ import annotations
 import html
 from typing import Any
 
-from app.foundry.adapters.base import ActorDoc, NpcSource
+from app.foundry.adapters.base import (
+    ActorDoc,
+    NpcSource,
+    PlayEvent,
+    PlayField,
+    generic_play_event,
+)
 from app.foundry.adapters.markup import cap_bytes, markdown_to_html
 from app.foundry.adapters.pf2e import NAME_MAX, safe_img
 
@@ -102,3 +108,11 @@ class GenericAdapter:
             # module ever sets (#150).
             doc["prototypeToken"] = {"texture": {"src": img}}
         return doc
+
+    def play_fields(self) -> list[PlayField]:
+        """No system paths: a system without its own adapter gets the core
+        reading of the play record (#1382), a roll with its total or a chat."""
+        return []
+
+    def play_event(self, raw: dict[str, Any]) -> PlayEvent | None:
+        return generic_play_event(raw)

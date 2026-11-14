@@ -1583,6 +1583,9 @@ describe("Members · Foundry characters (#8)", () => {
 
   it("hides the GM block from a player, and without asking", async () => {
     auth.user.value = PRIYA;
+    // The previous test's GM page can ask once more after the mocks are
+    // cleared and before it is torn down; that call is not this page's.
+    foundryApi.fetchFoundryActors.mockClear();
     api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
     renderPage();
     await screen.findByText(/^Foundry: Level 8/);

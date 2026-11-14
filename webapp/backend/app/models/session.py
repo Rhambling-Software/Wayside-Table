@@ -527,6 +527,12 @@ class Session(Base):
     # once approved, and the page says "ran 3h 42m" long after that. NULL when
     # nothing was recorded or an older bot sent no length.
     recorded_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # When the recording's t0 happened, in UTC, as the bot sent it on the audio
+    # handoff (``t0_utc``, #1382). The Foundry play record's offsets count from
+    # here; NULL for an older bot or a session played without recording.
+    recording_t0: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # ── Relationships ──────────────────────────────────────────────────────────
     campaign: Mapped["Campaign"] = relationship(  # noqa: F821

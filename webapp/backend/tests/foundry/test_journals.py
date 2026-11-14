@@ -714,7 +714,8 @@ async def test_migration_up_down_up_with_one_head(engine):
     config = Config(str(root / "alembic.ini"))
     config.set_main_option("script_location", str(root / "alembic"))
     scripts = ScriptDirectory.from_config(config)
-    assert list(scripts.get_heads()) == ["c6004a1b2c3d"]
+    # The play record (#1382) came after it; this one still revises member sync.
+    assert scripts.get_revision("c7004a1b2c3d").down_revision == "c6004a1b2c3d"
     assert scripts.get_revision("c6004a1b2c3d").down_revision == "b6003a1b2c3d"
 
     path = root / "alembic" / "versions" / "c6004a1b2c3d_foundry_journals.py"

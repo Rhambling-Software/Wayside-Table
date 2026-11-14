@@ -302,6 +302,20 @@ async def test_post_audio_tracks_with_uncaptured_members(client, http):
     )
 
 
+async def test_post_audio_tracks_sends_t0_utc_when_known(client, http):
+    """The recording's t0 on the wall clock (#1382) is additive: sent only when known."""
+    http.post.return_value = _mock_resp(200, {"queued": True})
+    session_dir = f"/audio/{SESSION_UUID}"
+    await client.post_audio_tracks(
+        SESSION_UUID, session_dir, "guild-1", "chan-1", 120, t0_utc=1_760_000_000.25
+    )
+    body = http.post.call_args.kwargs["json"]
+    assert body["t0_utc"] == 1_760_000_000.25
+    http.post.reset_mock()
+    await client.post_audio_tracks(SESSION_UUID, session_dir, "guild-1", "chan-1", 120)
+    assert "t0_utc" not in http.post.call_args.kwargs["json"]
+
+
 # ── get_session_timeslots ─────────────────────────────────────────────────────
 
 

@@ -48,6 +48,7 @@ vi.mock("../../api/sessions.js", () => ({
   // A played session's reads (#730, SESS-3).
   fetchAttendance: vi.fn(),
   fetchSessionEventLog: vi.fn(),
+  fetchSessionPlay: vi.fn(),
   setMyTranscriptFeedback: vi.fn(),
   clearMyTranscriptFeedback: vi.fn(),
   fetchSession: vi.fn(),

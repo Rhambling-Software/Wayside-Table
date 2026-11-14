@@ -33,6 +33,13 @@
       "Forgotten": "Pairing forgotten for this user.",
       "BadCodeShape": "A pairing code has 8 letters or numbers, like ABCD-EFGH."
     },
+    "Bookmark": {
+      "MacroName": "Mark this moment",
+      "KeyName": "Quest Board: Mark this moment",
+      "KeyHint": "Marks this moment in the session's record in Quest Board. It has no key until you choose one.",
+      "ButtonLabel": "Mark this moment",
+      "Marked": "Moment marked."
+    },
     "Whisper": {
       "Arrived": "{name} was added from Quest Board.",
       "Updated": "{name} was updated from Quest Board.",

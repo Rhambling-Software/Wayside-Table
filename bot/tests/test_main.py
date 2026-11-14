@@ -234,6 +234,26 @@ async def test_startup_retries_a_pending_handoff_and_marks_it(tmp_path):
     assert read_recording_manifest(d)["handed_off"] is True
 
 
+async def test_the_handoff_retry_sends_the_t0_it_kept(tmp_path):
+    """A failed post is retried with the same wall-clock t0 (#1382); an older
+    manifest without one sends None, which the client leaves out."""
+    from questboard_bot.cogs.recording import update_recording_manifest
+    from questboard_bot.main import _retry_pending_handoffs
+
+    d = _pending_recording(tmp_path)
+    update_recording_manifest(d, t0_utc=1_760_000_000.5)
+    calls = []
+
+    class _Api:
+        async def post_audio_tracks(self, **kwargs):
+            calls.append(kwargs)
+            return {"detail": "queued"}
+
+    await _retry_pending_handoffs(str(tmp_path), _Api())
+
+    assert calls[0]["t0_utc"] == 1_760_000_000.5
+
+
 async def test_a_retry_that_fails_again_keeps_the_audio_and_records_why(tmp_path):
     from questboard_bot.cogs.recording import read_recording_manifest
     from questboard_bot.main import _cleanup_audio_temp as sweep

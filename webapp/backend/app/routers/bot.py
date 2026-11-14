@@ -1580,6 +1580,25 @@ class AudioUploadRequest(BaseModel):
     # to False, so an older bot cannot destroy a transcript by accident — it
     # simply gets a 409 it can report to the GM.
     force: bool = False
+    # The recording's t0 on the wall clock, epoch seconds, taken by the bot beside
+    # its monotonic t0 (#1382). The Foundry play record's timeline counts from
+    # it. Additive and optional: an older bot omits it, and the timeline then
+    # counts from the session's ``started_at``.
+    t0_utc: float | None = Field(default=None, allow_inf_nan=False)
+
+
+#: A ``t0_utc`` outside this window is a bot with a broken clock, not a start.
+T0_UTC_MIN = 1_577_836_800  # 2020-01-01
+T0_UTC_MAX_AHEAD_SECONDS = 24 * 3600
+
+
+def recording_t0_from(t0_utc: float | None, now: datetime) -> datetime | None:
+    """*t0_utc* as a UTC time, or None when absent or not believable."""
+    if t0_utc is None:
+        return None
+    if not T0_UTC_MIN <= t0_utc <= now.timestamp() + T0_UTC_MAX_AHEAD_SECONDS:
+        return None
+    return datetime.fromtimestamp(t0_utc, tz=timezone.utc)
 
 
 @router.post("/bot/sessions/{session_id}/audio", status_code=status.HTTP_202_ACCEPTED)
@@ -1652,6 +1671,11 @@ async def bot_upload_audio(
     # is "not reported", so it does not overwrite a length already stored.
     if data.duration_seconds > 0:
         session.recorded_seconds = data.duration_seconds
+    # Where the recording's clock starts, for the Foundry play record (#1382).
+    # Not sent by an older bot, which leaves a stored one alone.
+    t0 = recording_t0_from(data.t0_utc, datetime.now(timezone.utc))
+    if t0 is not None:
+        session.recording_t0 = t0
     await db.commit()
 
     # Persist the silent (in-channel but uncaptured) member IDs next to
