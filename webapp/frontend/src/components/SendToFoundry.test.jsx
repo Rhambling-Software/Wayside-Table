@@ -5,14 +5,14 @@
  */
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import SendToFoundry, { POLL_FOR_MS, POLL_MS, SAYS } from "./SendToFoundry.jsx";
+import SendToFoundry, { JOURNAL_DONE, POLL_FOR_MS, POLL_MS, SAYS } from "./SendToFoundry.jsx";
 
 const api = vi.hoisted(() => ({ fetchFoundry: vi.fn(), fetchPushStatus: vi.fn(), pushToFoundry: vi.fn() }));
 vi.mock("../api/foundry.js", () => api);
 
 const CAMPAIGN = "c1";
 const SOURCE = { campaignId: CAMPAIGN, sourceType: "lore_entry", sourceId: "e1", name: "Aldous Pellow" };
-const PAIRED = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null, can_send: true };
+const PAIRED = { world: { world_title: "W", system_id: "pf2e" }, world_system_mismatch: null, can_send: true, can_send_journal: true };
 
 const command = (over = {}) => ({
   id: "k1",
@@ -67,6 +67,25 @@ describe("SendToFoundry · when it is drawn", () => {
     await settle();
     expect(container).toBeEmptyDOMElement();
     expect(api.fetchPushStatus).not.toHaveBeenCalled();
+  });
+
+  it("is drawn for a journal when a world is paired, whatever its system (#13)", async () => {
+    api.fetchFoundry.mockResolvedValue({
+      ...PAIRED,
+      world_system_mismatch: { campaign: "pf2e", world: "dnd5e" },
+      can_send: false,
+      can_send_journal: true,
+    });
+    setup({ journal: true });
+    await settle();
+    expect(screen.getByText(SAYS.subJournal)).toBeInTheDocument();
+  });
+
+  it("is absent for a journal when no world is paired", async () => {
+    api.fetchFoundry.mockResolvedValue({ world: null, world_system_mismatch: null, can_send: false, can_send_journal: false });
+    const { container } = setup({ journal: true });
+    await settle();
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("is absent when the status cannot be read (a player has none)", async () => {
@@ -127,6 +146,27 @@ describe("SendToFoundry · sending", () => {
     expect(api.fetchPushStatus).toHaveBeenCalledTimes(1);
     await tick(POLL_FOR_MS);
     expect(api.fetchPushStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("a journal reads Added to Foundry as a journal, and its update Updated in Foundry", async () => {
+    setup();
+    await settle();
+    await click(sendButton());
+    api.fetchPushStatus.mockResolvedValue(
+      standing({ linked: true, command: command({ kind: "create_journal", status: "done" }) }),
+    );
+    await tick(POLL_MS);
+    expect(screen.getByRole("status")).toHaveTextContent(JOURNAL_DONE);
+    expect(JOURNAL_DONE).toBe("Added to Foundry as a journal");
+  });
+
+  it("a journal's update reads Updated in Foundry", async () => {
+    api.fetchPushStatus.mockResolvedValue(
+      standing({ linked: true, command: command({ kind: "update_journal", status: "done" }) }),
+    );
+    setup();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("Updated in Foundry");
   });
 
   it("an update reads Updated in Foundry, and the button then reads Send again", async () => {

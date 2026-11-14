@@ -583,13 +583,16 @@ export default function Article() {
               onDeleted={() => setDeletedFor(articleKey)}
             />
           )}
-          {/* An NPC or a creature can go to Foundry as an actor (#9, D343). */}
-          {isGm && !viewingAs && (entry.entry_type === "npc" || entry.entry_type === "creature") && (
+          {/* Every page can go to Foundry: an NPC or a creature as an actor
+              (#9, D343), anything else as a journal (#13, D362). The server
+              chooses from the page's type. */}
+          {isGm && !viewingAs && (
             <SendToFoundry
               campaignId={campaignId}
               sourceType="lore_entry"
               sourceId={entry.id}
               name={entry.title}
+              journal={!(entry.entry_type === "npc" || entry.entry_type === "creature")}
             />
           )}
           {/* A page with a sheet (lane 11, D202): the numbers are on the sheet,

@@ -48,7 +48,7 @@ export function createWhispers(deps) {
 
   function individual(r) {
     if (!r.ok) return whisper("Failed", { name: r.name, error: r.error });
-    return whisper(r.kind === "update_actor" ? "Updated" : "Arrived", { name: r.name });
+    return whisper((r.kind === "update_actor" || r.kind === "update_journal") ? "Updated" : "Arrived", { name: r.name });
   }
 
   function flush() {

@@ -101,7 +101,9 @@ class FoundryCommand(Base):
     __tablename__ = "foundry_commands"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('create_actor', 'update_actor')", name="ck_foundry_commands_kind"
+            "kind IN ('create_actor', 'update_actor', "
+            "'create_journal', 'update_journal')",
+            name="ck_foundry_commands_kind",
         ),
         CheckConstraint(
             "source_type IN ('generation_result', 'lore_entry', 'reference_entry')",
@@ -178,7 +180,10 @@ class FoundryLink(Base):
 
     __tablename__ = "foundry_links"
     __table_args__ = (
-        CheckConstraint("document_type IN ('Actor')", name="ck_foundry_links_doctype"),
+        CheckConstraint(
+            "document_type IN ('Actor', 'JournalEntry')",
+            name="ck_foundry_links_doctype",
+        ),
         CheckConstraint(
             "source_type IN ('generation_result', 'lore_entry', 'reference_entry')",
             name="ck_foundry_links_source_type",
