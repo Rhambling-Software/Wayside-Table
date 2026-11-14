@@ -72,11 +72,13 @@ class PlayEvidence:
     @property
     def dice(self) -> list[tuple[float, str]]:
         """``(offset, line)`` for the "What the dice said" block: public events
-        that are not chat."""
+        that are not chat or a bookmark. A bookmark's label is typed by anyone
+        at the table, and this block is framed as the authority on outcomes, so
+        it stays out; bookmarks act through their times (D353)."""
         return [
             (line.offset_s, dice_line(line))
             for line in self.lines
-            if line.kind != "chat"
+            if line.kind not in ("chat", "bookmark")
         ]
 
 

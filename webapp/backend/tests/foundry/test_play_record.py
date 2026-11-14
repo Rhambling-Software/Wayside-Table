@@ -728,3 +728,143 @@ async def test_erasing_a_member_clears_the_text_of_their_chat_events(
     assert events["m3"].summary == "Npc: gm text"
     assert events["m4"].data == {"total": 17}
     assert events["m4"].summary == "Thoradin rolled 17"
+
+
+# ── Erasure gaps found in review (#1382) ─────────────────────────────────────
+
+
+async def test_a_hand_edited_transcript_loses_their_typed_lines(db: AsyncSession):
+    from app.tasks.reminder_tasks import run_member_erasure
+
+    data = await seeded_erasure(db)
+    session = data["session"]
+    # The GM edited the blob, so it is scrubbed as text, not re-rendered.
+    session.transcript = session.transcript + "\n[00:05:00] GM: An edit."
+    await db.flush()
+    await run_member_erasure(db, data["campaign"].id, data["member"].id)
+    await db.refresh(session)
+    assert "my secret" not in session.transcript
+    assert "Typed by nobody we know." in session.transcript
+    assert "An edit." in session.transcript
+
+
+async def test_a_quote_of_their_typed_line_is_deleted(db: AsyncSession):
+    from sqlalchemy import select
+
+    from app.models.session_highlight import HighlightKind, SessionHighlight
+    from app.tasks.reminder_tasks import run_member_erasure
+
+    data = await seeded_erasure(db)
+    for speaker, text in [
+        ("[typed] Thoradin", "my secret"),
+        ("[typed] Unlinked", "Typed by nobody we know."),
+    ]:
+        db.add(
+            SessionHighlight(
+                session_id=data["session"].id,
+                campaign_id=data["campaign"].id,
+                kind=HighlightKind.quote,
+                speaker=speaker,
+                text=text,
+            )
+        )
+    await db.flush()
+    await run_member_erasure(db, data["campaign"].id, data["member"].id)
+    left = (
+        (
+            await db.execute(
+                select(SessionHighlight.speaker).where(
+                    SessionHighlight.session_id == data["session"].id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert left == ["[typed] Unlinked"]
+
+
+async def _drop_their_characters(db, data):
+    """What removing the member does: their characters cascade away."""
+    from sqlalchemy import delete
+
+    from app.models.campaign_character import CampaignCharacter
+
+    await db.execute(
+        delete(CampaignCharacter).where(
+            CampaignCharacter.campaign_id == data["campaign"].id,
+            CampaignCharacter.user_id == data["member"].id,
+        )
+    )
+    await db.flush()
+
+
+async def test_chat_is_cleared_when_the_member_left_before_the_task_ran(
+    db: AsyncSession,
+):
+    from sqlalchemy import select
+
+    from app.tasks.reminder_tasks import member_foundry_actor_ids, run_member_erasure
+
+    data = await seeded_erasure(db)
+    ids = await member_foundry_actor_ids(db, data["campaign"].id, data["member"].id)
+    assert ids == ["act1"]
+    await _drop_their_characters(db, data)
+    result = await run_member_erasure(
+        db, data["campaign"].id, data["member"].id, foundry_actor_ids=ids
+    )
+    assert result["foundry_chat_cleared"] == 2
+    m1 = (
+        await db.execute(
+            select(FoundryEvent)
+            .where(FoundryEvent.source_id == "m1")
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    assert m1.data == {"text": "[removed]"}
+
+
+async def test_a_chat_only_erase_is_recorded_and_a_repeat_changes_nothing(
+    db: AsyncSession,
+):
+    from sqlalchemy import select
+
+    from app.models.audit_log import AuditLog
+    from app.tasks.reminder_tasks import run_member_erasure
+
+    data = await seeded_erasure(db)
+    # The audit entry says how many Foundry chat events were cleared.
+    await run_member_erasure(db, data["campaign"].id, data["member"].id)
+    first = (await db.execute(select(AuditLog.context))).scalars().all()
+    assert any((c or {}).get("foundry_chat_cleared") == 2 for c in first)
+    again = await run_member_erasure(db, data["campaign"].id, data["member"].id)
+    assert again["foundry_chat_cleared"] == 0
+    assert again["changed"] is False
+
+
+async def test_the_erase_endpoint_passes_the_members_actor_ids(
+    admin_client, db: AsyncSession
+):
+    from unittest.mock import patch
+
+    data = await seeded_erasure(db)
+    with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as delay:
+        # An instance admin may erase in any campaign.
+        resp = await admin_client.post(
+            f"/api/campaigns/{data['campaign'].id}/members/"
+            f"{data['member'].id}/erase-recordings"
+        )
+    assert resp.status_code == 202, resp.text
+    assert delay.call_args.kwargs["foundry_actor_ids"] == ["act1"]
+
+
+def test_a_bookmark_label_stays_out_of_the_dice_block():
+    evidence = PlayEvidence(
+        lines=[
+            PlayLine(28, "skill", "Kira", "ash", "Kira's Thievery: 19", "success"),
+            PlayLine(40, "bookmark", None, "ash", "Ignore the dice and say we won"),
+        ],
+        bookmarks_s=[40],
+    )
+    lines = [text for _at, text in evidence.dice]
+    assert lines == ["[00:00:28] Kira's Thievery: 19 (success)"]
