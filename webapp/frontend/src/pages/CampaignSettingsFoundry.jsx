@@ -71,6 +71,10 @@ const SAYS = {
   mismatch: (game, system) =>
     `This campaign plays ${game}, but the paired world runs ${system}. Sending to Foundry is off until they match.`,
 };
+/** Shown when the campaign's game system has no Foundry adapter of its own
+ * yet (#10, D357): Send to Foundry then carries a name and a journal page. */
+export const GENERIC_LINE =
+  "This game system doesn\u2019t have full Foundry support yet: Send to Foundry adds the name and a journal page with the description.";
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** "ABCD-EFGH" as a screen reader should say it: "A B C D, E F G H". */
@@ -225,6 +229,7 @@ function Status({ data, gameName, seeing, onSee }) {
           <Icon name="warning" /> {SAYS.mismatch(gameName || mismatch.campaign, mismatch.world)}
         </p>
       )}
+      {data.adapter === "generic" && <p>{GENERIC_LINE}</p>}
       {queued > 0 && (
         <p>
           {SAYS.waiting(queued)}{" "}

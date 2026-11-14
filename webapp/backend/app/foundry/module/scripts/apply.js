@@ -28,6 +28,10 @@ export function imgAllowed(img) {
   return /^(systems|modules)\/[^:]*$/.test(img) && !img.includes("..");
 }
 
+const JOURNAL_HTML_MAX = 200 * 1024;
+const FOLDER_NAME = "Quest Board";
+const PAGE_NAME = "Quest Board";
+
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 
 /**
@@ -60,13 +64,23 @@ export function planHpUpdate(system, current) {
   };
 }
 
+/** The optional journal of a payload's document, checked. Throws Refused. */
+function checkJournal(j) {
+  if (j === undefined || j === null) return;
+  if (!isObj(j)) throw new Refused("invalid", "The journal is malformed.");
+  if (typeof j.title !== "string" || j.title.length < 1 || j.title.length > 200) throw new Refused("invalid", "The journal's title is malformed.");
+  if (typeof j.html !== "string" || new TextEncoder().encode(j.html).length > JOURNAL_HTML_MAX) throw new Refused("invalid", "The journal's text is malformed or too large.");
+}
+
 /** The document of a payload, checked. Returns its link. Throws Refused. */
 function checkDocument(doc) {
   if (!isObj(doc)) throw new Refused("invalid", "The command has no document.");
   if (typeof doc.name !== "string" || !doc.name.trim()) throw new Refused("invalid", "The document has no name.");
-  if (doc.type !== undefined && doc.type !== "npc") throw new Refused("not_allowed", "Only npc actors are allowed.");
+  if (doc.type !== undefined && doc.type !== "npc" && doc.type !== "@npc") throw new Refused("not_allowed", "Only npc actors are allowed.");
+  if (doc.type === "@npc" && doc.system !== undefined) throw new Refused("invalid", "A generic npc carries no system data.");
   if (doc.system !== undefined && !isObj(doc.system)) throw new Refused("invalid", "The document's system data is malformed.");
   if (doc.img !== undefined && doc.img !== null && !imgAllowed(doc.img)) throw new Refused("invalid", "The document's image is not allowed.");
+  checkJournal(doc.journal);
   const link = doc.flags?.[FLAG_SCOPE]?.link;
   if (typeof link !== "string" || !link) throw new Refused("invalid", "The document has no link.");
   return link;
@@ -80,9 +94,21 @@ function checkDocument(doc) {
  *   updateActor(actor, data)  updates, returns the actor
  *   fromCompendium(pack, id)  plain data of a pack entry, or null if absent
  *   log                       { debug }
+ * Generic-fallback deps (all optional; a command that needs one that is
+ * missing is refused):
+ *   actorTypes()              the world's Actor types (game.documentTypes.Actor)
+ *   journals()                iterable of the world's journals (game.journal)
+ *   fromUuid(uuid)            the document with that uuid, or null
+ *   createJournal(data)       creates a JournalEntry, returns it ({ id, uuid })
+ *   updateJournal(j, patch)   updates a JournalEntry, returns it
+ *   updateJournalPage(j, patch)  updates the first text page of the journal
+ *   journalFolder()           the id of the "Quest Board" JournalEntry folder,
+ *                             made on first use
+ *   cleanHtml(html)           Foundry's own HTML cleaning, when the core has it
  */
 export function createApplier(deps) {
   const { actors, getActor, createActor, updateActor, fromCompendium, log } = deps;
+  const { actorTypes, journals, fromUuid, createJournal, updateJournal, journalFolder, cleanHtml } = deps;
   const inFlight = new Set();
 
   function findByCommand(commandId) {
@@ -94,6 +120,37 @@ export function createApplier(deps) {
     return null;
   }
 
+  /** "@npc" becomes the world's NPC type; anything else is already "npc". */
+  function resolveType(doc) {
+    if (doc.type !== "@npc") return "npc";
+    const types = typeof actorTypes === "function" ? Array.from(actorTypes() ?? []) : [];
+    if (types.includes("npc")) return "npc";
+    const other = types.find((t) => typeof t === "string" && t !== "base");
+    if (!other) throw new Refused("not_allowed", "This world has no actor type for an NPC.");
+    return other;
+  }
+
+  function needJournalDeps() {
+    if (!createJournal || !journals || !journalFolder) throw new Refused("not_allowed", "This module cannot make journals.");
+  }
+  function findJournalByCommand(commandId) {
+    for (const j of journals()) if (qbFlags(j)?.command === commandId) return j;
+    return null;
+  }
+  const clean = (html) => (typeof cleanHtml === "function" ? cleanHtml(html) : html);
+
+  async function makeJournal(id, link, journal) {
+    needJournalDeps();
+    const folder = await journalFolder();
+    return createJournal({
+      name: journal.title,
+      ownership: { default: 0 }, // GMs only
+      ...(folder ? { folder } : {}),
+      pages: [{ name: PAGE_NAME, type: "text", text: { format: 1, content: clean(journal.html) } }],
+      flags: { [FLAG_SCOPE]: { link, command: id } },
+    });
+  }
+
   const ref = (actor, extra) => ({ document_id: actor.id, uuid: actor.uuid ?? `Actor.${actor.id}`, ...extra });
   const done = (actor) => ref(actor, { duplicate: true, created: false, from_compendium: false });
 
@@ -102,7 +159,16 @@ export function createApplier(deps) {
     // Actor.create, and only our own flag scope. Nothing the server sends can
     // set ownership, folders, embedded documents or another module's flags.
     const ours = { [FLAG_SCOPE]: { link, command: id } };
-    let data = { name: doc.name, type: "npc", flags: ours };
+    const type = resolveType(doc);
+    let journalDoc = null;
+    if (isObj(doc.journal)) {
+      // Found by its command flag first, so a retry after a half-done create
+      // neither duplicates the journal nor the actor.
+      needJournalDeps();
+      journalDoc = findJournalByCommand(id) ?? (await makeJournal(id, link, doc.journal));
+      ours[FLAG_SCOPE].journal = journalDoc.uuid ?? `JournalEntry.${journalDoc.id}`;
+    }
+    let data = { name: doc.name, type, flags: ours };
     if (doc.img) data.img = doc.img;
     if (isObj(doc.system)) data.system = doc.system;
     let fromPack = false;
@@ -125,6 +191,30 @@ export function createApplier(deps) {
     }
     const actor = await createActor(data);
     return ref(actor, { duplicate: false, created: true, from_compendium: fromPack });
+  }
+
+  /** Rewrites the journal an actor links to, or makes it again when gone. A
+   *  journal without our link flag is never touched (and not replaced). */
+  async function syncJournal(id, target, link, journal) {
+    needJournalDeps();
+    const uuid = qbFlags(target)?.journal;
+    let existing = null;
+    if (typeof uuid === "string" && uuid && typeof fromUuid === "function") {
+      try { existing = await fromUuid(uuid); } catch { existing = null; }
+    }
+    if (existing) {
+      if (!qbFlags(existing)?.link) return; // not ours: leave it alone
+      await updateJournal(existing, { name: journal.title });
+      const page = existing.pages?.contents?.[0] ?? Array.from(existing.pages ?? [])[0];
+      if (page && typeof page.update === "function") {
+        await page.update({ "text.content": clean(journal.html) });
+      } else if (typeof deps.updateJournalPage === "function") {
+        await deps.updateJournalPage(existing, { "text.content": clean(journal.html) });
+      }
+      return;
+    }
+    const made = findJournalByCommand(id) ?? (await makeJournal(id, link, journal));
+    await updateActor(target, { [`flags.${FLAG_SCOPE}.journal`]: made.uuid ?? `JournalEntry.${made.id}` });
   }
 
   async function run(id, kind, payload) {
@@ -158,6 +248,7 @@ export function createApplier(deps) {
     if (!target) return create(id, payload, doc, link); // created: true; the server moves the link
     const patch = { name: doc.name };
     if (doc.img) patch.img = doc.img;
+    if (isObj(doc.journal)) await syncJournal(id, target, link, doc.journal);
     let hpValue = null;
     if (doc.system !== undefined) {
       const plan = planHpUpdate(doc.system, target.system?.attributes?.hp);

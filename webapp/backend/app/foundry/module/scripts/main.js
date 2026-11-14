@@ -317,6 +317,22 @@ Hooks.once("ready", () => {
     // CHECK: Document#update(changes) with plain name/img/system keys.
     updateActor: (actor, patch) => actor.update(patch),
     // CHECK: game.packs.get(id).getDocument(entryId) then toObject(); pack ids like "pf2e.pathfinder-bestiary".
+    // Generic fallback (#10): the world's NPC type and our journals.
+    actorTypes: () => game.documentTypes?.Actor ?? [],
+    journals: () => game.journal ?? [],
+    fromUuid: (uuid) => fromUuid(uuid),
+    // CHECK: JournalEntry.create(data) with pages, ownership and a folder id.
+    createJournal: (data) => JournalEntry.create(data),
+    updateJournal: (journal, patch) => journal.update(patch),
+    // The folder is made once, by name, and only ever holds our journals.
+    journalFolder: async () => {
+      const found = game.folders?.find((f) => f.type === "JournalEntry" && f.name === "Quest Board");
+      if (found) return found.id;
+      const made = await Folder.create({ name: "Quest Board", type: "JournalEntry" });
+      return made?.id ?? null;
+    },
+    // CHECK: core's HTML cleaning; absent in some versions, then html passes as is.
+    cleanHtml: (html) => (foundry.utils.cleanHTML ? foundry.utils.cleanHTML(html) : html),
     fromCompendium: async (pack, id) => {
       const doc = await game.packs.get(pack)?.getDocument(id);
       return doc ? doc.toObject() : null;
