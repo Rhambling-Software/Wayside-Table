@@ -177,6 +177,8 @@ async def test_mismatch_shows_in_the_status(db, pf2e_campaign, gm_user, gm_clien
     body = (await gm_client.get(url(pf2e_campaign))).json()
     assert body["world_system_mismatch"] == {"campaign": "pf2e", "world": "dnd5e"}
     assert body["can_send"] is False
+    # A journal is Foundry core (#13): a mismatched world still takes one.
+    assert body["can_send_journal"] is True
     assert body["waiting"] == 0
 
 
@@ -207,6 +209,12 @@ async def test_status_adapter_is_null_without_a_system(
     await make_world(db, campaign, gm_user)
     body = (await gm_client.get(url(campaign))).json()
     assert body["adapter"] is None and body["can_send"] is False
+    assert body["can_send_journal"] is True
+
+
+async def test_no_journal_without_a_paired_world(db, campaign, gm_client):
+    body = (await gm_client.get(url(campaign))).json()
+    assert body["can_send"] is False and body["can_send_journal"] is False
 
 
 async def test_generic_push_queues_an_actor_with_a_journal(

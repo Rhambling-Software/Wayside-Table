@@ -331,6 +331,11 @@ Hooks.once("ready", () => {
       const made = await Folder.create({ name: "Quest Board", type: "JournalEntry" });
       return made?.id ?? null;
     },
+    // Wiki pages as journals (#13): a page added to, or removed from, our journal.
+    createPage: (journal, data) => journal.createEmbeddedDocuments("JournalEntryPage", [data]),
+    deletePage: (page) => page.delete(),
+    // This Quest Board's own address, for the picture links it sends (#150).
+    origin: QB.origin,
     // CHECK: core's HTML cleaning; absent in some versions, then html passes as is.
     cleanHtml: (html) => (foundry.utils.cleanHTML ? foundry.utils.cleanHTML(html) : html),
     fromCompendium: async (pack, id) => {

@@ -345,6 +345,7 @@ def build_manifest() -> dict:
 def build_config_js() -> str:
     return (
         f"export const QB = {{ server: {json.dumps(socket_url())}, "
+        f"origin: {json.dumps(_app_url())}, "
         f"version: {json.dumps(APP_VERSION)} }};\n"
     )
 

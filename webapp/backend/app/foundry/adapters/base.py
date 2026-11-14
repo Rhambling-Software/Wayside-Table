@@ -43,6 +43,10 @@ class NpcSource:
     values: dict[str, Any] = field(default_factory=dict)
     sidebar: list[dict[str, Any]] = field(default_factory=list)
     img: str | None = None
+    #: ``img`` is a link the service signed itself (#150), so the adapter does
+    #: not run it through ``safe_img`` (which takes ``https:`` only, and a dev
+    #: install's own address may be ``http:``).
+    own_img: bool = False
     foundry_system: dict[str, Any] | None = None
     compendium: dict[str, str] | None = None
     #: A reference creature's strikes and spells are not kept on import.

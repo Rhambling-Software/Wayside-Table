@@ -30,9 +30,9 @@ def _module():
     return module
 
 
-def test_it_revises_the_members_migration_and_follows_the_house_style():
+def test_it_revises_the_journals_migration_and_follows_the_house_style():
     module = _module()
-    assert module.down_revision == "b6003a1b2c3d"
+    assert module.down_revision == "c6004a1b2c3d"
     source = MIGRATION.read_text(encoding="utf-8")
     assert "op.create_table(" not in source and "sa.Enum(" not in source
     assert "DROP TABLE IF EXISTS foundry_events" in source

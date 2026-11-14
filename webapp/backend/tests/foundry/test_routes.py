@@ -263,6 +263,7 @@ async def test_zip_has_generated_files_and_no_tests_or_dotfiles(
     assert not any("tests" in n or n.startswith(".") for n in names)
     assert z.read("scripts/config.js").decode() == (
         f'export const QB = {{ server: "wss://qb.example.org:8443/api/foundry/ws", '
+        f'origin: "https://qb.example.org:8443", '
         f'version: "{APP_VERSION}" }};\n'
     )
     assert json.loads(z.read("module.json"))["id"] == "quest-board"

@@ -473,6 +473,9 @@ NOT_A_PAGE = {
     ("services/session_label.py", "display_title", "getattr(session)"),
     # A session's own title, for the bot's embed title (#1184).
     ("services/bot_post_facts.py", "session_facts", "getattr(session)"),
+    # The journal builder's own field: the service fills it from table_title,
+    # so it is the party's name for an unidentified item (#13, D362).
+    ("services/foundry_journal.py", "journal", "source"),
     # The weekly digest's line: a session's display_title, never a page's (#11).
     ("services/digest_service.py", "line", "item"),
     ("reference/adapters/fivetools.py", "_size_label", "code"),

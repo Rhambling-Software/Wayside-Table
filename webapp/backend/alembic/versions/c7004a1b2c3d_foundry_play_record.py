@@ -16,7 +16,7 @@ not PG enums.
 recording's offsets then fall back to ``started_at``.
 
 Revision ID: c7004a1b2c3d
-Revises: b6003a1b2c3d
+Revises: c6004a1b2c3d
 Create Date: 2026-11-13
 
 """
@@ -25,7 +25,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "c7004a1b2c3d"
-down_revision = "b6003a1b2c3d"
+down_revision = "c6004a1b2c3d"
 branch_labels = None
 depends_on = None
 

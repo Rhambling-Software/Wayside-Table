@@ -5,7 +5,10 @@
 // Nothing here logs a payload, a label or an error text: only a command's id
 // and kind.
 
-export const KINDS = Object.freeze(["create_actor", "update_actor"]);
+export const KINDS = Object.freeze(["create_actor", "update_actor", "create_journal", "update_journal"]);
+const JOURNAL_KINDS = Object.freeze(["create_journal", "update_journal"]);
+export const TABLE_PAGE = "For the table";
+export const GM_PAGE = "GM notes";
 export const FLAG_SCOPE = "quest-board";
 export const ERROR_MAX = 500;
 const PACK_RE = /^[a-z0-9_-]+\.[a-z0-9_-]+$/i;
@@ -21,10 +24,22 @@ class Refused extends Error {
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const qbFlags = (actor) => actor?.flags?.[FLAG_SCOPE] ?? null;
 
-/** https: URLs and Foundry-relative systems/ and modules/ paths only. */
-export function imgAllowed(img) {
+const OWN_IMG_PATH = "/api/foundry/img/";
+const OWN_IMG_REST = /^[A-Za-z0-9_-]{1,128}(\?v=[A-Za-z0-9_.-]{1,64})?$/;
+
+/**
+ * https: URLs and Foundry-relative systems/ and modules/ paths, and the
+ * picture links of this module's own Quest Board: `origin` (no trailing slash)
+ * plus `/api/foundry/img/` and a token, which a plain-http install needs
+ * (#150). Nothing else under the origin is allowed.
+ */
+export function imgAllowed(img, origin) {
   if (typeof img !== "string") return false;
   if (/^https:\/\//i.test(img)) return true;
+  if (typeof origin === "string" && origin) {
+    const prefix = origin.replace(/\/+$/, "") + OWN_IMG_PATH;
+    if (img.startsWith(prefix) && OWN_IMG_REST.test(img.slice(prefix.length))) return true;
+  }
   return /^(systems|modules)\/[^:]*$/.test(img) && !img.includes("..");
 }
 
@@ -72,15 +87,58 @@ function checkJournal(j) {
   if (typeof j.html !== "string" || new TextEncoder().encode(j.html).length > JOURNAL_HTML_MAX) throw new Refused("invalid", "The journal's text is malformed or too large.");
 }
 
+/** The optional token of an actor document: only `texture.src`, and only an
+ *  allowed picture. Throws Refused. */
+function checkToken(token, origin) {
+  if (token === undefined || token === null) return;
+  const texture = isObj(token) ? token.texture : null;
+  if (!isObj(token) || Object.keys(token).some((k) => k !== "texture") || !isObj(texture) || Object.keys(texture).some((k) => k !== "src")) {
+    throw new Refused("invalid", "The document's token is malformed.");
+  }
+  if (!imgAllowed(texture.src, origin)) throw new Refused("invalid", "The document's token image is not allowed.");
+}
+
 /** The document of a payload, checked. Returns its link. Throws Refused. */
-function checkDocument(doc) {
+function checkDocument(doc, origin) {
   if (!isObj(doc)) throw new Refused("invalid", "The command has no document.");
   if (typeof doc.name !== "string" || !doc.name.trim()) throw new Refused("invalid", "The document has no name.");
   if (doc.type !== undefined && doc.type !== "npc" && doc.type !== "@npc") throw new Refused("not_allowed", "Only npc actors are allowed.");
   if (doc.type === "@npc" && doc.system !== undefined) throw new Refused("invalid", "A generic npc carries no system data.");
   if (doc.system !== undefined && !isObj(doc.system)) throw new Refused("invalid", "The document's system data is malformed.");
-  if (doc.img !== undefined && doc.img !== null && !imgAllowed(doc.img)) throw new Refused("invalid", "The document's image is not allowed.");
+  if (doc.img !== undefined && doc.img !== null && !imgAllowed(doc.img, origin)) throw new Refused("invalid", "The document's image is not allowed.");
   checkJournal(doc.journal);
+  checkToken(doc.prototypeToken, origin);
+  const link = doc.flags?.[FLAG_SCOPE]?.link;
+  if (typeof link !== "string" || !link) throw new Refused("invalid", "The document has no link.");
+  return link;
+}
+
+const PAGE_NAMES = [TABLE_PAGE, GM_PAGE];
+const OWNERSHIP_LEVELS = [0, 2];
+
+/** A level the server may give: 0 (GMs only) or 2 (observer), as `{default}`
+ *  and nothing else. 3 (owner) and every other value is refused. */
+function checkOwnership(o) {
+  if (!isObj(o) || Object.keys(o).some((k) => k !== "default") || !OWNERSHIP_LEVELS.includes(o.default)) {
+    throw new Refused("invalid", "The journal's ownership is not allowed.");
+  }
+  return o.default;
+}
+
+/** A wiki page's journal document, checked. Returns its link. Throws Refused. */
+function checkJournalDocument(doc) {
+  if (!isObj(doc)) throw new Refused("invalid", "The command has no document.");
+  if (typeof doc.name !== "string" || doc.name.length < 1 || doc.name.length > 200) throw new Refused("invalid", "The journal has no usable name.");
+  checkOwnership(doc.ownership);
+  if (!Array.isArray(doc.pages) || doc.pages.length < 1 || doc.pages.length > PAGE_NAMES.length) throw new Refused("invalid", "The journal's pages are malformed.");
+  const seen = new Set();
+  for (const page of doc.pages) {
+    if (!isObj(page) || !PAGE_NAMES.includes(page.name) || seen.has(page.name)) throw new Refused("invalid", "The journal's pages are malformed.");
+    seen.add(page.name);
+    if (typeof page.html !== "string" || new TextEncoder().encode(page.html).length > JOURNAL_HTML_MAX) throw new Refused("invalid", "A journal page is malformed or too large.");
+    checkOwnership(page.ownership);
+  }
+  if (doc.pages[0].name !== TABLE_PAGE) throw new Refused("invalid", "The journal's pages are malformed.");
   const link = doc.flags?.[FLAG_SCOPE]?.link;
   if (typeof link !== "string" || !link) throw new Refused("invalid", "The document has no link.");
   return link;
@@ -105,10 +163,15 @@ function checkDocument(doc) {
  *   journalFolder()           the id of the "Quest Board" JournalEntry folder,
  *                             made on first use
  *   cleanHtml(html)           Foundry's own HTML cleaning, when the core has it
+ * Wiki-page journals (#13) also use journals(), journalFolder(), createJournal,
+ * updateJournal and cleanHtml, and:
+ *   createPage(journal, data)  adds a text page to a journal
+ *   deletePage(page)           removes one
+ *   origin                     this module's Quest Board origin, for picture links
  */
 export function createApplier(deps) {
   const { actors, getActor, createActor, updateActor, fromCompendium, log } = deps;
-  const { actorTypes, journals, fromUuid, createJournal, updateJournal, journalFolder, cleanHtml } = deps;
+  const { actorTypes, journals, fromUuid, createJournal, updateJournal, journalFolder, cleanHtml, origin } = deps;
   const inFlight = new Set();
 
   function findByCommand(commandId) {
@@ -151,6 +214,78 @@ export function createApplier(deps) {
     });
   }
 
+  function findJournalByLink(link) {
+    for (const j of journals()) if (qbFlags(j)?.link === link) return j;
+    return null;
+  }
+  const pagesOf = (journal) => Array.from(journal?.pages?.contents ?? journal?.pages ?? []);
+  /** A page Quest Board made, by its name: a page of the GM's own is not ours. */
+  const ourPage = (journal, name) => pagesOf(journal).find((p) => p?.name === name && qbFlags(p)?.page === true) ?? null;
+  const pageData = (page) => ({
+    name: page.name,
+    type: "text",
+    text: { format: 1, content: clean(page.html) },
+    ownership: { default: page.ownership.default },
+    flags: { [FLAG_SCOPE]: { page: true } },
+  });
+  const journalRef = (j, extra) => ({ document_id: j.id, uuid: j.uuid ?? `JournalEntry.${j.id}`, ...extra });
+
+  async function createWikiJournal(id, link, doc) {
+    needJournalDeps();
+    const folder = await journalFolder();
+    const made = await createJournal({
+      name: doc.name,
+      ownership: { default: doc.ownership.default },
+      ...(folder ? { folder } : {}),
+      pages: doc.pages.map(pageData),
+      flags: { [FLAG_SCOPE]: { link, command: id } },
+    });
+    return journalRef(made, { duplicate: false, created: true, from_compendium: false });
+  }
+
+  async function runJournal(id, kind, payload) {
+    if (payload.document_type !== "JournalEntry") throw new Refused("not_allowed", "Only JournalEntry documents are allowed.");
+    const doc = payload.document;
+    const link = checkJournalDocument(doc);
+    needJournalDeps();
+    // Applied once, by the command flag, which is world data.
+    const prior = findJournalByCommand(id);
+    if (prior) return journalRef(prior, { duplicate: true, created: false, from_compendium: false });
+    if (kind === "create_journal") {
+      const linked = findJournalByLink(link);
+      if (linked) return journalRef(linked, { duplicate: true, created: false, from_compendium: false });
+      return createWikiJournal(id, link, doc);
+    }
+    if (typeof payload.document_id !== "string" || !payload.document_id) {
+      throw new Refused("invalid", "The update has no document id.");
+    }
+    let target = null;
+    for (const j of journals()) if (j?.id === payload.document_id) { target = j; break; }
+    // A journal that is not ours is never touched (and not replaced).
+    if (target && !qbFlags(target)?.link) throw new Refused("not_allowed", "That journal was not made by Quest Board.");
+    target = target ?? findJournalByLink(link);
+    if (!target) return createWikiJournal(id, link, doc);
+    await updateJournal(target, { name: doc.name, ownership: { default: doc.ownership.default } });
+    for (const page of doc.pages) {
+      const found = ourPage(target, page.name);
+      if (found) {
+        await found.update({ "text.content": clean(page.html), ownership: { default: page.ownership.default } });
+      } else {
+        if (typeof deps.createPage !== "function") throw new Refused("not_allowed", "This module cannot add journal pages.");
+        await deps.createPage(target, pageData(page));
+      }
+    }
+    // The GM page is removed when the page no longer has GM notes.
+    if (!doc.pages.some((p) => p.name === GM_PAGE)) {
+      const gm = ourPage(target, GM_PAGE);
+      if (gm) {
+        if (typeof deps.deletePage !== "function") throw new Refused("not_allowed", "This module cannot remove journal pages.");
+        await deps.deletePage(gm);
+      }
+    }
+    return journalRef(target, { duplicate: false, created: false, from_compendium: false });
+  }
+
   const ref = (actor, extra) => ({ document_id: actor.id, uuid: actor.uuid ?? `Actor.${actor.id}`, ...extra });
   const done = (actor) => ref(actor, { duplicate: true, created: false, from_compendium: false });
 
@@ -170,6 +305,7 @@ export function createApplier(deps) {
     }
     let data = { name: doc.name, type, flags: ours };
     if (doc.img) data.img = doc.img;
+    if (isObj(doc.prototypeToken)) data.prototypeToken = { texture: { src: doc.prototypeToken.texture.src } };
     if (isObj(doc.system)) data.system = doc.system;
     let fromPack = false;
     const comp = payload.compendium;
@@ -186,6 +322,7 @@ export function createApplier(deps) {
         const { _id, folder, ownership, _stats, sort, ...rest } = base; // eslint-disable-line no-unused-vars
         data = { ...rest, name: doc.name, type: rest.type ?? "npc", flags: { ...(rest.flags ?? {}), ...ours } };
         if (doc.img) data.img = doc.img;
+        if (isObj(doc.prototypeToken)) data.prototypeToken = { ...(isObj(data.prototypeToken) ? data.prototypeToken : {}), texture: { ...(isObj(data.prototypeToken?.texture) ? data.prototypeToken.texture : {}), src: doc.prototypeToken.texture.src } };
         fromPack = true;
       } // else: pack or entry absent in this world, use the document
     }
@@ -219,11 +356,12 @@ export function createApplier(deps) {
 
   async function run(id, kind, payload) {
     if (!isObj(payload)) throw new Refused("invalid", "The command has no payload.");
+    if (JOURNAL_KINDS.includes(kind)) return runJournal(id, kind, payload);
     if (payload.document_type !== undefined && payload.document_type !== "Actor") {
       throw new Refused("not_allowed", "Only Actor documents are allowed.");
     }
     const doc = payload.document;
-    const link = checkDocument(doc);
+    const link = checkDocument(doc, origin);
 
     // Applied once: the command flag is world data, so this survives a reload
     // and a handoff to another GM's browser.
@@ -235,7 +373,7 @@ export function createApplier(deps) {
       return create(id, payload, doc, link);
     }
 
-    // update_actor: only name, img and system are ever written.
+    // update_actor: only name, img, the token's picture and system are ever written.
     if (typeof payload.document_id !== "string" || !payload.document_id) {
       throw new Refused("invalid", "The update has no document id.");
     }
@@ -248,6 +386,8 @@ export function createApplier(deps) {
     if (!target) return create(id, payload, doc, link); // created: true; the server moves the link
     const patch = { name: doc.name };
     if (doc.img) patch.img = doc.img;
+    // The token's picture is the one token field Quest Board ever sets.
+    if (isObj(doc.prototypeToken)) patch["prototypeToken.texture.src"] = doc.prototypeToken.texture.src;
     if (isObj(doc.journal)) await syncJournal(id, target, link, doc.journal);
     let hpValue = null;
     if (doc.system !== undefined) {

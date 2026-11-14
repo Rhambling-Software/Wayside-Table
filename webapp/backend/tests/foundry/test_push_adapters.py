@@ -252,6 +252,18 @@ def test_img_filter(value, ok):
     assert (safe_img(value) is not None) is ok
     doc = adapter.npc_actor(NpcSource(name="A", img=value))
     assert ("img" in doc) is ok
+    # The token shows the portrait, and nothing else of the token is set (#150).
+    assert (doc.get("prototypeToken") == {"texture": {"src": value}}) is ok
+    assert "prototypeToken" not in doc or set(doc["prototypeToken"]) == {"texture"}
+
+
+def test_an_own_signed_link_is_kept_even_over_http():
+    link = "http://localhost:5173/api/foundry/img/" + "A" * 64
+    doc = adapter.npc_actor(NpcSource(name="A", img=link, own_img=True))
+    assert doc["img"] == link
+    assert doc["prototypeToken"]["texture"]["src"] == link
+    # Without the flag the same address is an outside http one and is dropped.
+    assert "img" not in adapter.npc_actor(NpcSource(name="A", img=link))
 
 
 def test_lacks_attacks_says_so_in_the_notes():
