@@ -1,0 +1,1 @@
+- **[repo] Celery 5.7.0, with the Redis client moved to 8.1.0 in the backend and the bot.** Celery 5.7's kombu needs redis-py 6.4 or newer, so the long-held 5.x pin had to move with it (it was held there because an older kombu needed redis-py below 6.5).
