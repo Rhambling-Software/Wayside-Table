@@ -8,12 +8,10 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app.models.campaign_character import CampaignCharacter
 from app.models.lore_entry import LoreEntry, LoreType
 from app.services import foundry_members, image_service
-from tests.foundry.conftest import make_world
 from tests.foundry.test_journals import page
-from tests.foundry.test_members import KEYS, NOW, add_character, sent_actor
+from tests.foundry.test_members import KEYS, add_character, sent_actor
 from tests.wiki.test_pictures_and_files import (
     PUBLIC,
     _addresses,
