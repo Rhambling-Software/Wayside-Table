@@ -905,7 +905,9 @@ async def get_session_play(
     """What Foundry recorded while the session was played, in time order (#1382).
 
     Everyone in the campaign sees what Foundry showed everyone; GMs also see
-    what it showed only them (D360). An empty list means no Foundry play was
+    what it showed only them (D360). An event that names a creature the
+    players can't see reads "a creature" to a player and the real name to a GM
+    (D366). An empty list means no Foundry play was
     recorded. ``offset_s`` counts from the recording's t0, else the session's
     start, and is null when neither is set.
     """
@@ -918,20 +920,28 @@ async def get_session_play(
         .scalars()
         .all()
     )
-    return [
-        PlayEventResponse(
-            id=row.id,
-            kind=row.kind,
-            at=row.at,
-            offset_s=foundry_play.timeline_offset(row.at, session),
-            actor_name=row.actor_name,
-            user_name=row.user_name,
-            summary=row.summary,
-            data=row.data if isinstance(row.data, dict) else {},
-            audience=row.audience,
+    out = []
+    for row in rows:
+        # A creature the players can't see is "a creature" to them (D366).
+        if gm:
+            summary, actor_name = row.summary, row.actor_name
+            data = row.data if isinstance(row.data, dict) else {}
+        else:
+            summary, actor_name, data = foundry_play.public_view(row)
+        out.append(
+            PlayEventResponse(
+                id=row.id,
+                kind=row.kind,
+                at=row.at,
+                offset_s=foundry_play.timeline_offset(row.at, session),
+                actor_name=actor_name,
+                user_name=row.user_name,
+                summary=summary,
+                data=data,
+                audience=row.audience,
+            )
         )
-        for row in rows
-    ]
+    return out
 
 
 @router.get("/sessions/{session_id}/my-notes", response_model=list[SessionNoteResponse])

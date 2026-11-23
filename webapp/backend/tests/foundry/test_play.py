@@ -49,6 +49,8 @@ def test_pf2e_play_fields_are_the_table():
         "target": "flags.pf2e.context.target.actor",
         "label": "flags.pf2e.context.title",
         "damage_type": "rolls.0.options.damage.damage.base.0.damageType",
+        "applied_damage": "flags.pf2e.appliedDamage",
+        "context": "flags.pf2e.context",
     }
     assert all(foundry_play.PATH_RE.match(f.path) for f in PF2E.play_fields())
 
@@ -1025,3 +1027,169 @@ async def test_the_backstop_stops_everyone_at_sixty_gm_included(
         db, pf2e_campaign, world_row, [by("E", 900), by("Ryan", 901, gm=True)]
     )
     assert r.stored == 0
+
+
+# ── A creature the players can't see (D366, #1415) ───────────────────────────
+
+
+def chat_raw(values, text="hello", **over):
+    return {**raw(values, total=None, kind_hint="chat", text=text), "hidden_names": [], **over}
+
+
+def test_a_system_message_is_not_chat():
+    system = chat_raw({"applied_damage": True}, "Mira takes 4 damage.")
+    assert PF2E.is_system_message(system) is True
+    assert foundry_play.read_event(PF2E, system) is None
+    # A context card with no roll is the game's too.
+    card = chat_raw({"context": True}, "Spell card")
+    assert PF2E.is_system_message(card) is True
+    assert foundry_play.read_event(PF2E, card) is None
+    # A roll carrying the context is a roll; a person's line has neither marker.
+    rolled = raw({"context": True, "type": "attack-roll"})
+    assert PF2E.is_system_message(rolled) is False
+    typed = chat_raw({}, "we should leave")
+    assert PF2E.is_system_message(typed) is False
+    assert foundry_play.read_event(PF2E, typed).kind == "chat"
+
+
+def test_the_generic_adapter_has_no_markers():
+    generic = adapter_for("generic")
+    assert not hasattr(generic, "is_system_message")
+    line = chat_raw({"applied_damage": True}, "Mira takes 4 damage.")
+    assert foundry_play.read_event(generic, line).kind == "chat"
+
+
+def test_hidden_names_are_checked_against_the_adapters_keys():
+    e = foundry_play.validate_event(
+        sent(hidden_names=["actor", "target", "target", "bogus", 7]), KEYS
+    )
+    assert e["hidden_names"] == ["actor", "target"]
+    odd = foundry_play.validate_event(sent(hidden_names="actor"), KEYS)
+    assert odd["hidden_names"] == []
+
+
+async def test_a_system_message_is_dropped_on_store(
+    db, pf2e_campaign, world_row, playing
+):
+    r = await store(
+        db,
+        pf2e_campaign,
+        world_row,
+        [
+            sent(
+                "chat:s",
+                kind_hint="chat",
+                rolls=[],
+                text="Mira takes 4 damage.",
+                values={"applied_damage": True},
+            ),
+            sent("chat:p", kind_hint="chat", rolls=[], text="hello", values={}),
+        ],
+    )
+    assert r.stored == 1
+    assert [x.source_id for x in await rows(db)] == ["chat:p"]
+
+
+def named(id, hidden, target="the goblin", actor="Mira", **over):
+    return sent(
+        id,
+        actor=actor,
+        hidden_names=hidden,
+        values={"type": "attack-roll", "outcome": "success", "target": target},
+        **over,
+    )
+
+
+async def test_a_hidden_target_keeps_the_event_public_and_names_a_creature(
+    db, pf2e_campaign, world_row, playing
+):
+    await store(db, pf2e_campaign, world_row, [named("chat:t", ["target"])])
+    [row] = await rows(db)
+    assert row.audience == "public"
+    assert "the goblin" in row.summary
+    assert "against a creature" in row.public_summary
+    assert "goblin" not in row.public_summary
+    assert row.public_actor_name == "Mira"
+    assert row.public_data["target"] == "a creature"
+    assert row.data["target"] == "the goblin"
+
+
+async def test_a_hidden_speaker_reads_a_creature_with_a_capital(
+    db, pf2e_campaign, world_row, playing
+):
+    await store(
+        db, pf2e_campaign, world_row, [named("chat:s", ["actor"], actor="Goblin")]
+    )
+    [row] = await rows(db)
+    assert row.audience == "public"
+    assert row.summary.startswith("Goblin's")
+    assert row.public_summary.startswith("A creature's")
+    assert "against the goblin" in row.public_summary
+    assert row.public_actor_name == "A creature"
+
+
+async def test_both_hidden(db, pf2e_campaign, world_row, playing):
+    await store(
+        db,
+        pf2e_campaign,
+        world_row,
+        [named("chat:b", ["actor", "target"], actor="Goblin")],
+    )
+    [row] = await rows(db)
+    assert row.public_summary.startswith("A creature's")
+    assert "against a creature" in row.public_summary
+    assert "oblin" not in row.public_summary
+
+
+async def test_an_event_that_hides_nothing_has_no_public_form(
+    db, pf2e_campaign, world_row, playing
+):
+    await store(db, pf2e_campaign, world_row, [named("chat:v", [])])
+    [row] = await rows(db)
+    assert row.public_summary is None and row.public_data is None
+
+
+async def test_a_gm_only_event_gets_no_public_form(
+    db, pf2e_campaign, world_row, playing
+):
+    await store(
+        db, pf2e_campaign, world_row, [named("chat:g", ["target"], audience="gm")]
+    )
+    [row] = await rows(db)
+    assert row.audience == "gm" and row.public_summary is None
+
+
+async def test_a_hidden_token_turn_stays_gm_and_a_nameless_visible_one_is_public(
+    db, pf2e_campaign, world_row, playing
+):
+    await store(
+        db,
+        pf2e_campaign,
+        world_row,
+        [
+            {
+                "id": "combat:c:r1t0",
+                "kind_hint": "turn",
+                "at": 1,
+                "audience": "gm",
+                "actor": "The mayor",
+                "round": 1,
+                "turn": 0,
+            },
+            {
+                "id": "combat:c:r1t1",
+                "kind_hint": "turn",
+                "at": 2,
+                "audience": "public",
+                "actor": "Shade",
+                "round": 1,
+                "turn": 1,
+                "hidden_names": ["actor"],
+            },
+        ],
+    )
+    gm_turn, public_turn = await rows(db)
+    assert (gm_turn.audience, gm_turn.public_summary) == ("gm", None)
+    assert public_turn.audience == "public"
+    assert public_turn.summary == "Shade's turn (round 1)"
+    assert public_turn.public_summary == "A creature's turn (round 1)"

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.foundry import FoundryEvent
@@ -182,6 +183,80 @@ async def test_a_session_with_no_clock_has_no_evidence(
 ):
     s = await seeded(db, campaign, gm_user)
     assert not await play_evidence.load(db, s)
+
+
+# ── A creature the players can't see (D366) ─────────────────────────────────
+
+
+async def add_hidden(db, session):
+    add_event(
+        db,
+        session,
+        "h",
+        10,
+        kind="attack",
+        summary="Goblin's Strike against the mayor",
+        actor_name="Goblin",
+        data={"target": "the mayor", "total": 24},
+    )
+    add_event(
+        db,
+        session,
+        "hc",
+        20,
+        kind="chat",
+        actor_name="Goblin",
+        summary="Goblin: the mayor is a fraud",
+        data={"text": "ok"},
+    )
+    await db.flush()
+    rows = (await db.execute(select(FoundryEvent))).scalars().all()
+    by_id = {r.source_id: r for r in rows}
+    by_id["h"].public_summary = "A creature's Strike against a creature"
+    by_id["h"].public_actor_name = "A creature"
+    by_id["h"].public_data = {"target": "a creature", "total": 24}
+    by_id["hc"].public_summary = "A creature: ok"
+    by_id["hc"].public_actor_name = "A creature"
+    by_id["hc"].public_data = {"text": "ok"}
+    await db.flush()
+
+
+async def test_a_gm_reads_the_real_names_and_a_player_reads_a_creature(
+    gm_client: AsyncClient,
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player,
+    gm_user,
+):
+    s = await make_session(db, campaign_with_player, gm_user, recording_t0=T0)
+    await add_hidden(db, s)
+    gm = (await gm_client.get(f"/api/sessions/{s.id}/play")).json()
+    assert gm[0]["summary"] == "Goblin's Strike against the mayor"
+    assert gm[0]["actor_name"] == "Goblin" and gm[0]["data"]["target"] == "the mayor"
+    player = await player_client.get(f"/api/sessions/{s.id}/play")
+    body = player.json()
+    assert [e["summary"] for e in body] == [
+        "A creature's Strike against a creature",
+        "A creature: ok",
+    ]
+    assert body[0]["actor_name"] == "A creature"
+    assert body[0]["data"] == {"target": "a creature", "total": 24}
+    assert "Goblin" not in player.text and "mayor" not in player.text
+
+
+async def test_the_dice_block_and_typed_chat_say_a_creature(
+    db: AsyncSession, campaign, gm_user
+):
+    s = await make_session(db, campaign, gm_user, recording_t0=T0)
+    await add_hidden(db, s)
+    evidence = await play_evidence.load(db, s)
+    dice = [text for _, text in evidence.dice]
+    assert dice == ["[00:00:10] A creature's Strike against a creature"]
+    assert "the mayor" not in play_evidence.dice_block(tuple(dice))
+    [segment] = play_evidence.typed_chat_segments(evidence, None)
+    assert segment["speaker"] == "[typed] A creature"
+    assert segment["text"] == "ok"
+    assert "Goblin" not in str(evidence.lines)
 
 
 # ── D358: typed chat ─────────────────────────────────────────────────────────

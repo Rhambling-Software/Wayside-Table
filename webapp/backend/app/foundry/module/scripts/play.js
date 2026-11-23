@@ -75,7 +75,8 @@ function d20Results(roll) {
  *   nameOf(uuid)          the name of the document a UUID points at, or null
  *   nameSeen(uuid)        true only when the players can see that name in
  *                         Foundry (a visible token whose name is shown); a
- *                         name they can't see makes the event GM-only
+ *                         name they can't see is hidden in the event's public
+ *                         form (D366), the event itself stays public
  *   userName(id)          a Foundry user's name, or null
  *   currentUser()         { id, name, isGM }
  *   isGM(userId)          whether a Foundry user is a GM (marks each bookmark `by_gm`)
@@ -180,30 +181,65 @@ export function createPlay(deps) {
     staleTimer = null;
   }
 
-  /** The requested values, and whether any resolved name is one the players can't see. */
+  /** True when a UUID the adapter asked for is the speaking actor or its token. */
+  function isSpeaker(uuid, speaker) {
+    const parts = uuid.split(".");
+    const token = actorId(speaker?.token);
+    const actor = actorId(speaker?.actor);
+    const t = parts.indexOf("Token");
+    // A token's UUID: the same token only. Two unlinked tokens of one actor
+    // share the actor's id, so the actor id decides nothing here.
+    if (t >= 0) return token !== undefined && parts[t + 1] === token;
+    return actor !== undefined && parts.length === 2 && parts[0] === "Actor" && parts[1] === actor;
+  }
+
+  /** Whether the players can see a UUID's name; a failure counts as not seen. */
+  function seenBy(uuid) {
+    try { return typeof nameSeen === "function" && nameSeen(uuid) === true; } catch { return false; }
+  }
+
+  /** Whether the players can see the speaker's name: the token when the
+   *  message names one on a scene, else the actor. A speaker with neither (a
+   *  user typing as themselves) has no creature name to hide. */
+  function speakerSeen(speaker) {
+    const token = actorId(speaker?.token);
+    const scene = actorId(speaker?.scene);
+    const actor = actorId(speaker?.actor);
+    if (token && scene) return seenBy(`Scene.${scene}.Token.${token}`);
+    if (actor) return seenBy(`Actor.${actor}`);
+    return true;
+  }
+
+  /** The requested values, and the keys whose name the players can't see. */
   function read(message) {
     const values = {};
-    let hidden = false;
+    const hiddenNames = [];
     for (const { key, path } of fields) {
       let v;
       try { v = getProperty(message, path); } catch { continue; }
       if (v === undefined) continue;
       // A UUID is never sent: it becomes the name it points at, or nothing.
       if (typeof v === "string" && UUID_RE.test(v)) {
+        // The speaker as its own target (pf2e names the roller on a save):
+        // dropped before anything is asked of it, so it neither names nor
+        // hides the event.
+        if (isSpeaker(v, message.speaker)) continue;
         let name = null;
         try { name = nameOf(v); } catch { /* unresolved */ }
         if (typeof name !== "string" || !name) continue;
         // A hidden token, or one whose name the players can't see (a pf2e
-        // creature they haven't identified): the event is the GM's only.
-        let seen = false;
-        try { seen = typeof nameSeen === "function" && nameSeen(v) === true; } catch { seen = false; }
-        if (!seen) hidden = true;
+        // creature they haven't identified): the name is hidden in the public
+        // form, the event stays (D366).
+        if (!seenBy(v)) hiddenNames.push(key);
         v = name;
       }
+      // A path to an object (pf2e's `appliedDamage`) says only that it is
+      // there: the adapter reads it as a marker, and none of it is sent.
+      if (v !== null && typeof v === "object" && !Array.isArray(v)) v = true;
       const c = cleanValue(v);
       if (c.keep) values[key] = c.value;
     }
-    return { values, hidden };
+    return { values, hiddenNames };
   }
 
   function chatEvent(message) {
@@ -217,19 +253,21 @@ export function createPlay(deps) {
     }
     const flavor = plainText(message.flavor);
     const text = rolls.length === 0 ? plainText(message.content) : "";
-    const { values, hidden } = read(message);
+    const { values, hiddenNames } = read(message);
+    const actor = plainText(message.speaker?.alias, NAME_MAX) || undefined;
+    if (actor && !speakerSeen(message.speaker)) hiddenNames.unshift("actor");
     if (rolls.length === 0 && !text && !flavor && Object.keys(values).length === 0) return null;
     const private_ = message.blind === true || (Array.isArray(message.whisper) && message.whisper.length > 0);
     const author = message.author ?? message.user;
-    return {
+    const event = {
       id: `chat:${message.id}`,
       kind_hint: rolls.length > 0 ? "roll" : "chat",
       // When the holder saw it, on the holder's clock: a message's own
       // timestamp is set by whoever created it, and a player's clock (or a
       // player) could put it anywhere in the session.
       at: now(),
-      audience: private_ || hidden ? "gm" : "public",
-      actor: plainText(message.speaker?.alias, NAME_MAX) || undefined,
+      audience: private_ ? "gm" : "public",
+      actor,
       // The speaking actor's plain Foundry id (never a UUID), so the server can
       // tie a typed line to a member's linked character, for erasure.
       actor_id: actorId(message.speaker?.actor),
@@ -239,6 +277,8 @@ export function createPlay(deps) {
       rolls,
       values,
     };
+    if (hiddenNames.length > 0) event.hidden_names = hiddenNames;
+    return event;
   }
 
   function combatEvent(combat, suffix, hint, extra = {}) {
@@ -329,13 +369,16 @@ export function createPlay(deps) {
         const turn = whole(combat.turn);
         const c = combat.combatant;
         const who = plainText(c?.name, NAME_MAX) || undefined;
-        // A hidden combatant, or one whose token name the players can't see,
-        // makes its turn the GM's only.
-        let hiddenTurn = c?.hidden === true;
-        try { if (c?.token?.playersCanSeeName === false) hiddenTurn = true; } catch { hiddenTurn = true; }
-        const e = combatEvent(combat, `r${round}t${turn}`, "turn", {
-          round, turn, actor: who, audience: hiddenTurn ? "gm" : "public",
-        });
+        // A hidden combatant's turn is the GM's only. A visible one whose
+        // token name the players can't see stays public, with its name hidden
+        // in the public form (D366).
+        let hiddenTurn = false;
+        try { hiddenTurn = c?.hidden === true || c?.token?.hidden === true; } catch { hiddenTurn = true; }
+        let nameHidden = false;
+        try { nameHidden = c?.token?.playersCanSeeName === false; } catch { nameHidden = true; }
+        const extra = { round, turn, actor: who, audience: hiddenTurn ? "gm" : "public" };
+        if (nameHidden && who) extra.hidden_names = ["actor"];
+        const e = combatEvent(combat, `r${round}t${turn}`, "turn", extra);
         if (e) push(e);
       }
     },

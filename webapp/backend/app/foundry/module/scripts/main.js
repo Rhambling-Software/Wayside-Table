@@ -235,7 +235,9 @@ function makePlay(log, canSend, send) {
       const shown = (t) => Boolean(t) && !t.hidden && t.playersCanSeeName !== false;
       if (doc.documentName === "Token") return shown(doc);
       const tokens = (doc.getActiveTokens?.() ?? []).map((t) => t?.document ?? t);
-      if (tokens.length === 0) return false;
+      // No token on the scene: a player's character is still a name the table
+      // knows (it can speak from the sidebar); any other actor is not seen.
+      if (tokens.length === 0) return doc.hasPlayerOwner === true;
       return tokens.every((t) => shown(t) && t.name === doc.name);
     },
     userName: (id) => game.users.get(id)?.name ?? null,

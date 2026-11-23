@@ -181,3 +181,10 @@ class FoundryAdapter(Protocol):
         does not recognise it (the generic reading is used then). Tolerant of
         anything missing or of the wrong type."""
         ...
+
+    def is_system_message(self, raw: dict[str, Any]) -> bool:
+        """Optional. True when the message was written by the game system, not
+        a person (pf2e's "X takes 4 damage."), judged from the marker paths
+        ``play_fields`` declared. Such a message is never stored as ``chat``.
+        An adapter without it has no markers."""
+        ...

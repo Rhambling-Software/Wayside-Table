@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign_character import CampaignCharacter
 from app.models.foundry import FoundryEvent
 from app.models.session import Session
-from app.services.foundry_play import timeline_offset
+from app.services.foundry_play import public_view, timeline_offset
 
 TYPED_PREFIX = "[typed] "
 
@@ -119,16 +119,18 @@ async def load(db: AsyncSession, session: Session) -> PlayEvidence:
         offset = timeline_offset(row.at, session)
         if offset is None:
             continue
-        data = row.data if isinstance(row.data, dict) else {}
+        # The public form only: a creature the players can't see is "a creature"
+        # here too, because players read what these outputs feed (D366).
+        summary, actor_name, data = public_view(row)
         outcome = data.get("outcome")
         text = data.get("text")
         evidence.lines.append(
             PlayLine(
                 offset_s=offset,
                 kind=row.kind,
-                actor_name=row.actor_name,
+                actor_name=actor_name,
                 user_name=row.user_name,
-                summary=row.summary,
+                summary=summary,
                 outcome=outcome if isinstance(outcome, str) else None,
                 text=text if isinstance(text, str) else None,
                 actor_document_id=row.actor_document_id,

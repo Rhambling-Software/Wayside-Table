@@ -463,34 +463,111 @@ test("each bookmark says whether a GM made it, from the world and not the payloa
   assert.equal(b.by_gm, false);
 });
 
-test("a target name the players can't see makes the event GM-only", () => {
+const TARGET = [{ key: "target", path: "flags.pf2e.context.target.actor" }];
+
+test("a target name the players can't see is flagged hidden, and the event stays public (D366)", () => {
   const env = setup({ names: { "Actor.t1": "Doppelganger (the mayor)" }, seen: {} });
-  env.on([{ key: "target", path: "flags.pf2e.context.target.actor" }]);
+  env.on(TARGET);
   env.play.onChat(message());
   env.tick();
   const [e] = events(env);
   assert.equal(e.values.target, "Doppelganger (the mayor)");
-  assert.equal(e.audience, "gm");
+  assert.deepEqual(e.hidden_names, ["target"]);
+  assert.equal(e.audience, "public");
 });
 
-test("a visible target leaves a public roll public", () => {
+test("a visible target leaves a public roll public with nothing hidden", () => {
   const env = setup();
-  env.on([{ key: "target", path: "flags.pf2e.context.target.actor" }]);
+  env.on(TARGET);
   env.play.onChat(message());
   env.tick();
   assert.equal(events(env)[0].audience, "public");
+  assert.equal("hidden_names" in events(env)[0], false);
 });
 
-test("a hidden combatant's turn, or one whose name players can't see, is GM-only", () => {
+test("a target that is the speaking actor is dropped: it neither names nor hides the event", () => {
+  // An actor with no token makes nameSeen false; as the roller it must not count.
+  const env = setup({ names: { "Actor.abc": "Mira" }, seen: { "Actor.abc": true, "Scene.sc.Token.tk": true } });
+  env.on(TARGET);
+  env.play.onChat(message({
+    speaker: { alias: "Mira", actor: "abc" },
+    flags: { pf2e: { context: { type: "saving-throw", target: { actor: "Actor.abc" } } } },
+  }));
+  env.play.onChat(message({
+    id: "m2", speaker: { alias: "Mira", actor: "abc", token: "tk", scene: "sc" },
+    flags: { pf2e: { context: { type: "saving-throw", target: { actor: "Scene.sc.Token.tk.Actor.abc" } } } },
+  }));
+  env.tick();
+  for (const e of events(env)) {
+    assert.equal("target" in e.values, false);
+    assert.equal("hidden_names" in e, false);
+    assert.equal(e.audience, "public");
+  }
+});
+
+test("another token of the speaker's actor is a real target", () => {
+  const env = setup({ names: { "Scene.sc.Token.t2.Actor.abc": "Goblin B" }, seen: { "Scene.sc.Token.t2.Actor.abc": true, "Scene.sc.Token.t1": true } });
+  env.on(TARGET);
+  env.play.onChat(message({
+    speaker: { alias: "Goblin A", actor: "abc", token: "t1", scene: "sc" },
+    flags: { pf2e: { context: { type: "attack-roll", target: { actor: "Scene.sc.Token.t2.Actor.abc" } } } },
+  }));
+  env.tick();
+  assert.equal(events(env)[0].values.target, "Goblin B");
+});
+
+test("a speaker whose token the players can't see is hidden by name, the event stays public", () => {
+  const env = setup({ seen: { "Actor.t1": true } });
+  env.on(TARGET);
+  env.play.onChat(message({ speaker: { alias: "Goblin", actor: "g1", token: "tk", scene: "sc" } }));
+  env.tick();
+  const [e] = events(env);
+  assert.equal(e.actor, "Goblin");
+  assert.deepEqual(e.hidden_names, ["actor"]);
+  assert.equal(e.audience, "public");
+});
+
+test("a visible speaker with a hidden target, then both hidden", () => {
+  const env = setup({ names: { "Actor.t1": "Shade" }, seen: { "Scene.sc.Token.tk": true } });
+  env.on(TARGET);
+  env.play.onChat(message({ speaker: { alias: "Mira", actor: "m1", token: "tk", scene: "sc" } }));
+  env.play.onChat(message({ id: "m2", speaker: { alias: "Goblin", actor: "g1", token: "tk2", scene: "sc" } }));
+  env.tick();
+  const [a, b] = events(env);
+  assert.deepEqual(a.hidden_names, ["target"]);
+  assert.deepEqual(b.hidden_names, ["actor", "target"]);
+});
+
+test("a speaker with no token is judged by its actor", () => {
+  const env = setup({ seen: { "Actor.g1": true, "Actor.t1": true } });
+  env.on(TARGET);
+  env.play.onChat(message({ speaker: { alias: "Goblin", actor: "g1" } }));
+  env.play.onChat(message({ id: "m2", speaker: { alias: "Ogre", actor: "o1" } }));
+  env.tick();
+  const [a, b] = events(env);
+  assert.equal("hidden_names" in a, false);
+  assert.deepEqual(b.hidden_names, ["actor"]);
+});
+
+test("a whisper stays GM-only whatever the names", () => {
+  const env = setup();
+  env.on(TARGET);
+  env.play.onChat(message({ whisper: ["u1"] }));
+  env.tick();
+  assert.equal(events(env)[0].audience, "gm");
+});
+
+test("a hidden combatant's turn is GM-only; a visible token with a name the players can't see is public with the name flagged", () => {
   const env = setup();
   env.on();
   env.play.onCombatUpdate({ id: "c1", round: 1, turn: 0, combatant: { name: "Skell" } }, { turn: 0 });
   env.play.onCombatUpdate({ id: "c1", round: 1, turn: 1, combatant: { name: "The mayor", hidden: true } }, { turn: 1 });
   env.play.onCombatUpdate({ id: "c1", round: 1, turn: 2, combatant: { name: "Shade", token: { playersCanSeeName: false } } }, { turn: 2 });
+  env.play.onCombatUpdate({ id: "c1", round: 1, turn: 3, combatant: { name: "Wraith", hidden: true, token: { playersCanSeeName: false } } }, { turn: 3 });
   env.tick();
   assert.deepEqual(
-    events(env).map((e) => [e.actor, e.audience]),
-    [["Skell", "public"], ["The mayor", "gm"], ["Shade", "gm"]],
+    events(env).map((e) => [e.actor, e.audience, e.hidden_names]),
+    [["Skell", "public", undefined], ["The mayor", "gm", undefined], ["Shade", "public", ["actor"]], ["Wraith", "gm", ["actor"]]],
   );
 });
 

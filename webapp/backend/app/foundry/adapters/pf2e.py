@@ -210,6 +210,11 @@ PLAY_FIELDS: tuple[PlayField, ...] = (
     PlayField("target", "flags.pf2e.context.target.actor"),
     PlayField("label", "flags.pf2e.context.title"),
     PlayField("damage_type", "rolls.0.options.damage.damage.base.0.damageType"),
+    # Markers (#1415): a path to an object, read by the module as ``true`` when
+    # it is there and nothing more. They tell a system message from a line a
+    # person wrote; see ``is_system_message``.
+    PlayField("applied_damage", "flags.pf2e.appliedDamage"),
+    PlayField("context", "flags.pf2e.context"),
 )
 
 #: pf2e's ``flags.pf2e.context.type`` to our event kind.
@@ -311,6 +316,17 @@ class Pf2eAdapter:
 
     def play_fields(self) -> list[PlayField]:
         return list(PLAY_FIELDS)
+
+    def is_system_message(self, raw: dict[str, Any]) -> bool:
+        """pf2e writes "X takes 4 damage." itself (``flags.pf2e.appliedDamage``),
+        and other cards that carry ``flags.pf2e.context`` yet no roll. A person's
+        chat line has neither."""
+        values = raw.get("values") if isinstance(raw, dict) else None
+        if not isinstance(values, dict):
+            return False
+        if values.get("applied_damage") is True:
+            return True
+        return values.get("context") is True and not raw.get("rolls")
 
     def play_event(self, raw: dict[str, Any]) -> PlayEvent | None:
         if not isinstance(raw, dict):
