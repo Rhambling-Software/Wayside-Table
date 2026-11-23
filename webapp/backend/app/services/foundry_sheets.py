@@ -44,6 +44,7 @@ from app.models.sheet import CharacterSheet
 from app.models.user import User
 from app.reference import search_service
 from app.services import foundry_push
+from app.services.audience_service import Viewer
 from app.services import sheet_definitions_service as defs
 from app.services import sheet_import
 from app.services import sheet_service as S
@@ -813,7 +814,9 @@ async def _write_play(db, campaign_id, sheet, character, actor, link, now) -> bo
         entry=entry,
         campaign=campaign,
         roster=None,  # type: ignore[arg-type]
-        viewer=None,  # type: ignore[arg-type]
+        # Nobody reads what this writes; apply_resources builds a reader for its
+        # answer all the same, and a GM's sees everything.
+        viewer=Viewer(user_id=uuid.UUID(int=0), is_member=True, is_gm=True),
         user=None,  # type: ignore[arg-type]
         is_owner=False,
         access=S.Access(role="system", can_rest=True),
@@ -1099,20 +1102,24 @@ async def queue_hero_reset(
     """Queue the ``set_play`` for one session's hero point reset. One per
     character at a time (the queue's unique index); the caller's transaction."""
     now = now or utcnow()
-    if (
-        await foundry_push._active_command(
-            db, campaign_id, SOURCE_TYPE, character.id, PLAY_INDEX
-        )
-        is not None
-    ):
+    payload = C.hero_reset_command(
+        character.foundry_document_id, value, str(session_id)
+    )
+    waiting = await foundry_push._active_command(
+        db, campaign_id, SOURCE_TYPE, character.id, PLAY_INDEX
+    )
+    if waiting is not None:
+        # A reset still waiting for a closed world is the older session's: the
+        # newer one replaces it (one waiting reset per character).
+        if waiting.status == "queued" and waiting.payload != payload:
+            waiting.payload = payload
+            await db.flush()
         return False
     db.add(
         FoundryCommand(
             campaign_id=campaign_id,
             kind="set_play",
-            payload=C.hero_reset_command(
-                character.foundry_document_id, value, str(session_id)
-            ),
+            payload=payload,
             source_type=SOURCE_TYPE,
             source_id=character.id,
             source_index=PLAY_INDEX,

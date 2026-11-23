@@ -929,7 +929,11 @@ floored and the half is exposed; that a created `character` with
 `manual: true` shows the typed modifiers; that a prepared entry's
 `expended` is true only when spent.
 
-## Open questions for the owner
+## Decided (Q279 (a), owner, 2026-11-24: all seven as recommended, D369)
+
+The seven questions below were answered exactly as recommended, and are recorded
+as **D369**; the requirements at the top of this document are **D367**. The text
+is kept as it was asked.
 
 1. **Who owns the actor Quest Board creates?** The module never writes
    ownership (a standing rule), so a created character is the GM's until
@@ -974,3 +978,48 @@ floored and the half is exposed; that a created `character` with
    speaks these frames (`CHARACTER_MIN_MODULE`). Recommended: ship it with
    v5.0.x's module and let a campaign on an older one see the one-line "Update
    the module"; no compatibility shim for the NPC-only module.
+
+## As built (2026-11-24)
+
+Where the build differs from the design above, and what was confirmed.
+
+- **The link's source id is the character's, not the sheet's.** A character with
+  no page can still be linked and read in (the sheet is made from Foundry's),
+  and erasure follows the character. `foundry_links.source_type =
+  'character_sheet'`, `source_id` = `campaign_characters.id`, `source_index` 0
+  for the build and 1 for play commands.
+- **The migration is `c9006a1b2c3d`, revising `c8005a1b2c3d`.** Besides the
+  columns listed it widens the two `source_type` CHECKs, the command `kind`
+  CHECK, `foundry_link_source` (`sent`) and the version `kind` (`foundry`).
+- **The fixtures are eight actors, about 245 KB** (Feiya 1 and 5, Seelah 1 and
+  5, Samo 1 and 5, Kyra 7, Seoni 5), not 50 KB. Not every item has a compendium
+  source (Kyra's feats and spells carry none), so matching falls back to the
+  slug and then the name, as designed.
+- **Seelah 1 to 5, as the importer reads it:** six chosen feats, two class
+  features (Blessing of the Devoted, Weapon Expertise), plus Blessed Shield,
+  which another feature granted and is therefore derived and not read; a
+  half-plate, a shield and a longbow added, a scale mail, a steel shield and a
+  shortbow removed. A deity can itself be a granted item (Seelah's is), and is
+  read all the same.
+- **The three sources of truth in pf2e were read from `pf2e.mjs` on foundry-dev
+  (8.7.0):**
+  1. a level change on an actor with a class runs `class.createGrantedItems({level})`
+     in the actor's `_preUpdate` and creates the class features of the levels
+     gained, so a module `update({"system.details.level.value": n})` needs no
+     fallback;
+  2. `_stats.compendiumSource` is a real property of every embedded item
+     (pf2e's own `sourceId` getter reads `_stats.duplicateSource ??
+     _stats.compendiumSource`), so the module's path works;
+  3. `system.abilities.<k>.mod` keeps the half point (`.5`) and clamps to -5..10,
+     with `base` the truncated value, so "floor, and `.5` is partial" is right.
+- **Watch frame.** One request, `watch`, carries both specs (`play` and
+  `build`), and is re-sent on becoming the holder and on a Refresh. The create
+  command carries its own `read` spec so its result can report the actor back
+  without a prior watch.
+- **Not done, and why:**
+  - The hero point reset command is replaced, not dropped, by a newer session's
+    (the unique index allows one waiting `set_play` per character); a reset
+    left waiting from a session that has ended still applies when the world
+    opens.
+  - A prepared spell's `expended` flag and a consumable's count follow the
+    design but were not seen on a live actor: see the owner's re-test list.

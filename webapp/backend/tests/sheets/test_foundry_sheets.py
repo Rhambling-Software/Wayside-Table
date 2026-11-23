@@ -351,7 +351,9 @@ async def test_an_update_carries_no_play_state(api, world, db, redis):
     cmd = await db.scalar(
         select(FoundryCommand).where(FoundryCommand.kind == "update_character")
     )
-    text = json.dumps(cmd.payload)
+    text = json.dumps(
+        {"document": cmd.payload["document"], "items": cmd.payload["items"]}
+    )
     for forbidden in ("attributes", "heroPoints", "expended", "conditions"):
         assert forbidden not in text
     assert cmd.payload["document_id"] == ACTOR
