@@ -1,0 +1,1 @@
+- **[webapp] Admin can list "Trusted Foundry hosts" so portraits arrive from a Foundry on a home network (#1428).** Under Admin, Discord, Foundry. Only the exact host the world was paired from, and only when listed, may be on a private address; cloud-metadata addresses are always refused.

@@ -513,6 +513,54 @@ async def set_import_limit(
     return _import_limit_payload(mb)
 
 
+# ── Trusted Foundry hosts (#1428) ──────────────────────────────────────────────
+
+
+class FoundryHostsRequest(BaseModel):
+    hosts: list[str]
+
+
+@router.get("/admin/settings/foundry-hosts", status_code=status.HTTP_200_OK)
+async def get_foundry_hosts(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Foundry servers on the administrator's own network that character
+    portraits may be fetched from."""
+    from app.services import settings_service
+
+    return {"hosts": await settings_service.get_foundry_trusted_hosts(db)}
+
+
+@router.put("/admin/settings/foundry-hosts", status_code=status.HTTP_200_OK)
+async def set_foundry_hosts(
+    data: FoundryHostsRequest,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Replace the list. A bad entry refuses the whole list."""
+    from app.services import audit_service, settings_service
+
+    try:
+        hosts = settings_service.validate_foundry_trusted_hosts(data.hosts)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from None
+    await settings_service.set_setting(
+        db, settings_service.KEY_FOUNDRY_TRUSTED_HOSTS, {"hosts": hosts}
+    )
+    await audit_service.log_event(
+        db,
+        event="admin.settings.foundry_hosts.updated",
+        description="Trusted Foundry hosts updated",
+        actor_id=current_user.id,
+        context={"count": len(hosts)},
+    )
+    await db.commit()
+    return {"hosts": hosts}
+
+
 # ── Data retention policy (#119) ───────────────────────────────────────────────
 
 

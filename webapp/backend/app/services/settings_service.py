@@ -76,6 +76,7 @@ someone else's behalf. A visible failure is the better half of that trade.
 
 import logging
 import os
+import re
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -1329,6 +1330,56 @@ async def get_trash_retention_days(db: AsyncSession) -> int:
     if value and isinstance(value.get("days"), int):
         return max(_MIN_TRASH_RETENTION_DAYS, value["days"])
     return max(_MIN_TRASH_RETENTION_DAYS, _DEFAULT_TRASH_RETENTION_DAYS)
+
+
+KEY_FOUNDRY_TRUSTED_HOSTS = "foundry_trusted_hosts"
+FOUNDRY_TRUSTED_HOSTS_MAX = 20
+_TRUSTED_HOST_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?$"
+)
+
+
+def validate_foundry_trusted_hosts(raw) -> list[str]:
+    """The list of hosts as it is stored: lower case, ``host`` or ``host:port``,
+    no scheme, path or wildcard, no duplicates, at most 20, each at most 253
+    characters. Raises ``ValueError`` in words an administrator can act on."""
+    if not isinstance(raw, list):
+        raise ValueError("Give the hosts as a list.")
+    hosts: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            raise ValueError("Each host must be text.")
+        host = item.strip().lower()
+        if not host:
+            continue
+        name = host.rsplit(":", 1)[0] if ":" in host else host
+        port = host.rsplit(":", 1)[1] if ":" in host else None
+        if (
+            len(name) > 253
+            or not _TRUSTED_HOST_RE.match(host)
+            or ".." in host
+            or (port is not None and not 0 < int(port) < 65536)
+        ):
+            raise ValueError(
+                "Each host is a name like foundry.lan or foundry.lan:30000, "
+                "with no https://, path or *."
+            )
+        if host not in hosts:
+            hosts.append(host)
+    if len(hosts) > FOUNDRY_TRUSTED_HOSTS_MAX:
+        raise ValueError(f"At most {FOUNDRY_TRUSTED_HOSTS_MAX} hosts.")
+    return hosts
+
+
+async def get_foundry_trusted_hosts(db: AsyncSession) -> list[str]:
+    """Hosts an administrator trusts for Foundry portraits on their own
+    network; empty unless set. A stored value that no longer validates reads
+    as empty rather than widening anything."""
+    value = await get_setting(db, KEY_FOUNDRY_TRUSTED_HOSTS)
+    try:
+        return validate_foundry_trusted_hosts((value or {}).get("hosts", []))
+    except ValueError:
+        return []
 
 
 def clamp_campaign_import_limit_mb(mb: int) -> int:

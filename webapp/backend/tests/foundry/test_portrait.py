@@ -13,7 +13,7 @@ from app.models.campaign_character import CampaignCharacter
 from app.models.foundry import FoundryWorld
 from app.models.lore_entry import LoreEntry, LoreType
 from app.services import foundry_link, foundry_members, image_service
-from tests.foundry.conftest import FakeSocket, hello_msg, pair_msg, until
+from tests.foundry.conftest import FakeSocket, hello_msg, make_world, pair_msg, until
 from tests.foundry.test_journals import page
 from tests.foundry.test_socket import _rows
 from tests.foundry.test_members import KEYS, add_character, sent_actor
@@ -100,6 +100,17 @@ def test_validate_snapshot_keeps_a_capped_img():
 
 
 async def linked_page(db, campaign, user, source="gm", **kw):
+    world = (
+        await db.execute(
+            select(FoundryWorld)
+            .where(FoundryWorld.campaign_id == campaign.id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if world is None:
+        world = await make_world(db, campaign, user)
+    world.origin = ORIGIN
+    await db.flush()
     entry = await page(
         db, campaign, entry_type=LoreType.player_character, title="Skell Eton", **kw
     )
@@ -225,7 +236,7 @@ def wire(monkeypatch, media_root, same_task_session):
         return _streamed(state["handler"](request))
 
     monkeypatch.setattr(
-        image_service, "_guarded_transport", lambda: httpx.MockTransport(handler)
+        image_service, "_guarded_transport", lambda **k: httpx.MockTransport(handler)
     )
     return state
 
@@ -369,6 +380,98 @@ async def test_a_private_address_is_refused_even_for_the_origin_itself(
     assert not await foundry_members.set_portrait(entry.id, pf2e_campaign.id, URL, HOST)
     assert wire["requests"] == []
     assert not await fresh(db, entry)
+
+
+async def trust(db, *hosts):
+    from app.services import settings_service
+
+    await settings_service.set_setting(
+        db, settings_service.KEY_FOUNDRY_TRUSTED_HOSTS, {"hosts": list(hosts)}
+    )
+
+
+async def test_a_listed_host_may_be_on_the_home_network(
+    db, pf2e_campaign, gm_user, wire
+):
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
+    await trust(db, HOST)
+    wire["dns"][HOST] = "192.168.1.30"
+    wire["handler"] = ok(_png())
+    assert await foundry_members.set_portrait(entry.id, pf2e_campaign.id, URL, HOST)
+    assert await fresh(db, entry)
+
+
+async def test_an_unlisted_private_host_is_still_refused(
+    db, pf2e_campaign, gm_user, wire
+):
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
+    await trust(db, "other.example.org")
+    wire["dns"][HOST] = "192.168.1.30"
+    wire["handler"] = ok(_png())
+    assert not await foundry_members.set_portrait(entry.id, pf2e_campaign.id, URL, HOST)
+    assert wire["requests"] == []
+
+
+async def test_a_listed_host_is_not_the_worlds_origin_so_it_is_refused(
+    db, pf2e_campaign, gm_user, wire
+):
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
+    await trust(db, HOST)
+    world = (await _rows_world(db))[0]
+    world.origin = "https://elsewhere.example.org"
+    await db.flush()
+    wire["dns"][HOST] = "192.168.1.30"
+    wire["handler"] = ok(_png())
+    assert not await foundry_members.set_portrait(entry.id, pf2e_campaign.id, URL, HOST)
+    assert wire["requests"] == []
+
+
+async def _rows_world(db):
+    return (
+        (
+            await db.execute(
+                select(FoundryWorld).execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+@pytest.mark.parametrize(
+    "ip", ["169.254.169.254", "169.254.170.2", "fd00:ec2::254", "::ffff:169.254.169.254"]
+)
+async def test_a_metadata_address_is_refused_even_when_listed(
+    db, pf2e_campaign, gm_user, wire, ip
+):
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
+    await trust(db, HOST)
+    wire["dns"][HOST] = ip
+    wire["handler"] = ok(_png())
+    assert not await foundry_members.set_portrait(entry.id, pf2e_campaign.id, URL, HOST)
+    assert wire["requests"] == []
+
+
+async def test_the_connection_may_only_go_to_the_listed_hosts_own_address(
+    monkeypatch,
+):
+    dns = {"lan.test": "192.168.1.30", "evil.test": "192.168.1.31", "m.test": "169.254.169.254"}
+    monkeypatch.setattr(
+        "app.services.image_service.socket.getaddrinfo", _addresses(dns)
+    )
+    backend = image_service._GuardedBackend("lan.test")
+    reached = []
+
+    async def connect(host, port, **kw):
+        reached.append(host)
+        return object()
+
+    monkeypatch.setattr(backend._inner, "connect_tcp", connect)
+    assert await backend.connect_tcp("lan.test", 443) is not None
+    assert reached == ["192.168.1.30"]
+    for other in ("evil.test", "m.test"):
+        with pytest.raises(image_service.ImageError):
+            await backend.connect_tcp(other, 443)
 
 
 async def test_not_an_image_is_refused(db, pf2e_campaign, gm_user, wire):

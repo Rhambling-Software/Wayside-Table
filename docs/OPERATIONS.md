@@ -98,6 +98,16 @@ close an idle connection in under a minute. The module is served with your
 `APP_URL`, so set that to the public `https://` address: a Foundry page on
 `https` cannot open a plain `ws://` connection.
 
+**Foundry portraits on a home network (#1428).** A linked character's Foundry
+portrait becomes its wiki page's picture when the page has none. Quest Board
+fetches it only from the https origin the world was paired from, and refuses
+private and loopback addresses. If your Foundry is on your own network
+(`foundry.lan` and the like), list its host under Admin → Discord → Foundry
+("Trusted Foundry hosts", one `host` or `host:port` per line): that exact host
+may then resolve to a private address, and nothing else may. Cloud-metadata
+addresses are refused even when listed. A world paired before this release has
+no recorded origin until it is paired again.
+
 #### Anonymous submissions and your logs
 
 Table rules & safety lets anyone in a campaign send the GMs a suggestion or a

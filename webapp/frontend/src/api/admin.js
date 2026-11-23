@@ -93,6 +93,25 @@ export const saveImportLimit = (mb) =>
     errorMessage: "Could not save the import limit",
   });
 
+// ── Trusted Foundry hosts (#1428) ───────────────────────────────────────────
+//
+// `{ hosts: [...] }`. The server refuses the whole list with a 422 and a
+// sentence when an entry is not a plain host name.
+
+export const fetchFoundryHosts = (options = {}) =>
+  request("/api/admin/settings/foundry-hosts", {
+    ...options,
+    cache: false,
+    errorMessage: "Could not read the trusted Foundry hosts",
+  });
+
+export const saveFoundryHosts = (hosts) =>
+  request("/api/admin/settings/foundry-hosts", {
+    method: "PUT",
+    body: JSON.stringify({ hosts }),
+    errorMessage: "Could not save the trusted Foundry hosts",
+  });
+
 // ── Campaigns, instance-wide (ADMIN-2, API-014/015) ─────────────────────────
 
 // `includeDeleted` also lists the campaigns in the bin (they come back with

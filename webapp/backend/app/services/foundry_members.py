@@ -31,7 +31,7 @@ from app.models.campaign_character import CampaignCharacter
 from app.models.foundry import FoundryActor, FoundryWorld
 from app.models.lore_entry import LoreEntry
 from app.models.user import User
-from app.services import foundry_push, image_service, media_limits
+from app.services import foundry_push, image_service, media_limits, settings_service
 
 logger = logging.getLogger(__name__)
 
@@ -301,17 +301,30 @@ async def set_portrait(
     )
     async with task_session() as db:
         found = await db.scalar(select(LoreEntry.id).where(*live, empty))
-        added_by = await db.scalar(
-            select(FoundryWorld.paired_by_user_id).where(
-                FoundryWorld.campaign_id == campaign_id
+        world = (
+            await db.execute(
+                select(FoundryWorld.paired_by_user_id, FoundryWorld.origin).where(
+                    FoundryWorld.campaign_id == campaign_id
+                )
             )
-        )
-    if found is None:
+        ).first()
+        trusted = await settings_service.get_foundry_trusted_hosts(db)
+    if found is None or world is None:
         return False
+    added_by, world_origin = world
+    # A private address is allowed only for the host the pairing bound, and
+    # only when an administrator listed that exact host. Decided here, from
+    # stored values, never from what the task was handed or the module sent.
+    bound = socket_origin(world_origin)
+    private_host = None
+    if bound is not None and bound[1] == host and host in trusted:
+        private_host = host.split(":", 1)[0]
     # Nothing a reader is served changes until the page is claimed: the
     # picture is checked and re-encoded into a staging file first.
     try:
-        data = await image_service.fetch_remote_image(url, only_host=host)
+        data = await image_service.fetch_remote_image(
+            url, only_host=host, allow_private_host=private_host
+        )
         staged, ext, version = await image_service.run_off_loop(
             image_service.stage_picture, data
         )
