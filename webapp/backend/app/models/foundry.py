@@ -53,6 +53,9 @@ class FoundryWorld(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    origin: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """``https://host[:port]`` as reported when a GM paired the world (#1428):
+    the only place a portrait is fetched from. None until (re)paired."""
 
 
 class FoundryToken(Base):

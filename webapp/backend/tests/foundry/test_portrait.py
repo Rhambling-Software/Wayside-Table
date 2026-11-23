@@ -8,9 +8,13 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from app.models.campaign_character import CampaignCharacter
+from app.models.foundry import FoundryWorld
 from app.models.lore_entry import LoreEntry, LoreType
-from app.services import foundry_members, image_service
+from app.services import foundry_link, foundry_members, image_service
+from tests.foundry.conftest import FakeSocket, hello_msg, pair_msg, until
 from tests.foundry.test_journals import page
+from tests.foundry.test_socket import _rows
 from tests.foundry.test_members import KEYS, add_character, sent_actor
 from tests.wiki.test_pictures_and_files import (
     PUBLIC,
@@ -94,7 +98,7 @@ def test_validate_snapshot_keeps_a_capped_img():
 # ── Which pages are asked for ────────────────────────────────────────────────
 
 
-async def linked_page(db, campaign, user, **kw):
+async def linked_page(db, campaign, user, source="gm", **kw):
     entry = await page(
         db, campaign, entry_type=LoreType.player_character, title="Skell Eton", **kw
     )
@@ -105,41 +109,97 @@ async def linked_page(db, campaign, user, **kw):
         "Skell Eton",
         lore_entry_id=entry.id,
         foundry_document_id="A1",
-        foundry_link_source="gm",
+        foundry_link_source=source,
     )
     return entry, char
 
 
-def actors(img="worlds/w/a.png"):
+def actors(img="worlds/w/a.png", owners=("Someone",)):
     return foundry_members.validate_snapshot(
-        {"actors": [sent_actor("A1", img=img)]}, KEYS
+        {"actors": [sent_actor("A1", img=img, owners=list(owners))]}, KEYS
     )
 
 
-async def test_a_linked_page_without_a_picture_is_asked_for(db, pf2e_campaign, gm_user):
+async def jobs(db, campaign, snapshot=None, stored=ORIGIN, live=ORIGIN):
+    return await foundry_members.portrait_jobs(
+        db, campaign.id, snapshot or actors(), stored, live
+    )
+
+
+async def test_a_gm_linked_page_without_a_picture_is_asked_for(
+    db, pf2e_campaign, gm_user
+):
     entry, _ = await linked_page(db, pf2e_campaign, gm_user)
-    jobs = await foundry_members.portrait_jobs(db, pf2e_campaign.id, actors(), ORIGIN)
-    assert [(j[0], j[1]) for j in jobs] == [
+    got = await jobs(db, pf2e_campaign)
+    assert [(j[0], j[1]) for j in got] == [
         (entry.id, "https://foundry.example.org/worlds/w/a.png")
     ]
 
 
 async def test_a_page_with_a_picture_is_never_asked_for(db, pf2e_campaign, gm_user):
     await linked_page(db, pf2e_campaign, gm_user, image_url="/api/chosen")
-    assert (
-        await foundry_members.portrait_jobs(db, pf2e_campaign.id, actors(), ORIGIN)
-        == []
-    )
+    assert await jobs(db, pf2e_campaign) == []
 
 
 async def test_a_foreign_origin_is_not_asked_for(db, pf2e_campaign, gm_user):
     await linked_page(db, pf2e_campaign, gm_user)
-    assert (
-        await foundry_members.portrait_jobs(
-            db, pf2e_campaign.id, actors("https://evil.example.com/a.png"), ORIGIN
+    snap = actors("https://evil.example.com/a.png")
+    assert await jobs(db, pf2e_campaign, snap) == []
+
+
+async def test_only_the_origin_a_gm_paired_is_used(db, pf2e_campaign, gm_user):
+    await linked_page(db, pf2e_campaign, gm_user)
+    # A world never paired with an origin fetches nothing.
+    assert await jobs(db, pf2e_campaign, stored=None) == []
+    # A socket now claiming another origin fetches nothing, and its host is
+    # never the one fetched from.
+    assert await jobs(db, pf2e_campaign, live="https://169.254.169.254") == []
+    assert await jobs(db, pf2e_campaign, live=None) == []
+
+
+async def test_an_automatic_link_needs_the_players_own_actor_ownership(
+    db, pf2e_campaign, player_user
+):
+    await linked_page(db, pf2e_campaign, player_user, source="auto")
+    assert await jobs(db, pf2e_campaign) == []
+    mine = actors(owners=[player_user.effective_display_name.upper()])
+    assert len(await jobs(db, pf2e_campaign, mine)) == 1
+
+
+async def test_a_gm_only_campaign_takes_portraits_from_gm_links_alone(
+    db, pf2e_campaign, player_user
+):
+    pf2e_campaign.media_add_mode = "gm_only"
+    await db.flush()
+    await linked_page(db, pf2e_campaign, player_user, source="auto")
+    mine = actors(owners=[player_user.effective_display_name])
+    assert await jobs(db, pf2e_campaign, mine) == []
+    char = (
+        await db.execute(
+            select(CampaignCharacter).execution_options(populate_existing=True)
         )
-        == []
-    )
+    ).scalar_one()
+    char.foundry_link_source = "gm"
+    await db.flush()
+    assert len(await jobs(db, pf2e_campaign, mine)) == 1
+
+
+async def test_a_pairing_binds_the_origin_and_a_hello_cannot_move_it(
+    env, campaign, gm_user
+):
+    code, _ = await foundry_link.create_pairing_code(env.redis, campaign.id, gm_user.id)
+    ws = FakeSocket()
+    env.start(ws, origin="https://Foundry.Example.org/")
+    ws.feed(pair_msg(code))
+    await until(lambda: "paired" in ws.types())
+    token = next(m for m in ws.sent if m["type"] == "paired")["token"]
+    assert (await _rows(env, FoundryWorld))[0].origin == ORIGIN
+
+    ws2 = FakeSocket()
+    env.start(ws2, origin="https://internal.example")
+    ws2.feed(hello_msg(token))
+    await until(lambda: len(ws2.sent) > 0)
+    assert (await _rows(env, FoundryWorld))[0].origin == ORIGIN
 
 
 # ── The worker ───────────────────────────────────────────────────────────────
@@ -183,7 +243,7 @@ async def fresh(db, entry):
 
 
 async def test_a_page_without_a_picture_gets_the_portrait(
-    db, pf2e_campaign, gm_user, wire
+    db, pf2e_campaign, gm_user, wire, media_root
 ):
     entry, _ = await linked_page(db, pf2e_campaign, gm_user)
     wire["handler"] = ok(_png())
@@ -191,6 +251,66 @@ async def test_a_page_without_a_picture_gets_the_portrait(
     assert (await fresh(db, entry)).startswith(
         f"/api/campaigns/{pf2e_campaign.id}/lore/{entry.id}/image"
     )
+    assert image_service.get_entry_image_path(pf2e_campaign.id, entry.id) is not None
+    row = (
+        await db.execute(
+            select(LoreEntry)
+            .where(LoreEntry.id == entry.id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    assert row.image_source_url == URL
+    assert row.image_fetched_at is not None and row.image_added_at is not None
+    assert staged_files(media_root) == []
+
+
+def staged_files(media_root):
+    staging = media_root / "private" / ".staging"
+    return list(staging.iterdir()) if staging.exists() else []
+
+
+async def test_a_picture_chosen_while_it_was_fetched_keeps_its_file_and_address(
+    db, pf2e_campaign, gm_user, wire, media_root, monkeypatch
+):
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
+    wire["handler"] = ok(_png())
+    real = image_service.stage_picture
+
+    def gm_uploads_meanwhile(data):
+        # The GM's upload lands after the fetch, before the claim.
+        image_service.save_uploaded_image(_png((9, 9)), pf2e_campaign.id, entry.id)
+        return real(data)
+
+    monkeypatch.setattr(image_service, "stage_picture", gm_uploads_meanwhile)
+    mine = image_service.get_entry_image_path(pf2e_campaign.id, entry.id)
+    assert mine is None
+    assert not await foundry_members.set_portrait(entry.id, pf2e_campaign.id, URL, HOST)
+    path = image_service.get_entry_image_path(pf2e_campaign.id, entry.id)
+    from PIL import Image
+
+    assert Image.open(path).size == (9, 9)
+    assert staged_files(media_root) == []
+    # No claim was made, so the address is untouched (the GM's route sets it).
+    assert not await fresh(db, entry)
+
+
+async def test_a_page_deleted_meanwhile_is_not_claimed(
+    db, pf2e_campaign, gm_user, wire, media_root, monkeypatch
+):
+    from datetime import datetime, timezone
+
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
+    wire["handler"] = ok(_png())
+    real = image_service.stage_picture
+
+    def trashed_meanwhile(data):
+        entry.deleted_at = datetime.now(timezone.utc)
+        return real(data)
+
+    monkeypatch.setattr(image_service, "stage_picture", trashed_meanwhile)
+    assert not await foundry_members.set_portrait(entry.id, pf2e_campaign.id, URL, HOST)
+    assert image_service.get_entry_image_path(pf2e_campaign.id, entry.id) is None
+    assert staged_files(media_root) == []
 
 
 async def test_a_page_with_a_picture_is_untouched_and_nothing_is_fetched(

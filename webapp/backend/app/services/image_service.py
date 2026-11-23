@@ -2161,6 +2161,35 @@ async def import_image_from_url(
     return await run_off_loop(_validate_and_save, data, campaign_id, entry_id)
 
 
+def stage_picture(data: bytes) -> tuple[Path, str, str]:
+    """Validate and re-encode *data* and write it to a file **outside** any
+    page's directory, so nothing a reader can be served changes (#1428).
+    Returns (staged path, extension, the picture's version for its address)."""
+    ext, clean_bytes = validate_and_reencode(data, max_pixels=PICTURE_MAX_PIXELS)
+    staging = Path(settings.media_root) / _PRIVATE_ROOT / ".staging"
+    staging.mkdir(parents=True, exist_ok=True)
+    path = staging / f"{uuid.uuid4().hex}{ext}"
+    path.write_bytes(clean_bytes)
+    return path, ext, hashlib.sha256(clean_bytes).hexdigest()[:12]
+
+
+def promote_staged(
+    staged: Path, ext: str, campaign_id: uuid.UUID, entry_id: uuid.UUID
+) -> bool:
+    """Move a staged picture into the page's directory, but only when the
+    page has no picture file at all (a file there is somebody else's, written
+    while this was staged, and is never replaced). Always consumes *staged*."""
+    try:
+        if get_entry_image_path(campaign_id, entry_id) is not None:
+            return False
+        dest_dir = _media_dir(campaign_id, entry_id)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        staged.replace(dest_dir / f"image{ext}")
+        return True
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def delete_image(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> None:
     """Remove all stored image files for a lore entry, private and legacy."""
     for dest_dir in (

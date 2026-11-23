@@ -633,6 +633,10 @@ class FoundrySession:
                         await db.flush()
                     else:
                         self._apply_world(existing, world, module_version)
+                    # The origin is bound here, by a GM's pairing code, and
+                    # nowhere else (#1428): a later socket cannot move it.
+                    bound = foundry_members.socket_origin(self.origin)
+                    existing.origin = bound[0] if bound else None
                     # Re-pairing replaces the same Foundry user's earlier token
                     # only when this code's user made it, or owns the campaign.
                     # foundry_user_id is client-supplied, so it must never let
@@ -978,18 +982,25 @@ class FoundrySession:
             linked = await foundry_members.store_snapshot(
                 db, ident.campaign_id, tok.world_id, actors, self._now()
             )
+            # Only the origin a GM's pairing recorded; the live header is
+            # compared with it, never trusted on its own.
             jobs = await foundry_members.portrait_jobs(
-                db, ident.campaign_id, actors, self.origin
+                db, ident.campaign_id, actors, ready.world.origin, self.origin
             )
+            charged_to = ready.world.paired_by_user_id
             await db.commit()
-        await self._queue_portraits(ident.campaign_id, jobs)
+        await self._queue_portraits(ident.campaign_id, charged_to, jobs)
         return len(actors), linked
 
-    async def _queue_portraits(self, campaign_id: uuid.UUID, jobs: list) -> None:
+    async def _queue_portraits(
+        self, campaign_id: uuid.UUID, user_id: uuid.UUID | None, jobs: list
+    ) -> None:
         """Hand each portrait to the worker (#1428): the fetch is never made on
-        the socket. A page already tried lately is not asked again. Failure to
-        queue is logged as a count, never the address."""
+        the socket. A page already tried lately is not asked again, and each
+        job is charged to the campaign's picture-fetch budget first; over it,
+        the rest are skipped. Failures are logged without the address."""
         from app.enqueue import enqueue
+        from app.services import media_limits
         from app.tasks.foundry_tasks import set_character_portrait
 
         for entry_id, url, host in jobs:
@@ -1001,6 +1012,13 @@ class FoundrySession:
                     ex=foundry_members.PORTRAIT_RETRY_SECONDS,
                 )
                 if fresh:
+                    try:
+                        await media_limits.charge_fetch(
+                            campaign_id, user_id or campaign_id
+                        )
+                    except Exception:  # noqa: BLE001 - over budget or counter down
+                        logger.info("Foundry portraits skipped: fetch budget")
+                        return
                     await enqueue(
                         set_character_portrait,
                         str(campaign_id),
