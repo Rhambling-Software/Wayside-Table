@@ -8,6 +8,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from app.models.campaign import CampaignMember
 from app.models.campaign_character import CampaignCharacter
 from app.models.foundry import FoundryWorld
 from app.models.lore_entry import LoreEntry, LoreType
@@ -102,6 +103,9 @@ async def linked_page(db, campaign, user, source="gm", **kw):
     entry = await page(
         db, campaign, entry_type=LoreType.player_character, title="Skell Eton", **kw
     )
+    if await db.get(CampaignMember, (campaign.id, user.id)) is None:
+        db.add(CampaignMember(campaign_id=campaign.id, user_id=user.id))
+        await db.flush()
     char = await add_character(
         db,
         campaign,
