@@ -116,7 +116,6 @@ ITEM_TYPES = [
     "treasure",
     "consumable",
     "ammo",
-    "condition",
 ]
 
 #: Item types that are play state after the first send (expended items).

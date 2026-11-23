@@ -41,6 +41,7 @@
       "Marked": "Moment marked."
     },
     "Whisper": {
+      "CharacterArrived": "{name} was added to Foundry from Quest Board. Give its player Owner permission so they can play it.",
       "Arrived": "{name} was added from Quest Board.",
       "Updated": "{name} was updated from Quest Board.",
       "Backlog": "{count} things from Quest Board arrived while the world was closed.",

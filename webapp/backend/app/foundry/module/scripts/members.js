@@ -82,7 +82,9 @@ export function createMembers(deps) {
       const id = actor.id;
       if (typeof id !== "string" || !id || id.length > ID_MAX) continue;
       const names = owners(actor, byId);
-      if (names.length === 0) continue;
+      // An actor Quest Board made is the GM's until someone gives its player
+      // Owner (the module never writes ownership): it is still the table's.
+      if (names.length === 0 && !actor.flags?.["quest-board"]?.link) continue;
       const values = {};
       for (const { key, path } of fields) {
         let v;

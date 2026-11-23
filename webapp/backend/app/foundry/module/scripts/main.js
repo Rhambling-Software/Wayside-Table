@@ -10,6 +10,8 @@ import { createLink, State } from "./link.js";
 import { createApplier, sceneEvent } from "./apply.js";
 import { createWhispers } from "./whispers.js";
 import { createMembers } from "./members.js";
+import { createCharacters } from "./character.js";
+import { createCharacterApplier } from "./sheets.js";
 import { createPlay } from "./play.js";
 import { pairingView, messageKeyToShow } from "./form.js";
 import { keybindingSpec, syncButton } from "./bookmark.js";
@@ -311,7 +313,37 @@ Hooks.once("ready", () => {
   // Only a full Gamemaster holds a link (the server refuses anyone else).
   if (game.user.role !== 4) return;
 
+  // Character sheets (#1249): the watcher and the applier share one world.
+  const characters = createCharacters({
+    actors: () => game.actors.contents ?? Array.from(game.actors),
+    getActor: (id) => game.actors.get(id) ?? null,
+    getProperty: (doc, path) => foundry.utils.getProperty(doc, path),
+    send: (frame) => link.send(frame),
+    isHolder: () => link?.isHolder === true,
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    log,
+  });
+  const characterApplier = createCharacterApplier({
+    actors: () => game.actors,
+    getActor: (id) => game.actors.get(id) ?? null,
+    createActor: (data) => Actor.create(data),
+    updateActor: (actor, patch) => actor.update(patch),
+    fromCompendium: async (pack, id) => {
+      const doc = await game.packs.get(pack)?.getDocument(id);
+      return doc ? doc.toObject() : null;
+    },
+    actorItems: (actor) => actor.items,
+    // CHECK: createEmbeddedDocuments("Item", data) returns the created items.
+    createItems: (actor, data) => actor.createEmbeddedDocuments("Item", data),
+    updateItem: (item, patch) => item.update(patch),
+    deleteItems: (actor, ids) => actor.deleteEmbeddedDocuments("Item", ids),
+    readBuild: (actor, spec) => characters.readBuild(actor, spec),
+    getProperty: (doc, path) => foundry.utils.getProperty(doc, path),
+  });
+
   const applier = createApplier({
+    characters: characterApplier,
     actors: () => game.actors,
     getActor: (id) => game.actors.get(id) ?? null,
     // CHECK: Actor.create(data) returns the document; v14 may want { renderSheet: false }.
@@ -379,6 +411,7 @@ Hooks.once("ready", () => {
   });
 
   function onRequest(frame) {
+    if (characters.watch(frame)) return;
     if (play.request(frame)) return;
     const reply = members.answer(frame);
     if (reply) link.send(reply);
@@ -389,10 +422,10 @@ Hooks.once("ready", () => {
     onRequest,
     onPing: (serverMs) => play.onPing(serverMs),
     onPaired: (campaign) => whispers.paired(campaign),
-    onHolder: (isHolder) => { play.onHolder(isHolder); whispers.holderChanged(isHolder); },
-    onLost: () => { play.onLost(); whispers.lost(); },
-    onStopped: () => { play.onStopped(); whispers.stopped(); },
-    onUnpaired: (wasHolder) => { play.onStopped(); whispers.unpaired(wasHolder); },
+    onHolder: (isHolder) => { if (!isHolder) characters.reset(); play.onHolder(isHolder); whispers.holderChanged(isHolder); },
+    onLost: () => { characters.reset(); play.onLost(); whispers.lost(); },
+    onStopped: () => { characters.reset(); play.onStopped(); whispers.stopped(); },
+    onUnpaired: (wasHolder) => { characters.reset(); play.onStopped(); whispers.unpaired(wasHolder); },
     WebSocket: globalThis.WebSocket,
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
@@ -436,6 +469,13 @@ Hooks.once("ready", () => {
   play = makePlay(log, () => link.isHolder, (frame) => link.send(frame));
   currentPlay = play;
   play.ask();
+  // Character sheets: play state follows Foundry (the server says whom to
+  // watch); embedded changes are separate hooks from the actor's own.
+  Hooks.on("updateActor", (actor, change) => characters.onUpdateActor(actor, change));
+  for (const hook of ["createItem", "updateItem", "deleteItem"]) {
+    Hooks.on(hook, (item) => characters.onItem(item));
+  }
+  Hooks.on("deleteActor", (actor) => characters.onDeleteActor(actor));
   Hooks.on("createChatMessage", (message) => play.onChat(message));
   Hooks.on("combatStart", (combat, update) => play.onCombatStart(combat, update));
   Hooks.on("updateCombat", (combat, change) => play.onCombatUpdate(combat, change));
