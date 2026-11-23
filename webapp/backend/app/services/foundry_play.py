@@ -73,6 +73,11 @@ CHAT_KINDS = frozenset(
     {"roll", "attack", "damage", "save", "skill", "spell", "initiative", "chat"}
 )
 
+#: What players and the summariser read in place of a name they can't see (D366):
+#: capitalised where it starts the line (the speaker), lower case inside it.
+PUBLIC_SPEAKER = "A creature"
+PUBLIC_TARGET = "a creature"
+
 #: The shape of a path the module may read. The module checks it again.
 PATH_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.]{0,99}$")
 _TAGS = re.compile(r"<[^>]*>")
@@ -225,6 +230,19 @@ def _actor_id(value: Any) -> str | None:
     return value if isinstance(value, str) and ACTOR_ID_RE.match(value) else None
 
 
+def _hidden_names(value: Any, field_keys: set[str]) -> list[str]:
+    """The names the module says the players can't see: ``actor`` or one of the
+    adapter's field keys, each once. Anything else is ignored."""
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for name in value[: MAX_FIELDS + 1]:
+        if isinstance(name, str) and (name == "actor" or name in field_keys):
+            if name not in out:
+                out.append(name)
+    return out
+
+
 def validate_event(item: Any, field_keys: set[str]) -> dict | None:
     """One event, cleaned, or None if it is unusable (the rest of the batch is
     kept)."""
@@ -265,6 +283,8 @@ def validate_event(item: Any, field_keys: set[str]) -> dict | None:
         "values": values,
         # Set by the holder's module from the Foundry user; missing is False.
         "by_gm": item.get("by_gm") is True,
+        # Which names the players can't see (D366): "actor" or a field key.
+        "hidden_names": _hidden_names(item.get("hidden_names"), field_keys),
         "round": _whole(item.get("round")),
         "turn": _whole(item.get("turn")),
     }
@@ -335,14 +355,46 @@ def read_event(adapter: Any, raw: dict) -> PlayEvent | None:
     the generic reading's."""
     if raw["kind_hint"] not in ("chat", "roll"):
         return _core(raw)
+    found: PlayEvent | None = None
     if hasattr(adapter, "play_event"):
         try:
             found = adapter.play_event(raw)
         except Exception:  # noqa: BLE001 - an adapter bug costs one event's detail
             found = None
-        if isinstance(found, PlayEvent) and found.kind in CHAT_KINDS:
-            return found
-    return generic_play_event(raw)
+        if not (isinstance(found, PlayEvent) and found.kind in CHAT_KINDS):
+            found = None
+    if found is None:
+        found = generic_play_event(raw)
+    # A message the game system wrote is not something a person said (#1415).
+    if found is not None and found.kind == "chat" and _is_system(adapter, raw):
+        return None
+    return found
+
+
+def _is_system(adapter: Any, raw: dict) -> bool:
+    if not hasattr(adapter, "is_system_message"):
+        return False
+    try:
+        return adapter.is_system_message(raw) is True
+    except Exception:  # noqa: BLE001 - an adapter bug must not hide a line
+        return False
+
+
+def public_raw(raw: dict) -> dict:
+    """*raw* with each name the players can't see replaced (D366), for reading
+    the public form. The speaker leads the line, so it takes the capitalised
+    form."""
+    hidden = raw["hidden_names"]
+    out = dict(raw)
+    values = dict(raw["values"])
+    for key in hidden:
+        if key == "actor":
+            if raw["actor"]:
+                out["actor"] = PUBLIC_SPEAKER
+        elif key in values:
+            values[key] = PUBLIC_TARGET
+    out["values"] = values
+    return out
 
 
 def _data_json(data: Any) -> dict | None:
@@ -356,6 +408,17 @@ def _data_json(data: Any) -> dict | None:
         return None
     # json escapes a NUL as \\u0000, which JSONB refuses: refuse it here instead.
     return None if "\\u0000" in text else data
+
+
+def public_view(row: FoundryEvent) -> tuple[str, str | None, dict]:
+    """``(summary, actor_name, data)`` as a player reads *row* (D366): the
+    public form when the event names a creature they can't see, else the row as
+    it is. A GM reads the row itself."""
+    data = row.data if isinstance(row.data, dict) else {}
+    if row.public_summary is None:
+        return row.summary, row.actor_name, data
+    pub = row.public_data if isinstance(row.public_data, dict) else {}
+    return row.public_summary, row.public_actor_name, pub
 
 
 # ── The clock ────────────────────────────────────────────────────────────────
@@ -463,6 +526,26 @@ async def store_events(
         facts = _data_json(read.data)
         if not summary or facts is None:
             continue
+        audience = raw["audience"]
+        public: dict[str, Any] = {}
+        if audience == "public" and raw["hidden_names"]:
+            # The event stays public; its public form names no hidden creature.
+            # Should that form not be readable, the event is the GMs' only.
+            pub = read_event(adapter, public_raw(raw))
+            pub_summary = plain(pub.summary, SUMMARY_MAX) if pub else ""
+            pub_data = _data_json(pub.data) if pub else None
+            if pub and pub.kind == read.kind and pub_summary and pub_data is not None:
+                public = {
+                    "public_summary": pub_summary,
+                    "public_actor_name": (
+                        PUBLIC_SPEAKER
+                        if "actor" in raw["hidden_names"] and raw["actor"]
+                        else raw["actor"]
+                    ),
+                    "public_data": pub_data,
+                }
+            else:
+                audience = "gm"
         rows.setdefault(
             raw["id"],
             {
@@ -473,12 +556,15 @@ async def store_events(
                 "source_id": raw["id"],
                 "at": event_time(raw["at"], offset, received_at, start),
                 "kind": read.kind,
-                "audience": raw["audience"],
+                "audience": audience,
                 "actor_name": raw["actor"],
                 "actor_document_id": raw["actor_id"] if read.kind == "chat" else None,
                 "user_name": raw["user"],
                 "summary": summary,
                 "data": facts,
+                "public_summary": public.get("public_summary"),
+                "public_actor_name": public.get("public_actor_name"),
+                "public_data": public.get("public_data"),
             },
         )
     if not rows:
