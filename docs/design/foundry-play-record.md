@@ -18,9 +18,25 @@ marked **[FR1]**–**[FR4]** below.
 - **Only while a session is being played.** An event is kept only when the
   campaign has a session `in_progress` at the moment it arrives. Otherwise it
   is dropped and nothing is stored.
-- **A name the players can't see is the GM's.** A hidden combatant, a hidden token,
-  or a token whose name players can't see (pf2e's unidentified creatures) makes
-  any event that names it GM-only.
+- **A name the players can't see is hidden, not the event (D366, Q274 (a)).** The
+  speaker (its token, else its actor) and each resolved target are checked.
+  An event that names a creature the players can't see (a hidden token, or one
+  whose name they can't see, such as pf2e's unidentified creatures) stays
+  `public`. The server builds two readings and stores both: the GM's, with the
+  real name, and a public one with "a creature" in its place ("A creature's"
+  where the speaker starts the line). Players, the "What the dice said" block,
+  typed chat and the summariser read only the public one. Blind rolls and
+  whispers stay `gm`, and so does the turn of a hidden token; a visible token
+  whose name players can't see gets a public "A creature's turn (round N)".
+- **A target that is the speaker is dropped** before any name check (pf2e puts
+  the roller in `flags.pf2e.context.target.actor` on a save): it neither names
+  nor hides the event. A token's UUID matches by token id; a plain actor UUID by
+  actor id.
+- **Only a message a person wrote is chat.** An adapter declares marker paths
+  (pf2e: `flags.pf2e.appliedDamage`, and `flags.pf2e.context`, which with no
+  roll is a game card); the module sends such an object as `true` and nothing
+  more, and the adapter's `is_system_message` says so. The server never stores
+  that message as `chat`. The generic adapter has no markers.
 - **Audience is kept.** What Foundry showed only to the GMs (blind rolls,
   whispers to a GM, GM-only rolls) is GM-only in Quest Board. A whisper between
   players is GM-only too, until Foundry users are linked to members (a later
@@ -75,6 +91,12 @@ One migration.
   the bandit: 24, a critical hit").
 - `data` jsonb, at most 4 KiB: `{total, d20, outcome, target, damage_type,
   round, turn, text}`, only the keys that apply.
+- `public_summary`, `public_actor_name` text and `public_data` jsonb, all null
+  unless the event names a creature the players can't see (D366): what a
+  player, the dice block and typed chat read instead of `summary`,
+  `actor_name` and `data`. Null `public_summary` means the plain columns are
+  the public reading. Migration `c8005a1b2c3d`; its downgrade marks such rows
+  `gm` before dropping the columns.
 - **`sessions.recording_t0`** timestamptz null.
 
 Members' erasure (D94) removes their `chat` events' text with their recordings;
@@ -91,7 +113,9 @@ A chat event keeps its speaking actor's Foundry id (`actor_document_id`, at most
 - **module → server:** `{"type": "event", "name": "play", "data": {"events":
   [ … up to 20 … ], "offset_ms": n}}`. Each event is `{id, kind_hint, at,
   audience, actor, user, flavor, rolls: [{formula, total, d20: [..]}],
-  values: {key: value}}`.
+  values: {key: value}, hidden_names?: ["actor", "target"]}`. `hidden_names`
+  lists the names the players can't see (the speaker as `actor`, or a field
+  key); absent when none.
   - `kind_hint` is the module's core reading: chat, roll, combat_start,
     combat_end, round, turn or bookmark.
   - `values` are only the requested paths, holding primitives only.
@@ -155,7 +179,8 @@ A chat event keeps its speaking actor's Foundry id (`actor_document_id`, at most
 **`GET /api/sessions/{id}/play`** (`get_session_for_member`): the session's events
 in time order, `{id, kind, at, offset_s, actor_name, user_name, summary, data,
 audience}`. `offset_s` is seconds from `recording_t0` (or `started_at`), and
-null when neither is set. A non-GM reader gets only `public` events (D360). An
+null when neither is set. A non-GM reader gets only `public` events (D360), each in its public
+reading (D366); a GM reads the real names. An
 empty list means no Foundry play was recorded.
 
 **Typed chat in the transcript (D358).** When `process_audio` builds the merged

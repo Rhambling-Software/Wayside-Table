@@ -6320,7 +6320,7 @@ async def _erase_foundry_chat(
     """
     import json as _json
 
-    from sqlalchemy import cast, func, literal, update as _update
+    from sqlalchemy import case, cast, func, literal, update as _update
     from sqlalchemy.dialects.postgresql import JSONB
 
     from app.models.foundry import FoundryEvent
@@ -6345,6 +6345,20 @@ async def _erase_foundry_chat(
             )
             + literal(f": {_ERASURE_MARKER}"),
             data=FoundryEvent.data.op("||")(cleared),
+            # The public form carries the same words (D366).
+            public_summary=case(
+                (FoundryEvent.public_summary.is_(None), None),
+                else_=func.coalesce(
+                    FoundryEvent.public_actor_name,
+                    FoundryEvent.user_name,
+                    literal("Someone"),
+                )
+                + literal(f": {_ERASURE_MARKER}"),
+            ),
+            public_data=case(
+                (FoundryEvent.public_data.is_(None), None),
+                else_=FoundryEvent.public_data.op("||")(cleared),
+            ),
         )
         .returning(FoundryEvent.session_id)
         .execution_options(synchronize_session=False)

@@ -353,3 +353,11 @@ class FoundryEvent(Base):
         default=dict,
         server_default=text("'{}'::jsonb"),
     )
+    # The public form of an event that names a creature the players can't see
+    # (D366). ``public_summary`` null means the event names no hidden creature
+    # and players read ``summary``/``actor_name``/``data`` as they are.
+    public_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    public_actor_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    public_data: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text()), nullable=True
+    )
