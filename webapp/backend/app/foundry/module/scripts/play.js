@@ -7,7 +7,7 @@
 // requests, reads only the chat paths the server sent (after checking their
 // shape), and never logs a name, a roll or a line of chat.
 
-import { PATH_RE, KEY_RE, cleanValue } from "./members.js";
+import { PATH_RE, KEY_RE, cleanValue, userId } from "./members.js";
 
 export const MAX_FIELDS = 20;
 export const BATCH_SIZE = 20;
@@ -50,6 +50,19 @@ const ACTOR_ID_RE = /^[A-Za-z0-9]{1,64}$/;
 /** A Foundry document id as a plain string, or undefined. */
 export function actorId(value) {
   return typeof value === "string" && ACTOR_ID_RE.test(value) ? value : undefined;
+}
+
+export const WHISPER_IDS_MAX = 20;
+
+/** The plain user ids a whisper went to (at most 20), or undefined when none. */
+export function whisperIds(value) {
+  if (!Array.isArray(value)) return undefined;
+  const out = [];
+  for (const v of value) {
+    const id = userId(v);
+    if (id && !out.includes(id) && out.length < WHISPER_IDS_MAX) out.push(id);
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 function d20Results(roll) {
@@ -271,6 +284,11 @@ export function createPlay(deps) {
       // The speaking actor's plain Foundry id (never a UUID), so the server can
       // tie a typed line to a member's linked character, for erasure.
       actor_id: actorId(message.speaker?.actor),
+      // Who wrote it, as a plain Foundry user id, and (for a whisper that is
+      // not a blind roll) who it went to: the server turns both into members,
+      // so a whisper between players reaches exactly those players (D368).
+      author_id: userId(author?.id ?? author),
+      whisper_ids: message.blind === true ? undefined : whisperIds(message.whisper),
       user: plainText(author?.name ?? userName(author?.id ?? author), NAME_MAX) || undefined,
       flavor,
       text,

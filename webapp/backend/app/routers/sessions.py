@@ -13,7 +13,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import delete, select
+from sqlalchemy import delete, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enqueue import enqueue
@@ -94,6 +94,7 @@ from app.services import (
     availability_service,
     calendar_service,
     campaign_service,
+    foundry_members,
     foundry_play,
     lore_service,
     loot_service,
@@ -895,6 +896,18 @@ def _legacy_response(note: SessionNote) -> SessionNoteResponse:
     )
 
 
+def _is_party(row: FoundryEvent, mine: set[str]) -> bool:
+    """Fails closed: a GM-only event is a non-GM's only when it is a whisper (a
+    non-empty recipient list, never a blind or GM-only roll) and one of the
+    reader's linked Foundry users wrote it or was sent it (D368)."""
+    recipients = row.whisper_user_ids
+    if row.audience != "gm" or not mine:
+        return False
+    if not isinstance(recipients, list) or not recipients:
+        return False
+    return row.author_user_id in mine or bool(mine & {str(i) for i in recipients})
+
+
 @router.get("/sessions/{session_id}/play", response_model=list[PlayEventResponse])
 async def get_session_play(
     session_id: uuid.UUID,
@@ -913,13 +926,34 @@ async def get_session_play(
     """
     gm = await session_note_service.is_gm(db, session.campaign_id, current_user.id)
     query = select(FoundryEvent).where(FoundryEvent.session_id == session.id)
+    mine: set[str] = set()
     if not gm:
-        query = query.where(FoundryEvent.audience == "public")
+        # What Foundry showed everyone, and the whispers this reader sent or was
+        # sent, through the Foundry users linked to them (D368). A whisper whose
+        # recipients are unknown, and a blind roll, stay with the GMs.
+        # Only links a GM set (or found through a character a GM linked) open a
+        # whisper; a link made from names alone does not.
+        mine = set(
+            await foundry_members.member_foundry_user_ids(
+                db,
+                session.campaign_id,
+                current_user.id,
+                whisper_access_only=True,
+            )
+        )
+        query = query.where(
+            or_(
+                FoundryEvent.audience == "public",
+                FoundryEvent.whisper_user_ids.is_not(None) if mine else false(),
+            )
+        )
     rows = (
         (await db.execute(query.order_by(FoundryEvent.at, FoundryEvent.source_id)))
         .scalars()
         .all()
     )
+    if not gm:
+        rows = [r for r in rows if r.audience == "public" or _is_party(r, mine)]
     out = []
     for row in rows:
         # A creature the players can't see is "a creature" to them (D366).

@@ -78,7 +78,14 @@ async def test_upgrade_downgrade_upgrade(engine):
             # The public-form columns came with c8005a1b2c3d (D366).
             assert await columns("foundry_events") == set(
                 FoundryEvent.__table__.c.keys()
-            ) - {"public_summary", "public_actor_name", "public_data"}
+            ) - {
+                "public_summary",
+                "public_actor_name",
+                "public_data",
+                # d9006a1b2c3d (#1427)
+                "author_user_id",
+                "whisper_user_ids",
+            }
             assert "recording_t0" in await columns("sessions")
 
             campaign, session = uuid.uuid4(), uuid.uuid4()

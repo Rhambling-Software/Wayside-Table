@@ -166,3 +166,57 @@ out of the summary, never an error.
 - Members: the field for a GM, the character's player, another player (null).
 - Module (node tests): path check, value filtering, the 50-actor and frame caps,
   only characters with a player owner.
+
+## Foundry users (#1427, D368)
+
+Quest Board did not know which Foundry user is which member. Now it does, and
+a GM can correct it (D368, Q278 (a)).
+
+**The snapshot** gains the world's users: `users: [{id, name, isGM}]` (the id a
+plain alphanumeric Foundry id, the name cut to 100 characters, at most 50),
+and each actor gains `owner_ids` (the plain ids of its non-GM owners, in step
+with `owners`). Nothing else about a user is sent. The server validates both
+again; an event with no `users` (an older module) leaves the stored users alone.
+
+**Data** (migration `d9006a1b2c3d`, revising `c8005a1b2c3d`):
+- `foundry_users`: `id`, `campaign_id` and `world_id` (both ON DELETE CASCADE, so
+  unpairing drops them), `user_id` text (Foundry's id), `name`, `is_gm`,
+  `member_user_id` (FK users, ON DELETE SET NULL), `link_source` (`auto` or `gm`,
+  CHECK), `synced_at`; unique `(world_id, user_id)`. A snapshot replaces the
+  world's users and keeps each remaining user's link.
+- `foundry_actors.owner_ids` jsonb, default `[]`.
+- A link is read only while the person is still a member of the campaign.
+
+**Linking** (`relink_users`, run after every snapshot and after a character is
+linked or unlinked):
+- A non-GM Foundry user who owns an actor linked to a campaign character is the
+  member whose character it is. Only a one-to-one tie counts: an actor with
+  more than one non-GM owner links none of them, owning characters of two
+  members links to nobody, and a member who would get more than one automatic
+  Foundry user gets none (a GM says which is theirs; a user a GM linked counts toward that).
+- A GM's Foundry user is matched to a GM member by casefolded display name, only
+  when exactly one GM member has it.
+- `auto` links are recomputed every time, so one that stopped holding is
+  cleared. A `gm` link (set with `PUT /api/campaigns/{id}/foundry/users/{user_id}`,
+  body `{"member_id": uuid | null}`, GM only) is never touched by a refresh.
+  Unlinking clears the link, so the automatic rule may find it again, as for a
+  character's link. One member may have several Foundry users.
+
+**Which links may open a whisper (`foundry_users.whisper_access`).** A link
+made from names alone (an automatic character link by name, then an automatic
+user link through it; or a GM user matched by name) is good enough to erase a
+member's own words and to attribute typed chat, and erasing more of a member's
+own words is the safe direction. It must not grant *reading* what others
+whispered. So whisper access is true only for a link a GM set, or an automatic
+user link, unambiguous, derived entirely through character links whose
+`foundry_link_source` is `gm`. It is recomputed with the links.
+
+**HTTP.** `GET .../foundry/actors` gains `users: [{user_id, name, is_gm,
+member_id, link_source}]`. `PUT .../foundry/users/{user_id}` is `require_gm`;
+404 for a person who is not a member, 422 for a user not in the world now.
+
+**UI.** The GM's "Foundry characters" block lists the Foundry users under
+"Foundry users" with the member each is linked to (or "not linked") and
+**Change** and **Unlink**, using the same picker as a character's link.
+
+**Never logged:** names and ids; only counts.

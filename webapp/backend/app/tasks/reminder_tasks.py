@@ -3687,8 +3687,14 @@ def process_audio(
                     )
                 except Exception:  # noqa: BLE001 - unowned is the safe default
                     typed_owners = {}
+                try:
+                    typed_authors = await play_evidence.author_owners(
+                        db, session.campaign_id, play
+                    )
+                except Exception:  # noqa: BLE001 - unowned is the safe default
+                    typed_authors = {}
                 typed = play_evidence.typed_chat_segments(
-                    play, duration_seconds, typed_owners
+                    play, duration_seconds, typed_owners, typed_authors
                 )
                 if typed:
                     all_segments = [*all_segments, *typed]
@@ -5892,6 +5898,8 @@ def erase_member_recordings(
     # (#1382): removing the member right after would delete their characters,
     # and with them the only way to find what they typed.
     foundry_actor_ids: list[str] | None = None,
+    # And their linked Foundry user ids (#1427, D368), for the same reason.
+    foundry_user_ids: list[str] | None = None,
 ) -> None:
     """Scrub a member's contributions from a campaign's recorded material.
 
@@ -5912,6 +5920,7 @@ def erase_member_recordings(
                 _uuid.UUID(member_user_id),
                 actor_id=_uuid.UUID(actor_id) if actor_id else None,
                 foundry_actor_ids=foundry_actor_ids,
+                foundry_user_ids=foundry_user_ids,
             )
 
     asyncio.run(_run())
@@ -5923,6 +5932,7 @@ async def run_member_erasure(
     member_user_id,
     actor_id=None,
     foundry_actor_ids=None,
+    foundry_user_ids=None,
 ) -> dict:
     """Erase a member's contributions from a campaign's sessions.
 
@@ -5999,7 +6009,7 @@ async def run_member_erasure(
     # the Foundry actors their characters are linked to. Rolls are game data and
     # stay.
     chat_sessions = await _erase_foundry_chat(
-        db, campaign_id, member_user_id, foundry_actor_ids
+        db, campaign_id, member_user_id, foundry_actor_ids, foundry_user_ids
     )
     chat_cleared = sum(chat_sessions.values())
     affected_ids |= set(chat_sessions)
@@ -6306,7 +6316,7 @@ async def member_foundry_actor_ids(db, campaign_id, member_user_id) -> list[str]
 
 
 async def _erase_foundry_chat(
-    db, campaign_id, member_user_id, known_actor_ids=None
+    db, campaign_id, member_user_id, known_actor_ids=None, known_user_ids=None
 ) -> dict:
     """Clear the text of the member's typed Foundry chat (#1382).
 
@@ -6320,22 +6330,55 @@ async def _erase_foundry_chat(
     """
     import json as _json
 
-    from sqlalchemy import case, cast, func, literal, update as _update
+    from sqlalchemy import (
+        and_,
+        case,
+        cast,
+        false,
+        func,
+        literal,
+        or_,
+        update as _update,
+    )
     from sqlalchemy.dialects.postgresql import JSONB
 
     from app.models.foundry import FoundryEvent
 
     actor_ids = set(await member_foundry_actor_ids(db, campaign_id, member_user_id))
     actor_ids |= {str(i) for i in (known_actor_ids or []) if i}
-    if not actor_ids:
+    # Typed chat is the author's (D368): the Foundry users linked to the member,
+    # now and as they were when the erase was asked for.
+    from app.services import foundry_members
+
+    user_ids = set(
+        await foundry_members.member_foundry_user_ids(db, campaign_id, member_user_id)
+    )
+    user_ids |= {str(i) for i in (known_user_ids or []) if i}
+    if not actor_ids and not user_ids:
         return {}
+    # A line whose author is linked to another member is that member's, however
+    # the actor is linked: someone typing as this member's character does not
+    # have their words erased with this member (D368).
+    others = set(await foundry_members.linked_users(db, campaign_id)) - user_ids
+    match = FoundryEvent.author_user_id.in_(sorted(user_ids)) if user_ids else false()
+    if actor_ids:
+        by_actor = FoundryEvent.actor_document_id.in_(sorted(actor_ids))
+        if others:
+            by_actor = and_(
+                by_actor,
+                or_(
+                    FoundryEvent.author_user_id.is_(None),
+                    FoundryEvent.author_user_id.not_in(sorted(others)),
+                ),
+            )
+        match = or_(match, by_actor)
     cleared = cast(literal(_json.dumps({"text": _ERASURE_MARKER})), JSONB)
     res = await db.execute(
         _update(FoundryEvent)
         .where(
             FoundryEvent.campaign_id == campaign_id,
             FoundryEvent.kind == "chat",
-            FoundryEvent.actor_document_id.in_(sorted(actor_ids)),
+            match,
             func.coalesce(FoundryEvent.data["text"].astext, literal(""))
             != _ERASURE_MARKER,
         )

@@ -230,6 +230,20 @@ def _actor_id(value: Any) -> str | None:
     return value if isinstance(value, str) and ACTOR_ID_RE.match(value) else None
 
 
+MAX_WHISPER_IDS = 20
+
+
+def _whisper_ids(value: Any) -> list[str]:
+    """A whisper's recipients: plain Foundry user ids, each once, at most 20."""
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for v in value[: MAX_WHISPER_IDS * 2]:
+        if isinstance(v, str) and ACTOR_ID_RE.match(v) and v not in out:
+            out.append(v)
+    return out[:MAX_WHISPER_IDS]
+
+
 def _hidden_names(value: Any, field_keys: set[str]) -> list[str]:
     """The names the module says the players can't see: ``actor`` or one of the
     adapter's field keys, each once. Anything else is ignored."""
@@ -276,6 +290,9 @@ def validate_event(item: Any, field_keys: set[str]) -> dict | None:
         "audience": "public" if item.get("audience") == "public" else "gm",
         "actor": plain(item.get("actor"), NAME_MAX) or None,
         "actor_id": _actor_id(item.get("actor_id")),
+        # The Foundry user who wrote it and, for a whisper, who it went to (D368).
+        "author_id": _actor_id(item.get("author_id")),
+        "whisper_ids": _whisper_ids(item.get("whisper_ids")),
         "user": plain(item.get("user"), NAME_MAX) or None,
         "flavor": plain(item.get("flavor"), FLAVOR_MAX),
         "text": plain(item.get("text"), FLAVOR_MAX),
@@ -527,10 +544,14 @@ async def store_events(
         if not summary or facts is None:
             continue
         audience = raw["audience"]
+        # Who a whisper went to, for the members among them (D368). Only a `gm`
+        # event with recipients is a whisper: a blind roll has none.
+        whisper = list(raw["whisper_ids"]) if audience == "gm" else []
         public: dict[str, Any] = {}
-        if audience == "public" and raw["hidden_names"]:
+        if raw["hidden_names"] and (audience == "public" or whisper):
             # The event stays public; its public form names no hidden creature.
-            # Should that form not be readable, the event is the GMs' only.
+            # Should that form not be readable, the event is the GMs' only (and
+            # a whisper's recipients are dropped: the GMs' alone).
             pub = read_event(adapter, public_raw(raw))
             pub_summary = plain(pub.summary, SUMMARY_MAX) if pub else ""
             pub_data = _data_json(pub.data) if pub else None
@@ -544,8 +565,10 @@ async def store_events(
                     ),
                     "public_data": pub_data,
                 }
-            else:
+            elif audience == "public":
                 audience = "gm"
+            else:
+                whisper = []
         rows.setdefault(
             raw["id"],
             {
@@ -559,6 +582,10 @@ async def store_events(
                 "audience": audience,
                 "actor_name": raw["actor"],
                 "actor_document_id": raw["actor_id"] if read.kind == "chat" else None,
+                "author_user_id": (
+                    raw["author_id"] if read.kind in CHAT_KINDS else None
+                ),
+                "whisper_user_ids": whisper or None,
                 "user_name": raw["user"],
                 "summary": summary,
                 "data": facts,

@@ -68,6 +68,14 @@ export const fetchFoundryActors = (campaignId, options = {}) =>
 export const refreshFoundryActors = (campaignId, options = {}) =>
   request(`${base(campaignId)}/actors/refresh`, { ...options, method: "POST" });
 
+/** Say which member a Foundry user is, or (`memberId` null) that none is. GM only. */
+export const linkFoundryUser = (campaignId, foundryUserId, memberId, options = {}) =>
+  request(`${base(campaignId)}/users/${encodeURIComponent(foundryUserId)}`, {
+    ...options,
+    method: "PUT",
+    body: JSON.stringify({ member_id: memberId }),
+  });
+
 /** Link a character to an actor, or unlink it with `documentId` null. GM only. */
 export const linkFoundryActor = (campaignId, characterId, documentId, options = {}) =>
   request(`/api/campaigns/${campaignId}/characters/${characterId}/foundry`, {

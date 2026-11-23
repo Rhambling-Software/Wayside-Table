@@ -21,6 +21,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import Members, {
   FOUNDRY_NO_CHARACTERS,
+  FOUNDRY_USERS_TITLE,
+  FOUNDRY_USER_NOT_LINKED,
   agoText,
   eraseReach,
   leadFor,
@@ -62,6 +64,7 @@ const foundryApi = vi.hoisted(() => ({
   fetchFoundryActors: vi.fn(),
   refreshFoundryActors: vi.fn(),
   linkFoundryActor: vi.fn(),
+  linkFoundryUser: vi.fn(),
 }));
 
 const sheetsApi = vi.hoisted(() => ({ fetchCreations: vi.fn() }));
@@ -1745,5 +1748,63 @@ describe("Members · Foundry characters (#8)", () => {
     await waitFor(() =>
       expect(foundryApi.linkFoundryActor).toHaveBeenCalledWith(CAMPAIGN, "ch-ossian", "a2"),
     );
+  });
+  describe("Foundry users (#1427)", () => {
+    const WITH_USERS = (users) => ACTORS({ users });
+    const USERS = [
+      { user_id: "U1", name: "annie", is_gm: false, member_id: "u-priya", link_source: "auto" },
+      { user_id: "U2", name: "lurker", is_gm: false, member_id: null, link_source: null },
+      { user_id: "G1", name: "Dana", is_gm: true, member_id: "u-dana", link_source: "gm" },
+    ];
+
+    it("lists each Foundry user with its member and the GM's actions", async () => {
+      api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+      foundryApi.fetchFoundryActors.mockResolvedValue(WITH_USERS(USERS));
+      renderPage();
+      expect(await screen.findByText(FOUNDRY_USERS_TITLE)).toBeInTheDocument();
+      expect(screen.getByText("Dana (GM)")).toBeInTheDocument();
+      expect(screen.getByText(FOUNDRY_USER_NOT_LINKED)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Change, annie" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Unlink, annie" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Link to…, lurker" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Unlink, lurker" })).toBeNull();
+    });
+
+    it("says nothing when the world sent no users", async () => {
+      api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+      foundryApi.fetchFoundryActors.mockResolvedValue(WITH_USERS([]));
+      renderPage();
+      await screen.findByRole("button", { name: "Refresh" });
+      expect(screen.queryByText(FOUNDRY_USERS_TITLE)).toBeNull();
+    });
+
+    it("links a Foundry user to the chosen member", async () => {
+      api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+      foundryApi.fetchFoundryActors.mockResolvedValue(WITH_USERS(USERS));
+      foundryApi.linkFoundryUser.mockResolvedValue({});
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: "Link to…, lurker" }));
+      await userEvent.selectOptions(screen.getByLabelText("Choose a member for lurker"), "u-ade");
+      await userEvent.click(screen.getByRole("button", { name: "Link" }));
+      await waitFor(() => expect(foundryApi.linkFoundryUser).toHaveBeenCalledWith(CAMPAIGN, "U2", "u-ade"));
+    });
+
+    it("unlinks a Foundry user", async () => {
+      api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+      foundryApi.fetchFoundryActors.mockResolvedValue(WITH_USERS(USERS));
+      foundryApi.linkFoundryUser.mockResolvedValue({});
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: "Unlink, annie" }));
+      await waitFor(() => expect(foundryApi.linkFoundryUser).toHaveBeenCalledWith(CAMPAIGN, "U1", null));
+    });
+
+    it("shows the failure in words", async () => {
+      api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+      foundryApi.fetchFoundryActors.mockResolvedValue(WITH_USERS(USERS));
+      foundryApi.linkFoundryUser.mockRejectedValue(new Error("boom"));
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: "Unlink, annie" }));
+      expect(await screen.findByText(/boom|The Foundry user was not linked/)).toBeInTheDocument();
+    });
   });
 });

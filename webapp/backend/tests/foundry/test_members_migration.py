@@ -71,9 +71,10 @@ async def test_upgrade_downgrade_upgrade(engine):
                 )
 
             await conn.run_sync(run, "upgrade")
+            # owner_ids came with d9006a1b2c3d (#1427).
             assert await columns("foundry_actors") == set(
                 FoundryActor.__table__.c.keys()
-            )
+            ) - {"owner_ids"}
             assert {"foundry_document_id", "foundry_link_source"} <= await columns(
                 "campaign_characters"
             )

@@ -57,6 +57,7 @@ class PlayLine:
     outcome: str | None = None
     text: str | None = None
     actor_document_id: str | None = None
+    author_user_id: str | None = None
 
 
 @dataclass
@@ -134,6 +135,7 @@ async def load(db: AsyncSession, session: Session) -> PlayEvidence:
                 outcome=outcome if isinstance(outcome, str) else None,
                 text=text if isinstance(text, str) else None,
                 actor_document_id=row.actor_document_id,
+                author_user_id=row.author_user_id,
             )
         )
         if row.kind == "bookmark":
@@ -166,10 +168,30 @@ async def chat_owners(
     return {doc: str(user) for doc, user in rows.all()}
 
 
+async def author_owners(
+    db: AsyncSession, campaign_id, evidence: PlayEvidence
+) -> dict[str, str]:
+    """``Foundry user id -> member user id`` for the people who typed the chat,
+    through the Foundry users linked to members (D368). An author who is not
+    linked is absent."""
+    ids = {
+        line.author_user_id
+        for line in evidence.lines
+        if line.kind == "chat" and line.author_user_id
+    }
+    if not ids:
+        return {}
+    from app.services import foundry_members
+
+    linked = await foundry_members.linked_users(db, campaign_id)
+    return {uid: str(member) for uid, member in linked.items() if uid in ids}
+
+
 def typed_chat_segments(
     evidence: PlayEvidence,
     duration_seconds: float | None,
     owners: dict[str, str] | None = None,
+    authors: dict[str, str] | None = None,
 ) -> list[dict]:
     """Segment dicts for the public chat inside the recording, one per message.
 
@@ -185,16 +207,27 @@ def typed_chat_segments(
             continue
         if duration_seconds is not None and line.offset_s > duration_seconds:
             continue
-        who = (line.actor_name or line.user_name or "").strip() or "Someone"
+        # The author, when linked to a member, owns the line (D368). If the
+        # speaking actor belongs to a different member, the author typed as
+        # someone else's character: the line is theirs, and it carries their
+        # Foundry user's name, not that character's.
+        by_actor = (owners or {}).get(line.actor_document_id or "")
+        by_author = (authors or {}).get(line.author_user_id or "")
+        owner = by_author or by_actor
+        spoofed = bool(by_author and by_actor and by_author != by_actor)
+        if spoofed:
+            who = (line.user_name or "").strip() or "Someone"
+        else:
+            who = (line.actor_name or line.user_name or "").strip() or "Someone"
         segment = {
             "start": float(line.offset_s),
             "end": float(line.offset_s),
             "text": line.text.strip(),
             "speaker": f"{TYPED_PREFIX}{who}",
         }
-        # The member whose linked character typed it, so erasing the member
-        # removes it like a spoken line. Unlinked actors keep no owner.
-        owner = (owners or {}).get(line.actor_document_id or "")
+        # The member who typed it, so erasing the member removes it like a
+        # spoken line: its author's member, else the member whose linked
+        # character spoke it. Neither linked: no owner.
         if owner:
             segment["track_owner_id"] = owner
         segments.append(segment)
