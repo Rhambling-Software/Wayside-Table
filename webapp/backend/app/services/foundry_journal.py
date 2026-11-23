@@ -52,9 +52,12 @@ class JournalSource:
     gm_facts: list[dict[str, Any]] = field(default_factory=list)
     image: str | None = None
     observable: bool = False
+    #: Wiki links the world can open, per reader (D365).
+    table_links: dict[str, tuple[str, str]] = field(default_factory=dict)
+    gm_links: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
-def _facts_html(rows: list[dict[str, Any]]) -> str:
+def _facts_html(rows: list[dict[str, Any]], links: dict | None = None) -> str:
     lines: list[str] = []
     for row in rows:
         label = str(row.get("label") or "").strip()
@@ -62,7 +65,7 @@ def _facts_html(rows: list[dict[str, Any]]) -> str:
         value = "" if raw is None else str(raw).strip()
         if label and value:
             lines.append(f"- **{label}:** {value}")
-    return markdown_to_html("\n".join(lines)) if lines else ""
+    return markdown_to_html("\n".join(lines), links) if lines else ""
 
 
 def _page(name: str, html_text: str, ownership: int) -> dict[str, Any]:
@@ -76,7 +79,8 @@ def journal(source: JournalSource) -> dict[str, Any]:
     level = OWNER_OBSERVER if source.observable else OWNER_NONE
 
     table = cap_bytes(
-        markdown_to_html(source.table_md) + _facts_html(source.public_facts),
+        markdown_to_html(source.table_md, source.table_links)
+        + _facts_html(source.public_facts, source.table_links),
         PAGE_MAX_BYTES - _PICTURE_ROOM,
     )
     if source.image:
@@ -91,7 +95,9 @@ def journal(source: JournalSource) -> dict[str, Any]:
 
     pages = [_page(TABLE_PAGE, table, level)]
     gm = cap_bytes(
-        markdown_to_html(source.gm_md) + _facts_html(source.gm_facts), PAGE_MAX_BYTES
+        markdown_to_html(source.gm_md, source.gm_links)
+        + _facts_html(source.gm_facts, source.gm_links),
+        PAGE_MAX_BYTES,
     )
     if gm:
         pages.append(_page(GM_PAGE, gm, OWNER_NONE))

@@ -25,12 +25,12 @@ const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const qbFlags = (actor) => actor?.flags?.[FLAG_SCOPE] ?? null;
 
 const OWN_IMG_PATH = "/api/foundry/img/";
-const OWN_IMG_REST = /^[A-Za-z0-9_-]{1,128}(\?v=[A-Za-z0-9_.-]{1,64})?$/;
+const OWN_IMG_REST = /^[A-Za-z0-9_-]{1,128}\.(webp|png|jpe?g|gif|avif)$/;
 
 /**
  * https: URLs and Foundry-relative systems/ and modules/ paths, and the
  * picture links of this module's own Quest Board: `origin` (no trailing slash)
- * plus `/api/foundry/img/` and a token, which a plain-http install needs
+ * plus `/api/foundry/img/` and `{token}.{ext}` (Foundry wants an extension), which a plain-http install needs
  * (#150). Nothing else under the origin is allowed.
  */
 export function imgAllowed(img, origin) {

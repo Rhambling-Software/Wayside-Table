@@ -51,6 +51,10 @@ class NpcSource:
     compendium: dict[str, str] | None = None
     #: A reference creature's strikes and spells are not kept on import.
     lacks_attacks: bool = False
+    #: Wiki links the world can open, per reader (D365): ``public_links`` for
+    #: what players read, ``gm_links`` for the GM-only text.
+    public_links: dict[str, tuple[str, str]] = field(default_factory=dict)
+    gm_links: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

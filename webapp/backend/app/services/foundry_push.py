@@ -52,6 +52,7 @@ from app.services import (
     foundry_journal,
     sheet_projection,
     wiki_audience,
+    wiki_links,
 )
 from app.services.audience_service import Viewer
 
@@ -297,7 +298,87 @@ def _page_picture(entry: LoreEntry) -> tuple[str | None, bool]:
     return entry.image_url, False
 
 
-def _lore_source(entry: LoreEntry, ready: Readiness, viewer: Viewer) -> NpcSource:
+#: Who "everyone at the table" is for a link: a member in no party and no
+#: chosen list, so only a page the whole table reads is theirs (D365).
+_TABLE_READER = Viewer(user_id=uuid.UUID(int=0), is_member=True)
+_GM_READER = Viewer(user_id=uuid.UUID(int=0), is_member=True, is_gm=True)
+
+LinkMap = dict[str, tuple[str, str]]
+
+
+async def link_maps(
+    db: AsyncSession,
+    ready: Readiness,
+    public_texts: list[str],
+    gm_texts: list[str],
+) -> tuple[LinkMap, LinkMap]:
+    """The wiki links in the texts that become Foundry links (D365), for the
+    two readers a push has: ``(table, gm)``.
+
+    A link becomes one only when the same world already holds the page it
+    means (a ``foundry_links`` row for that world, a wiki page as source) and
+    the *reader* may see that page: names, aliases and qualified names are
+    resolved by :mod:`wiki_links`, and visibility is :mod:`wiki_audience`'s.
+    The table's text never links a page narrower than the table, so a GM-only
+    page's name is plain words there; GM-only text may link any page. Anything
+    else is left out, and the converter writes the words."""
+    campaign_id = ready.campaign.id
+    result: list[LinkMap] = []
+    names = None
+    for texts, reader in ((public_texts, _TABLE_READER), (gm_texts, _GM_READER)):
+        if not any(t and "[[" in t for t in texts):
+            result.append({})
+            continue
+        if names is None:
+            names = await wiki_links.load_names(db, campaign_id)
+        rows = await wiki_links.visible_links(
+            db, campaign_id, reader, *texts, names=names
+        )
+        sent = await _sent_documents(db, ready, {r["id"] for r in rows})
+        result.append(
+            {
+                wiki_links.key(r["target"]): sent[r["id"]]
+                for r in rows
+                if r["id"] in sent
+            }
+        )
+    return result[0], result[1]
+
+
+async def _sent_documents(
+    db: AsyncSession, ready: Readiness, entry_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, tuple[str, str]]:
+    """``{page id: (document_type, document_id)}`` for the pages this world
+    already holds."""
+    if not entry_ids or ready.world is None:
+        return {}
+    rows = (
+        await db.execute(
+            select(
+                FoundryLink.source_id,
+                FoundryLink.document_type,
+                FoundryLink.document_id,
+            )
+            .where(
+                FoundryLink.world_id == ready.world.id,
+                FoundryLink.source_type == "lore_entry",
+                FoundryLink.source_id.in_(entry_ids),
+            )
+            .order_by(FoundryLink.document_type)
+        )
+    ).all()
+    out: dict[uuid.UUID, tuple[str, str]] = {}
+    for row in rows:
+        out.setdefault(row.source_id, (row.document_type, row.document_id))
+    return out
+
+
+def _lore_source(
+    entry: LoreEntry,
+    ready: Readiness,
+    viewer: Viewer,
+    links: tuple[LinkMap, LinkMap] | None = None,
+) -> NpcSource:
     # The push is the GM's and lands in a GM-only actor: the true title, not an
     # unidentified item's player title.
     name = entry.title
@@ -325,10 +406,36 @@ def _lore_source(entry: LoreEntry, ready: Readiness, viewer: Viewer) -> NpcSourc
         sidebar=_sidebar_rows(entry.sidebar_fields),
         img=img,
         own_img=own_img,
+        public_links=links[0] if links else {},
+        gm_links=links[1] if links else {},
     )
 
 
-def _journal_source(entry: LoreEntry) -> foundry_journal.JournalSource:
+async def _entry_links(
+    db: AsyncSession, ready: Readiness, entry: LoreEntry
+) -> tuple[LinkMap, LinkMap]:
+    """:func:`link_maps` for one wiki page: the text the table reads and the
+    text only GMs read, as the two builders split it."""
+    for_table = wiki_audience.page_audience(entry).kind == wiki_audience.AUDIENCE_TABLE
+    rows = _sidebar_rows(entry.sidebar_fields)
+    summary = _s(entry.summary)
+    public = [
+        summary if for_table else "",
+        _s(wiki_audience.table_text(entry)),
+        *(str(r["value"]) for r in rows if r["visibility"] == "public" and r["value"]),
+    ]
+    gm = [
+        _s(entry.gm_notes),
+        "" if for_table else summary,
+        wiki_audience.gm_text(entry),
+        *(str(r["value"]) for r in rows if r["visibility"] == "gm" and r["value"]),
+    ]
+    return await link_maps(db, ready, public, gm)
+
+
+def _journal_source(
+    entry: LoreEntry, links: tuple[LinkMap, LinkMap] | None = None
+) -> foundry_journal.JournalSource:
     """A wiki page as the journal builder reads it (D362). Only the table's
     text and the GM's text are read: never ``:::for`` or ``:::party``, and
     nothing a single player owns."""
@@ -357,6 +464,8 @@ def _journal_source(entry: LoreEntry) -> foundry_journal.JournalSource:
         gm_facts=[r for r in rows if r["visibility"] == "gm"],
         image=_journal_image(image, _own),
         observable=for_table,
+        table_links=links[0] if links else {},
+        gm_links=links[1] if links else {},
     )
 
 
@@ -572,7 +681,9 @@ async def push_source(
             raise PushError(409, _mismatch_message(ready))
         if entry is not None:
             viewer = Viewer(user_id=user.id, is_member=True, is_gm=True)
-            source = _lore_source(entry, ready, viewer)
+            source = _lore_source(
+                entry, ready, viewer, await _entry_links(db, ready, entry)
+            )
         else:
             source = await load_source(
                 db, ready, user, source_type, source_id, source_index
@@ -586,7 +697,9 @@ async def push_source(
         return PushResult(existing, delivery, False)
 
     if as_journal:
-        document = foundry_journal.journal(_journal_source(entry))
+        document = foundry_journal.journal(
+            _journal_source(entry, await _entry_links(db, ready, entry))
+        )
     else:
         document = ready.adapter.npc_actor(source)
         if document is None:

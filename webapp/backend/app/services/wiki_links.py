@@ -212,6 +212,36 @@ def plain_text(text: str | None) -> str:
     return "\n".join(out)
 
 
+def substitute_links(text: str | None, render) -> str:
+    """*text* with each ``[[…]]`` / ``![[…]]`` (outside inline code) replaced
+    by ``render(embed, title, display)``: ``title`` is the target without its
+    ``#section``, ``display`` the ``|shown`` text or None, both stripped.
+    Everything else is left exactly as written. For a copy of a page that
+    goes somewhere wiki markup is not drawn (a Foundry journal, D365)."""
+    if not text or "[[" not in text:
+        return text or ""
+    out: list[str] = []
+    for line in text.split("\n"):
+        if "[[" in line:
+            parts: list[str] = []
+            at = 0
+            for m in _links_in(line):
+                parts.append(line[at : m.start()])
+                at = m.end()
+                target, _, shown = m.group(2).partition("|")
+                parts.append(
+                    render(
+                        m.group(1) == "!",
+                        target.partition("#")[0].strip(),
+                        shown.strip() or None,
+                    )
+                )
+            parts.append(line[at:])
+            line = "".join(parts)
+        out.append(line)
+    return "\n".join(out)
+
+
 def count(text: str | None) -> int:
     """How many links and footnotes :func:`parse` finds in *text*, without
     making them: the rows :func:`index_page` would write for a page with
