@@ -55,7 +55,7 @@
  *   "Ade's audio from 11 sessions" and means it.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   Banner,
@@ -471,6 +471,8 @@ export const unlinkedLine = (n) =>
   n === 1 ? "1 Foundry character isn’t linked:" : `${n} Foundry characters aren’t linked:`;
 /** How long to wait before asking again after a refresh was accepted. */
 const FOUNDRY_REFETCH_MS = 3000;
+export const FOUNDRY_NO_CHARACTERS =
+  "The world has no player characters yet: a Character actor that a player owns.";
 
 /** "Level 8 Investigator · Skeleton · HP 106/106 · AC 23 · refreshed 5 minutes ago" */
 export function foundryText(foundry, now = Date.now()) {
@@ -1027,6 +1029,16 @@ export default function Members() {
   // After the list has redrawn, put focus where the action was, not on <body>.
   const focusSoon = (id) => setTimeout(() => document.getElementById(id)?.focus(), 0);
 
+  const refetchTimer = useRef(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimeout(refetchTimer.current);
+    };
+  }, []);
+
   const refreshActors = useAsync(async () => {
     setFoundryNote(null);
     setFoundryError(null);
@@ -1037,7 +1049,12 @@ export default function Members() {
       return;
     }
     setFoundryNote(FOUNDRY_ASKED);
-    setTimeout(loadActors, FOUNDRY_REFETCH_MS);
+    clearTimeout(refetchTimer.current);
+    refetchTimer.current = setTimeout(async () => {
+      // A refresh can auto-link characters, so the members change too.
+      const [fresh] = await Promise.all([fetchMembers(campaignId).catch(() => null), loadActors()]);
+      if (fresh && mounted.current) patchMembers(() => fresh);
+    }, FOUNDRY_REFETCH_MS);
   });
 
   const relink = useAsync(async (characterId, documentId, focusTo) => {
@@ -1118,6 +1135,9 @@ export default function Members() {
           </p>
         )}
         {foundryError && picking === null && <InlineError>{foundryError}</InlineError>}
+        {foundry.synced_at && actors.length === 0 && (
+          <p className="char__meta qb-mem__flat">{FOUNDRY_NO_CHARACTERS}</p>
+        )}
         {unlinkedActors.length > 0 && (
           <div className="qb-mem__unlinked">
             <p className="qb-mem__flat">{unlinkedLine(unlinkedActors.length)}</p>
