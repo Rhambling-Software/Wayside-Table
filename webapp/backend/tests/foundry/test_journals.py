@@ -608,7 +608,13 @@ async def test_a_link_without_a_known_extension_is_the_404(
     db, ready, stored, anon_client
 ):
     token = tok(ready, stored)
-    for name in (token, f"{token}.", f"{token}.exe", f"{token}.PNG", f"{token}.png.png"):
+    for name in (
+        token,
+        f"{token}.",
+        f"{token}.exe",
+        f"{token}.PNG",
+        f"{token}.png.png",
+    ):
         r = await anon_client.get(f"/api/foundry/img/{name}")
         assert (r.status_code, r.json()) == (404, NOT_FOUND), name
 

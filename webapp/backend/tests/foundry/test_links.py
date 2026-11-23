@@ -5,6 +5,7 @@ other link is its words; a page the reader may not see is always words.
 """
 
 import pytest
+import pytest_asyncio
 from sqlalchemy import select
 
 from app.foundry.adapters import NpcSource
@@ -15,13 +16,15 @@ from app.models.audience import AUDIENCE_GM, AUDIENCE_PARTY
 from app.models.foundry import FoundryLink, FoundryWorld
 from app.models.lore_entry import LoreEntryAlias, LoreType
 from app.services import wiki_links
-from tests.foundry.test_journals import (  # noqa: F401  (ready is a fixture)
-    commands,
-    journal_of,
-    page,
-    push,
-    ready,
-)
+from tests.foundry.conftest import make_world
+from tests.foundry.test_journals import commands, journal_of, page, push
+
+
+@pytest_asyncio.fixture
+async def ready(db, pf2e_campaign, gm_user):
+    await make_world(db, pf2e_campaign, gm_user)
+    return pf2e_campaign
+
 
 K = wiki_links.key
 LINKS = {
@@ -222,9 +225,7 @@ async def test_a_gm_only_page_is_words_in_public_text_and_a_link_in_gm_text(
     assert "@UUID[Actor.SECRET001]{The Informant}" in gm
 
 
-async def test_a_gm_only_page_is_words_in_an_actors_public_notes(
-    db, ready, gm_client
-):
+async def test_a_gm_only_page_is_words_in_an_actors_public_notes(db, ready, gm_client):
     secret = await page(
         db,
         ready,
@@ -269,7 +270,9 @@ async def test_sending_the_target_later_makes_the_link(db, ready, gm_client):
     await sent(db, ready, odile, "Actor", "ACTOR0001")
     r = await push(gm_client, ready, entry.id, force=True)
     assert r.status_code == 202
-    assert "@UUID[Actor.ACTOR0001]{Odile}" in table_html((await commands(db, ready))[-1])
+    assert "@UUID[Actor.ACTOR0001]{Odile}" in table_html(
+        (await commands(db, ready))[-1]
+    )
 
 
 async def test_a_page_narrower_than_the_table_is_never_a_link_in_table_text(

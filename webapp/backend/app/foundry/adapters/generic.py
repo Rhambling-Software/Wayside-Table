@@ -89,7 +89,9 @@ class GenericAdapter:
         if body:
             parts.append(body)
         if gm:
-            parts.append("<h2>GM notes</h2>" + markdown_to_html("\n\n".join(gm), source.gm_links))
+            parts.append(
+                "<h2>GM notes</h2>" + markdown_to_html("\n\n".join(gm), source.gm_links)
+            )
         if facts:
             parts.append(markdown_to_html(_facts(facts), source.public_links))
         journal_html = cap_bytes("".join(parts), JOURNAL_MAX_BYTES)
