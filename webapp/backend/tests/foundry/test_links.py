@@ -17,7 +17,7 @@ from app.models.foundry import FoundryLink, FoundryWorld
 from app.models.lore_entry import LoreEntryAlias, LoreType
 from app.services import wiki_links
 from tests.foundry.conftest import make_world
-from tests.foundry.test_journals import commands, journal_of, page, push
+from tests.foundry.test_journals import commands, finish, journal_of, page, push
 
 
 @pytest_asyncio.fixture
@@ -68,7 +68,9 @@ def test_no_mapping_means_every_link_is_its_words():
 
 
 def test_the_shown_text_cannot_leave_its_braces_or_inject_markup():
-    nasty = "x}<script>alert(1)</script>{y] @UUID[Actor.EVIL]{z"
+    # The link grammar allows no [ or ] inside a link, so the attack is what
+    # can sit between the pipe and the closing brackets.
+    nasty = "x}<script>alert(1)</script>{y @UUID(Actor.EVIL){z"
     out = foundry_links(f"[[Odile|{nasty}]]", LINKS)
     inner = out[len("@UUID[Actor.ACTOR0001]{") : -1]
     assert out.startswith("@UUID[Actor.ACTOR0001]{") and out.endswith("}")
@@ -267,9 +269,12 @@ async def test_sending_the_target_later_makes_the_link(db, ready, gm_client):
     entry = await page(db, ready, title="Quay", body="[[Odile]]")
     cmd, _pages = await journal_of(db, ready, gm_client, entry)
     assert "@UUID" not in table_html(cmd)
+    # The world made the journal; later Odile is sent too.
+    await finish(db, cmd, "J1")
     await sent(db, ready, odile, "Actor", "ACTOR0001")
-    r = await push(gm_client, ready, entry.id, force=True)
-    assert r.status_code == 202
+    # No force: the new link alone changes what would be sent.
+    r = await push(gm_client, ready, entry.id)
+    assert r.status_code == 202 and r.json()["command"]["kind"] == "update_journal"
     assert "@UUID[Actor.ACTOR0001]{Odile}" in table_html(
         (await commands(db, ready))[-1]
     )
