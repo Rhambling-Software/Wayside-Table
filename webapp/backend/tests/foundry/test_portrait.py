@@ -104,9 +104,11 @@ async def linked_page(db, campaign, user, source="gm", **kw):
         db, campaign, entry_type=LoreType.player_character, title="Skell Eton", **kw
     )
     if await db.get(CampaignMember, (campaign.id, user.id)) is None:
-        db.add(CampaignMember(
+        db.add(
+            CampaignMember(
                 campaign_id=campaign.id, user_id=user.id, role=MemberRole.player
-            ))
+            )
+        )
         await db.flush()
     char = await add_character(
         db,
