@@ -41,7 +41,7 @@ const ITEM = [
   "system.tradition", "system.ability", "system.proficiency", "system.proficient",
   "system.uses", "system.hp", "system.speed", "system.size", "system.boosts",
   "system.keyAbility", "system.acBonus", "system.baseItem", "system.runes",
-  "system.price", "flags.pf2e.grantedBy",
+  "system.price", "flags.pf2e.grantedBy", "flags.core.sourceId",
 ];
 
 const [dir, ...ids] = process.argv.slice(2);

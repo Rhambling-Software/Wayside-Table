@@ -64,4 +64,6 @@ def test_items_keep_their_source(file):
     sourced = [
         i for i in actor["items"] if (i.get("_stats") or {}).get("compendiumSource")
     ]
-    assert len(sourced) > len(actor["items"]) // 2
+    # Not every item has one (Kyra's feats and spells carry none), which is
+    # why matching falls back to the slug and then the name.
+    assert len(sourced) > len(actor["items"]) // 5
