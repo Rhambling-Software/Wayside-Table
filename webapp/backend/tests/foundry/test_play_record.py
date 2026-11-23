@@ -221,18 +221,22 @@ async def add_hidden(db, session):
     await db.flush()
 
 
-async def test_a_gm_reads_the_real_names_and_a_player_reads_a_creature(
-    gm_client: AsyncClient,
-    player_client: AsyncClient,
-    db: AsyncSession,
-    campaign_with_player,
-    gm_user,
+async def test_a_gm_reads_the_real_names(
+    gm_client: AsyncClient, db: AsyncSession, campaign, gm_user
 ):
-    s = await make_session(db, campaign_with_player, gm_user, recording_t0=T0)
+    s = await make_session(db, campaign, gm_user, recording_t0=T0)
     await add_hidden(db, s)
     gm = (await gm_client.get(f"/api/sessions/{s.id}/play")).json()
     assert gm[0]["summary"] == "Goblin's Strike against the mayor"
     assert gm[0]["actor_name"] == "Goblin" and gm[0]["data"]["target"] == "the mayor"
+    assert gm[1]["summary"] == "Goblin: the mayor is a fraud"
+
+
+async def test_a_player_reads_a_creature(
+    player_client: AsyncClient, db: AsyncSession, campaign_with_player, gm_user
+):
+    s = await make_session(db, campaign_with_player, gm_user, recording_t0=T0)
+    await add_hidden(db, s)
     player = await player_client.get(f"/api/sessions/{s.id}/play")
     body = player.json()
     assert [e["summary"] for e in body] == [

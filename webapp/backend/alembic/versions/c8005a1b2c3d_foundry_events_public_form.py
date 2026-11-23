@@ -29,7 +29,9 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("ALTER TABLE foundry_events ADD COLUMN IF NOT EXISTS public_summary TEXT")
+    op.execute(
+        "ALTER TABLE foundry_events ADD COLUMN IF NOT EXISTS public_summary TEXT"
+    )
     op.execute(
         "ALTER TABLE foundry_events ADD COLUMN IF NOT EXISTS public_actor_name TEXT"
     )

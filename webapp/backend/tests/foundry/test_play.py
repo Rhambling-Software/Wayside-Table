@@ -1033,7 +1033,11 @@ async def test_the_backstop_stops_everyone_at_sixty_gm_included(
 
 
 def chat_raw(values, text="hello", **over):
-    return {**raw(values, total=None, kind_hint="chat", text=text), "hidden_names": [], **over}
+    return {
+        **raw(values, total=None, kind_hint="chat", text=text),
+        "hidden_names": [],
+        **over,
+    }
 
 
 def test_a_system_message_is_not_chat():
