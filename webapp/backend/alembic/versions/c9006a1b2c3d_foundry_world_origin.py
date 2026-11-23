@@ -15,7 +15,7 @@ another. Cleared by re-pairing.
 Downgrade drops the column.
 
 Revision ID: c9006a1b2c3d
-Revises: c8005a1b2c3d
+Revises: d9006a1b2c3d
 Create Date: 2026-11-23
 
 """
@@ -24,7 +24,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "c9006a1b2c3d"
-down_revision = "c8005a1b2c3d"
+down_revision = "d9006a1b2c3d"
 branch_labels = None
 depends_on = None
 

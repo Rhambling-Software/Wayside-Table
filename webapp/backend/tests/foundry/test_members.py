@@ -377,6 +377,7 @@ async def test_actors_route_unsupported_without_a_world(campaign, gm_client):
         "synced_at": None,
         "connected": False,
         "supported": False,
+        "users": [],
         "actors": [],
     }
 

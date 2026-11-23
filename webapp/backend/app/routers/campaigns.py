@@ -3601,16 +3601,19 @@ async def erase_member_recordings_endpoint(
         erase_member_recordings,
         member_foundry_actor_ids,
     )
+    from app.services.foundry_members import member_foundry_user_ids
 
     # Read now: a member removed before the task runs takes their characters,
     # and so the link to what they typed in Foundry, with them (#1382).
     actor_ids = await member_foundry_actor_ids(db, campaign_id, member_id)
+    user_ids = await member_foundry_user_ids(db, campaign_id, member_id)
     await enqueue(
         erase_member_recordings,
         str(campaign_id),
         str(member_id),
         actor_id=str(current_user.id),
         foundry_actor_ids=actor_ids or None,
+        foundry_user_ids=user_ids or None,
     )
     return {"detail": "Recording erasure has been queued."}
 

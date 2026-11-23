@@ -69,7 +69,7 @@ test("only a request named actors is answered", () => {
   assert.equal(members([actor("A1")]).answer({ ...REQUEST, name: "other" }), null);
 });
 
-test("only characters with a player owner are sent, with owner names and no ids", () => {
+test("only characters with a player owner are sent, with owner names and their plain ids", () => {
   const list = [
     actor("A1"),
     actor("A2", { type: "npc" }),
@@ -84,7 +84,38 @@ test("only characters with a player owner are sent, with owner names and no ids"
   assert.deepEqual(frame.data.actors.map((a) => a.id), ["A1", "A5"]);
   assert.deepEqual(frame.data.actors[0].owners, ["Brenna"]);
   assert.deepEqual(frame.data.actors[1].owners, ["Brenna", "Skell"]);
-  assert.ok(!JSON.stringify(frame).includes("p1"));
+  assert.deepEqual(frame.data.actors[0].owner_ids, ["p1"]);
+  assert.deepEqual(frame.data.actors[1].owner_ids, ["p1", "p2"]);
+  // The GM's id is never an owner id.
+  assert.ok(!JSON.stringify(frame.data.actors).includes("gm1"));
+});
+
+test("the world's users go with the snapshot: id, name, isGM, nothing else", () => {
+  const list = [
+    { id: "gm1", name: "Ryan", isGM: true, role: 4, color: "#fff", avatar: "x.png", active: true },
+    { id: "p1", name: "B".repeat(150), isGM: false },
+    { id: "bad id!", name: "Nope", isGM: false },
+    { id: "p3", name: "  ", isGM: false },
+    { id: "p4", name: "Skell" },
+  ];
+  const m = createMembers({
+    actors: () => [actor("A1")], users: () => list, getProperty, log: { debug() {} },
+  });
+  const frame = m.answer(REQUEST);
+  assert.deepEqual(frame.data.users, [
+    { id: "gm1", name: "Ryan", isGM: true },
+    { id: "p1", name: "B".repeat(100), isGM: false },
+    { id: "p4", name: "Skell", isGM: false },
+  ]);
+  assert.ok(!JSON.stringify(frame).includes("avatar"));
+});
+
+test("at most 50 users are sent, and a world with no player characters still sends them", () => {
+  const many = Array.from({ length: 80 }, (_, i) => ({ id: `u${i}`, name: `n${i}`, isGM: false }));
+  const m = createMembers({ actors: () => [], users: () => many, getProperty, log: { debug() {} } });
+  const frame = m.answer(REQUEST);
+  assert.equal(frame.data.users.length, 50);
+  assert.deepEqual(frame.data.actors, []);
 });
 
 test("values keep strings, finite numbers, booleans and null; the rest is dropped", () => {

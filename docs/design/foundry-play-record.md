@@ -38,9 +38,12 @@ marked **[FR1]**–**[FR4]** below.
   more, and the adapter's `is_system_message` says so. The server never stores
   that message as `chat`. The generic adapter has no markers.
 - **Audience is kept.** What Foundry showed only to the GMs (blind rolls,
-  whispers to a GM, GM-only rolls) is GM-only in Quest Board. A whisper between
-  players is GM-only too, until Foundry users are linked to members (a later
-  phase), because the recipients can't be named in Quest Board yet.
+  whispers to a GM, GM-only rolls) is GM-only in Quest Board. A whisper is
+  `audience: gm`, and also readable on `GET /sessions/{id}/play` by the members
+  who sent it or were sent it, through the Foundry users linked to them when it was sent (D368,
+  "Foundry users" below). A blind roll, and a whisper whose people are not
+  linked, are the GMs' alone. A whisper never reaches the transcript or the
+  summary, which read public events only.
 - **Compact facts, never chat HTML.** The module sends what it read, typed and
   capped; the server re-checks it. Flavour text is stripped to plain text and
   cut to 300 characters.
@@ -101,7 +104,7 @@ One migration.
 
 Members' erasure (D94) removes their `chat` events' text with their recordings;
 rolls are game data and stay, words typed on them included (D364, Q272 (b)).
-A chat event keeps its speaking actor's Foundry id (`actor_document_id`, at most 64 characters), and the actor's linked character (member sync) names the member. Typed chat from an actor that is not linked to a character can't be erased per member, until Foundry users are linked to members. Retention follows the transcript's.
+A chat event keeps its speaking actor's Foundry id (`actor_document_id`, at most 64 characters), and its author's Foundry user id (`author_user_id`). Erasure finds a member's typed chat by either: the author's Foundry user linked to the member (D368), or the actor linked to one of the member's characters. Retention follows the transcript's.
 
 ## The socket
 
@@ -219,3 +222,62 @@ appears, either beside the transcript on a wide screen or below it on a phone:
   a quote's time does today.
 
 The strings go to the Wording Review as part "aj".
+
+## Foundry users in the play record (#1427, D368)
+
+The module sends, with each chat or roll event, `author_id` (the writing
+user's plain Foundry id) and, for a whisper that is not a blind roll,
+`whisper_ids` (the recipients' plain ids, at most 20). The server re-checks
+both with the same plain-id rule. `foundry_events` gains `author_user_id`
+(varchar 64, the Foundry user), `author_member_id` (uuid) and
+`party_member_ids` (jsonb; SQL `NULL` when none). Migration `d9006a1b2c3d`.
+
+**Resolved at ingest, not at read time.** When an event is stored, the server
+stamps who the author and the whisper's people were, using the links valid at
+that moment. A later ownership change or GM relink therefore cannot move an old
+line or an old whisper to someone who was not there, and a current link to
+someone else cannot take a line out of the erasure of the member who wrote it.
+(An earlier draft resolved at read time; that was reversed because both of
+those failures follow from it.)
+- `author_member_id`: the member the author's Foundry user was linked to (any
+  link: it attributes and erases; it grants no reading).
+- `party_member_ids` (a whisper only): the members of the author and the
+  recipients, only through links with whisper access (see foundry-members.md)
+  and never a Foundry GM's user. Nothing resolvable, nothing stored.
+
+- **Whispers.** `GET /sessions/{id}/play` returns, to a non-GM member, the
+  public events plus the `gm` events whose stored `party_member_ids` hold the
+  reader. No current link is read. Fails closed: a blind roll, a GM-only roll,
+  a whisper with no stamped parties (SQL `NULL`; a JSON null or `[]` is refused
+  too) are the GMs' alone, even for the person who rolled them. A whisper that
+  names a creature the players can't see gets its public form, built like a
+  public event's (D366), and its parties read that; if the public form can't be
+  built no parties are stored. GMs read the real names.
+- **Erasure.** A member's typed chat is found by, in order of trust:
+  1. the event's stamped `author_member_id` (never moved by a relink);
+  2. for an unstamped event, an author whose Foundry user is linked to the
+     member now, or was when the erase was queued (`foundry_user_ids` on the
+     task, like `foundry_actor_ids`, so a member removed first is covered). A
+     user now linked to a *different* member is never taken for this one;
+  3. the speaking actor being one of the member's characters, unless the event
+     is stamped with, or its author is linked to, another member (typing as
+     someone's character is not erased with them).
+  An *ambiguous candidate* (an unlinked user who owns a character of the member
+  with someone else, `foundry_users.erasure_member_user_ids`) has only the lines
+  spoken as the member's actor erased (rule 3); their other lines might be
+  another person's words, so they are withheld and counted as
+  `foundry_chat_withheld` in the audit context ("review by hand"), like
+  `quotes_withheld` (#407). Counts only; no names or text.
+- **Typed transcript lines** (`track_owner_id`): the stamped `author_member_id`
+  when set, else the author's current link, else the actor's member. Resolved
+  when the transcript is built.
+- **Speaker spoofing.** When the author is linked to member A and the speaking
+  actor is linked to a character of member B, the line is A's: owned by A, and
+  labelled `[typed] <A's Foundry user name>`, never with B's character name,
+  so the transcript cannot be made to say that B's character spoke. The same
+  member typing as their own character keeps the character's name. The event
+  itself still shows the actor name on the timeline (it is what Foundry showed).
+- **A member who leaves** (leave or removal, same transaction): their Foundry
+  users' links, whisper access and erasure candidacy are cleared. Rejoining
+  restores nothing; a GM links again. Stored `party_member_ids` are not edited
+  (a person who rejoins can read the whispers they were party to).

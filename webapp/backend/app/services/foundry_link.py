@@ -985,7 +985,12 @@ class FoundrySession:
             if actors is None:
                 return None
             linked = await foundry_members.store_snapshot(
-                db, ident.campaign_id, tok.world_id, actors, self._now()
+                db,
+                ident.campaign_id,
+                tok.world_id,
+                actors,
+                self._now(),
+                users=foundry_members.validate_users(data),
             )
             # Only the origin a GM's pairing recorded; the live header is
             # compared with it, never trusted on its own.

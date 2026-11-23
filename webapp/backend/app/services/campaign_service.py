@@ -1492,6 +1492,9 @@ async def leave_campaign(
         )
 
     await ownership_service.cancel_offers_involving(db, campaign_id, user_id)
+    from app.services import foundry_members
+
+    await foundry_members.forget_member(db, campaign_id, user_id)
     await db.delete(member)
     await db.commit()
 
@@ -1549,5 +1552,8 @@ async def remove_member(
         raise MemberRemovalForbidden("Only the campaign's owner can remove a GM")
 
     await ownership_service.cancel_offers_involving(db, campaign_id, user_id_to_remove)
+    from app.services import foundry_members
+
+    await foundry_members.forget_member(db, campaign_id, user_id_to_remove)
     await db.delete(member)
     await db.commit()
