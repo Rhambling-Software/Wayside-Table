@@ -364,15 +364,15 @@ def _no_picture() -> HTTPException:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_NO_PICTURE)
 
 
-@router.get("/foundry/img/{token}", response_model=None)
+@router.get("/foundry/img/{name}", response_model=None)
 @limiter.limit("120/minute")
 async def foundry_picture(
     request: Request,
-    token: str,
+    name: str,
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """One wiki page's stored picture, to a Foundry world that was sent its
-    link. No sign-in: the token is the credential, and it serves that one
+    link (``{token}.{ext}``). No sign-in: the token is the credential, and it serves that one
     page's picture and nothing else.
 
     The token is checked first (length, alphabet, one HMAC) and the database
@@ -380,7 +380,11 @@ async def foundry_picture(
     nothing, so unpairing revokes every link at once. The file is found from
     the two ids in the token and never from a path; a GM-typed outside address
     is never served (Foundry loads those itself)."""
-    ids = foundry_images.parse(token)
+    split = foundry_images.split_name(name)
+    if split is None:
+        raise _no_picture()
+    token, ext = split
+    ids = foundry_images.parse(token, ext)
     if ids is None:
         raise _no_picture()
     campaign_id, entry_id, version = ids
@@ -411,6 +415,9 @@ async def foundry_picture(
         with path.open("rb") as handle:
             media_type = image_service.allowed_image_type(handle.read(4096))
     except (OSError, image_service.ImageError):
+        raise _no_picture()
+    # The link's extension must be the file's real type.
+    if foundry_images.media_type_for(ext) != media_type:
         raise _no_picture()
     return FileResponse(
         path,

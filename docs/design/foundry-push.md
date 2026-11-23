@@ -418,3 +418,36 @@ entry** with the description, linked from the actor, so nothing is lost.
 **UI:** Settings → Foundry, when `adapter` is `"generic"`: one line, "This game
 system doesn't have full Foundry support yet: Send to Foundry adds the name and
 a journal page with the description." (wording part "ai").
+
+## Wiki links (#1415, D365)
+
+Quest Board's `[[Page]]` links used to reach Foundry as the raw brackets. Owner
+decision Q273 (a), 2026-11-23:
+
+- A link to a page that **the same world already holds** (a `foundry_links`
+  row for that world, source `lore_entry`, with its `document_id` and
+  `document_type` Actor or JournalEntry) becomes `@UUID[Actor.<id>]{shown}` or
+  `@UUID[JournalEntry.<id>]{shown}`.
+- **Every other link** becomes its shown text: the `|display` text, else the
+  title, never the `#section`. A page not yet sent, a page that does not exist
+  and a name two pages share are all just words.
+- **An embed** (`![[x]]`) is a plain mention: its words, never a link.
+- **A link the reader cannot see is always plain.** The reader of "For the
+  table" and of an actor's public notes is "everyone at the table": a member in
+  no party and on no chosen list, so only pages the whole table reads can be
+  links there. The reader of GM notes and an actor's private notes is a GM, so a
+  GM-only page can be a Foundry link in GM-only text, and only there.
+
+Resolution is `wiki_links.visible_links` (names, aliases, qualified names, the
+GM's chosen targets, unidentified items) for the reader, then the world's
+`foundry_links`; nothing else resolves a name. The push service
+(`foundry_push.link_maps`) builds two maps, `key(title) -> (document_type,
+document_id)`, one per reader, and the pure converter (`markup.foundry_links`,
+through `markdown_to_html(raw, links)`) only substitutes: with no map every
+link is its words. `shown` has `[ ] { } < >` and control characters removed, so
+it cannot leave its `{}` or start a tag, and the document type and id are
+checked before they are written. The result is ordinary text to `clean_html`,
+which keeps it. Because the maps are in the document, sending a page's target
+later and sending the page again changes the document (the unchanged check
+sees it). Generic actors keep one facts list for both readers, which uses the
+players' map.

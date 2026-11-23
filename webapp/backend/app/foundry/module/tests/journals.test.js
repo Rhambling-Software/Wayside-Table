@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createApplier, imgAllowed, KINDS } from "../scripts/apply.js";
 
 const ORIGIN = "http://localhost:5173";
-const SIGNED = `${ORIGIN}/api/foundry/img/${"A".repeat(64)}?v=abc123`;
+const SIGNED = `${ORIGIN}/api/foundry/img/${"A".repeat(64)}.png`;
 
 function world() {
   const w = { actors: [], journals: [], n: 0, jn: 0, pn: 0, creates: [], jcreates: [], jupdates: [], pageUpdates: [], pageCreates: [], pageDeletes: [], folders: 0, updates: [] };
@@ -208,13 +208,25 @@ test("an update without a document id is refused", async () => {
 
 test("imgAllowed accepts this Quest Board's own picture links, and only those", () => {
   assert.equal(imgAllowed(SIGNED, ORIGIN), true);
-  assert.equal(imgAllowed(`${ORIGIN}/api/foundry/img/${"A".repeat(64)}`, ORIGIN), true);
+  for (const ext of ["webp", "png", "jpg", "jpeg", "gif", "avif"]) {
+    assert.equal(imgAllowed(`${ORIGIN}/api/foundry/img/${"A".repeat(64)}.${ext}`, ORIGIN), true, ext);
+  }
   assert.equal(imgAllowed(SIGNED, `${ORIGIN}/`), true);
   for (const bad of [
     `${ORIGIN}/api/foundry/img/`,
     `${ORIGIN}/api/foundry/img/../ws`,
     `${ORIGIN}/api/foundry/img/a/b`,
     `${ORIGIN}/api/foundry/img/abc?x=1`,
+    `${ORIGIN}/api/foundry/img/abc.png?v=1`,
+    `${ORIGIN}/api/foundry/img/abc`,
+    `${ORIGIN}/api/foundry/img/abc.`,
+    `${ORIGIN}/api/foundry/img/abc.svg`,
+    `${ORIGIN}/api/foundry/img/abc.png.svg`,
+    `${ORIGIN}/api/foundry/img/abc.PNG`,
+    `${ORIGIN}/api/foundry/img/.png`,
+    `${ORIGIN}/api/foundry/img/a/b.png`,
+    `${ORIGIN}/api/foundry/img/..%2Fws.png`,
+    `${ORIGIN}/api/foundry/img/abc.png#x`,
     `${ORIGIN}/api/foundry/imgx/abc`,
     `${ORIGIN}/api/campaigns/1/files/2`,
     `${ORIGIN}.evil.example/api/foundry/img/abc`,

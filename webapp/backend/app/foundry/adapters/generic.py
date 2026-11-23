@@ -85,13 +85,15 @@ class GenericAdapter:
                 facts.append(_row(label, value))
 
         parts: list[str] = []
-        body = markdown_to_html("\n\n".join(text))
+        body = markdown_to_html("\n\n".join(text), source.public_links)
         if body:
             parts.append(body)
         if gm:
-            parts.append("<h2>GM notes</h2>" + markdown_to_html("\n\n".join(gm)))
+            parts.append(
+                "<h2>GM notes</h2>" + markdown_to_html("\n\n".join(gm), source.gm_links)
+            )
         if facts:
-            parts.append(markdown_to_html(_facts(facts)))
+            parts.append(markdown_to_html(_facts(facts), source.public_links))
         journal_html = cap_bytes("".join(parts), JOURNAL_MAX_BYTES)
         if not journal_html:
             journal_html = f"<p>{html.escape(name)}</p>"

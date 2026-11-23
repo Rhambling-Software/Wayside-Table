@@ -411,12 +411,42 @@ def test_the_key_is_its_own(monkeypatch):
     assert foundry_images.parse(token) is None
 
 
-def test_only_a_stored_picture_is_signed():
+def parse_link(signed: str):
+    """What a signed link names: ``parse`` of its ``{token}.{ext}``."""
+    token, ext = signed.split("/img/")[1].rsplit(".", 1)
+    return foundry_images.parse(token, ext)
+
+
+def test_a_link_ends_in_its_files_extension_and_the_mac_covers_it():
     c, e = uuid.uuid4(), uuid.uuid4()
+    token = foundry_images.make_token(c, e, "v1", "png")
+    assert foundry_images.parse(token, "png") == (c, e, "v1")
+    # The same token under another extension is not a token.
+    for other in ("webp", "jpg", "gif", "avif", "jpeg"):
+        assert foundry_images.parse(token, other) is None
+    assert foundry_images.parse(token, "exe") is None
+    assert foundry_images.parse(token, "") is None
+    assert foundry_images.split_name(f"{token}.png") == (token, "png")
+    for bad in (token, f"{token}.", f"{token}.exe", f"{token}.PNG", ".png"):
+        parsed = foundry_images.split_name(bad)
+        assert parsed is None or foundry_images.parse(*parsed) is None, bad
+
+
+def test_a_missing_or_unreadable_file_is_not_signed(db, media_root):
+    c, e = uuid.uuid4(), uuid.uuid4()
+    own = f"/api/campaigns/{c}/lore/{e}/image?v=abc123"
+    assert foundry_images.stored_extension(c, e) is None
+    assert foundry_images.signed_url(c, e, own) is None
+
+
+def test_only_a_stored_picture_is_signed(monkeypatch):
+    c, e = uuid.uuid4(), uuid.uuid4()
+    monkeypatch.setattr(foundry_images, "stored_extension", lambda *_: "png")
     own = f"/api/campaigns/{c}/lore/{e}/image?v=abc123"
     signed = foundry_images.signed_url(c, e, own)
     assert signed.startswith(settings.app_url.rstrip("/") + "/api/foundry/img/")
-    assert foundry_images.parse(signed.split("/img/")[1]) == (c, e, "abc123")
+    assert signed.endswith(".png")
+    assert parse_link(signed) == (c, e, "abc123")
     assert "?" not in signed
     assert foundry_images.signed_url(c, e, f"/api/campaigns/{c}/lore/{e}/image")
     # Outside addresses, attachments and another page's picture are not.
@@ -442,7 +472,8 @@ async def test_push_payloads_carry_the_signed_url(
     signed = foundry_images.signed_url(ready.id, entry.id, entry.image_url)
     assert signed and doc["img"] == signed
     assert doc["prototypeToken"] == {"texture": {"src": signed}}
-    assert foundry_images.parse(signed.split("/img/")[1]) == (
+    assert signed.endswith(".png")
+    assert parse_link(signed) == (
         ready.id,
         entry.id,
         foundry_images.picture_version(entry.image_url),
@@ -512,9 +543,7 @@ async def test_a_replaced_picture_is_a_changed_document(
     assert r.json()["command"]["kind"] == "update_actor"
     # "Send again" carries the new link, which is not the old one.
     new = (await commands(db, ready))[-1].payload["document"]["img"]
-    assert (
-        new != old and foundry_images.parse(new.split("/img/")[1])[2] == "newversion1"
-    )
+    assert new != old and parse_link(new)[2] == "newversion1"
 
 
 # ── The image route ──────────────────────────────────────────────────────────
@@ -523,12 +552,12 @@ async def test_a_replaced_picture_is_a_changed_document(
 def tok(campaign, entry):
     """The token a push would sign for the page's picture as it stands."""
     return foundry_images.make_token(
-        campaign.id, entry.id, foundry_images.picture_version(entry.image_url)
+        campaign.id, entry.id, foundry_images.picture_version(entry.image_url), "png"
     )
 
 
-def img_path(token):
-    return f"/api/foundry/img/{token}"
+def img_path(token, ext="png"):
+    return f"/api/foundry/img/{token}.{ext}"
 
 
 @pytest_asyncio.fixture
@@ -550,6 +579,44 @@ async def test_a_valid_token_serves_the_bytes_with_the_headers(
 
 
 NOT_FOUND = {"detail": "Not found"}
+
+
+async def test_the_extension_must_be_the_files_real_type(
+    db, ready, stored, anon_client
+):
+    """The file is a PNG. A link that says anything else is the 404, whether
+    or not it was signed for that extension."""
+    token = tok(ready, stored)
+    assert (await anon_client.get(img_path(token))).status_code == 200
+    # Signed with a different extension, and genuinely so: the MAC passes, the
+    # file's type does not.
+    for ext in ("webp", "jpg", "gif"):
+        signed = foundry_images.make_token(
+            ready.id,
+            stored.id,
+            foundry_images.picture_version(stored.image_url),
+            ext,
+        )
+        r = await anon_client.get(img_path(signed, ext))
+        assert (r.status_code, r.json()) == (404, NOT_FOUND), ext
+        # The png token under that extension is a bad MAC.
+        r = await anon_client.get(img_path(token, ext))
+        assert (r.status_code, r.json()) == (404, NOT_FOUND), ext
+
+
+async def test_a_link_without_a_known_extension_is_the_404(
+    db, ready, stored, anon_client
+):
+    token = tok(ready, stored)
+    for name in (
+        token,
+        f"{token}.",
+        f"{token}.exe",
+        f"{token}.PNG",
+        f"{token}.png.png",
+    ):
+        r = await anon_client.get(f"/api/foundry/img/{name}")
+        assert (r.status_code, r.json()) == (404, NOT_FOUND), name
 
 
 async def test_a_tampered_token_is_the_404(db, ready, stored, anon_client):
@@ -613,7 +680,10 @@ async def test_an_entry_of_another_campaign_is_not_served_under_this_token(
     # A genuine token for (other campaign, this entry): it is signed, but the
     # entry is not that campaign's.
     token = foundry_images.make_token(
-        other.id, stored.id, foundry_images.picture_version(stored.image_url)
+        other.id,
+        stored.id,
+        foundry_images.picture_version(stored.image_url),
+        "png",
     )
     r = await anon_client.get(img_path(token))
     assert (r.status_code, r.json()) == (404, NOT_FOUND)

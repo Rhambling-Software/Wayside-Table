@@ -470,8 +470,12 @@ class Pf2eAdapter:
             private.append(source.gm_notes_md)
         private.extend(private_rows)
 
-        public_html = cap_bytes(markdown_to_html("\n\n".join(public)))
-        private_html = cap_bytes(markdown_to_html("\n\n".join(private)))
+        public_html = cap_bytes(
+            markdown_to_html("\n\n".join(public), source.public_links)
+        )
+        private_html = cap_bytes(
+            markdown_to_html("\n\n".join(private), source.gm_links)
+        )
         if public_html:
             _set(system, ("details", "publicNotes"), public_html)
         if private_html:

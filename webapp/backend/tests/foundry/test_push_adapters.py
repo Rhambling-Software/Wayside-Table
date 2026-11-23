@@ -258,7 +258,7 @@ def test_img_filter(value, ok):
 
 
 def test_an_own_signed_link_is_kept_even_over_http():
-    link = "http://localhost:5173/api/foundry/img/" + "A" * 64
+    link = "http://localhost:5173/api/foundry/img/" + "A" * 64 + ".png"
     doc = adapter.npc_actor(NpcSource(name="A", img=link, own_img=True))
     assert doc["img"] == link
     assert doc["prototypeToken"]["texture"]["src"] == link
