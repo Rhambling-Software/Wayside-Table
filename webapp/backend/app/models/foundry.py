@@ -415,8 +415,15 @@ class FoundryEvent(Base):
     # The Foundry user who typed or rolled it (a plain id), resolved to a member
     # through ``foundry_users`` when read or erased, never frozen here (D368).
     author_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    # A whisper's recipients (plain ids), so the members they are can read it.
-    whisper_user_ids: Mapped[list | None] = mapped_column(
+    # Who they were AT INGEST, from the links valid when the event arrived (D368):
+    # a later ownership change or relink must not move an old line to another
+    # person. ``author_member_id`` is the author's member; ``party_member_ids``
+    # (a whisper only) the author's and recipients' members whose links may open
+    # a whisper. SQL NULL, never a JSON null, when there are none.
+    author_member_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    party_member_ids: Mapped[list | None] = mapped_column(
         JSONB(astext_type=Text(), none_as_null=True), nullable=True
     )
     user_name: Mapped[str | None] = mapped_column(Text, nullable=True)

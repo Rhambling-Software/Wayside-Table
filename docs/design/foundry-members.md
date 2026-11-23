@@ -202,6 +202,10 @@ linked or unlinked):
   Unlinking clears the link, so the automatic rule may find it again, as for a
   character's link. One member may have several Foundry users.
 
+**A Foundry GM's user never opens a whisper (`is_gm`):** a GM user linked to a
+non-GM member (by a GM's choice) may attribute and erase, but `whisper_access`
+stays false, and ingest never counts it among a whisper's parties.
+
 **Which links may open a whisper (`foundry_users.whisper_access`).** A link
 made from names alone (an automatic character link by name, then an automatic
 user link through it; or a GM user matched by name) is good enough to erase a
@@ -221,4 +225,6 @@ member_id, link_source}]`. `PUT .../foundry/users/{user_id}` is `require_gm`;
 
 **Never logged:** names and ids; only counts.
 
-**Erasure reaches further than reading and attribution.** `foundry_users.erasure_member_user_ids` records every member whose character a Foundry user owns, even when the link is ambiguous (an actor with two owners, a member with two candidate users, a GM link elsewhere). `member_foundry_user_ids` (the enqueue-time snapshot and the erasure) includes those users, so erasing a member also removes the chat of a user who could not be linked safely. Over-erasing when two members share a candidate is the safe direction. Attribution (`linked_users`) and whisper access never read this column.
+**Ambiguous candidates (`foundry_users.erasure_member_user_ids`).** Records every member whose character a Foundry user owns, even when the link is ambiguous. It is used for one thing: counting the lines an erase withheld, and (with the actor) the ones spoken as the member's own character. It never links a user, attributes a line or grants reading, and a user linked to a different member is never a candidate. `member_foundry_user_ids` returns the users linked now (the enqueue-time snapshot); `ambiguous=True` the candidates. See the play record doc, "Erasure".
+
+**A member who leaves** has their Foundry users' member, link source, whisper access and candidacy cleared in the same transaction as the removal.

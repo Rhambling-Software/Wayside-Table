@@ -84,7 +84,8 @@ async def test_upgrade_downgrade_upgrade(engine):
                 "public_data",
                 # d9006a1b2c3d (#1427)
                 "author_user_id",
-                "whisper_user_ids",
+                "author_member_id",
+                "party_member_ids",
             }
             assert "recording_t0" in await columns("sessions")
 

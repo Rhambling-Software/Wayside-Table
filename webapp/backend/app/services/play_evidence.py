@@ -58,6 +58,7 @@ class PlayLine:
     text: str | None = None
     actor_document_id: str | None = None
     author_user_id: str | None = None
+    author_member_id: str | None = None
 
 
 @dataclass
@@ -136,6 +137,9 @@ async def load(db: AsyncSession, session: Session) -> PlayEvidence:
                 text=text if isinstance(text, str) else None,
                 actor_document_id=row.actor_document_id,
                 author_user_id=row.author_user_id,
+                author_member_id=(
+                    str(row.author_member_id) if row.author_member_id else None
+                ),
             )
         )
         if row.kind == "bookmark":
@@ -212,7 +216,10 @@ def typed_chat_segments(
         # someone else's character: the line is theirs, and it carries their
         # Foundry user's name, not that character's.
         by_actor = (owners or {}).get(line.actor_document_id or "")
-        by_author = (authors or {}).get(line.author_user_id or "")
+        # Stamped at ingest, else the author's current link.
+        by_author = line.author_member_id or (authors or {}).get(
+            line.author_user_id or ""
+        )
         owner = by_author or by_actor
         spoofed = bool(by_author and by_actor and by_author != by_actor)
         if spoofed:

@@ -512,6 +512,9 @@ async def store_events(
     if session is None or not events:
         return PlayResult(len(events), 0)
     start = span_start(session)
+    from app.services import foundry_members
+
+    identities = await foundry_members.ingest_identities(db, campaign_id)
     rows: dict[str, dict] = {}
     per_person: dict[str, int] = {
         (name or ""): n
@@ -569,6 +572,20 @@ async def store_events(
                 audience = "gm"
             else:
                 whisper = []
+        # Who they were as the event arrives (D368): the links valid now, never
+        # re-read later. A Foundry GM's user never opens a whisper.
+        author_member = None
+        party: list[str] | None = None
+        if read.kind in CHAT_KINDS:
+            mine = identities.get(raw["author_id"] or "")
+            author_member = mine[0] if mine else None
+            if whisper:
+                members = {
+                    str(identities[u][0])
+                    for u in {raw["author_id"], *whisper}
+                    if u in identities and identities[u][1]
+                }
+                party = sorted(members) or None
         rows.setdefault(
             raw["id"],
             {
@@ -585,7 +602,8 @@ async def store_events(
                 "author_user_id": (
                     raw["author_id"] if read.kind in CHAT_KINDS else None
                 ),
-                "whisper_user_ids": whisper or None,
+                "author_member_id": author_member,
+                "party_member_ids": party,
                 "user_name": raw["user"],
                 "summary": summary,
                 "data": facts,

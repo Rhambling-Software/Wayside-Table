@@ -20,7 +20,7 @@ from datetime import datetime
 from typing import Any
 
 from redis.exceptions import RedisError
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -418,7 +418,8 @@ async def relink_users(db: AsyncSession, campaign_id: uuid.UUID) -> int:
             str(m) for m in erasable.get(row.user_id, set())
         )
         if row.link_source == "gm":
-            row.whisper_access = row.member_user_id is not None
+            # A Foundry GM's user never opens a whisper for a member (D368).
+            row.whisper_access = row.member_user_id is not None and not row.is_gm
             count += 1 if row.member_user_id else 0
             continue
         found, trusted = candidate.get(row.user_id, (None, False))
@@ -462,7 +463,9 @@ async def set_user_link(
             raise MemberError(404, "That person isn't a member of this campaign")
         row.member_user_id = member_user_id
         row.link_source = "gm"
-        row.whisper_access = True
+        # The link may exist for attribution and erasure; a Foundry GM's user
+        # never opens a whisper (what was whispered to the GM is the GMs').
+        row.whisper_access = not row.is_gm
     await db.flush()
 
 
@@ -488,31 +491,82 @@ async def member_foundry_user_ids(
     campaign_id: uuid.UUID,
     member_user_id: uuid.UUID,
     *,
-    whisper_access_only: bool = False,
+    ambiguous: bool = False,
 ) -> list[str]:
-    """The Foundry user ids linked to a member (D368). Read when an erase is
-    queued, so a member removed before the task runs is still found.
+    """The Foundry user ids currently linked to a member (D368). Read when an
+    erase is queued, so a member removed before the task runs is still found.
 
-    With *whisper_access_only*, only the links that may open a whisper: set by
-    a GM, or automatic through a character a GM linked. A link that rests on
-    names alone is good for erasing and attributing a member's own words, not
-    for reading what others whispered."""
+    With *ambiguous*, instead the unlinked users who own one of the member's
+    characters (a character with two owners, a member with two candidates):
+    candidates, never linked, whose lines are erased only when spoken as the
+    member's actor."""
     query = select(FoundryUser.user_id).where(FoundryUser.campaign_id == campaign_id)
-    if whisper_access_only:
+    if ambiguous:
         query = query.where(
-            FoundryUser.member_user_id == member_user_id,
-            FoundryUser.whisper_access.is_(True),
+            FoundryUser.member_user_id.is_(None),
+            FoundryUser.erasure_member_user_ids.contains([str(member_user_id)]),
         )
     else:
-        # Erasing reaches further than reading: a user whose link is ambiguous
-        # (two owners, two candidates) is still a candidate for each member.
-        query = query.where(
-            or_(
-                FoundryUser.member_user_id == member_user_id,
-                FoundryUser.erasure_member_user_ids.contains([str(member_user_id)]),
-            )
-        )
+        query = query.where(FoundryUser.member_user_id == member_user_id)
     return sorted((await db.execute(query)).scalars().all())
+
+
+async def user_members(
+    db: AsyncSession, campaign_id: uuid.UUID
+) -> dict[str, uuid.UUID | None]:
+    """``Foundry user id -> the member it is linked to now`` (None: unlinked)."""
+    rows = await db.execute(
+        select(FoundryUser.user_id, FoundryUser.member_user_id).where(
+            FoundryUser.campaign_id == campaign_id
+        )
+    )
+    return {uid: member for uid, member in rows.all()}
+
+
+async def ingest_identities(
+    db: AsyncSession, campaign_id: uuid.UUID
+) -> dict[str, tuple[uuid.UUID, bool]]:
+    """``Foundry user id -> (member, may open a whisper)`` for the links valid
+    right now, for stamping on an event as it is stored (D368). A user whose
+    member has left is absent; a Foundry GM's user never opens a whisper."""
+    rows = await db.execute(
+        select(
+            FoundryUser.user_id,
+            FoundryUser.member_user_id,
+            FoundryUser.whisper_access,
+            FoundryUser.is_gm,
+        )
+        .join(
+            CampaignMember,
+            (CampaignMember.campaign_id == FoundryUser.campaign_id)
+            & (CampaignMember.user_id == FoundryUser.member_user_id),
+        )
+        .where(FoundryUser.campaign_id == campaign_id)
+    )
+    return {uid: (m, bool(wa) and not gm) for uid, m, wa, gm in rows.all()}
+
+
+async def forget_member(
+    db: AsyncSession, campaign_id: uuid.UUID, member_user_id: uuid.UUID
+) -> None:
+    """A member left or was removed: their Foundry users stand for nobody, and
+    are no candidate for anyone's erasure. Rejoining restores nothing; a GM
+    links again. Does not commit (the caller's removal does)."""
+    await db.execute(
+        update(FoundryUser)
+        .where(
+            FoundryUser.campaign_id == campaign_id,
+            FoundryUser.member_user_id == member_user_id,
+        )
+        .values(member_user_id=None, link_source=None, whisper_access=False)
+    )
+    await db.execute(
+        text(
+            "UPDATE foundry_users SET erasure_member_user_ids = "
+            "erasure_member_user_ids - :uid WHERE campaign_id = :cid"
+        ),
+        {"uid": str(member_user_id), "cid": campaign_id},
+    )
 
 
 async def users_view(db: AsyncSession, campaign_id: uuid.UUID) -> list[dict]:

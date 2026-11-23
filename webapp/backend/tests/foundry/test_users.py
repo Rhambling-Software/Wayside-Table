@@ -8,7 +8,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
+from app.models.campaign_character import CampaignCharacter
 
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.foundry import FoundryEvent, FoundryUser
@@ -322,118 +323,12 @@ def event(session, sid, seconds, audience="gm", **kw):
     )
 
 
-async def test_a_whisper_between_players_reaches_only_those_members(
-    db, campaign, gm_user, player_client, player_user
-):
-    db.add(
-        CampaignMember(
-            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player
-        )
-    )
-    world = await world_for(db, campaign, gm_user)
-    bo = await make_member(db, campaign, "Bo")
-    session = await played_session(db, campaign, gm_user)
-    # The test player is the recipient; Bo wrote it; a third whisper is not theirs.
-    db.add_all(
-        [
-            FoundryUser(
-                campaign_id=campaign.id,
-                world_id=world.id,
-                user_id="FP",
-                name="p",
-                member_user_id=player_user.id,
-                link_source="gm",
-                whisper_access=True,
-                synced_at=NOW,
-            ),
-            FoundryUser(
-                campaign_id=campaign.id,
-                world_id=world.id,
-                user_id="FB",
-                name="b",
-                member_user_id=bo.id,
-                link_source="gm",
-                whisper_access=True,
-                synced_at=NOW,
-            ),
-            event(session, "pub", 1, audience="public"),
-            event(
-                session,
-                "w1",
-                2,
-                author_user_id="FB",
-                whisper_user_ids=["FP", "GMID"],
-            ),
-            event(session, "w2", 3, author_user_id="FB", whisper_user_ids=["FX"]),
-            # Blind and unknown-recipient events stay with the GMs.
-            event(session, "blind", 4, author_user_id="FP"),
-            event(session, "gmroll", 5, kind="roll", whisper_user_ids=["GMID"]),
-        ]
-    )
-    await db.flush()
-    seen = [
-        e["summary"]
-        for e in (await player_client.get(f"/api/sessions/{session.id}/play")).json()
-    ]
-    assert seen == ["pub line", "w1 line"]
 
 
-async def test_the_sender_sees_their_own_whisper_and_the_gm_sees_all(
-    db, campaign, gm_user, gm_client
-):
-    world = await world_for(db, campaign, gm_user)
-    session = await played_session(db, campaign, gm_user)
-    db.add_all(
-        [
-            event(session, "w1", 2, author_user_id="FB", whisper_user_ids=["FP"]),
-            event(session, "blind", 3),
-        ]
-    )
-    await db.flush()
-    assert world is not None
-    body = (await gm_client.get(f"/api/sessions/{session.id}/play")).json()
-    assert [e["summary"] for e in body] == ["w1 line", "blind line"]
 
 
-async def test_the_sender_member_reads_a_whisper_they_sent(
-    db, campaign, gm_user, player_client, player_user
-):
-    db.add(
-        CampaignMember(
-            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player
-        )
-    )
-    world = await world_for(db, campaign, gm_user)
-    session = await played_session(db, campaign, gm_user)
-    db.add_all(
-        [
-            FoundryUser(
-                campaign_id=campaign.id,
-                world_id=world.id,
-                user_id="FP",
-                name="p",
-                member_user_id=player_user.id,
-                link_source="auto",
-                whisper_access=True,
-                synced_at=NOW,
-            ),
-            event(session, "sent", 2, author_user_id="FP", whisper_user_ids=["GMID"]),
-        ]
-    )
-    await db.flush()
-    body = (await player_client.get(f"/api/sessions/{session.id}/play")).json()
-    assert [e["summary"] for e in body] == ["sent line"]
-    assert body[0]["audience"] == "gm"
 
 
-async def test_a_whisper_never_reaches_the_transcript_or_the_summary(
-    db, campaign, gm_user
-):
-    session = await played_session(db, campaign, gm_user)
-    db.add(event(session, "w1", 2, author_user_id="FB", whisper_user_ids=["FP"]))
-    await db.flush()
-    evidence = await play_evidence.load(db, session)
-    assert not evidence.lines
 
 
 def test_the_module_ids_are_validated_on_the_server():
@@ -698,35 +593,6 @@ async def test_a_member_who_would_get_two_automatic_users_gets_neither(
     assert users["U2"].member_user_id is None
 
 
-async def test_a_name_only_chain_never_opens_a_whisper_but_a_gm_link_does(
-    db, pf2e_campaign, gm_user
-):
-    world = await world_for(db, pf2e_campaign, gm_user)
-    ann = await make_member(db, pf2e_campaign, "Ann")
-    char = await add_character(db, pf2e_campaign, ann, "Skell Eton")
-    actors = [sent_actor("A1", "Skell Eton", owner_ids=["U1"])]
-    await store(db, pf2e_campaign, world, actors, [fu("U1", "a")])
-    row = (await users_in(db))["U1"]
-    # Linked (auto character link by name, auto user link), but only for
-    # erasing and attributing, not for reading whispers.
-    assert row.member_user_id == ann.id and row.whisper_access is False
-    assert await foundry_members.member_foundry_user_ids(
-        db, pf2e_campaign.id, ann.id
-    ) == ["U1"]
-    assert (
-        await foundry_members.member_foundry_user_ids(
-            db, pf2e_campaign.id, ann.id, whisper_access_only=True
-        )
-        == []
-    )
-    # The GM confirms the character's link: the chain is no longer name-only.
-    await foundry_members.set_link(db, pf2e_campaign.id, char.id, "A1")
-    assert (await users_in(db))["U1"].whisper_access is True
-    # A GM-set user link opens it too, and clearing it closes it.
-    await foundry_members.set_user_link(db, pf2e_campaign.id, "U1", None)
-    await foundry_members.set_link(db, pf2e_campaign.id, char.id, None)
-    await foundry_members.set_user_link(db, pf2e_campaign.id, "U1", ann.id)
-    assert (await users_in(db))["U1"].whisper_access is True
 
 
 async def test_a_name_matched_gm_user_never_opens_a_whisper(db, pf2e_campaign, gm_user):
@@ -773,27 +639,101 @@ def ev(eid, **kw):
     }
 
 
-async def test_a_blind_roll_is_invisible_to_its_own_author(
-    db, campaign, gm_user, player_client, player_user
-):
+# ── Whispers: the people are stamped when the event arrives ──────────────────
+
+
+async def reader(db, campaign, player_user):
     db.add(
         CampaignMember(
             campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player
         )
     )
+    await db.flush()
+
+
+async def test_a_whisper_reaches_only_its_stamped_parties(
+    db, campaign, gm_user, player_client, player_user
+):
+    await reader(db, campaign, player_user)
+    bo = await make_member(db, campaign, "Bo")
+    session = await played_session(db, campaign, gm_user)
+    db.add_all(
+        [
+            event(session, "pub", 1, audience="public"),
+            event(session, "w1", 2, party_member_ids=[player_user.id, bo.id]),
+            event(session, "w2", 3, party_member_ids=[bo.id]),
+            # Blind, GM-only, empty, and no stamp at all stay with the GMs.
+            event(session, "blind", 4, author_user_id="FP"),
+            event(session, "gmroll", 5, kind="roll"),
+            event(session, "empty", 6, party_member_ids=[]),
+        ]
+    )
+    await db.flush()
+    await db.execute(
+        text("UPDATE foundry_events SET party_member_ids = 'null'::jsonb WHERE source_id = 'gmroll'")
+    )
+    seen = (await player_client.get(f"/api/sessions/{session.id}/play")).json()
+    assert [e["summary"] for e in seen] == ["pub line", "w1 line"]
+
+
+async def test_the_gm_sees_every_whisper(db, campaign, gm_user, gm_client):
+    session = await played_session(db, campaign, gm_user)
+    db.add_all(
+        [
+            event(session, "w1", 2, party_member_ids=[uuid.uuid4()]),
+            event(session, "blind", 3),
+        ]
+    )
+    await db.flush()
+    body = (await gm_client.get(f"/api/sessions/{session.id}/play")).json()
+    assert [e["summary"] for e in body] == ["w1 line", "blind line"]
+
+
+async def test_a_whisper_never_reaches_the_transcript_or_the_summary(
+    db, campaign, gm_user, player_user
+):
+    session = await played_session(db, campaign, gm_user)
+    db.add(event(session, "w1", 2, party_member_ids=[player_user.id]))
+    await db.flush()
+    assert not (await play_evidence.load(db, session)).lines
+
+
+async def linked_player(db, campaign, gm_user, player_user, *, access=True, uid="FP"):
+    await reader(db, campaign, player_user)
     world = await world_for(db, campaign, gm_user)
     db.add(
         FoundryUser(
             campaign_id=campaign.id,
             world_id=world.id,
-            user_id="FP",
-            name="p",
+            user_id=uid,
+            name=uid,
             member_user_id=player_user.id,
             link_source="gm",
-            whisper_access=True,
+            whisper_access=access,
             synced_at=NOW,
         )
     )
+    await db.flush()
+    return world
+
+
+async def stored(db):
+    return {
+        e.source_id: e
+        for e in (
+            await db.execute(
+                select(FoundryEvent).execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    }
+
+
+async def test_a_blind_roll_is_invisible_to_its_own_author(
+    db, campaign, gm_user, player_client, player_user
+):
+    world = await linked_player(db, campaign, gm_user, player_user)
     session, result = await play_batch(
         db,
         campaign,
@@ -805,151 +745,174 @@ async def test_a_blind_roll_is_invisible_to_its_own_author(
         ],
     )
     assert result.stored == 2
-    rows = {
-        e.source_id: e
-        for e in (
-            await db.execute(
-                select(FoundryEvent).execution_options(populate_existing=True)
-            )
-        )
-        .scalars()
-        .all()
-    }
+    rows = await stored(db)
     # SQL NULL, not a JSON null that a "not null" test would let through.
-    from sqlalchemy import text
-
     nulls = (
         await db.execute(
             text(
-                "SELECT source_id, whisper_user_ids IS NULL FROM foundry_events"
+                "SELECT source_id, party_member_ids IS NULL FROM foundry_events"
                 " ORDER BY source_id"
             )
         )
     ).all()
     assert [tuple(r) for r in nulls] == [("blind", True), ("whisper", False)]
-    assert rows["blind"].whisper_user_ids is None
+    assert rows["blind"].author_member_id == player_user.id  # attributed, not readable
+    assert rows["whisper"].party_member_ids == [str(player_user.id)]
     seen = (await player_client.get(f"/api/sessions/{session.id}/play")).json()
     assert [e["summary"] for e in seen] == [rows["whisper"].summary]
 
 
-async def test_a_json_null_recipient_list_and_an_empty_one_fail_closed(
+async def test_an_ownership_change_after_a_whisper_does_not_expose_it(
     db, campaign, gm_user, player_client, player_user
 ):
-    from sqlalchemy import text
+    """Bo was not a party when it was sent; being linked to the recipient's
+    Foundry user afterwards (an ownership change, a GM relink) shows him nothing."""
+    world = await linked_player(db, campaign, gm_user, player_user, uid="FP")
+    bo = await make_member(db, campaign, "Bo")
+    session, _ = await play_batch(
+        db, campaign, gm_user, world, [ev("w", author_id="GMID", whisper_ids=["FP"])]
+    )
+    row = (await stored(db))["w"]
+    assert row.party_member_ids == [str(player_user.id)]
+    # The Foundry user FP is now Bo's, by a GM's relink.
+    await foundry_members.set_user_link(db, campaign.id, "FP", bo.id)
+    (user,) = (await users_in(db)).values()
+    assert user.member_user_id == bo.id and user.whisper_access is True
+    row = (await stored(db))["w"]
+    assert row.party_member_ids == [str(player_user.id)]  # unchanged
+    assert _party(row, bo.id) is False
+    assert _party(row, player_user.id) is True
 
-    db.add(
-        CampaignMember(
-            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player
-        )
-    )
+
+def _party(row, me):
+    from app.routers.sessions import _is_party
+
+    return _is_party(row, me)
+
+
+async def test_a_foundry_gm_user_never_opens_a_whisper_for_a_player(
+    db, campaign, gm_user, player_client, player_user
+):
+    await reader(db, campaign, player_user)
     world = await world_for(db, campaign, gm_user)
-    db.add(
-        FoundryUser(
-            campaign_id=campaign.id,
-            world_id=world.id,
-            user_id="FP",
-            name="p",
-            member_user_id=player_user.id,
-            link_source="gm",
-            whisper_access=True,
-            synced_at=NOW,
-        )
+    await store(db, campaign, world, [], [fu("G1", "The GM", gm=True)])
+    await foundry_members.set_user_link(db, campaign.id, "G1", player_user.id)
+    row = (await users_in(db))["G1"]
+    # The link may stand (attribution, erasure); it opens nothing.
+    assert row.member_user_id == player_user.id and row.whisper_access is False
+    await store(db, campaign, world, [], [fu("G1", "The GM", gm=True)])
+    assert (await users_in(db))["G1"].whisper_access is False
+    # And at ingest a whisper to the GM user names no player.
+    session, _ = await play_batch(
+        db,
+        campaign,
+        gm_user,
+        world,
+        [ev("toGM", author_id="PX", whisper_ids=["G1"])],
     )
-    session = await played_session(db, campaign, gm_user)
-    db.add_all(
-        [
-            event(session, "empty", 1, author_user_id="FP", whisper_user_ids=[]),
-            event(session, "jsonnull", 2, author_user_id="FP"),
-        ]
-    )
-    await db.flush()
-    await db.execute(
-        text(
-            "UPDATE foundry_events SET whisper_user_ids = 'null'::jsonb"
-            " WHERE source_id = 'jsonnull'"
-        )
-    )
-    seen = (await player_client.get(f"/api/sessions/{session.id}/play")).json()
-    assert seen == []
+    assert (await stored(db))["toGM"].party_member_ids is None
+    assert (await player_client.get(f"/api/sessions/{session.id}/play")).json() == []
 
 
 async def test_a_whisper_naming_a_hidden_creature_reads_redacted_to_its_parties(
     db, campaign, gm_user, player_client, player_user
 ):
-    db.add(
-        CampaignMember(
-            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player
-        )
-    )
-    world = await world_for(db, campaign, gm_user)
-    db.add(
-        FoundryUser(
-            campaign_id=campaign.id,
-            world_id=world.id,
-            user_id="FP",
-            name="p",
-            member_user_id=player_user.id,
-            link_source="gm",
-            whisper_access=True,
-            synced_at=NOW,
-        )
-    )
-    session = await played_session(db, campaign, gm_user)
-    db.add(
-        event(
-            session,
-            "w",
-            1,
-            author_user_id="GMID",
-            whisper_user_ids=["FP"],
-            actor_name="Hidden Lich",
-            summary="Hidden Lich whispers a secret",
-            public_summary="A creature whispers a secret",
-            public_actor_name="A creature",
-            public_data={"text": "x"},
-        )
-    )
-    await db.flush()
-    (seen,) = (await player_client.get(f"/api/sessions/{session.id}/play")).json()
-    assert seen["summary"] == "A creature whispers a secret"
-    assert seen["actor_name"] == "A creature"
-    assert "Lich" not in str(seen)
-
-
-async def test_store_builds_the_public_form_of_a_hidden_whisper_or_drops_its_recipients(
-    db, campaign, gm_user
-):
-    world = await world_for(db, campaign, gm_user)
-    session, result = await play_batch(
+    world = await linked_player(db, campaign, gm_user, player_user)
+    session, _ = await play_batch(
         db,
         campaign,
         gm_user,
         world,
         [
             ev(
-                "ok",
+                "w",
                 author_id="GMID",
                 whisper_ids=["FP"],
                 actor="Hidden Lich",
                 hidden_names=["actor"],
-            ),
+            )
         ],
     )
-    row = (
-        await db.execute(
-            select(FoundryEvent)
-            .where(FoundryEvent.source_id == "ok")
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one()
+    row = (await stored(db))["w"]
     assert row.audience == "gm"
-    assert row.whisper_user_ids == ["FP"]
+    assert row.party_member_ids == [str(player_user.id)]
     assert row.public_actor_name == "A creature"
-    assert "Lich" not in (row.public_summary or "")
+    (seen,) = (await player_client.get(f"/api/sessions/{session.id}/play")).json()
+    assert seen["actor_name"] == "A creature"
+    assert "Lich" not in str(seen)
 
 
-async def test_erasing_a_member_reaches_the_chat_of_an_ambiguous_candidate_user(db):
-    from app.models.campaign_character import CampaignCharacter
+# ── Members who leave ────────────────────────────────────────────────────────
+
+
+async def test_removing_a_member_clears_their_foundry_links(
+    db, campaign, gm_user, player_user
+):
+    from app.services import campaign_service
+
+    world = await linked_player(db, campaign, gm_user, player_user)
+    await store(db, campaign, world, [], [fu("FP", "p"), fu("G1", "Test GM", gm=True)])
+    await db.execute(
+        text("UPDATE foundry_users SET erasure_member_user_ids = :v WHERE user_id = 'FP'"),
+        {"v": f'["{player_user.id}"]'},
+    )
+    await db.flush()
+    await campaign_service.remove_member(db, campaign.id, player_user.id, gm_user.id)
+    row = (await users_in(db))["FP"]
+    assert (row.member_user_id, row.link_source, row.whisper_access) == (
+        None,
+        None,
+        False,
+    )
+    assert row.erasure_member_user_ids == []
+    # The GM's own link is untouched.
+    assert (await users_in(db))["G1"].member_user_id == gm_user.id
+
+
+# ── Erasure: stamped author, candidates, withheld ────────────────────────────
+
+
+async def test_erasure_by_the_stamped_author_survives_a_later_relink(db):
+    from app.tasks.reminder_tasks import run_member_erasure
+
+    data, world = await erasure_world(db)
+    # Bob wrote it; his Foundry user was later linked to the GM instead.
+    db.add_all(
+        [
+            link(data, world, "FBOB", data["gm"]),
+            authored(data, "s1", "FBOB", actor_doc="NOCHARACTER"),
+        ]
+    )
+    await db.flush()
+    event_row = (await chat_events(db))["s1"]
+    event_row.author_member_id = data["member"].id
+    await db.flush()
+    await run_member_erasure(db, data["campaign"].id, data["member"].id)
+    assert (await chat_events(db))["s1"].data == {"text": "[removed]"}
+
+
+async def test_an_unstamped_line_by_a_user_now_linked_to_someone_else_is_not_erased(
+    db,
+):
+    from app.tasks.reminder_tasks import run_member_erasure
+
+    data, world = await erasure_world(db)
+    db.add_all(
+        [
+            link(data, world, "FGM", data["gm"]),
+            authored(data, "o1", "FGM"),
+        ]
+    )
+    await db.flush()
+    await run_member_erasure(
+        db, data["campaign"].id, data["member"].id, foundry_user_ids=["FGM"]
+    )
+    assert (await chat_events(db))["o1"].data == {"text": "private words"}
+
+
+async def test_a_two_owner_actor_erases_only_the_lines_spoken_as_the_members_actor(
+    db,
+):
     from app.tasks.reminder_tasks import run_member_erasure
 
     data, world = await erasure_world(db)
@@ -963,44 +926,39 @@ async def test_erasing_a_member_reaches_the_chat_of_an_ambiguous_candidate_user(
         )
     ).scalar_one()
     char.foundry_document_id = "BOBACT"
-    # Two Foundry users own Bob's character: neither is auto-linked, both are
-    # erasure candidates. A third (a GM-linked other user) is not.
     await store(
         db,
         campaign,
         world,
         [sent_actor("BOBACT", "Thoradin", owner_ids=["U1", "U2"])],
-        [fu("U1", "a"), fu("U2", "b"), fu("U3", "c")],
+        [fu("U1", "a"), fu("U2", "b")],
     )
     users = await users_in(db)
     assert users["U1"].member_user_id is None and users["U2"].member_user_id is None
+    assert await foundry_members.member_foundry_user_ids(
+        db, campaign.id, bob.id, ambiguous=True
+    ) == ["U1", "U2"]
     db.add_all(
         [
-            authored(data, "o1", "U1"),
-            authored(data, "o2", "U2"),
-            authored(data, "o3", "U3"),
+            authored(data, "as_bob", "U1", actor_doc="BOBACT"),
+            authored(data, "ooc1", "U1"),
+            authored(data, "ooc2", "U2", actor_doc="SOMEONEELSE"),
         ]
     )
     await db.flush()
-    # Neither attribution nor whispers use the ambiguous candidates...
-    assert await foundry_members.linked_users(db, campaign.id) == {}
-    assert (
-        await foundry_members.member_foundry_user_ids(
-            db, campaign.id, bob.id, whisper_access_only=True
-        )
-        == []
-    )
-    # ...but the enqueue-time snapshot and the erasure do.
-    ids = await foundry_members.member_foundry_user_ids(db, campaign.id, bob.id)
-    assert ids == ["U1", "U2"]
-    await run_member_erasure(db, campaign.id, bob.id, foundry_user_ids=ids)
+    result = await run_member_erasure(db, campaign.id, bob.id)
     events = await chat_events(db)
-    assert events["o1"].data == {"text": "[removed]"}
-    assert events["o2"].data == {"text": "[removed]"}
-    assert events["o3"].data == {"text": "private words"}
+    # Spoken as Bob's character: his. Everything else the candidates typed is
+    # withheld (they may be the other owner's words), and counted.
+    assert events["as_bob"].data == {"text": "[removed]"}
+    assert events["ooc1"].data == {"text": "private words"}
+    assert events["ooc2"].data == {"text": "private words"}
+    assert result["foundry_chat_withheld"] == 2
+    # Erasing the other owner's member does not touch the first one's OOC chat.
+    assert await foundry_members.member_foundry_user_ids(db, campaign.id, bob.id) == []
 
 
-async def test_a_gm_link_that_makes_the_automatic_candidate_ambiguous_still_erases(
+async def test_an_ambiguous_member_is_withheld_not_erased_and_unrelated_users_are_not_counted(
     db, pf2e_campaign, gm_user
 ):
     world = await world_for(db, pf2e_campaign, gm_user)
@@ -1012,6 +970,32 @@ async def test_a_gm_link_that_makes_the_automatic_candidate_ambiguous_still_eras
     await store(db, pf2e_campaign, world, actors, [fu("U1", "a"), fu("U2", "b")])
     users = await users_in(db)
     assert users["U2"].member_user_id is None  # ambiguous: no attribution
+    assert users["U1"].member_user_id == ann.id
     assert await foundry_members.member_foundry_user_ids(
         db, pf2e_campaign.id, ann.id
-    ) == ["U1", "U2"]
+    ) == ["U1"]
+    assert await foundry_members.member_foundry_user_ids(
+        db, pf2e_campaign.id, ann.id, ambiguous=True
+    ) == ["U2"]
+
+
+async def test_a_name_only_chain_gives_no_whisper_access_but_a_gm_link_does(
+    db, pf2e_campaign, gm_user
+):
+    world = await world_for(db, pf2e_campaign, gm_user)
+    ann = await make_member(db, pf2e_campaign, "Ann")
+    char = await add_character(db, pf2e_campaign, ann, "Skell Eton")
+    actors = [sent_actor("A1", "Skell Eton", owner_ids=["U1"])]
+    await store(db, pf2e_campaign, world, actors, [fu("U1", "a")])
+    row = (await users_in(db))["U1"]
+    # Linked (auto character link by name, auto user link), for attribution and
+    # erasure only.
+    assert row.member_user_id == ann.id and row.whisper_access is False
+    # The GM confirms the character's link: the chain is no longer name-only.
+    await foundry_members.set_link(db, pf2e_campaign.id, char.id, "A1")
+    assert (await users_in(db))["U1"].whisper_access is True
+    # A GM-set user link opens it too, and clearing it closes it.
+    await foundry_members.set_user_link(db, pf2e_campaign.id, "U1", None)
+    assert (await users_in(db))["U1"].whisper_access is False
+    await foundry_members.set_user_link(db, pf2e_campaign.id, "U1", ann.id)
+    assert (await users_in(db))["U1"].whisper_access is True

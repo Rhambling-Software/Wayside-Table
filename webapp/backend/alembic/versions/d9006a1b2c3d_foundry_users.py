@@ -5,10 +5,10 @@ GM or not) and the member each is linked to (``member_user_id``, with
 ``link_source`` ``auto`` or ``gm``, the same two sources as a character's
 link). ``foundry_actors.owner_ids`` holds the Foundry user ids that own each
 actor, which is how an owner is matched to the member whose character the actor
-is linked to. ``foundry_events`` gains ``author_user_id`` (who typed or rolled
-it) and ``whisper_user_ids`` (a whisper's recipients), so a whisper between
-players can be shown to exactly those members and a member's typed chat can be
-found for erasure.
+is linked to. ``foundry_events`` gains ``author_user_id`` (the Foundry user who typed or
+rolled it), and the members they and a whisper's recipients were *when the
+event arrived*: ``author_member_id`` and ``party_member_ids``, so a later
+relink cannot move an old line or whisper to someone else.
 
 Raw SQL rather than ``op.create_table`` (house style). Plain text with a CHECK.
 
@@ -65,14 +65,17 @@ def upgrade() -> None:
     op.execute(
         "ALTER TABLE foundry_events "
         "ADD COLUMN IF NOT EXISTS author_user_id VARCHAR(64), "
-        "ADD COLUMN IF NOT EXISTS whisper_user_ids JSONB"
+        "ADD COLUMN IF NOT EXISTS author_member_id UUID "
+        "REFERENCES users(id) ON DELETE SET NULL, "
+        "ADD COLUMN IF NOT EXISTS party_member_ids JSONB"
     )
 
 
 def downgrade() -> None:
     op.execute(
         "ALTER TABLE foundry_events "
-        "DROP COLUMN IF EXISTS whisper_user_ids, "
+        "DROP COLUMN IF EXISTS party_member_ids, "
+        "DROP COLUMN IF EXISTS author_member_id, "
         "DROP COLUMN IF EXISTS author_user_id"
     )
     op.execute("ALTER TABLE foundry_actors DROP COLUMN IF EXISTS owner_ids")
