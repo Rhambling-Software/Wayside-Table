@@ -45,6 +45,7 @@ def upgrade() -> None:
             is_gm BOOLEAN NOT NULL DEFAULT FALSE,
             member_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
             link_source TEXT,
+            erasure_member_user_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
             whisper_access BOOLEAN NOT NULL DEFAULT FALSE,
             synced_at TIMESTAMPTZ NOT NULL,
             CONSTRAINT uq_foundry_users_world_user UNIQUE (world_id, user_id),

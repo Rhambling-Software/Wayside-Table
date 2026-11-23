@@ -946,3 +946,68 @@ async def test_store_builds_the_public_form_of_a_hidden_whisper_or_drops_its_rec
     assert row.whisper_user_ids == ["FP"]
     assert row.public_actor_name == "A creature"
     assert "Lich" not in (row.public_summary or "")
+
+
+async def test_erasing_a_member_reaches_the_chat_of_an_ambiguous_candidate_user(db):
+    from app.models.campaign_character import CampaignCharacter
+    from app.tasks.reminder_tasks import run_member_erasure
+
+    data, world = await erasure_world(db)
+    campaign, bob = data["campaign"], data["member"]
+    char = (
+        await db.execute(
+            select(CampaignCharacter).where(
+                CampaignCharacter.campaign_id == campaign.id,
+                CampaignCharacter.user_id == bob.id,
+            )
+        )
+    ).scalar_one()
+    char.foundry_document_id = "BOBACT"
+    # Two Foundry users own Bob's character: neither is auto-linked, both are
+    # erasure candidates. A third (a GM-linked other user) is not.
+    await store(
+        db,
+        campaign,
+        world,
+        [sent_actor("BOBACT", "Thoradin", owner_ids=["U1", "U2"])],
+        [fu("U1", "a"), fu("U2", "b"), fu("U3", "c")],
+    )
+    users = await users_in(db)
+    assert users["U1"].member_user_id is None and users["U2"].member_user_id is None
+    db.add_all(
+        [authored(data, "o1", "U1"), authored(data, "o2", "U2"), authored(data, "o3", "U3")]
+    )
+    await db.flush()
+    # Neither attribution nor whispers use the ambiguous candidates...
+    assert await foundry_members.linked_users(db, campaign.id) == {}
+    assert (
+        await foundry_members.member_foundry_user_ids(
+            db, campaign.id, bob.id, whisper_access_only=True
+        )
+        == []
+    )
+    # ...but the enqueue-time snapshot and the erasure do.
+    ids = await foundry_members.member_foundry_user_ids(db, campaign.id, bob.id)
+    assert ids == ["U1", "U2"]
+    await run_member_erasure(db, campaign.id, bob.id, foundry_user_ids=ids)
+    events = await chat_events(db)
+    assert events["o1"].data == {"text": "[removed]"}
+    assert events["o2"].data == {"text": "[removed]"}
+    assert events["o3"].data == {"text": "private words"}
+
+
+async def test_a_gm_link_that_makes_the_automatic_candidate_ambiguous_still_erases(
+    db, pf2e_campaign, gm_user
+):
+    world = await world_for(db, pf2e_campaign, gm_user)
+    ann = await make_member(db, pf2e_campaign, "Ann")
+    await add_character(db, pf2e_campaign, ann, "Skell")
+    actors = [sent_actor("A1", "Skell", owner_ids=["U2"])]
+    await store(db, pf2e_campaign, world, actors, [fu("U1", "a"), fu("U2", "b")])
+    await foundry_members.set_user_link(db, pf2e_campaign.id, "U1", ann.id)
+    await store(db, pf2e_campaign, world, actors, [fu("U1", "a"), fu("U2", "b")])
+    users = await users_in(db)
+    assert users["U2"].member_user_id is None  # ambiguous: no attribution
+    assert await foundry_members.member_foundry_user_ids(
+        db, pf2e_campaign.id, ann.id
+    ) == ["U1", "U2"]

@@ -323,6 +323,15 @@ class FoundryUser(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     link_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    erasure_member_user_ids: Mapped[list] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    """Members whose characters this user owns, ambiguous or not (user ids as
+    text). Used only to find a member's chat for erasure; attribution and
+    whisper access never read it (D368)."""
     whisper_access: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )

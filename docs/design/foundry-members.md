@@ -220,3 +220,5 @@ member_id, link_source}]`. `PUT .../foundry/users/{user_id}` is `require_gm`;
 **Change** and **Unlink**, using the same picker as a character's link.
 
 **Never logged:** names and ids; only counts.
+
+**Erasure reaches further than reading and attribution.** `foundry_users.erasure_member_user_ids` records every member whose character a Foundry user owns, even when the link is ambiguous (an actor with two owners, a member with two candidate users, a GM link elsewhere). `member_foundry_user_ids` (the enqueue-time snapshot and the erasure) includes those users, so erasing a member also removes the chat of a user who could not be linked safely. Over-erasing when two members share a candidate is the safe direction. Attribution (`linked_users`) and whisper access never read this column.

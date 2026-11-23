@@ -20,7 +20,7 @@ from datetime import datetime
 from typing import Any
 
 from redis.exceptions import RedisError
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -349,6 +349,7 @@ async def relink_users(db: AsyncSession, campaign_id: uuid.UUID) -> int:
     # Only a one-to-one tie counts: an actor with several owners says nothing
     # about which of them is whose character (D368).
     by_owner: dict[str, set[uuid.UUID]] = {}
+    erasable: dict[str, set[uuid.UUID]] = {}
     gm_chain: dict[str, bool] = {}  # every character behind the link is GM-linked
     for doc, member, source in (
         await db.execute(
@@ -363,6 +364,10 @@ async def relink_users(db: AsyncSession, campaign_id: uuid.UUID) -> int:
         )
     ).all():
         ids = owners_of.get(doc, [])
+        # Every owner is a candidate for erasing this character's member,
+        # however ambiguous the link: it never grants anything else.
+        for oid in ids:
+            erasable.setdefault(oid, set()).add(member)
         if len(ids) != 1:
             continue
         by_owner.setdefault(ids[0], set()).add(member)
@@ -407,6 +412,11 @@ async def relink_users(db: AsyncSession, campaign_id: uuid.UUID) -> int:
         taken[member] = taken.get(member, 0) + 1
     count = 0
     for row in users:
+        # Who this user's chat is erased with (D368): the members whose
+        # characters they own, ambiguous or not, and any member a GM linked.
+        row.erasure_member_user_ids = sorted(
+            str(m) for m in erasable.get(row.user_id, set())
+        )
         if row.link_source == "gm":
             row.whisper_access = row.member_user_id is not None
             count += 1 if row.member_user_id else 0
@@ -487,12 +497,21 @@ async def member_foundry_user_ids(
     a GM, or automatic through a character a GM linked. A link that rests on
     names alone is good for erasing and attributing a member's own words, not
     for reading what others whispered."""
-    query = select(FoundryUser.user_id).where(
-        FoundryUser.campaign_id == campaign_id,
-        FoundryUser.member_user_id == member_user_id,
-    )
+    query = select(FoundryUser.user_id).where(FoundryUser.campaign_id == campaign_id)
     if whisper_access_only:
-        query = query.where(FoundryUser.whisper_access.is_(True))
+        query = query.where(
+            FoundryUser.member_user_id == member_user_id,
+            FoundryUser.whisper_access.is_(True),
+        )
+    else:
+        # Erasing reaches further than reading: a user whose link is ambiguous
+        # (two owners, two candidates) is still a candidate for each member.
+        query = query.where(
+            or_(
+                FoundryUser.member_user_id == member_user_id,
+                FoundryUser.erasure_member_user_ids.contains([str(member_user_id)]),
+            )
+        )
     return sorted((await db.execute(query)).scalars().all())
 
 
