@@ -1504,6 +1504,52 @@
         "name": "name"
       }
     },
+    "foundry": {
+      "label": "Foundry VTT (pf2e)",
+      "lists": {
+        "feats": "feats",
+        "class_features": "class_features",
+        "inventory": "inventory",
+        "spells": "spells",
+        "cantrips": "cantrips",
+        "focus_spells": "focus_spells"
+      },
+      "lores": "lores",
+      "row_fields": {
+        "feats": [
+          "slot",
+          "level"
+        ],
+        "class_features": [
+          "slot",
+          "level"
+        ],
+        "inventory": [
+          "qty",
+          "where",
+          "invested"
+        ],
+        "spells": [
+          "rank",
+          "prepared"
+        ],
+        "cantrips": [],
+        "focus_spells": []
+      },
+      "kinds": {
+        "feats": "feat",
+        "class_features": "feat",
+        "inventory": "item",
+        "spells": "spell",
+        "cantrips": "spell",
+        "focus_spells": "spell"
+      },
+      "hot_rows": {
+        "inventory": [
+          "qty"
+        ]
+      }
+    },
     "pathbuilder": {
       "label": "Pathbuilder 2e",
       "build": {

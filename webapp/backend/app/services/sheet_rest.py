@@ -617,6 +617,9 @@ async def session_started(
         if SESSION not in rests_of(cd.definition):
             continue
         ctx = await S.with_ext(db, ctx)
+        if await _send_to_foundry(db, campaign_id, session_id, sheet, ctx, marker):
+            done += 1
+            continue
         state = S._state(sheet)
         resolved = await S.resolve_entries(db, campaign_id, state["entries"])
         w, _answer = plan(ctx, state, resolved, SESSION)
@@ -627,6 +630,44 @@ async def session_started(
         await _write(db, ctx, w, resolved)
         done += 1
     return done
+
+
+async def _send_to_foundry(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    session_id: uuid.UUID,
+    sheet: CharacterSheet,
+    ctx: S.Ctx,
+    marker: Any,
+) -> bool:
+    """A character linked to a Foundry actor (its choice made) does not take
+    the session's rest here: Foundry owns its play state, so the reset is sent
+    to the actor (``set_play``) and the pull brings it back (D367, D209). The
+    sheet is stamped, so this is once per session. False for any other sheet."""
+    from app.services import foundry_sheets
+
+    linked = await foundry_sheets.linked_actor_for_reset(db, sheet)
+    if linked is None:
+        return False
+    character, link = linked
+    value = 1
+    for op in (rests_of(ctx.definition).get(SESSION) or {}).get("ops") or []:
+        if op.get("path") == "hero" and op.get("op") == "set":
+            try:
+                value = int(float(str(op.get("value"))))
+            except ValueError:
+                value = 1
+    await foundry_sheets.queue_hero_reset(
+        db, campaign_id, character, link, session_id, value
+    )
+    res = dict(sheet.resources or {})
+    res[BOOKKEEPING] = {
+        **(marker if isinstance(marker, Mapping) else {}),
+        SESSION: str(session_id),
+    }
+    sheet.resources = res
+    await db.flush()
+    return True
 
 
 async def session_started_safely(

@@ -956,6 +956,13 @@ def hot_columns(definition: Mapping[str, Any]) -> dict[str, set[str]]:
         for op in (rest or {}).get("ops") or []:
             if op.get("op") == "rows" and op.get("path") and op.get("column"):
                 out.setdefault(str(op["path"]), set()).add(str(op["column"]))
+    # A column Foundry's pull keeps (a consumable's count): at-the-table state
+    # for a linked character, written with no version (D369).
+    foundry = (definition.get("imports") or {}).get("foundry")
+    if isinstance(foundry, Mapping):
+        for path, columns in (foundry.get("hot_rows") or {}).items():
+            if isinstance(columns, list):
+                out.setdefault(str(path), set()).update(str(c) for c in columns)
     return out
 
 

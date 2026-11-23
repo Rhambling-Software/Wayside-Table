@@ -610,9 +610,10 @@ TRACKS = {"dying": 4, "wounded": 3}
 
 def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
     """The play state in a module report, bounded and typed. ``hp`` is
-    ``{current, temp, max}``; ``conditions`` ``{slug: value}``; ``slots``
-    ``{rank: left}``; ``expended`` the ids of prepared spells spent;
-    ``qty`` ``{item key: quantity}`` of consumables and ammunition."""
+    ``{current, temp, max}``; ``conditions`` ``{slug: value}``; ``tracks``
+    ``{dying|wounded: n}``; ``slots`` ``{rank: left}`` (spontaneous);
+    ``expended`` the normalised names of prepared spells spent; ``qty``
+    ``{normalised name: quantity}`` of consumables and ammunition."""
     raw_items = actor.get("items")
     items = (
         [i for i in raw_items if isinstance(i, dict)]
@@ -636,9 +637,13 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
     conditions: dict[str, int] = {}
     tracks: dict[str, int] = {}
     slots: dict[str, int] = {}
-    expended: list[str] = []
+    expended_ids: set[str] = set()
     qty: dict[str, int] = {}
-    entry_kind: dict[str, str] = {}
+    names = {
+        str(i.get("_id")): norm_name(str(i.get("name") or ""))
+        for i in items
+        if i.get("type") == "spell" and i.get("_id")
+    }
     for item in items:
         kind = item.get("type")
         if kind == "condition":
@@ -654,48 +659,40 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
             else:
                 conditions[slug] = value
         elif kind == "spellcastingEntry":
-            entry_kind[str(item.get("_id"))] = str(
-                _get(item, "system.prepared.value") or ""
-            )
             sl = _get(item, "system.slots")
-            if isinstance(sl, Mapping):
-                for name, slot in sl.items():
-                    m = re.fullmatch(r"slot(\d{1,2})", str(name))
-                    if not m or not isinstance(slot, Mapping) or int(m.group(1)) < 1:
-                        continue
-                    if _get(item, "system.prepared.value") == "prepared":
-                        for ref in slot.get("prepared") or []:
-                            if (
-                                isinstance(ref, Mapping)
-                                and ref.get("expended") is True
-                                and isinstance(ref.get("id"), str)
-                            ):
-                                expended.append(ref["id"])
-                    else:
-                        left = _int(slot.get("value"))
-                        if left is not None and 0 <= left <= 99:
-                            slots[m.group(1)] = max(slots.get(m.group(1), 0), left)
+            if not isinstance(sl, Mapping):
+                continue
+            prepared = _get(item, "system.prepared.value") == "prepared"
+            for name, slot in sl.items():
+                m = re.fullmatch(r"slot(\d{1,2})", str(name))
+                if not m or not isinstance(slot, Mapping) or int(m.group(1)) < 1:
+                    continue
+                if prepared:
+                    for ref in slot.get("prepared") or []:
+                        if (
+                            isinstance(ref, Mapping)
+                            and ref.get("expended") is True
+                            and isinstance(ref.get("id"), str)
+                        ):
+                            expended_ids.add(ref["id"])
+                else:
+                    left = _int(slot.get("value"))
+                    if left is not None and 0 <= left <= 99:
+                        slots[m.group(1)] = max(slots.get(m.group(1), 0), left)
         elif kind in PLAY_ITEM_TYPES:
             n = _int(_get(item, "system.quantity"))
-            if n is not None and 0 <= n <= 100000:
-                qty[row_key("item", item)] = n
+            name = norm_name(str(item.get("name") or ""))
+            if n is not None and 0 <= n <= 100000 and name:
+                qty[name] = qty.get(name, 0) + n
     out["conditions"] = dict(sorted(conditions.items()))
     out["tracks"] = tracks
     if slots:
         out["slots"] = slots
+    expended = sorted({names[i] for i in expended_ids if i in names})
     if expended:
-        out["expended"] = sorted(expended)[:200]
+        out["expended"] = expended[:200]
     if qty:
-        out["qty"] = qty
-    return out
-
-
-def prepared_spell_keys(actor: Mapping[str, Any]) -> dict[str, str]:
-    """Foundry item id → the row key of each spell on the actor."""
-    out: dict[str, str] = {}
-    for item in actor.get("items") or []:
-        if isinstance(item, dict) and item.get("type") == "spell" and item.get("_id"):
-            out[str(item["_id"])] = row_key("spell", item)
+        out["qty"] = dict(sorted(qty.items())[:200])
     return out
 
 
@@ -893,6 +890,105 @@ def payload_hash(payload: Mapping[str, Any]) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+_PACK_DIR = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+#: The sheet list → the rules record's kind.
+LIST_KINDS = {
+    "feats": "feat",
+    "class_features": "feat",
+    "inventory": "item",
+    "spells": "spell",
+    "cantrips": "spell",
+    "focus_spells": "spell",
+}
+SCALAR_PREFIXES = (
+    "name",
+    "level",
+    "class",
+    "ancestry",
+    "heritage",
+    "background",
+    "deity",
+    "abilities.",
+    "skills.",
+    "perception.",
+    "saves.",
+    "proficiency.",
+    "class_dc.",
+    "size",
+    "speed.",
+    "languages",
+    "traits",
+    "spellcasting.",
+    "slots.",
+    "focus.max_points",
+)
+
+
+def compendium_for_item(source_ref: Mapping[str, Any] | None) -> dict[str, str] | None:
+    """``{"pack": "pf2e.feats-srd", "id": "<id>"}`` for a rules record
+    imported from Foundry (its ``source_ref`` is ``{format, id, path}``), or
+    None. The NPC push's rule, without its "npc only"."""
+    if not isinstance(source_ref, Mapping) or source_ref.get("format") != "foundry":
+        return None
+    doc_id, path = source_ref.get("id"), source_ref.get("path")
+    if not isinstance(doc_id, str) or not re.fullmatch(r"[A-Za-z0-9]{1,64}", doc_id):
+        return None
+    if not isinstance(path, str):
+        return None
+    parts = [p for p in path.replace("\\", "/").split("/") if p]
+    if "packs" not in parts:
+        return None
+    rest = parts[parts.index("packs") + 1 :]
+    if rest and rest[0] == "pf2e":
+        rest = rest[1:]
+    if len(rest) < 2 or not _PACK_DIR.match(rest[0]):
+        return None
+    return {"pack": f"pf2e.{rest[0]}", "id": doc_id}
+
+
+def sheet_projection(
+    data: Mapping[str, Any], entries: list[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """The sheet in the projection's shape, for "Foundry will change" (rows
+    are keyed by kind and name: that is all a sheet row and an actor's item
+    share)."""
+    scalars = {
+        k: v
+        for k, v in data.items()
+        if isinstance(k, str)
+        and k != "lores"
+        and k.startswith(SCALAR_PREFIXES)
+        and v is not None
+    }
+    lists: dict[str, list[dict]] = {k: [] for k in LIST_KINDS}
+    for row in entries:
+        field = row.get("field")
+        if field not in lists:
+            continue
+        kind = LIST_KINDS[field]
+        lists[field].append(
+            {
+                "key": f"{kind}:n:{norm_name(str(row.get('name') or ''))}",
+                "kind": kind,
+                "name": str(row.get("name") or ""),
+                "fields": dict(row.get("fields") or {}),
+            }
+        )
+    for rows in lists.values():
+        rows.sort(key=lambda r: r["key"])
+    raw = data.get("lores")
+    lores = [
+        {"name": r["name"], "rank": r.get("rank", 1)}
+        for r in (raw if isinstance(raw, list) else [])
+        if isinstance(r, Mapping) and r.get("name")
+    ]
+    return {
+        "scalars": dict(sorted(scalars.items())),
+        "lists": lists,
+        "lores": sorted(lores, key=lambda r: r["name"]),
+    }
+
+
 # ── Hero points at the start of a session (D209, [S6]) ───────────────────────
 
 HERO_PATH = "system.resources.heroPoints.value"
@@ -917,6 +1013,8 @@ class Pf2eCharacter:
     play_state = staticmethod(play_state)
     character_payload = staticmethod(character_payload)
     hero_reset_command = staticmethod(hero_reset_command)
+    sheet_projection = staticmethod(sheet_projection)
+    compendium_for_item = staticmethod(compendium_for_item)
 
     @staticmethod
     def build_request() -> dict[str, Any]:

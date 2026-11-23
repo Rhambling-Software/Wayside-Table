@@ -179,7 +179,9 @@ def test_prepared_spell_expended():
     )
     entry["system"]["slots"]["slot1"]["prepared"][0]["expended"] = True
     play = C.play_state(a)
-    assert play["expended"] == [entry["system"]["slots"]["slot1"]["prepared"][0]["id"]]
+    spent = entry["system"]["slots"]["slot1"]["prepared"][0]["id"]
+    spell = next(i for i in a["items"] if i["_id"] == spent)
+    assert play["expended"] == [C.norm_name(spell["name"])]
 
 
 def test_payload_has_no_play_paths():

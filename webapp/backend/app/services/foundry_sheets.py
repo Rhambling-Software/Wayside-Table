@@ -1,0 +1,1136 @@
+"""Character sheets and Foundry (#1249, D367, D369).
+
+Contract: ``docs/design/foundry-sheets.md``. A linked character's actor is a
+``foundry_links`` row of source type ``character_sheet`` whose source id is the
+**character's** (a character with no page yet can still be linked). The row
+keeps what Quest Board last heard of the actor's build (``foundry_build``), the
+build at the last sync (``baseline_build``: "Foundry's build differs" is the
+two hashes not agreeing), and the report of the last send. A row with no
+baseline is **pending**: the actor is linked on Members, and nobody has made
+the first-link choice.
+
+Three flows live here:
+
+* **Send** (button): ``create_character`` / ``update_character``. Never play
+  state after the first send.
+* **Pull** (automatic, holder only): ``apply_play`` writes a linked
+  character's play state to the sheet's hot half, no version.
+* **Update from Foundry** (button): the Foundry importer through
+  ``sheet_import.run``, a new version of kind ``foundry``.
+
+Nothing here logs a name or a value: counts, ids and kinds only.
+"""
+
+from __future__ import annotations
+
+import copy
+import logging
+import re
+import uuid
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.foundry.adapters import pf2e_character as C
+from app.models.campaign import CampaignMember, MemberRole
+from app.models.campaign_character import CampaignCharacter
+from app.models.content_pack import utcnow
+from app.models.foundry import FoundryCommand, FoundryLink
+from app.models.lore_entry import LoreEntry
+from app.models.reference_entry import ReferenceEntry
+from app.models.sheet import CharacterSheet
+from app.models.user import User
+from app.reference import search_service
+from app.services import foundry_push
+from app.services import sheet_definitions_service as defs
+from app.services import sheet_import
+from app.services import sheet_service as S
+from app.sheets.importers import foundry as importer
+
+logger = logging.getLogger(__name__)
+
+#: The first Quest Board module that speaks these frames (D369: a campaign on
+#: an older one is told to update the module; there is no shim).
+CHARACTER_MIN_MODULE = "5.0.0-rc2"
+
+SOURCE_TYPE = "character_sheet"
+BUILD_INDEX = 0
+PLAY_INDEX = 1
+MAX_WATCHED = 20
+MAX_PLAY_ACTORS = 20
+
+MSG_NO_WORLD = "Pair a Foundry world in Settings first."
+MSG_NOT_PF2E = "Foundry sheets are for Pathfinder 2e so far."
+MSG_OLD_MODULE = "Update the Quest Board module in Foundry to send characters."
+MSG_CHOOSE = "Choose first: which one is right, Quest Board's sheet or Foundry's?"
+MSG_CHOSEN = "That choice is made already."
+MSG_NOT_LINKED = "This character isn't linked to a Foundry actor."
+MSG_NOT_YOURS = "Only a GM or the character's player can do that."
+MSG_NO_SHEET = "This character has no sheet to send yet."
+MSG_NOTHING_HEARD = (
+    "Foundry hasn't reported this character yet. Open the world and try again."
+)
+MSG_MOVED = "Foundry's build changed. Look at what's different again."
+MSG_TOO_BIG = "That character is too large to send."
+
+ACTIVE = ("queued", "sent")
+PAYLOAD_MAX = 256 * 1024
+
+
+class SheetFoundryError(Exception):
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+# ── Versions ─────────────────────────────────────────────────────────────────
+
+
+def _version_key(version: str) -> tuple:
+    m = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:-rc(\d+))?", version or "")
+    if not m:
+        return (0, 0, 0, 0, 0)
+    major, minor, patch, rc = m.groups()
+    # A release candidate sorts below its release.
+    return (int(major), int(minor), int(patch), 0 if rc else 1, int(rc or 0))
+
+
+def module_ok(version: str | None) -> bool:
+    return _version_key(version or "") >= _version_key(CHARACTER_MIN_MODULE)
+
+
+# ── Loading ──────────────────────────────────────────────────────────────────
+
+
+async def _character(
+    db: AsyncSession, campaign_id: uuid.UUID, character_id: uuid.UUID
+) -> CampaignCharacter:
+    character = await db.get(CampaignCharacter, character_id)
+    if character is None or character.campaign_id != campaign_id:
+        raise SheetFoundryError(404, "Character not found")
+    return character
+
+
+async def _is_gm(db: AsyncSession, campaign_id: uuid.UUID, user: User) -> bool:
+    member = await db.get(CampaignMember, (campaign_id, user.id))
+    return member is not None and member.role == MemberRole.gm
+
+
+async def _may(
+    db: AsyncSession, campaign_id: uuid.UUID, character: CampaignCharacter, user: User
+) -> bool:
+    """A GM of the campaign, or the character's own player."""
+    return character.user_id == user.id or await _is_gm(db, campaign_id, user)
+
+
+async def _ready(db: AsyncSession, campaign_id: uuid.UUID, *, need_module: bool = True):
+    ready = await foundry_push.readiness(db, campaign_id)
+    if ready.world is None:
+        raise SheetFoundryError(409, MSG_NO_WORLD)
+    if (
+        ready.system_key != C.SYSTEM_KEY
+        or getattr(ready.adapter, "system_key", None) != C.SYSTEM_KEY
+    ):
+        raise SheetFoundryError(409, MSG_NOT_PF2E)
+    if ready.mismatch:
+        raise SheetFoundryError(409, foundry_push._mismatch_message(ready))
+    if need_module and not module_ok(ready.world.module_version):
+        raise SheetFoundryError(409, MSG_OLD_MODULE)
+    return ready
+
+
+async def link_for(
+    db: AsyncSession, world_id: uuid.UUID, character_id: uuid.UUID
+) -> FoundryLink | None:
+    return await foundry_push._link_for(
+        db, world_id, SOURCE_TYPE, character_id, BUILD_INDEX
+    )
+
+
+def _differs(link: FoundryLink | None) -> bool:
+    return (
+        link is not None
+        and link.baseline_hash is not None
+        and link.foundry_build_hash is not None
+        and link.foundry_build_hash != link.baseline_hash
+    )
+
+
+def _pending(link: FoundryLink | None) -> bool:
+    return link is not None and link.baseline_hash is None
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+async def _holder(redis, campaign_id: uuid.UUID) -> bool:
+    try:
+        return await foundry_push.holder_connected(redis, campaign_id)
+    except Exception:  # noqa: BLE001 - redis down reads as "not open"
+        return False
+
+
+async def _open_ctx(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    character: CampaignCharacter,
+    user: User,
+    *,
+    for_update: bool = False,
+) -> S.Ctx | None:
+    if character.lore_entry_id is None:
+        return None
+    try:
+        return await S.open_page_sheet(
+            db, campaign_id, character.lore_entry_id, user, for_update=for_update
+        )
+    except S.SheetError:
+        return None
+
+
+# ── The state the sheet page reads ───────────────────────────────────────────
+
+
+async def state(
+    db: AsyncSession,
+    redis,
+    campaign_id: uuid.UUID,
+    character_id: uuid.UUID,
+    user: User,
+) -> dict[str, Any]:
+    """``GET .../foundry/sheet``. ``state`` is ``none`` (nothing to show or
+    not linked), ``pending`` (linked on Members, no choice yet), ``linked`` or
+    ``differs``. ``controls_locked`` is true while a holder is connected and
+    the character is linked and chosen (the sheet's hot controls are
+    Foundry's, D369)."""
+    character = await _character(db, campaign_id, character_id)
+    if not await _may(db, campaign_id, character, user):
+        raise SheetFoundryError(403, MSG_NOT_YOURS)
+    try:
+        ready = await _ready(db, campaign_id, need_module=False)
+    except SheetFoundryError:
+        return {"available": False}
+    old_module = not module_ok(ready.world.module_version)
+    link = await link_for(db, ready.world.id, character.id)
+    connected = await _holder(redis, campaign_id)
+    waiting = (
+        await foundry_push._active_command(
+            db, campaign_id, SOURCE_TYPE, character.id, BUILD_INDEX
+        )
+        is not None
+    )
+    out: dict[str, Any] = {
+        "available": True,
+        "old_module": old_module,
+        "connected": connected,
+        "waiting": waiting,
+        "has_sheet": character.lore_entry_id is not None,
+        "linked_actor": character.foundry_document_id is not None,
+    }
+    if character.foundry_document_id is None:
+        out["state"] = "none"
+        out["can_send"] = character.lore_entry_id is not None
+        return out
+    if _pending(link) or link is None:
+        out["state"] = "pending"
+        out["observed_at"] = _iso(link.foundry_build_at) if link else None
+        out["can_send"] = False
+        return out
+    out["state"] = "differs" if _differs(link) else "linked"
+    out["can_send"] = character.lore_entry_id is not None
+    out["observed_at"] = _iso(link.foundry_build_at)
+    out["play_at"] = _iso(link.play_at)
+    out["last_pushed_at"] = _iso(link.last_pushed_at)
+    out["report"] = list(link.report or [])[:40]
+    out["controls_locked"] = bool(connected)
+    if out["state"] == "differs":
+        lines = C.diff_lines(link.baseline_build or {}, link.foundry_build or {})
+        out["differs"] = {"count": len(lines), "summary": summarise(lines)}
+    return out
+
+
+def summarise(lines: list[dict[str, Any]]) -> list[str]:
+    """A few short lines for the banner."""
+    out: list[str] = []
+    for line in lines:
+        if line["kind"] == "value" and line["path"] == "level":
+            out.insert(0, f"Level {line['from']} → {line['to']}")
+    feats = sum(1 for x in lines if x["kind"] == "added" and x.get("field") == "feats")
+    if feats:
+        out.append(f"{feats} feat added" if feats == 1 else f"{feats} feats added")
+    gear = sum(
+        1 for x in lines if x["kind"] == "added" and x.get("field") == "inventory"
+    )
+    if gear:
+        out.append(f"{gear} item added" if gear == 1 else f"{gear} items added")
+    ranks = sum(1 for x in lines if x["kind"] == "value" and ".rank" in x["path"])
+    if ranks:
+        out.append(
+            f"{ranks} proficiency changed"
+            if ranks == 1
+            else f"{ranks} proficiencies changed"
+        )
+    if not out and lines:
+        n = len(lines)
+        out.append(f"{n} thing changed" if n == 1 else f"{n} things changed")
+    return out[:6]
+
+
+# ── Send ─────────────────────────────────────────────────────────────────────
+
+
+async def _compendium_refs(
+    db: AsyncSession, ctx: S.Ctx, entries: list[dict]
+) -> dict[str, dict[str, Any]]:
+    """Each row's rules record → ``{compendium, foundry_type}``."""
+    ids = {
+        i
+        for r in entries
+        if isinstance(r.get("ref"), dict)
+        and (i := S._as_uuid(r["ref"].get("entry_id")))
+    }
+    out: dict[str, dict[str, Any]] = {}
+    if not ids:
+        return out
+    for rid, source_ref, extra in await db.execute(
+        select(
+            ReferenceEntry.id, ReferenceEntry.source_ref, ReferenceEntry.extra
+        ).where(ReferenceEntry.id.in_(ids))
+    ):
+        comp = C.compendium_for_item(source_ref)
+        ftype = (extra or {}).get("foundry_type")
+        out[str(rid)] = {"compendium": comp, "foundry_type": ftype}
+    return out
+
+
+async def _single_refs(
+    db: AsyncSession, ctx: S.Ctx, data: dict[str, Any]
+) -> dict[str, dict[str, str] | None]:
+    """The compendium reference of the sheet's class, ancestry, heritage,
+    background and deity, found by name among the campaign's rules."""
+    out: dict[str, dict[str, str] | None] = {}
+    for field in ("ancestry", "heritage", "background", "class", "deity"):
+        name = data.get(field)
+        out[field] = None
+        if not isinstance(name, str) or not name.strip():
+            continue
+        rows = await search_service.search(
+            db,
+            system_key=ctx.ref.system_key,
+            kind=field,
+            campaign_id=ctx.campaign.id,
+            user=ctx.user,
+            limit=5,
+            extra=[func.lower(ReferenceEntry.name) == name.strip().lower()],
+        )
+        if not rows:
+            continue
+        source_ref = await db.scalar(
+            select(ReferenceEntry.source_ref).where(ReferenceEntry.id == rows[0]["id"])
+        )
+        out[field] = C.compendium_for_item(source_ref)
+    return out
+
+
+async def _payload(
+    db: AsyncSession,
+    ctx: S.Ctx,
+    link_uuid: uuid.UUID,
+    *,
+    create: bool,
+    manual: bool,
+) -> dict[str, Any]:
+    sheet = ctx.sheet
+    entries = [dict(r) for r in (sheet.entries or []) if isinstance(r, dict)]
+    refs = await _compendium_refs(db, ctx, entries)
+    rows = []
+    for r in entries:
+        ref = refs.get(str((r.get("ref") or {}).get("entry_id")), {})
+        rows.append(
+            {
+                "id": r.get("id"),
+                "field": r.get("field"),
+                "name": r.get("name"),
+                "fields": r.get("fields") or {},
+                "compendium": ref.get("compendium"),
+                "foundry_type": ref.get("foundry_type"),
+            }
+        )
+    data = dict(sheet.data or {})
+    payload = C.character_payload(
+        link=str(link_uuid),
+        data=data,
+        rows=rows,
+        singles=await _single_refs(db, ctx, data),
+        create=create,
+        manual=manual,
+    )
+    return payload
+
+
+async def send(
+    db: AsyncSession,
+    redis,
+    campaign_id: uuid.UUID,
+    character_id: uuid.UUID,
+    user: User,
+    *,
+    force: bool = False,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """``POST .../foundry/send``: queue ``create_character`` (no actor yet) or
+    ``update_character`` (a chosen link). Returns ``{command, delivery}``."""
+    now = now or utcnow()
+    character = await _character(db, campaign_id, character_id)
+    if not await _may(db, campaign_id, character, user):
+        raise SheetFoundryError(403, MSG_NOT_YOURS)
+    ready = await _ready(db, campaign_id)
+    ctx = await _open_ctx(db, campaign_id, character, user)
+    if ctx is None or not ctx.access.can_edit:
+        raise SheetFoundryError(409, MSG_NO_SHEET)
+    link = await link_for(db, ready.world.id, character.id)
+    delivery = "now" if await _holder(redis, campaign_id) else "waiting"
+    existing = await foundry_push._active_command(
+        db, campaign_id, SOURCE_TYPE, character.id, BUILD_INDEX
+    )
+    if existing is not None:
+        return {"command": existing, "delivery": delivery, "created": False}
+    create = character.foundry_document_id is None
+    if not create and (link is None or _pending(link)):
+        raise SheetFoundryError(409, MSG_CHOOSE)
+    link_uuid = link.id if link is not None else uuid.uuid4()
+    manual = bool(((link.foundry_build or {}) if link else {}).get("manual"))
+    payload = await _payload(db, ctx, link_uuid, create=create, manual=manual)
+    digest = C.payload_hash(payload)
+    if link is not None and not force and not create and link.last_push_hash == digest:
+        return {"command": None, "delivery": "unchanged", "created": False}
+    if create:
+        kind = "create_character"
+    else:
+        kind = "update_character"
+        payload["document_id"] = character.foundry_document_id
+    size = len(str(payload).encode("utf-8"))
+    if size > PAYLOAD_MAX:
+        raise SheetFoundryError(422, MSG_TOO_BIG)
+    command = FoundryCommand(
+        campaign_id=campaign_id,
+        kind=kind,
+        payload=payload,
+        source_type=SOURCE_TYPE,
+        source_id=character.id,
+        source_index=BUILD_INDEX,
+        link_id=link.id if link is not None else None,
+        label=str(ctx.sheet.data.get("name") or character.name or "Unnamed")[:200],
+        status="queued",
+        created_by_user_id=user.id,
+        created_at=now,
+        expires_at=now + foundry_push.COMMAND_LIFETIME,
+    )
+    db.add(command)
+    await _commit_one(db)
+    await foundry_push.publish_nudge(redis, campaign_id)
+    return {"command": command, "delivery": delivery, "created": True}
+
+
+async def _commit_one(db: AsyncSession) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    try:
+        await db.commit()
+    except IntegrityError:
+        # A second click got there first (the partial unique index): fine.
+        await db.rollback()
+
+
+# ── The result of a send ─────────────────────────────────────────────────────
+
+
+def _report(
+    payload: dict[str, Any], sent_data: dict[str, Any], seen: dict[str, Any]
+) -> list[dict]:
+    lines: list[dict] = []
+    for name in (payload.get("skipped") or [])[:30]:
+        lines.append({"kind": "skipped", "name": str(name)[:100]})
+    scalars = (seen or {}).get("scalars") or {}
+    for path, theirs in scalars.items():
+        ours = sent_data.get(path)
+        if (
+            ours is not None
+            and isinstance(theirs, (int, float))
+            and isinstance(ours, (int, float))
+            and not isinstance(ours, bool)
+            and ours != theirs
+        ):
+            lines.append(
+                {"kind": "differs", "path": path, "ours": ours, "theirs": theirs}
+            )
+    for note in ((seen or {}).get("notes") or [])[:10]:
+        if isinstance(note, str) and "second or an item" in note:
+            lines.append({"kind": "note", "text": note[:160]})
+    return lines[:40]
+
+
+async def on_result(
+    db: AsyncSession,
+    cmd: FoundryCommand,
+    link: FoundryLink | None,
+    result: dict[str, Any],
+    now: datetime,
+) -> None:
+    """A finished ``create_character`` / ``update_character``: the character's
+    actor, the read-back as both baseline and observed build, the report. The
+    caller's transaction."""
+    if link is None or cmd.kind not in ("create_character", "update_character"):
+        return
+    character = await db.get(CampaignCharacter, cmd.source_id)
+    if character is not None and result.get("document_id"):
+        if character.foundry_document_id != result["document_id"]:
+            character.foundry_document_id = result["document_id"]
+            character.foundry_link_source = "sent"
+    link.last_push_hash = C.payload_hash(cmd.payload)
+    build = result.get("build")
+    projection = None
+    if isinstance(build, dict):
+        projection = C.validate_projection(C.project_build(build.get("actor") or {}))
+    if projection is not None:
+        digest = C.build_hash(projection)
+        link.foundry_build = projection
+        link.foundry_build_hash = digest
+        link.foundry_build_at = now
+        link.baseline_build = projection
+        link.baseline_hash = digest
+    elif link.baseline_hash is None:
+        # No read-back: the link is made, and the next report sets the baseline.
+        link.baseline_hash = link.foundry_build_hash or ""
+        link.baseline_build = link.foundry_build
+    sheet = None
+    if character is not None and character.lore_entry_id is not None:
+        sheet = await db.scalar(
+            select(CharacterSheet).where(
+                CharacterSheet.lore_entry_id == character.lore_entry_id
+            )
+        )
+    link.report = _report(
+        cmd.payload, dict(sheet.data or {}) if sheet else {}, projection or {}
+    )
+
+
+# ── What the module reports ──────────────────────────────────────────────────
+
+
+def watch_frame(adapter_ready: bool, actor_ids: list[str]) -> dict[str, Any] | None:
+    """The ``watch`` request: the linked actors and the paths to read."""
+    if not adapter_ready or not actor_ids:
+        return None
+    return {
+        "type": "request",
+        "name": "watch",
+        "actors": [{"id": i} for i in actor_ids[:MAX_WATCHED]],
+        "play": C.Pf2eCharacter.watch_request(),
+        "build": C.Pf2eCharacter.build_request(),
+    }
+
+
+async def watched_ids(db: AsyncSession, campaign_id: uuid.UUID) -> list[str]:
+    rows = await db.scalars(
+        select(CampaignCharacter.foundry_document_id)
+        .where(
+            CampaignCharacter.campaign_id == campaign_id,
+            CampaignCharacter.foundry_document_id.is_not(None),
+        )
+        .order_by(CampaignCharacter.foundry_document_id)
+    )
+    return [r for r in rows if r][:MAX_WATCHED]
+
+
+async def _character_by_actor(
+    db: AsyncSession, campaign_id: uuid.UUID, actor_id: Any
+) -> CampaignCharacter | None:
+    if not isinstance(actor_id, str) or not 0 < len(actor_id) <= 64:
+        return None
+    return await db.scalar(
+        select(CampaignCharacter).where(
+            CampaignCharacter.campaign_id == campaign_id,
+            CampaignCharacter.foundry_document_id == actor_id,
+        )
+    )
+
+
+async def store_build(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    world_id: uuid.UUID,
+    data: Any,
+    now: datetime,
+) -> bool:
+    """A ``character_build`` event: keep the observed build of a linked
+    character. True when stored. Never changes the sheet."""
+    if not isinstance(data, dict) or not isinstance(data.get("actor"), dict):
+        return False
+    character = await _character_by_actor(db, campaign_id, data.get("id"))
+    if character is None:
+        return False
+    projection = C.validate_projection(C.project_build(data["actor"]))
+    if projection is None:
+        return False
+    link = await link_for(db, world_id, character.id)
+    digest = C.build_hash(projection)
+    if link is None:
+        link = FoundryLink(
+            id=uuid.uuid4(),
+            campaign_id=campaign_id,
+            world_id=world_id,
+            source_type=SOURCE_TYPE,
+            source_id=character.id,
+            source_index=BUILD_INDEX,
+            document_type="Actor",
+            document_id=character.foundry_document_id,
+        )
+        db.add(link)
+    link.document_id = character.foundry_document_id
+    link.foundry_build = projection
+    link.foundry_build_hash = digest
+    link.foundry_build_at = now
+    await db.flush()
+    return True
+
+
+# ── The pull: play state ─────────────────────────────────────────────────────
+
+
+def _cur(res: dict, path: str) -> Any:
+    raw = res.get(path)
+    return raw.get("current") if isinstance(raw, dict) else raw
+
+
+def play_ops(
+    ctx: S.Ctx, sheet: CharacterSheet, play: dict[str, Any], values: dict[str, Any]
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """The ops that bring the sheet's hot half to *play*, only where it
+    differs, and the new ``hp`` resource when it differs (written directly: its
+    bound is Foundry's maximum as well as the sheet's)."""
+    res = sheet.resources or {}
+    fields = ctx.fields
+    ops: list[dict[str, Any]] = []
+
+    def resource(path: str, value: Any) -> None:
+        spec = fields.get(path) or {}
+        if (
+            spec.get("type") == "resource"
+            and value is not None
+            and _cur(res, path) != value
+        ):
+            ops.append({"op": "set", "path": path, "value": value})
+
+    hero = play.get("hero")
+    resource("hero", hero)
+    resource("focus", play.get("focus"))
+    for slot, left in (play.get("slots") or {}).items():
+        resource(f"slots.{slot}.left", left)
+    for track in C.TRACKS:
+        spec = fields.get(track) or {}
+        if spec.get("type") != "track":
+            continue
+        want = (play.get("tracks") or {}).get(track, 0)
+        if (_cur(res, track) or 0) != want:
+            ops.append({"op": "set", "path": track, "value": want})
+    have = res.get("conditions") if isinstance(res.get("conditions"), dict) else {}
+    want_c = play.get("conditions") or {}
+    for slug, value in want_c.items():
+        cur = have.get(slug)
+        if not isinstance(cur, dict) or cur.get("value") != value:
+            ops.append(
+                {"op": "set", "path": f"conditions.{slug}", "value": {"value": value}}
+            )
+    for slug in have:
+        if slug not in want_c:
+            ops.append({"op": "reset", "path": f"conditions.{slug}"})
+    hp_new = None
+    hp = play.get("hp") or {}
+    if "current" in hp:
+        old = res.get("hp") if isinstance(res.get("hp"), dict) else {}
+        mx = max(
+            [
+                v
+                for v in (values.get("hp.max"), hp.get("max"))
+                if isinstance(v, (int, float))
+            ]
+            or [hp["current"]]
+        )
+        current = max(0, min(hp["current"], mx))
+        temp = hp.get("temp", old.get("temp") or 0)
+        if old.get("current") != current or (old.get("temp") or 0) != temp:
+            hp_new = {**old, "current": current, "temp": temp}
+            if not temp:
+                hp_new.pop("temp", None)
+    return ops, hp_new
+
+
+def row_ops(
+    ctx: S.Ctx, sheet: CharacterSheet, play: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Hot columns of rows: a prepared spell's ``expended`` and a consumable's
+    ``qty``, matched to the sheet's rows by kind and name."""
+    ops: list[dict[str, Any]] = []
+    hot = S.hot_columns(ctx.definition)
+    spent = set(play.get("expended") or [])
+    qty = play.get("qty") or {}
+    for row in sheet.entries or []:
+        if not isinstance(row, dict):
+            continue
+        field, key = row.get("field"), C.norm_name(str(row.get("name") or ""))
+        fields = row.get("fields") or {}
+        if (
+            field == "spells"
+            and "expended" in hot.get("spells", set())
+            and fields.get("prepared")
+        ):
+            want = key in spent
+            if bool(fields.get("expended")) != want:
+                ops.append(
+                    {
+                        "path": "spells",
+                        "row": row["id"],
+                        "column": "expended",
+                        "op": "set",
+                        "value": want,
+                    }
+                )
+        elif (
+            field == "inventory" and "qty" in hot.get("inventory", set()) and key in qty
+        ):
+            if fields.get("qty") != qty[key]:
+                ops.append(
+                    {
+                        "path": "inventory",
+                        "row": row["id"],
+                        "column": "qty",
+                        "op": "set",
+                        "value": qty[key],
+                    }
+                )
+    return ops
+
+
+def _system_ctx(ctx: S.Ctx) -> S.Ctx:
+    ctx.access = S.Access(role="system", can_rest=True)
+    return ctx
+
+
+async def apply_play(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    world_id: uuid.UUID,
+    data: Any,
+    now: datetime,
+) -> tuple[int, int]:
+    """A ``character_play`` event: each linked, chosen character's hot half
+    brought to what Foundry says. Returns ``(received, written)``. No
+    version; ``resources_rev`` bumps only when something changed."""
+    if not isinstance(data, dict) or not isinstance(data.get("actors"), list):
+        return 0, 0
+    received = written = 0
+    for item in data["actors"][:MAX_PLAY_ACTORS]:
+        if not isinstance(item, dict) or not isinstance(item.get("actor"), dict):
+            continue
+        received += 1
+        character = await _character_by_actor(db, campaign_id, item.get("id"))
+        if character is None or character.lore_entry_id is None:
+            continue
+        link = await link_for(db, world_id, character.id)
+        if link is None or _pending(link):
+            continue  # the choice is not made: nothing is pulled (D367)
+        sheet = await db.scalar(
+            select(CharacterSheet)
+            .where(
+                CharacterSheet.lore_entry_id == character.lore_entry_id,
+                CharacterSheet.entity_kind == "character",
+                CharacterSheet.status == "active",
+            )
+            .with_for_update(of=CharacterSheet)
+            .execution_options(populate_existing=True)
+        )
+        if sheet is None:
+            continue
+        try:
+            async with db.begin_nested():
+                if await _write_play(
+                    db, campaign_id, sheet, character, item["actor"], link, now
+                ):
+                    written += 1
+        except Exception:  # noqa: BLE001 - one bad actor never costs the batch
+            logger.warning("Foundry play state could not be written for one actor")
+    return received, written
+
+
+async def _write_play(db, campaign_id, sheet, character, actor, link, now) -> bool:
+    from app.models.campaign import Campaign
+
+    campaign = await db.get(Campaign, campaign_id)
+    entry = await db.get(LoreEntry, sheet.lore_entry_id)
+    if campaign is None or entry is None:
+        return False
+    ref = await defs.get_ref(db, sheet.definition_id)
+    if ref is None:
+        return False
+    cd = await defs.compiled(db, ref)
+    ctx = S.Ctx(
+        sheet=sheet,
+        entry=entry,
+        campaign=campaign,
+        roster=None,  # type: ignore[arg-type]
+        viewer=None,  # type: ignore[arg-type]
+        user=None,  # type: ignore[arg-type]
+        is_owner=False,
+        access=S.Access(role="system", can_rest=True),
+        ref=ref,
+        cd=cd,
+    )
+    ctx = await S.with_ext(db, ctx)
+    play = C.play_state(actor)
+    resolved = await S.resolve_entries(db, campaign_id, sheet.entries or [])
+    values = S.run(ctx, S._state(sheet), resolved).get("values") or {}
+    ops, hp_new = play_ops(ctx, sheet, play, values)
+    ops += row_ops(ctx, sheet, play)
+    link.play_at = now
+    if hp_new is not None:
+        res = copy.deepcopy(sheet.resources or {})
+        res["hp"] = hp_new
+        sheet.resources = res
+        await db.flush()
+    if ops:
+        await S.apply_resources(db, ctx, ops)
+    elif hp_new is not None:
+        sheet.resources_rev = (sheet.resources_rev or 0) + 1
+        await db.flush()
+        state = S._state(sheet)
+        await S.write_projection(db, ctx, state, S.run(ctx, state, resolved))
+    res = copy.deepcopy(sheet.resources or {})
+    res["_foundry"] = {"at": now.isoformat()}
+    sheet.resources = res
+    await db.flush()
+    return bool(ops) or hp_new is not None
+
+
+# ── The first-link choice and Update from Foundry ────────────────────────────
+
+
+def _mapping(ctx: S.Ctx | None) -> dict[str, Any]:
+    m = ((ctx.definition.get("imports") or {}).get("foundry") if ctx else None) or {}
+    return {**importer.DEFAULT_MAPPING, **m}
+
+
+def baseline_names(
+    projection: dict[str, Any] | None, mapping: dict[str, Any]
+) -> dict[str, set[tuple[str, str]]]:
+    """``{sheet list: {(kind, normalised name)}}`` of what Foundry had at the
+    last sync, for the three-way merge (a row there and not now is removed)."""
+    out: dict[str, set[tuple[str, str]]] = {}
+    if not projection:
+        return out
+    lists = mapping.get("lists", {})
+    kinds = mapping.get("kinds", {})
+    for bucket, rows in (projection.get("lists") or {}).items():
+        field = lists.get(bucket)
+        if not field:
+            continue
+        out.setdefault(field, set()).update(
+            (kinds.get(bucket, "item"), C.norm_name(r["name"])) for r in rows
+        )
+    return out
+
+
+async def _link_checked(
+    db: AsyncSession, campaign_id: uuid.UUID, character: CampaignCharacter
+) -> tuple[Any, FoundryLink]:
+    ready = await _ready(db, campaign_id, need_module=False)
+    if character.foundry_document_id is None:
+        raise SheetFoundryError(409, MSG_NOT_LINKED)
+    link = await link_for(db, ready.world.id, character.id)
+    if link is None or link.foundry_build is None:
+        raise SheetFoundryError(409, MSG_NOTHING_HEARD)
+    return ready, link
+
+
+async def choose(
+    db: AsyncSession,
+    redis,
+    campaign_id: uuid.UUID,
+    character_id: uuid.UUID,
+    user: User,
+    *,
+    choice: str,
+    confirm: bool,
+    expected_version: int | None,
+) -> dict[str, Any]:
+    """``POST .../foundry/choose``: the one-time choice, the preview first."""
+    character = await _character(db, campaign_id, character_id)
+    if not await _may(db, campaign_id, character, user):
+        raise SheetFoundryError(403, MSG_NOT_YOURS)
+    ready, link = await _link_checked(db, campaign_id, character)
+    if not _pending(link):
+        raise SheetFoundryError(409, MSG_CHOSEN)
+    if choice == "foundry":
+        return await _read_in(
+            db,
+            campaign_id,
+            character,
+            link,
+            user,
+            commit=confirm,
+            expected_version=expected_version,
+            baseline=None,
+        )
+    ctx = await _open_ctx(db, campaign_id, character, user)
+    if ctx is None or not ctx.access.can_edit:
+        raise SheetFoundryError(409, MSG_NO_SHEET)
+    sheet_p = C.sheet_projection(ctx.sheet.data or {}, ctx.sheet.entries or [])
+    lines = C.diff_lines(link.foundry_build or {}, sheet_p)
+    if not confirm:
+        return {
+            "choice": "quest_board",
+            "committed": False,
+            "lines": lines[:200],
+            "summary": summarise(lines),
+        }
+    # Queue the update with adopt: the module may update an actor that carries
+    # no Quest Board flag, only when told to and only a character.
+    await _ready(db, campaign_id)
+    payload = await _payload(db, ctx, link.id, create=False, manual=False)
+    payload["document_id"] = character.foundry_document_id
+    payload["adopt"] = True
+    existing = await foundry_push._active_command(
+        db, campaign_id, SOURCE_TYPE, character.id, BUILD_INDEX
+    )
+    if existing is None:
+        now = utcnow()
+        db.add(
+            FoundryCommand(
+                campaign_id=campaign_id,
+                kind="update_character",
+                payload=payload,
+                source_type=SOURCE_TYPE,
+                source_id=character.id,
+                source_index=BUILD_INDEX,
+                link_id=link.id,
+                label=str(ctx.sheet.data.get("name") or character.name)[:200],
+                status="queued",
+                created_by_user_id=user.id,
+                created_at=now,
+                expires_at=now + foundry_push.COMMAND_LIFETIME,
+            )
+        )
+        # Chosen: the baseline is what Foundry has now, so nothing "differs".
+        link.baseline_build = link.foundry_build
+        link.baseline_hash = link.foundry_build_hash
+        await _commit_one(db)
+        await foundry_push.publish_nudge(redis, campaign_id)
+    return {
+        "choice": "quest_board",
+        "committed": True,
+        "lines": lines[:200],
+        "summary": summarise(lines),
+    }
+
+
+async def _read_in(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    character: CampaignCharacter,
+    link: FoundryLink,
+    user: User,
+    *,
+    commit: bool,
+    expected_version: int | None,
+    baseline: dict[str, Any] | None,
+) -> dict[str, Any]:
+    projection = link.foundry_build or {}
+    mapping_ctx = await _open_ctx(db, campaign_id, character, user)
+    mapping = _mapping(mapping_ctx)
+    document_id = character.foundry_document_id
+
+    def read(m):
+        return importer.from_projection(projection, m, document_id=document_id)
+
+    try:
+        out = await sheet_import.run(
+            db,
+            campaign_id,
+            character.lore_entry_id,
+            user,
+            read,
+            commit=commit,
+            expected_version=expected_version,
+            character_id=character.id if character.lore_entry_id is None else None,
+            for_user_id=character.user_id if character.lore_entry_id is None else None,
+            source=importer.SOURCE,
+            baseline=baseline_names(baseline, mapping) if baseline else None,
+        )
+    except S.SheetError as err:
+        raise SheetFoundryError(err.status, err.detail) from err
+    if commit:
+        link.baseline_build = link.foundry_build
+        link.baseline_hash = link.foundry_build_hash
+        link.foundry_build_at = link.foundry_build_at or utcnow()
+        if out.get("character_id") and character.lore_entry_id is None:
+            pass
+        await db.commit()
+    return out
+
+
+async def diff(
+    db: AsyncSession, campaign_id: uuid.UUID, character_id: uuid.UUID, user: User
+) -> dict[str, Any]:
+    character = await _character(db, campaign_id, character_id)
+    if not await _may(db, campaign_id, character, user):
+        raise SheetFoundryError(403, MSG_NOT_YOURS)
+    _ready_, link = await _link_checked(db, campaign_id, character)
+    lines = C.diff_lines(link.baseline_build or {}, link.foundry_build or {})
+    return {
+        "hash": link.foundry_build_hash,
+        "observed_at": _iso(link.foundry_build_at),
+        "lines": lines[:200],
+        "summary": summarise(lines),
+    }
+
+
+async def update_from_foundry(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    character_id: uuid.UUID,
+    user: User,
+    *,
+    expected_version: int | None,
+    expected_hash: str | None,
+    confirm: bool,
+) -> dict[str, Any]:
+    """``POST .../foundry/update``: Foundry's build as a new version."""
+    character = await _character(db, campaign_id, character_id)
+    if not await _may(db, campaign_id, character, user):
+        raise SheetFoundryError(403, MSG_NOT_YOURS)
+    _ready_, link = await _link_checked(db, campaign_id, character)
+    if _pending(link):
+        raise SheetFoundryError(409, MSG_CHOOSE)
+    if expected_hash is not None and expected_hash != link.foundry_build_hash:
+        raise SheetFoundryError(409, MSG_MOVED)
+    return await _read_in(
+        db,
+        campaign_id,
+        character,
+        link,
+        user,
+        commit=confirm,
+        expected_version=expected_version,
+        baseline=link.baseline_build,
+    )
+
+
+# ── Session start: hero points (D209, [S6]) ──────────────────────────────────
+
+
+async def linked_actor_for_reset(
+    db: AsyncSession, sheet: CharacterSheet
+) -> tuple[CampaignCharacter, FoundryLink] | None:
+    """The character and link when this sheet is a *chosen* link to an actor
+    (its hot half is Foundry's), else None."""
+    character = await db.scalar(
+        select(CampaignCharacter).where(
+            CampaignCharacter.lore_entry_id == sheet.lore_entry_id,
+            CampaignCharacter.foundry_document_id.is_not(None),
+        )
+    )
+    if character is None:
+        return None
+    link = await db.scalar(
+        select(FoundryLink).where(
+            FoundryLink.source_type == SOURCE_TYPE,
+            FoundryLink.source_id == character.id,
+            FoundryLink.source_index == BUILD_INDEX,
+        )
+    )
+    if link is None or _pending(link):
+        return None
+    return character, link
+
+
+async def queue_hero_reset(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    character: CampaignCharacter,
+    link: FoundryLink,
+    session_id: uuid.UUID,
+    value: int,
+    now: datetime | None = None,
+) -> bool:
+    """Queue the ``set_play`` for one session's hero point reset. One per
+    character at a time (the queue's unique index); the caller's transaction."""
+    now = now or utcnow()
+    if (
+        await foundry_push._active_command(
+            db, campaign_id, SOURCE_TYPE, character.id, PLAY_INDEX
+        )
+        is not None
+    ):
+        return False
+    db.add(
+        FoundryCommand(
+            campaign_id=campaign_id,
+            kind="set_play",
+            payload=C.hero_reset_command(
+                character.foundry_document_id, value, str(session_id)
+            ),
+            source_type=SOURCE_TYPE,
+            source_id=character.id,
+            source_index=PLAY_INDEX,
+            link_id=link.id,
+            label=character.name[:200],
+            status="queued",
+            expires_at=now + timedelta(days=foundry_push.COMMAND_LIFETIME.days),
+            created_at=now,
+        )
+    )
+    await db.flush()
+    return True
+
+
+async def erase_character_links(
+    db: AsyncSession, character_ids: list[uuid.UUID]
+) -> None:
+    """Erasure of a member: their characters' links and waiting commands go
+    (the actor in Foundry is the table's and stays)."""
+    from sqlalchemy import delete, update
+
+    if not character_ids:
+        return
+    await db.execute(
+        update(FoundryCommand)
+        .where(
+            FoundryCommand.source_type == SOURCE_TYPE,
+            FoundryCommand.source_id.in_(character_ids),
+            FoundryCommand.status.in_(ACTIVE),
+        )
+        .values(status="cancelled")
+    )
+    await db.execute(
+        delete(FoundryLink).where(
+            FoundryLink.source_type == SOURCE_TYPE,
+            FoundryLink.source_id.in_(character_ids),
+        )
+    )
+
+
+async def reset_link(db: AsyncSession, character_id: uuid.UUID) -> None:
+    """Members relinked or unlinked the character: the sheet link and its
+    choice go with the old actor (the new one is asked about afresh)."""
+    from sqlalchemy import delete
+
+    await db.execute(
+        delete(FoundryLink).where(
+            FoundryLink.source_type == SOURCE_TYPE,
+            FoundryLink.source_id == character_id,
+        )
+    )
