@@ -518,6 +518,7 @@ async def set_import_limit(
 
 class FoundryTrustRequest(BaseModel):
     trusted: bool
+    origin: str | None = None
 
 
 def _foundry_world_row(world, campaign_name: str) -> dict:
@@ -528,8 +529,10 @@ def _foundry_world_row(world, campaign_name: str) -> dict:
         "id": str(world.id),
         "world_title": world.world_title,
         "campaign_name": campaign_name,
+        "origin": world.origin,
         "host": bound[1] if bound else None,
-        "trusted": world.local_network_trusted_at is not None,
+        "trusted": world.local_network_trusted_at is not None
+        and world.local_network_trusted_origin == world.origin,
     }
 
 
@@ -562,7 +565,10 @@ async def set_foundry_world_trust(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Trust, or stop trusting, one paired world to be fetched from on a
-    private address. Only a world with a recorded origin can be trusted."""
+    private address. Trusting names the origin the administrator was shown and
+    applies only if the world still has exactly that origin."""
+    from sqlalchemy import update
+
     from app.models.foundry import FoundryWorld
     from app.services import audit_service, foundry_members
 
@@ -571,15 +577,44 @@ async def set_foundry_world_trust(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="World not found."
         )
-    if data.trusted and foundry_members.socket_origin(world.origin) is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="This world has no recorded https address. Pair it again first.",
+    if data.trusted:
+        if (
+            not data.origin
+            or foundry_members.socket_origin(data.origin) is None
+            or foundry_members.socket_origin(data.origin)[0] != data.origin
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Say which https address you are trusting.",
+            )
+        result = await db.execute(
+            update(FoundryWorld)
+            .where(FoundryWorld.id == world_id, FoundryWorld.origin == data.origin)
+            .values(
+                local_network_trusted_at=datetime.now(timezone.utc),
+                local_network_trusted_by_id=current_user.id,
+                local_network_trusted_origin=data.origin,
+            )
         )
-    world.local_network_trusted_at = (
-        datetime.now(timezone.utc) if data.trusted else None
-    )
-    world.local_network_trusted_by_id = current_user.id if data.trusted else None
+        if result.rowcount == 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="That world was paired again, so its address has changed. "
+                "Look at the list again before trusting it.",
+            )
+        approved = data.origin
+    else:
+        await db.execute(
+            update(FoundryWorld)
+            .where(FoundryWorld.id == world_id)
+            .values(
+                local_network_trusted_at=None,
+                local_network_trusted_by_id=None,
+                local_network_trusted_origin=None,
+            )
+        )
+        approved = world.origin
+    host = foundry_members.socket_origin(approved)
     await audit_service.log_event(
         db,
         event="admin.foundry_world.local_trust",
@@ -587,9 +622,14 @@ async def set_foundry_world_trust(
         + ("granted" if data.trusted else "withdrawn"),
         actor_id=current_user.id,
         campaign_id=world.campaign_id,
-        context={"world_id": str(world.id), "trusted": data.trusted},
+        context={
+            "world_id": str(world_id),
+            "trusted": data.trusted,
+            "host": host[1] if host else None,
+        },
     )
     await db.commit()
+    await db.refresh(world)
     campaign_name = await db.scalar(
         select(Campaign.name).where(Campaign.id == world.campaign_id)
     )

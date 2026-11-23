@@ -106,7 +106,7 @@ private and loopback addresses. If your Foundry is on your own network
 worlds on your network" and presses Trust on that world: that one world's own
 host may then resolve to a private address, and nothing else may. The approval
 is per world, so another GM's world claiming the same host gets nothing, and
-it is withdrawn whenever the world is paired again. Cloud-metadata addresses
+it names the address the administrator saw, so it never carries to another, and it is withdrawn whenever the world is paired again. Cloud-metadata addresses
 are refused even when trusted. A world paired before this release has no
 recorded origin until it is paired again.
 

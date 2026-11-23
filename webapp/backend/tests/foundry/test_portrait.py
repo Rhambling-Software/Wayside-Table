@@ -235,6 +235,7 @@ async def test_pairing_again_clears_the_administrators_trust(
     world = (await _rows(env, FoundryWorld))[0]
     world.local_network_trusted_at = datetime.now(timezone.utc)
     world.local_network_trusted_by_id = gm_user.id
+    world.local_network_trusted_origin = ORIGIN
     await db.flush()
 
     code2, _ = await foundry_link.create_pairing_code(
@@ -247,6 +248,7 @@ async def test_pairing_again_clears_the_administrators_trust(
     world = (await _rows(env, FoundryWorld))[0]
     assert world.local_network_trusted_at is None
     assert world.local_network_trusted_by_id is None
+    assert world.local_network_trusted_origin is None
 
 
 # ── The worker ───────────────────────────────────────────────────────────────
@@ -426,6 +428,7 @@ async def trust(db, campaign, by=None):
     world = await world_of(db, campaign)
     world.local_network_trusted_at = datetime.now(timezone.utc)
     world.local_network_trusted_by_id = by.id if by else None
+    world.local_network_trusted_origin = world.origin
     await db.flush()
 
 
@@ -468,6 +471,20 @@ async def test_trusting_one_world_does_not_help_another_claiming_the_same_host(
     wire["dns"][HOST] = "192.168.1.30"
     wire["handler"] = ok(_png())
     assert not await foundry_members.set_portrait(entry_b.id, other.id, URL, HOST)
+    assert wire["requests"] == []
+
+
+async def test_trust_given_for_another_origin_fails_closed(
+    db, pf2e_campaign, gm_user, wire
+):
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
+    await trust(db, pf2e_campaign)
+    world = await world_of(db, pf2e_campaign)
+    world.local_network_trusted_origin = "https://foundry.lan"  # what was reviewed
+    await db.flush()
+    wire["dns"][HOST] = "192.168.1.30"
+    wire["handler"] = ok(_png())
+    assert not await foundry_members.set_portrait(entry.id, pf2e_campaign.id, URL, HOST)
     assert wire["requests"] == []
 
 

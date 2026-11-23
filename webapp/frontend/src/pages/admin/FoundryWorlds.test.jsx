@@ -16,6 +16,7 @@ const world = (over = {}) => ({
   id: "w1",
   world_title: "The Amberwake Accord",
   campaign_name: "Amberwake",
+  origin: "https://foundry.lan:30000",
   host: "foundry.lan:30000",
   trusted: false,
   ...over,
@@ -36,10 +37,22 @@ it("trusts a world, then stops trusting it", async () => {
   api.setFoundryWorldTrust.mockResolvedValueOnce(world({ trusted: false }));
   render(<FoundryWorlds />);
   await userEvent.click(await screen.findByRole("button", { name: "Trust" }));
-  await waitFor(() => expect(api.setFoundryWorldTrust).toHaveBeenCalledWith("w1", true));
+  await waitFor(() => expect(api.setFoundryWorldTrust).toHaveBeenCalledWith("w1", true, "https://foundry.lan:30000"));
   await userEvent.click(await screen.findByRole("button", { name: "Stop trusting" }));
   await waitFor(() => expect(api.setFoundryWorldTrust).toHaveBeenLastCalledWith("w1", false));
   expect(await screen.findByRole("button", { name: "Trust" })).toBeInTheDocument();
+});
+
+it("reloads the list and says so when the world was paired again", async () => {
+  const { ApiError } = await import("../../api/client.js");
+  api.fetchFoundryWorlds.mockResolvedValueOnce({ worlds: [world()] });
+  api.fetchFoundryWorlds.mockResolvedValueOnce({ worlds: [world({ origin: "https://new.lan", host: "new.lan" })] });
+  api.setFoundryWorldTrust.mockRejectedValue(new ApiError("That world was paired again.", 409, {}));
+  render(<FoundryWorlds />);
+  await userEvent.click(await screen.findByRole("button", { name: "Trust" }));
+  expect(await screen.findByText("That world was paired again.")).toBeInTheDocument();
+  expect(await screen.findByText(/new\.lan/)).toBeInTheDocument();
+  expect(api.fetchFoundryWorlds).toHaveBeenCalledTimes(2);
 });
 
 it("says when no world is paired", async () => {

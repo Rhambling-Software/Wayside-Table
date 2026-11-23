@@ -15,8 +15,16 @@ export const FOUNDRY_WORLDS_TITLE = "Foundry worlds on your network";
 export const FOUNDRY_WORLDS_HINT =
   "Let Quest Board fetch character portraits from this Foundry server on your own network.";
 
-function WorldRow({ world, onChange }) {
-  const toggle = useAsync(async () => onChange(await setFoundryWorldTrust(world.id, !world.trusted)));
+function WorldRow({ world, onChange, onStale }) {
+  const toggle = useAsync(async () => {
+    try {
+      onChange(await setFoundryWorldTrust(world.id, !world.trusted, world.origin));
+    } catch (e) {
+      // Paired again since the list was read: show the list as it is now.
+      if (e?.status === 409) onStale(e.message);
+      else throw e;
+    }
+  });
   return (
     <li className="row-wrap">
       <span>
@@ -35,7 +43,7 @@ function WorldRow({ world, onChange }) {
   );
 }
 
-function WorldList({ initial }) {
+function WorldList({ initial, onStale }) {
   const [worlds, setWorlds] = useState(initial.worlds);
   const replace = (row) => setWorlds((all) => all.map((w) => (w.id === row.id ? row : w)));
   if (worlds.length === 0) return <p className="form__hint">No Foundry world is paired yet.</p>;
@@ -44,7 +52,12 @@ function WorldList({ initial }) {
       <p className="form__hint">{FOUNDRY_WORLDS_HINT}</p>
       <ul className="plain">
         {worlds.map((w) => (
-          <WorldRow key={w.id} world={w} onChange={replace} />
+          <WorldRow
+            key={w.id}
+            world={w}
+            onChange={replace}
+            onStale={onStale}
+          />
         ))}
       </ul>
     </>
@@ -53,8 +66,18 @@ function WorldList({ initial }) {
 
 export default function FoundryWorlds() {
   const load = useAsync(fetchFoundryWorlds, { immediate: true });
+  const [stale, setStale] = useState(null);
+  const onStale = (message) => {
+    setStale(message);
+    load.run();
+  };
   return (
     <Section title={FOUNDRY_WORLDS_TITLE}>
+      {stale && (
+        <Banner kind="warn" title="That world has changed">
+          {stale}
+        </Banner>
+      )}
       {load.failed ? (
         <Banner kind="warn" title="The worlds could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
@@ -62,7 +85,7 @@ export default function FoundryWorlds() {
       ) : load.status !== "done" ? (
         <Busy>Loading…</Busy>
       ) : (
-        <WorldList initial={load.result} />
+        <WorldList initial={load.result} onStale={onStale} />
       )}
     </Section>
   );

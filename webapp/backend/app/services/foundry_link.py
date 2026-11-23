@@ -641,6 +641,7 @@ class FoundrySession:
                     # world as it was paired then; pairing again starts over.
                     existing.local_network_trusted_at = None
                     existing.local_network_trusted_by_id = None
+                    existing.local_network_trusted_origin = None
                     # Re-pairing replaces the same Foundry user's earlier token
                     # only when this code's user made it, or owns the campaign.
                     # foundry_user_id is client-supplied, so it must never let

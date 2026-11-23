@@ -8,7 +8,9 @@ paired again.
 
 ``local_network_trusted_at`` / ``local_network_trusted_by_id``: an
 administrator's per-world approval for a portrait to be fetched from a private
-address (a Foundry on the home network). Cleared by re-pairing.
+address (a Foundry on the home network), and ``local_network_trusted_origin``,
+the origin the administrator saw when approving, so approval never carries to
+another. Cleared by re-pairing.
 
 Downgrade drops the column.
 
@@ -34,12 +36,20 @@ def upgrade() -> None:
         "ADD COLUMN IF NOT EXISTS local_network_trusted_at TIMESTAMPTZ"
     )
     op.execute(
+        "ALTER TABLE foundry_worlds "
+        "ADD COLUMN IF NOT EXISTS local_network_trusted_origin TEXT"
+    )
+    op.execute(
         "ALTER TABLE foundry_worlds ADD COLUMN IF NOT EXISTS "
         "local_network_trusted_by_id UUID REFERENCES users(id) ON DELETE SET NULL"
     )
 
 
 def downgrade() -> None:
+    op.execute(
+        "ALTER TABLE foundry_worlds "
+        "DROP COLUMN IF EXISTS local_network_trusted_origin"
+    )
     op.execute(
         "ALTER TABLE foundry_worlds DROP COLUMN IF EXISTS local_network_trusted_by_id"
     )

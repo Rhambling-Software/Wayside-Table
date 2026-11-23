@@ -62,6 +62,9 @@ class FoundryWorld(Base):
     """Set by an administrator: this world's recorded origin may resolve to a
     private address when a portrait is fetched. Cleared when the world is paired
     again or its origin changes (#1428)."""
+    local_network_trusted_origin: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The origin the administrator saw when trusting. Trust holds only while
+    this equals ``origin``, exactly."""
     local_network_trusted_by_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

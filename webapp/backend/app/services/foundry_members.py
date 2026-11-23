@@ -307,18 +307,24 @@ async def set_portrait(
                     FoundryWorld.paired_by_user_id,
                     FoundryWorld.origin,
                     FoundryWorld.local_network_trusted_at,
+                    FoundryWorld.local_network_trusted_origin,
                 ).where(FoundryWorld.campaign_id == campaign_id)
             )
         ).first()
     if found is None or world is None:
         return False
-    added_by, world_origin, trusted_at = world
+    added_by, world_origin, trusted_at, trusted_origin = world
     # A private address is allowed only for this world's own recorded host, and
     # only when an administrator trusted this world. Decided here, from stored
     # values, never from what the task was handed or the module sent.
     bound = socket_origin(world_origin)
     private_host = None
-    if bound is not None and trusted_at is not None and bound[1] == host:
+    if (
+        bound is not None
+        and trusted_at is not None
+        and trusted_origin == world_origin
+        and bound[1] == host
+    ):
         private_host = host.split(":", 1)[0]
     # Nothing a reader is served changes until the page is claimed: the
     # picture is checked and re-encoded into a staging file first.
