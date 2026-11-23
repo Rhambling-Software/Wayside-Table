@@ -33,7 +33,9 @@ async def test_an_administrator_lists_worlds_and_trusts_one(
         }
     ]
 
-    done = await admin_client.put(trust_url(world), json={"trusted": True, "origin": ORIGIN})
+    done = await admin_client.put(
+        trust_url(world), json={"trusted": True, "origin": ORIGIN}
+    )
     assert done.status_code == 200 and done.json()["trusted"] is True
     assert (await admin_client.get(LIST)).json()["worlds"][0]["trusted"] is True
 
