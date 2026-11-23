@@ -18,8 +18,20 @@ from __future__ import annotations
 
 import html
 import re
+from collections.abc import Mapping
 
 from app.reference.sanitize import clean_html, sanitize_markdown
+from app.services import wiki_links
+
+#: The Foundry documents a wiki link may become, as the push service resolved
+#: them for one reader: ``wiki_links.key(title)`` -> ``(document_type,
+#: document_id)``. A title not in it is plain text (D365).
+FoundryLinks = Mapping[str, tuple[str, str]]
+
+_DOC_TYPES = frozenset({"Actor", "JournalEntry"})
+_DOC_ID = re.compile(r"\A[A-Za-z0-9]{1,64}\Z")
+#: What would break out of ``@UUID[...]{...}`` or start a tag or entity.
+_SHOWN_UNSAFE = re.compile(r"[\[\]{}<>\x00-\x1f]")
 
 #: Each notes field, in bytes (the contract: 64 KiB).
 MAX_NOTES_BYTES = 64 * 1024
@@ -38,10 +50,37 @@ def _inline(text: str) -> str:
     return _ITALIC.sub(r"<em>\1</em>", out)
 
 
-def markdown_to_html(raw: str | None) -> str:
+def _shown(text: str) -> str:
+    return " ".join(_SHOWN_UNSAFE.sub(" ", text).split())
+
+
+def foundry_links(text: str, links: FoundryLinks | None) -> str:
+    """Each wiki link in *text* as Foundry shows it (D365): an
+    ``@UUID[Actor.<id>]{shown}`` / ``@UUID[JournalEntry.<id>]{shown}`` for a
+    page the world already holds and *links* names, else just the words (the
+    display text, else the title, never the ``#section``). An embed is its
+    words, never a link. Whatever the push service left out of *links*, the
+    reader may not be given."""
+    links = links or {}
+
+    def render(embed: bool, title: str, display: str | None) -> str:
+        shown = _shown(display or title)
+        found = None if embed else links.get(wiki_links.key(title))
+        if found is None or not shown:
+            return shown
+        doc_type, doc_id = found
+        if doc_type not in _DOC_TYPES or not _DOC_ID.match(doc_id):
+            return shown
+        return f"@UUID[{doc_type}.{doc_id}]{{{shown}}}"
+
+    return wiki_links.substitute_links(text, render)
+
+
+def markdown_to_html(raw: str | None, links: FoundryLinks | None = None) -> str:
     text = sanitize_markdown(raw)
     if not text:
         return ""
+    text = foundry_links(text, links)
     blocks: list[str] = []
     for chunk in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
         lines = [line for line in chunk.split("\n") if line.strip()]
