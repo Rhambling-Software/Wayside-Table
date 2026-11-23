@@ -976,7 +976,12 @@ class FoundrySession:
             if actors is None:
                 return None
             linked = await foundry_members.store_snapshot(
-                db, ident.campaign_id, tok.world_id, actors, self._now()
+                db,
+                ident.campaign_id,
+                tok.world_id,
+                actors,
+                self._now(),
+                users=foundry_members.validate_users(data),
             )
             await db.commit()
             return len(actors), linked

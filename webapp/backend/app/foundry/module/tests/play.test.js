@@ -646,3 +646,20 @@ test("a chat event carries the speaking actor's plain id, and never a UUID", () 
   env.tick();
   assert.deepEqual(events(env).map((e) => e.actor_id), ["abc123XYZ", undefined, undefined]);
 });
+
+test("a chat event carries its author's id and a whisper's recipients, as plain ids only", () => {
+  const env = setup();
+  env.on();
+  env.play.onChat(message({ id: "w", author: { id: "u2", name: "Brenna" }, whisper: ["u1", "Actor.x", "u1", "u3"] }));
+  env.play.onChat(message({ id: "b", author: { id: "u2" }, blind: true, whisper: ["u1"] }));
+  env.play.onChat(message({ id: "p", author: "u2", whisper: [] }));
+  env.play.onChat(message({ id: "x", author: { id: "../u2" } }));
+  env.tick();
+  const got = Object.fromEntries(events(env).map((e) => [e.id, [e.author_id, e.whisper_ids]]));
+  assert.deepEqual(got, {
+    "chat:w": ["u2", ["u1", "u3"]],
+    "chat:b": ["u2", undefined],
+    "chat:p": ["u2", undefined],
+    "chat:x": [undefined, undefined],
+  });
+});

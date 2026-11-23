@@ -3687,8 +3687,14 @@ def process_audio(
                     )
                 except Exception:  # noqa: BLE001 - unowned is the safe default
                     typed_owners = {}
+                try:
+                    typed_authors = await play_evidence.author_owners(
+                        db, session.campaign_id, play
+                    )
+                except Exception:  # noqa: BLE001 - unowned is the safe default
+                    typed_authors = {}
                 typed = play_evidence.typed_chat_segments(
-                    play, duration_seconds, typed_owners
+                    play, duration_seconds, typed_owners, typed_authors
                 )
                 if typed:
                     all_segments = [*all_segments, *typed]
@@ -5892,6 +5898,8 @@ def erase_member_recordings(
     # (#1382): removing the member right after would delete their characters,
     # and with them the only way to find what they typed.
     foundry_actor_ids: list[str] | None = None,
+    # And their linked Foundry user ids (#1427, D368), for the same reason.
+    foundry_user_ids: list[str] | None = None,
 ) -> None:
     """Scrub a member's contributions from a campaign's recorded material.
 
@@ -5912,6 +5920,7 @@ def erase_member_recordings(
                 _uuid.UUID(member_user_id),
                 actor_id=_uuid.UUID(actor_id) if actor_id else None,
                 foundry_actor_ids=foundry_actor_ids,
+                foundry_user_ids=foundry_user_ids,
             )
 
     asyncio.run(_run())
@@ -5923,6 +5932,7 @@ async def run_member_erasure(
     member_user_id,
     actor_id=None,
     foundry_actor_ids=None,
+    foundry_user_ids=None,
 ) -> dict:
     """Erase a member's contributions from a campaign's sessions.
 
@@ -5999,10 +6009,16 @@ async def run_member_erasure(
     # the Foundry actors their characters are linked to. Rolls are game data and
     # stay.
     chat_sessions = await _erase_foundry_chat(
-        db, campaign_id, member_user_id, foundry_actor_ids
+        db, campaign_id, member_user_id, foundry_actor_ids, foundry_user_ids
     )
     chat_cleared = sum(chat_sessions.values())
     affected_ids |= set(chat_sessions)
+    # Lines by a Foundry user who might be this member (an actor with two
+    # owners) but cannot be told apart from another person: withheld, like the
+    # quotes of an ambiguous name (#407), and counted for a human to review.
+    chat_withheld = await _count_withheld_foundry_chat(
+        db, campaign_id, member_user_id, foundry_actor_ids
+    )
 
     # ── 3. Audio: delete the member's per-speaker WAV from any session dir ─────
     for session_id, wav in plan.wavs.items():
@@ -6107,6 +6123,7 @@ async def run_member_erasure(
                 "cache_rows": cache_rows,
                 "quotes_deleted": quotes_deleted,
                 "foundry_chat_cleared": chat_cleared,
+                "foundry_chat_withheld": chat_withheld,
                 # What could not be decided, so the erasure record says plainly
                 # that it is incomplete rather than implying it finished (#407).
                 "ambiguous_labels": sorted(ambiguous),
@@ -6127,6 +6144,7 @@ async def run_member_erasure(
         "cache_rows": cache_rows,
         "quotes_deleted": quotes_deleted,
         "foundry_chat_cleared": chat_cleared,
+        "foundry_chat_withheld": chat_withheld,
         "changed": changed_anything,
     }
 
@@ -6306,7 +6324,7 @@ async def member_foundry_actor_ids(db, campaign_id, member_user_id) -> list[str]
 
 
 async def _erase_foundry_chat(
-    db, campaign_id, member_user_id, known_actor_ids=None
+    db, campaign_id, member_user_id, known_actor_ids=None, known_user_ids=None
 ) -> dict:
     """Clear the text of the member's typed Foundry chat (#1382).
 
@@ -6320,22 +6338,61 @@ async def _erase_foundry_chat(
     """
     import json as _json
 
-    from sqlalchemy import case, cast, func, literal, update as _update
+    from sqlalchemy import (
+        and_,
+        case,
+        cast,
+        func,
+        literal,
+        or_,
+        true,
+        update as _update,
+    )
     from sqlalchemy.dialects.postgresql import JSONB
 
     from app.models.foundry import FoundryEvent
 
     actor_ids = set(await member_foundry_actor_ids(db, campaign_id, member_user_id))
     actor_ids |= {str(i) for i in (known_actor_ids or []) if i}
-    if not actor_ids:
-        return {}
+    from app.services import foundry_members
+
+    # Who typed it (D368). Three things find a member's chat:
+    #  1. the member stamped on the event when it arrived (``author_member_id``),
+    #     which a later relink never moves;
+    #  2. for an event with no stamp, an author whose Foundry user is linked to
+    #     the member now, or was when the erase was asked for (a user linked to
+    #     a DIFFERENT member since is never taken for this one);
+    #  3. the speaking actor being one of the member's characters, unless the
+    #     author is known to be someone else.
+    current = await foundry_members.user_members(db, campaign_id)
+    theirs = {u for u, m in current.items() if m == member_user_id}
+    theirs |= {
+        str(i)
+        for i in (known_user_ids or [])
+        if i and current.get(str(i)) in (None, member_user_id)
+    }
+    others = {u for u, m in current.items() if m is not None and m != member_user_id}
+    stamped = FoundryEvent.author_member_id == member_user_id
+    unstamped = FoundryEvent.author_member_id.is_(None)
+    match = stamped
+    if theirs:
+        match = or_(
+            match, and_(unstamped, FoundryEvent.author_user_id.in_(sorted(theirs)))
+        )
+    if actor_ids:
+        by_actor = FoundryEvent.actor_document_id.in_(sorted(actor_ids))
+        not_another = or_(
+            FoundryEvent.author_user_id.is_(None),
+            FoundryEvent.author_user_id.not_in(sorted(others)) if others else true(),
+        )
+        match = or_(match, and_(by_actor, unstamped, not_another))
     cleared = cast(literal(_json.dumps({"text": _ERASURE_MARKER})), JSONB)
     res = await db.execute(
         _update(FoundryEvent)
         .where(
             FoundryEvent.campaign_id == campaign_id,
             FoundryEvent.kind == "chat",
-            FoundryEvent.actor_document_id.in_(sorted(actor_ids)),
+            match,
             func.coalesce(FoundryEvent.data["text"].astext, literal(""))
             != _ERASURE_MARKER,
         )
@@ -6367,6 +6424,48 @@ async def _erase_foundry_chat(
     for (session_id,) in res.all():
         out[session_id] = out.get(session_id, 0) + 1
     return out
+
+
+async def _count_withheld_foundry_chat(
+    db, campaign_id, member_user_id, known_actor_ids=None
+) -> int:
+    """How many chat lines were left because their author is only a candidate
+    for this member (unlinked, owns the member's character along with someone
+    else) and they were not spoken as the member's actor. Counts only; no name
+    or text is read out."""
+    from sqlalchemy import and_, func, literal, not_, select as _select
+
+    from app.models.foundry import FoundryEvent
+    from app.services import foundry_members
+
+    candidates = await foundry_members.member_foundry_user_ids(
+        db, campaign_id, member_user_id, ambiguous=True
+    )
+    if not candidates:
+        return 0
+    actor_ids = set(await member_foundry_actor_ids(db, campaign_id, member_user_id))
+    actor_ids |= {str(i) for i in (known_actor_ids or []) if i}
+    clauses = [
+        FoundryEvent.campaign_id == campaign_id,
+        FoundryEvent.kind == "chat",
+        FoundryEvent.author_member_id.is_(None),
+        FoundryEvent.author_user_id.in_(candidates),
+        func.coalesce(FoundryEvent.data["text"].astext, literal("")) != _ERASURE_MARKER,
+    ]
+    if actor_ids:
+        clauses.append(
+            not_(
+                and_(
+                    FoundryEvent.actor_document_id.is_not(None),
+                    FoundryEvent.actor_document_id.in_(sorted(actor_ids)),
+                )
+            )
+        )
+    return (
+        await db.execute(
+            _select(func.count()).select_from(FoundryEvent).where(*clauses)
+        )
+    ).scalar_one()
 
 
 async def count_member_erasure(db, campaign_id, member_user_id) -> dict:

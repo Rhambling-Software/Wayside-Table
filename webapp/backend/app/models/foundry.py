@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -271,6 +272,72 @@ class FoundryActor(Base):
         default=dict,
         server_default=text("'{}'::jsonb"),
     )
+    owner_ids: Mapped[list] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    """The Foundry user ids (plain ids) of the non-GM owners, in step with
+    ``owners``: how an owner is tied to the member whose character this is (D368)."""
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class FoundryUser(Base):
+    """The latest snapshot of one world's users, and who each is (#1427, D368).
+
+    ``member_user_id`` is the member the Foundry user is linked to: found by
+    ownership of a linked character (``auto``), by a GM user's name (``auto``),
+    or chosen by a GM (``gm``, which a snapshot never overrides). It is read
+    only while that user is still a member of the campaign.
+    """
+
+    __tablename__ = "foundry_users"
+    __table_args__ = (
+        UniqueConstraint("world_id", "user_id", name="uq_foundry_users_world_user"),
+        CheckConstraint(
+            "link_source IN ('auto', 'gm')", name="ck_foundry_users_link_source"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    world_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("foundry_worlds.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_id: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    is_gm: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    member_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    link_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    erasure_member_user_ids: Mapped[list] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    """Members whose characters this user owns, ambiguous or not (user ids as
+    text). Used only to find a member's chat for erasure; attribution and
+    whisper access never read it (D368)."""
+    whisper_access: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    """May this link open a whisper? True for a GM's link, and for an automatic
+    one found through a character a GM linked. A link resting on names alone
+    stays False: it can erase and attribute, never grant reading (D368)."""
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
@@ -344,6 +411,20 @@ class FoundryEvent(Base):
     # line to a member's linked character, so erasing the member can find it.
     actor_document_id: Mapped[str | None] = mapped_column(
         String(64), nullable=True, index=False
+    )
+    # The Foundry user who typed or rolled it (a plain id), resolved to a member
+    # through ``foundry_users`` when read or erased, never frozen here (D368).
+    author_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Who they were AT INGEST, from the links valid when the event arrived (D368):
+    # a later ownership change or relink must not move an old line to another
+    # person. ``author_member_id`` is the author's member; ``party_member_ids``
+    # (a whisper only) the author's and recipients' members whose links may open
+    # a whisper. SQL NULL, never a JSON null, when there are none.
+    author_member_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    party_member_ids: Mapped[list | None] = mapped_column(
+        JSONB(astext_type=Text(), none_as_null=True), nullable=True
     )
     user_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
