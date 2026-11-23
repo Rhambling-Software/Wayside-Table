@@ -439,7 +439,8 @@ async def _rows_world(db):
 
 
 @pytest.mark.parametrize(
-    "ip", ["169.254.169.254", "169.254.170.2", "fd00:ec2::254", "::ffff:169.254.169.254"]
+    "ip",
+    ["169.254.169.254", "169.254.170.2", "fd00:ec2::254", "::ffff:169.254.169.254"],
 )
 async def test_a_metadata_address_is_refused_even_when_listed(
     db, pf2e_campaign, gm_user, wire, ip
@@ -455,7 +456,11 @@ async def test_a_metadata_address_is_refused_even_when_listed(
 async def test_the_connection_may_only_go_to_the_listed_hosts_own_address(
     monkeypatch,
 ):
-    dns = {"lan.test": "192.168.1.30", "evil.test": "192.168.1.31", "m.test": "169.254.169.254"}
+    dns = {
+        "lan.test": "192.168.1.30",
+        "evil.test": "192.168.1.31",
+        "m.test": "169.254.169.254",
+    }
     monkeypatch.setattr(
         "app.services.image_service.socket.getaddrinfo", _addresses(dns)
     )
