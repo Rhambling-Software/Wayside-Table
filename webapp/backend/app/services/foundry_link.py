@@ -895,6 +895,9 @@ class FoundrySession:
                 claimed = await foundry_push.claim_commands(
                     db, ident.campaign_id, now, world_id=tok.world_id
                 )
+                claimed = await foundry_sheets.drop_stale_resets(
+                    db, ident.campaign_id, claimed, now
+                )
                 await db.commit()
         for row in claimed:
             self._sent.add(str(row.id))

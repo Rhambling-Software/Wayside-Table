@@ -17,8 +17,8 @@ The queue gains three kinds (``create_character``, ``update_character``,
 gains ``sent`` (a Send made the actor); ``character_sheet_versions.kind`` gains
 ``foundry`` ("From Foundry").
 
-Revision ID: c9006a1b2c3d
-Revises: c8005a1b2c3d
+Revision ID: e9007a1b2c3d
+Revises: c9006a1b2c3d
 Create Date: 2026-11-23
 
 **Downgrade** deletes what the narrower CHECKs cannot hold (links and commands
@@ -29,8 +29,8 @@ of the new kinds), maps ``sent`` to ``gm`` and ``foundry`` versions to
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision = "c9006a1b2c3d"
-down_revision = "c8005a1b2c3d"
+revision = "e9007a1b2c3d"
+down_revision = "c9006a1b2c3d"
 branch_labels = None
 depends_on = None
 

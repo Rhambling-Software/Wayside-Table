@@ -988,7 +988,7 @@ Where the build differs from the design above, and what was confirmed.
   and erasure follows the character. `foundry_links.source_type =
   'character_sheet'`, `source_id` = `campaign_characters.id`, `source_index` 0
   for the build and 1 for play commands.
-- **The migration is `c9006a1b2c3d`, revising `c8005a1b2c3d`.** Besides the
+- **The migration is `e9007a1b2c3d`, revising `c9006a1b2c3d` (the #1428 branch's; merge order #1431, #1428, this).** Besides the
   columns listed it widens the two `source_type` CHECKs, the command `kind`
   CHECK, `foundry_link_source` (`sent`) and the version `kind` (`foundry`).
 - **The fixtures are eight actors, about 245 KB** (Feiya 1 and 5, Seelah 1 and
@@ -1016,13 +1016,20 @@ Where the build differs from the design above, and what was confirmed.
   `build`), and is re-sent on becoming the holder and on a Refresh. The create
   command carries its own `read` spec so its result can report the actor back
   without a prior watch.
-- **Not done, and why:**
-  - The hero point reset command is replaced, not dropped, by a newer session's
-    (the unique index allows one waiting `set_play` per character); a reset
-    left waiting from a session that has ended still applies when the world
-    opens.
-  - A prepared spell's `expended` flag and a consumable's count follow the
-    design but were not seen on a live actor: see the owner's re-test list.
+- **A stale hero reset is dropped.** Before a claimed batch goes to the holder
+  (`foundry_sheets.drop_stale_resets`), a `set_play` whose session is no longer
+  `in_progress` is cancelled (`error_code "stale"`), never sent; the module also
+  ignores a `set_play` marked `stale`. A newer session's reset replaces a still
+  queued older one.
+- **`inventory.qty` is hot only for a sheet whose character is linked to an
+  actor** (`Ctx.foundry_linked`, `hot_columns(..., linked=True)`). On an unlinked
+  sheet it stays a versioned column and the hot-write route refuses it.
+- **A class or ancestry that differs from the actor's is skipped and reported,
+  not replaced.** That is the v5.0 rule: replacing one would delete the items it
+  granted; the GM changes it in Foundry.
+- **`CHARACTER_MIN_MODULE` is `"5.0.0-rc2"`**, the release this ships in.
+- **Not done:** a prepared spell's `expended` flag and a consumable's count follow
+  the design but were not seen on a live actor: see the owner's re-test list.
 
 ### The strings as built (Wording Review part "al")
 

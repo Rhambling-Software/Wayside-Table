@@ -927,3 +927,112 @@ def test_the_definition_names_the_foundry_map():
 
 async def test_the_campaign_row_is_untouched_by_none(db, world):
     assert isinstance(world.campaign, Campaign)
+
+
+# ── A reset for a session that is over, and qty as a hot column ──────────────
+
+
+async def _queue_reset(db, row, character, session):
+    sheet = await db.scalar(
+        select(CharacterSheet).where(
+            CharacterSheet.lore_entry_id == character.lore_entry_id
+        )
+    )
+    ch, link = await foundry_sheets.linked_actor_for_reset(db, sheet)
+    await foundry_sheets.queue_hero_reset(db, row.campaign_id, ch, link, session.id, 1)
+    await db.flush()
+
+
+async def _reset_command(db):
+    return await db.scalar(
+        select(FoundryCommand)
+        .where(FoundryCommand.kind == "set_play")
+        .execution_options(populate_existing=True)
+    )
+
+
+async def test_a_reset_for_a_session_that_is_over_is_dropped_not_sent(db, world, redis):
+    from app.models.session import SessionStatus
+
+    page, sheet, row, character = await chosen(db, world, level=5)
+    session = world.played
+    session.status = SessionStatus.in_progress
+    await db.flush()
+    await _queue_reset(db, row, character, session)
+    claimed = await foundry_push.claim_commands(db, row.campaign_id, NOW)
+    kept = await foundry_sheets.drop_stale_resets(db, row.campaign_id, claimed, NOW)
+    assert [r.kind for r in kept] == ["set_play"]  # still being played
+
+    # the session ends before the world opens
+    cmd = await _reset_command(db)
+    cmd.status = "queued"
+    session.status = SessionStatus.completed
+    await db.flush()
+    claimed = await foundry_push.claim_commands(db, row.campaign_id, NOW)
+    assert len(claimed) == 1
+    assert (
+        await foundry_sheets.drop_stale_resets(db, row.campaign_id, claimed, NOW) == []
+    )
+    cmd = await _reset_command(db)
+    assert cmd.status == "cancelled" and cmd.error_code == "stale"
+
+
+async def test_a_reset_naming_no_real_session_is_dropped(db, world, redis):
+    page, sheet, row, character = await chosen(db, world, level=5)
+    await sheet_rest.session_started(db, world.campaign.id, uuid.uuid4())
+    claimed = await foundry_push.claim_commands(db, row.campaign_id, NOW)
+    assert len(claimed) == 1
+    assert (
+        await foundry_sheets.drop_stale_resets(db, row.campaign_id, claimed, NOW) == []
+    )
+
+
+async def _qty_op(api, world, sheet_id, row_id):
+    return await api(
+        "priya",
+        "POST",
+        f"/api/campaigns/{world.campaign.id}/sheets/{sheet_id}/resources",
+        json={
+            "ops": [
+                {
+                    "path": "inventory",
+                    "row": row_id,
+                    "column": "qty",
+                    "op": "set",
+                    "value": 4,
+                }
+            ]
+        },
+    )
+
+
+async def test_qty_is_hot_only_for_a_sheet_linked_to_an_actor(api, world, db, redis):
+    page, sheet, row = await setup(db, world, link=False)
+    character = world.characters["Ossian Vale"]
+    sheet_id = uuid.UUID(str(sheet["id"]))
+    s = await db.scalar(select(CharacterSheet).where(CharacterSheet.id == sheet_id))
+    dagger = next(e for e in s.entries if e["name"] == "Dagger")
+    # unlinked: refused, as before (qty is a versioned edit there)
+    r = await _qty_op(api, world, sheet_id, dagger["id"])
+    assert r.status_code == 422, r.text
+    character.foundry_document_id = ACTOR
+    await db.flush()
+    r = await _qty_op(api, world, sheet_id, dagger["id"])
+    assert r.status_code == 200, r.text
+    s = await db.scalar(
+        select(CharacterSheet)
+        .where(CharacterSheet.id == sheet_id)
+        .execution_options(populate_existing=True)
+    )
+    assert next(e for e in s.entries if e["name"] == "Dagger")["fields"]["qty"] == 4
+
+
+async def test_an_unlinked_sheet_does_not_list_qty_as_hot(api, world, db, redis):
+    page, sheet, row = await setup(db, world, link=False)
+    r = await api(
+        "priya",
+        "GET",
+        f"/api/campaigns/{world.campaign.id}/sheets/{sheet['id']}/resources",
+    )
+    assert r.status_code == 200
+    assert "qty" not in json.dumps(r.json().get("rows", {}))

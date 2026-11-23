@@ -220,3 +220,11 @@ test("the character watcher and the applier never log a payload", async () => {
   assert.ok(logged.every((m) => !m.includes("Secret")));
   assert.ok(createCharacters);
 });
+
+test("set_play marked stale is ignored and changes nothing", async () => {
+  const w = world();
+  const actor = w.makeActor({ type: "character", name: "A", flags: {}, system: { resources: { heroPoints: { value: 3 } } } });
+  const out = await w.applier.apply(frame("set_play", { document_id: actor.id, stale: true, values: [{ path: "system.resources.heroPoints.value", value: 1 }] }));
+  assert.equal(out.ok, false);
+  assert.equal(actor.system.resources.heroPoints.value, 3);
+});

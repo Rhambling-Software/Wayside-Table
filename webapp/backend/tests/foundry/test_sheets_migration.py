@@ -1,4 +1,4 @@
-"""``c9006a1b2c3d``: character sheets and Foundry (#1249, D367, D369).
+"""``e9007a1b2c3d``: character sheets and Foundry (#1249, D367, D369).
 
 The harness builds its schema with ``create_all``, so this runs the migration's
 real ``upgrade()`` and ``downgrade()`` in a scratch schema holding the four
@@ -16,20 +16,20 @@ from sqlalchemy.exc import IntegrityError
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent.parent
 MIGRATION = (
-    BACKEND_ROOT / "alembic" / "versions" / "c9006a1b2c3d_foundry_character_sheets.py"
+    BACKEND_ROOT / "alembic" / "versions" / "e9007a1b2c3d_foundry_character_sheets.py"
 )
 
 
 def _module():
-    spec = util.spec_from_file_location("c9006a1b2c3d", MIGRATION)
+    spec = util.spec_from_file_location("e9007a1b2c3d", MIGRATION)
     module = util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-def test_it_revises_the_public_form_migration_and_follows_the_house_style():
+def test_it_revises_the_previous_migration_and_follows_the_house_style():
     module = _module()
-    assert module.down_revision == "c8005a1b2c3d"
+    assert module.down_revision == "c9006a1b2c3d"
     source = MIGRATION.read_text(encoding="utf-8")
     assert "op.create_table(" not in source and "sa.Enum(" not in source
 

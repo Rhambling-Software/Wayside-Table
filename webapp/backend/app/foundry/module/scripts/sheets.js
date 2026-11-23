@@ -300,6 +300,9 @@ export function createCharacterApplier(deps) {
   }
 
   async function setPlay(payload) {
+    // The server drops a reset whose session is over before it sends; one it
+    // marks stale is ignored here all the same.
+    if (payload.stale === true) throw new Refused("invalid", "That reset is out of date.");
     if (typeof payload.document_id !== "string" || !ID_RE.test(payload.document_id)) throw new Refused("invalid", "The command has no document id.");
     const values = payload.values;
     if (!Array.isArray(values) || values.length < 1 || values.length > PLAY_PATHS.length) throw new Refused("invalid", "The play values are malformed.");

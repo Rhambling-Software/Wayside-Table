@@ -30,7 +30,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.foundry.adapters import pf2e_character as C
@@ -700,7 +700,7 @@ def row_ops(
     """Hot columns of rows: a prepared spell's ``expended`` and a consumable's
     ``qty``, matched to the sheet's rows by kind and name."""
     ops: list[dict[str, Any]] = []
-    hot = S.hot_columns(ctx.definition)
+    hot = S.hot_columns(ctx.definition, linked=True)
     spent = set(play.get("expended") or [])
     qty = play.get("qty") or {}
     for row in sheet.entries or []:
@@ -822,6 +822,7 @@ async def _write_play(db, campaign_id, sheet, character, actor, link, now) -> bo
         access=S.Access(role="system", can_rest=True),
         ref=ref,
         cd=cd,
+        foundry_linked=True,
     )
     ctx = await S.with_ext(db, ctx)
     play = C.play_state(actor)
@@ -1132,6 +1133,51 @@ async def queue_hero_reset(
     )
     await db.flush()
     return True
+
+
+async def drop_stale_resets(
+    db: AsyncSession, campaign_id: uuid.UUID, claimed: list, now: datetime
+) -> list:
+    """Before a claimed batch goes to the holder: a ``set_play`` whose session is
+    no longer in progress is dropped, never applied (a reset left waiting for a
+    closed world must not fire at the next session's opening). Returns the rest."""
+    from app.models.session import Session, SessionStatus
+
+    keep = []
+    for row in claimed:
+        if row.kind != "set_play":
+            keep.append(row)
+            continue
+        raw = (
+            (row.payload or {}).get("session_id")
+            if isinstance(row.payload, dict)
+            else None
+        )
+        live = False
+        try:
+            sid = uuid.UUID(str(raw))
+            session = await db.get(Session, sid)
+            live = (
+                session is not None
+                and session.campaign_id == campaign_id
+                and session.status == SessionStatus.in_progress
+            )
+        except ValueError:
+            live = False
+        if live:
+            keep.append(row)
+            continue
+        await db.execute(
+            update(FoundryCommand)
+            .where(FoundryCommand.id == row.id)
+            .values(
+                status="cancelled",
+                done_at=now,
+                error_code="stale",
+                error="That session is over, so the reset was not sent.",
+            )
+        )
+    return keep
 
 
 async def erase_character_links(
