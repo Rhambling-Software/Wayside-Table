@@ -155,7 +155,9 @@ describe("Content packs · the list (AD-144, CA-103)", () => {
       "https://creativecommons.org/licenses/by/4.0/",
     );
     expect(row).toHaveTextContent("CC BY 4.0");
-    expect(row).toHaveTextContent("Loaded by Dana Whitlock");
+    // The importer's name comes from the members read, which can land after
+    // the packs (seen on a busy CI runner, 2026-11-23).
+    await waitFor(() => expect(row).toHaveTextContent("Loaded by Dana Whitlock"));
   });
 
   it("says in a sentence that a pack with no licence cannot be exported, and offers no Export (IS-315, IS-188)", async () => {

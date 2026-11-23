@@ -16,19 +16,23 @@ import math
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 from redis.exceptions import RedisError
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.foundry.adapters import MemberField, MemberSummary
 from app.foundry.text import clean_text
+from app.models.campaign import CampaignMember, MemberRole
 from app.models.campaign_character import CampaignCharacter
-from app.models.foundry import FoundryActor
-from app.services import foundry_push
+from app.models.foundry import FoundryActor, FoundryUser, FoundryWorld
+from app.models.lore_entry import LoreEntry
+from app.models.user import User
+from app.services import foundry_push, image_service, media_limits
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +42,12 @@ MAX_ACTORS = 50
 MAX_FIELDS = 20
 MAX_OWNERS = 10
 ID_MAX = 64
+#: A Foundry user's id: plain alphanumeric, never a UUID.
+USER_ID_RE = re.compile(r"^[A-Za-z0-9]{1,64}$")
 NAME_MAX = 200
 OWNER_MAX = 100
+MAX_USERS = 50
+USER_NAME_MAX = 100
 VALUE_MAX = 200
 WANT_TTL_SECONDS = 300
 
@@ -145,6 +153,17 @@ def validate_snapshot(data: Any, field_keys: set[str]) -> list[dict] | None:
                     o = clean_text(o)
                     if o.strip():
                         owners.append(o[:OWNER_MAX])
+        owner_ids: list[str] = []
+        raw_ids = item.get("owner_ids")
+        if isinstance(raw_ids, list):
+            for oid in raw_ids:
+                if (
+                    isinstance(oid, str)
+                    and USER_ID_RE.match(oid)
+                    and oid not in owner_ids
+                    and len(owner_ids) < MAX_OWNERS
+                ):
+                    owner_ids.append(oid)
         values: dict[str, Any] = {}
         raw_values = item.get("values")
         if isinstance(raw_values, dict):
@@ -153,13 +172,260 @@ def validate_snapshot(data: Any, field_keys: set[str]) -> list[dict] | None:
                     keep, v = _clean_value(raw_values[key])
                     if keep:
                         values[key] = v
+        img = item.get("img")
+        img = clean_text(img).strip() if isinstance(img, str) else ""
         seen.add(doc_id)
         out.append(
             {
                 "document_id": doc_id,
                 "name": name.strip()[:NAME_MAX],
                 "owners": owners,
+                "owner_ids": owner_ids,
                 "values": values,
+                # Not stored: only read once, to fetch a portrait (#1428).
+                "img": img if 0 < len(img) <= IMG_MAX else None,
+            }
+        )
+    return out
+
+
+# ── A linked character's portrait (#1428, D354) ──────────────────────────────
+
+IMG_MAX = 300
+PORTRAIT_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+#: A page is not tried again for this long after a snapshot asked for it.
+PORTRAIT_RETRY_SECONDS = 3600
+
+
+def socket_origin(raw: str | None) -> tuple[str, str] | None:
+    """(``https://host[:port]``, ``host[:port]``) of the Origin the socket
+    reported, or None: only a plain https origin is ever fetched from."""
+    try:
+        parsed = urlsplit((raw or "").strip())
+        port = parsed.port
+    except ValueError:
+        return None
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not host or parsed.username or parsed.password:
+        return None
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        return None
+    where = f"{host}:{port}" if port else host
+    return f"https://{where}", where
+
+
+def portrait_url(origin_raw: str | None, img: str | None) -> tuple[str, str] | None:
+    """(url, host) of a portrait the server may fetch, or None. A relative path
+    is resolved against the world's own origin; an absolute URL must be on
+    that exact origin. Only picture extensions, no ``..``, no query."""
+    origin = socket_origin(origin_raw)
+    if origin is None or not img:
+        return None
+    base, where = origin
+    if any(ord(c) < 32 or c in "\\?#" for c in img) or img != img.strip():
+        return None
+    if "://" in img or img.startswith("//"):
+        try:
+            parsed = urlsplit(img)
+        except ValueError:
+            return None
+        if (
+            not parsed.scheme
+            or socket_origin(f"{parsed.scheme}://{parsed.netloc}") != origin
+        ):
+            return None
+        path = parsed.path
+    else:
+        path = "/" + img.lstrip("/")
+    segments = path.split("/")
+    if any(s in ("..", ".") for s in segments):
+        return None
+    if not path.lower().endswith(PORTRAIT_EXTENSIONS):
+        return None
+    return f"{base}{quote(path, safe='/')}", where
+
+
+async def portrait_jobs(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    actors: list[dict],
+    world_origin: str | None,
+    socket_origin_raw: str | None = None,
+) -> list[tuple[uuid.UUID, str, str]]:
+    """(wiki page id, url, host) for each linked character whose actor sent a
+    fetchable portrait and whose page has none. A page with a picture, however
+    it got it, is never in the list.
+
+    Fetched only from *world_origin*, the one a GM's pairing recorded; when the
+    live socket reports a different origin nothing is fetched. Who may bring a
+    picture in follows the campaign's setting: a GM-made link always; an
+    automatic (by name) link only when the campaign lets editors add pictures
+    and the actor's Foundry owners include the character's own player."""
+    stored = socket_origin(world_origin)
+    live = socket_origin(socket_origin_raw)
+    if stored is None or live != stored:
+        return []
+    by_doc = {}
+    for a in actors:
+        found = portrait_url(stored[0], a.get("img"))
+        if found:
+            by_doc[a["document_id"]] = (found, {_norm(o) for o in a.get("owners", [])})
+    if not by_doc:
+        return []
+    gm_only = await media_limits.media_add_mode(db, campaign_id) == "gm_only"
+    rows = (
+        await db.execute(
+            select(
+                CampaignCharacter.foundry_document_id,
+                CampaignCharacter.foundry_link_source,
+                LoreEntry.id,
+                User.display_name,
+                User.display_name_override,
+            )
+            .join(LoreEntry, LoreEntry.id == CampaignCharacter.lore_entry_id)
+            .join(User, User.id == CampaignCharacter.user_id)
+            .where(
+                CampaignCharacter.campaign_id == campaign_id,
+                CampaignCharacter.foundry_document_id.in_(list(by_doc)),
+                LoreEntry.campaign_id == campaign_id,
+                LoreEntry.deleted_at.is_(None),
+                (LoreEntry.image_url.is_(None)) | (LoreEntry.image_url == ""),
+            )
+        )
+    ).all()
+    jobs = []
+    for doc_id, source, entry_id, name, override in rows:
+        (url, host), owners = by_doc[doc_id]
+        if source != "gm":
+            if gm_only or _norm(override or name) not in owners:
+                continue
+        jobs.append((entry_id, url, host))
+    return jobs
+
+
+async def set_portrait(
+    entry_id: uuid.UUID, campaign_id: uuid.UUID, url: str, host: str
+) -> bool:
+    """Fetch *url* and, if the page still has no picture, store it as its
+    picture. Returns whether it was set. Never logs the address."""
+    from app.database import task_session
+
+    empty = (LoreEntry.image_url.is_(None)) | (LoreEntry.image_url == "")
+    live = (
+        LoreEntry.id == entry_id,
+        LoreEntry.campaign_id == campaign_id,
+        LoreEntry.deleted_at.is_(None),
+    )
+    async with task_session() as db:
+        found = await db.scalar(select(LoreEntry.id).where(*live, empty))
+        world = (
+            await db.execute(
+                select(
+                    FoundryWorld.paired_by_user_id,
+                    FoundryWorld.origin,
+                    FoundryWorld.local_network_trusted_at,
+                    FoundryWorld.local_network_trusted_origin,
+                ).where(FoundryWorld.campaign_id == campaign_id)
+            )
+        ).first()
+    if found is None or world is None:
+        return False
+    added_by, world_origin, trusted_at, trusted_origin = world
+    # A private address is allowed only for this world's own recorded host, and
+    # only when an administrator trusted this world. Decided here, from stored
+    # values, never from what the task was handed or the module sent.
+    bound = socket_origin(world_origin)
+    private_host = None
+    if (
+        bound is not None
+        and trusted_at is not None
+        and trusted_origin == world_origin
+        and bound[1] == host
+    ):
+        private_host = host.split(":", 1)[0]
+    # Nothing a reader is served changes until the page is claimed: the
+    # picture is checked and re-encoded into a staging file first.
+    try:
+        data = await image_service.fetch_remote_image(
+            url, only_host=host, allow_private_host=private_host
+        )
+        staged, ext, version = await image_service.run_off_loop(
+            image_service.stage_picture, data
+        )
+    except image_service.ImageError:
+        logger.info("Foundry portrait refused")
+        return False
+    now = datetime.now(timezone.utc)
+    try:
+        async with task_session() as db:
+            # The claim: only a live page still without a picture. The row is
+            # locked until the commit, so the file moves in under the claim.
+            result = await db.execute(
+                update(LoreEntry)
+                .where(*live, empty)
+                .values(
+                    image_url=image_service.image_route_url(
+                        campaign_id, entry_id, version
+                    ),
+                    image_source_url=url,
+                    image_fetched_at=now,
+                    image_added_by_id=added_by,
+                    image_added_at=now,
+                )
+            )
+            if result.rowcount == 0:
+                return False
+            if not await image_service.run_off_loop(
+                image_service.promote_staged, staged, ext, campaign_id, entry_id
+            ):
+                # A file is already there: not ours to replace. Undo the claim.
+                await db.execute(
+                    update(LoreEntry)
+                    .where(*live, LoreEntry.image_source_url == url)
+                    .values(
+                        image_url=None,
+                        image_source_url=None,
+                        image_fetched_at=None,
+                        image_added_by_id=None,
+                        image_added_at=None,
+                    )
+                )
+                await db.commit()
+                return False
+            await db.commit()
+            return True
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def validate_users(data: Any) -> list[dict] | None:
+    """The world's users in an ``actors`` event's data, cleaned. None when the
+    event carries none (an older module: the stored users are left alone) or
+    too many to trust. A user entry that is itself unusable is skipped."""
+    if not isinstance(data, dict):
+        return None
+    raw = data.get("users")
+    if not isinstance(raw, list) or len(raw) > MAX_USERS:
+        return None
+    out: list[dict] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        uid, name = item.get("id"), item.get("name")
+        if not isinstance(uid, str) or not USER_ID_RE.match(uid) or uid in seen:
+            continue
+        if not isinstance(name, str):
+            continue
+        name = clean_text(name).strip()
+        if not name:
+            continue
+        seen.add(uid)
+        out.append(
+            {
+                "user_id": uid,
+                "name": name[:USER_NAME_MAX],
+                "is_gm": item.get("isGM") is True,
             }
         )
     return out
@@ -178,9 +444,11 @@ async def store_snapshot(
     world_id: uuid.UUID,
     actors: list[dict],
     now: datetime,
+    users: list[dict] | None = None,
 ) -> int:
-    """Replace the world's rows with *actors* and auto-link. Does not commit.
-    Returns how many characters were linked by this snapshot."""
+    """Replace the world's rows with *actors* (and *users*, when sent) and
+    auto-link. Does not commit. Returns how many characters were linked by this
+    snapshot."""
     ids = [a["document_id"] for a in actors]
     gone = delete(FoundryActor).where(FoundryActor.world_id == world_id)
     if ids:
@@ -196,6 +464,7 @@ async def store_snapshot(
                     "document_id": a["document_id"],
                     "name": a["name"],
                     "owners": a["owners"],
+                    "owner_ids": a.get("owner_ids", []),
                     "values": a["values"],
                     "synced_at": now,
                 }
@@ -208,12 +477,354 @@ async def store_snapshot(
                 "campaign_id": stmt.excluded.campaign_id,
                 "name": stmt.excluded.name,
                 "owners": stmt.excluded.owners,
+                "owner_ids": stmt.excluded.owner_ids,
                 "values": stmt.excluded["values"],
                 "synced_at": stmt.excluded.synced_at,
             },
         )
         await db.execute(stmt)
-    return await auto_link(db, campaign_id, actors)
+    linked = await auto_link(db, campaign_id, actors)
+    if users is not None:
+        await _store_users(db, campaign_id, world_id, users, now)
+    await relink_users(db, campaign_id)
+    return linked
+
+
+async def _store_users(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    world_id: uuid.UUID,
+    users: list[dict],
+    now: datetime,
+) -> None:
+    """Replace the world's users, keeping each remaining user's link."""
+    ids = [u["user_id"] for u in users]
+    gone = delete(FoundryUser).where(FoundryUser.world_id == world_id)
+    if ids:
+        gone = gone.where(FoundryUser.user_id.not_in(ids))
+    await db.execute(gone)
+    if not users:
+        return
+    stmt = pg_insert(FoundryUser).values(
+        [
+            {
+                "id": uuid.uuid4(),
+                "campaign_id": campaign_id,
+                "world_id": world_id,
+                "user_id": u["user_id"],
+                "name": u["name"],
+                "is_gm": u["is_gm"],
+                "synced_at": now,
+            }
+            for u in users
+        ]
+    )
+    stmt = stmt.on_conflict_do_update(
+        constraint="uq_foundry_users_world_user",
+        set_={
+            "campaign_id": stmt.excluded.campaign_id,
+            "name": stmt.excluded.name,
+            "is_gm": stmt.excluded.is_gm,
+            "synced_at": stmt.excluded.synced_at,
+        },
+    )
+    await db.execute(stmt)
+
+
+async def relink_users(db: AsyncSession, campaign_id: uuid.UUID) -> int:
+    """Work out which member each Foundry user is (D368), without ever touching
+    a link a GM set.
+
+    * A non-GM Foundry user who owns (level OWNER) a character actor that is
+      linked to a campaign character is the member whose character it is, when
+      that is one member. Owning characters of two members links to none.
+    * A GM's Foundry user is matched to a GM member by name (casefolded display
+      name), only when exactly one GM member matches.
+
+    ``auto`` links are recomputed every time, so one that no longer holds is
+    cleared. Returns the number of users with a member afterwards. Does not
+    commit."""
+    users = (
+        (
+            await db.execute(
+                select(FoundryUser)
+                .where(FoundryUser.campaign_id == campaign_id)
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not users:
+        return 0
+    owners_of: dict[str, list[str]] = {
+        a.document_id: [str(i) for i in (a.owner_ids or [])]
+        for a in await snapshot_rows(db, campaign_id)
+    }
+    # Only a one-to-one tie counts: an actor with several owners says nothing
+    # about which of them is whose character (D368).
+    by_owner: dict[str, set[uuid.UUID]] = {}
+    erasable: dict[str, set[uuid.UUID]] = {}
+    gm_chain: dict[str, bool] = {}  # every character behind the link is GM-linked
+    for doc, member, source in (
+        await db.execute(
+            select(
+                CampaignCharacter.foundry_document_id,
+                CampaignCharacter.user_id,
+                CampaignCharacter.foundry_link_source,
+            ).where(
+                CampaignCharacter.campaign_id == campaign_id,
+                CampaignCharacter.foundry_document_id.is_not(None),
+            )
+        )
+    ).all():
+        ids = owners_of.get(doc, [])
+        # Every owner is a candidate for erasing this character's member,
+        # however ambiguous the link: it never grants anything else.
+        for oid in ids:
+            erasable.setdefault(oid, set()).add(member)
+        if len(ids) != 1:
+            continue
+        by_owner.setdefault(ids[0], set()).add(member)
+        gm_chain[ids[0]] = gm_chain.get(ids[0], True) and source == "gm"
+    gms: dict[str, list[uuid.UUID]] = {}
+    for uid, user in (
+        await db.execute(
+            select(CampaignMember.user_id, User)
+            .join(User, User.id == CampaignMember.user_id)
+            .where(
+                CampaignMember.campaign_id == campaign_id,
+                CampaignMember.role == MemberRole.gm,
+            )
+        )
+    ).all():
+        gms.setdefault(_norm(user.effective_display_name), []).append(uid)
+    candidate: dict[str, tuple[uuid.UUID, bool]] = {}
+    for row in users:
+        if row.link_source == "gm":
+            continue
+        if row.is_gm:
+            matches = gms.get(_norm(row.name), [])
+            if len(matches) == 1:
+                # Matched by a name alone: never trusted with whispers.
+                candidate[row.user_id] = (matches[0], False)
+        else:
+            owned = by_owner.get(row.user_id, set())
+            if len(owned) == 1:
+                candidate[row.user_id] = (
+                    next(iter(owned)),
+                    gm_chain.get(row.user_id, False),
+                )
+    # A member who would get two automatic Foundry users gets neither: which is
+    # theirs is for a GM to say.
+    # (A user a GM linked counts too: a second, automatic one is ambiguous.)
+    taken: dict[uuid.UUID, int] = {
+        u.member_user_id: 1
+        for u in users
+        if u.link_source == "gm" and u.member_user_id is not None
+    }
+    for member, _ in candidate.values():
+        taken[member] = taken.get(member, 0) + 1
+    count = 0
+    for row in users:
+        # Who this user's chat is erased with (D368): the members whose
+        # characters they own, ambiguous or not, and any member a GM linked.
+        row.erasure_member_user_ids = sorted(
+            str(m) for m in erasable.get(row.user_id, set())
+        )
+        if row.link_source == "gm":
+            # A Foundry GM's user never opens a whisper for a member (D368).
+            row.whisper_access = row.member_user_id is not None and not row.is_gm
+            count += 1 if row.member_user_id else 0
+            continue
+        found, trusted = candidate.get(row.user_id, (None, False))
+        if found is not None and taken[found] > 1:
+            found, trusted = None, False
+        row.member_user_id = found
+        row.link_source = "auto" if found else None
+        row.whisper_access = bool(found and trusted)
+        count += 1 if found else 0
+    await db.flush()
+    return count
+
+
+async def set_user_link(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    foundry_user_id: str,
+    member_user_id: uuid.UUID | None,
+) -> None:
+    """Link a Foundry user to a member (source ``gm``, which a refresh never
+    overrides) or, with None, unlink it. Does not commit."""
+    row = (
+        await db.execute(
+            select(FoundryUser)
+            .where(
+                FoundryUser.campaign_id == campaign_id,
+                FoundryUser.user_id == foundry_user_id,
+            )
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise MemberError(422, "That user isn't in the Foundry world now")
+    if member_user_id is None:
+        row.member_user_id = None
+        row.link_source = None
+        row.whisper_access = False
+    else:
+        member = await db.get(CampaignMember, (campaign_id, member_user_id))
+        if member is None:
+            raise MemberError(404, "That person isn't a member of this campaign")
+        row.member_user_id = member_user_id
+        row.link_source = "gm"
+        # The link may exist for attribution and erasure; a Foundry GM's user
+        # never opens a whisper (what was whispered to the GM is the GMs').
+        row.whisper_access = not row.is_gm
+    await db.flush()
+
+
+async def linked_users(
+    db: AsyncSession, campaign_id: uuid.UUID
+) -> dict[str, uuid.UUID]:
+    """``Foundry user id -> member user id`` for the campaign's linked users,
+    read only while that user is still a member."""
+    rows = await db.execute(
+        select(FoundryUser.user_id, FoundryUser.member_user_id)
+        .join(
+            CampaignMember,
+            (CampaignMember.campaign_id == FoundryUser.campaign_id)
+            & (CampaignMember.user_id == FoundryUser.member_user_id),
+        )
+        .where(FoundryUser.campaign_id == campaign_id)
+    )
+    return {uid: member for uid, member in rows.all()}
+
+
+async def member_foundry_user_ids(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    member_user_id: uuid.UUID,
+    *,
+    ambiguous: bool = False,
+) -> list[str]:
+    """The Foundry user ids currently linked to a member (D368). Read when an
+    erase is queued, so a member removed before the task runs is still found.
+
+    With *ambiguous*, instead the unlinked users who own one of the member's
+    characters (a character with two owners, a member with two candidates):
+    candidates, never linked, whose lines are erased only when spoken as the
+    member's actor."""
+    query = select(FoundryUser.user_id).where(FoundryUser.campaign_id == campaign_id)
+    if ambiguous:
+        query = query.where(
+            FoundryUser.member_user_id.is_(None),
+            FoundryUser.erasure_member_user_ids.contains([str(member_user_id)]),
+        )
+    else:
+        query = query.where(FoundryUser.member_user_id == member_user_id)
+    return sorted((await db.execute(query)).scalars().all())
+
+
+async def user_members(
+    db: AsyncSession, campaign_id: uuid.UUID
+) -> dict[str, uuid.UUID | None]:
+    """``Foundry user id -> the member it is linked to now`` (None: unlinked)."""
+    rows = await db.execute(
+        select(FoundryUser.user_id, FoundryUser.member_user_id).where(
+            FoundryUser.campaign_id == campaign_id
+        )
+    )
+    return {uid: member for uid, member in rows.all()}
+
+
+async def ingest_identities(
+    db: AsyncSession, campaign_id: uuid.UUID
+) -> dict[str, tuple[uuid.UUID, bool]]:
+    """``Foundry user id -> (member, may open a whisper)`` for the links valid
+    right now, for stamping on an event as it is stored (D368). A user whose
+    member has left is absent; a Foundry GM's user never opens a whisper."""
+    rows = await db.execute(
+        select(
+            FoundryUser.user_id,
+            FoundryUser.member_user_id,
+            FoundryUser.whisper_access,
+            FoundryUser.is_gm,
+        )
+        .join(
+            CampaignMember,
+            (CampaignMember.campaign_id == FoundryUser.campaign_id)
+            & (CampaignMember.user_id == FoundryUser.member_user_id),
+        )
+        .where(FoundryUser.campaign_id == campaign_id)
+    )
+    return {uid: (m, bool(wa) and not gm) for uid, m, wa, gm in rows.all()}
+
+
+async def forget_member(
+    db: AsyncSession, campaign_id: uuid.UUID, member_user_id: uuid.UUID
+) -> None:
+    """A member left or was removed: their Foundry users stand for nobody, and
+    are no candidate for anyone's erasure. Rejoining restores nothing; a GM
+    links again. Does not commit (the caller's removal does)."""
+    await db.execute(
+        update(FoundryUser)
+        .where(
+            FoundryUser.campaign_id == campaign_id,
+            FoundryUser.member_user_id == member_user_id,
+        )
+        .values(member_user_id=None, link_source=None, whisper_access=False)
+    )
+    await db.execute(
+        text(
+            "UPDATE foundry_users SET erasure_member_user_ids = "
+            "erasure_member_user_ids - :uid WHERE campaign_id = :cid"
+        ),
+        {"uid": str(member_user_id), "cid": campaign_id},
+    )
+
+
+async def users_view(db: AsyncSession, campaign_id: uuid.UUID) -> list[dict]:
+    """The world's users as the GM's Members block lists them. A link to someone
+    who has left the campaign reads as unlinked."""
+    rows = (
+        (
+            await db.execute(
+                select(FoundryUser)
+                .where(FoundryUser.campaign_id == campaign_id)
+                .order_by(
+                    FoundryUser.is_gm.desc(), FoundryUser.name, FoundryUser.user_id
+                )
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    live = set(
+        (
+            await db.execute(
+                select(CampaignMember.user_id).where(
+                    CampaignMember.campaign_id == campaign_id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    out = []
+    for r in rows:
+        member = r.member_user_id if r.member_user_id in live else None
+        out.append(
+            {
+                "user_id": r.user_id,
+                "name": r.name,
+                "is_gm": r.is_gm,
+                "member_id": str(member) if member else None,
+                "link_source": r.link_source if member else None,
+            }
+        )
+    return out
 
 
 async def auto_link(
@@ -271,6 +882,8 @@ async def clear_links(db: AsyncSession, campaign_id: uuid.UUID) -> None:
         )
         .values(foundry_document_id=None, foundry_link_source=None)
     )
+    # And the world's users no longer stand for any member (D368).
+    await db.execute(delete(FoundryUser).where(FoundryUser.campaign_id == campaign_id))
 
 
 async def snapshot_rows(db: AsyncSession, campaign_id: uuid.UUID) -> list[FoundryActor]:
@@ -311,6 +924,7 @@ async def set_link(
         character.foundry_document_id = None
         character.foundry_link_source = None
         await db.flush()
+        await relink_users(db, campaign_id)
         return None
     actor = (
         await db.execute(
@@ -346,6 +960,7 @@ async def set_link(
     character.foundry_document_id = document_id
     character.foundry_link_source = "gm"
     await db.flush()
+    await relink_users(db, campaign_id)
     return unlinked
 
 
@@ -418,6 +1033,7 @@ async def actors_view(
         "synced_at": (max(r.synced_at for r in rows).isoformat() if rows else None),
         "connected": await foundry_push.holder_connected(redis, campaign_id),
         "supported": supported,
+        "users": await users_view(db, campaign_id) if ready.world is not None else [],
         "actors": [
             {
                 "document_id": r.document_id,

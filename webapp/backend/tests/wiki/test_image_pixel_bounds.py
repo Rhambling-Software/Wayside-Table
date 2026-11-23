@@ -437,14 +437,16 @@ def test_every_caller_names_its_bound_and_none_reaches_past_the_check():
                 assert "max_pixels" in given, where
                 bound = next(k.value for k in node.keywords if k.arg == "max_pixels")
                 callers.setdefault(ast.unparse(bound), []).append(where)
-    # A page's picture and an attachment by the picture's bound; a map by
-    # the map's, in the worker.
+    # A page's picture, an attachment and a Foundry portrait staged before it
+    # is claimed (#1428) by the picture's bound; a map by the map's, in the
+    # worker.
     assert sorted(callers) == [
         "PICTURE_MAX_PIXELS",
         "image_service.MAP_MAX_PIXELS",
         "image_service.PICTURE_MAX_PIXELS",
     ]
-    assert sum(len(v) for v in callers.values()) == 3, callers
+    assert sum(len(v) for v in callers.values()) == 4, callers
+    assert len(callers["PICTURE_MAX_PIXELS"]) == 2, callers
 
 
 def test_each_way_in_is_bounded_before_it_decodes(tmp_path, monkeypatch, never_decoded):

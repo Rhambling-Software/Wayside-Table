@@ -336,6 +336,34 @@ async def set_character_foundry_link(
     }
 
 
+class FoundryUserLink(BaseModel):
+    member_id: uuid.UUID | None = None
+
+
+@router.put("/campaigns/{campaign_id}/foundry/users/{foundry_user_id}")
+async def set_foundry_user_link(
+    campaign_id: uuid.UUID,
+    foundry_user_id: str,
+    body: FoundryUserLink,
+    _gm: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Say which member a Foundry user is, or (``member_id`` null) that no one
+    is (D368). A GM's choice wins over the automatic link and survives a
+    refresh."""
+    if not foundry_members.USER_ID_RE.match(foundry_user_id):
+        raise HTTPException(status_code=422, detail="That isn't a Foundry user id")
+    try:
+        await foundry_members.set_user_link(
+            db, campaign_id, foundry_user_id, body.member_id
+        )
+    except foundry_members.MemberError as err:
+        raise HTTPException(status_code=err.status_code, detail=err.detail)
+    await db.commit()
+    users = await foundry_members.users_view(db, campaign_id)
+    return {"user": next((u for u in users if u["user_id"] == foundry_user_id), None)}
+
+
 # ── Character sheets (docs/design/foundry-sheets.md) ────────────────────────
 
 

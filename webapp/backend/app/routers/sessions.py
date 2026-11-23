@@ -13,7 +13,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enqueue import enqueue
@@ -895,6 +895,17 @@ def _legacy_response(note: SessionNote) -> SessionNoteResponse:
     )
 
 
+def _is_party(row: FoundryEvent, me: uuid.UUID) -> bool:
+    """Fails closed: a GM-only event is a non-GM's only when it is a whisper (a
+    non-empty list of party members, never a blind or GM-only roll) naming this
+    reader. The list was stamped when the event arrived; no current link is
+    read, so a later relink or ownership change moves nothing (D368)."""
+    parties = row.party_member_ids
+    if row.audience != "gm" or not isinstance(parties, list) or not parties:
+        return False
+    return str(me) in {str(p) for p in parties}
+
+
 @router.get("/sessions/{session_id}/play", response_model=list[PlayEventResponse])
 async def get_session_play(
     session_id: uuid.UUID,
@@ -914,12 +925,24 @@ async def get_session_play(
     gm = await session_note_service.is_gm(db, session.campaign_id, current_user.id)
     query = select(FoundryEvent).where(FoundryEvent.session_id == session.id)
     if not gm:
-        query = query.where(FoundryEvent.audience == "public")
+        # What Foundry showed everyone, and the whispers whose stored parties
+        # include this reader (D368). A whisper whose people were not known when
+        # it arrived, and a blind roll, stay with the GMs.
+        query = query.where(
+            or_(
+                FoundryEvent.audience == "public",
+                FoundryEvent.party_member_ids.is_not(None),
+            )
+        )
     rows = (
         (await db.execute(query.order_by(FoundryEvent.at, FoundryEvent.source_id)))
         .scalars()
         .all()
     )
+    if not gm:
+        rows = [
+            r for r in rows if r.audience == "public" or _is_party(r, current_user.id)
+        ]
     out = []
     for row in rows:
         # A creature the players can't see is "a creature" to them (D366).

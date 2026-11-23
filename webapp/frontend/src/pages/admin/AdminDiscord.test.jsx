@@ -16,6 +16,10 @@ const api = vi.hoisted(() => ({
   regenerateBotApiKey: vi.fn(),
 }));
 vi.mock("../../api/users.js", () => api);
+vi.mock("../../api/admin.js", () => ({
+  fetchFoundryWorlds: vi.fn().mockResolvedValue({ worlds: [] }),
+  setFoundryWorldTrust: vi.fn(),
+}));
 vi.mock("../../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: { id: "admin-1", is_admin: true } }),
 }));

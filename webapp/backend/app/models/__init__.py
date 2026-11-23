@@ -196,6 +196,7 @@ from app.models.foundry import (
     FoundryEvent as FoundryEvent,
     FoundryLink as FoundryLink,
     FoundryToken as FoundryToken,
+    FoundryUser as FoundryUser,
     FoundryWorld as FoundryWorld,
 )  # noqa: F401
 

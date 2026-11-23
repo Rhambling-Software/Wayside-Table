@@ -18,6 +18,17 @@ export const ID_MAX = 64;
 export const NAME_MAX = 200;
 export const OWNER_MAX = 100;
 export const OWNERS_MAX = 10;
+// An actor's portrait: a path or URL, sent as text (#1428). The server decides
+// whether it may fetch it; the module only caps it.
+export const IMG_MAX = 300;
+export const MAX_USERS = 50;
+export const USER_NAME_MAX = 100;
+const USER_ID_RE = /^[A-Za-z0-9]{1,64}$/;
+
+/** A Foundry user id as a plain string, or undefined (never a UUID). */
+export function userId(value) {
+  return typeof value === "string" && USER_ID_RE.test(value) ? value : undefined;
+}
 
 const NONE = 0; // Foundry's CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE
 const OWNER = 3; // ... OWNER
@@ -58,14 +69,29 @@ export function createMembers(deps) {
   // A player character: type "character" with at least one non-GM owner.
   function owners(actor, byId) {
     const names = [];
+    const ids = [];
     const own = actor.ownership ?? {};
     for (const [uid, level] of Object.entries(own)) {
       if (uid === "default" || level !== OWNER) continue;
       const u = byId.get(uid);
       if (!u || u.isGM) continue;
       if (typeof u.name === "string" && u.name) names.push(u.name.slice(0, OWNER_MAX));
+      const id = userId(uid);
+      if (id) ids.push(id);
     }
-    return names.slice(0, OWNERS_MAX);
+    return { names: names.slice(0, OWNERS_MAX), ids: ids.slice(0, OWNERS_MAX) };
+  }
+
+  // The world's users: id, name and whether a GM, and nothing else (D368).
+  function worldUsers() {
+    const out = [];
+    for (const u of users()) {
+      if (out.length >= MAX_USERS) break;
+      const id = userId(u?.id);
+      if (!id || typeof u.name !== "string" || !u.name.trim()) continue;
+      out.push({ id, name: u.name.slice(0, USER_NAME_MAX), isGM: u.isGM === true });
+    }
+    return out;
   }
 
   function build(request) {
@@ -81,7 +107,7 @@ export function createMembers(deps) {
       if (actor?.type !== "character") continue;
       const id = actor.id;
       if (typeof id !== "string" || !id || id.length > ID_MAX) continue;
-      const names = owners(actor, byId);
+      const { names, ids } = owners(actor, byId);
       // An actor Quest Board made is the GM's until someone gives its player
       // Owner (the module never writes ownership): it is still the table's.
       if (names.length === 0 && !actor.flags?.["quest-board"]?.link) continue;
@@ -93,11 +119,14 @@ export function createMembers(deps) {
         const c = cleanValue(v);
         if (c.keep) values[key] = c.value;
       }
-      rows.push({ id, name: String(actor.name ?? "").slice(0, NAME_MAX), owners: names, values });
+      const row = { id, name: String(actor.name ?? "").slice(0, NAME_MAX), owners: names, owner_ids: ids, values };
+      if (typeof actor.img === "string" && actor.img.length > 0 && actor.img.length <= IMG_MAX) row.img = actor.img;
+      rows.push(row);
     }
     // Whole frame under the transport cap: drop actors from the end, never send
     // an oversized frame.
-    const frame = (list) => ({ type: "event", name: "actors", data: { actors: list } });
+    const known = worldUsers();
+    const frame = (list) => ({ type: "event", name: "actors", data: { actors: list, users: known } });
     let list = rows;
     while (list.length > 0 && bytes(JSON.stringify(frame(list))) > FRAME_BUDGET) {
       list = list.slice(0, -1);
