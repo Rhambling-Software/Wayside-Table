@@ -211,7 +211,10 @@ def portrait_url(origin_raw: str | None, img: str | None) -> tuple[str, str] | N
             parsed = urlsplit(img)
         except ValueError:
             return None
-        if not parsed.scheme or socket_origin(f"{parsed.scheme}://{parsed.netloc}") != origin:
+        if (
+            not parsed.scheme
+            or socket_origin(f"{parsed.scheme}://{parsed.netloc}") != origin
+        ):
             return None
         path = parsed.path
     else:
