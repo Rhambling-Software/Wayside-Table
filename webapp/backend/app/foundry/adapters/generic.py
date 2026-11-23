@@ -73,6 +73,7 @@ class GenericAdapter:
             gm.append(source.gm_notes_md)
 
         facts: list[str] = []
+        gm_facts: list[str] = []
         for key, value in (source.values or {}).items():
             if value is None or value == "":
                 continue
@@ -82,7 +83,10 @@ class GenericAdapter:
             raw = row.get("value")
             value = "" if raw is None else str(raw).strip()
             if label and value:
-                facts.append(_row(label, value))
+                # A GM-only row is read by a GM only, so it uses the GM's links
+                # (#1429); the rest use what the whole table can read.
+                target = gm_facts if row.get("visibility") == "gm" else facts
+                target.append(_row(label, value))
 
         parts: list[str] = []
         body = markdown_to_html("\n\n".join(text), source.public_links)
@@ -94,6 +98,8 @@ class GenericAdapter:
             )
         if facts:
             parts.append(markdown_to_html(_facts(facts), source.public_links))
+        if gm_facts:
+            parts.append(markdown_to_html(_facts(gm_facts), source.gm_links))
         journal_html = cap_bytes("".join(parts), JOURNAL_MAX_BYTES)
         if not journal_html:
             journal_html = f"<p>{html.escape(name)}</p>"

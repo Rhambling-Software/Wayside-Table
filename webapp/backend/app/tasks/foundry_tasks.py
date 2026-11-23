@@ -31,3 +31,22 @@ async def _expire_async(now: datetime) -> int:
     if count:
         logger.info("Foundry commands expired: %d", count)
     return count
+
+
+@celery_app.task(name="app.tasks.foundry_tasks.set_character_portrait")
+def set_character_portrait(
+    campaign_id: str, entry_id: str, url: str, host: str
+) -> bool:
+    """A linked character's Foundry portrait becomes its wiki page's picture
+    when the page has none (#1428, D354). *url* was built by the server from
+    the paired world's own origin and *host* is that origin's host: a redirect
+    anywhere else is refused. Idempotent; never logs the address."""
+    import uuid
+
+    from app.services import foundry_members
+
+    return asyncio.run(
+        foundry_members.set_portrait(
+            uuid.UUID(entry_id), uuid.UUID(campaign_id), url, host
+        )
+    )

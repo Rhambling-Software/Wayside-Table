@@ -16,8 +16,9 @@ import math
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 from redis.exceptions import RedisError
 from sqlalchemy import delete, select, text, update
@@ -28,9 +29,10 @@ from app.foundry.adapters import MemberField, MemberSummary
 from app.foundry.text import clean_text
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.campaign_character import CampaignCharacter
-from app.models.foundry import FoundryActor, FoundryUser
+from app.models.foundry import FoundryActor, FoundryUser, FoundryWorld
+from app.models.lore_entry import LoreEntry
 from app.models.user import User
-from app.services import foundry_push
+from app.services import foundry_push, image_service, media_limits
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +172,8 @@ def validate_snapshot(data: Any, field_keys: set[str]) -> list[dict] | None:
                     keep, v = _clean_value(raw_values[key])
                     if keep:
                         values[key] = v
+        img = item.get("img")
+        img = clean_text(img).strip() if isinstance(img, str) else ""
         seen.add(doc_id)
         out.append(
             {
@@ -178,9 +182,220 @@ def validate_snapshot(data: Any, field_keys: set[str]) -> list[dict] | None:
                 "owners": owners,
                 "owner_ids": owner_ids,
                 "values": values,
+                # Not stored: only read once, to fetch a portrait (#1428).
+                "img": img if 0 < len(img) <= IMG_MAX else None,
             }
         )
     return out
+
+
+# ── A linked character's portrait (#1428, D354) ──────────────────────────────
+
+IMG_MAX = 300
+PORTRAIT_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+#: A page is not tried again for this long after a snapshot asked for it.
+PORTRAIT_RETRY_SECONDS = 3600
+
+
+def socket_origin(raw: str | None) -> tuple[str, str] | None:
+    """(``https://host[:port]``, ``host[:port]``) of the Origin the socket
+    reported, or None: only a plain https origin is ever fetched from."""
+    try:
+        parsed = urlsplit((raw or "").strip())
+        port = parsed.port
+    except ValueError:
+        return None
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not host or parsed.username or parsed.password:
+        return None
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        return None
+    where = f"{host}:{port}" if port else host
+    return f"https://{where}", where
+
+
+def portrait_url(origin_raw: str | None, img: str | None) -> tuple[str, str] | None:
+    """(url, host) of a portrait the server may fetch, or None. A relative path
+    is resolved against the world's own origin; an absolute URL must be on
+    that exact origin. Only picture extensions, no ``..``, no query."""
+    origin = socket_origin(origin_raw)
+    if origin is None or not img:
+        return None
+    base, where = origin
+    if any(ord(c) < 32 or c in "\\?#" for c in img) or img != img.strip():
+        return None
+    if "://" in img or img.startswith("//"):
+        try:
+            parsed = urlsplit(img)
+        except ValueError:
+            return None
+        if (
+            not parsed.scheme
+            or socket_origin(f"{parsed.scheme}://{parsed.netloc}") != origin
+        ):
+            return None
+        path = parsed.path
+    else:
+        path = "/" + img.lstrip("/")
+    segments = path.split("/")
+    if any(s in ("..", ".") for s in segments):
+        return None
+    if not path.lower().endswith(PORTRAIT_EXTENSIONS):
+        return None
+    return f"{base}{quote(path, safe='/')}", where
+
+
+async def portrait_jobs(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    actors: list[dict],
+    world_origin: str | None,
+    socket_origin_raw: str | None = None,
+) -> list[tuple[uuid.UUID, str, str]]:
+    """(wiki page id, url, host) for each linked character whose actor sent a
+    fetchable portrait and whose page has none. A page with a picture, however
+    it got it, is never in the list.
+
+    Fetched only from *world_origin*, the one a GM's pairing recorded; when the
+    live socket reports a different origin nothing is fetched. Who may bring a
+    picture in follows the campaign's setting: a GM-made link always; an
+    automatic (by name) link only when the campaign lets editors add pictures
+    and the actor's Foundry owners include the character's own player."""
+    stored = socket_origin(world_origin)
+    live = socket_origin(socket_origin_raw)
+    if stored is None or live != stored:
+        return []
+    by_doc = {}
+    for a in actors:
+        found = portrait_url(stored[0], a.get("img"))
+        if found:
+            by_doc[a["document_id"]] = (found, {_norm(o) for o in a.get("owners", [])})
+    if not by_doc:
+        return []
+    gm_only = await media_limits.media_add_mode(db, campaign_id) == "gm_only"
+    rows = (
+        await db.execute(
+            select(
+                CampaignCharacter.foundry_document_id,
+                CampaignCharacter.foundry_link_source,
+                LoreEntry.id,
+                User.display_name,
+                User.display_name_override,
+            )
+            .join(LoreEntry, LoreEntry.id == CampaignCharacter.lore_entry_id)
+            .join(User, User.id == CampaignCharacter.user_id)
+            .where(
+                CampaignCharacter.campaign_id == campaign_id,
+                CampaignCharacter.foundry_document_id.in_(list(by_doc)),
+                LoreEntry.campaign_id == campaign_id,
+                LoreEntry.deleted_at.is_(None),
+                (LoreEntry.image_url.is_(None)) | (LoreEntry.image_url == ""),
+            )
+        )
+    ).all()
+    jobs = []
+    for doc_id, source, entry_id, name, override in rows:
+        (url, host), owners = by_doc[doc_id]
+        if source != "gm":
+            if gm_only or _norm(override or name) not in owners:
+                continue
+        jobs.append((entry_id, url, host))
+    return jobs
+
+
+async def set_portrait(
+    entry_id: uuid.UUID, campaign_id: uuid.UUID, url: str, host: str
+) -> bool:
+    """Fetch *url* and, if the page still has no picture, store it as its
+    picture. Returns whether it was set. Never logs the address."""
+    from app.database import task_session
+
+    empty = (LoreEntry.image_url.is_(None)) | (LoreEntry.image_url == "")
+    live = (
+        LoreEntry.id == entry_id,
+        LoreEntry.campaign_id == campaign_id,
+        LoreEntry.deleted_at.is_(None),
+    )
+    async with task_session() as db:
+        found = await db.scalar(select(LoreEntry.id).where(*live, empty))
+        world = (
+            await db.execute(
+                select(
+                    FoundryWorld.paired_by_user_id,
+                    FoundryWorld.origin,
+                    FoundryWorld.local_network_trusted_at,
+                    FoundryWorld.local_network_trusted_origin,
+                ).where(FoundryWorld.campaign_id == campaign_id)
+            )
+        ).first()
+    if found is None or world is None:
+        return False
+    added_by, world_origin, trusted_at, trusted_origin = world
+    # A private address is allowed only for this world's own recorded host, and
+    # only when an administrator trusted this world. Decided here, from stored
+    # values, never from what the task was handed or the module sent.
+    bound = socket_origin(world_origin)
+    private_host = None
+    if (
+        bound is not None
+        and trusted_at is not None
+        and trusted_origin == world_origin
+        and bound[1] == host
+    ):
+        private_host = host.split(":", 1)[0]
+    # Nothing a reader is served changes until the page is claimed: the
+    # picture is checked and re-encoded into a staging file first.
+    try:
+        data = await image_service.fetch_remote_image(
+            url, only_host=host, allow_private_host=private_host
+        )
+        staged, ext, version = await image_service.run_off_loop(
+            image_service.stage_picture, data
+        )
+    except image_service.ImageError:
+        logger.info("Foundry portrait refused")
+        return False
+    now = datetime.now(timezone.utc)
+    try:
+        async with task_session() as db:
+            # The claim: only a live page still without a picture. The row is
+            # locked until the commit, so the file moves in under the claim.
+            result = await db.execute(
+                update(LoreEntry)
+                .where(*live, empty)
+                .values(
+                    image_url=image_service.image_route_url(
+                        campaign_id, entry_id, version
+                    ),
+                    image_source_url=url,
+                    image_fetched_at=now,
+                    image_added_by_id=added_by,
+                    image_added_at=now,
+                )
+            )
+            if result.rowcount == 0:
+                return False
+            if not await image_service.run_off_loop(
+                image_service.promote_staged, staged, ext, campaign_id, entry_id
+            ):
+                # A file is already there: not ours to replace. Undo the claim.
+                await db.execute(
+                    update(LoreEntry)
+                    .where(*live, LoreEntry.image_source_url == url)
+                    .values(
+                        image_url=None,
+                        image_source_url=None,
+                        image_fetched_at=None,
+                        image_added_by_id=None,
+                        image_added_at=None,
+                    )
+                )
+                await db.commit()
+                return False
+            await db.commit()
+            return True
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def validate_users(data: Any) -> list[dict] | None:

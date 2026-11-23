@@ -18,6 +18,9 @@ export const ID_MAX = 64;
 export const NAME_MAX = 200;
 export const OWNER_MAX = 100;
 export const OWNERS_MAX = 10;
+// An actor's portrait: a path or URL, sent as text (#1428). The server decides
+// whether it may fetch it; the module only caps it.
+export const IMG_MAX = 300;
 export const MAX_USERS = 50;
 export const USER_NAME_MAX = 100;
 const USER_ID_RE = /^[A-Za-z0-9]{1,64}$/;
@@ -114,7 +117,9 @@ export function createMembers(deps) {
         const c = cleanValue(v);
         if (c.keep) values[key] = c.value;
       }
-      rows.push({ id, name: String(actor.name ?? "").slice(0, NAME_MAX), owners: names, owner_ids: ids, values });
+      const row = { id, name: String(actor.name ?? "").slice(0, NAME_MAX), owners: names, owner_ids: ids, values };
+      if (typeof actor.img === "string" && actor.img.length > 0 && actor.img.length <= IMG_MAX) row.img = actor.img;
+      rows.push(row);
     }
     // Whole frame under the transport cap: drop actors from the end, never send
     // an oversized frame.

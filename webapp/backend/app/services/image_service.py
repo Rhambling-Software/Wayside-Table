@@ -131,7 +131,39 @@ class ImageError(ValueError):
     """Raised for invalid or disallowed images."""
 
 
-def _is_blocked_ip(ip_str: str) -> bool:
+#: Cloud instance-metadata addresses: never reachable, even for a trusted host.
+_METADATA_IPS = frozenset(
+    ipaddress.ip_address(a)
+    for a in (
+        "169.254.169.254",  # AWS, GCP, Azure, most others
+        "169.254.170.2",  # AWS ECS task credentials
+        "100.100.100.200",  # Alibaba
+        "fd00:ec2::254",  # AWS IPv6
+    )
+)
+
+
+def _is_metadata_ip(ip_str: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip_str.split("%", 1)[0])
+    except ValueError:
+        return True
+    candidates = [addr]
+    if addr.version == 6:
+        candidates += [a for a in (addr.ipv4_mapped, addr.sixtofour) if a is not None]
+        if addr in ipaddress.ip_network("64:ff9b::/96"):
+            candidates.append(ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF))
+    return any(a in _METADATA_IPS for a in candidates)
+
+
+def _private_ok(hostname: str, allow_private_host: str | None) -> bool:
+    """Whether *hostname* is the one host allowed a private address."""
+    return bool(allow_private_host) and (
+        (hostname or "").lower() == allow_private_host.lower()
+    )
+
+
+def _is_blocked_ip(ip_str: str, private_ok: bool = False) -> bool:
     """Whether *ip_str* is anything but a public address (#1181).
 
     The listed ranges, and then anything Python does not call global
@@ -141,6 +173,12 @@ def _is_blocked_ip(ip_str: str) -> bool:
     one (``::ffff:10.0.0.1``) is judged as the IPv4 address it is. A scope id
     (``fe80::1%eth0``) is dropped first; an address that does not parse is
     blocked."""
+    if _is_metadata_ip(ip_str):
+        return True
+    if private_ok:
+        # One trusted host (an administrator listed it): its own private,
+        # loopback or link-local address is fine; nothing else changes.
+        return False
     try:
         addr = ipaddress.ip_address(ip_str.split("%", 1)[0])
     except ValueError:
@@ -158,15 +196,16 @@ def _is_blocked_ip(ip_str: str) -> bool:
     return not addr.is_global
 
 
-def _resolve_and_check(hostname: str) -> None:
-    """Resolve hostname and raise ImageError if any address is in a blocked range."""
+def _resolve_and_check(hostname: str, private_ok: bool = False) -> None:
+    """Resolve hostname and raise ImageError if any address is in a blocked range
+    (``private_ok``: the one trusted host, see :func:`_private_ok`)."""
     try:
         results = socket.getaddrinfo(hostname, None)
     except socket.gaierror as exc:
         raise ImageError(f"Could not resolve hostname: {exc}") from exc
     for _family, _type, _proto, _canonname, sockaddr in results:
         ip = sockaddr[0]
-        if _is_blocked_ip(ip):
+        if _is_blocked_ip(ip, private_ok):
             raise ImageError("URL resolves to a private or reserved address")
 
 
@@ -1979,7 +2018,7 @@ _URL_IMPORT_DEADLINE = 30.0
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 
 
-async def _check_fetchable_url(url: str) -> str:
+async def _check_fetchable_url(url: str, allow_private_host: str | None = None) -> str:
     """The host of *url* if the server may fetch it, else :class:`ImageError`:
     https, a host, no credentials, and every address the host resolves to a
     public one. Run for the address given and again for every redirect."""
@@ -1998,7 +2037,9 @@ async def _check_fetchable_url(url: str) -> str:
     if parsed.username or parsed.password:
         raise ImageError("Invalid URL.")
     # getaddrinfo blocks: off the event loop.
-    await asyncio.to_thread(_resolve_and_check, hostname)
+    await asyncio.to_thread(
+        _resolve_and_check, hostname, _private_ok(hostname, allow_private_host)
+    )
     return hostname
 
 
@@ -2012,10 +2053,11 @@ class _GuardedBackend:
     checked is the address that is connected to. TLS still names the host, so
     certificates are checked as always."""
 
-    def __init__(self) -> None:
+    def __init__(self, allow_private_host: str | None = None) -> None:
         import httpcore
 
         self._inner = httpcore.AnyIOBackend()
+        self._allow_private_host = allow_private_host
 
     async def connect_tcp(
         self, host, port, timeout=None, local_address=None, socket_options=None
@@ -2024,7 +2066,8 @@ class _GuardedBackend:
             socket.getaddrinfo, host, port, 0, socket.SOCK_STREAM
         )
         addresses = [sockaddr[0] for *_rest, sockaddr in results]
-        if not addresses or any(_is_blocked_ip(ip) for ip in addresses):
+        private_ok = _private_ok(host, self._allow_private_host)
+        if not addresses or any(_is_blocked_ip(ip, private_ok) for ip in addresses):
             raise ImageError("URL resolves to a private or reserved address")
         return await self._inner.connect_tcp(
             addresses[0],
@@ -2041,21 +2084,28 @@ class _GuardedBackend:
         await self._inner.sleep(seconds)
 
 
-def _guarded_transport() -> httpx.AsyncHTTPTransport:
+def _guarded_transport(
+    allow_private_host: str | None = None,
+) -> httpx.AsyncHTTPTransport:
     """An httpx transport whose connections go through :class:`_GuardedBackend`."""
     import httpcore
 
     transport = httpx.AsyncHTTPTransport()
     transport._pool = httpcore.AsyncConnectionPool(
         ssl_context=httpx.create_ssl_context(),
-        network_backend=_GuardedBackend(),
+        network_backend=_GuardedBackend(allow_private_host),
         http1=True,
         http2=False,
     )
     return transport
 
 
-async def fetch_remote_image(url: str) -> bytes:
+async def fetch_remote_image(
+    url: str,
+    *,
+    only_host: str | None = None,
+    allow_private_host: str | None = None,
+) -> bytes:
     """Download a picture from a web address a person gave: the one fetcher
     behind a page's picture and a picture brought into a page's text (#1181).
 
@@ -2065,8 +2115,18 @@ async def fetch_remote_image(url: str) -> bytes:
     arrives, a deadline, and the bytes sniffed: only JPEG, PNG, WebP and GIF
     are returned, never SVG or HTML. The caller still re-encodes them
     (:func:`validate_and_reencode`), which strips metadata. Raises
-    :class:`ImageError`, in words that are safe to show."""
-    from urllib.parse import urljoin
+    :class:`ImageError`, in words that are safe to show.
+
+    With *only_host* (``host`` or ``host:port``, lower case) a redirect to any
+    other host is refused (#1428): the fetch is for one known origin only.
+
+    With *allow_private_host* (a bare host name) that one host may resolve to a
+    private, loopback or link-local address, and only that host: every other
+    host, and every redirect, is held to the public-address rule, and a
+    cloud-metadata address is refused whatever is allowed. The caller must have
+    decided the host is trusted (an administrator listed it); nothing a
+    client sent may reach this argument."""
+    from urllib.parse import urljoin, urlparse
 
     current = (url or "").strip()
     try:
@@ -2075,10 +2135,14 @@ async def fetch_remote_image(url: str) -> bytes:
                 timeout=_URL_IMPORT_TIMEOUT,
                 follow_redirects=False,
                 trust_env=False,
-                transport=_guarded_transport(),
+                transport=(
+                    _guarded_transport(allow_private_host=allow_private_host)
+                    if allow_private_host
+                    else _guarded_transport()
+                ),
             ) as client:
                 for _hop in range(_URL_IMPORT_MAX_REDIRECTS + 1):
-                    hostname = await _check_fetchable_url(current)
+                    hostname = await _check_fetchable_url(current, allow_private_host)
                     async with client.stream(
                         "GET",
                         current,
@@ -2089,6 +2153,13 @@ async def fetch_remote_image(url: str) -> bytes:
                             if not location:
                                 raise ImageError("The site sent a broken redirect.")
                             current = urljoin(current, location)
+                            if only_host is not None:
+                                nxt = urlparse(current)
+                                where = (nxt.hostname or "").lower()
+                                if nxt.port:
+                                    where = f"{where}:{nxt.port}"
+                                if where != only_host:
+                                    raise ImageError("The site redirected elsewhere.")
                             continue
                         if resp.status_code != 200:
                             raise ImageError(
@@ -2115,7 +2186,11 @@ async def fetch_remote_image(url: str) -> bytes:
                                 raise ImageError(_too_large_words())
                             chunks.append(chunk)
                     # Re-resolve after the fetch to guard against DNS rebinding.
-                    await asyncio.to_thread(_resolve_and_check, hostname)
+                    await asyncio.to_thread(
+                        _resolve_and_check,
+                        hostname,
+                        _private_ok(hostname, allow_private_host),
+                    )
                     data = b"".join(chunks)
                     if not data:
                         raise ImageError("The address returned nothing.")
@@ -2149,6 +2224,35 @@ async def import_image_from_url(
     data = await fetch_remote_image(url)
     # The decode is off the event loop, like the upload route's (#1078).
     return await run_off_loop(_validate_and_save, data, campaign_id, entry_id)
+
+
+def stage_picture(data: bytes) -> tuple[Path, str, str]:
+    """Validate and re-encode *data* and write it to a file **outside** any
+    page's directory, so nothing a reader can be served changes (#1428).
+    Returns (staged path, extension, the picture's version for its address)."""
+    ext, clean_bytes = validate_and_reencode(data, max_pixels=PICTURE_MAX_PIXELS)
+    staging = Path(settings.media_root) / _PRIVATE_ROOT / ".staging"
+    staging.mkdir(parents=True, exist_ok=True)
+    path = staging / f"{uuid.uuid4().hex}{ext}"
+    path.write_bytes(clean_bytes)
+    return path, ext, hashlib.sha256(clean_bytes).hexdigest()[:12]
+
+
+def promote_staged(
+    staged: Path, ext: str, campaign_id: uuid.UUID, entry_id: uuid.UUID
+) -> bool:
+    """Move a staged picture into the page's directory, but only when the
+    page has no picture file at all (a file there is somebody else's, written
+    while this was staged, and is never replaced). Always consumes *staged*."""
+    try:
+        if get_entry_image_path(campaign_id, entry_id) is not None:
+            return False
+        dest_dir = _media_dir(campaign_id, entry_id)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        staged.replace(dest_dir / f"image{ext}")
+        return True
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def delete_image(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> None:

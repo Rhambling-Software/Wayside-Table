@@ -93,6 +93,26 @@ export const saveImportLimit = (mb) =>
     errorMessage: "Could not save the import limit",
   });
 
+// ── Foundry worlds on the administrator's network (#1428) ───────────────────
+//
+// `{ worlds: [{ id, world_title, campaign_name, origin, host, trusted }] }`.
+
+export const fetchFoundryWorlds = (options = {}) =>
+  request("/api/admin/foundry-worlds", {
+    ...options,
+    cache: false,
+    errorMessage: "Could not read the Foundry worlds",
+  });
+
+// Trusting names the `origin` the list showed; the server answers 409 if the
+// world has been paired again since.
+export const setFoundryWorldTrust = (id, trusted, origin) =>
+  request(`/api/admin/foundry-worlds/${id}/local-trust`, {
+    method: "PUT",
+    body: JSON.stringify(trusted ? { trusted, origin } : { trusted }),
+    errorMessage: "Could not save that",
+  });
+
 // ── Campaigns, instance-wide (ADMIN-2, API-014/015) ─────────────────────────
 
 // `includeDeleted` also lists the campaigns in the bin (they come back with

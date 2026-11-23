@@ -139,6 +139,27 @@ def test_generic_actor_biography_uses_the_maps():
     assert "[[" not in text
 
 
+def test_generic_gm_only_fact_uses_the_gm_links():
+    doc = GenericAdapter().npc_actor(
+        NpcSource(
+            name="A",
+            sidebar=[
+                {"label": "Home", "value": "[[Odile]]", "visibility": "public"},
+                {"label": "Debt", "value": "[[Hidden]]", "visibility": "gm"},
+            ],
+            public_links={K("Odile"): ("Actor", "PUBLIC01")},
+            gm_links={
+                K("Odile"): ("Actor", "PUBLIC01"),
+                K("Hidden"): ("Actor", "GMONLY01"),
+            },
+        )
+    )
+    html = doc["journal"]["html"]
+    assert "@UUID[Actor.GMONLY01]{Hidden}" in html
+    assert "@UUID[Actor.PUBLIC01]{Odile}" in html
+    assert "[[" not in html
+
+
 # ── The push service: what the world holds, and who may read it ──────────────
 
 
