@@ -225,6 +225,7 @@ async def state(
     )
     out: dict[str, Any] = {
         "available": True,
+        "character_id": str(character.id),
         "old_module": old_module,
         "connected": connected,
         "waiting": waiting,
@@ -251,6 +252,26 @@ async def state(
         lines = C.diff_lines(link.baseline_build or {}, link.foundry_build or {})
         out["differs"] = {"count": len(lines), "summary": summarise(lines)}
     return out
+
+
+async def state_for_page(
+    db: AsyncSession,
+    redis,
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    user: User,
+) -> dict[str, Any]:
+    """The same state, found from the character's page (the sheet page knows
+    its page, not its character). A page nobody plays has none."""
+    character = await db.scalar(
+        select(CampaignCharacter).where(
+            CampaignCharacter.campaign_id == campaign_id,
+            CampaignCharacter.lore_entry_id == entry_id,
+        )
+    )
+    if character is None or not await _may(db, campaign_id, character, user):
+        return {"available": False}
+    return await state(db, redis, campaign_id, character.id, user)
 
 
 def summarise(lines: list[dict[str, Any]]) -> list[str]:
@@ -369,6 +390,8 @@ async def _payload(
         create=create,
         manual=manual,
     )
+    # What the module reads back for the result: the server's own paths.
+    payload["read"] = C.Pf2eCharacter.build_request()
     return payload
 
 
@@ -762,8 +785,15 @@ async def apply_play(
                     db, campaign_id, sheet, character, item["actor"], link, now
                 ):
                     written += 1
-        except Exception:  # noqa: BLE001 - one bad actor never costs the batch
-            logger.warning("Foundry play state could not be written for one actor")
+        except Exception as exc:  # noqa: BLE001 - one bad actor never costs the batch
+            # The kind of failure, and which sheet paths a refusal named: never a
+            # value, never a name.
+            paths = [e.get("path") for e in (getattr(exc, "errors", None) or [])]
+            logger.warning(
+                "Foundry play state could not be written for one actor: %s %s",
+                type(exc).__name__,
+                paths[:6],
+            )
     return received, written
 
 

@@ -374,6 +374,18 @@ async def get_character_foundry_sheet(
         raise _sheet_error(err)
 
 
+@router.get("/campaigns/{campaign_id}/lore/{entry_id}/foundry-sheet")
+async def get_page_foundry_sheet(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    return await foundry_sheets.state_for_page(
+        db, foundry_link.redis_client(), campaign_id, entry_id, user
+    )
+
+
 @router.post(
     "/campaigns/{campaign_id}/characters/{character_id}/foundry/send",
     status_code=202,

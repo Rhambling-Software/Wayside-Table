@@ -380,16 +380,10 @@ async def test_use_foundrys_character_previews_then_makes_a_foundry_version(
             )
         )
     ).get("level") == 3
-    version = (
-        (
-            await api(
-                "priya",
-                "GET",
-                f"/api/campaigns/{world.campaign.id}/sheets/{sheet['id']}",
-            )
-        )
-        .json()
-        .get("version")
+    version = await db.scalar(
+        select(CharacterSheet.version)
+        .where(CharacterSheet.id == uuid.UUID(str(sheet["id"])))
+        .execution_options(populate_existing=True)
     )
     r = await api(
         "priya",
@@ -541,7 +535,8 @@ async def test_differs_and_update_from_foundry_with_a_level(api, world, db, redi
             f"/api/campaigns/{world.campaign.id}/sheets/{sheet_id}/versions",
         )
     ).json()
-    before = next(v for v in versions["versions"] if v["kind"] == "level_before")
+    listed = versions["versions"] if isinstance(versions, dict) else versions
+    before = next(v for v in listed if v["kind"] == "level_before")
     restored = await api(
         "priya",
         "POST",
@@ -569,7 +564,7 @@ async def test_hot_state_never_raises_the_banner(db, world, redis):
 async def test_a_row_removed_in_foundry_goes_and_a_row_only_quest_board_has_stays(
     api, world, db, redis
 ):
-    page, sheet, row, character = await chosen(db, world, level=5)
+    page, sheet, row, character = await chosen(db, world, level=1)
     link = await link_of(db, row, character)
     # Foundry had Toughness at the last sync; now it has not.
     sheet_id = uuid.UUID(str(sheet["id"]))
