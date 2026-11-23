@@ -978,8 +978,38 @@ class FoundrySession:
             linked = await foundry_members.store_snapshot(
                 db, ident.campaign_id, tok.world_id, actors, self._now()
             )
+            jobs = await foundry_members.portrait_jobs(
+                db, ident.campaign_id, actors, self.origin
+            )
             await db.commit()
-            return len(actors), linked
+        await self._queue_portraits(ident.campaign_id, jobs)
+        return len(actors), linked
+
+    async def _queue_portraits(self, campaign_id: uuid.UUID, jobs: list) -> None:
+        """Hand each portrait to the worker (#1428): the fetch is never made on
+        the socket. A page already tried lately is not asked again. Failure to
+        queue is logged as a count, never the address."""
+        from app.enqueue import enqueue
+        from app.tasks.foundry_tasks import set_character_portrait
+
+        for entry_id, url, host in jobs:
+            try:
+                fresh = await self.redis.set(
+                    f"qb:foundry:portrait:{entry_id}",
+                    "1",
+                    nx=True,
+                    ex=foundry_members.PORTRAIT_RETRY_SECONDS,
+                )
+                if fresh:
+                    await enqueue(
+                        set_character_portrait,
+                        str(campaign_id),
+                        str(entry_id),
+                        url,
+                        host,
+                    )
+            except Exception:  # noqa: BLE001 - a portrait is never worth the socket
+                logger.warning("Foundry portrait could not be queued")
 
     # -- the play record (docs/design/foundry-play-record.md) ------------------
 

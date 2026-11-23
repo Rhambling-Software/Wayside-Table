@@ -18,6 +18,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 from redis.exceptions import RedisError
 from sqlalchemy import delete, select, update
@@ -28,7 +29,8 @@ from app.foundry.adapters import MemberField, MemberSummary
 from app.foundry.text import clean_text
 from app.models.campaign_character import CampaignCharacter
 from app.models.foundry import FoundryActor
-from app.services import foundry_push
+from app.models.lore_entry import LoreEntry
+from app.services import foundry_push, image_service
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +155,8 @@ def validate_snapshot(data: Any, field_keys: set[str]) -> list[dict] | None:
                     keep, v = _clean_value(raw_values[key])
                     if keep:
                         values[key] = v
+        img = item.get("img")
+        img = clean_text(img).strip() if isinstance(img, str) else ""
         seen.add(doc_id)
         out.append(
             {
@@ -160,9 +164,134 @@ def validate_snapshot(data: Any, field_keys: set[str]) -> list[dict] | None:
                 "name": name.strip()[:NAME_MAX],
                 "owners": owners,
                 "values": values,
+                # Not stored: only read once, to fetch a portrait (#1428).
+                "img": img if 0 < len(img) <= IMG_MAX else None,
             }
         )
     return out
+
+
+# ── A linked character's portrait (#1428, D354) ──────────────────────────────
+
+IMG_MAX = 300
+PORTRAIT_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+#: A page is not tried again for this long after a snapshot asked for it.
+PORTRAIT_RETRY_SECONDS = 3600
+
+
+def socket_origin(raw: str | None) -> tuple[str, str] | None:
+    """(``https://host[:port]``, ``host[:port]``) of the Origin the socket
+    reported, or None: only a plain https origin is ever fetched from."""
+    try:
+        parsed = urlsplit((raw or "").strip())
+        port = parsed.port
+    except ValueError:
+        return None
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not host or parsed.username or parsed.password:
+        return None
+    if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+        return None
+    where = f"{host}:{port}" if port else host
+    return f"https://{where}", where
+
+
+def portrait_url(origin_raw: str | None, img: str | None) -> tuple[str, str] | None:
+    """(url, host) of a portrait the server may fetch, or None. A relative path
+    is resolved against the world's own origin; an absolute URL must be on
+    that exact origin. Only picture extensions, no ``..``, no query."""
+    origin = socket_origin(origin_raw)
+    if origin is None or not img:
+        return None
+    base, where = origin
+    if any(ord(c) < 32 or c in "\\?#" for c in img) or img != img.strip():
+        return None
+    if "://" in img or img.startswith("//"):
+        try:
+            parsed = urlsplit(img)
+        except ValueError:
+            return None
+        if not parsed.scheme or socket_origin(f"{parsed.scheme}://{parsed.netloc}") != origin:
+            return None
+        path = parsed.path
+    else:
+        path = "/" + img.lstrip("/")
+    segments = path.split("/")
+    if any(s in ("..", ".") for s in segments):
+        return None
+    if not path.lower().endswith(PORTRAIT_EXTENSIONS):
+        return None
+    return f"{base}{quote(path, safe='/')}", where
+
+
+async def portrait_jobs(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    actors: list[dict],
+    origin_raw: str | None,
+) -> list[tuple[uuid.UUID, str, str]]:
+    """(wiki page id, url, host) for each linked character whose actor sent a
+    fetchable portrait and whose page has none. A page with a picture, however
+    it got it, is never in the list."""
+    by_doc = {}
+    for a in actors:
+        found = portrait_url(origin_raw, a.get("img"))
+        if found:
+            by_doc[a["document_id"]] = found
+    if not by_doc:
+        return []
+    rows = (
+        await db.execute(
+            select(CampaignCharacter.foundry_document_id, LoreEntry.id)
+            .join(LoreEntry, LoreEntry.id == CampaignCharacter.lore_entry_id)
+            .where(
+                CampaignCharacter.campaign_id == campaign_id,
+                CampaignCharacter.foundry_document_id.in_(list(by_doc)),
+                LoreEntry.campaign_id == campaign_id,
+                LoreEntry.deleted_at.is_(None),
+                (LoreEntry.image_url.is_(None)) | (LoreEntry.image_url == ""),
+            )
+        )
+    ).all()
+    return [(entry_id, *by_doc[doc_id]) for doc_id, entry_id in rows]
+
+
+async def set_portrait(
+    entry_id: uuid.UUID, campaign_id: uuid.UUID, url: str, host: str
+) -> bool:
+    """Fetch *url* and, if the page still has no picture, store it as its
+    picture. Returns whether it was set. Never logs the address."""
+    from app.database import task_session
+
+    async with task_session() as db:
+        entry = await db.get(LoreEntry, entry_id)
+        if (
+            entry is None
+            or entry.campaign_id != campaign_id
+            or entry.deleted_at is not None
+            or entry.image_url
+        ):
+            return False
+    try:
+        data = await image_service.fetch_remote_image(url, only_host=host)
+        stored = await image_service.run_off_loop(
+            image_service.save_uploaded_image, data, campaign_id, entry_id
+        )
+    except image_service.ImageError:
+        logger.info("Foundry portrait refused")
+        return False
+    async with task_session() as db:
+        # Only a page still without a picture: one chosen meanwhile stays.
+        result = await db.execute(
+            update(LoreEntry)
+            .where(
+                LoreEntry.id == entry_id,
+                (LoreEntry.image_url.is_(None)) | (LoreEntry.image_url == ""),
+            )
+            .values(image_url=stored)
+        )
+        await db.commit()
+    return result.rowcount > 0
 
 
 # ── Storing it ───────────────────────────────────────────────────────────────

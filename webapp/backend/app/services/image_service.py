@@ -2055,7 +2055,7 @@ def _guarded_transport() -> httpx.AsyncHTTPTransport:
     return transport
 
 
-async def fetch_remote_image(url: str) -> bytes:
+async def fetch_remote_image(url: str, *, only_host: str | None = None) -> bytes:
     """Download a picture from a web address a person gave: the one fetcher
     behind a page's picture and a picture brought into a page's text (#1181).
 
@@ -2065,8 +2065,11 @@ async def fetch_remote_image(url: str) -> bytes:
     arrives, a deadline, and the bytes sniffed: only JPEG, PNG, WebP and GIF
     are returned, never SVG or HTML. The caller still re-encodes them
     (:func:`validate_and_reencode`), which strips metadata. Raises
-    :class:`ImageError`, in words that are safe to show."""
-    from urllib.parse import urljoin
+    :class:`ImageError`, in words that are safe to show.
+
+    With *only_host* (``host`` or ``host:port``, lower case) a redirect to any
+    other host is refused (#1428): the fetch is for one known origin only."""
+    from urllib.parse import urljoin, urlparse
 
     current = (url or "").strip()
     try:
@@ -2089,6 +2092,13 @@ async def fetch_remote_image(url: str) -> bytes:
                             if not location:
                                 raise ImageError("The site sent a broken redirect.")
                             current = urljoin(current, location)
+                            if only_host is not None:
+                                nxt = urlparse(current)
+                                where = (nxt.hostname or "").lower()
+                                if nxt.port:
+                                    where = f"{where}:{nxt.port}"
+                                if where != only_host:
+                                    raise ImageError("The site redirected elsewhere.")
                             continue
                         if resp.status_code != 200:
                             raise ImageError(

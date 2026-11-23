@@ -109,6 +109,18 @@ test("a value that throws, or is missing, is left out", () => {
   assert.deepEqual(m.answer(REQUEST).data.actors[0].values, {});
 });
 
+test("an actor's portrait is sent when it is a short string, and left out otherwise (#1428)", () => {
+  const list = [
+    actor("A1", { img: "worlds/w/portrait.webp" }),
+    actor("A2", { img: "x".repeat(301) }),
+    actor("A3", { img: 5 }),
+    actor("A4"),
+  ];
+  const sent = members(list).answer(REQUEST).data.actors;
+  assert.equal(sent[0].img, "worlds/w/portrait.webp");
+  assert.ok(!("img" in sent[1]) && !("img" in sent[2]) && !("img" in sent[3]));
+});
+
 test("at most 50 actors are sent", () => {
   const list = Array.from({ length: 80 }, (_, i) => actor(`A${i}`));
   assert.equal(members(list).answer(REQUEST).data.actors.length, MAX_ACTORS);
