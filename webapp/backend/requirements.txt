@@ -37,7 +37,7 @@ cryptography==50.0.2
 # nh3 is the Rust `ammonia` HTML sanitiser: an allowlist cleaner that drops the
 # contents of <script>/<style> rather than just the tags. markdownify then turns
 # what survives into Markdown, which is what reference entries are stored as.
-nh3==0.3.7
+nh3==0.3.8
 markdownify==1.2.4
 
 # ── Image processing ───────────────────────────────────────────────────────────
