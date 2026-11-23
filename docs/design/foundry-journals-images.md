@@ -57,20 +57,28 @@ for a second send. The strings go to the Wording Review as part "ak".
 
 ## Pictures (#150)
 
-**The link.** `GET /api/foundry/img/{token}` takes no sign-in. The token is
+**The link.** `GET /api/foundry/img/{token}.{ext}` takes no sign-in. Foundry
+refuses an `img` with no file extension ("does not have a valid file
+extension", also on `prototypeToken.texture.src`), so the link ends in the
+stored file's real type: `webp`, `png`, `jpg`, `gif` or `avif`, read from the
+file's bytes when the link is made (`jpeg` is accepted on the way in only).
+The extension is **inside the HMAC**, so a link has exactly one spelling and
+`.png` cannot be changed to `.webp` by hand. The token is
 `base64url(campaign_id ‖ entry_id ‖ len ‖ version ‖ HMAC-SHA256(key,
-"foundry-img:" ‖ campaign_id ‖ entry_id ‖ len ‖ version)[:16])`, where the key is
+"foundry-img:" ‖ campaign_id ‖ entry_id ‖ len ‖ version ‖ "." ‖ ext)[:16])`, where the key is
 derived from `SECRET_KEY` with its own label, so it is useless for anything
 else, and `version` is the `?v=` of the page's stored picture (empty when it
 has none). A new picture is a new version, so it gets a new link, "Send again"
 carries it, and the old link stops working. The route checks the token first
 (length, alphabet, one HMAC with `hmac.compare_digest`) and touches the database
-only after it passes. It:
+only after it passes. A name that is not `{token}.{ext}` with a known
+extension is the same 404. It:
 - answers 404, with the same body for every reason, when the HMAC is wrong, the
   page is gone or binned, **the page's current `image_url` is not a stored
   picture of this page** (removed, or replaced by an outside web address, even
   though the file is still on disk), **the token's version is not the current
-  one**, the file is missing or isn't an image, or **the campaign has no paired
+  one**, the file is missing or isn't an image, **the link's extension is not the
+  file's sniffed type**, or **the campaign has no paired
   Foundry world** (unpairing revokes every link);
 - serves only that page's stored picture (never a GM-typed outside web address,
   which Foundry can load by itself), with its content type read from the file,
@@ -82,13 +90,15 @@ only after it passes. It:
   routes.
 
 **Where it's used.** The push service turns a page's stored picture into
-`{APP_URL}/api/foundry/img/{token}`. It sets the actor's `img` and
+`{APP_URL}/api/foundry/img/{token}.{ext}`. It sets the actor's `img` and
 `prototypeToken.texture.src` (pf2e and generic), and the journal table page's
 picture. A GM-typed outside address is passed as it is. A reference creature
 or a conjured NPC with no picture sends none.
 
 **Module.** `imgAllowed` accepts URLs that start with the module's own Quest
-Board origin plus `/api/foundry/img/`, in addition to what it allows today.
+Board origin plus `/api/foundry/img/`, a token and one of the extensions
+(`webp`, `png`, `jpe?g`, `gif`, `avif`) and nothing else (no query, path or
+other extension), in addition to what it allows today.
 `prototypeToken.texture.src` gets the same check, and is the only token field
 the module ever sets.
 
