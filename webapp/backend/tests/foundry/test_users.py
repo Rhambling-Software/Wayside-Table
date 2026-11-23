@@ -975,7 +975,11 @@ async def test_erasing_a_member_reaches_the_chat_of_an_ambiguous_candidate_user(
     users = await users_in(db)
     assert users["U1"].member_user_id is None and users["U2"].member_user_id is None
     db.add_all(
-        [authored(data, "o1", "U1"), authored(data, "o2", "U2"), authored(data, "o3", "U3")]
+        [
+            authored(data, "o1", "U1"),
+            authored(data, "o2", "U2"),
+            authored(data, "o3", "U3"),
+        ]
     )
     await db.flush()
     # Neither attribution nor whispers use the ambiguous candidates...
