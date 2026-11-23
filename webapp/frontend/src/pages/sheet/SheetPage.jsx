@@ -833,6 +833,7 @@ export default function SheetPage() {
         </p>
       )}
       <FoundryStrip
+        name={title}
         foundry={foundry}
         campaignId={campaignId}
         entryId={entryId}

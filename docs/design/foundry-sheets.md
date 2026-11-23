@@ -1038,9 +1038,9 @@ Sheet page, the Foundry strip (`pages/sheet/FoundryStrip.jsx`, `SAYS`):
 "Sent to Foundry." · "Waiting for Foundry. It goes when a GM opens the world." ·
 "Foundry couldn't take it: {error}" · "Try again" · "In Foundry" ·
 "From Foundry, {when}" · "Update the Quest Board module in Foundry to send
-characters." · "This character is in Foundry. Which one is right?" · "Use Quest
-Board's sheet" · "Foundry's actor will be changed to match it." · "Use Foundry's
-character" · "The sheet will be updated from Foundry. The old sheet is kept as a
+characters." · "{name} is in Foundry as well, and the two may differ. Which
+version should be used?" · "Keep Quest Board's" · "Update Foundry to match." ·
+"Keep Foundry's" · "Update this sheet to match. The old sheet is kept as a
 version you can put back." · "Make this character's sheet from Foundry's" ·
 "Foundry will change:" · "As of {when}, the last time Foundry was open." ·
 "Foundry's build differs" · "See what's different" · "Hide what's different" ·
@@ -1053,7 +1053,7 @@ changed". Diff lines: "{Label}: {from} → {to}", "Feats added: {name}", "Items
 removed: {name}", "Lore {name}: {from} → {to}".
 
 Server refusals (`foundry_sheets.py`): "Pair a Foundry world in Settings first." ·
-"Foundry sheets are for Pathfinder 2e so far." · "Update the Quest Board module
+"Foundry sheets are currently only supported for Pathfinder 2e." · "Update the Quest Board module
 in Foundry to send characters." · "Choose first: which one is right, Quest Board's
 sheet or Foundry's?" · "That choice is made already." · "This character isn't
 linked to a Foundry actor." · "Only a GM or the character's player can do that." ·

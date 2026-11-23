@@ -63,7 +63,7 @@ MAX_WATCHED = 20
 MAX_PLAY_ACTORS = 20
 
 MSG_NO_WORLD = "Pair a Foundry world in Settings first."
-MSG_NOT_PF2E = "Foundry sheets are for Pathfinder 2e so far."
+MSG_NOT_PF2E = "Foundry sheets are currently only supported for Pathfinder 2e."
 MSG_OLD_MODULE = "Update the Quest Board module in Foundry to send characters."
 MSG_CHOOSE = "Choose first: which one is right, Quest Board's sheet or Foundry's?"
 MSG_CHOSEN = "That choice is made already."

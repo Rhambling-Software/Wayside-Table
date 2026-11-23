@@ -42,11 +42,13 @@ export const SAYS = {
   inFoundry: (name) => (name ? `In Foundry as ${name}` : "In Foundry"),
   heard: (when) => `From Foundry, ${when}`,
   oldModule: "Update the Quest Board module in Foundry to send characters.",
-  chooseTitle: (name) => (name ? `This character is in Foundry as ${name}. Which one is right?` : "This character is in Foundry. Which one is right?"),
-  useMine: "Use Quest Board’s sheet",
-  useMineHelp: "Foundry’s actor will be changed to match it.",
-  useTheirs: "Use Foundry’s character",
-  useTheirsHelp: "The sheet will be updated from Foundry. The old sheet is kept as a version you can put back.",
+  // Wording Review ao-007 (owner, 2026-11-23).
+  chooseTitle: (name) =>
+    `${name || "This character"} is in Foundry as well, and the two may differ. Which version should be used?`,
+  useMine: "Keep Quest Board’s",
+  useMineHelp: "Update Foundry to match.",
+  useTheirs: "Keep Foundry’s",
+  useTheirsHelp: "Update this sheet to match. The old sheet is kept as a version you can put back.",
   makeFromFoundry: "Make this character’s sheet from Foundry’s",
   willChange: "Foundry will change:",
   asOf: (when) => `As of ${when}, the last time Foundry was open.`,
@@ -148,7 +150,7 @@ function Diff({ lines }) {
   );
 }
 
-function Choice({ campaignId, state, version, onDone, onSheet }) {
+function Choice({ campaignId, state, version, onDone, onSheet, name }) {
   const id = state.character_id;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -189,7 +191,7 @@ function Choice({ campaignId, state, version, onDone, onSheet }) {
 
   return (
     <div className="cs-foundry__choice">
-      <p className="cs-foundry__lead">{SAYS.chooseTitle(null)}</p>
+      <p className="cs-foundry__lead">{SAYS.chooseTitle(name)}</p>
       {state.observed_at ? <p className="cs-foundry__fine">{SAYS.asOf(agoText(state.observed_at))}</p> : null}
       {preview ? (
         <>
@@ -236,7 +238,7 @@ function Choice({ campaignId, state, version, onDone, onSheet }) {
  * the sheet an Update from Foundry or a choice made (a new version) so the page
  * shows it without a reload.
  */
-export function FoundryStrip({ campaignId, entryId, enabled = true, version, onSheet, foundry }) {
+export function FoundryStrip({ campaignId, entryId, enabled = true, version, onSheet, foundry, name }) {
   const own = useFoundrySheet(campaignId, entryId, enabled && !foundry);
   const { state, reload } = foundry ?? own;
   const [busy, setBusy] = useState(null);
@@ -303,7 +305,7 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
   if (state.state === "pending") {
     return (
       <section className="cs-foundry" aria-label="Foundry">
-        <Choice campaignId={campaignId} state={state} version={version} onDone={reload} onSheet={onSheet} />
+        <Choice campaignId={campaignId} state={state} version={version} onDone={reload} onSheet={onSheet} name={name} />
       </section>
     );
   }

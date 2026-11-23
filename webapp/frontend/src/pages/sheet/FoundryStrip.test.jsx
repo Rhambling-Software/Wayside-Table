@@ -70,6 +70,9 @@ test("a pending character is asked which is right, with no Send", async () => {
   ask({ state: "pending", can_send: false, observed_at: "2026-11-24T10:00:00Z" });
   draw();
   expect(await screen.findByText(SAYS.chooseTitle(null))).toBeInTheDocument();
+  expect(SAYS.chooseTitle("Ossian Vale")).toBe(
+    "Ossian Vale is in Foundry as well, and the two may differ. Which version should be used?",
+  );
   expect(screen.getByRole("button", { name: SAYS.useMine })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: SAYS.useTheirs })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: SAYS.send })).toBeNull();
