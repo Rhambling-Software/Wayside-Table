@@ -6462,7 +6462,9 @@ async def _count_withheld_foundry_chat(
             )
         )
     return (
-        await db.execute(_select(func.count()).select_from(FoundryEvent).where(*clauses))
+        await db.execute(
+            _select(func.count()).select_from(FoundryEvent).where(*clauses)
+        )
     ).scalar_one()
 
 

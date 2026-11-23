@@ -323,14 +323,6 @@ def event(session, sid, seconds, audience="gm", **kw):
     )
 
 
-
-
-
-
-
-
-
-
 def test_the_module_ids_are_validated_on_the_server():
     raw = foundry_play.validate_event(
         {
@@ -593,8 +585,6 @@ async def test_a_member_who_would_get_two_automatic_users_gets_neither(
     assert users["U2"].member_user_id is None
 
 
-
-
 async def test_a_name_matched_gm_user_never_opens_a_whisper(db, pf2e_campaign, gm_user):
     world = await world_for(db, pf2e_campaign, gm_user)
     await store(db, pf2e_campaign, world, [], [fu("G1", "Test GM", gm=True)])
@@ -670,7 +660,9 @@ async def test_a_whisper_reaches_only_its_stamped_parties(
     )
     await db.flush()
     await db.execute(
-        text("UPDATE foundry_events SET party_member_ids = 'null'::jsonb WHERE source_id = 'gmroll'")
+        text(
+            "UPDATE foundry_events SET party_member_ids = 'null'::jsonb WHERE source_id = 'gmroll'"
+        )
     )
     seen = (await player_client.get(f"/api/sessions/{session.id}/play")).json()
     assert [e["summary"] for e in seen] == ["pub line", "w1 line"]
@@ -853,7 +845,9 @@ async def test_removing_a_member_clears_their_foundry_links(
     world = await linked_player(db, campaign, gm_user, player_user)
     await store(db, campaign, world, [], [fu("FP", "p"), fu("G1", "Test GM", gm=True)])
     await db.execute(
-        text("UPDATE foundry_users SET erasure_member_user_ids = :v WHERE user_id = 'FP'"),
+        text(
+            "UPDATE foundry_users SET erasure_member_user_ids = :v WHERE user_id = 'FP'"
+        ),
         {"v": f'["{player_user.id}"]'},
     )
     await db.flush()
