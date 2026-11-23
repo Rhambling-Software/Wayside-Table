@@ -6,6 +6,10 @@ only from this origin, never from what a later socket says its Origin is.
 Nullable: a world paired before this has none and fetches nothing until it is
 paired again.
 
+``local_network_trusted_at`` / ``local_network_trusted_by_id``: an
+administrator's per-world approval for a portrait to be fetched from a private
+address (a Foundry on the home network). Cleared by re-pairing.
+
 Downgrade drops the column.
 
 Revision ID: c9006a1b2c3d
@@ -25,7 +29,21 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("ALTER TABLE foundry_worlds ADD COLUMN IF NOT EXISTS origin TEXT")
+    op.execute(
+        "ALTER TABLE foundry_worlds "
+        "ADD COLUMN IF NOT EXISTS local_network_trusted_at TIMESTAMPTZ"
+    )
+    op.execute(
+        "ALTER TABLE foundry_worlds ADD COLUMN IF NOT EXISTS "
+        "local_network_trusted_by_id UUID REFERENCES users(id) ON DELETE SET NULL"
+    )
 
 
 def downgrade() -> None:
+    op.execute(
+        "ALTER TABLE foundry_worlds DROP COLUMN IF EXISTS local_network_trusted_by_id"
+    )
+    op.execute(
+        "ALTER TABLE foundry_worlds DROP COLUMN IF EXISTS local_network_trusted_at"
+    )
     op.execute("ALTER TABLE foundry_worlds DROP COLUMN IF EXISTS origin")

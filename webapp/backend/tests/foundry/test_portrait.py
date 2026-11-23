@@ -221,6 +221,34 @@ async def test_a_pairing_binds_the_origin_and_a_hello_cannot_move_it(
     assert (await _rows(env, FoundryWorld))[0].origin == ORIGIN
 
 
+@pytest.mark.parametrize("again", [ORIGIN, "https://other.example.org"])
+async def test_pairing_again_clears_the_administrators_trust(
+    env, db, campaign, gm_user, again
+):
+    from datetime import datetime, timezone
+
+    code, _ = await foundry_link.create_pairing_code(env.redis, campaign.id, gm_user.id)
+    ws = FakeSocket()
+    env.start(ws, origin=ORIGIN)
+    ws.feed(pair_msg(code))
+    await until(lambda: "paired" in ws.types())
+    world = (await _rows(env, FoundryWorld))[0]
+    world.local_network_trusted_at = datetime.now(timezone.utc)
+    world.local_network_trusted_by_id = gm_user.id
+    await db.flush()
+
+    code2, _ = await foundry_link.create_pairing_code(
+        env.redis, campaign.id, gm_user.id
+    )
+    ws2 = FakeSocket()
+    env.start(ws2, origin=again)
+    ws2.feed(pair_msg(code2))
+    await until(lambda: "paired" in ws2.types())
+    world = (await _rows(env, FoundryWorld))[0]
+    assert world.local_network_trusted_at is None
+    assert world.local_network_trusted_by_id is None
+
+
 # ── The worker ───────────────────────────────────────────────────────────────
 
 
@@ -382,71 +410,93 @@ async def test_a_private_address_is_refused_even_for_the_origin_itself(
     assert not await fresh(db, entry)
 
 
-async def trust(db, *hosts):
-    from app.services import settings_service
+async def world_of(db, campaign):
+    return (
+        await db.execute(
+            select(FoundryWorld)
+            .where(FoundryWorld.campaign_id == campaign.id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
 
-    await settings_service.set_setting(
-        db, settings_service.KEY_FOUNDRY_TRUSTED_HOSTS, {"hosts": list(hosts)}
-    )
+
+async def trust(db, campaign, by=None):
+    from datetime import datetime, timezone
+
+    world = await world_of(db, campaign)
+    world.local_network_trusted_at = datetime.now(timezone.utc)
+    world.local_network_trusted_by_id = by.id if by else None
+    await db.flush()
 
 
-async def test_a_listed_host_may_be_on_the_home_network(
+async def test_a_trusted_world_may_be_on_the_home_network(
     db, pf2e_campaign, gm_user, wire
 ):
     entry, _ = await linked_page(db, pf2e_campaign, gm_user)
-    await trust(db, HOST)
+    await trust(db, pf2e_campaign)
     wire["dns"][HOST] = "192.168.1.30"
     wire["handler"] = ok(_png())
     assert await foundry_members.set_portrait(entry.id, pf2e_campaign.id, URL, HOST)
     assert await fresh(db, entry)
 
 
-async def test_an_unlisted_private_host_is_still_refused(
+async def test_an_untrusted_private_world_is_still_refused(
     db, pf2e_campaign, gm_user, wire
 ):
     entry, _ = await linked_page(db, pf2e_campaign, gm_user)
-    await trust(db, "other.example.org")
     wire["dns"][HOST] = "192.168.1.30"
     wire["handler"] = ok(_png())
     assert not await foundry_members.set_portrait(entry.id, pf2e_campaign.id, URL, HOST)
     assert wire["requests"] == []
 
 
-async def test_a_listed_host_is_not_the_worlds_origin_so_it_is_refused(
+async def test_trusting_one_world_does_not_help_another_claiming_the_same_host(
     db, pf2e_campaign, gm_user, wire
 ):
-    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
-    await trust(db, HOST)
-    world = (await _rows_world(db))[0]
-    world.origin = "https://elsewhere.example.org"
+    from app.models.campaign import Campaign
+    from app.services import game_system_service
+
+    await linked_page(db, pf2e_campaign, gm_user)
+    await trust(db, pf2e_campaign)  # world A is trusted
+    other = Campaign(name="Other", game_system="PF2e", owner_id=gm_user.id)
+    db.add(other)
     await db.flush()
+    other.game_system_id = game_system_service.PF2E_SYSTEM_ID
+    db.add(CampaignMember(campaign_id=other.id, user_id=gm_user.id, role=MemberRole.gm))
+    await db.flush()
+    entry_b, _ = await linked_page(db, other, gm_user)  # world B, same host claimed
     wire["dns"][HOST] = "192.168.1.30"
     wire["handler"] = ok(_png())
-    assert not await foundry_members.set_portrait(entry.id, pf2e_campaign.id, URL, HOST)
+    assert not await foundry_members.set_portrait(entry_b.id, other.id, URL, HOST)
     assert wire["requests"] == []
 
 
-async def _rows_world(db):
-    return (
-        (
-            await db.execute(
-                select(FoundryWorld).execution_options(populate_existing=True)
-            )
-        )
-        .scalars()
-        .all()
+async def test_a_task_naming_another_host_is_refused_even_for_a_trusted_world(
+    db, pf2e_campaign, gm_user, wire
+):
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
+    await trust(db, pf2e_campaign)
+    wire["dns"]["elsewhere.example.org"] = "192.168.1.30"
+    wire["handler"] = ok(_png())
+    got = await foundry_members.set_portrait(
+        entry.id,
+        pf2e_campaign.id,
+        "https://elsewhere.example.org/a.png",
+        "elsewhere.example.org",
     )
+    assert not got
+    assert wire["requests"] == []
 
 
 @pytest.mark.parametrize(
     "ip",
     ["169.254.169.254", "169.254.170.2", "fd00:ec2::254", "::ffff:169.254.169.254"],
 )
-async def test_a_metadata_address_is_refused_even_when_listed(
+async def test_a_metadata_address_is_refused_even_when_trusted(
     db, pf2e_campaign, gm_user, wire, ip
 ):
     entry, _ = await linked_page(db, pf2e_campaign, gm_user)
-    await trust(db, HOST)
+    await trust(db, pf2e_campaign)
     wire["dns"][HOST] = ip
     wire["handler"] = ok(_png())
     assert not await foundry_members.set_portrait(entry.id, pf2e_campaign.id, URL, HOST)

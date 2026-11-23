@@ -29,7 +29,7 @@ import { useEffect, useState } from "react";
 import { Banner, Busy, Button, Chip, Field, Form, FormActions, Icon, Modal, Section, useAsync } from "../../ui/index.js";
 import { fetchBotSettings, getBotIdentity, pingBot, regenerateBotApiKey, saveBotSettings } from "../../api/users.js";
 import { AdminDoc } from "./AdminDoc.jsx";
-import FoundryHosts from "./FoundryHosts.jsx";
+import FoundryWorlds from "./FoundryWorlds.jsx";
 
 /** "Connected", "Unreachable", or nothing yet. */
 function ConnectionLine({ ping }) {
@@ -253,7 +253,7 @@ export default function AdminDiscord() {
       ) : (
         <DiscordForm settings={load.result} />
       )}
-      <FoundryHosts />
+      <FoundryWorlds />
     </AdminDoc>
   );
 }

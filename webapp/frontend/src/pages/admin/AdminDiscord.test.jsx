@@ -17,8 +17,8 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../api/users.js", () => api);
 vi.mock("../../api/admin.js", () => ({
-  fetchFoundryHosts: vi.fn().mockResolvedValue({ hosts: [] }),
-  saveFoundryHosts: vi.fn(),
+  fetchFoundryWorlds: vi.fn().mockResolvedValue({ worlds: [] }),
+  setFoundryWorldTrust: vi.fn(),
 }));
 vi.mock("../../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: { id: "admin-1", is_admin: true } }),

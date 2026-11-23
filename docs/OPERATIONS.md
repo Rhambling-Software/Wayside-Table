@@ -102,11 +102,13 @@ close an idle connection in under a minute. The module is served with your
 portrait becomes its wiki page's picture when the page has none. Quest Board
 fetches it only from the https origin the world was paired from, and refuses
 private and loopback addresses. If your Foundry is on your own network
-(`foundry.lan` and the like), list its host under Admin → Discord → Foundry
-("Trusted Foundry hosts", one `host` or `host:port` per line): that exact host
-may then resolve to a private address, and nothing else may. Cloud-metadata
-addresses are refused even when listed. A world paired before this release has
-no recorded origin until it is paired again.
+(`foundry.lan` and the like), an administrator opens Admin, Discord, "Foundry
+worlds on your network" and presses Trust on that world: that one world's own
+host may then resolve to a private address, and nothing else may. The approval
+is per world, so another GM's world claiming the same host gets nothing, and
+it is withdrawn whenever the world is paired again. Cloud-metadata addresses
+are refused even when trusted. A world paired before this release has no
+recorded origin until it is paired again.
 
 #### Anonymous submissions and your logs
 

@@ -93,23 +93,22 @@ export const saveImportLimit = (mb) =>
     errorMessage: "Could not save the import limit",
   });
 
-// ── Trusted Foundry hosts (#1428) ───────────────────────────────────────────
+// ── Foundry worlds on the administrator's network (#1428) ───────────────────
 //
-// `{ hosts: [...] }`. The server refuses the whole list with a 422 and a
-// sentence when an entry is not a plain host name.
+// `{ worlds: [{ id, world_title, campaign_name, host, trusted }] }`.
 
-export const fetchFoundryHosts = (options = {}) =>
-  request("/api/admin/settings/foundry-hosts", {
+export const fetchFoundryWorlds = (options = {}) =>
+  request("/api/admin/foundry-worlds", {
     ...options,
     cache: false,
-    errorMessage: "Could not read the trusted Foundry hosts",
+    errorMessage: "Could not read the Foundry worlds",
   });
 
-export const saveFoundryHosts = (hosts) =>
-  request("/api/admin/settings/foundry-hosts", {
+export const setFoundryWorldTrust = (id, trusted) =>
+  request(`/api/admin/foundry-worlds/${id}/local-trust`, {
     method: "PUT",
-    body: JSON.stringify({ hosts }),
-    errorMessage: "Could not save the trusted Foundry hosts",
+    body: JSON.stringify({ trusted }),
+    errorMessage: "Could not save that",
   });
 
 // ── Campaigns, instance-wide (ADMIN-2, API-014/015) ─────────────────────────

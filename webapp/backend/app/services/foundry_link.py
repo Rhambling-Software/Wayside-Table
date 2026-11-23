@@ -637,6 +637,10 @@ class FoundrySession:
                     # nowhere else (#1428): a later socket cannot move it.
                     bound = foundry_members.socket_origin(self.origin)
                     existing.origin = bound[0] if bound else None
+                    # An administrator's local-network approval was for the
+                    # world as it was paired then; pairing again starts over.
+                    existing.local_network_trusted_at = None
+                    existing.local_network_trusted_by_id = None
                     # Re-pairing replaces the same Foundry user's earlier token
                     # only when this code's user made it, or owns the campaign.
                     # foundry_user_id is client-supplied, so it must never let
