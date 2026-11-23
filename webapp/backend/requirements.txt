@@ -38,7 +38,7 @@ cryptography==50.0.2
 # contents of <script>/<style> rather than just the tags. markdownify then turns
 # what survives into Markdown, which is what reference entries are stored as.
 nh3==0.3.7
-markdownify==1.2.3
+markdownify==1.2.4
 
 # ── Image processing ───────────────────────────────────────────────────────────
 Pillow==13.0.0
