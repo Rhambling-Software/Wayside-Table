@@ -39,7 +39,7 @@ it("trusts a world, then stops trusting it", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Trust" }));
   await waitFor(() => expect(api.setFoundryWorldTrust).toHaveBeenCalledWith("w1", true, "https://foundry.lan:30000"));
   await userEvent.click(await screen.findByRole("button", { name: "Stop trusting" }));
-  await waitFor(() => expect(api.setFoundryWorldTrust).toHaveBeenLastCalledWith("w1", false));
+  await waitFor(() => expect(api.setFoundryWorldTrust).toHaveBeenLastCalledWith("w1", false, "https://foundry.lan:30000"));
   expect(await screen.findByRole("button", { name: "Trust" })).toBeInTheDocument();
 });
 

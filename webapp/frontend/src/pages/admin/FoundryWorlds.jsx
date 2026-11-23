@@ -85,7 +85,7 @@ export default function FoundryWorlds() {
       ) : load.status !== "done" ? (
         <Busy>Loading…</Busy>
       ) : (
-        <WorldList initial={load.result} onStale={onStale} />
+        <WorldList key={JSON.stringify(load.result)} initial={load.result} onStale={onStale} />
       )}
     </Section>
   );
