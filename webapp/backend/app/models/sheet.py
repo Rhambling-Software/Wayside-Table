@@ -68,6 +68,7 @@ VERSION_KINDS = (
     "conversion",
     "import",
     "migration",
+    "foundry",
 )
 
 

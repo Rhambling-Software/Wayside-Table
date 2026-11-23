@@ -104,7 +104,8 @@ class CampaignCharacter(Base):
     """The Foundry actor this character is linked to (#8), or None. Whether that
     actor is still in the world is read from the latest snapshot, not stored."""
     foundry_link_source: Mapped[str | None] = mapped_column(Text, nullable=True)
-    """``auto`` (matched by name) or ``gm`` (chosen). A snapshot never overrides ``gm``."""
+    """``auto`` (matched by name), ``gm`` (chosen) or ``sent`` (a Send made the
+    actor, #1249). A snapshot never overrides ``gm`` or ``sent``."""
 
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="true"
@@ -134,7 +135,7 @@ class CampaignCharacter(Base):
             ondelete="CASCADE",
         ),
         CheckConstraint(
-            "foundry_link_source IN ('auto', 'gm')",
+            "foundry_link_source IN ('auto', 'gm', 'sent')",
             name="ck_campaign_characters_foundry_link_source",
         ),
         Index("ix_campaign_characters_campaign_user", "campaign_id", "user_id"),

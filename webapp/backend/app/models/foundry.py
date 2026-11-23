@@ -103,11 +103,13 @@ class FoundryCommand(Base):
     __table_args__ = (
         CheckConstraint(
             "kind IN ('create_actor', 'update_actor', "
-            "'create_journal', 'update_journal')",
+            "'create_journal', 'update_journal', "
+            "'create_character', 'update_character', 'set_play')",
             name="ck_foundry_commands_kind",
         ),
         CheckConstraint(
-            "source_type IN ('generation_result', 'lore_entry', 'reference_entry')",
+            "source_type IN ('generation_result', 'lore_entry', "
+            "'reference_entry', 'character_sheet')",
             name="ck_foundry_commands_source_type",
         ),
         CheckConstraint(
@@ -186,7 +188,8 @@ class FoundryLink(Base):
             name="ck_foundry_links_doctype",
         ),
         CheckConstraint(
-            "source_type IN ('generation_result', 'lore_entry', 'reference_entry')",
+            "source_type IN ('generation_result', 'lore_entry', "
+            "'reference_entry', 'character_sheet')",
             name="ck_foundry_links_source_type",
         ),
         UniqueConstraint(
@@ -226,6 +229,30 @@ class FoundryLink(Base):
         DateTime(timezone=True), nullable=True
     )
     last_push_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # A linked character's sheet (#1249, source_type "character_sheet"): the
+    # build projection Foundry last reported, the one at the last sync that
+    # "Foundry's build differs" is measured against, when play state was last
+    # accepted, and the lines of the last send's report.
+    foundry_build: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text()), nullable=True
+    )
+    foundry_build_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    foundry_build_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    baseline_build: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text()), nullable=True
+    )
+    baseline_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    play_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    report: Mapped[list] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
 
 
 class FoundryActor(Base):
