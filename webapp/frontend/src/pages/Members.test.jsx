@@ -20,6 +20,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import Members, {
+  FOUNDRY_NO_CHARACTERS,
   agoText,
   eraseReach,
   leadFor,
@@ -1616,6 +1617,51 @@ describe("Members · Foundry characters (#8)", () => {
     foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS({ synced_at: null, actors: [] }));
     renderPage();
     expect(await screen.findByText("not refreshed yet")).toBeInTheDocument();
+  });
+
+  it("reloads the members after a refresh, so a newly linked character shows its line", async () => {
+    api.fetchMembers.mockResolvedValueOnce(withFoundry(null));
+    foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
+    foundryApi.refreshFoundryActors.mockResolvedValue({ detail: "Asked the world for its characters." });
+    renderPage();
+    await screen.findByText("Ossian Vale");
+    const button = await screen.findByRole("button", { name: "Refresh" });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
+      fireEvent.click(button);
+      await screen.findByText("Asked the world for its characters.");
+      expect(screen.queryByText(/^Foundry: Level 8/)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3500);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await screen.findByText(/^Foundry: Level 8/)).toBeInTheDocument();
+  });
+
+  it("says the world has no player characters when it answered with none", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(null));
+    foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS({ actors: [] }));
+    renderPage();
+    expect(await screen.findByText(FOUNDRY_NO_CHARACTERS)).toBeInTheDocument();
+  });
+
+  it("does not say so when there are actors", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(null));
+    foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
+    renderPage();
+    await screen.findByRole("button", { name: "Refresh" });
+    expect(screen.queryByText(FOUNDRY_NO_CHARACTERS)).toBeNull();
+  });
+
+  it("does not say so before the first snapshot", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry(null));
+    foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS({ synced_at: null, actors: [] }));
+    renderPage();
+    await screen.findByText("not refreshed yet");
+    expect(screen.queryByText(FOUNDRY_NO_CHARACTERS)).toBeNull();
   });
 
   it("says the world was asked on a 202", async () => {
