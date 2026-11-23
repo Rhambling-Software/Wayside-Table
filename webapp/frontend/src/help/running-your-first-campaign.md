@@ -7,6 +7,9 @@ you have played a session or two.
 If you are a player rather than a GM, read
 [Joining a campaign](/help/player) instead.
 
+If your group plays in Foundry VTT, [Connecting Foundry](/help/foundry) covers
+pairing your world with Quest Board.
+
 ---
 
 ## 1. Make the campaign

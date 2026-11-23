@@ -677,6 +677,7 @@ _Today:_ `/help`, `/help/:guide`
 | SH-117 | Guide section: 8. What comes out the other side | public | `running-your-first-campaign.md:214` |  |
 | SH-118 | Guide section: 9. Housekeeping | public | `running-your-first-campaign.md:230` |  |
 | SH-119 | Guide section: When something is not working | public | `running-your-first-campaign.md:247` |  |
+| SH-168 | Guide content: "Connecting Foundry" (full guide: before you start, install the module, pair your world, characters on Members, sending things to Foundry, character sheets, what Foundry records during a session, portraits, when something is not working) | public | `src/help/connecting-foundry.md:1` | #1426 |
 
 **Also shown or reached here** (4): IS-390 (ADMIN-15), SH-072 (HOME-1), SH-077 (PUB-1), SH-091 (PUB-3)
 

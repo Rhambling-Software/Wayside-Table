@@ -1,5 +1,5 @@
 /**
- * Help — the two end-user guides, in the app (PUB-5, D63; #390).
+ * Help — the end-user guides, in the app (PUB-5, D63; #390; Foundry #1426).
  *
  * `docs/` is entirely developer- and operator-facing. These two are for the
  * people who use Quest Board: a GM setting up their first campaign, and a
@@ -48,6 +48,7 @@ import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { HELP, pageTitle } from "../vocabulary.js";
 import gmGuide from "../help/running-your-first-campaign.md?raw";
 import playerGuide from "../help/joining-a-campaign.md?raw";
+import foundryGuide from "../help/connecting-foundry.md?raw";
 import "./HelpPage.css";
 
 /* ── The guides, read out of themselves ───────────────────────────────────── */
@@ -86,10 +87,14 @@ export const GUIDES = {
     gmGuide,
     "For GMs: making a campaign, inviting people, Discord, recording, and what comes out the other side.",
   ),
+  foundry: guide(
+    foundryGuide,
+    "For GMs who play in Foundry VTT: pairing a world, sending things to it, character sheets, and what it records.",
+  ),
 };
 
-const ORDER = ["player", "gm"];
-const OTHER = { player: "gm", gm: "player" };
+const ORDER = ["player", "gm", "foundry"];
+const OTHER = { player: "gm", gm: "player", foundry: "gm" };
 
 /** "Running your first campaign" → "running your first campaign". */
 function midSentence(title) {

@@ -1,0 +1,1 @@
+- **[webapp] A "Connecting Foundry" guide in Help (#1426).** For GMs who play in Foundry VTT: installing the module and pairing a world, characters and Foundry users on Members, what Send to Foundry sends, character sheets to and from Foundry, what Foundry records during a session, portraits, and what to check when something isn't working. The GM guide points to it.

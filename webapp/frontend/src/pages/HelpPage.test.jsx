@@ -134,6 +134,14 @@ describe("a guide (SH-094)", () => {
     expect(screen.getByRole("heading", { name: "Home" })).toBeInTheDocument();
   });
 
+  it("renders the Foundry guide at /help/foundry, and lists it with its sections (#1426)", () => {
+    expect(GUIDES.foundry.title).toBe("Connecting Foundry");
+    expect(GUIDES.foundry.sections.length).toBeGreaterThanOrEqual(7);
+    expect(GUIDES.foundry.body.length).toBeGreaterThan(500);
+    renderAt("/help/foundry");
+    expect(screen.getByRole("heading", { level: 1, name: "Connecting Foundry" })).toBeInTheDocument();
+  });
+
   it("points each guide at the other one at its foot (SH-097)", () => {
     renderAt("/help/gm");
 
@@ -213,6 +221,7 @@ describe("the guides along the top (D110)", () => {
       ["All guides", "/help"],
       ["Joining a campaign", "/help/player"],
       ["Running your first campaign", "/help/gm"],
+      ["Connecting Foundry", "/help/foundry"],
     ]);
     expect(within(strip).getByRole("link", { name: "Running your first campaign" })).toHaveAttribute(
       "aria-current",
