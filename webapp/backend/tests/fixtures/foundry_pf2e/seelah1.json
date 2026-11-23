@@ -1,0 +1,1330 @@
+{
+ "_id": "Gq53oll31r1ZgJzK",
+ "items": [
+  {
+   "_id": "162Bi2cdob712GnF",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.iTdbkP07UFMOo1rI"
+   },
+   "name": "Nimble Reprisal",
+   "system": {
+    "category": "class",
+    "level": {
+     "value": 1
+    },
+    "location": "class-1",
+    "slug": "nimble-reprisal",
+    "traits": {
+     "value": [
+      "champion"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "2hTYmb5RbPN1Z8GA",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.Q1VfQZp49hkhY0HY"
+   },
+   "name": "Devotion Spells",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "8Vma71iA20fzdi3s",
+    "slug": "devotion-spells",
+    "traits": {
+     "value": [
+      "champion"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "6UpTVb3MKpr7guos",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.Rfyhlyql1GSoDkI2"
+   },
+   "name": "Natural Skill (Intimidation) (Crafting)",
+   "system": {
+    "category": "ancestry",
+    "level": {
+     "value": 1
+    },
+    "location": "ancestry-1",
+    "slug": "natural-skill",
+    "traits": {
+     "value": [
+      "human"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "6dxfnsdqwlu93wog",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.heritages.Item.zVf0Hlp5xG0Q7kmc"
+   },
+   "name": "Skilled Heritage",
+   "system": {
+    "slug": "skilled-heritage",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "heritage"
+  },
+  {
+   "_id": "6gucLAcCLuEMTHyV",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.eZNCckLzbH3GyncH"
+   },
+   "name": "Shield Block",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "8Vma71iA20fzdi3s",
+    "slug": "shield-block",
+    "traits": {
+     "value": [
+      "champion",
+      "druid",
+      "exemplar",
+      "fighter",
+      "inventor"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "7dogJvyqEZc6X4Sg",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.jM72TjJ965jocBV8"
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "6gucLAcCLuEMTHyV",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Shield Block",
+   "system": {
+    "category": "general",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "shield-block",
+    "traits": {
+     "value": [
+      "general"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "8EOw9lDjWUTDFTgi",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.8Jdw4yAzWYylGePS"
+   },
+   "name": "Torch",
+   "system": {
+    "baseItem": null,
+    "containerId": "PtzSHcdBxGZq7WCw",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 1
+     }
+    },
+    "quantity": 5,
+    "size": "med",
+    "slug": "torch",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "8MpvI60ecSRl7lhz",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Absalom Lore",
+   "system": {
+    "proficient": {
+     "value": 1
+    },
+    "slug": null
+   },
+   "type": "lore"
+  },
+  {
+   "_id": "8Vma71iA20fzdi3s",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classes.Item.x8iwnpdLbfcoZkHA"
+   },
+   "name": "Champion",
+   "system": {
+    "hp": 10,
+    "keyAbility": {
+     "selected": "str",
+     "value": [
+      "dex",
+      "str"
+     ]
+    },
+    "slug": "champion"
+   },
+   "type": "class"
+  },
+  {
+   "_id": "9UpbwRyDxC6sEoaP",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.w2ENw2VMPcsbif8g"
+   },
+   "name": "Arrows",
+   "system": {
+    "baseItem": "arrows",
+    "containerId": null,
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "per": 10,
+     "value": {
+      "sp": 1
+     }
+    },
+    "quantity": 20,
+    "size": "med",
+    "slug": "arrows",
+    "traits": {
+     "value": [
+      "consumable"
+     ]
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "ammo"
+  },
+  {
+   "_id": "FGX3IHdm8EyaO98M",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.jDdOqFmZLwE4dblQ"
+   },
+   "name": "Pickpocket",
+   "system": {
+    "category": "skill",
+    "level": {
+     "value": 1
+    },
+    "location": "SgRI5fYWoxnoCnWy",
+    "slug": "pickpocket",
+    "traits": {
+     "value": [
+      "general",
+      "skill"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "Gf0tCdxB1PVIqYVN",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.zNN9212H2FGfM7VS"
+   },
+   "name": "Lay on Hands",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "PZwexFB6fnpgIWHq"
+    },
+    "slug": "lay-on-hands",
+    "traits": {
+     "value": [
+      "champion",
+      "focus",
+      "healing",
+      "manipulate",
+      "vitality"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "HqvlB0UWhWNdGQjt",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.B6B7tBWJSqOBz5zz"
+   },
+   "name": "Gold Pieces",
+   "system": {
+    "baseItem": null,
+    "category": "coin",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 1
+     }
+    },
+    "quantity": 2,
+    "size": "med",
+    "slug": "gold-pieces",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "treasure"
+  },
+  {
+   "_id": "JovSlwornJBavu3v",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.L9ZV076913otGtiB"
+   },
+   "name": "Rations",
+   "system": {
+    "baseItem": null,
+    "category": "other",
+    "containerId": "PtzSHcdBxGZq7WCw",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 4
+     }
+    },
+    "quantity": 2,
+    "size": "med",
+    "slug": "rations",
+    "traits": {
+     "value": []
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 7,
+     "value": 7
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "KbggvCVCidlwHKNX",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.UlIxxLm71UdRgCFE"
+   },
+   "name": "Flint and Steel",
+   "system": {
+    "baseItem": null,
+    "containerId": "PtzSHcdBxGZq7WCw",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "flint-and-steel",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "LVrz5miEve8xpNB6",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.peEXunfbSD8WcMFk"
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "iYbeybHkTDdOwGpL",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Justice",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "justice",
+    "traits": {
+     "value": [
+      "champion"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "MbzvRYDV9XGWJPrr",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.vLGDUFrg4yGzpTQX"
+   },
+   "name": "Repair Toolkit",
+   "system": {
+    "baseItem": null,
+    "containerId": "PtzSHcdBxGZq7WCw",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 2
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "repair-toolkit",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "OQ1dVDzAeHWOnn46",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.actionspf2e.Item.xjGwis0uaC2305pm"
+   },
+   "name": "Raise a Shield",
+   "system": {
+    "category": "defensive",
+    "slug": "raise-a-shield",
+    "traits": {
+     "value": [
+      "general"
+     ]
+    }
+   },
+   "type": "action"
+  },
+  {
+   "_id": "PZwexFB6fnpgIWHq",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Focus Spells",
+   "system": {
+    "ability": {
+     "value": "cha"
+    },
+    "prepared": {
+     "value": "focus"
+    },
+    "proficiency": {
+     "value": 1
+    },
+    "slots": {},
+    "slug": null,
+    "tradition": {
+     "value": "divine"
+    }
+   },
+   "type": "spellcastingEntry"
+  },
+  {
+   "_id": "PtzSHcdBxGZq7WCw",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.3lgwjrFEsQVKzhh7"
+   },
+   "name": "Backpack",
+   "system": {
+    "baseItem": null,
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "inSlot": true,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 1
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "backpack",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "backpack"
+  },
+  {
+   "_id": "Rq3QhgJNsHKezuQ0",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.5Ew82vBF9YfaiY9f"
+   },
+   "name": "Silver Pieces",
+   "system": {
+    "baseItem": null,
+    "category": "coin",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 1
+     }
+    },
+    "quantity": 3,
+    "size": "med",
+    "slug": "silver-pieces",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "treasure"
+  },
+  {
+   "_id": "SgRI5fYWoxnoCnWy",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.backgrounds.Item.moVRsnpjB5THCwxE"
+   },
+   "name": "Street Urchin",
+   "system": {
+    "boosts": {
+     "0": {
+      "selected": "con",
+      "value": [
+       "con",
+       "dex"
+      ]
+     },
+     "1": {
+      "selected": "cha",
+      "value": [
+       "cha",
+       "con",
+       "dex",
+       "int",
+       "str",
+       "wis"
+      ]
+     }
+    },
+    "slug": "street-urchin",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "background"
+  },
+  {
+   "_id": "WOcapydMP4fOWCCO",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.0x76o5OxgEmvqIDp"
+   },
+   "name": "Champion's Aura",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "8Vma71iA20fzdi3s",
+    "slug": "champions-aura",
+    "traits": {
+     "value": [
+      "champion"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "WTb3VDgG85c66wF8",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.81aHsD27HFGnq1Nt"
+   },
+   "name": "Soap",
+   "system": {
+    "baseItem": null,
+    "containerId": "PtzSHcdBxGZq7WCw",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 2
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "soap",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "XX78NwuXocjnZDOi",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.deities.Item.eErEiVmBqltYXFJ6"
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "fJgHlK8FNsePsm8s",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Iomedae",
+   "system": {
+    "category": "deity",
+    "slug": "iomedae"
+   },
+   "type": "deity"
+  },
+  {
+   "_id": "Y5sRGYEiGRElAchE",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.xShIDyydOMkGvGNb"
+   },
+   "name": "Chalk",
+   "system": {
+    "baseItem": null,
+    "category": "other",
+    "containerId": "PtzSHcdBxGZq7WCw",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "per": 10,
+     "value": {
+      "cp": 1
+     }
+    },
+    "quantity": 10,
+    "size": "med",
+    "slug": "chalk",
+    "traits": {
+     "value": []
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "YPogxDU3aukw4pcg",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.0x76o5OxgEmvqIDp"
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "fJgHlK8FNsePsm8s",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Champion's Aura",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "champions-aura",
+    "traits": {
+     "value": [
+      "champion"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "YmJaBI7Zc64UM3pE",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.hDLbR56Id2OtU318"
+   },
+   "name": "Elixir of Life (Minor)",
+   "system": {
+    "baseItem": null,
+    "category": "elixir",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 1
+    },
+    "price": {
+     "value": {
+      "gp": 3
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "elixir-of-life-minor",
+    "traits": {
+     "value": [
+      "alchemical",
+      "consumable",
+      "elixir",
+      "healing"
+     ]
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "aJOUK50aFb0q5AcF",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.FeBsYn2mHfMVDZvw"
+   },
+   "name": "Deific Weapon",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "8Vma71iA20fzdi3s",
+    "slug": "deific-weapon",
+    "traits": {
+     "value": [
+      "champion"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "fJgHlK8FNsePsm8s",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.ehL7mnkqxN5wIkgu"
+   },
+   "name": "Deity (Champion)",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "8Vma71iA20fzdi3s",
+    "slug": "deity-champion",
+    "traits": {
+     "value": [
+      "champion"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "i9En8UT9aYKM6jnz",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.actionspf2e.Item.EAP98XaChJEbgKcK"
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "LVrz5miEve8xpNB6",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Retributive Strike",
+   "system": {
+    "category": "offensive",
+    "slug": "retributive-strike",
+    "traits": {
+     "value": [
+      "champion",
+      "divine"
+     ]
+    }
+   },
+   "type": "action"
+  },
+  {
+   "_id": "iYbeybHkTDdOwGpL",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.D4k8wuq1ncHFCBZz"
+   },
+   "name": "Cause",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "8Vma71iA20fzdi3s",
+    "slug": "cause",
+    "traits": {
+     "value": [
+      "champion"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "jJpusMlpVxoZZVGW",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.FeBsYn2mHfMVDZvw"
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "fJgHlK8FNsePsm8s",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Deific Weapon",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "deific-weapon",
+    "traits": {
+     "value": [
+      "champion"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "mEnniAmzu7rZcK39",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.YMQr577asquZIP65"
+   },
+   "name": "Scale Mail",
+   "system": {
+    "acBonus": 3,
+    "baseItem": "scale-mail",
+    "category": "medium",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "inSlot": true,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 4
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 0,
+     "property": [],
+     "resilient": 0
+    },
+    "size": "med",
+    "slug": "scale-mail",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "armor"
+  },
+  {
+   "_id": "noCJzHmoWdBYtWt9",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.fyYnQf1NAx9fWFaS"
+   },
+   "name": "Rope",
+   "system": {
+    "baseItem": null,
+    "containerId": "PtzSHcdBxGZq7WCw",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "rope",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "oabU4aVd8yGCRPGa",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.VnPh324pKwd2ZB66"
+   },
+   "name": "Waterskin",
+   "system": {
+    "baseItem": null,
+    "containerId": "PtzSHcdBxGZq7WCw",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "waterskin",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "rSGaCJbxTNa8FKf4",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.ancestries.Item.IiG7DgeLWYrSNXuX"
+   },
+   "name": "Human",
+   "system": {
+    "boosts": {
+     "0": {
+      "selected": "str",
+      "value": [
+       "cha",
+       "con",
+       "dex",
+       "int",
+       "str",
+       "wis"
+      ]
+     },
+     "1": {
+      "selected": "cha",
+      "value": [
+       "str",
+       "dex",
+       "con",
+       "int",
+       "wis",
+       "cha"
+      ]
+     },
+     "2": {
+      "value": []
+     }
+    },
+    "hp": 8,
+    "size": "med",
+    "slug": "human",
+    "speed": 25,
+    "traits": {
+     "value": [
+      "human",
+      "humanoid"
+     ]
+    }
+   },
+   "type": "ancestry"
+  },
+  {
+   "_id": "sNAZT40Y64R9rFBO",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.fagzYdmfYyMQ6J77"
+   },
+   "name": "Bedroll",
+   "system": {
+    "baseItem": null,
+    "containerId": "PtzSHcdBxGZq7WCw",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 2
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "bedroll",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "v1TglYClNbKvS6fr",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.Yr9yCuJiAlFh3QEB"
+   },
+   "name": "Steel Shield",
+   "system": {
+    "acBonus": 2,
+    "baseItem": "steel-shield",
+    "containerId": null,
+    "equipped": {
+     "carryType": "held",
+     "handsHeld": 1,
+     "invested": null
+    },
+    "hp": {
+     "max": 20,
+     "value": 20
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 2
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "reinforcing": 0
+    },
+    "size": "med",
+    "slug": "steel-shield",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "shield"
+  },
+  {
+   "_id": "xNoakPRbRnpdNbUN",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.LJdbVTOZog39EEbi"
+   },
+   "name": "Longsword",
+   "system": {
+    "baseItem": "longsword",
+    "category": "martial",
+    "containerId": null,
+    "equipped": {
+     "carryType": "held",
+     "handsHeld": 1,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 1
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 0,
+     "property": [],
+     "striking": 0
+    },
+    "size": "med",
+    "slug": "longsword",
+    "traits": {
+     "value": [
+      "versatile-p"
+     ]
+    }
+   },
+   "type": "weapon"
+  },
+  {
+   "_id": "xXTjTbvNbDIn0iZC",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.hIgqLgH3YcLZBeoT"
+   },
+   "name": "Shortbow",
+   "system": {
+    "baseItem": "shortbow",
+    "category": "martial",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 3
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 0,
+     "property": [],
+     "striking": 0
+    },
+    "size": "med",
+    "slug": "shortbow",
+    "traits": {
+     "value": [
+      "deadly-d10"
+     ]
+    }
+   },
+   "type": "weapon"
+  }
+ ],
+ "name": "Seelah (Level 1)",
+ "system": {
+  "attributes": {
+   "hp": {
+    "temp": 0,
+    "value": 20
+   }
+  },
+  "build": {
+   "attributes": {
+    "boosts": {
+     "1": [
+      "cha",
+      "str",
+      "dex",
+      "con"
+     ]
+    }
+   }
+  },
+  "details": {
+   "keyability": {
+    "value": "str"
+   },
+   "languages": {
+    "value": [
+     "common",
+     "osiriani"
+    ]
+   },
+   "level": {
+    "value": 1
+   }
+  },
+  "resources": {
+   "focus": {
+    "value": 1
+   },
+   "heroPoints": {
+    "max": 3,
+    "value": 1
+   }
+  },
+  "skills": {
+   "acrobatics": {
+    "rank": 0
+   },
+   "arcana": {
+    "rank": 0
+   },
+   "athletics": {
+    "rank": 1
+   },
+   "crafting": {
+    "rank": 0
+   },
+   "deception": {
+    "rank": 0
+   },
+   "diplomacy": {
+    "rank": 1
+   },
+   "intimidation": {
+    "rank": 0
+   },
+   "medicine": {
+    "rank": 0
+   },
+   "nature": {
+    "rank": 0
+   },
+   "occultism": {
+    "rank": 0
+   },
+   "performance": {
+    "rank": 0
+   },
+   "religion": {
+    "rank": 0
+   },
+   "society": {
+    "rank": 1
+   },
+   "stealth": {
+    "rank": 1
+   },
+   "survival": {
+    "rank": 0
+   },
+   "thievery": {
+    "rank": 0
+   }
+  }
+ },
+ "type": "character"
+}

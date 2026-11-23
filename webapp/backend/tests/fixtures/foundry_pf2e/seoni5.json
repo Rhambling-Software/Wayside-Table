@@ -1,0 +1,1939 @@
+{
+ "_id": "Pgwirgn9Jm9SSIAB",
+ "items": [
+  {
+   "_id": "07a5UYslrLRUEhv1",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Arcane Focus Spells",
+   "system": {
+    "ability": {
+     "value": "cha"
+    },
+    "prepared": {
+     "flexible": false,
+     "value": "focus"
+    },
+    "proficiency": {
+     "value": 0
+    },
+    "slots": {},
+    "slug": null,
+    "tradition": {
+     "value": "arcane"
+    }
+   },
+   "type": "spellcastingEntry"
+  },
+  {
+   "_id": "08xe6gxwDe2KQEho",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.3lgwjrFEsQVKzhh7"
+   },
+   "name": "Backpack",
+   "system": {
+    "baseItem": null,
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "inSlot": true,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 1
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "backpack",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "backpack"
+  },
+  {
+   "_id": "0btSEGt3I38H501B",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.DBWfPOYZaupwo3rz"
+   },
+   "name": "Adaptive Adept",
+   "system": {
+    "category": "ancestry",
+    "level": {
+     "value": 5
+    },
+    "location": "ancestry-5",
+    "slug": "adaptive-adept",
+    "traits": {
+     "value": [
+      "human"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "21DMdLbqKnHb9a2n",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.gpzpAAAJ1Lza2JVl"
+   },
+   "name": "Detect Magic",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "detect-magic",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "detection",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "3RU9OjhDnlTiJSle",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.IxhGEKl63R4QBvkj"
+   },
+   "name": "Frostbite",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "frostbite",
+    "traits": {
+     "value": [
+      "cantrip",
+      "cold",
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "7kQYWIzykMdsTkTc",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.W6Gl9ePmItfDHji0"
+   },
+   "name": "Assurance (Arcana)",
+   "system": {
+    "category": "skill",
+    "level": {
+     "value": 1
+    },
+    "location": "skill-4",
+    "slug": "assurance",
+    "traits": {
+     "value": [
+      "fortune",
+      "general",
+      "skill"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "809AN6u49OeZhyYk",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.R8bqnYiThB6MYTxD"
+   },
+   "name": "Phantom Pain",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "heightenedLevel": 1,
+     "value": "w7OYrh9Bv5lUka8T"
+    },
+    "slug": "phantom-pain",
+    "traits": {
+     "value": [
+      "concentrate",
+      "illusion",
+      "manipulate",
+      "mental",
+      "nonlethal"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "8E9LN7kl4YCjQFfI",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Hills Lore",
+   "system": {
+    "proficient": {
+     "value": 1
+    },
+    "slug": null
+   },
+   "type": "lore"
+  },
+  {
+   "_id": "91g5xFuGMAuxaxwA",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.heritages.Item.zVf0Hlp5xG0Q7kmc"
+   },
+   "name": "Skilled Heritage",
+   "system": {
+    "slug": "skilled-heritage",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "heritage"
+  },
+  {
+   "_id": "C8yQrpD2bLxxjPxT",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.dDIPA1WE9ESF67EB"
+   },
+   "name": "Explorer's Clothing",
+   "system": {
+    "acBonus": 0,
+    "baseItem": "explorers-clothing",
+    "category": "unarmored",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "inSlot": true,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 1
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 0,
+     "property": [],
+     "resilient": 0
+    },
+    "size": "med",
+    "slug": "explorers-clothing",
+    "traits": {
+     "value": [
+      "comfort"
+     ]
+    }
+   },
+   "type": "armor"
+  },
+  {
+   "_id": "CXTpmCtfLPBwRQiO",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.Dvz54d6aPhjsmUux"
+   },
+   "name": "Lie to Me",
+   "system": {
+    "category": "skill",
+    "level": {
+     "value": 1
+    },
+    "location": "skill-2",
+    "slug": "lie-to-me",
+    "traits": {
+     "value": [
+      "general",
+      "skill"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "CZAqZnT4bVI4mwI6",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.yBvGqA6Edp6ImaR3"
+   },
+   "name": "Sorcerous Potency",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "EGTS5G5H2fPEEreB",
+    "slug": "sorcerous-potency",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "D37OioeOD7KdPEDN",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.9AAkVUCwF6WVNNY2"
+   },
+   "name": "Lightning Bolt",
+   "system": {
+    "level": {
+     "value": 3
+    },
+    "location": {
+     "heightenedLevel": 3,
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "lightning-bolt",
+    "traits": {
+     "value": [
+      "concentrate",
+      "electricity",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "EGTS5G5H2fPEEreB",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classes.Item.15Yc1r6s9CEhSTMe"
+   },
+   "name": "Sorcerer",
+   "system": {
+    "hp": 6,
+    "keyAbility": {
+     "value": [
+      "cha"
+     ]
+    },
+    "slug": "sorcerer",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "class"
+  },
+  {
+   "_id": "Fc9iOJcgZ0yWX7XZ",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.ZEtJJ5UOlV5oTWWp"
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "pILQimPAF4u77FqX",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Bloodline: Imperial",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "bloodline-imperial",
+    "traits": {
+     "value": [
+      "sorcerer"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "JDTKPJAGkM33ZsNy",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.thAHF1zxNplLCJPO"
+   },
+   "name": "Caustic Blast",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "caustic-blast",
+    "traits": {
+     "value": [
+      "acid",
+      "cantrip",
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "JaNWCt5DWc6TcYRC",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.TZUskLT7yvP7N2co"
+   },
+   "name": "Elixir of Life (Lesser)",
+   "system": {
+    "baseItem": null,
+    "category": "elixir",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 5
+    },
+    "price": {
+     "value": {
+      "gp": 30
+     }
+    },
+    "quantity": 2,
+    "size": "med",
+    "slug": "elixir-of-life-lesser",
+    "traits": {
+     "value": [
+      "alchemical",
+      "consumable",
+      "elixir",
+      "healing"
+     ]
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "LlYpQtJJJGFb1jri",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.FVjTuBCIefAgloUU"
+   },
+   "name": "Staff",
+   "system": {
+    "baseItem": "staff",
+    "category": "simple",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {}
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 0,
+     "property": [],
+     "striking": 0
+    },
+    "size": "med",
+    "slug": "staff",
+    "traits": {
+     "value": [
+      "monk",
+      "two-hand-d8"
+     ]
+    }
+   },
+   "type": "weapon"
+  },
+  {
+   "_id": "M2jtxwIHk6wqpqV7",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.Gb7SeieEvd0pL2Eh"
+   },
+   "name": "Sure Strike",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "heightenedLevel": 1,
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "sure-strike",
+    "traits": {
+     "value": [
+      "concentrate",
+      "fortune"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "OJXKpIGAZR9aDzFR",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.UlIxxLm71UdRgCFE"
+   },
+   "name": "Flint and Steel",
+   "system": {
+    "baseItem": null,
+    "containerId": "08xe6gxwDe2KQEho",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "flint-and-steel",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "OvaSzZzQLpFFKzpK",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.X9tKWtQrAcmn26Nv"
+   },
+   "name": "Adapted Cantrip",
+   "system": {
+    "category": "ancestry",
+    "level": {
+     "value": 1
+    },
+    "location": "ancestry-1",
+    "slug": "adapted-cantrip",
+    "traits": {
+     "value": [
+      "human"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "P9l1N4ltNlVvQIKI",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.RA7VKcen3p56rVyZ"
+   },
+   "name": "Forbidding Ward",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "forbidding-ward",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "Q9lwDxFyASMeelVt",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.zrSOBBQZoeewqkUk"
+   },
+   "name": "Blood Rising",
+   "system": {
+    "category": "class",
+    "level": {
+     "value": 1
+    },
+    "location": "class-2",
+    "slug": "blood-rising",
+    "traits": {
+     "value": [
+      "sorcerer"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "Qu3wVBpGHrIvnSZw",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.9HpwDN4MYQJnW0LG"
+   },
+   "name": "Dispel Magic",
+   "system": {
+    "level": {
+     "value": 2
+    },
+    "location": {
+     "heightenedLevel": 2,
+     "signature": true,
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "dispel-magic",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "Qwi2pZntKEzMHPUV",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.lURKSJZAGKVD6cH9"
+   },
+   "name": "Spell Repertoire",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "EGTS5G5H2fPEEreB",
+    "slug": "spell-repertoire",
+    "traits": {
+     "value": [
+      "bard",
+      "oracle",
+      "psychic",
+      "sorcerer",
+      "summoner"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "RR2Pqzb4Zso1rwVZ",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.B6B7tBWJSqOBz5zz"
+   },
+   "name": "Gold Pieces",
+   "system": {
+    "baseItem": null,
+    "category": "coin",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 1
+     }
+    },
+    "quantity": 2,
+    "size": "med",
+    "slug": "gold-pieces",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "treasure"
+  },
+  {
+   "_id": "RWIrhJFzCApPZXq9",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.fagzYdmfYyMQ6J77"
+   },
+   "name": "Bedroll",
+   "system": {
+    "baseItem": null,
+    "containerId": "08xe6gxwDe2KQEho",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 2
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "bedroll",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "RZrBgXYwimgNMjSR",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.VKRjmXxBFLrJK01c"
+   },
+   "name": "Signature Spells",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 3
+    },
+    "location": "EGTS5G5H2fPEEreB",
+    "slug": "signature-spells",
+    "traits": {
+     "value": [
+      "bard",
+      "oracle",
+      "psychic",
+      "sorcerer"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "SUWI62ZhDxDE2GaY",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.2ZdHjnpEQJuqOYSG"
+   },
+   "name": "Floating Flame",
+   "system": {
+    "level": {
+     "value": 2
+    },
+    "location": {
+     "heightenedLevel": 2,
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "floating-flame",
+    "traits": {
+     "value": [
+      "concentrate",
+      "fire",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "SUiNgxFYWiKaRG5e",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.deoHKUzpzT7iwWhL"
+   },
+   "name": "Counterspell (Spontaneous)",
+   "system": {
+    "category": "class",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "counterspell-spontaneous",
+    "traits": {
+     "value": [
+      "sorcerer"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "Sf9yLAxZqWfaWcs7",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.Ti4gWILk69LPxKuU"
+   },
+   "name": "Candle",
+   "system": {
+    "baseItem": null,
+    "category": "other",
+    "containerId": "08xe6gxwDe2KQEho",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "per": 10,
+     "value": {
+      "cp": 1
+     }
+    },
+    "quantity": 10,
+    "size": "med",
+    "slug": "candle",
+    "traits": {
+     "value": []
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "TJKGT3lIlSZ50bvk",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.AmP0qu7c5dlBSath"
+   },
+   "name": "Toughness",
+   "system": {
+    "category": "general",
+    "level": {
+     "value": 1
+    },
+    "location": "general-3",
+    "slug": "toughness",
+    "traits": {
+     "value": [
+      "general"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "UD5ZQji3i6eC98xO",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Arcane Spontaneous Spells",
+   "system": {
+    "ability": {
+     "value": "cha"
+    },
+    "prepared": {
+     "flexible": false,
+     "value": "spontaneous"
+    },
+    "proficiency": {
+     "value": 0
+    },
+    "slots": {
+     "slot1": {
+      "max": 4,
+      "value": 4
+     },
+     "slot2": {
+      "max": 4,
+      "value": 4
+     },
+     "slot3": {
+      "max": 3,
+      "value": 3
+     }
+    },
+    "slug": null,
+    "tradition": {
+     "value": "arcane"
+    }
+   },
+   "type": "spellcastingEntry"
+  },
+  {
+   "_id": "UODEHgISnMXWLwdq",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.62nnVQvGhoVLLl2K"
+   },
+   "name": "Crossbow",
+   "system": {
+    "baseItem": "crossbow",
+    "category": "simple",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 3
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 0,
+     "property": [],
+     "striking": 0
+    },
+    "size": "med",
+    "slug": "crossbow",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "weapon"
+  },
+  {
+   "_id": "UkkQyZL6WQ8j0rDb",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.D442XMADp01qJ7Cs"
+   },
+   "name": "Mindlink",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "heightenedLevel": 1,
+     "value": "w7OYrh9Bv5lUka8T"
+    },
+    "slug": "mindlink",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate",
+      "mental"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "VEBaV4UNwyECDDOh",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.ktjFOp3U0wQD9t0Z"
+   },
+   "name": "Antidote (Lesser)",
+   "system": {
+    "baseItem": null,
+    "category": "elixir",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 1
+    },
+    "price": {
+     "value": {
+      "gp": 3
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "antidote-lesser",
+    "traits": {
+     "value": [
+      "alchemical",
+      "consumable",
+      "elixir",
+      "healing"
+     ]
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "WAMrJpUYpqmPQFJh",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.0qaqksrGGDj74HXE"
+   },
+   "name": "Revealing Light",
+   "system": {
+    "level": {
+     "value": 2
+    },
+    "location": {
+     "heightenedLevel": 2,
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "revealing-light",
+    "traits": {
+     "value": [
+      "concentrate",
+      "light",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "XYKH8EdYXtz4HAjV",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.nA1yG3NJFK6pFE0a"
+   },
+   "name": "Tap into Blood",
+   "system": {
+    "category": "class",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "tap-into-blood",
+    "traits": {
+     "value": [
+      "concentrate",
+      "sorcerer"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "Xm4Rowu44Ov37DHp",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.Qw3fnUlaUbnn7ipC"
+   },
+   "name": "Prestidigitation",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "prestidigitation",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "YaLEMJN5VCPWvCzZ",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.AITVZmakiu3RgfKo"
+   },
+   "name": "Bolts",
+   "system": {
+    "baseItem": "bolts",
+    "containerId": null,
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "per": 10,
+     "value": {
+      "sp": 1
+     }
+    },
+    "quantity": 10,
+    "size": "med",
+    "slug": "bolts",
+    "traits": {
+     "value": [
+      "consumable"
+     ]
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "ammo"
+  },
+  {
+   "_id": "a9vVIyvuuXj6RhDu",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.tWBK7Zbt80JlPryC"
+   },
+   "name": "Bespell Strikes",
+   "system": {
+    "category": "class",
+    "level": {
+     "value": 4
+    },
+    "location": "class-4",
+    "slug": "bespell-strikes",
+    "traits": {
+     "value": [
+      "oracle",
+      "sorcerer",
+      "wizard"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "aGdOiz8p0TZSWEY0",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.xwiZBOjispKVZzGA"
+   },
+   "name": "Mentalist's Staff",
+   "system": {
+    "baseItem": "staff",
+    "category": "simple",
+    "containerId": null,
+    "equipped": {
+     "carryType": "held",
+     "handsHeld": 2,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 4
+    },
+    "price": {
+     "value": {
+      "gp": 90
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 1,
+     "property": [],
+     "striking": 0
+    },
+    "size": "med",
+    "slug": "mentalists-staff",
+    "traits": {
+     "value": [
+      "magical",
+      "staff",
+      "two-hand-d8"
+     ]
+    }
+   },
+   "type": "weapon"
+  },
+  {
+   "_id": "bFdbyI1suTbkBXsY",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.gKKqvLohtrSJj3BM"
+   },
+   "name": "Force Barrage",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "heightenedLevel": 1,
+     "signature": false,
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "force-barrage",
+    "traits": {
+     "value": [
+      "concentrate",
+      "force",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "bofgiv1x2pcrw4e4",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.backgrounds.Item.8UXahQfkP9GZ1TNW"
+   },
+   "name": "Nomad",
+   "system": {
+    "boosts": {
+     "0": {
+      "selected": "wis",
+      "value": [
+       "con",
+       "wis"
+      ]
+     },
+     "1": {
+      "selected": "cha",
+      "value": [
+       "cha",
+       "con",
+       "dex",
+       "int",
+       "str",
+       "wis"
+      ]
+     }
+    },
+    "slug": "nomad",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "background"
+  },
+  {
+   "_id": "cR8ffndbu8GLeaDN",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.W6Gl9ePmItfDHji0"
+   },
+   "name": "Assurance (Survival)",
+   "system": {
+    "category": "skill",
+    "level": {
+     "value": 1
+    },
+    "location": "bofgiv1x2pcrw4e4",
+    "slug": "assurance",
+    "traits": {
+     "value": [
+      "fortune",
+      "general",
+      "skill"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "dBaQ2GfimUJSXPdB",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.ancestries.Item.IiG7DgeLWYrSNXuX"
+   },
+   "name": "Human",
+   "system": {
+    "boosts": {
+     "0": {
+      "selected": "dex",
+      "value": [
+       "cha",
+       "con",
+       "dex",
+       "int",
+       "str",
+       "wis"
+      ]
+     },
+     "1": {
+      "selected": "cha",
+      "value": [
+       "str",
+       "dex",
+       "con",
+       "int",
+       "wis",
+       "cha"
+      ]
+     },
+     "2": {
+      "value": []
+     }
+    },
+    "hp": 8,
+    "size": "med",
+    "slug": "human",
+    "speed": 25,
+    "traits": {
+     "value": [
+      "human",
+      "humanoid"
+     ]
+    }
+   },
+   "type": "ancestry"
+  },
+  {
+   "_id": "dgAxX5iVJqM0Ye6C",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.k34hDOfIIMAxNL4a"
+   },
+   "name": "Grim Tendrils",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "heightenedLevel": 1,
+     "signature": true,
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "grim-tendrils",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate",
+      "void"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "edYp795A5MIszwMI",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.szIyEsvihc5e1w8n"
+   },
+   "name": "Soothe",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "heightenedLevel": 1,
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "soothe",
+    "traits": {
+     "value": [
+      "concentrate",
+      "emotion",
+      "healing",
+      "manipulate",
+      "mental"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "ewWWCHyVogbM6IJt",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.L9ZV076913otGtiB"
+   },
+   "name": "Rations",
+   "system": {
+    "baseItem": null,
+    "category": "other",
+    "containerId": "08xe6gxwDe2KQEho",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 4
+     }
+    },
+    "quantity": 3,
+    "size": "med",
+    "slug": "rations",
+    "traits": {
+     "value": []
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 7,
+     "value": 7
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "jvXekPguhsaEDuYs",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.5Ew82vBF9YfaiY9f"
+   },
+   "name": "Silver Pieces",
+   "system": {
+    "baseItem": null,
+    "category": "coin",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 1
+     }
+    },
+    "quantity": 5,
+    "size": "med",
+    "slug": "silver-pieces",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "treasure"
+  },
+  {
+   "_id": "kWWV2gG2w8TriW6d",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.gmnx7e1g08bppbqt"
+   },
+   "name": "Sorcerer Spellcasting",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "EGTS5G5H2fPEEreB",
+    "slug": "sorcerer-spellcasting",
+    "traits": {
+     "value": [
+      "sorcerer"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "l8sA2adip4zsmMOW",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.dtOUkMC57izf93z5"
+   },
+   "name": "Ancestral Memories",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "07a5UYslrLRUEhv1"
+    },
+    "slug": "ancestral-memories",
+    "traits": {
+     "value": [
+      "concentrate",
+      "focus",
+      "sorcerer"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "mO0JO3CSh5tg1VtI",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.UKsIOWmMx4hSpafl"
+   },
+   "name": "Dizzying Colors",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "heightenedLevel": 1,
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "dizzying-colors",
+    "traits": {
+     "value": [
+      "concentrate",
+      "illusion",
+      "incapacitation",
+      "manipulate",
+      "visual"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "n3kJmpw7iZe7BY09",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.o6YCGx4lycsYpww4"
+   },
+   "name": "Haste",
+   "system": {
+    "level": {
+     "value": 3
+    },
+    "location": {
+     "heightenedLevel": 3,
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "haste",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "pDRL7yVpshNkORXW",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.4gBIw4IDrSfFHik4"
+   },
+   "name": "Daze",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "w7OYrh9Bv5lUka8T"
+    },
+    "slug": "daze",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "manipulate",
+      "mental",
+      "nonlethal"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "pILQimPAF4u77FqX",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.2goYo6VNbwC6aKF1"
+   },
+   "name": "Bloodline",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "EGTS5G5H2fPEEreB",
+    "slug": "bloodline",
+    "traits": {
+     "value": [
+      "sorcerer"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "tlFxo9ZEQ1pAnx9w",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.5KobTMrZeZxuXMgl"
+   },
+   "name": "Gecko Grip",
+   "system": {
+    "level": {
+     "value": 2
+    },
+    "location": {
+     "heightenedLevel": 2,
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "gecko-grip",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "u0nZ2dBd1lmGm5tg",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.QJb8S927Yj81EgHH"
+   },
+   "name": "Writing Set",
+   "system": {
+    "baseItem": null,
+    "containerId": "08xe6gxwDe2KQEho",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 1
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "writing-set",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "vdsjL23qHL5rbvTg",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.H6ziAPvCipTPG8SH"
+   },
+   "name": "Bloodline Spells",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "EGTS5G5H2fPEEreB",
+    "slug": "bloodline-spells",
+    "traits": {
+     "value": [
+      "sorcerer"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "vjmUlShKbcioatoV",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.VnPh324pKwd2ZB66"
+   },
+   "name": "Waterskin",
+   "system": {
+    "baseItem": null,
+    "containerId": "08xe6gxwDe2KQEho",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "waterskin",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "w7OYrh9Bv5lUka8T",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Arcane Spontaneous Spells",
+   "system": {
+    "ability": {
+     "value": "cha"
+    },
+    "prepared": {
+     "value": "spontaneous"
+    },
+    "proficiency": {
+     "slug": "",
+     "value": 1
+    },
+    "slots": {
+     "slot1": {
+      "max": 3,
+      "value": 3
+     }
+    },
+    "slug": null,
+    "tradition": {
+     "value": "arcane"
+    }
+   },
+   "type": "spellcastingEntry"
+  },
+  {
+   "_id": "xJco8KLZ585fpSS5",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.70jqXP2eS4tRZ0Ok"
+   },
+   "name": "Magical Fortitude",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 5
+    },
+    "location": "EGTS5G5H2fPEEreB",
+    "slug": "magical-fortitude",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "yte8aMJxp3i4Lvsz",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.TVKNbcgTee19PXZR"
+   },
+   "name": "Shield",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "shield",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "force"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "yymd42ppVcOHBFYG",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.SswqJqeAWGtX3tTF"
+   },
+   "name": "Mage's Hat",
+   "system": {
+    "baseItem": null,
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "inSlot": true,
+     "invested": true
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 3
+    },
+    "price": {
+     "value": {
+      "gp": 50
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "mages-hat",
+    "traits": {
+     "value": [
+      "arcane",
+      "invested"
+     ]
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "zkHgk2wYYPQOEXSv",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.gPvtmKMRpg9I9D7H"
+   },
+   "name": "Earthbind",
+   "system": {
+    "level": {
+     "value": 3
+    },
+    "location": {
+     "heightenedLevel": 3,
+     "value": "UD5ZQji3i6eC98xO"
+    },
+    "slug": "earthbind",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  }
+ ],
+ "name": "Seoni (Level 5)",
+ "system": {
+  "attributes": {
+   "hp": {
+    "temp": 0,
+    "value": 53
+   }
+  },
+  "build": {
+   "attributes": {
+    "boosts": {
+     "1": [
+      "dex",
+      "int",
+      "con",
+      "cha"
+     ],
+     "5": [
+      "cha",
+      "wis",
+      "con",
+      "dex"
+     ]
+    }
+   }
+  },
+  "details": {
+   "keyability": {
+    "value": "str"
+   },
+   "languages": {
+    "value": [
+     "draconic",
+     "vudrani"
+    ]
+   },
+   "level": {
+    "value": 5
+   }
+  },
+  "resources": {
+   "focus": {
+    "value": 1
+   },
+   "heroPoints": {
+    "max": 3,
+    "value": 1
+   }
+  },
+  "skills": {
+   "acrobatics": {
+    "rank": 0
+   },
+   "arcana": {
+    "rank": 2
+   },
+   "athletics": {
+    "rank": 0
+   },
+   "crafting": {
+    "rank": 1
+   },
+   "deception": {
+    "rank": 2
+   },
+   "diplomacy": {
+    "rank": 1
+   },
+   "intimidation": {
+    "rank": 1
+   },
+   "medicine": {
+    "rank": 0
+   },
+   "nature": {
+    "rank": 0
+   },
+   "occultism": {
+    "rank": 0
+   },
+   "performance": {
+    "rank": 0
+   },
+   "religion": {
+    "rank": 0
+   },
+   "society": {
+    "rank": 0
+   },
+   "stealth": {
+    "rank": 0
+   },
+   "survival": {
+    "rank": 0
+   },
+   "thievery": {
+    "rank": 0
+   }
+  }
+ },
+ "type": "character"
+}

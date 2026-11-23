@@ -1,0 +1,2269 @@
+{
+ "_id": "LuSYDwJDljws2IR3",
+ "items": [
+  {
+   "_id": "0cj4yxFbmLXwZh2R",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.YMQr577asquZIP65"
+   },
+   "name": "Scale Mail",
+   "system": {
+    "acBonus": 3,
+    "baseItem": "scale-mail",
+    "category": "medium",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "inSlot": true,
+     "invested": true
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 4
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 1,
+     "property": [],
+     "resilient": 0
+    },
+    "size": "med",
+    "slug": "scale-mail",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "armor"
+  },
+  {
+   "_id": "1GKZfRk0vPkCAGU9",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Divine Font (Healing)",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "n0WxcFdCSUTTXxsc",
+    "slug": "divine-font",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "1V36vjpzh6RPdmwd",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Versatile Human",
+   "system": {
+    "slug": "versatile-human",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "heritage"
+  },
+  {
+   "_id": "1xy1yJBR6T2TKk3w",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.xShIDyydOMkGvGNb"
+   },
+   "name": "Chalk",
+   "system": {
+    "baseItem": null,
+    "category": "other",
+    "containerId": "Z81ram2Iy3rw3Tfv",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "per": 10,
+     "value": {
+      "cp": 1
+     }
+    },
+    "quantity": 10,
+    "size": "med",
+    "slug": "chalk",
+    "traits": {
+     "value": []
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "2o6O77gGSGSkd7JZ",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Deity (Sarenrae)",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "n0WxcFdCSUTTXxsc",
+    "slug": "deity",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "4FYwhlwarI16zMnH",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Heroism",
+   "system": {
+    "level": {
+     "value": 3
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "heroism",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate",
+      "mental"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "4fJX6zKVpaFmKKBR",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "1V36vjpzh6RPdmwd",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Armor Proficiency (Light)",
+   "system": {
+    "category": "general",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "armor-proficiency",
+    "traits": {
+     "value": [
+      "general"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "56JUzOsJdjeF6GRF",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Divine Font (Healing)",
+   "system": {
+    "ability": {
+     "value": "wis"
+    },
+    "prepared": {
+     "value": "prepared"
+    },
+    "proficiency": {
+     "value": 1
+    },
+    "slots": {
+     "slot3": {
+      "prepared": [
+       {
+        "id": "EjaZK2YL8pbiA4Be"
+       },
+       {
+        "id": "EjaZK2YL8pbiA4Be"
+       },
+       {
+        "id": "EjaZK2YL8pbiA4Be"
+       },
+       {
+        "id": "EjaZK2YL8pbiA4Be"
+       },
+       {
+        "id": "EjaZK2YL8pbiA4Be"
+       }
+      ]
+     },
+     "slot4": {
+      "max": 5,
+      "prepared": [
+       {
+        "id": "EjaZK2YL8pbiA4Be"
+       },
+       {
+        "id": "EjaZK2YL8pbiA4Be"
+       },
+       {
+        "id": "EjaZK2YL8pbiA4Be"
+       },
+       {
+        "id": "EjaZK2YL8pbiA4Be"
+       },
+       {
+        "id": "EjaZK2YL8pbiA4Be"
+       }
+      ]
+     }
+    },
+    "slug": null,
+    "tradition": {
+     "value": "divine"
+    }
+   },
+   "type": "spellcastingEntry"
+  },
+  {
+   "_id": "5dXC7C0P00Maikz5",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.L9ZV076913otGtiB"
+   },
+   "name": "Rations",
+   "system": {
+    "baseItem": null,
+    "category": "other",
+    "containerId": "Z81ram2Iy3rw3Tfv",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 4
+     }
+    },
+    "quantity": 2,
+    "size": "med",
+    "slug": "rations",
+    "traits": {
+     "value": []
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 7,
+     "value": 7
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "5vv7yZt6bSzVIAYc",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "h29OAEBJrCuyR56j",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Third Doctrine (Cloistered Cleric)",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 7
+    },
+    "location": null,
+    "slug": "third-doctrine-cloistered-cleric",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "7C5NqvSVBgaHIwVi",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.SGkOHFyBbzWdBk8D"
+   },
+   "name": "Healer's Toolkit (Expanded)",
+   "system": {
+    "baseItem": null,
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 3
+    },
+    "price": {
+     "value": {
+      "gp": 50
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "healers-toolkit-expanded",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "7FftquZrDj3UChXn",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Armor Proficiency (Medium)",
+   "system": {
+    "category": "general",
+    "level": {
+     "value": 1
+    },
+    "location": "general-3",
+    "slug": "armor-proficiency",
+    "traits": {
+     "value": [
+      "general"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "98z4PnpVZLlZBlMG",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Cleanse Affliction",
+   "system": {
+    "level": {
+     "value": 2
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "cleanse-affliction",
+    "traits": {
+     "value": [
+      "concentrate",
+      "healing",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "9bcum35M65atsRXj",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Dispel Magic",
+   "system": {
+    "level": {
+     "value": 2
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "dispel-magic",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "9mCFAyPeIIwXjVFI",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.UlIxxLm71UdRgCFE"
+   },
+   "name": "Flint and Steel",
+   "system": {
+    "baseItem": null,
+    "containerId": "Z81ram2Iy3rw3Tfv",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "flint-and-steel",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "AeyVOdOygbZqdw8n",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.VnPh324pKwd2ZB66"
+   },
+   "name": "Waterskin",
+   "system": {
+    "baseItem": null,
+    "containerId": "Z81ram2Iy3rw3Tfv",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "waterskin",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "BirykXbu1EIaaX66",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "2o6O77gGSGSkd7JZ",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Sarenrae",
+   "system": {
+    "category": "deity",
+    "slug": "sarenrae"
+   },
+   "type": "deity"
+  },
+  {
+   "_id": "CpcTGfkN7cXZH1Ig",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Acolyte",
+   "system": {
+    "boosts": {
+     "0": {
+      "selected": "wis",
+      "value": [
+       "int",
+       "wis"
+      ]
+     },
+     "1": {
+      "selected": "cha",
+      "value": [
+       "cha",
+       "con",
+       "dex",
+       "int",
+       "str",
+       "wis"
+      ]
+     }
+    },
+    "slug": "acolyte",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "background"
+  },
+  {
+   "_id": "DwgNFUdolamP5xfP",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.upzjwQ96cZG0Xlmx"
+   },
+   "name": "Religious Symbol (Silver)",
+   "system": {
+    "baseItem": null,
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 2
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "religious-symbol-silver",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "EjaZK2YL8pbiA4Be",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Heal",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "56JUzOsJdjeF6GRF"
+    },
+    "slug": "heal",
+    "traits": {
+     "value": [
+      "healing",
+      "manipulate",
+      "vitality"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "FQOFuy6JLioGWkh8",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Crisis of Faith",
+   "system": {
+    "level": {
+     "value": 3
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "crisis-of-faith",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate",
+      "mental"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "GFD0WwgN3dgcB2zF",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Human",
+   "system": {
+    "boosts": {
+     "0": {
+      "selected": "str",
+      "value": [
+       "cha",
+       "con",
+       "dex",
+       "int",
+       "str",
+       "wis"
+      ]
+     },
+     "1": {
+      "selected": "wis",
+      "value": [
+       "str",
+       "dex",
+       "con",
+       "int",
+       "wis",
+       "cha"
+      ]
+     },
+     "2": {
+      "value": []
+     }
+    },
+    "hp": 8,
+    "size": "med",
+    "slug": "human",
+    "speed": 25,
+    "traits": {
+     "value": [
+      "human",
+      "humanoid"
+     ]
+    }
+   },
+   "type": "ancestry"
+  },
+  {
+   "_id": "GcbYk38vkXTBtmlh",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "HSBeT5RJAUeInG8t",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Second Doctrine (Cloistered Cleric)",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 3
+    },
+    "location": null,
+    "slug": "second-doctrine-cloistered-cleric",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "GxhmEhYfMe78gFEr",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Stabilize",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "stabilize",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "healing",
+      "manipulate",
+      "vitality"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "HSBeT5RJAUeInG8t",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Second Doctrine",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 3
+    },
+    "location": "n0WxcFdCSUTTXxsc",
+    "slug": "second-doctrine",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "HZpYpU6ij1lBegKB",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Doctrine",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "n0WxcFdCSUTTXxsc",
+    "slug": "doctrine",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "Joe1LUGAgvzVq81e",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Wand of Resist Energy (Rank 2)",
+   "system": {
+    "baseItem": null,
+    "category": "wand",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn"
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 5
+    },
+    "price": {
+     "value": {
+      "gp": 160
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "magic-wand-2nd-rank-spell",
+    "traits": {
+     "value": [
+      "concentrate",
+      "magical",
+      "manipulate",
+      "wand"
+     ]
+    },
+    "uses": {
+     "autoDestroy": false,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "JydGFuxlr6YzD08B",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Fire Ray",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "cCpv2On41fT9Ar9X"
+    },
+    "slug": "fire-ray",
+    "traits": {
+     "value": [
+      "attack",
+      "cleric",
+      "concentrate",
+      "fire",
+      "focus",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "K3a699xVPhn9EK7P",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Bless",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "bless",
+    "traits": {
+     "value": [
+      "aura",
+      "concentrate",
+      "manipulate",
+      "mental"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "Kf9Fu77b4kHAwSUm",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.grmaV4GdoGD7sKbn"
+   },
+   "name": "Scimitar",
+   "system": {
+    "baseItem": "scimitar",
+    "category": "martial",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 1
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 1,
+     "property": [],
+     "striking": 0
+    },
+    "size": "med",
+    "slug": "scimitar",
+    "traits": {
+     "value": [
+      "forceful",
+      "sweep"
+     ]
+    }
+   },
+   "type": "weapon"
+  },
+  {
+   "_id": "LgaA3J1gogIS9Jpa",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Daze",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "daze",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "manipulate",
+      "mental",
+      "nonlethal"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "MMzLCr4ed8nfmXx0",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.lzJ8AVhRcbFul5fh"
+   },
+   "name": "Copper Pieces",
+   "system": {
+    "baseItem": null,
+    "category": "coin",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn"
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "per": 1,
+     "value": {
+      "cp": 1
+     }
+    },
+    "quantity": 9,
+    "size": "med",
+    "slug": "copper-pieces",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "treasure"
+  },
+  {
+   "_id": "MetJbxHe8EOTin6k",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.UCH4myuFnokGv0vF"
+   },
+   "name": "Sling",
+   "system": {
+    "baseItem": "sling",
+    "category": "simple",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {}
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 1,
+     "property": [],
+     "striking": 0
+    },
+    "size": "med",
+    "slug": "sling",
+    "traits": {
+     "value": [
+      "propulsive"
+     ]
+    }
+   },
+   "type": "weapon"
+  },
+  {
+   "_id": "MyKLWrqbXJXHheIm",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Cooperative Nature",
+   "system": {
+    "category": "ancestry",
+    "level": {
+     "value": 1
+    },
+    "location": "ancestry-5",
+    "slug": "cooperative-nature",
+    "traits": {
+     "value": [
+      "human"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "N5di0WNSKkTzLuL1",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Communal Healing",
+   "system": {
+    "category": "class",
+    "level": {
+     "value": 2
+    },
+    "location": "class-4",
+    "slug": "communal-healing",
+    "traits": {
+     "value": [
+      "cleric",
+      "healing",
+      "vitality"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "NICbcQCAtMECGzGC",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Battle Medicine",
+   "system": {
+    "category": "skill",
+    "level": {
+     "value": 1
+    },
+    "location": "skill-4",
+    "slug": "battle-medicine",
+    "traits": {
+     "value": [
+      "general",
+      "healing",
+      "manipulate",
+      "skill"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "NJbmlgfNIqA916E9",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.B6B7tBWJSqOBz5zz"
+   },
+   "name": "Gold Pieces",
+   "system": {
+    "baseItem": null,
+    "category": "coin",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn"
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "per": 1,
+     "value": {
+      "gp": 1
+     }
+    },
+    "quantity": 50,
+    "size": "med",
+    "slug": "gold-pieces",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "treasure"
+  },
+  {
+   "_id": "NXxC5usD5iAqcoY2",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Spiritual Armament",
+   "system": {
+    "level": {
+     "value": 2
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "spiritual-armament",
+    "traits": {
+     "value": [
+      "attack",
+      "concentrate",
+      "manipulate",
+      "sanctified",
+      "spirit"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "P8c8JbDpqu4W3BQn",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Light",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "light",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "light",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "QS9pgqpdlA5vaLEb",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "dvXkbKkE3PDlcojX",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "First Doctrine (Cloistered Cleric)",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "first-doctrine-cloistered-cleric",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "QYb7c9gfnXZ9uiua",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Unusual Treatment",
+   "system": {
+    "category": "skill",
+    "level": {
+     "value": 2
+    },
+    "location": "skill-6",
+    "slug": "unusual-treatment",
+    "traits": {
+     "value": [
+      "general",
+      "skill"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "QvagXxyvIs31BQnV",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.81aHsD27HFGnq1Nt"
+   },
+   "name": "Soap",
+   "system": {
+    "baseItem": null,
+    "containerId": "Z81ram2Iy3rw3Tfv",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 2
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "soap",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "RnlwYCQHhartT5q1",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "HZpYpU6ij1lBegKB",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Cloistered Cleric",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "cloistered-cleric",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "SgTWwCU7mdkl7djJ",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Toughness",
+   "system": {
+    "category": "general",
+    "level": {
+     "value": 1
+    },
+    "location": "general-7",
+    "slug": "toughness",
+    "traits": {
+     "value": [
+      "general"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "W7OHdSKSLmJAOlUC",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Cleric Spellcasting",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "n0WxcFdCSUTTXxsc",
+    "slug": "cleric-spellcasting",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "XAwa8FI7LpmBEEwa",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Divine Lance",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "divine-lance",
+    "traits": {
+     "value": [
+      "attack",
+      "cantrip",
+      "concentrate",
+      "manipulate",
+      "sanctified",
+      "spirit"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "Z81ram2Iy3rw3Tfv",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.3lgwjrFEsQVKzhh7"
+   },
+   "name": "Backpack",
+   "system": {
+    "baseItem": null,
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "inSlot": true,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 1
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "backpack",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "backpack"
+  },
+  {
+   "_id": "Z9TZWS4OMrW3GrQi",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.8Jdw4yAzWYylGePS"
+   },
+   "name": "Torch",
+   "system": {
+    "baseItem": null,
+    "containerId": "Z81ram2Iy3rw3Tfv",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 1
+     }
+    },
+    "quantity": 5,
+    "size": "med",
+    "slug": "torch",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "ZiRO4G0pHpIMsSmH",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Selective Energy",
+   "system": {
+    "category": "class",
+    "level": {
+     "value": 6
+    },
+    "location": "class-6",
+    "slug": "selective-energy",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "bdoW3QwqMRoXEPzz",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Group Impression",
+   "system": {
+    "category": "skill",
+    "level": {
+     "value": 1
+    },
+    "location": "skill-2",
+    "slug": "group-impression",
+    "traits": {
+     "value": [
+      "general",
+      "skill"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "cCpv2On41fT9Ar9X",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Focus Spells",
+   "system": {
+    "ability": {
+     "value": "wis"
+    },
+    "prepared": {
+     "value": "focus"
+    },
+    "proficiency": {
+     "value": 1
+    },
+    "slots": {},
+    "slug": null,
+    "tradition": {
+     "value": "divine"
+    }
+   },
+   "type": "spellcastingEntry"
+  },
+  {
+   "_id": "cjRA7T0VQeM6ZdO6",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Spirit Link",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "spirit-link",
+    "traits": {
+     "value": [
+      "concentrate",
+      "healing",
+      "manipulate",
+      "spirit"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "cz6aQPfxHJKULWt5",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Unfettered Movement",
+   "system": {
+    "level": {
+     "value": 4
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "unfettered-movement",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "dL7zWdCfxyXEecJb",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Perception Expertise",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 5
+    },
+    "location": "n0WxcFdCSUTTXxsc",
+    "slug": "perception-expertise",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "dvXkbKkE3PDlcojX",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "First Doctrine",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "n0WxcFdCSUTTXxsc",
+    "slug": "first-doctrine",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "h29OAEBJrCuyR56j",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Third Doctrine",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 7
+    },
+    "location": "n0WxcFdCSUTTXxsc",
+    "slug": "third-doctrine",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "hUUZqmNvLZSFxbpu",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "QS9pgqpdlA5vaLEb",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Domain Initiate (Fire)",
+   "system": {
+    "category": "class",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "domain-initiate",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "jiRChFEVmYUdvJRc",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Healing Hands",
+   "system": {
+    "category": "class",
+    "level": {
+     "value": 1
+    },
+    "location": "class-2",
+    "slug": "healing-hands",
+    "traits": {
+     "value": [
+      "cleric"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "kBIIC8bdbOLVo0GJ",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Student of the Canon",
+   "system": {
+    "category": "skill",
+    "level": {
+     "value": 1
+    },
+    "location": "CpcTGfkN7cXZH1Ig",
+    "slug": "student-of-the-canon",
+    "traits": {
+     "value": [
+      "general",
+      "skill"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "lXTo5hyDei9Nl4W4",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Sanctuary",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "sanctuary",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "n0WxcFdCSUTTXxsc",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Cleric",
+   "system": {
+    "hp": 8,
+    "keyAbility": {
+     "selected": null,
+     "value": [
+      "wis"
+     ]
+    },
+    "slug": "cleric"
+   },
+   "type": "class"
+  },
+  {
+   "_id": "pX7qEBjjBx3G6Xbn",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Scribing Lore",
+   "system": {
+    "proficient": {
+     "value": 1
+    },
+    "slug": null
+   },
+   "type": "lore"
+  },
+  {
+   "_id": "qUeTbHUIBZ90W1tC",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.fyYnQf1NAx9fWFaS"
+   },
+   "name": "Rope",
+   "system": {
+    "baseItem": null,
+    "containerId": "Z81ram2Iy3rw3Tfv",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "rope",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "rnm1ZBIQpbHekUh9",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.MKSeXwUm56c15MZa"
+   },
+   "name": "Sling Bullets",
+   "system": {
+    "baseItem": "sling-bullets",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn"
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "per": 10,
+     "value": {
+      "cp": 1
+     }
+    },
+    "quantity": 10,
+    "size": "med",
+    "slug": "sling-bullets",
+    "traits": {
+     "value": [
+      "consumable"
+     ]
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "ammo"
+  },
+  {
+   "_id": "s64CCg60NGGhxE1o",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Wand of Mending (Rank 1)",
+   "system": {
+    "baseItem": null,
+    "category": "wand",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 3
+    },
+    "price": {
+     "value": {
+      "gp": 60
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "magic-wand-1st-rank-spell",
+    "traits": {
+     "value": [
+      "magical",
+      "wand"
+     ]
+    },
+    "uses": {
+     "autoDestroy": false,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "sAj8BgNwMnFk03eB",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Planar Tether",
+   "system": {
+    "level": {
+     "value": 4
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "planar-tether",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "uCa63ASRihr7gGVe",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Divine Prepared Spells",
+   "system": {
+    "ability": {
+     "value": "wis"
+    },
+    "prepared": {
+     "value": "prepared"
+    },
+    "proficiency": {
+     "value": 1
+    },
+    "slots": {
+     "slot0": {
+      "max": 5,
+      "prepared": [
+       {
+        "id": "LgaA3J1gogIS9Jpa"
+       },
+       {
+        "id": "XAwa8FI7LpmBEEwa"
+       },
+       {
+        "id": "xxFxXv4EqqJD4qKv"
+       },
+       {
+        "id": "P8c8JbDpqu4W3BQn"
+       },
+       {
+        "id": "GxhmEhYfMe78gFEr"
+       }
+      ]
+     },
+     "slot1": {
+      "max": 3,
+      "prepared": [
+       {
+        "id": "K3a699xVPhn9EK7P"
+       },
+       {
+        "id": "lXTo5hyDei9Nl4W4"
+       },
+       {
+        "id": "cjRA7T0VQeM6ZdO6"
+       }
+      ]
+     },
+     "slot2": {
+      "max": 3,
+      "prepared": [
+       {
+        "id": "98z4PnpVZLlZBlMG"
+       },
+       {
+        "id": "9bcum35M65atsRXj"
+       },
+       {
+        "id": "NXxC5usD5iAqcoY2"
+       }
+      ]
+     },
+     "slot3": {
+      "max": 3,
+      "prepared": [
+       {
+        "id": "FQOFuy6JLioGWkh8"
+       },
+       {
+        "id": "4FYwhlwarI16zMnH"
+       },
+       {
+        "id": "xFEeHKSlnVBQVrKc"
+       }
+      ]
+     },
+     "slot4": {
+      "max": 2,
+      "prepared": [
+       {
+        "id": "sAj8BgNwMnFk03eB"
+       },
+       {
+        "id": "cz6aQPfxHJKULWt5"
+       }
+      ]
+     }
+    },
+    "slug": null,
+    "tradition": {
+     "value": "divine"
+    }
+   },
+   "type": "spellcastingEntry"
+  },
+  {
+   "_id": "w9CfbASxJILsbwax",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.3vxoffA4slKHXtj2"
+   },
+   "name": "Channel Protection Amulet",
+   "system": {
+    "baseItem": null,
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": true
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 3
+    },
+    "price": {
+     "value": {
+      "gp": 56
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "channel-protection-amulet",
+    "traits": {
+     "value": [
+      "invested",
+      "magical"
+     ]
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "wwEgJY0PX1h7S43Z",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Haughty Obstinacy",
+   "system": {
+    "category": "ancestry",
+    "level": {
+     "value": 1
+    },
+    "location": "ancestry-1",
+    "slug": "haughty-obstinacy",
+    "traits": {
+     "value": [
+      "human"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "x5Ah9oVfAsQeeADf",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Scroll of Clear Mind (Rank 2)",
+   "system": {
+    "baseItem": null,
+    "category": "scroll",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn"
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 3
+    },
+    "price": {
+     "value": {
+      "gp": 12
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "scroll-of-2nd-rank-spell",
+    "traits": {
+     "value": [
+      "concentrate",
+      "consumable",
+      "healing",
+      "magical",
+      "manipulate",
+      "mental",
+      "scroll"
+     ]
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "xFEeHKSlnVBQVrKc",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Holy Light",
+   "system": {
+    "level": {
+     "value": 3
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "holy-light",
+    "traits": {
+     "value": [
+      "attack",
+      "concentrate",
+      "fire",
+      "holy",
+      "light",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "xIJ0URfss9RcwoNc",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.fagzYdmfYyMQ6J77"
+   },
+   "name": "Bedroll",
+   "system": {
+    "baseItem": null,
+    "containerId": "Z81ram2Iy3rw3Tfv",
+    "equipped": {
+     "carryType": "stowed",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 2
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "bedroll",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "xxFxXv4EqqJD4qKv",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Guidance",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "uCa63ASRihr7gGVe"
+    },
+    "slug": "guidance",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate"
+     ]
+    }
+   },
+   "type": "spell"
+  }
+ ],
+ "name": "Kyra (Level 7)",
+ "system": {
+  "attributes": {
+   "hp": {
+    "temp": 0,
+    "value": 71
+   }
+  },
+  "build": {
+   "attributes": {
+    "boosts": {
+     "1": [
+      "wis",
+      "str",
+      "dex",
+      "cha"
+     ],
+     "5": [
+      "wis",
+      "str",
+      "dex",
+      "cha"
+     ]
+    }
+   }
+  },
+  "details": {
+   "keyability": {
+    "value": "str"
+   },
+   "languages": {
+    "value": [
+     "common",
+     "kelish"
+    ]
+   },
+   "level": {
+    "value": 7
+   }
+  },
+  "resources": {
+   "focus": {
+    "value": 1
+   },
+   "heroPoints": {
+    "max": 3,
+    "value": 1
+   }
+  },
+  "skills": {
+   "acrobatics": {
+    "rank": 0
+   },
+   "arcana": {
+    "rank": 0
+   },
+   "athletics": {
+    "rank": 1
+   },
+   "crafting": {
+    "rank": 0
+   },
+   "deception": {
+    "rank": 0
+   },
+   "diplomacy": {
+    "rank": 1
+   },
+   "intimidation": {
+    "rank": 0
+   },
+   "medicine": {
+    "rank": 2
+   },
+   "nature": {
+    "rank": 0
+   },
+   "occultism": {
+    "rank": 0
+   },
+   "performance": {
+    "rank": 1
+   },
+   "religion": {
+    "rank": 3
+   },
+   "society": {
+    "rank": 0
+   },
+   "stealth": {
+    "rank": 0
+   },
+   "survival": {
+    "rank": 0
+   },
+   "thievery": {
+    "rank": 0
+   }
+  }
+ },
+ "type": "character"
+}
