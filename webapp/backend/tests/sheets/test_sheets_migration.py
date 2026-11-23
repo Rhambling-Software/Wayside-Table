@@ -69,5 +69,10 @@ def test_the_lists_in_the_migration_are_the_models():
     source = MIGRATION.read_text(encoding="utf-8")
     assert "CHECK (entity_kind IN ('character', 'creature', 'group'))" in source
     assert ENTITY_KINDS == ("character", "creature", "group")
+    # A kind a later migration added is in that migration's own list.
+    later = {
+        "foundry": MIGRATION.parent / "c9006a1b2c3d_foundry_character_sheets.py",
+    }
     for kind in VERSION_KINDS:
-        assert f"'{kind}'" in source
+        where = later[kind].read_text(encoding="utf-8") if kind in later else source
+        assert f"'{kind}'" in where

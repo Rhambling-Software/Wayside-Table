@@ -1023,3 +1023,41 @@ Where the build differs from the design above, and what was confirmed.
     opens.
   - A prepared spell's `expended` flag and a consumable's count follow the
     design but were not seen on a live actor: see the owner's re-test list.
+
+### The strings as built (Wording Review part "al")
+
+Sheet page, the Foundry strip (`pages/sheet/FoundryStrip.jsx`, `SAYS`):
+"Send to Foundry" · "Adds this character to the Foundry world." · "Sending…" ·
+"Sent to Foundry." · "Waiting for Foundry. It goes when a GM opens the world." ·
+"Foundry couldn't take it: {error}" · "Try again" · "In Foundry" ·
+"From Foundry, {when}" · "Update the Quest Board module in Foundry to send
+characters." · "This character is in Foundry. Which one is right?" · "Use Quest
+Board's sheet" · "Foundry's actor will be changed to match it." · "Use Foundry's
+character" · "The sheet will be updated from Foundry. The old sheet is kept as a
+version you can put back." · "Make this character's sheet from Foundry's" ·
+"Foundry will change:" · "As of {when}, the last time Foundry was open." ·
+"Foundry's build differs" · "See what's different" · "Hide what's different" ·
+"Update from Foundry" · "Updating…" · "Updated from Foundry." · "Foundry keeps
+this up to date." · "Foundry will replace this when the world opens." ·
+"Confirm" · "Cancel". Banner summary lines: "Level {a} → {b}", "{n} feat added" /
+"{n} feats added", "{n} item added" / "{n} items added", "{n} proficiency
+changed" / "{n} proficiencies changed", "{n} thing changed" / "{n} things
+changed". Diff lines: "{Label}: {from} → {to}", "Feats added: {name}", "Items
+removed: {name}", "Lore {name}: {from} → {to}".
+
+Server refusals (`foundry_sheets.py`): "Pair a Foundry world in Settings first." ·
+"Foundry sheets are for Pathfinder 2e so far." · "Update the Quest Board module
+in Foundry to send characters." · "Choose first: which one is right, Quest Board's
+sheet or Foundry's?" · "That choice is made already." · "This character isn't
+linked to a Foundry actor." · "Only a GM or the character's player can do that." ·
+"This character has no sheet to send yet." · "Foundry hasn't reported this
+character yet. Open the world and try again." · "Foundry's build changed. Look at
+what's different again." · "That character is too large to send."
+
+Module whisper to GMs (`lang/en.json`, `QUESTBOARD.Whisper.CharacterArrived`):
+"{name} was added to Foundry from Quest Board. Give its player Owner permission so
+they can play it." An update reads the existing "{name} was updated from Quest
+Board."; a hero point reset is silent.
+
+Version label ("From Foundry") and the milestone ("{name} reached level {n}") are
+the version kind `foundry` and the existing level-up milestone.
