@@ -650,8 +650,8 @@ async def test_a_whisper_reaches_only_its_stamped_parties(
     db.add_all(
         [
             event(session, "pub", 1, audience="public"),
-            event(session, "w1", 2, party_member_ids=[player_user.id, bo.id]),
-            event(session, "w2", 3, party_member_ids=[bo.id]),
+            event(session, "w1", 2, party_member_ids=[str(player_user.id), str(bo.id)]),
+            event(session, "w2", 3, party_member_ids=[str(bo.id)]),
             # Blind, GM-only, empty, and no stamp at all stay with the GMs.
             event(session, "blind", 4, author_user_id="FP"),
             event(session, "gmroll", 5, kind="roll"),
@@ -672,7 +672,7 @@ async def test_the_gm_sees_every_whisper(db, campaign, gm_user, gm_client):
     session = await played_session(db, campaign, gm_user)
     db.add_all(
         [
-            event(session, "w1", 2, party_member_ids=[uuid.uuid4()]),
+            event(session, "w1", 2, party_member_ids=[str(uuid.uuid4())]),
             event(session, "blind", 3),
         ]
     )
@@ -685,7 +685,7 @@ async def test_a_whisper_never_reaches_the_transcript_or_the_summary(
     db, campaign, gm_user, player_user
 ):
     session = await played_session(db, campaign, gm_user)
-    db.add(event(session, "w1", 2, party_member_ids=[player_user.id]))
+    db.add(event(session, "w1", 2, party_member_ids=[str(player_user.id)]))
     await db.flush()
     assert not (await play_evidence.load(db, session)).lines
 
