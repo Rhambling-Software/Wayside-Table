@@ -866,7 +866,7 @@ def character_payload(
             if c:
                 slots[f"slot{n}"] = {"max": c}
         payload["spellcasting"] = {
-            "name": f"{str(tradition).title()} Spells",
+            "name": f"{str(tradition).capitalize()} Spells",
             "tradition": tradition,
             "prepared": data.get("spellcasting.type") or "prepared",
             "ability": data.get("spellcasting.attribute") or "int",
