@@ -60,11 +60,11 @@ jobs:
 
       - name: Audit runtime dependencies
         working-directory: webapp/backend
-        run: pip-audit -r requirements.txt
+        run: pip-audit --cache-dir "${RUNNER_TEMP:-/tmp}/pip-audit-cache" -r requirements.txt
 
       - name: Audit development dependencies
         working-directory: webapp/backend
-        run: pip-audit -r requirements-dev.txt
+        run: pip-audit --cache-dir "${RUNNER_TEMP:-/tmp}/pip-audit-cache" -r requirements-dev.txt
 
   bot:
     name: Bot pip-audit
@@ -88,4 +88,4 @@ jobs:
 
       - name: Audit runtime dependencies
         working-directory: bot
-        run: pip-audit -r requirements.txt
+        run: pip-audit --cache-dir "${RUNNER_TEMP:-/tmp}/pip-audit-cache" -r requirements.txt
