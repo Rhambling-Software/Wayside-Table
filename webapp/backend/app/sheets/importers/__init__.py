@@ -48,6 +48,11 @@ class EntryDraft:
     overrides: dict[str, Any] = field(default_factory=dict)
     #: Where in the source it came from, for the report.
     source: str = ""
+    #: The rules record's id in the source's own library (a Foundry
+    #: compendium document id), tried before the name.
+    ref_id: str | None = None
+    #: The record's slug in that library, tried between the id and the name.
+    slug: str | None = None
 
     def item(self) -> dict[str, Any]:
         """The ``add_entry`` body for this row (without a ``ref``)."""

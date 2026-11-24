@@ -5,7 +5,8 @@
 // Nothing here logs a payload, a label or an error text: only a command's id
 // and kind.
 
-export const KINDS = Object.freeze(["create_actor", "update_actor", "create_journal", "update_journal"]);
+export const CHARACTER_KINDS = Object.freeze(["create_character", "update_character", "set_play"]);
+export const KINDS = Object.freeze(["create_actor", "update_actor", "create_journal", "update_journal", ...CHARACTER_KINDS]);
 const JOURNAL_KINDS = Object.freeze(["create_journal", "update_journal"]);
 export const TABLE_PAGE = "For the table";
 export const GM_PAGE = "GM notes";
@@ -14,7 +15,7 @@ export const ERROR_MAX = 500;
 const PACK_RE = /^[a-z0-9_-]+\.[a-z0-9_-]+$/i;
 const ID_RE = /^[A-Za-z0-9]{1,64}$/;
 
-class Refused extends Error {
+export class Refused extends Error {
   constructor(code, message) {
     super(message);
     this.code = code;
@@ -356,6 +357,12 @@ export function createApplier(deps) {
 
   async function run(id, kind, payload) {
     if (!isObj(payload)) throw new Refused("invalid", "The command has no payload.");
+    if (CHARACTER_KINDS.includes(kind)) {
+      // Character sheets (#1249) are applied by their own module, which is
+      // handed the same dependencies; without it the kind is refused.
+      if (!deps.characters) throw new Refused("not_allowed", "This module cannot apply character sheets.");
+      return deps.characters.run(id, kind, payload);
+    }
     if (JOURNAL_KINDS.includes(kind)) return runJournal(id, kind, payload);
     if (payload.document_type !== undefined && payload.document_type !== "Actor") {
       throw new Refused("not_allowed", "Only Actor documents are allowed.");

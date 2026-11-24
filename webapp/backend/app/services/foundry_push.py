@@ -1024,6 +1024,8 @@ async def apply_result(
         "created": _bool(result.get("created")),
         "from_compendium": _bool(result.get("from_compendium")),
     }
+    if cmd.kind == "set_play":
+        return cmd  # play state is not a document: it makes and moves no link
     world = (
         await db.execute(
             select(FoundryWorld).where(FoundryWorld.campaign_id == campaign_id)
@@ -1065,6 +1067,10 @@ async def apply_result(
             link.last_push_hash = canonical_hash(document)
         await db.flush()
         cmd.link_id = link.id
+        if cmd.source_type == "character_sheet":
+            from app.services import foundry_sheets
+
+            await foundry_sheets.on_result(db, cmd, link, result, now)
     return cmd
 
 

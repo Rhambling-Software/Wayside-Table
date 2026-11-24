@@ -913,9 +913,13 @@ async def set_link(
     """Link the character to an actor (source ``gm``) or, with None, unlink it.
     One actor links to at most one character: the old one is unlinked, and its
     id returned. Does not commit."""
+    from app.services import foundry_sheets
+
     character = await db.get(CampaignCharacter, character_id)
     if character is None or character.campaign_id != campaign_id:
         raise MemberError(404, "That character isn't in this campaign")
+    # A new actor (or none) means the sheet's first-link choice starts again.
+    await foundry_sheets.reset_link(db, character_id)
     if document_id is None:
         character.foundry_document_id = None
         character.foundry_link_source = None
@@ -951,6 +955,7 @@ async def set_link(
     for other in others:
         other.foundry_document_id = None
         other.foundry_link_source = None
+        await foundry_sheets.reset_link(db, other.id)
         unlinked = other.id
     character.foundry_document_id = document_id
     character.foundry_link_source = "gm"

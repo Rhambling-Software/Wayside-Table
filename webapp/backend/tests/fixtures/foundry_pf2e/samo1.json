@@ -1,0 +1,1282 @@
+{
+ "_id": "9FC6oHm5mdE77Nlq",
+ "items": [
+  {
+   "_id": "0ks0ZyuKw3fijj2H",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.4koZzrnMXhhosn0D"
+   },
+   "name": "Fear",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "poauTf02WiKSFHzU"
+    },
+    "slug": "fear",
+    "traits": {
+     "value": [
+      "concentrate",
+      "emotion",
+      "fear",
+      "manipulate",
+      "mental"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "1TSkL2szrtAlATA5",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Focus Spells",
+   "system": {
+    "ability": {
+     "value": "wis"
+    },
+    "prepared": {
+     "value": "focus"
+    },
+    "proficiency": {
+     "slug": "",
+     "value": 1
+    },
+    "slots": {},
+    "slug": null,
+    "tradition": {
+     "value": "primal"
+    }
+   },
+   "type": "spellcastingEntry"
+  },
+  {
+   "_id": "3qyrfeXg3qpkqW1n",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.3O1Iv7ztIPKhKWwe"
+   },
+   "name": "Sankeit",
+   "system": {
+    "acBonus": 2,
+    "baseItem": "sankeit",
+    "category": "light",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "inSlot": true,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 5
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 0,
+     "property": [],
+     "resilient": 0
+    },
+    "size": "med",
+    "slug": "sankeit",
+    "traits": {
+     "value": [
+      "laminar"
+     ]
+    }
+   },
+   "type": "armor"
+  },
+  {
+   "_id": "3z2W2pAipTrvXLa3",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.NRQOorKeZ310FXuk"
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "iKqCKcN8oi3w8KGU",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Seer",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "seer",
+    "traits": {
+     "value": [
+      "animist"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "6nmU08AJM7o4g5gN",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Herbalism Lore",
+   "system": {
+    "proficient": {
+     "value": 1
+    },
+    "slug": null
+   },
+   "type": "lore"
+  },
+  {
+   "_id": "708pjzNp2xec2Erl",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.qwZBXN6zBoB9BHXE"
+   },
+   "name": "Divine Lance",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "poauTf02WiKSFHzU"
+    },
+    "slug": "divine-lance",
+    "traits": {
+     "value": [
+      "attack",
+      "cantrip",
+      "concentrate",
+      "manipulate",
+      "sanctified",
+      "spirit"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "7K2LOiPu269PdTFe",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.eSP2938INGUG9b3w"
+   },
+   "name": "Musetouched",
+   "system": {
+    "category": "ancestry",
+    "level": {
+     "value": 1
+    },
+    "location": "ancestry-1",
+    "slug": "musetouched",
+    "traits": {
+     "value": [
+      "lineage",
+      "nephilim"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "9BsxQ7xwk5S4V4rg",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Apparition Spells",
+   "system": {
+    "ability": {
+     "value": "wis"
+    },
+    "prepared": {
+     "value": "spontaneous"
+    },
+    "proficiency": {
+     "slug": "",
+     "value": 1
+    },
+    "slots": {
+     "slot1": {
+      "max": 1,
+      "value": 1
+     }
+    },
+    "slug": null,
+    "tradition": {
+     "value": "primal"
+    }
+   },
+   "type": "spellcastingEntry"
+  },
+  {
+   "_id": "ASlprE1pjr0D2hEI",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.backgrounds.Item.CAjQrHZZbALE7Qjy"
+   },
+   "name": "Acolyte",
+   "system": {
+    "boosts": {
+     "0": {
+      "selected": "wis",
+      "value": [
+       "int",
+       "wis"
+      ]
+     },
+     "1": {
+      "selected": "dex",
+      "value": [
+       "cha",
+       "con",
+       "dex",
+       "int",
+       "str",
+       "wis"
+      ]
+     }
+    },
+    "slug": "acolyte",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "background"
+  },
+  {
+   "_id": "BizxYXKyTw5IWLiw",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.fagzYdmfYyMQ6J77"
+   },
+   "name": "Bedroll",
+   "system": {
+    "baseItem": null,
+    "containerId": "kNfu1yqg2lyyhMM2",
+    "equipped": {
+     "carryType": "worn",
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 2
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "bedroll",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "CGu9dDy3j4wFXvfU",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classes.Item.9KiqZVG9r5g8mC4V"
+   },
+   "name": "Animist",
+   "system": {
+    "hp": 8,
+    "keyAbility": {
+     "value": [
+      "wis"
+     ]
+    },
+    "slug": "animist",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "class"
+  },
+  {
+   "_id": "DtAzwV218pAts5fC",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Mountain Lore",
+   "system": {
+    "proficient": {
+     "value": 1
+    },
+    "slug": null
+   },
+   "type": "lore"
+  },
+  {
+   "_id": "ESba0hVHgewpOwse",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.0CjMvMLW6kL1TO6e"
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "3z2W2pAipTrvXLa3",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Apparition Sense",
+   "system": {
+    "category": "class",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "apparition-sense",
+    "traits": {
+     "value": [
+      "animist",
+      "divine"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "EuR5UDbT3LqkmauV",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.xShIDyydOMkGvGNb"
+   },
+   "name": "Chalk",
+   "system": {
+    "baseItem": null,
+    "category": "other",
+    "containerId": "kNfu1yqg2lyyhMM2",
+    "equipped": {
+     "carryType": "worn"
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "per": 10,
+     "value": {
+      "cp": 1
+     }
+    },
+    "quantity": 10,
+    "size": "med",
+    "slug": "chalk",
+    "traits": {
+     "value": []
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "GwK7gmWp6k3wfATc",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.hDLbR56Id2OtU318"
+   },
+   "name": "Elixir of Life (Minor)",
+   "system": {
+    "baseItem": null,
+    "category": "elixir",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn"
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 1
+    },
+    "price": {
+     "value": {
+      "gp": 3
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "elixir-of-life-minor",
+    "traits": {
+     "value": [
+      "alchemical",
+      "consumable",
+      "elixir",
+      "healing"
+     ]
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "HCtZ2Ce2WJqNzFBn",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.jfVCuOpzC6mUrf6f"
+   },
+   "name": "Hydraulic Push",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "heightenedLevel": 1,
+     "value": "9BsxQ7xwk5S4V4rg"
+    },
+    "slug": "hydraulic-push",
+    "traits": {
+     "value": [
+      "attack",
+      "concentrate",
+      "manipulate",
+      "water"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "HNsqUO8FrCZBUtia",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.h825m7hd9qDO3369"
+   },
+   "name": "Animist & Apparition Spellcasting",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "CGu9dDy3j4wFXvfU",
+    "slug": "animist-apparition-spellcasting",
+    "traits": {
+     "value": [
+      "animist"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "I51MYHsL07RUDACM",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.rQWaJhI5Bko5x14Z"
+   },
+   "name": "Dagger",
+   "system": {
+    "baseItem": "dagger",
+    "category": "simple",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 2
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 0,
+     "property": [],
+     "striking": 0
+    },
+    "size": "med",
+    "slug": "dagger",
+    "traits": {
+     "value": [
+      "agile",
+      "finesse",
+      "thrown-10",
+      "versatile-s"
+     ]
+    }
+   },
+   "type": "weapon"
+  },
+  {
+   "_id": "KbCzLdfb8Psep5pG",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.w4M6Vqvq8k6MOFvj"
+   },
+   "name": "Garden of Healing",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "1TSkL2szrtAlATA5"
+    },
+    "slug": "garden-of-healing",
+    "traits": {
+     "value": [
+      "animist",
+      "aura",
+      "emotion",
+      "focus",
+      "healing",
+      "mental"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "RHeq6VQ2DQfvjPWa",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.VnPh324pKwd2ZB66"
+   },
+   "name": "Waterskin",
+   "system": {
+    "baseItem": null,
+    "containerId": "kNfu1yqg2lyyhMM2",
+    "equipped": {
+     "carryType": "worn",
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "waterskin",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "SGR3HY0GfbJWijZB",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.x7EMZNMavris2aHY"
+   },
+   "name": "Student of the Canon",
+   "system": {
+    "category": "skill",
+    "level": {
+     "value": 1
+    },
+    "location": "ASlprE1pjr0D2hEI",
+    "slug": "student-of-the-canon",
+    "traits": {
+     "value": [
+      "general",
+      "skill"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "X4J0AEVOCMX0COX6",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.ew4ToaTU3o8ahKio"
+   },
+   "name": "River Carving Mountains",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "1TSkL2szrtAlATA5"
+    },
+    "slug": "river-carving-mountains",
+    "traits": {
+     "value": [
+      "animist",
+      "focus",
+      "water"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "aEs1BQ5VvCXvxzKk",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.AHMjKkIx21AoMc9W"
+   },
+   "name": "Apparition Attunement",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "CGu9dDy3j4wFXvfU",
+    "slug": "apparition-attunement",
+    "traits": {
+     "value": [
+      "animist"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "bbclERv6I2uajeCf",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.ancestries.Item.IiG7DgeLWYrSNXuX"
+   },
+   "name": "Human",
+   "system": {
+    "boosts": {
+     "0": {
+      "selected": "wis",
+      "value": [
+       "cha",
+       "con",
+       "dex",
+       "int",
+       "str",
+       "wis"
+      ]
+     },
+     "1": {
+      "selected": "dex",
+      "value": [
+       "str",
+       "dex",
+       "con",
+       "int",
+       "wis",
+       "cha"
+      ]
+     },
+     "2": {
+      "value": []
+     }
+    },
+    "hp": 8,
+    "size": "med",
+    "slug": "human",
+    "speed": 25,
+    "traits": {
+     "value": [
+      "human",
+      "humanoid"
+     ]
+    }
+   },
+   "type": "ancestry"
+  },
+  {
+   "_id": "cK1gwHpoZ2AQ4qgx",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Farming Lore",
+   "system": {
+    "proficient": {
+     "value": 1
+    },
+    "slug": null
+   },
+   "type": "lore"
+  },
+  {
+   "_id": "dCOzWDdjfSZSmAKm",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.K9gI08enGtmih5X1"
+   },
+   "name": "Protector Tree",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "heightenedLevel": 1,
+     "value": "9BsxQ7xwk5S4V4rg"
+    },
+    "slug": "protector-tree",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate",
+      "plant",
+      "wood"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "egFGGKVvgAVUCdwG",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.heritages.Item.1oLMOmLpurfWTTff"
+   },
+   "name": "Nephilim",
+   "system": {
+    "slug": "nephilim",
+    "traits": {
+     "value": [
+      "nephilim"
+     ]
+    }
+   },
+   "type": "heritage"
+  },
+  {
+   "_id": "hoGb4Wu7EV5Xy5x4",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.vpdZp46v9PoUt8z2"
+   },
+   "name": "War Gavel",
+   "system": {
+    "baseItem": "war-gavel",
+    "category": "simple",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 2
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 0,
+     "property": [],
+     "striking": 0
+    },
+    "size": "med",
+    "slug": "war-gavel",
+    "traits": {
+     "value": [
+      "versatile-p"
+     ]
+    }
+   },
+   "type": "weapon"
+  },
+  {
+   "_id": "iKqCKcN8oi3w8KGU",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.P3rO6yeGY7YbccRG"
+   },
+   "name": "Animistic Practice",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "CGu9dDy3j4wFXvfU",
+    "slug": "animistic-practice",
+    "traits": {
+     "value": [
+      "animist"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "jgqaWYhtpveJq3s7",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.8Jdw4yAzWYylGePS"
+   },
+   "name": "Torch",
+   "system": {
+    "baseItem": null,
+    "containerId": "kNfu1yqg2lyyhMM2",
+    "equipped": {
+     "carryType": "worn",
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 1
+     }
+    },
+    "quantity": 5,
+    "size": "med",
+    "slug": "torch",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "kNfu1yqg2lyyhMM2",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.3lgwjrFEsQVKzhh7"
+   },
+   "name": "Backpack",
+   "system": {
+    "baseItem": null,
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "inSlot": false,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 1
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "backpack",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "backpack"
+  },
+  {
+   "_id": "m7PALRCH91QdOeg6",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.fyYnQf1NAx9fWFaS"
+   },
+   "name": "Rope",
+   "system": {
+    "baseItem": null,
+    "containerId": "kNfu1yqg2lyyhMM2",
+    "equipped": {
+     "carryType": "worn",
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "rope",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "nYfVTCmKZHtfQhmC",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.UlIxxLm71UdRgCFE"
+   },
+   "name": "Flint and Steel",
+   "system": {
+    "baseItem": null,
+    "containerId": "kNfu1yqg2lyyhMM2",
+    "equipped": {
+     "carryType": "worn",
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "flint-and-steel",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "ocA5dTLi5yMlfFDn",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.zhDIiQlJmrd4UDNC"
+   },
+   "name": "Rousing Splash",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "9BsxQ7xwk5S4V4rg"
+    },
+    "slug": "rousing-splash",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "manipulate",
+      "water"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "pFeJQw3OXjC9fhl2",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.L9ZV076913otGtiB"
+   },
+   "name": "Rations",
+   "system": {
+    "baseItem": null,
+    "category": "other",
+    "containerId": "kNfu1yqg2lyyhMM2",
+    "equipped": {
+     "carryType": "worn"
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 4
+     }
+    },
+    "quantity": 2,
+    "size": "med",
+    "slug": "rations",
+    "traits": {
+     "value": []
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 7,
+     "value": 7
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "pHt6AH4Y7g95CztX",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.s1vB3HdXjMigYAnY"
+   },
+   "name": "Healer's Toolkit",
+   "system": {
+    "baseItem": null,
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "healers-toolkit",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "poauTf02WiKSFHzU",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Animist Spells",
+   "system": {
+    "ability": {
+     "value": "wis"
+    },
+    "prepared": {
+     "flexible": false,
+     "value": "prepared"
+    },
+    "proficiency": {
+     "slug": "",
+     "value": 1
+    },
+    "slots": {
+     "slot0": {
+      "max": 2,
+      "prepared": [
+       {
+        "id": "708pjzNp2xec2Erl"
+       },
+       {
+        "id": "ukr42S3RjU3BBsJH"
+       }
+      ]
+     },
+     "slot1": {
+      "max": 1,
+      "prepared": [
+       {
+        "id": "0ks0ZyuKw3fijj2H"
+       }
+      ]
+     }
+    },
+    "slug": null,
+    "tradition": {
+     "value": "divine"
+    }
+   },
+   "type": "spellcastingEntry"
+  },
+  {
+   "_id": "tbJChvgcL76XDFkk",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "River Lore",
+   "system": {
+    "proficient": {
+     "value": 1
+    },
+    "slug": null
+   },
+   "type": "lore"
+  },
+  {
+   "_id": "ukr42S3RjU3BBsJH",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.izcxFQFwf3woCnFs"
+   },
+   "name": "Guidance",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "poauTf02WiKSFHzU"
+    },
+    "slug": "guidance",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "wwVuc5MJSsbtyjdm",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.5Ew82vBF9YfaiY9f"
+   },
+   "name": "Silver Pieces",
+   "system": {
+    "baseItem": null,
+    "category": "coin",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn"
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 1
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "silver-pieces",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "treasure"
+  },
+  {
+   "_id": "x9lKID2sgBlsmSh4",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.uZK2BYzPnxUBnDjr"
+   },
+   "name": "Tangle Vine",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "9BsxQ7xwk5S4V4rg"
+    },
+    "slug": "tangle-vine",
+    "traits": {
+     "value": [
+      "attack",
+      "cantrip",
+      "concentrate",
+      "manipulate",
+      "plant",
+      "wood"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "xTT6cqkIEV0p1eZM",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Scribing Lore",
+   "system": {
+    "proficient": {
+     "value": 1
+    },
+    "slug": null
+   },
+   "type": "lore"
+  }
+ ],
+ "name": "Samo (Level 1)",
+ "system": {
+  "attributes": {
+   "hp": {
+    "temp": 0,
+    "value": 16
+   }
+  },
+  "build": {
+   "attributes": {
+    "boosts": {
+     "1": [
+      "wis",
+      "dex",
+      "int",
+      "str"
+     ]
+    }
+   }
+  },
+  "details": {
+   "keyability": {
+    "value": "str"
+   },
+   "languages": {
+    "value": [
+     "skald",
+     "varki"
+    ]
+   },
+   "level": {
+    "value": 1
+   }
+  },
+  "resources": {
+   "focus": {
+    "value": 1
+   },
+   "heroPoints": {
+    "max": 3,
+    "value": 1
+   }
+  },
+  "skills": {
+   "medicine": {
+    "rank": 1
+   },
+   "nature": {
+    "rank": 1
+   },
+   "occultism": {
+    "rank": 1
+   },
+   "society": {
+    "rank": 1
+   },
+   "survival": {
+    "rank": 1
+   }
+  }
+ },
+ "type": "character"
+}

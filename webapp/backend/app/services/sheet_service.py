@@ -60,6 +60,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models.campaign import Campaign
+from app.models.campaign_character import CampaignCharacter
 from app.models.content_pack import ContentPack, utcnow
 from app.models.game_system import GameSystem
 from app.models.lore_entry import LoreEntry
@@ -200,6 +201,9 @@ class Ctx:
     #: ``@ext.*`` (D204, lane 11 PR 16): the XP the ledger has awarded since
     #: the sheet was made, and whether the campaign levels by milestones.
     ext: dict[str, Any] = field(default_factory=dict)
+    #: The sheet's character is linked to a Foundry actor (#1249): then, and
+    #: only then, the columns Foundry's pull keeps are hot (D369).
+    foundry_linked: bool = False
 
     @property
     def fields(self) -> dict[str, Mapping[str, Any]]:
@@ -289,6 +293,17 @@ async def _ctx(
         access=access(sheet.entity_kind, viewer, is_owner=is_owner),
         ref=ref,
         cd=cd,
+    )
+    ctx.foundry_linked = entry is not None and (
+        await db.scalar(
+            select(CampaignCharacter.id)
+            .where(
+                CampaignCharacter.lore_entry_id == entry.id,
+                CampaignCharacter.foundry_document_id.is_not(None),
+            )
+            .limit(1)
+        )
+        is not None
     )
     return await with_ext(db, ctx)
 
@@ -947,7 +962,9 @@ def rests_of(definition: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return dict(rests) if isinstance(rests, Mapping) else {}
 
 
-def hot_columns(definition: Mapping[str, Any]) -> dict[str, set[str]]:
+def hot_columns(
+    definition: Mapping[str, Any], *, linked: bool = False
+) -> dict[str, set[str]]:
     """``{list path: {column}}``: the columns of a list a rest resets (a
     spell's ``expended``, a feature's ``spent``). They are at-the-table
     state: route #7 changes them row by row, with no version."""
@@ -956,6 +973,13 @@ def hot_columns(definition: Mapping[str, Any]) -> dict[str, set[str]]:
         for op in (rest or {}).get("ops") or []:
             if op.get("op") == "rows" and op.get("path") and op.get("column"):
                 out.setdefault(str(op["path"]), set()).add(str(op["column"]))
+    # A column Foundry's pull keeps (a consumable's count): at-the-table state
+    # for a linked character, written with no version (D369).
+    foundry = (definition.get("imports") or {}).get("foundry")
+    if linked and isinstance(foundry, Mapping):
+        for path, columns in (foundry.get("hot_rows") or {}).items():
+            if isinstance(columns, list):
+                out.setdefault(str(path), set()).update(str(c) for c in columns)
     return out
 
 
@@ -963,7 +987,7 @@ def _hot_rows(ctx: Ctx, reader: Reader) -> dict[str, dict[str, dict[str, Any]]]:
     """The hot columns as they are now: ``{list: {row id or index: {column:
     value}}}`` (an ``entries`` row by its id, a ``rows`` row by its index)."""
     out: dict[str, dict[str, dict[str, Any]]] = {}
-    for path, columns in hot_columns(ctx.definition).items():
+    for path, columns in hot_columns(ctx.definition, linked=ctx.foundry_linked).items():
         spec = ctx.fields.get(path) or {}
         if not reader.sees(path):
             continue
@@ -2161,7 +2185,9 @@ def _row_op(ctx: Ctx, lists: dict, op: Mapping[str, Any], where: str, problems) 
     column = str(op.get("column") or "")
     kind = op.get("op")
     value = op.get("value")
-    if column not in hot_columns(ctx.definition).get(path, set()):
+    if column not in hot_columns(ctx.definition, linked=ctx.foundry_linked).get(
+        path, set()
+    ):
         problems.append((f"{where}.column", "is not changed at the table"))
         return
     spec = ctx.fields.get(path) or {}

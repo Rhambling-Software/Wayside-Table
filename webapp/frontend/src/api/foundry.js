@@ -83,3 +83,35 @@ export const linkFoundryActor = (campaignId, characterId, documentId, options = 
     method: "PUT",
     body: JSON.stringify({ document_id: documentId }),
   });
+
+/* ── A linked character's sheet (#1249) ──────────────────────────────────── */
+
+const sheetBase = (campaignId, characterId) =>
+  `/api/campaigns/${campaignId}/characters/${characterId}/foundry`;
+
+/**
+ * Where a character's sheet stands with Foundry, read from its page (the sheet
+ * page knows its page): `{available, character_id, state, ...}`. `state` is
+ * `none`, `pending`, `linked` or `differs`. Never cached: it is polled.
+ */
+export const fetchPageFoundrySheet = (campaignId, entryId, options = {}) =>
+  request(`/api/campaigns/${campaignId}/lore/${entryId}/foundry-sheet`, { ...options, cache: false });
+
+/** Send to Foundry: `{command, delivery}`. 409 says why not (`detail`). */
+export const sendCharacter = (campaignId, characterId, body = {}, options = {}) =>
+  request(`${sheetBase(campaignId, characterId)}/send`, { ...options, method: "POST", body: JSON.stringify(body) });
+
+/**
+ * The one-time choice. `confirm: false` is the preview (what would change);
+ * `true` makes it. `choice`: `quest_board` or `foundry`.
+ */
+export const chooseCharacterSource = (campaignId, characterId, body, options = {}) =>
+  request(`${sheetBase(campaignId, characterId)}/choose`, { ...options, method: "POST", body: JSON.stringify(body) });
+
+/** What differs between the build at the last sync and Foundry's now. */
+export const fetchCharacterDiff = (campaignId, characterId, options = {}) =>
+  request(`${sheetBase(campaignId, characterId)}/diff`, { ...options, cache: false });
+
+/** Update from Foundry: a new version of the sheet. `{confirm, expected_version, expected_hash}`. */
+export const updateFromFoundry = (campaignId, characterId, body, options = {}) =>
+  request(`${sheetBase(campaignId, characterId)}/update`, { ...options, method: "POST", body: JSON.stringify(body) });

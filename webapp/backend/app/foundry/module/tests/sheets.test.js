@@ -1,0 +1,230 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createApplier } from "../scripts/apply.js";
+import { createCharacterApplier, checkSystem, checkItem } from "../scripts/sheets.js";
+import { createCharacters } from "../scripts/character.js";
+
+const getProperty = (doc, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), doc);
+let seq = 0;
+const setDeep = (o, path, v) => { const k = path.split("."); let n = o; k.slice(0, -1).forEach((x) => { n = n[x] ??= {}; }); n[k.at(-1)] = v; };
+
+/** A fake world: actors with embedded items, and a compendium. */
+function world({ compendium = {} } = {}) {
+  const actors = [];
+  const log = [];
+  const makeActor = (data) => {
+    const a = { id: `A${++seq}`, type: data.type, name: data.name, flags: data.flags ?? {}, system: data.system ?? {}, items: [] };
+    actors.push(a);
+    a.update = async (patch) => { log.push(["update", patch]); for (const [k, v] of Object.entries(patch)) setDeep(a, k, v); };
+    return a;
+  };
+  const characters = createCharacterApplier({
+    actors: () => actors,
+    getActor: (id) => actors.find((a) => a.id === id) ?? null,
+    createActor: async (data) => { log.push(["createActor", data]); return makeActor(data); },
+    updateActor: (a, patch) => a.update(patch),
+    fromCompendium: async (pack, id) => compendium[`${pack}.${id}`] ?? null,
+    actorItems: (a) => a.items,
+    createItems: async (a, list) => list.map((d) => { const it = { id: `I${++seq}`, ...structuredClone(d), parent: a }; a.items.push(it); log.push(["createItem", d.name]); return it; }),
+    updateItem: async (it, patch) => { log.push(["updateItem", it.name, patch]); for (const [k, v] of Object.entries(patch)) setDeep(it, k, v); },
+    deleteItems: async (a, ids) => { log.push(["deleteItems", ids]); a.items = a.items.filter((i) => !ids.includes(i.id)); },
+    readBuild: (a, spec) => ({ actor: { name: a.name, spec: Boolean(spec) } }),
+    getProperty,
+  });
+  const applier = createApplier({
+    characters, actors: () => actors, getActor: (id) => actors.find((a) => a.id === id) ?? null,
+    createActor: async () => { throw new Error("npc path"); }, updateActor: (a, p) => a.update(p), fromCompendium: async () => null, log: { debug() {} },
+  });
+  return { actors, log, applier, makeActor };
+}
+
+const doc = (extra = {}) => ({ name: "Seelah", type: "character", flags: { "quest-board": { link: "L1" } }, system: { details: { level: { value: 5 } }, build: { attributes: { manual: true } }, abilities: { str: { mod: 4 } }, skills: { athletics: { rank: 2 } } }, ...extra });
+const feat = { row: "r1", type: "feat", name: "Toughness", compendium: { pack: "pf2e.feats-srd", id: "AmP0qu7c5dlBSath" }, system: { location: "general-3" } };
+const COMP = { "pf2e.feats-srd.AmP0qu7c5dlBSath": { _id: "x", name: "Toughness", type: "feat", system: { slug: "toughness", description: { value: "text" } }, ownership: { default: 3 }, folder: "f", sort: 5, _stats: {} } };
+const frame = (kind, payload, id = "c1") => ({ id, kind, payload });
+
+test("create_character makes the actor, its items from the compendium, and the starting play state", async () => {
+  const w = world({ compendium: COMP });
+  const out = await w.applier.apply(frame("create_character", { document: doc(), items: [feat], keep: ["r1"], read: { paths: [{ path: "name" }], item_paths: [], item_types: [] }, play_init: { hero: 1, focus: 0, full_hp: true } }));
+  assert.equal(out.ok, true, out.error);
+  assert.equal(out.result.created, true);
+  assert.equal(out.result.items.created, 1);
+  const actor = w.actors[0];
+  assert.equal(actor.type, "character");
+  assert.equal(actor.flags["quest-board"].command, "c1");
+  assert.equal(actor.system.abilities.str.mod, 4);
+  const item = actor.items[0];
+  assert.equal(item.flags["quest-board"].row, "r1");
+  assert.equal(item.system.location, "general-3");
+  assert.equal(item._id, undefined);
+  assert.equal(item.ownership, undefined); // dropped from the compendium copy
+  assert.equal(actor.system.resources.heroPoints.value, 1);
+  assert.equal(out.result.build.actor.name, "Seelah");
+});
+
+test("applied once: the same command, or the same link, makes no second actor", async () => {
+  const w = world({ compendium: COMP });
+  await w.applier.apply(frame("create_character", { document: doc(), items: [] }));
+  const again = await w.applier.apply(frame("create_character", { document: doc(), items: [] }, "c2"));
+  assert.equal(again.result.duplicate, true);
+  assert.equal(w.actors.length, 1);
+});
+
+test("an item with no compendium entry in this world is skipped, not made hollow", async () => {
+  const w = world({ compendium: {} });
+  const out = await w.applier.apply(frame("create_character", { document: doc(), items: [feat] }));
+  assert.equal(out.result.items.skipped, 1);
+  assert.equal(w.actors[0].items.length, 0);
+});
+
+test("a spellcasting entry holds its spells, and prepared ones go in their slot", async () => {
+  const comp = { "pf2e.spells-srd.S1": { name: "Daze", type: "spell", system: { slug: "daze" } } };
+  const w = world({ compendium: comp });
+  const spell = { row: "s1", type: "spell", name: "Daze", compendium: { pack: "pf2e.spells-srd", id: "S1" }, entry: "main", rank: 1, prepared: true };
+  const out = await w.applier.apply(frame("create_character", { document: doc(), items: [spell], keep: ["s1"], spellcasting: { tradition: "occult", prepared: "prepared", ability: "int", proficiency: 1, name: "Occult Spells", slots: { slot1: { max: 3 } } } }));
+  assert.equal(out.ok, true, out.error);
+  const entry = w.actors[0].items.find((i) => i.type === "spellcastingEntry");
+  assert.equal(entry.system.slots.slot1.max, 3);
+  const made = w.actors[0].items.find((i) => i.type === "spell");
+  assert.equal(made.system.location.value, entry.id);
+  assert.deepEqual(entry.system.slots.slot1.prepared, [{ id: made.id }]);
+});
+
+test("update_character writes only the build paths, and never play state", async () => {
+  const w = world();
+  const actor = w.makeActor({ type: "character", name: "Old", flags: { "quest-board": { link: "L1" } }, system: { build: { attributes: { manual: true } }, attributes: { hp: { value: 12 } }, resources: { heroPoints: { value: 2 } } } });
+  const out = await w.applier.apply(frame("update_character", { document_id: actor.id, document: doc(), items: [], keep: [] }));
+  assert.equal(out.ok, true, out.error);
+  assert.equal(actor.name, "Seelah");
+  assert.equal(actor.system.details.level.value, 5);
+  assert.equal(actor.system.attributes.hp.value, 12);
+  assert.equal(actor.system.resources.heroPoints.value, 2);
+});
+
+test("a play path in an update is refused, not applied", async () => {
+  const w = world();
+  const actor = w.makeActor({ type: "character", name: "A", flags: { "quest-board": { link: "L1" } } });
+  const bad = doc({ system: { attributes: { hp: { value: 99 } } } });
+  const out = await w.applier.apply(frame("update_character", { document_id: actor.id, document: bad, items: [] }));
+  assert.equal(out.ok, false);
+  assert.equal(out.frame.error_code, "not_allowed");
+  assert.equal(actor.system.attributes, undefined);
+});
+
+test("abilities are only written to an actor in manual mode", async () => {
+  const w = world();
+  const actor = w.makeActor({ type: "character", name: "Built", flags: { "quest-board": { link: "L1" } }, system: {} });
+  const out = await w.applier.apply(frame("update_character", { document_id: actor.id, document: doc({ system: { abilities: { str: { mod: 4 } }, details: { level: { value: 6 } } } }), items: [] }));
+  assert.equal(out.ok, true, out.error);
+  assert.equal(actor.system.abilities, undefined);
+  assert.equal(actor.system.details.level.value, 6);
+});
+
+test("an actor Quest Board did not make is refused without adopt, and taken with it (type character only)", async () => {
+  const w = world();
+  const theirs = w.makeActor({ type: "character", name: "Theirs", flags: {}, system: {} });
+  const refused = await w.applier.apply(frame("update_character", { document_id: theirs.id, document: doc(), items: [] }));
+  assert.equal(refused.frame.error_code, "not_allowed");
+  const adopted = await w.applier.apply(frame("update_character", { document_id: theirs.id, adopt: true, document: doc(), items: [] }, "c2"));
+  assert.equal(adopted.ok, true, adopted.error);
+  assert.equal(theirs.flags["quest-board"].link, "L1");
+  const npc = w.makeActor({ type: "npc", name: "Npc", flags: {}, system: {} });
+  const npcOut = await w.applier.apply(frame("update_character", { document_id: npc.id, adopt: true, document: doc(), items: [] }, "c3"));
+  assert.equal(npcOut.frame.error_code, "not_allowed");
+});
+
+test("an update removes only items it made whose row left the sheet, and leaves the rest", async () => {
+  const w = world({ compendium: COMP });
+  const actor = w.makeActor({ type: "character", name: "A", flags: { "quest-board": { link: "L1" } }, system: {} });
+  actor.items.push({ id: "mine", type: "feat", name: "Old", flags: { "quest-board": { row: "gone" } }, system: {}, parent: actor });
+  actor.items.push({ id: "foundry", type: "feat", name: "Added in Foundry", flags: {}, system: {}, parent: actor });
+  actor.items.push({ id: "cond", type: "condition", name: "Frightened", flags: {}, system: {}, parent: actor });
+  const out = await w.applier.apply(frame("update_character", { document_id: actor.id, document: doc(), items: [feat], keep: ["r1"] }));
+  assert.equal(out.result.items.deleted, 1);
+  assert.deepEqual(actor.items.map((i) => i.id).filter((id) => id === "mine" || id === "foundry" || id === "cond").sort(), ["cond", "foundry"]);
+});
+
+test("a consumable already there is left alone: its count is Foundry's", async () => {
+  const w = world();
+  const actor = w.makeActor({ type: "character", name: "A", flags: { "quest-board": { link: "L1" } }, system: {} });
+  actor.items.push({ id: "p", type: "consumable", name: "Potion", flags: { "quest-board": { row: "r9" } }, system: { quantity: 1 }, parent: actor });
+  const potion = { row: "r9", type: "consumable", name: "Potion", compendium: { pack: "pf2e.equipment-srd", id: "P" }, system: { quantity: 5 } };
+  await w.applier.apply(frame("update_character", { document_id: actor.id, document: doc(), items: [potion], keep: ["r9"] }));
+  assert.equal(actor.items[0].system.quantity, 1);
+});
+
+test("a matching unflagged item is updated but not stamped, and is never deleted", async () => {
+  const w = world({ compendium: COMP });
+  const actor = w.makeActor({ type: "character", name: "A", flags: { "quest-board": { link: "L1" } }, system: {} });
+  actor.items.push({ id: "t", type: "feat", name: "Toughness", flags: {}, _stats: { compendiumSource: "Compendium.pf2e.feats-srd.Item.AmP0qu7c5dlBSath" }, system: { location: "general-1" }, parent: actor });
+  await w.applier.apply(frame("update_character", { document_id: actor.id, document: doc(), items: [feat], keep: ["r1"] }));
+  assert.equal(actor.items[0].system.location, "general-3");
+  assert.equal(actor.items[0].flags["quest-board"], undefined);
+  await w.applier.apply(frame("update_character", { document_id: actor.id, document: doc(), items: [], keep: [] }, "c2"));
+  assert.equal(actor.items.length, 1);
+});
+
+test("a second class is not stacked beside the first", async () => {
+  const comp = { "pf2e.classes.C2": { name: "Witch", type: "class", system: {} } };
+  const w = world({ compendium: comp });
+  const actor = w.makeActor({ type: "character", name: "A", flags: { "quest-board": { link: "L1" } }, system: {} });
+  actor.items.push({ id: "c", type: "class", name: "Champion", flags: {}, system: {}, parent: actor });
+  const cls = { row: "single:class", type: "class", name: "Witch", compendium: { pack: "pf2e.classes", id: "C2" } };
+  const out = await w.applier.apply(frame("update_character", { document_id: actor.id, document: doc(), items: [cls], keep: [] }));
+  assert.equal(out.result.items.skipped, 1);
+  assert.equal(actor.items.filter((i) => i.type === "class").length, 1);
+});
+
+test("set_play writes hero points only, and refuses any other path or a bad value", async () => {
+  const w = world();
+  const actor = w.makeActor({ type: "character", name: "A", flags: {}, system: { resources: { heroPoints: { value: 3 } } } });
+  const ok = await w.applier.apply(frame("set_play", { document_id: actor.id, values: [{ path: "system.resources.heroPoints.value", value: 1 }] }));
+  assert.equal(ok.ok, true, ok.error);
+  assert.equal(actor.system.resources.heroPoints.value, 1);
+  const hp = await w.applier.apply(frame("set_play", { document_id: actor.id, values: [{ path: "system.attributes.hp.value", value: 0 }] }, "c2"));
+  assert.equal(hp.frame.error_code, "not_allowed");
+  const big = await w.applier.apply(frame("set_play", { document_id: actor.id, values: [{ path: "system.resources.heroPoints.value", value: 99 }] }, "c3"));
+  assert.equal(big.frame.error_code, "invalid");
+  const npc = w.makeActor({ type: "npc", name: "N", flags: {}, system: {} });
+  const refused = await w.applier.apply(frame("set_play", { document_id: npc.id, values: [{ path: "system.resources.heroPoints.value", value: 1 }] }, "c4"));
+  assert.equal(refused.frame.error_code, "not_allowed");
+});
+
+test("the character kinds are refused when the module cannot apply them", async () => {
+  const applier = createApplier({ actors: () => [], getActor: () => null, createActor: async () => ({}), updateActor: async () => ({}), fromCompendium: async () => null, log: { debug() {} } });
+  const out = await applier.apply(frame("create_character", { document: doc() }));
+  assert.equal(out.frame.error_code, "not_allowed");
+});
+
+test("system paths: ownership, flags of others, hp and unknown skills are refused", () => {
+  assert.throws(() => checkSystem({ attributes: { hp: { value: 1 } } }, true), /not Quest Board's/);
+  assert.throws(() => checkSystem({ skills: { madeup: { rank: 1 } } }, true), /not Quest Board's/);
+  assert.throws(() => checkSystem({ details: { level: { value: 99 } } }, true), /level/);
+  assert.throws(() => checkSystem({ skills: { athletics: { rank: 9 } } }, true), /rank/);
+  assert.deepEqual(checkSystem({ skills: { athletics: { rank: 2 } } }, false), { "system.skills.athletics.rank": 2 });
+});
+
+test("items: overlay keys are an allow-list, references are shaped", () => {
+  assert.throws(() => checkItem({ ...feat, system: { description: "x" } }), /not Quest Board's/);
+  assert.throws(() => checkItem({ ...feat, compendium: { pack: "../x", id: "A" } }), /malformed/);
+  assert.throws(() => checkItem({ ...feat, type: "action" }), /allowed/);
+  assert.throws(() => checkItem({ row: "r", type: "feat", name: "x", compendium: null }), /compendium/);
+  assert.equal(checkItem({ row: "r", type: "lore", name: "Witch Lore", compendium: null, system: { proficient: { value: 2 } } }).overlay.proficient.value, 2);
+});
+
+test("the character watcher and the applier never log a payload", async () => {
+  const logged = [];
+  const w = world();
+  const applier = createApplier({ characters: createCharacterApplier({ actors: () => w.actors, getActor: () => null, createActor: async () => { throw new Error("boom Secret"); }, updateActor: async () => {}, fromCompendium: async () => null, actorItems: () => [], createItems: async () => [], updateItem: async () => {}, deleteItems: async () => {}, readBuild: () => null, getProperty }), actors: () => [], getActor: () => null, createActor: async () => ({}), updateActor: async () => ({}), fromCompendium: async () => null, log: { debug: (m) => logged.push(m) } });
+  await applier.apply(frame("create_character", { document: doc({ name: "Secret Name" }), items: [] }));
+  assert.ok(logged.every((m) => !m.includes("Secret")));
+  assert.ok(createCharacters);
+});
+
+test("set_play marked stale is ignored and changes nothing", async () => {
+  const w = world();
+  const actor = w.makeActor({ type: "character", name: "A", flags: {}, system: { resources: { heroPoints: { value: 3 } } } });
+  const out = await w.applier.apply(frame("set_play", { document_id: actor.id, stale: true, values: [{ path: "system.resources.heroPoints.value", value: 1 }] }));
+  assert.equal(out.ok, false);
+  assert.equal(actor.system.resources.heroPoints.value, 3);
+});

@@ -49,7 +49,12 @@ export function createWhispers(deps) {
 
   function individual(r) {
     if (!r.ok) return whisper("Failed", { name: r.name, error: r.error });
-    return whisper((r.kind === "update_actor" || r.kind === "update_journal") ? "Updated" : "Arrived", { name: r.name });
+    // A hero point reset is routine: no whisper.
+    if (r.kind === "set_play") return undefined;
+    // A character made from Quest Board is the GM's until someone gives its
+    // player Owner (the module never writes ownership): say so.
+    if (r.kind === "create_character") return whisper("CharacterArrived", { name: r.name });
+    return whisper((r.kind === "update_actor" || r.kind === "update_journal" || r.kind === "update_character") ? "Updated" : "Arrived", { name: r.name });
   }
 
   function flush() {

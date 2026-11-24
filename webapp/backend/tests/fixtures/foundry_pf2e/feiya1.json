@@ -1,0 +1,1573 @@
+{
+ "_id": "Eb2G2mRHVd01OKae",
+ "items": [
+  {
+   "_id": "0V3mUNpfKgiem6UK",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.L9ZV076913otGtiB"
+   },
+   "name": "Rations",
+   "system": {
+    "baseItem": null,
+    "category": "other",
+    "containerId": "PSfi1JERjQEMSFae",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 4
+     }
+    },
+    "quantity": 2,
+    "size": "med",
+    "slug": "rations",
+    "traits": {
+     "value": []
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 7,
+     "value": 7
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "33BQuebD6b36DTpQ",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Occult Focus Spells",
+   "system": {
+    "ability": {
+     "value": "int"
+    },
+    "prepared": {
+     "value": "focus"
+    },
+    "proficiency": {
+     "slug": "",
+     "value": 1
+    },
+    "slots": {},
+    "slug": null,
+    "tradition": {
+     "value": "occult"
+    }
+   },
+   "type": "spellcastingEntry"
+  },
+  {
+   "_id": "3vzADUEPKMLu74Aa",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.f45JpY7Ph2cAJGW2"
+   },
+   "name": "Evil Eye",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "33BQuebD6b36DTpQ"
+    },
+    "slug": "evil-eye",
+    "traits": {
+     "value": [
+      "cantrip",
+      "curse",
+      "hex",
+      "manipulate",
+      "witch"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "49U6YmLka0X7xw2s",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.rQWaJhI5Bko5x14Z"
+   },
+   "name": "Dagger",
+   "system": {
+    "baseItem": "dagger",
+    "category": "simple",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 2
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 0,
+     "property": [],
+     "striking": 0
+    },
+    "size": "med",
+    "slug": "dagger",
+    "traits": {
+     "value": [
+      "agile",
+      "finesse",
+      "thrown-10",
+      "versatile-s"
+     ]
+    }
+   },
+   "type": "weapon"
+  },
+  {
+   "_id": "4e5aJ5hjxIenk9D5",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.60sgbuMWN0268dB7"
+   },
+   "name": "Telekinetic Projectile",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "telekinetic-projectile",
+    "traits": {
+     "value": [
+      "attack",
+      "cantrip",
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "5qe3KYjbztsu16Gr",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.ancestries.Item.IiG7DgeLWYrSNXuX"
+   },
+   "name": "Human",
+   "system": {
+    "boosts": {
+     "0": {
+      "selected": "int",
+      "value": [
+       "cha",
+       "con",
+       "dex",
+       "int",
+       "str",
+       "wis"
+      ]
+     },
+     "1": {
+      "selected": "dex",
+      "value": [
+       "str",
+       "dex",
+       "con",
+       "int",
+       "wis",
+       "cha"
+      ]
+     },
+     "2": {
+      "value": []
+     }
+    },
+    "hp": 8,
+    "size": "med",
+    "slug": "human",
+    "speed": 25,
+    "traits": {
+     "value": [
+      "human",
+      "humanoid"
+     ]
+    }
+   },
+   "type": "ancestry"
+  },
+  {
+   "_id": "63qQJ5b3hqKdbFwd",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.5Ew82vBF9YfaiY9f"
+   },
+   "name": "Silver Pieces",
+   "system": {
+    "baseItem": null,
+    "category": "coin",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 1
+     }
+    },
+    "quantity": 3,
+    "size": "med",
+    "slug": "silver-pieces",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "treasure"
+  },
+  {
+   "_id": "7Kiwg9d42pyPkow4",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.Qw3fnUlaUbnn7ipC"
+   },
+   "name": "Prestidigitation",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "prestidigitation",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "7MO9Tq5Q1sfkxyOQ",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.RA7VKcen3p56rVyZ"
+   },
+   "name": "Forbidding Ward",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "forbidding-ward",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "8Vriars2jPAfxaIJ",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.9uLh5z2uPo6LDFRY"
+   },
+   "name": "Hex Spells",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "AxqdvDZT383EzOaU",
+    "slug": "hex-spells",
+    "traits": {
+     "value": [
+      "witch"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "AiQsIfCqhdn83hHP",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.xShIDyydOMkGvGNb"
+   },
+   "name": "Chalk",
+   "system": {
+    "baseItem": null,
+    "category": "other",
+    "containerId": "PSfi1JERjQEMSFae",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "per": 10,
+     "value": {
+      "cp": 1
+     }
+    },
+    "quantity": 10,
+    "size": "med",
+    "slug": "chalk",
+    "traits": {
+     "value": []
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "consumable"
+  },
+  {
+   "_id": "AxqdvDZT383EzOaU",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classes.Item.bYDXk9HUMKOuym9h"
+   },
+   "name": "Witch",
+   "system": {
+    "hp": 6,
+    "keyAbility": {
+     "value": [
+      "int"
+     ]
+    },
+    "slug": "witch",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "class"
+  },
+  {
+   "_id": "BLo4UObtXKkgBXFm",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.8Jdw4yAzWYylGePS"
+   },
+   "name": "Torch",
+   "system": {
+    "baseItem": null,
+    "containerId": "PSfi1JERjQEMSFae",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 1
+     }
+    },
+    "quantity": 5,
+    "size": "med",
+    "slug": "torch",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "CGC4FnXeZpCcjmcN",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.yksPhweBZYVCsE1A"
+   },
+   "name": "Familiar (Witch)",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "AxqdvDZT383EzOaU",
+    "slug": "familiar-witch",
+    "traits": {
+     "value": [
+      "witch"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "DhyIlT7y2ldu1PWQ",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.fagzYdmfYyMQ6J77"
+   },
+   "name": "Bedroll",
+   "system": {
+    "baseItem": null,
+    "containerId": "PSfi1JERjQEMSFae",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 2
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "bedroll",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "E1hF6Q2wfdXIudjk",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.9OwWgOP8ZWxTAqbg"
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "PSG2HvlL8ZPY3xkO",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "The Resentment",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "the-resentment",
+    "traits": {
+     "value": [
+      "witch"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "EA0ObZZn3DPe1LN0",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.s1vB3HdXjMigYAnY"
+   },
+   "name": "Healer's Toolkit",
+   "system": {
+    "baseItem": null,
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "healers-toolkit",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "FUb4H0TFt1DweeBl",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.WBmvzNDfpwka3qT4"
+   },
+   "name": "Light",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "light",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "light",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "JMpOGjRbPcSMPeod",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.lEgYzFHransLkSvI"
+   },
+   "name": "Schooled In Secrets",
+   "system": {
+    "category": "skill",
+    "level": {
+     "value": 1
+    },
+    "location": "aP87uZg3E0u18DFs",
+    "slug": "schooled-in-secrets",
+    "traits": {
+     "value": [
+      "general",
+      "skill"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "L1B8q9UQWQw8QTTY",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Witch Cult Lore",
+   "system": {
+    "proficient": {
+     "value": 1
+    },
+    "slug": null
+   },
+   "type": "lore"
+  },
+  {
+   "_id": "LQdaEagBTtTAMcVd",
+   "_stats": {
+    "compendiumSource": null
+   },
+   "name": "Occult Prepared Spells",
+   "system": {
+    "ability": {
+     "value": "int"
+    },
+    "prepared": {
+     "flexible": false,
+     "value": "prepared"
+    },
+    "proficiency": {
+     "slug": "",
+     "value": 1
+    },
+    "slots": {
+     "slot0": {
+      "max": 5,
+      "prepared": [
+       {
+        "id": "yFxGvFy3ipxfvB0B"
+       },
+       {
+        "id": "7MO9Tq5Q1sfkxyOQ"
+       },
+       {
+        "id": "FUb4H0TFt1DweeBl"
+       },
+       {
+        "id": "mueBAwIY5FVwtpc2"
+       },
+       {
+        "id": "4e5aJ5hjxIenk9D5"
+       }
+      ]
+     },
+     "slot1": {
+      "max": 2,
+      "prepared": [
+       {
+        "id": "VCdpTarHR62AGgT8"
+       },
+       {
+        "id": "LbTM20BMvrR2GDPx"
+       }
+      ]
+     }
+    },
+    "slug": null,
+    "tradition": {
+     "value": "occult"
+    }
+   },
+   "type": "spellcastingEntry"
+  },
+  {
+   "_id": "LbTM20BMvrR2GDPx",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.szIyEsvihc5e1w8n"
+   },
+   "name": "Soothe",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "soothe",
+    "traits": {
+     "value": [
+      "concentrate",
+      "emotion",
+      "healing",
+      "manipulate",
+      "mental"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "O2PJe3vqyDfgcQIA",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.zT6QiTMxxj8JYoN9"
+   },
+   "name": "Witch Spellcasting",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "AxqdvDZT383EzOaU",
+    "slug": "witch-spellcasting",
+    "traits": {
+     "value": [
+      "witch"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "PSG2HvlL8ZPY3xkO",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.classfeatures.Item.KPtF29AaeX2sJW0K"
+   },
+   "name": "Patron",
+   "system": {
+    "category": "classfeature",
+    "level": {
+     "value": 1
+    },
+    "location": "AxqdvDZT383EzOaU",
+    "slug": "patron",
+    "traits": {
+     "value": [
+      "witch"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "PSfi1JERjQEMSFae",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.3lgwjrFEsQVKzhh7"
+   },
+   "name": "Backpack",
+   "system": {
+    "baseItem": null,
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "inSlot": true,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 1
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "backpack",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "backpack"
+  },
+  {
+   "_id": "R2fWgVlJL4iMd71l",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.F1nlmqOIucch3Cmt"
+   },
+   "name": "Pet Cache",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "pet-cache",
+    "traits": {
+     "value": [
+      "extradimensional",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "VCdpTarHR62AGgT8",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.J7Y7tl0bbdz7TcCc"
+   },
+   "name": "Enfeeble",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "enfeeble",
+    "traits": {
+     "value": [
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "VqOHuOrWmKHuUNAc",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.heritages.Item.hFBwsVcSnNCJoimo"
+   },
+   "name": "Versatile Human",
+   "system": {
+    "slug": "versatile-human",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "heritage"
+  },
+  {
+   "_id": "WDmxgdXzmC10lBUq",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.FVjTuBCIefAgloUU"
+   },
+   "name": "Staff",
+   "system": {
+    "baseItem": "staff",
+    "category": "simple",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {}
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 0,
+     "property": [],
+     "striking": 0
+    },
+    "size": "med",
+    "slug": "staff",
+    "traits": {
+     "value": [
+      "monk",
+      "two-hand-d8"
+     ]
+    }
+   },
+   "type": "weapon"
+  },
+  {
+   "_id": "aP87uZg3E0u18DFs",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.backgrounds.Item.fuTLDmihr9Z9e5wa"
+   },
+   "name": "Cultist",
+   "system": {
+    "boosts": {
+     "0": {
+      "selected": "int",
+      "value": [
+       "cha",
+       "int"
+      ]
+     },
+     "1": {
+      "selected": "wis",
+      "value": [
+       "cha",
+       "con",
+       "dex",
+       "int",
+       "str",
+       "wis"
+      ]
+     }
+    },
+    "slug": "cultist",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "background"
+  },
+  {
+   "_id": "bMzVuI9d26Bu1bbl",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.81aHsD27HFGnq1Nt"
+   },
+   "name": "Soap",
+   "system": {
+    "baseItem": null,
+    "containerId": "PSfi1JERjQEMSFae",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 2
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "soap",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "bdBzQWB1QnBPAnmC",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.R8bqnYiThB6MYTxD"
+   },
+   "name": "Phantom Pain",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "phantom-pain",
+    "traits": {
+     "value": [
+      "concentrate",
+      "illusion",
+      "manipulate",
+      "mental",
+      "nonlethal"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "fN0syltXsnAO2NpM",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.hDGosy2ZTwnyctEP"
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "VqOHuOrWmKHuUNAc",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Oddity Identification",
+   "system": {
+    "category": "skill",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "oddity-identification",
+    "traits": {
+     "value": [
+      "general",
+      "skill"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "fsIbJ7NUiicJNIhk",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.YVK3JUkPVzHIeGXQ"
+   },
+   "name": "Cackle",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "33BQuebD6b36DTpQ"
+    },
+    "slug": "cackle",
+    "traits": {
+     "value": [
+      "concentrate",
+      "focus",
+      "hex",
+      "witch"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "hVtC5lezp4SfdIsr",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.UlIxxLm71UdRgCFE"
+   },
+   "name": "Flint and Steel",
+   "system": {
+    "baseItem": null,
+    "containerId": "PSfi1JERjQEMSFae",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "flint-and-steel",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "i50JiGlmcDMw7Ksv",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.rMOI8JFJ0nT2mrCF"
+   },
+   "name": "Phase Familiar",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "33BQuebD6b36DTpQ"
+    },
+    "slug": "phase-familiar",
+    "traits": {
+     "value": [
+      "focus",
+      "hex",
+      "manipulate",
+      "witch"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "jYo4ZKMMxdorpzCt",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.4gBIw4IDrSfFHik4"
+   },
+   "name": "Daze",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "daze",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "manipulate",
+      "mental",
+      "nonlethal"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "jalVrCqznTrWBRw9",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.OhD2Z6rIGGD5ocZA"
+   },
+   "name": "Read Aura",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "read-aura",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "detection",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "l3N9x4nQSzVoE6x6",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.B6B7tBWJSqOBz5zz"
+   },
+   "name": "Gold Pieces",
+   "system": {
+    "baseItem": null,
+    "category": "coin",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 1
+     }
+    },
+    "quantity": 2,
+    "size": "med",
+    "slug": "gold-pieces",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "treasure"
+  },
+  {
+   "_id": "lnK3k5ntwZYlJWqP",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.0BR61rW4JFOfO7T7"
+   },
+   "flags": {
+    "pf2e": {
+     "grantedBy": {
+      "id": "wF9AILKxv2TLXA2J",
+      "onDelete": "cascade"
+     }
+    }
+   },
+   "name": "Cackle",
+   "system": {
+    "category": "class",
+    "level": {
+     "value": 1
+    },
+    "location": null,
+    "slug": "cackle",
+    "traits": {
+     "value": [
+      "witch"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "mueBAwIY5FVwtpc2",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.TVKNbcgTee19PXZR"
+   },
+   "name": "Shield",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "shield",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "force"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "osS6V2NNf5SMznLp",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.vLA0q0WOK2YPuJs6"
+   },
+   "name": "Charm",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "charm",
+    "traits": {
+     "value": [
+      "concentrate",
+      "emotion",
+      "incapacitation",
+      "manipulate",
+      "mental",
+      "subtle"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "qiA4xXDQvPOOtlTH",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.VnPh324pKwd2ZB66"
+   },
+   "name": "Waterskin",
+   "system": {
+    "baseItem": null,
+    "containerId": "PSfi1JERjQEMSFae",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "cp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "waterskin",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  },
+  {
+   "_id": "sbofiJ2zGAfIAcjz",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.AITVZmakiu3RgfKo"
+   },
+   "name": "Bolts",
+   "system": {
+    "baseItem": "bolts",
+    "containerId": null,
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "per": 10,
+     "value": {
+      "sp": 1
+     }
+    },
+    "quantity": 10,
+    "size": "med",
+    "slug": "bolts",
+    "traits": {
+     "value": [
+      "consumable"
+     ]
+    },
+    "uses": {
+     "autoDestroy": true,
+     "max": 1,
+     "value": 1
+    }
+   },
+   "type": "ammo"
+  },
+  {
+   "_id": "shITrTGohh60v0S5",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.AUctDF2fqPZN2w4W"
+   },
+   "name": "Sigil",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "sigil",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "vWUC9yM6nOBDiaJN",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.62nnVQvGhoVLLl2K"
+   },
+   "name": "Crossbow",
+   "system": {
+    "baseItem": "crossbow",
+    "category": "simple",
+    "containerId": null,
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "gp": 3
+     }
+    },
+    "quantity": 1,
+    "runes": {
+     "potency": 0,
+     "property": [],
+     "striking": 0
+    },
+    "size": "med",
+    "slug": "crossbow",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "weapon"
+  },
+  {
+   "_id": "wF9AILKxv2TLXA2J",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.feats-srd.Item.PodajLVxqYSAqVox"
+   },
+   "name": "Natural Ambition",
+   "system": {
+    "category": "ancestry",
+    "level": {
+     "value": 1
+    },
+    "location": "ancestry-1",
+    "slug": "natural-ambition",
+    "traits": {
+     "value": [
+      "human"
+     ]
+    }
+   },
+   "type": "feat"
+  },
+  {
+   "_id": "wHodTjyH951g72Qa",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.6ZIKB0151LUR19Rw"
+   },
+   "name": "Ill Omen",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "ill-omen",
+    "traits": {
+     "value": [
+      "concentrate",
+      "curse",
+      "manipulate",
+      "misfortune"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "yFxGvFy3ipxfvB0B",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.spells-srd.Item.gpzpAAAJ1Lza2JVl"
+   },
+   "name": "Detect Magic",
+   "system": {
+    "level": {
+     "value": 1
+    },
+    "location": {
+     "value": "LQdaEagBTtTAMcVd"
+    },
+    "slug": "detect-magic",
+    "traits": {
+     "value": [
+      "cantrip",
+      "concentrate",
+      "detection",
+      "manipulate"
+     ]
+    }
+   },
+   "type": "spell"
+  },
+  {
+   "_id": "zWbwDXFozRSijOxu",
+   "_stats": {
+    "compendiumSource": "Compendium.pf2e.equipment-srd.Item.fyYnQf1NAx9fWFaS"
+   },
+   "name": "Rope",
+   "system": {
+    "baseItem": null,
+    "containerId": "PSfi1JERjQEMSFae",
+    "equipped": {
+     "carryType": "worn",
+     "handsHeld": 0,
+     "invested": null
+    },
+    "hp": {
+     "max": 0,
+     "value": 0
+    },
+    "level": {
+     "value": 0
+    },
+    "price": {
+     "value": {
+      "sp": 5
+     }
+    },
+    "quantity": 1,
+    "size": "med",
+    "slug": "rope",
+    "traits": {
+     "value": []
+    }
+   },
+   "type": "equipment"
+  }
+ ],
+ "name": "Feiya (Level 1)",
+ "system": {
+  "attributes": {
+   "hp": {
+    "temp": 0,
+    "value": 15
+   }
+  },
+  "build": {
+   "attributes": {
+    "boosts": {
+     "1": [
+      "int",
+      "wis",
+      "con",
+      "dex"
+     ]
+    }
+   }
+  },
+  "details": {
+   "keyability": {
+    "value": "str"
+   },
+   "languages": {
+    "value": [
+     "aklo",
+     "goblin",
+     "jotun",
+     "skald",
+     "tien"
+    ]
+   },
+   "level": {
+    "value": 1
+   }
+  },
+  "resources": {
+   "focus": {
+    "value": 2
+   },
+   "heroPoints": {
+    "max": 3,
+    "value": 1
+   }
+  },
+  "skills": {
+   "acrobatics": {
+    "rank": 0
+   },
+   "arcana": {
+    "rank": 1
+   },
+   "athletics": {
+    "rank": 0
+   },
+   "crafting": {
+    "rank": 1
+   },
+   "deception": {
+    "rank": 0
+   },
+   "diplomacy": {
+    "rank": 0
+   },
+   "intimidation": {
+    "rank": 0
+   },
+   "medicine": {
+    "rank": 1
+   },
+   "nature": {
+    "rank": 1
+   },
+   "occultism": {
+    "rank": 0
+   },
+   "performance": {
+    "rank": 0
+   },
+   "religion": {
+    "rank": 1
+   },
+   "society": {
+    "rank": 0
+   },
+   "stealth": {
+    "rank": 1
+   },
+   "survival": {
+    "rank": 1
+   },
+   "thievery": {
+    "rank": 1
+   }
+  }
+ },
+ "type": "character"
+}

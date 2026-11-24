@@ -32,6 +32,7 @@ from app.auth.dependencies import (
     _reject_if_trashed,
     get_current_user,
     is_campaign_owner,
+    require_campaign_member,
     require_gm,
     require_owner,
 )
@@ -42,11 +43,13 @@ from app.models.campaign_character import CampaignCharacter
 from app.models.foundry import FoundryToken, FoundryWorld
 from app.models.lore_entry import LoreEntry
 from app.models.user import User
+from app.services.sheet_service import SheetChanged
 from app.services import (
     foundry_images,
     foundry_link,
     foundry_members,
     foundry_push,
+    foundry_sheets,
     image_service,
 )
 
@@ -359,6 +362,160 @@ async def set_foundry_user_link(
     await db.commit()
     users = await foundry_members.users_view(db, campaign_id)
     return {"user": next((u for u in users if u["user_id"] == foundry_user_id), None)}
+
+
+# ── Character sheets (docs/design/foundry-sheets.md) ────────────────────────
+
+
+def _sheet_error(err: foundry_sheets.SheetFoundryError) -> HTTPException:
+    return HTTPException(status_code=err.status_code, detail=err.detail)
+
+
+class SheetSend(BaseModel):
+    force: bool = False
+
+
+class SheetChoice(BaseModel):
+    choice: Literal["quest_board", "foundry"]
+    confirm: bool = False
+    expected_version: int | None = Field(default=None, ge=1)
+
+
+class SheetUpdate(BaseModel):
+    confirm: bool = False
+    expected_version: int | None = Field(default=None, ge=1)
+    expected_hash: str | None = Field(default=None, min_length=1, max_length=100)
+
+
+@router.get("/campaigns/{campaign_id}/characters/{character_id}/foundry/sheet")
+async def get_character_foundry_sheet(
+    campaign_id: uuid.UUID,
+    character_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    try:
+        return await foundry_sheets.state(
+            db, foundry_link.redis_client(), campaign_id, character_id, user
+        )
+    except foundry_sheets.SheetFoundryError as err:
+        raise _sheet_error(err)
+
+
+@router.get("/campaigns/{campaign_id}/lore/{entry_id}/foundry-sheet")
+async def get_page_foundry_sheet(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    return await foundry_sheets.state_for_page(
+        db, foundry_link.redis_client(), campaign_id, entry_id, user
+    )
+
+
+@router.post(
+    "/campaigns/{campaign_id}/characters/{character_id}/foundry/send",
+    status_code=202,
+)
+@limiter.limit("30/minute")
+async def send_character_to_foundry(
+    request: Request,
+    response: Response,
+    campaign_id: uuid.UUID,
+    character_id: uuid.UUID,
+    body: SheetSend,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    try:
+        out = await foundry_sheets.send(
+            db,
+            foundry_link.redis_client(),
+            campaign_id,
+            character_id,
+            user,
+            force=body.force,
+        )
+    except foundry_sheets.SheetFoundryError as err:
+        raise _sheet_error(err)
+    if not out["created"]:
+        response.status_code = status.HTTP_200_OK
+    command = out["command"]
+    return {
+        "command": (
+            foundry_push.command_out(command, brief=True)
+            if command is not None
+            else None
+        ),
+        "delivery": out["delivery"],
+    }
+
+
+@router.post("/campaigns/{campaign_id}/characters/{character_id}/foundry/choose")
+@limiter.limit("30/minute")
+async def choose_character_foundry(
+    request: Request,
+    campaign_id: uuid.UUID,
+    character_id: uuid.UUID,
+    body: SheetChoice,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    try:
+        return await foundry_sheets.choose(
+            db,
+            foundry_link.redis_client(),
+            campaign_id,
+            character_id,
+            user,
+            choice=body.choice,
+            confirm=body.confirm,
+            expected_version=body.expected_version,
+        )
+    except foundry_sheets.SheetFoundryError as err:
+        raise _sheet_error(err)
+    except SheetChanged as err:
+        raise HTTPException(status_code=409, detail=err.detail)
+
+
+@router.get("/campaigns/{campaign_id}/characters/{character_id}/foundry/diff")
+async def character_foundry_diff(
+    campaign_id: uuid.UUID,
+    character_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    try:
+        return await foundry_sheets.diff(db, campaign_id, character_id, user)
+    except foundry_sheets.SheetFoundryError as err:
+        raise _sheet_error(err)
+
+
+@router.post("/campaigns/{campaign_id}/characters/{character_id}/foundry/update")
+@limiter.limit("30/minute")
+async def update_character_from_foundry(
+    request: Request,
+    campaign_id: uuid.UUID,
+    character_id: uuid.UUID,
+    body: SheetUpdate,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    try:
+        return await foundry_sheets.update_from_foundry(
+            db,
+            campaign_id,
+            character_id,
+            user,
+            expected_version=body.expected_version,
+            expected_hash=body.expected_hash,
+            confirm=body.confirm,
+        )
+    except foundry_sheets.SheetFoundryError as err:
+        raise _sheet_error(err)
+    except SheetChanged as err:
+        raise HTTPException(status_code=409, detail=err.detail)
 
 
 # ── The module, served per server (D334) ─────────────────────────────────────

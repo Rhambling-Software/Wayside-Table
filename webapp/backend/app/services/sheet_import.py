@@ -42,7 +42,7 @@ from app.models.sheet import CharacterSheet
 from app.models.user import User
 from app.reference import search_service
 from app.services import sheet_definitions_service as defs
-from app.services import sheet_creation, sheet_service
+from app.services import sheet_creation, sheet_service, sheet_values
 from app.services.sheet_service import (
     Change,
     Ctx,
@@ -51,7 +51,7 @@ from app.services.sheet_service import (
     load_roster,
 )
 from app.sheets import importers
-from app.sheets.importers import ImportRefused, ImportResult, pathbuilder
+from app.sheets.importers import ImportRefused, ImportResult, foundry, pathbuilder
 
 SOURCE = "pathbuilder"
 #: Seconds a PDF may take to read before the request gives up.
@@ -127,8 +127,10 @@ def _norm(name: str) -> str:
     return " ".join(out.casefold().split())
 
 
-def _provenance_matches(have: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
-    if have.get("kind") != SOURCE:
+def _provenance_matches(
+    have: Mapping[str, Any], new: Mapping[str, Any], source: str = SOURCE
+) -> bool:
+    if have.get("kind") != source:
         return False
     if have.get("id") and new.get("id"):
         return str(have["id"]) == str(new["id"])
@@ -165,6 +167,45 @@ async def _match_names(
     return found
 
 
+async def _match_sources(
+    db: AsyncSession, ctx: Ctx, drafts: list[importers.EntryDraft]
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """``(kind, library id) → search result`` for the drafts that carry the id
+    their own library gave them (a Foundry compendium document id), found in
+    the rules records' ``source_ref``: the most exact match there is."""
+    wanted: dict[str, set[str]] = {}
+    for d in drafts:
+        if d.ref_id:
+            wanted.setdefault(d.kind, set()).add(d.ref_id)
+    found: dict[tuple[str, str], dict[str, Any]] = {}
+    for kind, ids in wanted.items():
+        listed = sorted(ids)
+        for i in range(0, len(listed), 100):
+            rows = await search_service.search(
+                db,
+                system_key=ctx.ref.system_key,
+                kind=kind,
+                campaign_id=ctx.campaign.id,
+                user=ctx.user,
+                limit=search_service.MAX_LIMIT,
+                extra=[ReferenceEntry.source_ref["id"].astext.in_(listed[i : i + 100])],
+            )
+            ids_of = {
+                str(i): str(rid)
+                for i, rid in await db.execute(
+                    select(
+                        ReferenceEntry.id, ReferenceEntry.source_ref["id"].astext
+                    ).where(ReferenceEntry.id.in_([r["id"] for r in rows]))
+                )
+                if rid
+            }
+            for row in rows:
+                rid = ids_of.get(str(row["id"]))
+                if rid:
+                    found.setdefault((kind, rid), row)
+    return found
+
+
 def _name_candidates(draft: importers.EntryDraft) -> list[str]:
     names = [_norm(draft.match_name)]
     # "Bow Staff - Melee": the base item before the variant.
@@ -181,6 +222,8 @@ async def _apply(
     *,
     mode: str,
     now,
+    source: str = SOURCE,
+    baseline: Mapping[str, set[tuple[str, str]]] | None = None,
 ) -> tuple[Change, list[dict[str, Any]], list[dict[str, Any]]]:
     """The import laid over *ctx*'s sheet, in a :class:`Change` (nothing
     saved). Returns ``(change, accepted items, entry report)``."""
@@ -209,7 +252,9 @@ async def _apply(
     # A locked list is left as it is: its rows are neither removed here nor
     # added to below.
     before = len(change.entries)
-    if mode == "update":
+    if source == foundry.SOURCE:
+        pass  # merged row by row below (three ways, against the last sync)
+    elif mode == "update":
         change.entries = [
             r
             for r in change.entries
@@ -226,6 +271,8 @@ async def _apply(
         change.changed = True
 
     matches = await _match_names(db, ctx, result.entries)
+    by_source = await _match_sources(db, ctx, result.entries)
+    taken: set[str] = set()
     items: list[dict[str, Any]] = []
     report: list[dict[str, Any]] = []
     for draft in result.entries:
@@ -237,15 +284,24 @@ async def _apply(
                 f"{label} is locked on the sheet.",
             )
             continue
-        hit = next(
-            (
-                matches[(draft.kind, n)]
-                for n in _name_candidates(draft)
-                if (draft.kind, n) in matches
-            ),
-            None,
-        )
-        item = {**draft.item(), "source": SOURCE}
+        hit = by_source.get((draft.kind, draft.ref_id or ""))
+        if hit is None:
+            hit = next(
+                (
+                    matches[(draft.kind, n)]
+                    for n in _name_candidates(draft)
+                    if (draft.kind, n) in matches
+                ),
+                None,
+            )
+        item = {**draft.item(), "source": source}
+        if source == foundry.SOURCE:
+            mine = _foundry_row(change.entries, draft, taken)
+            if mine is not None:
+                before_rows = len(change.problems)
+                change.update_entry({"id": mine["id"], "fields": draft.fields}, "entry")
+                del change.problems[before_rows:]
+                continue
         if hit is not None:
             item["ref"] = {"entry_id": str(hit["id"])}
             item.pop("kind", None)
@@ -278,6 +334,10 @@ async def _apply(
                 ),
             }
         )
+    if source == foundry.SOURCE and baseline:
+        gone = _foundry_removed(change, result, baseline, taken, locked)
+        if gone:
+            change.summary.append(f"removed {gone} rows Foundry no longer has")
     if result.entries:
         change.summary.append(f"imported {len(items)} rows")
     change.source_ref.update(
@@ -288,6 +348,96 @@ async def _apply(
     )
     change.changed = True
     return change, items, report
+
+
+async def _level_gain(
+    db: AsyncSession, ctx: Ctx, change: Change, before_data: Mapping[str, Any]
+) -> tuple[int, int] | None:
+    """A level Foundry is ahead by: what a level-up does to the sheet apart
+    from its choices. The definition's ``advancement.on_level`` runs for each
+    level crossed (pf2e spends the XP), so the sheet does not claim a level it
+    already has. Returns ``(was, now)`` and adds to *change*'s data."""
+    was, now = before_data.get("level"), change.data.get("level")
+    if not (isinstance(was, int) and isinstance(now, int) and now > was):
+        return None
+    from app.services import sheet_levelup
+
+    resolved = await sheet_service.resolve_entries(
+        db, ctx.campaign.id, ctx.sheet.entries or []
+    )
+    values = (
+        sheet_service.run(ctx, sheet_service._state(ctx.sheet), resolved).get("values")
+        or {}
+    )
+    for op in (ctx.definition.get("advancement") or {}).get("on_level") or []:
+        path = str(op.get("path") or "")
+        amount = sheet_levelup._expr_value(ctx, op.get("value"), values, change.data)
+        if not path or not sheet_values._number(amount) or op.get("op") != "add":
+            continue
+        have = change.data.get(path, values.get(path))
+        have = have if sheet_values._number(have) else 0
+        change.data[path] = sheet_values._normal(have + amount * (now - was))
+    return (was, now)
+
+
+def _foundry_summary(changes: list, gained: tuple[int, int] | None) -> str:
+    parts = ["From Foundry"]
+    if gained is not None:
+        parts.append(f"level {gained[0]} to {gained[1]}")
+    parts.append(f"{len(changes)} values changed")
+    return ": ".join(parts[:1]) + (
+        ", " + ", ".join(parts[1:]) if len(parts) > 1 else ""
+    )
+
+
+def _row_key(kind: Any, name: Any) -> tuple[str, str]:
+    return (str(kind), _norm(str(name or "")))
+
+
+def _foundry_row(
+    entries: list[dict], draft: importers.EntryDraft, taken: set[str]
+) -> dict | None:
+    """The sheet's own row for what Foundry reports: same list, same kind and
+    name, not already matched to another of Foundry's (two daggers are two)."""
+    want = _row_key(draft.kind, draft.name)
+    for row in entries:
+        if (
+            row.get("field") == draft.field
+            and str(row.get("id")) not in taken
+            and _row_key(row.get("kind"), row.get("name")) == want
+        ):
+            taken.add(str(row["id"]))
+            return row
+    return None
+
+
+def _foundry_removed(
+    change: Change,
+    result: ImportResult,
+    baseline: Mapping[str, set[tuple[str, str]]],
+    taken: set[str],
+    locked: Callable[[str], bool],
+) -> int:
+    """Rows that were in Foundry at the last sync and are not now go from the
+    sheet; a row only Quest Board has (not yet sent) stays."""
+    fields = {d.field for d in result.entries} | set(baseline)
+    keep: list[dict] = []
+    gone = 0
+    for row in change.entries:
+        field = str(row.get("field"))
+        if (
+            field in fields
+            and str(row.get("id")) not in taken
+            and not locked(field)
+            and _row_key(row.get("kind"), row.get("name")) in baseline.get(field, set())
+        ):
+            gone += 1
+            continue
+        keep.append(row)
+    if gone:
+        change.entries = keep
+        change.changed = True
+    return gone
 
 
 def _shown(value: Any) -> str:
@@ -367,6 +517,8 @@ async def run(
     replace: bool = False,
     for_user_id: uuid.UUID | None = None,
     character_id: uuid.UUID | None = None,
+    source: str = SOURCE,
+    baseline: Mapping[str, set[tuple[str, str]]] | None = None,
 ) -> dict[str, Any]:
     """Preview (or, with *commit*, make or update) the page's sheet from
     *read*, which takes the pack's ``imports.pathbuilder`` map and answers an
@@ -414,9 +566,12 @@ async def run(
     if ref.system_key != "pf2e":
         raise SheetError(NOT_PF2E.format(system=ref.system_short_name), 422)
     cd = await defs.compiled(db, ref)
-    mapping = (cd.definition.get("imports") or {}).get(
-        "pathbuilder"
-    ) or pathbuilder.default_mapping()
+    default = (
+        foundry.default_mapping()
+        if source == foundry.SOURCE
+        else pathbuilder.default_mapping()
+    )
+    mapping = (cd.definition.get("imports") or {}).get(source) or default
 
     try:
         result = await _read_off_loop(read, mapping)
@@ -448,7 +603,8 @@ async def run(
         sheet_service._editor(ctx)
         mode = (
             "update"
-            if _provenance_matches(ctx.sheet.source_ref or {}, result.source_ref)
+            if source == foundry.SOURCE
+            or _provenance_matches(ctx.sheet.source_ref or {}, result.source_ref)
             else "replace"
         )
     if commit and mode != "create":
@@ -464,7 +620,14 @@ async def run(
             raise SheetError(REPLACE_FIRST, 409)
 
     before_data = dict(ctx.sheet.data or {})
-    change, items, entry_report = await _apply(db, ctx, result, mode=mode, now=now)
+    change, items, entry_report = await _apply(
+        db, ctx, result, mode=mode, now=now, source=source, baseline=baseline
+    )
+    gained = (
+        await _level_gain(db, ctx, change, before_data)
+        if mode == "update" and source == foundry.SOURCE
+        else None
+    )
 
     resolved = await sheet_service.resolve_entries(db, campaign_id, change.entries)
     state = {
@@ -565,7 +728,12 @@ async def run(
     if not commit:
         return out
 
-    summary = f"Imported from Pathbuilder ({result.format})"
+    summary = (
+        _foundry_summary(changes, gained)
+        if source == foundry.SOURCE
+        else f"Imported from Pathbuilder ({result.format})"
+    )
+    kind = "foundry" if source == foundry.SOURCE else "import"
     body = {"data": dict(change.data), "entries": items}
     if new_for is not None:
         name = (
@@ -589,7 +757,7 @@ async def run(
                 user,
                 body,
                 source_ref=change.source_ref,
-                version_kind="import",
+                version_kind=kind,
                 version_summary=summary,
             )
         out["sheet"] = sheet
@@ -602,15 +770,31 @@ async def run(
             user,
             body,
             source_ref=change.source_ref,
-            version_kind="import",
+            version_kind=kind,
             version_summary=summary,
         )
         out["sheet"] = sheet
         out["sheet_id"] = str(sheet["id"])
     else:
+        if gained is not None:
+            # The sheet as it was, first, as a level-up keeps it.
+            await sheet_service.record_version(
+                db,
+                ctx.sheet,
+                "level_before",
+                user.id,
+                f"Level {gained[0]}, before reaching level {gained[1]}",
+            )
+            await db.flush()
         resolved2, evaluation2 = await sheet_service._save(
-            db, ctx, change, kind="import", summary=summary
+            db, ctx, change, kind=kind, summary=summary
         )
+        if gained is not None:
+            from app.services import sheet_levelup
+
+            out["milestone"] = await sheet_levelup._milestone(
+                db, ctx, gained[1], utcnow()
+            )
         out["sheet"] = await sheet_service.sheet_out(
             db, ctx, resolved=resolved2, evaluation=evaluation2
         )

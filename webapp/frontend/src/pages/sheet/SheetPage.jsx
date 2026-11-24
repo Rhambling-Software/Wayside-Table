@@ -94,6 +94,7 @@ import { AddFromContent } from "./AddFromContent.jsx";
 import { ProjectModal } from "./ProjectModal.jsx";
 import { ConvertDraft, ConvertNotice, useConvertOffer } from "./ConvertSheet.jsx";
 import { IMPORT_FROM_PATHBUILDER, ImportPathbuilder } from "./ImportPathbuilder.jsx";
+import { FoundryStrip, useFoundrySheet } from "./FoundryStrip.jsx";
 import "../../ui/Tabs/Tabs.css";
 import "../../components/session/session.css";
 import "./Sheet.css";
@@ -417,7 +418,11 @@ export default function SheetPage() {
   const save = editor.state.save;
 
   // The hot half: written at once, no version; asked after while the page is open.
-  const canRest = Boolean(editor.live?.access?.can_rest);
+  // A linked character's play state is Foundry's while a world is open: its
+  // hot controls are read-only then, and say so (D369).
+  const foundry = useFoundrySheet(campaignId, entryId, Boolean(editor.sheet));
+  const foundryLocked = foundry.state?.controls_locked === true;
+  const canRest = Boolean(editor.live?.access?.can_rest) && !foundryLocked;
   const hotHand = useHotHalf({
     campaignId,
     sheetId: editor.sheet?.id ?? null,
@@ -827,6 +832,14 @@ export default function SheetPage() {
           ))}
         </p>
       )}
+      <FoundryStrip
+        name={title}
+        foundry={foundry}
+        campaignId={campaignId}
+        entryId={entryId}
+        version={editor.sheet?.version}
+        onSheet={(out) => editor.adoptKeeping(out.sheet)}
+      />
       <div className="cs">
         {!editing && <ConvertNotice sheet={sheet} offer={convertOffer} onConvert={() => setConverting(true)} />}
         {imported && (

@@ -40,7 +40,7 @@ def test_this_migration_is_the_one_head():
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["c9006a1b2c3d"]
+    assert list(scripts.get_heads()) == ["e9007a1b2c3d"]
     assert scripts.get_revision("d1054a2b3c4e").down_revision == "c1007a1b2c3d"
 
 

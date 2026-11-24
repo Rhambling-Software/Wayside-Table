@@ -45,7 +45,7 @@ from app import redis_pool
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.foundry import FoundryToken, FoundryWorld
 from app.models.user import User
-from app.services import foundry_members, foundry_play, foundry_push
+from app.services import foundry_members, foundry_play, foundry_push, foundry_sheets
 from app.version import APP_VERSION
 
 logger = logging.getLogger(__name__)
@@ -796,6 +796,7 @@ class FoundrySession:
         if await self._try_hold(ident):
             await self._announce_holder()
             await self._ask_for_actors(ident)
+            await self._send_watch(ident)
             await self._sync_events(ident)
         else:
             await self._enter_standby(ident)
@@ -829,6 +830,8 @@ class FoundrySession:
                     await self._on_actors(ident, msg)
                 elif name == "play":
                     await self._on_play(ident, msg)
+                elif name in ("character_build", "character_play", "character_gone"):
+                    await self._on_character(ident, name, msg)
                 else:
                     # Stored by no one. The name only, never the data.
                     logger.info(
@@ -872,6 +875,7 @@ class FoundrySession:
             self.redis, ident.campaign_id
         ):
             await self._ask_for_actors(ident)
+            await self._send_watch(ident)
         # A session started or stopped being played (docs/design/foundry-play-record.md).
         # Checked on every drain, so a transition nobody nudged for costs one tick.
         if self.is_holder:
@@ -899,6 +903,9 @@ class FoundrySession:
                 )
                 claimed = await foundry_push.claim_commands(
                     db, ident.campaign_id, now, world_id=tok.world_id
+                )
+                claimed = await foundry_sheets.drop_stale_resets(
+                    db, ident.campaign_id, claimed, now
                 )
                 await db.commit()
         for row in claimed:
@@ -1039,6 +1046,76 @@ class FoundrySession:
             except Exception:  # noqa: BLE001 - a portrait is never worth the socket
                 logger.warning("Foundry portrait could not be queued")
 
+    # -- character sheets (docs/design/foundry-sheets.md) ----------------------
+
+    async def _read_watch(self, ident: _Ident) -> dict | None:
+        async with self._db() as db:
+            ready = await foundry_push.readiness(db, ident.campaign_id)
+            if (
+                ready.world is None
+                or ready.mismatch
+                or ready.system_key != "pf2e"
+                or not foundry_sheets.module_ok(ready.world.module_version)
+            ):
+                return None
+            ids = await foundry_sheets.watched_ids(db, ident.campaign_id)
+            return foundry_sheets.watch_frame(True, ids)
+
+    async def _send_watch(self, ident: _Ident) -> None:
+        """Holder only: tell the module which linked actors to watch and which
+        paths to read. Sent when it becomes the holder and on a Refresh."""
+        if not self.is_holder:
+            return
+        try:
+            frame = await self._shield(self._read_watch(ident))
+        except Exception:  # noqa: BLE001 - asked again on the next trigger
+            logger.warning("Foundry sheets: could not read the linked characters")
+            return
+        if frame is not None:
+            await self._send(frame)
+
+    async def _on_character(self, ident: _Ident, name: str, msg: dict) -> None:
+        # Trusted only from the current holder.
+        if not self.is_holder:
+            logger.debug("Foundry character event ignored: not the holder")
+            return
+        try:
+            stored = await self._shield(
+                self._store_character(ident, name, msg.get("data"))
+            )
+        except Exception:  # noqa: BLE001 - a bad frame must not drop the socket
+            logger.warning("Foundry character event could not be stored")
+            return
+        logger.info("Foundry %s: stored=%s", name, stored)
+
+    async def _store_character(self, ident: _Ident, name: str, data: Any):
+        async with self._db() as db:
+            tok = await self._authorised_token(db, ident)
+            if tok is None:
+                return None
+            ready = await foundry_push.readiness(db, ident.campaign_id)
+            if (
+                ready.world is None
+                or ready.world.id != tok.world_id
+                or ready.mismatch
+                or ready.system_key != "pf2e"
+            ):
+                return None
+            now = self._now()
+            if name == "character_build":
+                out = await foundry_sheets.store_build(
+                    db, ident.campaign_id, tok.world_id, data, now
+                )
+            elif name == "character_play":
+                received, written = await foundry_sheets.apply_play(
+                    db, ident.campaign_id, tok.world_id, data, now
+                )
+                out = f"{received}/{written}"
+            else:
+                out = None  # character_gone: the next snapshot says so
+            await db.commit()
+            return out
+
     # -- the play record (docs/design/foundry-play-record.md) ------------------
 
     async def _read_play_state(self, ident: _Ident) -> tuple[bool, Any]:
@@ -1140,6 +1217,7 @@ class FoundrySession:
             if not self.is_holder and await self._try_hold(ident):
                 await self._announce_holder()
                 await self._ask_for_actors(ident)
+                await self._send_watch(ident)
                 await self._sync_events(ident)
 
     async def _heartbeat(self, ident: _Ident) -> None:
