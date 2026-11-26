@@ -13,7 +13,7 @@ const CHAT = [
   { key: "target", path: "flags.pf2e.context.target.actor" },
 ];
 
-function setup({ canSend = true, names = { "Actor.t1": "the bandit" }, seen = { "Actor.t1": true } } = {}) {
+function setup({ canSend = true, names = { "Actor.t1": "the bandit" }, seen = { "Actor.t1": true }, unseen } = {}) {
   const env = {
     clock: 1_000_000, timers: [], sent: [], emitted: [], logs: [], canSend, ids: 0,
   };
@@ -27,6 +27,7 @@ function setup({ canSend = true, names = { "Actor.t1": "the bandit" }, seen = { 
     getProperty,
     nameOf: (uuid) => names[uuid] ?? null,
     nameSeen: (uuid) => seen[uuid] === true,
+    unseenNames: unseen,
     userName: (id) => ({ u1: "Ryan", u2: "Brenna" }[id] ?? null),
     currentUser: () => ({ id: "u1", name: "Ryan", isGM: true }),
     isGM: (id) => id === "u1",
@@ -662,4 +663,27 @@ test("a chat event carries its author's id and a whisper's recipients, as plain 
     "chat:p": ["u2", undefined],
     "chat:x": [undefined, undefined],
   });
+});
+
+test("a hidden creature's name in typed chat or a flavor is sent as a hidden word", () => {
+  const env = setup({ unseen: () => ["Vex", "Goblin Boss", "Ash"] });
+  env.on();
+  env.play.onChat(message({ id: "t1", rolls: [], flags: {}, content: "<p>Watch out, vex is behind you</p>", flavor: "" }));
+  env.play.onChat(message({ id: "t2", flavor: "Strike vs Goblin Boss", flags: {} }));
+  env.play.onChat(message({ id: "t3", rolls: [], flags: {}, content: "<p>Ashes everywhere</p>", flavor: "" }));
+  env.tick();
+  const [a, b, c] = events(env);
+  assert.deepEqual(a.hidden_words, ["Vex"]);
+  assert.deepEqual(b.hidden_words, ["Goblin Boss"]);
+  assert.equal("hidden_words" in c, false);
+});
+
+test("an unseen-names failure sends the line without hidden words", () => {
+  const env = setup({ unseen: () => { throw new Error("SECRET"); } });
+  env.on();
+  env.play.onChat(message({ rolls: [], flags: {}, content: "<p>Vex</p>", flavor: "" }));
+  env.tick();
+  const [e] = events(env);
+  assert.equal(e.text, "Vex");
+  assert.equal("hidden_words" in e, false);
 });

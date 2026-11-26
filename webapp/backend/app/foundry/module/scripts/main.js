@@ -242,6 +242,30 @@ function makePlay(log, canSend, send) {
       if (tokens.length === 0) return doc.hasPlayerOwner === true;
       return tokens.every((t) => shown(t) && t.name === doc.name);
     },
+    // CHECK: against a live pf2e world. The names on the viewed scene the
+    // players can't see: a hidden token's, a token whose name isn't shown, and
+    // the actor behind a token renamed over it. A name some visible token
+    // shows, or a player's character's, is known to the table and left out.
+    unseenNames: () => {
+      const scene = canvas?.scene ?? game.scenes?.active;
+      const hidden = new Map();
+      const known = new Set();
+      for (const a of game.actors ?? []) {
+        if (a?.hasPlayerOwner && typeof a.name === "string") known.add(a.name.toLowerCase());
+      }
+      for (const t of scene?.tokens ?? []) {
+        const actor = t?.actor;
+        const names = [t?.name, actor?.name].filter((n) => typeof n === "string" && n.trim());
+        if (actor?.hasPlayerOwner) continue;
+        if (!t.hidden && t.playersCanSeeName !== false) {
+          if (typeof t.name === "string") known.add(t.name.toLowerCase());
+          if (actor?.name && actor.name !== t.name) hidden.set(actor.name.toLowerCase(), actor.name);
+        } else {
+          for (const n of names) hidden.set(n.toLowerCase(), n);
+        }
+      }
+      return [...hidden].filter(([k]) => !known.has(k)).map(([, n]) => n).slice(0, 200);
+    },
     userName: (id) => game.users.get(id)?.name ?? null,
     currentUser: () => ({ id: game.user.id, name: game.user.name, isGM: game.user.isGM }),
     isGM: (id) => game.users.get(id)?.isGM === true,

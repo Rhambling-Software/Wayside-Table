@@ -90,6 +90,10 @@ function d20Results(roll) {
  *                         Foundry (a visible token whose name is shown); a
  *                         name they can't see is hidden in the event's public
  *                         form (D366), the event itself stays public
+ *   unseenNames()         optional: names of creatures on the scene the players
+ *                         can't see (a hidden token, a name not shown, an
+ *                         actor behind a renamed token); one also shown, or a
+ *                         player's character, is left out
  *   userName(id)          a Foundry user's name, or null
  *   currentUser()         { id, name, isGM }
  *   isGM(userId)          whether a Foundry user is a GM (marks each bookmark `by_gm`)
@@ -103,6 +107,27 @@ export function createPlay(deps) {
     getProperty, nameOf, nameSeen, userName, currentUser, randomId, log,
   } = deps;
   const isGM = (id) => { try { return deps.isGM?.(id) === true; } catch { return false; } };
+
+  /** The unseen names that appear, as whole words in any case, in *text*: the
+   *  server replaces them in the public form (D366). At most 20. */
+  function hiddenWordsIn(text) {
+    if (!text) return [];
+    let names = [];
+    try { names = deps.unseenNames?.() ?? []; } catch { return []; }
+    if (!Array.isArray(names)) return [];
+    const lower = text.toLowerCase();
+    const out = [];
+    for (const n of names) {
+      if (typeof n !== "string") continue;
+      const name = n.trim().slice(0, NAME_MAX);
+      if (name.length < 2 || !lower.includes(name.toLowerCase())) continue;
+      const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (!new RegExp(`(?<![\\p{L}\\p{N}_])${esc}(?![\\p{L}\\p{N}_])`, "iu").test(text)) continue;
+      if (!out.some((o) => o.toLowerCase() === name.toLowerCase())) out.push(name);
+      if (out.length >= 20) break;
+    }
+    return out;
+  }
 
   let enabled = false;
   // Whether the holder, in another browser, is capturing (told over the socket
@@ -296,6 +321,9 @@ export function createPlay(deps) {
       values,
     };
     if (hiddenNames.length > 0) event.hidden_names = hiddenNames;
+    // A hidden creature named in what someone typed, or in a roll's flavor.
+    const words = hiddenWordsIn([text, flavor].filter(Boolean).join("\n"));
+    if (words.length > 0) event.hidden_words = words;
     return event;
   }
 
