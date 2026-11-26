@@ -1232,9 +1232,10 @@ def test_hidden_words_are_cleaned_and_capped():
         sent(hidden_words=[f"Name {i}" for i in range(60)]), KEYS
     )
     assert len(many["hidden_words"]) == foundry_play.MAX_HIDDEN_WORDS
-    assert foundry_play.validate_event(sent(hidden_words="Vex"), KEYS)[
-        "hidden_words"
-    ] == []
+    assert (
+        foundry_play.validate_event(sent(hidden_words="Vex"), KEYS)["hidden_words"]
+        == []
+    )
 
 
 async def test_a_hidden_name_in_typed_chat_is_a_creature_to_players(

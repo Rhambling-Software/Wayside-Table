@@ -292,7 +292,7 @@ def scrub_names(text: str, names: list[str]) -> str:
 
     def swap(m: re.Match) -> str:
         before = text[: m.start()].rstrip()
-        starts = not before or before[-1] in ".!?\n\"“(:"
+        starts = not before or before[-1] in '.!?\n"“(:'
         return PUBLIC_SPEAKER if starts else PUBLIC_TARGET
 
     return pattern.sub(swap, text)
