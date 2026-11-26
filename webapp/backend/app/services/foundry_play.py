@@ -77,6 +77,10 @@ CHAT_KINDS = frozenset(
 #: capitalised where it starts the line (the speaker), lower case inside it.
 PUBLIC_SPEAKER = "A creature"
 PUBLIC_TARGET = "a creature"
+# Names of creatures the players can't see that the module found in a line of
+# typed text or a roll's flavor, each a name the players can't otherwise see.
+MAX_HIDDEN_WORDS = 20
+HIDDEN_WORD_MIN = 2
 
 #: The shape of a path the module may read. The module checks it again.
 PATH_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.]{0,99}$")
@@ -257,6 +261,43 @@ def _hidden_names(value: Any, field_keys: set[str]) -> list[str]:
     return out
 
 
+def _hidden_words(value: Any) -> list[str]:
+    """The creature names the module says appear in the line's text or flavor
+    and that the players can't see, each once (ignoring case), at most 20."""
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for v in value[: MAX_HIDDEN_WORDS * 2]:
+        name = plain(v, NAME_MAX).strip() if isinstance(v, str) else ""
+        if len(name) < HIDDEN_WORD_MIN or name.casefold() in seen:
+            continue
+        seen.add(name.casefold())
+        out.append(name)
+    return out[:MAX_HIDDEN_WORDS]
+
+
+def scrub_names(text: str, names: list[str]) -> str:
+    """*text* with each of *names* (whole words, any case) replaced by "a
+    creature" (D366). An article before the name goes with it, a possessive
+    stays ("the Hooded Man's blade" reads "a creature's blade"), and the first
+    word of a sentence is capitalised. Longer names first, so a name inside
+    another is never left half replaced."""
+    if not text or not names:
+        return text
+    alts = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    pattern = re.compile(
+        rf"(?:\b(?:the|a|an)\s+)?(?<!\w)(?:{alts})(?!\w)", re.IGNORECASE
+    )
+
+    def swap(m: re.Match) -> str:
+        before = text[: m.start()].rstrip()
+        starts = not before or before[-1] in ".!?\n\"“(:"
+        return PUBLIC_SPEAKER if starts else PUBLIC_TARGET
+
+    return pattern.sub(swap, text)
+
+
 def validate_event(item: Any, field_keys: set[str]) -> dict | None:
     """One event, cleaned, or None if it is unusable (the rest of the batch is
     kept)."""
@@ -302,6 +343,8 @@ def validate_event(item: Any, field_keys: set[str]) -> dict | None:
         "by_gm": item.get("by_gm") is True,
         # Which names the players can't see (D366): "actor" or a field key.
         "hidden_names": _hidden_names(item.get("hidden_names"), field_keys),
+        # Hidden creatures' names inside the typed text or flavor.
+        "hidden_words": _hidden_words(item.get("hidden_words")),
         "round": _whole(item.get("round")),
         "turn": _whole(item.get("turn")),
     }
@@ -411,7 +454,23 @@ def public_raw(raw: dict) -> dict:
         elif key in values:
             values[key] = PUBLIC_TARGET
     out["values"] = values
+    words = raw.get("hidden_words") or []
+    if words:
+        out["text"] = scrub_names(raw["text"], words)
+        out["flavor"] = scrub_names(raw["flavor"], words)
     return out
+
+
+def needs_public_form(raw: dict) -> bool:
+    """Whether the players read *raw* in a form of its own: it names a
+    creature they can't see, as a speaker, a target, or in its words."""
+    if raw["hidden_names"]:
+        return True
+    words = raw.get("hidden_words") or []
+    return bool(words) and (
+        scrub_names(raw["text"], words) != raw["text"]
+        or scrub_names(raw["flavor"], words) != raw["flavor"]
+    )
 
 
 def _data_json(data: Any) -> dict | None:
@@ -551,7 +610,7 @@ async def store_events(
         # event with recipients is a whisper: a blind roll has none.
         whisper = list(raw["whisper_ids"]) if audience == "gm" else []
         public: dict[str, Any] = {}
-        if raw["hidden_names"] and (audience == "public" or whisper):
+        if needs_public_form(raw) and (audience == "public" or whisper):
             # The event stays public; its public form names no hidden creature.
             # Should that form not be readable, the event is the GMs' only (and
             # a whisper's recipients are dropped: the GMs' alone).

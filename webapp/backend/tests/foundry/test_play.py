@@ -1197,3 +1197,104 @@ async def test_a_hidden_token_turn_stays_gm_and_a_nameless_visible_one_is_public
     assert public_turn.audience == "public"
     assert public_turn.summary == "Shade's turn (round 1)"
     assert public_turn.public_summary == "A creature's turn (round 1)"
+
+
+# ── A hidden creature named in typed words (D366) ────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("I attack the Goblin Boss!", "I attack a creature!"),
+        ("goblin boss laughs. ", "A creature laughs. "),
+        ("The Goblin Boss's blade gleams", "A creature's blade gleams"),
+        ("Vex the Unseen, or just Vex", "A creature, or just a creature"),
+        ("Breathe Vex out", "Breathe a creature out"),
+        ("Goblins and Vexing words", "Goblins and Vexing words"),
+        ("(Vex) waves", "(A creature) waves"),
+    ],
+)
+def test_scrub_names(text, expected):
+    names = ["Goblin Boss", "Vex", "Vex the Unseen"]
+    assert foundry_play.scrub_names(text, names) == expected
+
+
+def test_scrub_names_treats_names_as_plain_text():
+    assert foundry_play.scrub_names("a.b and axb", ["a.b"]) == "A creature and axb"
+
+
+def test_hidden_words_are_cleaned_and_capped():
+    e = foundry_play.validate_event(
+        sent(hidden_words=["Vex", "vex", "x", 7, "<b>Goblin Boss</b>"]), KEYS
+    )
+    assert e["hidden_words"] == ["Vex", "Goblin Boss"]
+    many = foundry_play.validate_event(
+        sent(hidden_words=[f"Name {i}" for i in range(60)]), KEYS
+    )
+    assert len(many["hidden_words"]) == foundry_play.MAX_HIDDEN_WORDS
+    assert foundry_play.validate_event(sent(hidden_words="Vex"), KEYS)[
+        "hidden_words"
+    ] == []
+
+
+async def test_a_hidden_name_in_typed_chat_is_a_creature_to_players(
+    db, pf2e_campaign, world_row, playing
+):
+    await store(
+        db,
+        pf2e_campaign,
+        world_row,
+        [
+            sent(
+                "chat:w",
+                kind_hint="chat",
+                rolls=[],
+                values={},
+                actor="Ryan",
+                text="Vex steps out of the shadows",
+                hidden_words=["Vex"],
+            )
+        ],
+    )
+    [row] = await rows(db)
+    assert row.audience == "public"
+    assert "Vex" in row.summary and row.data["text"].startswith("Vex")
+    assert "Vex" not in row.public_summary
+    assert row.public_data["text"] == "A creature steps out of the shadows"
+    assert row.public_actor_name == "Ryan"
+
+
+async def test_a_hidden_name_in_a_rolls_flavor_is_a_creature_to_players(
+    db, pf2e_campaign, world_row, playing
+):
+    await store(
+        db,
+        pf2e_campaign,
+        world_row,
+        [named("chat:f", [], flavor="Strike against Vex", hidden_words=["Vex"])],
+    )
+    [row] = await rows(db)
+    assert "Vex" in row.summary
+    assert row.public_summary is not None and "Vex" not in row.public_summary
+
+
+async def test_hidden_words_absent_from_the_text_need_no_public_form(
+    db, pf2e_campaign, world_row, playing
+):
+    await store(
+        db,
+        pf2e_campaign,
+        world_row,
+        [
+            sent(
+                "chat:n",
+                kind_hint="chat",
+                rolls=[],
+                values={},
+                text="nothing to hide",
+                hidden_words=["Vex"],
+            )
+        ],
+    )
+    [row] = await rows(db)
+    assert row.public_summary is None

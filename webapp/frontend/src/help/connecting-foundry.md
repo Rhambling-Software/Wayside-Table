@@ -139,8 +139,8 @@ rounds and turns, typed chat, and bookmarks.
   do.
 - **What stays with the GMs:** blind rolls, whispers to the GM, and hidden
   tokens' turns are shown to GMs only. A creature whose name players can't see
-  in Foundry reads as "a creature" to players and in the summary. GMs see the
-  name.
+  in Foundry reads as "a creature" to players and in the summary, including
+  when someone types its name in chat. GMs see the name.
 
 ## 7. Portraits
 

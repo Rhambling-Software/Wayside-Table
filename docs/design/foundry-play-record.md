@@ -100,6 +100,14 @@ One migration.
   `actor_name` and `data`. Null `public_summary` means the plain columns are
   the public reading. Migration `c8005a1b2c3d`; its downgrade marks such rows
   `gm` before dropping the columns.
+  A creature's name can also sit in the words themselves: the module sends
+  `hidden_words`, the names of creatures on the viewed scene that the players
+  can't see and that appear (whole word, any case) in the typed text or a
+  roll's flavor, at most 20. The server replaces each with "a creature" in the
+  public form (`scrub_names`, an article before the name going with it). A
+  name some visible token shows, or a player's character's, is never sent. A
+  shortened name ("Vex" for "Vex the Unseen") is caught only when a token
+  carries it.
 - **`sessions.recording_t0`** timestamptz null.
 
 Members' erasure (D94) removes their `chat` events' text with their recordings;
