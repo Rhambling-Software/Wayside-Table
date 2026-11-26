@@ -25,6 +25,27 @@ const PLAY_ITEMS = ["consumable", "ammo"];
 const CARRY = ["worn", "held", "stowed", "dropped"];
 const TRADITIONS = ["arcane", "divine", "occult", "primal"];
 
+/** Where a row Quest Board has no compendium reference for is looked up by
+ *  name (#1440): the system's own packs, by item type. */
+export const LOOKUP_PACKS = Object.freeze({
+  ancestry: ["pf2e.ancestries"],
+  heritage: ["pf2e.heritages"],
+  background: ["pf2e.backgrounds"],
+  class: ["pf2e.classes"],
+  deity: ["pf2e.deities"],
+  feat: ["pf2e.feats-srd"],
+  spell: ["pf2e.spells-srd"],
+  equipment: ["pf2e.equipment-srd"],
+  weapon: ["pf2e.equipment-srd"],
+  armor: ["pf2e.equipment-srd"],
+  shield: ["pf2e.equipment-srd"],
+  backpack: ["pf2e.equipment-srd"],
+  treasure: ["pf2e.equipment-srd"],
+  consumable: ["pf2e.equipment-srd"],
+  ammo: ["pf2e.equipment-srd"],
+});
+export const MISSING_MAX = 50;
+
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isInt = (v) => Number.isInteger(v);
 const qb = (doc) => doc?.flags?.[FLAG_SCOPE] ?? null;
@@ -82,7 +103,7 @@ export function checkItem(it) {
     if (!isObj(it.compendium) || !PACK_RE.test(String(it.compendium.pack)) || !ID_RE.test(String(it.compendium.id))) {
       throw new Refused("invalid", "A compendium reference is malformed.");
     }
-  } else if (!["lore", "equipment"].includes(it.type)) {
+  } else if (!["lore", "equipment"].includes(it.type) && !(it.lookup === true && LOOKUP_PACKS[it.type])) {
     throw new Refused("invalid", "That item needs a compendium reference.");
   }
   const overlay = {};
@@ -127,9 +148,21 @@ function checkSpellcasting(sc) {
  *   deleteItems(actor, ids[])
  *   readBuild(actor, spec)      the build report ({ actor }) or null
  *   getProperty(doc, path)
+ *   findInPack(pack, name)      optional: the id of the entry of that name in a
+ *                               compendium pack (any case), or null
  */
 export function createCharacterApplier(deps) {
   const { actors, getActor, createActor, updateActor, fromCompendium, actorItems, createItems, updateItem, deleteItems, readBuild, getProperty } = deps;
+
+  /** A looked-up row's compendium reference, from the system's own packs. */
+  async function lookUp(spec) {
+    for (const pack of LOOKUP_PACKS[spec.type] ?? []) {
+      let id = null;
+      try { id = await deps.findInPack?.(pack, spec.name); } catch { id = null; }
+      if (typeof id === "string" && ID_RE.test(id)) return { pack, id };
+    }
+    return null;
+  }
 
   const ref = (actor, extra) => ({ document_id: actor.id, uuid: actor.uuid ?? `Actor.${actor.id}`, ...extra });
   const itemList = (actor) => Array.from(actorItems(actor) ?? []);
@@ -165,7 +198,7 @@ export function createCharacterApplier(deps) {
     if (byRow) return byRow;
     if (spec.type === "lore") return items.find((i) => i.type === "lore" && i.name === spec.name) ?? null;
     if (spec.compendium) {
-      const hit = items.find((i) => i.type === spec.type && !qb(i)?.row && sourceOf(i) === spec.compendium.id);
+      const hit = items.find((i) => (spec.lookup === true || i.type === spec.type) && !qb(i)?.row && sourceOf(i) === spec.compendium.id);
       if (hit) return hit;
     }
     return null;
@@ -196,12 +229,26 @@ export function createCharacterApplier(deps) {
     const keep = Array.isArray(payload.keep) ? payload.keep.filter((k) => typeof k === "string").slice(0, ITEMS_MAX) : [];
     const sc = checkSpellcasting(payload.spellcasting);
     const counts = { created: 0, updated: 0, deleted: 0, skipped: 0 };
+    const missing = [];
     const state = { entries: {} };
     const order = (s) => (SINGLES.includes(s.type) ? 0 : s.type === "feat" ? 1 : s.type === "spell" ? 3 : 2);
     const prepared = {};
     for (const spec of [...specs].sort((a, b) => order(a) - order(b))) {
       const items = itemList(actor);
-      const found = findItem(items, spec);
+      let found = findItem(items, spec);
+      // One class, one ancestry: a different one already there is the GM's
+      // to change in Foundry, not something to stack a second beside.
+      if (!found && SINGLES.includes(spec.type) && items.some((i) => i.type === spec.type)) { counts.skipped += 1; continue; }
+      if (!found && !spec.compendium && spec.lookup === true) {
+        spec.compendium = await lookUp(spec);
+        if (spec.compendium) found = findItem(items, spec);
+        else if (spec.type !== "equipment") {
+          // Not in Foundry's compendium either: reported by name, not made.
+          counts.skipped += 1;
+          if (missing.length < MISSING_MAX) missing.push(spec.name.slice(0, 100));
+          continue;
+        }
+      }
       if (found) {
         if (PLAY_ITEMS.includes(found.type)) continue; // the pull owns their counts
         const patch = {};
@@ -212,9 +259,6 @@ export function createCharacterApplier(deps) {
         if (Object.keys(patch).length) { await updateItem(found, patch); counts.updated += 1; }
         continue;
       }
-      // One class, one ancestry: a different one already there is the GM's
-      // to change in Foundry, not something to stack a second beside.
-      if (SINGLES.includes(spec.type) && items.some((i) => i.type === spec.type)) { counts.skipped += 1; continue; }
       const data = await itemData(spec);
       if (!data) { counts.skipped += 1; continue; }
       if (spec.type === "spell") {
@@ -237,7 +281,7 @@ export function createCharacterApplier(deps) {
     // Only an item this module made, whose row left the sheet, is removed.
     const gone = itemList(actor).filter((i) => qb(i)?.row && !keep.includes(qb(i).row)).map((i) => i.id);
     if (gone.length && !create) { await deleteItems(actor, gone); counts.deleted = gone.length; }
-    return counts;
+    return { counts, missing };
   }
 
   function resultFor(actor, extra, spec) {
@@ -268,7 +312,7 @@ export function createCharacterApplier(deps) {
       node[keys.at(-1)] = value;
     }
     const actor = await createActor({ name: doc.name, type: "character", system, flags: { [FLAG_SCOPE]: { link, command: id } } });
-    const counts = await reconcile(actor, payload, { create: true });
+    const { counts, missing } = await reconcile(actor, payload, { create: true });
     const init = isObj(payload.play_init) ? payload.play_init : {};
     const start = {};
     if (isInt(init.hero) && init.hero >= 0 && init.hero <= 3) start["system.resources.heroPoints.value"] = init.hero;
@@ -276,7 +320,7 @@ export function createCharacterApplier(deps) {
     const max = actor.system?.attributes?.hp?.max;
     if (init.full_hp === true && isInt(max) && max > 0) start["system.attributes.hp.value"] = max;
     if (Object.keys(start).length) await updateActor(actor, start);
-    return { ...resultFor(actor, { duplicate: false, created: true, from_compendium: false }, payload.read), items: counts };
+    return { ...resultFor(actor, { duplicate: false, created: true, from_compendium: false }, payload.read), items: counts, missing };
   }
 
   async function update(id, payload) {
@@ -295,8 +339,8 @@ export function createCharacterApplier(deps) {
     // Adopted (the first-link choice said so): it gets our link flag, nothing else.
     if (!ours) patch[`flags.${FLAG_SCOPE}.link`] = link;
     await updateActor(target, patch);
-    const counts = await reconcile(target, payload, { create: false });
-    return { ...resultFor(target, { duplicate: false, created: false, from_compendium: false }, payload.read), items: counts };
+    const { counts, missing } = await reconcile(target, payload, { create: false });
+    return { ...resultFor(target, { duplicate: false, created: false, from_compendium: false }, payload.read), items: counts, missing };
   }
 
   async function setPlay(payload) {

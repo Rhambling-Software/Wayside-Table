@@ -736,6 +736,17 @@ def _carry(fields: Mapping[str, Any]) -> dict[str, Any]:
     return equipped
 
 
+#: A sheet list → the Foundry item type a row of it is, when no rules record
+#: says (its name is then looked up in the system's own compendium).
+LOOKUP_TYPES = {
+    "feats": "feat",
+    "inventory": "equipment",
+    "spells": "spell",
+    "cantrips": "spell",
+    "focus_spells": "spell",
+}
+
+
 def character_payload(
     *,
     link: str,
@@ -796,13 +807,17 @@ def character_payload(
     items: list[dict[str, Any]] = []
     for field in ("ancestry", "heritage", "background", "class", "deity"):
         ref = singles.get(field)
-        if ref:
+        single = _text(data.get(field), 200)
+        if ref or single:
             items.append(
                 {
                     "row": f"single:{field}",
                     "type": field,
-                    "name": str(data.get(field) or ""),
-                    "compendium": dict(ref),
+                    "name": single or "",
+                    # Not among the campaign's rules: the module looks for it
+                    # by name in the system's own compendium (#1440).
+                    "compendium": dict(ref) if ref else None,
+                    **({} if ref else {"lookup": True}),
                 }
             )
     for lore in data.get("lores") or []:
@@ -826,15 +841,23 @@ def character_payload(
         fields = row.get("fields") or {}
         if field == "class_features":
             continue  # the class item grants them
-        if not comp:
-            skipped.append(str(row.get("name")))
+        name = _text(row.get("name"), 200)
+        if not name:
+            continue
+        ftype = row.get("foundry_type") or LOOKUP_TYPES.get(str(field))
+        if not comp and not ftype:
+            skipped.append(name)
             continue
         item: dict[str, Any] = {
             "row": str(row["id"]),
-            "type": row.get("foundry_type") or "equipment",
-            "name": str(row.get("name")),
-            "compendium": dict(comp),
+            "type": ftype or "equipment",
+            "name": name,
+            "compendium": dict(comp) if comp else None,
         }
+        if not comp:
+            # No rules record behind the row: the module looks for it by name
+            # in the system's own compendium, and reports what it can't find.
+            item["lookup"] = True
         overlay: dict[str, Any] = {}
         if field == "feats":
             slot, lv = fields.get("slot"), _int(fields.get("level"))

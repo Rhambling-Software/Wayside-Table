@@ -340,6 +340,17 @@ Hooks.once("ready", () => {
     deleteItems: (actor, ids) => actor.deleteEmbeddedDocuments("Item", ids),
     readBuild: (actor, spec) => characters.readBuild(actor, spec),
     getProperty: (doc, path) => foundry.utils.getProperty(doc, path),
+    // CHECK: pack.getIndex() lists {_id, name} for every entry. A name matches
+    // in any case and with either apostrophe; the first match wins.
+    findInPack: async (packId, name) => {
+      const pack = game.packs.get(packId);
+      if (!pack) return null;
+      const norm = (s) => String(s ?? "").replace(/[’‘]/g, "'").trim().toLowerCase();
+      const want = norm(name);
+      const index = await pack.getIndex();
+      for (const e of index) if (norm(e.name) === want) return e._id;
+      return null;
+    },
   });
 
   const applier = createApplier({

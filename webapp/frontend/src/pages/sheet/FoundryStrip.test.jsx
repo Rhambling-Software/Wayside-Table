@@ -6,7 +6,7 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { FoundryStrip, SAYS, lineText } from "./FoundryStrip.jsx";
+import { FoundryStrip, SAYS, lineText, noteText } from "./FoundryStrip.jsx";
 
 const api = vi.hoisted(() => ({
   fetchPageFoundrySheet: vi.fn(),
@@ -160,7 +160,41 @@ test("an update the server refuses shows the reason and reloads", async () => {
 });
 
 test("lines read as a person would say them", () => {
-  expect(lineText({ kind: "value", path: "skills.athletics.rank", from: 1, to: 2 })).toBe("Skills athletics: 1 → 2");
+  expect(lineText({ kind: "value", path: "skills.athletics.rank", from: 1, to: 2 })).toBe("Athletics: Trained → Expert");
+  expect(lineText({ kind: "value", path: "saves.reflex.rank", from: 0, to: 3 })).toBe("Reflex save: Untrained → Master");
+  expect(lineText({ kind: "value", path: "class_dc.rank", from: null, to: 1 })).toBe("Class DC: none → Trained");
+  expect(lineText({ kind: "value", path: "ancestry.hp", from: null, to: 8 })).toBe("Ancestry hit points: none → 8");
+  expect(lineText({ kind: "value", path: "abilities.cha.mod", from: 0, to: 3 })).toBe("Charisma: 0 → 3");
+  expect(lineText({ kind: "value", path: "class.key_attribute", from: "str", to: "dex" })).toBe("Key attribute: str → dex");
   expect(lineText({ kind: "removed", field: "inventory", name: "Scale Mail" })).toBe("Items removed: Scale Mail");
   expect(lineText({ kind: "lore", name: "Witch Cult", from: null, to: 1 })).toBe("Lore Witch Cult: none → 1");
+});
+
+test("the preview's notes say what Keep Quest Board's leaves as it is", async () => {
+  ask({ state: "pending", can_send: false });
+  api.chooseCharacterSource.mockResolvedValueOnce({
+    choice: "quest_board",
+    committed: false,
+    lines: [{ kind: "value", path: "level", from: 3, to: 5 }],
+    notes: ["abilities", "kept:class", "kept_items", "nonsense"],
+  });
+  draw();
+  await userEvent.click(await screen.findByRole("button", { name: SAYS.useMine }));
+  expect(await screen.findByText(SAYS.notes.abilities)).toBeInTheDocument();
+  expect(screen.getByText(SAYS.notes.kept("class"))).toBeInTheDocument();
+  expect(screen.getByText(SAYS.notes.kept_items)).toBeInTheDocument();
+  expect(noteText("nonsense")).toBe("");
+});
+
+test("what a send couldn't find in Foundry's compendium is listed", async () => {
+  ask({ state: "linked", can_send: true, connected: true, report: [{ kind: "skipped", name: "Homebrew Feat" }, { kind: "differs", path: "level" }, { kind: "skipped", name: "Lucky Charm" }] });
+  draw();
+  expect(await screen.findByText(SAYS.notSent("Homebrew Feat, Lucky Charm"))).toBeInTheDocument();
+});
+
+test("a send waiting while the world is open doesn't say it waits for a GM", async () => {
+  ask({ state: "linked", can_send: true, connected: true, waiting: true });
+  draw();
+  expect(await screen.findByText(/In Foundry/)).toBeInTheDocument();
+  expect(screen.queryByText(SAYS.waiting)).toBeNull();
 });

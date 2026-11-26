@@ -54,7 +54,7 @@ logger = logging.getLogger(__name__)
 
 #: The first Quest Board module that speaks these frames (D369: a campaign on
 #: an older one is told to update the module; there is no shim).
-CHARACTER_MIN_MODULE = "5.0.0-rc2"
+CHARACTER_MIN_MODULE = "5.0.0-rc3"
 
 SOURCE_TYPE = "character_sheet"
 BUILD_INDEX = 0
@@ -473,12 +473,33 @@ async def _commit_one(db: AsyncSession) -> None:
 # ── The result of a send ─────────────────────────────────────────────────────
 
 
+MISSING_MAX = 50
+
+
 def _report(
-    payload: dict[str, Any], sent_data: dict[str, Any], seen: dict[str, Any]
+    payload: dict[str, Any],
+    sent_data: dict[str, Any],
+    seen: dict[str, Any],
+    *,
+    not_found: Any = None,
 ) -> list[dict]:
+    """What the page says after a send. ``skipped``: rows that never left
+    (nothing to look them up by) and rows Foundry's compendium did not have
+    (the module's ``missing``, names only, bounded)."""
     lines: list[dict] = []
-    for name in (payload.get("skipped") or [])[:30]:
-        lines.append({"kind": "skipped", "name": str(name)[:100]})
+    names = [str(n) for n in (payload.get("skipped") or [])[:30]]
+    if isinstance(not_found, list):
+        names += [
+            clean_name
+            for n in not_found[:MISSING_MAX]
+            if isinstance(n, str) and (clean_name := " ".join(n.split())[:100])
+        ]
+    seen_names: set[str] = set()
+    for name in names:
+        if name.casefold() in seen_names:
+            continue
+        seen_names.add(name.casefold())
+        lines.append({"kind": "skipped", "name": name[:100]})
     scalars = (seen or {}).get("scalars") or {}
     for path, theirs in scalars.items():
         ours = sent_data.get(path)
@@ -539,7 +560,10 @@ async def on_result(
             )
         )
     link.report = _report(
-        cmd.payload, dict(sheet.data or {}) if sheet else {}, projection or {}
+        cmd.payload,
+        dict(sheet.data or {}) if sheet else {},
+        projection or {},
+        not_found=result.get("missing"),
     )
 
 
@@ -798,6 +822,14 @@ async def apply_play(
     return received, written
 
 
+def has_hit_points(play: dict[str, Any]) -> bool:
+    """False for the play state of an actor with no maximum hit points: one
+    not built yet in Foundry (no class or ancestry). Its zeros say nothing
+    about the character, and would empty the sheet (#1440)."""
+    mx = (play.get("hp") or {}).get("max")
+    return isinstance(mx, (int, float)) and mx > 0
+
+
 async def _write_play(db, campaign_id, sheet, character, actor, link, now) -> bool:
     from app.models.campaign import Campaign
 
@@ -826,6 +858,8 @@ async def _write_play(db, campaign_id, sheet, character, actor, link, now) -> bo
     )
     ctx = await S.with_ext(db, ctx)
     play = C.play_state(actor)
+    if not has_hit_points(play):
+        return False
     resolved = await S.resolve_entries(db, campaign_id, sheet.entries or [])
     values = S.run(ctx, S._state(sheet), resolved).get("values") or {}
     ops, hp_new = play_ops(ctx, sheet, play, values)
@@ -878,6 +912,65 @@ def baseline_names(
     return out
 
 
+def _row_sig(row: dict[str, Any]) -> tuple:
+    return (C.norm_name(str(row.get("name") or "")), repr(row.get("fields") or {}))
+
+
+def changed_since(
+    projection: dict[str, Any], baseline: dict[str, Any] | None
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """``(what to read in, what was removed)`` for Update from Foundry (#1440).
+
+    Only what changed in Foundry since *baseline* (the last sync) is read in:
+    a value or row Foundry still has as it was is left out, so the sheet keeps
+    its own, and lores go only when they changed. The second half is the
+    baseline cut down to the rows Foundry no longer has, for the import's
+    three-way removal. No baseline (the first-link choice "Keep Foundry's"):
+    the whole projection, and nothing removed."""
+    if not baseline:
+        return projection, None
+    out = dict(projection)
+    before = baseline.get("scalars") or {}
+    out["scalars"] = {
+        k: v
+        for k, v in (projection.get("scalars") or {}).items()
+        if k == "name" or before.get(k) != v
+    }
+    if (projection.get("lores") or []) == (baseline.get("lores") or []):
+        out.pop("lores", None)
+    now_lists = projection.get("lists") or {}
+    was_lists = baseline.get("lists") or {}
+    out["lists"] = {}
+    gone: dict[str, list] = {}
+    for bucket in set(now_lists) | set(was_lists):
+        now = [r for r in now_lists.get(bucket) or [] if isinstance(r, dict)]
+        was = [r for r in was_lists.get(bucket) or [] if isinstance(r, dict)]
+        was_sigs = {_row_sig(r) for r in was}
+        now_names = {C.norm_name(str(r.get("name") or "")) for r in now}
+        fresh = [r for r in now if _row_sig(r) not in was_sigs]
+        if fresh:
+            out["lists"][bucket] = fresh
+        left = [r for r in was if C.norm_name(str(r.get("name") or "")) not in now_names]
+        if left:
+            gone[bucket] = left
+    # Consumables are play state once sent: only one new since the last sync.
+    extras = dict(projection.get("extras") or {})
+    if "consumables" in extras:
+        had = {
+            C.norm_name(str(r.get("name") or ""))
+            for r in ((baseline.get("extras") or {}).get("consumables") or [])
+            if isinstance(r, dict)
+        }
+        extras["consumables"] = [
+            r
+            for r in extras["consumables"]
+            if isinstance(r, dict)
+            and C.norm_name(str(r.get("name") or "")) not in had
+        ]
+        out["extras"] = extras
+    return out, {"lists": gone}
+
+
 async def _link_checked(
     db: AsyncSession, campaign_id: uuid.UUID, character: CampaignCharacter
 ) -> tuple[Any, FoundryLink]:
@@ -888,6 +981,52 @@ async def _link_checked(
     if link is None or link.foundry_build is None:
         raise SheetFoundryError(409, MSG_NOTHING_HEARD)
     return ready, link
+
+
+SINGLE_FIELDS = ("ancestry", "heritage", "background", "class", "deity")
+
+
+def what_a_send_changes(
+    lines: list[dict[str, Any]], foundry_build: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The first-link preview held to what "Keep Quest Board's" will really
+    write to an actor Quest Board did not make (#1440), and why the rest is
+    left out, as note keys the page words:
+
+    - ``abilities``: its ability scores stay Foundry's (D369: an actor built
+      from boosts is never switched to typed scores);
+    - ``kept:<field>``: it keeps its own class, ancestry, heritage, background
+      or deity (one is never stacked beside another);
+    - ``kept_items``: rows only Foundry has stay (only what Quest Board made is
+      ever removed).
+    """
+    have = foundry_build.get("scalars") or {}
+    kept = [f for f in SINGLE_FIELDS if have.get(f)]
+    out: list[dict[str, Any]] = []
+    notes: list[str] = []
+
+    def note(key: str) -> None:
+        if key not in notes:
+            notes.append(key)
+
+    for line in lines:
+        path = str(line.get("path") or "")
+        if line["kind"] == "value" and path.startswith("abilities."):
+            note("abilities")
+            continue
+        single = next(
+            (f for f in kept if path == f or path.startswith(f + ".")), None
+        )
+        if single is None and path == "speed.base" and "ancestry" in kept:
+            single = "ancestry"
+        if line["kind"] == "value" and single:
+            note(f"kept:{single}")
+            continue
+        if line["kind"] == "removed":
+            note("kept_items")
+            continue
+        out.append(line)
+    return out, notes
 
 
 async def choose(
@@ -923,13 +1062,16 @@ async def choose(
     if ctx is None or not ctx.access.can_edit:
         raise SheetFoundryError(409, MSG_NO_SHEET)
     sheet_p = C.sheet_projection(ctx.sheet.data or {}, ctx.sheet.entries or [])
-    lines = C.diff_lines(link.foundry_build or {}, sheet_p)
+    lines, notes = what_a_send_changes(
+        C.diff_lines(link.foundry_build or {}, sheet_p), link.foundry_build or {}
+    )
     if not confirm:
         return {
             "choice": "quest_board",
             "committed": False,
             "lines": lines[:200],
             "summary": summarise(lines),
+            "notes": notes,
         }
     # Queue the update with adopt: the module may update an actor that carries
     # no Quest Board flag, only when told to and only a character.
@@ -968,6 +1110,7 @@ async def choose(
         "committed": True,
         "lines": lines[:200],
         "summary": summarise(lines),
+        "notes": notes,
     }
 
 
@@ -982,7 +1125,7 @@ async def _read_in(
     expected_version: int | None,
     baseline: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    projection = link.foundry_build or {}
+    projection, removed = changed_since(link.foundry_build or {}, baseline)
     mapping_ctx = await _open_ctx(db, campaign_id, character, user)
     mapping = _mapping(mapping_ctx)
     document_id = character.foundry_document_id
@@ -1002,7 +1145,7 @@ async def _read_in(
             character_id=character.id if character.lore_entry_id is None else None,
             for_user_id=character.user_id if character.lore_entry_id is None else None,
             source=importer.SOURCE,
-            baseline=baseline_names(baseline, mapping) if baseline else None,
+            baseline=baseline_names(removed, mapping) if removed else None,
         )
     except S.SheetError as err:
         raise SheetFoundryError(err.status, err.detail) from err

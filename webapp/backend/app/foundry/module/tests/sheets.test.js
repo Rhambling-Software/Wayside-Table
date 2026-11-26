@@ -9,7 +9,7 @@ let seq = 0;
 const setDeep = (o, path, v) => { const k = path.split("."); let n = o; k.slice(0, -1).forEach((x) => { n = n[x] ??= {}; }); n[k.at(-1)] = v; };
 
 /** A fake world: actors with embedded items, and a compendium. */
-function world({ compendium = {} } = {}) {
+function world({ compendium = {}, packs = {} } = {}) {
   const actors = [];
   const log = [];
   const makeActor = (data) => {
@@ -30,6 +30,7 @@ function world({ compendium = {} } = {}) {
     deleteItems: async (a, ids) => { log.push(["deleteItems", ids]); a.items = a.items.filter((i) => !ids.includes(i.id)); },
     readBuild: (a, spec) => ({ actor: { name: a.name, spec: Boolean(spec) } }),
     getProperty,
+    findInPack: async (pack, name) => (packs[pack] ?? {})[name.toLowerCase()] ?? null,
   });
   const applier = createApplier({
     characters, actors: () => actors, getActor: (id) => actors.find((a) => a.id === id) ?? null,
@@ -227,4 +228,45 @@ test("set_play marked stale is ignored and changes nothing", async () => {
   const out = await w.applier.apply(frame("set_play", { document_id: actor.id, stale: true, values: [{ path: "system.resources.heroPoints.value", value: 1 }] }));
   assert.equal(out.ok, false);
   assert.equal(actor.system.resources.heroPoints.value, 3);
+});
+
+const LONGSWORD = { _id: "y", name: "Longsword", type: "weapon", system: { slug: "longsword" }, _stats: {} };
+const HUMAN = { _id: "z", name: "Human", type: "ancestry", system: { slug: "human" }, _stats: {} };
+
+test("a row with no compendium reference is looked up by name in the system's pack", async () => {
+  const w = world({
+    compendium: { "pf2e.equipment-srd.LS1": LONGSWORD, "pf2e.ancestries.HU1": HUMAN, ...COMP },
+    packs: { "pf2e.equipment-srd": { longsword: "LS1" }, "pf2e.ancestries": { human: "HU1" }, "pf2e.feats-srd": { toughness: "AmP0qu7c5dlBSath" } },
+  });
+  const items = [
+    { row: "single:ancestry", type: "ancestry", name: "Human", compendium: null, lookup: true },
+    { row: "r2", type: "equipment", name: "Longsword", compendium: null, lookup: true, system: { quantity: 1 } },
+    { row: "r3", type: "feat", name: "Toughness", compendium: null, lookup: true },
+    { row: "r4", type: "feat", name: "Homebrew Feat", compendium: null, lookup: true },
+    { row: "r5", type: "equipment", name: "Lucky Pebble", compendium: null, lookup: true, system: { quantity: 1 } },
+  ];
+  const out = await w.applier.apply(frame("create_character", { document: doc(), items, keep: items.map((i) => i.row) }));
+  assert.equal(out.ok, true, out.error);
+  const made = w.actors[0].items;
+  assert.deepEqual(made.map((i) => [i.name, i.type]).sort(), [["Human", "ancestry"], ["Longsword", "weapon"], ["Lucky Pebble", "equipment"], ["Toughness", "feat"]]);
+  // Not in the pack: reported by name, never made.
+  assert.deepEqual(out.result.missing, ["Homebrew Feat"]);
+  assert.equal(out.result.items.skipped, 1);
+});
+
+test("a looked-up row already on the actor from the same compendium entry is not made twice", async () => {
+  const w = world({ compendium: { "pf2e.equipment-srd.LS1": LONGSWORD }, packs: { "pf2e.equipment-srd": { longsword: "LS1" } } });
+  const actor = w.makeActor({ type: "character", name: "Seelah", flags: { "quest-board": { link: "L1" } } });
+  actor.items.push({ id: "I0", name: "Longsword", type: "weapon", system: {}, _stats: { compendiumSource: "Compendium.pf2e.equipment-srd.Item.LS1" } });
+  const items = [{ row: "r2", type: "equipment", name: "Longsword", compendium: null, lookup: true, system: { quantity: 2 } }];
+  const out = await w.applier.apply(frame("update_character", { document_id: actor.id, document: doc(), items, keep: ["r2"] }));
+  assert.equal(out.ok, true, out.error);
+  assert.equal(actor.items.length, 1);
+  assert.equal(actor.items[0].system.quantity, 2);
+});
+
+test("a lookup for a type with no pack, or without the flag, is still refused", async () => {
+  const w = world();
+  const out = await w.applier.apply(frame("create_character", { document: doc(), items: [{ row: "r9", type: "feat", name: "X", compendium: null }] }));
+  assert.equal(out.ok, false);
 });

@@ -55,7 +55,7 @@ def redis(monkeypatch):
     return fake
 
 
-async def setup(db, world, *, module_version="5.0.0-rc2", link=True):
+async def setup(db, world, *, module_version="5.0.0-rc3", link=True):
     """Ossian Vale has a page and a sheet; the campaign has a paired pf2e world."""
     systems = await game_system_service.ensure_builtin_systems(db)
     await sheet_definitions_service.ensure_builtin(db)
@@ -239,12 +239,12 @@ async def test_no_world_a_mismatched_world_and_an_old_module(api, world, db, red
     assert (
         r.status_code == 409 and "Update the Quest Board module" in r.json()["detail"]
     )
-    row.module_version = "5.0.0-rc1"
+    row.module_version = "5.0.0-rc2"
     await db.flush()
     assert (
         await api("priya", "POST", url(world, character, "send"), json={})
     ).status_code == 409
-    row.module_version = "5.0.0-rc2"
+    row.module_version = "5.0.0-rc3"
     row.system_id = "dnd5e"
     await db.flush()
     r = await api("priya", "POST", url(world, character, "send"), json={})
@@ -252,9 +252,9 @@ async def test_no_world_a_mismatched_world_and_an_old_module(api, world, db, red
 
 
 def test_module_versions_compare():
-    assert foundry_sheets.module_ok("5.0.0-rc2") and foundry_sheets.module_ok("5.0.0")
+    assert foundry_sheets.module_ok("5.0.0-rc3") and foundry_sheets.module_ok("5.0.0")
     assert foundry_sheets.module_ok("5.1.0-rc1")
-    assert not foundry_sheets.module_ok("5.0.0-rc1") and not foundry_sheets.module_ok(
+    assert not foundry_sheets.module_ok("5.0.0-rc2") and not foundry_sheets.module_ok(
         "4.9.9"
     )
     assert not foundry_sheets.module_ok(None)
@@ -1036,3 +1036,125 @@ async def test_an_unlinked_sheet_does_not_list_qty_as_hot(api, world, db, redis)
     )
     assert r.status_code == 200
     assert "qty" not in json.dumps(r.json().get("rows", {}))
+
+
+# ── #1440: what the rc2 re-test found ────────────────────────────────────────
+
+
+async def test_update_from_foundry_takes_only_what_changed_since_the_last_sync(
+    api, world, db, redis
+):
+    # Linked at level 5: the baseline is Foundry's build then, abilities and
+    # all. The sheet never had those abilities (a partial send, say).
+    page, sheet, row, character = await chosen(db, world, level=5)
+    sheet_id = uuid.UUID(str(sheet["id"]))
+    actor = seelah(5)
+    actor["system"]["details"]["level"] = {"value": 6}
+    await foundry_sheets.store_build(
+        db, row.campaign_id, row.id, {"id": ACTOR, "actor": actor}, NOW
+    )
+    diff = (await api("priya", "GET", url(world, character, "diff"))).json()
+    assert [line["path"] for line in diff["lines"]] == ["level"]
+    version = await db.scalar(
+        select(CharacterSheet.version)
+        .where(CharacterSheet.id == sheet_id)
+        .execution_options(populate_existing=True)
+    )
+    ok = await api(
+        "priya",
+        "POST",
+        url(world, character, "update"),
+        json={
+            "confirm": True,
+            "expected_version": version,
+            "expected_hash": diff["hash"],
+        },
+    )
+    assert ok.status_code == 200, ok.text
+    s = await db.scalar(
+        select(CharacterSheet)
+        .where(CharacterSheet.id == sheet_id)
+        .execution_options(populate_existing=True)
+    )
+    assert s.data["level"] == 6
+    # Foundry's unchanged abilities were not copied over the sheet.
+    assert not any(k.startswith("abilities.") for k in s.data)
+    assert s.data["class"] == "Champion"
+
+
+def test_changed_since_keeps_new_and_changed_rows_and_names_the_gone():
+    was = {
+        "scalars": {"name": "O", "level": 5, "abilities.str.mod": 2},
+        "lists": {
+            "feats": [
+                {"name": "Toughness", "fields": {"level": 3}},
+                {"name": "Shield Block", "fields": {}},
+            ]
+        },
+        "lores": [{"name": "Sailing", "rank": 1}],
+        "extras": {"consumables": [{"name": "Potion"}]},
+    }
+    now = {
+        "scalars": {"name": "O", "level": 6, "abilities.str.mod": 2},
+        "lists": {
+            "feats": [
+                {"name": "Toughness", "fields": {"level": 5}},
+                {"name": "Fleet", "fields": {}},
+            ]
+        },
+        "lores": [{"name": "Sailing", "rank": 1}],
+        "extras": {"consumables": [{"name": "Potion"}, {"name": "Elixir"}]},
+    }
+    read, gone = foundry_sheets.changed_since(now, was)
+    assert read["scalars"] == {"name": "O", "level": 6}
+    assert [r["name"] for r in read["lists"]["feats"]] == ["Toughness", "Fleet"]
+    assert "lores" not in read
+    assert [r["name"] for r in read["extras"]["consumables"]] == ["Elixir"]
+    assert [r["name"] for r in gone["lists"]["feats"]] == ["Shield Block"]
+    whole, nothing = foundry_sheets.changed_since(now, None)
+    assert whole is now and nothing is None
+
+
+async def test_an_unbuilt_actor_s_zero_hit_points_are_not_pulled(db, world, redis):
+    page, sheet, row, character = await chosen(db, world, level=5)
+    actor = seelah(5)
+    actor["system"]["attributes"]["hp"] = {"value": 0, "max": 0}
+    received, written = await foundry_sheets.apply_play(
+        db, row.campaign_id, row.id, {"actors": [{"id": ACTOR, "actor": actor}]}, NOW
+    )
+    assert (received, written) == (1, 0)
+    assert foundry_sheets.has_hit_points({"hp": {"current": 5, "max": 20}})
+    assert not foundry_sheets.has_hit_points({"hp": {"current": 0}})
+    assert not foundry_sheets.has_hit_points({})
+
+
+def test_the_first_link_preview_drops_what_a_send_will_not_write():
+    lines = [
+        {"kind": "value", "path": "level", "from": 5, "to": 6},
+        {"kind": "value", "path": "abilities.str.mod", "from": 0, "to": 4},
+        {"kind": "value", "path": "class", "from": "Fighter", "to": "Champion"},
+        {"kind": "value", "path": "class.hp", "from": 10, "to": 10},
+        {"kind": "value", "path": "heritage", "from": None, "to": "Skilled"},
+        {"kind": "value", "path": "speed.base", "from": 25, "to": 30},
+        {"kind": "added", "field": "feats", "name": "Toughness"},
+        {"kind": "removed", "field": "inventory", "name": "Rope"},
+    ]
+    build = {"scalars": {"class": "Fighter", "ancestry": "Dwarf"}}
+    kept, notes = foundry_sheets.what_a_send_changes(lines, build)
+    assert [line.get("path") or line.get("name") for line in kept] == [
+        "level",
+        "heritage",
+        "Toughness",
+    ]
+    assert notes == ["abilities", "kept:class", "kept:ancestry", "kept_items"]
+
+
+def test_the_report_lists_what_foundry_could_not_find_once_each():
+    lines = foundry_sheets._report(
+        {"skipped": ["Odd Row"]},
+        {},
+        {},
+        not_found=["Homebrew Feat", "homebrew feat", 7, "  ", "x" * 300],
+    )
+    names = [line["name"] for line in lines if line["kind"] == "skipped"]
+    assert names == ["Odd Row", "Homebrew Feat", "x" * 100]
