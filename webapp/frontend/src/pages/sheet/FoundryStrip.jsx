@@ -63,14 +63,34 @@ export const SAYS = {
   controlsClosed: "Foundry will replace this when the world opens.",
   confirm: "Confirm",
   cancel: "Cancel",
+  // #1440: what the first-link preview leaves out, and why.
+  notes: {
+    abilities: "Ability scores stay as they are in Foundry.",
+    kept: (what) => `Foundry keeps its own ${what}.`,
+    kept_items: "Anything only Foundry has stays there.",
+  },
+  // #1440: what a send couldn't take.
+  notSent: (names) => `Not found in Foundry’s compendium, so not sent: ${names}.`,
 };
+
+const SINGLE_WORDS = { ancestry: "ancestry", heritage: "heritage", background: "background", class: "class", deity: "deity" };
+
+/** A note key from the server, as a person reads it; unknown keys say nothing. */
+export function noteText(key) {
+  if (key === "abilities" || key === "kept_items") return SAYS.notes[key];
+  const m = /^kept:(\w+)$/.exec(String(key));
+  return m && SINGLE_WORDS[m[1]] ? SAYS.notes.kept(SINGLE_WORDS[m[1]]) : "";
+}
 
 export const POLL_MS = 2000;
 export const POLL_FOR_MS = 30000;
 
 /** One line of a diff, as a person reads it. */
 export function lineText(line) {
-  if (line.kind === "value") return `${labelOf(line.path)}: ${shown(line.from)} → ${shown(line.to)}`;
+  if (line.kind === "value") {
+    const show = /\.rank$/.test(String(line.path)) ? rankOf : shown;
+    return `${labelOf(line.path)}: ${show(line.from)} → ${show(line.to)}`;
+  }
   if (line.kind === "added") return `${listOf(line.field)} added: ${line.name}`;
   if (line.kind === "removed") return `${listOf(line.field)} removed: ${line.name}`;
   if (line.kind === "changed") return `${listOf(line.field)} changed: ${line.name}`;
@@ -78,11 +98,32 @@ export function lineText(line) {
   return "";
 }
 const shown = (v) => (v === null || v === undefined ? "none" : Array.isArray(v) ? v.join(", ") : String(v));
-const labelOf = (path) =>
-  String(path)
-    .replace(/\.(mod|rank|hp)$/, "")
+const RANKS = ["Untrained", "Trained", "Expert", "Master", "Legendary"];
+const rankOf = (v) => (Number.isInteger(v) && RANKS[v] ? RANKS[v] : shown(v));
+const ABILITY_WORDS = { str: "Strength", dex: "Dexterity", con: "Constitution", int: "Intelligence", wis: "Wisdom", cha: "Charisma" };
+const LABELS = {
+  "ancestry.hp": "Ancestry hit points",
+  "class.hp": "Class hit points",
+  "class.key_attribute": "Key attribute",
+  "speed.base": "Speed",
+  "class_dc.rank": "Class DC",
+  "perception.rank": "Perception",
+};
+const labelOf = (path) => {
+  const p = String(path);
+  if (LABELS[p]) return LABELS[p];
+  let m = /^abilities\.(\w+)\.(mod|partial)$/.exec(p);
+  if (m && ABILITY_WORDS[m[1]]) return m[2] === "partial" ? `${ABILITY_WORDS[m[1]]} (partial boost)` : ABILITY_WORDS[m[1]];
+  m = /^(skills|saves)\.(\w+)\.rank$/.exec(p);
+  if (m) {
+    const name = m[2].replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+    return m[1] === "saves" ? `${name} save` : name;
+  }
+  return p
+    .replace(/\.(mod|rank)$/, "")
     .replace(/[._]/g, " ")
     .replace(/^\w/, (c) => c.toUpperCase());
+};
 const LISTS = { feats: "Feats", class_features: "Class features", inventory: "Items", spells: "Spells", cantrips: "Cantrips", focus_spells: "Focus spells" };
 const listOf = (field) => LISTS[field] ?? "Rows";
 
@@ -197,7 +238,14 @@ function Choice({ campaignId, state, version, onDone, onSheet, name }) {
         <>
           <p>{preview.choice === "quest_board" ? SAYS.willChange : SAYS.useTheirsHelp}</p>
           {preview.choice === "quest_board" ? (
-            <Diff lines={preview.answer.lines} />
+            <>
+              <Diff lines={preview.answer.lines} />
+              {(preview.answer.notes ?? []).map(noteText).filter(Boolean).map((text) => (
+                <p key={text} className="cs-foundry__fine">
+                  {text}
+                </p>
+              ))}
+            </>
           ) : (
             <Diff lines={(preview.answer.changes ?? []).map((c) => ({ kind: "value", path: c.path, from: c.from, to: c.to }))} />
           )}
@@ -311,6 +359,7 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
   }
 
   const linked = state.state === "linked" || state.state === "differs";
+  const notSent = (state.report ?? []).filter((r) => r.kind === "skipped" && r.name).map((r) => r.name);
   const sendLabel = busy === "send" || state.waiting ? SAYS.sending : SAYS.send;
   return (
     <section className="cs-foundry" aria-label="Foundry">
@@ -330,7 +379,8 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
       </div>
       {linked && state.connected ? <p className="cs-foundry__fine">{SAYS.controlsLocked}</p> : null}
       {linked && !state.connected ? <p className="cs-foundry__fine">{SAYS.controlsClosed}</p> : null}
-      {state.waiting && !busy ? <p className="cs-foundry__fine">{SAYS.waiting}</p> : null}
+      {state.waiting && !busy && !state.connected ? <p className="cs-foundry__fine">{SAYS.waiting}</p> : null}
+      {linked && notSent.length ? <p className="cs-foundry__fine">{SAYS.notSent(notSent.join(", "))}</p> : null}
       {notice && !state.waiting ? (
         <p role="status" className="cs-foundry__fine">
           {notice}

@@ -298,6 +298,18 @@ payload is a whole document the adapter built; the browser builds nothing).
   `ownership`, `_stats`, `sort`, `flags` except ours (the NPC code's list),
   then overlays only what the sheet owns (below), and creates it embedded.
   Pack and id must match the existing `PACK_RE` and `ID_RE`.
+- **By name, when Quest Board has no reference (#1440).** A row, or a class,
+  ancestry, heritage, background or deity, that the campaign's rules records
+  don't cover (a hand-built sheet, a campaign without the pf2e rules pack) is
+  sent as `{compendium: null, lookup: true, type, name}`. The module looks for
+  an entry of that name (any case, either apostrophe) in the system's own pack
+  for the type (`ancestries`, `heritages`, `backgrounds`, `classes`,
+  `deities`, `feats-srd`, `spells-srd`, `equipment-srd`) and then treats it as
+  a compendium reference. A feat or spell it can't find is not made; its name
+  comes back in the result's `missing` (at most 50), the server adds it to the
+  send report, and the sheet says "Not found in Foundry's compendium, so not
+  sent: …". The re-test of rc2 found that without this, a hand-built
+  character sent almost nothing and said nothing about it.
 - **Raw is the fallback and is small:** a row with no reference (text-only
   from a Pathbuilder import, a custom item) is sent raw as `{type: "equipment",
   name, system: {quantity, equipped…}}` for gear only, never a feat, spell,
@@ -536,7 +548,15 @@ snapshot (no round trip).
 
 **Update from Foundry.** `POST .../foundry/update` `{expected_version,
 expected_hash}` (409 if `expected_hash` is no longer the observed hash, the
-page reloads the diff; 409 `SheetChanged` as today if the sheet moved):
+page reloads the diff; 409 `SheetChanged` as today if the sheet moved).
+**It reads in only what changed in Foundry since the baseline** (#1440,
+`changed_since`): a value Foundry still has as it was is left out, so the
+sheet keeps its own; a list row goes only when it is new or its fields
+changed; a row removed is one in the baseline Foundry no longer has; lores
+and new consumables likewise. What it writes is therefore what See what's
+different listed. The rc2 re-test found it read Foundry's whole build: a
+"Level 6 → 7" diff wrote 28 values after a partial send. The first-link
+choice "Keep Foundry's" still reads the whole build, as it says.
 1. A **pure importer**, `app/sheets/importers/foundry.py`, turns the
    observed projection and the `imports.foundry` map into an `ImportResult`
    (the Pathbuilder importer's shape: `data`, `entries` as `EntryDraft`s,
@@ -1027,7 +1047,15 @@ Where the build differs from the design above, and what was confirmed.
 - **A class or ancestry that differs from the actor's is skipped and reported,
   not replaced.** That is the v5.0 rule: replacing one would delete the items it
   granted; the GM changes it in Foundry.
-- **`CHARACTER_MIN_MODULE` is `"5.0.0-rc2"`**, the release this ships in.
+- **`CHARACTER_MIN_MODULE` is `"5.0.0-rc3"`**: the name lookup (#1440) is in the
+  rc3 module, and an rc2 module would refuse a payload that carries one.
+- **The first-link preview says only what "Keep Quest Board's" writes**
+  (#1440, `what_a_send_changes`): abilities of a boost-built actor (D369), a
+  class, ancestry, heritage, background or deity Foundry already has, and
+  Foundry's own items are left out of the list, each with a note.
+- **Play state from an actor with no maximum hit points is not pulled**
+  (#1440): an actor not built yet in Foundry reports 0 / 0, which zeroed the
+  sheet's current HP in the re-test.
 - **Not done:** a prepared spell's `expended` flag and a consumable's count follow
   the design but were not seen on a live actor: see the owner's re-test list.
 

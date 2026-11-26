@@ -352,8 +352,11 @@ async def set_portrait(
         staged, ext, version = await image_service.run_off_loop(
             image_service.stage_picture, data
         )
-    except image_service.ImageError:
-        logger.info("Foundry portrait refused")
+    except image_service.ImageError as err:
+        # A warning, with why: a world whose pictures never arrive (an address
+        # this server can't resolve, an untrusted private host) is otherwise
+        # invisible (#1440). The reason names no secret; the URL is not logged.
+        logger.warning("Foundry portrait refused: %s", str(err)[:160])
         return False
     now = datetime.now(timezone.utc)
     try:

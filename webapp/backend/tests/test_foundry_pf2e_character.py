@@ -243,8 +243,34 @@ def test_payload_has_no_play_paths():
     assert feat["system"] == {"location": "general-3"}
     dagger = next(i for i in update["items"] if i["row"] == "r2")
     assert dagger["system"]["equipped"]["carryType"] == "held"
-    assert update["skipped"] == ["Homebrew"]
-    assert update["keep"] == ["r1", "r2"]
+    # No rules record: sent by name, for the module to look up (#1440).
+    homebrew = next(i for i in update["items"] if i["row"] == "r3")
+    assert homebrew["compendium"] is None and homebrew["lookup"] is True
+    assert homebrew["type"] == "feat"
+    assert update["skipped"] == []
+    assert update["keep"] == ["r1", "r2", "r3"]
+
+
+def test_singles_without_a_rules_record_are_looked_up_by_name():
+    out = C.character_payload(
+        link="L",
+        data={"name": "A", "class": "Champion", "ancestry": "Human"},
+        rows=[],
+        singles={"class": {"pack": "pf2e.classes", "id": "X"}, "ancestry": None},
+        create=False,
+        manual=False,
+    )
+    by_row = {i["row"]: i for i in out["items"]}
+    assert by_row["single:class"]["compendium"] == {"pack": "pf2e.classes", "id": "X"}
+    assert "lookup" not in by_row["single:class"]
+    assert by_row["single:ancestry"] == {
+        "row": "single:ancestry",
+        "type": "ancestry",
+        "name": "Human",
+        "compendium": None,
+        "lookup": True,
+    }
+    assert "single:heritage" not in by_row  # the sheet names none
 
 
 def test_a_manual_actor_takes_abilities_on_update():
