@@ -950,7 +950,9 @@ def changed_since(
         fresh = [r for r in now if _row_sig(r) not in was_sigs]
         if fresh:
             out["lists"][bucket] = fresh
-        left = [r for r in was if C.norm_name(str(r.get("name") or "")) not in now_names]
+        left = [
+            r for r in was if C.norm_name(str(r.get("name") or "")) not in now_names
+        ]
         if left:
             gone[bucket] = left
     # Consumables are play state once sent: only one new since the last sync.
@@ -964,8 +966,7 @@ def changed_since(
         extras["consumables"] = [
             r
             for r in extras["consumables"]
-            if isinstance(r, dict)
-            and C.norm_name(str(r.get("name") or "")) not in had
+            if isinstance(r, dict) and C.norm_name(str(r.get("name") or "")) not in had
         ]
         out["extras"] = extras
     return out, {"lists": gone}
@@ -1014,9 +1015,7 @@ def what_a_send_changes(
         if line["kind"] == "value" and path.startswith("abilities."):
             note("abilities")
             continue
-        single = next(
-            (f for f in kept if path == f or path.startswith(f + ".")), None
-        )
+        single = next((f for f in kept if path == f or path.startswith(f + ".")), None)
         if single is None and path == "speed.base" and "ancestry" in kept:
             single = "ancestry"
         if line["kind"] == "value" and single:
