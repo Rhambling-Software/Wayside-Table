@@ -1268,15 +1268,19 @@ async def test_a_hidden_name_in_typed_chat_is_a_creature_to_players(
 async def test_a_hidden_name_in_a_rolls_flavor_is_a_creature_to_players(
     db, pf2e_campaign, world_row, playing
 ):
+    # The generic reading shows a roll's flavor in its summary.
     await store(
         db,
         pf2e_campaign,
         world_row,
-        [named("chat:f", [], flavor="Strike against Vex", hidden_words=["Vex"])],
+        [sent("chat:f", values={}, flavor="Strike against Vex", hidden_words=["Vex"])],
+        adapter=adapter_for("generic"),
     )
     [row] = await rows(db)
     assert "Vex" in row.summary
-    assert row.public_summary is not None and "Vex" not in row.public_summary
+    assert row.public_summary is not None
+    assert "Vex" not in row.public_summary
+    assert "against a creature" in row.public_summary
 
 
 async def test_hidden_words_absent_from_the_text_need_no_public_form(
