@@ -101,6 +101,16 @@ const shown = (v) => (v === null || v === undefined ? "none" : Array.isArray(v) 
 const RANKS = ["Untrained", "Trained", "Expert", "Master", "Legendary"];
 const rankOf = (v) => (Number.isInteger(v) && RANKS[v] ? RANKS[v] : shown(v));
 const ABILITY_WORDS = { str: "Strength", dex: "Dexterity", con: "Constitution", int: "Intelligence", wis: "Wisdom", cha: "Charisma" };
+const PROFICIENCY_WORDS = {
+  unarmored: "Unarmored defense",
+  light: "Light armor",
+  medium: "Medium armor",
+  heavy: "Heavy armor",
+  simple: "Simple weapons",
+  martial: "Martial weapons",
+  advanced: "Advanced weapons",
+  unarmed: "Unarmed attacks",
+};
 const LABELS = {
   "ancestry.hp": "Ancestry hit points",
   "class.hp": "Class hit points",
@@ -114,6 +124,8 @@ const labelOf = (path) => {
   if (LABELS[p]) return LABELS[p];
   let m = /^abilities\.(\w+)\.(mod|partial)$/.exec(p);
   if (m && ABILITY_WORDS[m[1]]) return m[2] === "partial" ? `${ABILITY_WORDS[m[1]]} (partial boost)` : ABILITY_WORDS[m[1]];
+  m = /^proficiency\.(\w+)\.rank$/.exec(p);
+  if (m) return PROFICIENCY_WORDS[m[1]] ?? `${m[1].replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase())} proficiency`;
   m = /^(skills|saves)\.(\w+)\.rank$/.exec(p);
   if (m) {
     const name = m[2].replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());

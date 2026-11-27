@@ -672,3 +672,46 @@ async def test_ending_the_link_clears_the_holder_key_and_nudges(env, campaign):
     await foundry_push.end_holder(env.redis, campaign.id)
     assert await env.redis.get(foundry_link.holder_key(campaign.id)) is None
     assert env.redis.published == [(foundry_push.NUDGE_CHANNEL, str(campaign.id))]
+
+
+# ── #1443: a command still being applied, and a late answer ─────────────────
+
+
+async def test_progress_restarts_the_wait_so_a_long_apply_is_not_resent(db, campaign):
+    cmd = await add(db, campaign)
+    await foundry_push.claim_commands(db, campaign.id, T0)
+    t1 = T0 + timedelta(seconds=45)
+    assert await foundry_push.touch_command(db, campaign.id, cmd.id, t1)
+    late = T0 + timedelta(seconds=90)
+    await foundry_push.requeue_commands(
+        db, campaign.id, late, stale_before=late - timedelta(seconds=60)
+    )
+    assert (await fresh(db, cmd)).status == "sent" and cmd.attempts == 1
+    # Only a sent command of this campaign is touched.
+    done = await add(db, campaign, "done", status="done", attempts=1)
+    assert not await foundry_push.touch_command(db, campaign.id, done.id, late)
+    assert not await foundry_push.touch_command(db, uuid.uuid4(), cmd.id, late)
+
+
+async def test_a_late_answer_to_a_no_answer_failure_is_taken(db, campaign):
+    await ensure_world(db, campaign)
+    cmd = await add(db, campaign, status="failed", attempts=5)
+    cmd.error_code, cmd.error = "no_answer", "No answer."
+    await db.flush()
+    got = await foundry_push.apply_result(
+        db,
+        campaign.id,
+        cmd.id,
+        {"ok": True, "result": {"document_id": "A1", "created": True}},
+        T0,
+    )
+    assert got is not None and got.status == "done" and got.error_code is None
+    other = await add(db, campaign, "x", status="failed", attempts=1)
+    other.error_code = "foundry_error"
+    await db.flush()
+    assert (
+        await foundry_push.apply_result(
+            db, campaign.id, other.id, {"ok": True, "result": {"document_id": "A2"}}, T0
+        )
+        is None
+    )

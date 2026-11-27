@@ -824,6 +824,8 @@ class FoundrySession:
             kind = msg["type"]
             if kind == "result":
                 await self._on_result(ident, msg)
+            elif kind == "progress":
+                await self._on_progress(ident, msg)
             elif kind == "event":
                 name = msg.get("name")
                 if name == "actors":
@@ -927,6 +929,24 @@ class FoundrySession:
         if done is not None:
             logger.info("Foundry command %s: %s", raw, done)
             self._wake.set()  # the in-flight cap may have room again
+
+    async def _on_progress(self, ident: _Ident, msg: dict) -> None:
+        """The module is still applying a command (a character can take a while,
+        and Foundry may be asking the GM a question, D370): its answer is not
+        overdue, so it is neither sent again nor failed (#1443). Trusted only
+        from the holder, for a command it was sent."""
+        raw = msg.get("id")
+        if not self.is_holder or not isinstance(raw, str) or raw not in self._sent:
+            return
+        try:
+            command_id = uuid.UUID(raw)
+        except ValueError:
+            return
+        async with self._db() as db:
+            await foundry_push.touch_command(
+                db, ident.campaign_id, command_id, self._now()
+            )
+            await db.commit()
 
     async def _apply(self, ident: _Ident, command_id: uuid.UUID, msg: dict):
         async with self._db() as db:

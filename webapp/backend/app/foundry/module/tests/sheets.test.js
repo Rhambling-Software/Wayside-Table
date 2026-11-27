@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApplier } from "../scripts/apply.js";
-import { createCharacterApplier, checkSystem, checkItem } from "../scripts/sheets.js";
+import { baseName, createCharacterApplier, checkSystem, checkItem } from "../scripts/sheets.js";
 import { createCharacters } from "../scripts/character.js";
 
 const getProperty = (doc, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), doc);
@@ -25,12 +25,18 @@ function world({ compendium = {}, packs = {} } = {}) {
     updateActor: (a, patch) => a.update(patch),
     fromCompendium: async (pack, id) => compendium[`${pack}.${id}`] ?? null,
     actorItems: (a) => a.items,
-    createItems: async (a, list) => list.map((d) => { const it = { id: `I${++seq}`, ...structuredClone(d), parent: a }; a.items.push(it); log.push(["createItem", d.name]); return it; }),
+    createItems: async (a, list) => (log.push(["createCall", list.length]), list).map((d) => { const it = { id: `I${++seq}`, ...structuredClone(d), parent: a }; a.items.push(it); log.push(["createItem", d.name]); return it; }),
     updateItem: async (it, patch) => { log.push(["updateItem", it.name, patch]); for (const [k, v] of Object.entries(patch)) setDeep(it, k, v); },
     deleteItems: async (a, ids) => { log.push(["deleteItems", ids]); a.items = a.items.filter((i) => !ids.includes(i.id)); },
     readBuild: (a, spec) => ({ actor: { name: a.name, spec: Boolean(spec) } }),
     getProperty,
-    findInPack: async (pack, name) => (packs[pack] ?? {})[name.toLowerCase()] ?? null,
+    findInPack: async (pack, name, opts = {}) => {
+      const index = packs[pack] ?? {};
+      const want = name.toLowerCase();
+      if (index[want]) return index[want];
+      if (opts.prefix) for (const [k, v] of Object.entries(index)) if (k.startsWith(`${want} `)) return v;
+      return null;
+    },
   });
   const applier = createApplier({
     characters, actors: () => actors, getActor: (id) => actors.find((a) => a.id === id) ?? null,
@@ -269,4 +275,70 @@ test("a lookup for a type with no pack, or without the flag, is still refused", 
   const w = world();
   const out = await w.applier.apply(frame("create_character", { document: doc(), items: [{ row: "r9", type: "feat", name: "X", compendium: null }] }));
   assert.equal(out.ok, false);
+});
+
+const ROGUE = { _id: "r", name: "Rogue", type: "class", system: { rules: [{ key: "ChoiceSet", flag: "racket", prompt: "Select a racket" }] }, _stats: {} };
+
+test("the class's one choice is answered with the sheet's subclass, so Foundry needn't ask", async () => {
+  const w = world({ compendium: { "pf2e.classes.RO1": ROGUE }, packs: { "pf2e.classes": { rogue: "RO1" }, "pf2e.classfeatures": { "thief racket": "TH1" } } });
+  const items = [{ row: "single:class", type: "class", name: "Rogue", compendium: null, lookup: true, subclass: "Thief" }];
+  const out = await w.applier.apply(frame("create_character", { document: doc(), items, keep: ["single:class"] }));
+  assert.equal(out.ok, true, out.error);
+  const cls = w.actors[0].items[0];
+  assert.deepEqual(cls.flags.pf2e.rulesSelections, { racket: "Compendium.pf2e.classfeatures.Item.TH1" });
+});
+
+test("a subclass it can't place is left for Foundry to ask", async () => {
+  const two = { ...ROGUE, system: { rules: [{ key: "ChoiceSet", flag: "a" }, { key: "ChoiceSet", flag: "b" }] } };
+  const w = world({ compendium: { "pf2e.classes.RO1": two }, packs: { "pf2e.classes": { rogue: "RO1" }, "pf2e.classfeatures": { thief: "TH1" } } });
+  const items = [{ row: "single:class", type: "class", name: "Rogue", compendium: null, lookup: true, subclass: "Thief" }];
+  await w.applier.apply(frame("create_character", { document: doc(), items, keep: ["single:class"] }));
+  assert.equal(w.actors[0].items[0].flags.pf2e, undefined);
+});
+
+test("a heritage is also tried with its ancestry's name", async () => {
+  const VH = { _id: "v", name: "Versatile Human", type: "heritage", system: {}, _stats: {} };
+  const w = world({ compendium: { "pf2e.heritages.VH1": VH }, packs: { "pf2e.heritages": { "versatile human": "VH1" } } });
+  const items = [{ row: "single:heritage", type: "heritage", name: "Versatile", compendium: null, lookup: true, also: ["Versatile Human"] }];
+  const out = await w.applier.apply(frame("create_character", { document: doc(), items, keep: ["single:heritage"] }));
+  assert.equal(out.ok, true, out.error);
+  assert.equal(w.actors[0].items[0].name, "Versatile Human");
+  assert.deepEqual(out.result.missing, []);
+});
+
+test("a rune or a bracketed detail is left out of a name for a second try", () => {
+  assert.equal(baseName("+1 striking rapier"), "rapier");
+  assert.equal(baseName("+2 greater striking Longsword"), "Longsword");
+  assert.equal(baseName("Rope (50 feet)"), "Rope");
+  assert.equal(baseName("Healing Potion (Minor)"), "Healing Potion");
+  assert.equal(baseName("Dagger"), "Dagger");
+});
+
+test("feats and gear are made in one call after the class and ancestry, one by one", async () => {
+  const w = world({
+    compendium: { "pf2e.equipment-srd.LS1": LONGSWORD, "pf2e.ancestries.HU1": HUMAN, "pf2e.classes.RO1": ROGUE, ...COMP },
+    packs: { "pf2e.equipment-srd": { longsword: "LS1" }, "pf2e.ancestries": { human: "HU1" }, "pf2e.classes": { rogue: "RO1" }, "pf2e.feats-srd": { toughness: "AmP0qu7c5dlBSath" } },
+  });
+  const items = [
+    { row: "r2", type: "equipment", name: "Longsword", compendium: null, lookup: true, system: { quantity: 1 } },
+    { row: "single:class", type: "class", name: "Rogue", compendium: null, lookup: true },
+    { row: "r3", type: "feat", name: "Toughness", compendium: null, lookup: true },
+    { row: "single:ancestry", type: "ancestry", name: "Human", compendium: null, lookup: true },
+  ];
+  const out = await w.applier.apply(frame("create_character", { document: doc(), items, keep: items.map((i) => i.row) }));
+  assert.equal(out.ok, true, out.error);
+  const calls = w.log.filter(([k]) => k === "createCall").map(([, n]) => n);
+  assert.deepEqual(calls, [1, 1, 2]);
+  assert.equal(out.result.items.created, 4);
+});
+
+test("a feat a single already granted is updated, not made twice", async () => {
+  const SAILOR = { _id: "s", name: "Sailor", type: "background", system: {}, _stats: {} };
+  const w = world({ compendium: { "pf2e.backgrounds.SA1": SAILOR, ...COMP }, packs: { "pf2e.backgrounds": { sailor: "SA1" }, "pf2e.feats-srd": { toughness: "AmP0qu7c5dlBSath" } } });
+  const actor = w.makeActor({ type: "character", name: "Seelah", flags: { "quest-board": { link: "L1" } } });
+  // As if the background had granted the feat already.
+  actor.items.push({ id: "G1", name: "Toughness", type: "feat", system: {}, _stats: { compendiumSource: "Compendium.pf2e.feats-srd.Item.AmP0qu7c5dlBSath" } });
+  const items = [{ row: "r3", type: "feat", name: "Toughness", compendium: null, lookup: true, system: { location: "general-3" } }];
+  await w.applier.apply(frame("update_character", { document_id: actor.id, document: doc(), items, keep: ["r3"] }));
+  assert.equal(actor.items.filter((i) => i.name === "Toughness").length, 1);
 });
