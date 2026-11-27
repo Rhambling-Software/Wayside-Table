@@ -455,6 +455,10 @@ async def send(
         expires_at=now + foundry_push.COMMAND_LIFETIME,
     )
     db.add(command)
+    if link is not None:
+        # The last send's report is about that send: a new one starts clean, so
+        # the strip never names as missing what this one may bring (#1443).
+        link.report = []
     await _commit_one(db)
     await foundry_push.publish_nudge(redis, campaign_id)
     return {"command": command, "delivery": delivery, "created": True}
@@ -701,14 +705,16 @@ def play_ops(
     hp = play.get("hp") or {}
     if "current" in hp:
         old = res.get("hp") if isinstance(res.get("hp"), dict) else {}
-        mx = max(
-            [
-                v
-                for v in (values.get("hp.max"), hp.get("max"))
-                if isinstance(v, (int, float))
-            ]
-            or [hp["current"]]
-        )
+        # The sheet's own maximum bounds it: Foundry's can be another level's
+        # (a level-up not brought in yet), and 71 / 68 reads as broken (#1443).
+        sheet_max = values.get("hp.max")
+        if isinstance(sheet_max, (int, float)) and sheet_max > 0:
+            mx = sheet_max
+        else:
+            mx = max(
+                [v for v in (hp.get("max"),) if isinstance(v, (int, float))]
+                or [hp["current"]]
+            )
         current = max(0, min(hp["current"], mx))
         temp = hp.get("temp", old.get("temp") or 0)
         if old.get("current") != current or (old.get("temp") or 0) != temp:
@@ -1102,6 +1108,7 @@ async def choose(
         # Chosen: the baseline is what Foundry has now, so nothing "differs".
         link.baseline_build = link.foundry_build
         link.baseline_hash = link.foundry_build_hash
+        link.report = []
         await _commit_one(db)
         await foundry_push.publish_nudge(redis, campaign_id)
     return {

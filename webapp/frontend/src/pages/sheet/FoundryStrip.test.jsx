@@ -165,6 +165,8 @@ test("lines read as a person would say them", () => {
   expect(lineText({ kind: "value", path: "class_dc.rank", from: null, to: 1 })).toBe("Class DC: none → Trained");
   expect(lineText({ kind: "value", path: "ancestry.hp", from: null, to: 8 })).toBe("Ancestry hit points: none → 8");
   expect(lineText({ kind: "value", path: "abilities.cha.mod", from: 0, to: 3 })).toBe("Charisma: 0 → 3");
+  expect(lineText({ kind: "value", path: "proficiency.light.rank", from: 0, to: 1 })).toBe("Light armor: Untrained → Trained");
+  expect(lineText({ kind: "value", path: "proficiency.martial.rank", from: 1, to: 2 })).toBe("Martial weapons: Trained → Expert");
   expect(lineText({ kind: "value", path: "class.key_attribute", from: "str", to: "dex" })).toBe("Key attribute: str → dex");
   expect(lineText({ kind: "removed", field: "inventory", name: "Scale Mail" })).toBe("Items removed: Scale Mail");
   expect(lineText({ kind: "lore", name: "Witch Cult", from: null, to: 1 })).toBe("Lore Witch Cult: none → 1");

@@ -30,7 +30,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from redis.exceptions import RedisError
-from sqlalchemy import func, select, text, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -899,6 +899,25 @@ async def requeue_commands(
     return (failed.rowcount or 0) + (back.rowcount or 0)
 
 
+async def touch_command(
+    db: AsyncSession, campaign_id: uuid.UUID, command_id: uuid.UUID, now: datetime
+) -> bool:
+    """A ``progress`` frame: the command is still being applied, so its wait
+    for an answer starts again (#1443). Only a ``sent`` command of this
+    campaign; its lifetime (``expires_at``) is untouched."""
+    done = await db.execute(
+        update(FoundryCommand)
+        .where(
+            FoundryCommand.id == command_id,
+            FoundryCommand.campaign_id == campaign_id,
+            FoundryCommand.status == "sent",
+        )
+        .values(sent_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    return bool(done.rowcount)
+
+
 async def expire_commands(
     db: AsyncSession, now: datetime, campaign_id: uuid.UUID | None = None
 ) -> int:
@@ -983,14 +1002,24 @@ async def apply_result(
 ) -> FoundryCommand | None:
     """Commit a module's ``result`` frame: the command and, on success, its link
     in one transaction (the caller commits). None when the command is not this
-    campaign's, or is not waiting for an answer."""
+    campaign's, or is not waiting for an answer.
+
+    A command failed for ``no_answer`` still takes its answer: that failure is
+    only Quest Board giving up waiting, and the work may well have landed in
+    Foundry (#1443: a character send that outlasted five waits)."""
     cmd = (
         await db.execute(
             select(FoundryCommand)
             .where(
                 FoundryCommand.id == command_id,
                 FoundryCommand.campaign_id == campaign_id,
-                FoundryCommand.status.in_(ACTIVE),
+                or_(
+                    FoundryCommand.status.in_(ACTIVE),
+                    and_(
+                        FoundryCommand.status == "failed",
+                        FoundryCommand.error_code == "no_answer",
+                    ),
+                ),
             )
             .with_for_update()
         )

@@ -45,6 +45,8 @@ export const LOOKUP_PACKS = Object.freeze({
   ammo: ["pf2e.equipment-srd"],
 });
 export const MISSING_MAX = 50;
+/** Where a class's subclass (a racket, a muse, a doctrine…) is found by name. */
+export const SUBCLASS_PACK = "pf2e.classfeatures";
 
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isInt = (v) => Number.isInteger(v);
@@ -156,12 +158,33 @@ export function createCharacterApplier(deps) {
 
   /** A looked-up row's compendium reference, from the system's own packs. */
   async function lookUp(spec) {
-    for (const pack of LOOKUP_PACKS[spec.type] ?? []) {
-      let id = null;
-      try { id = await deps.findInPack?.(pack, spec.name); } catch { id = null; }
-      if (typeof id === "string" && ID_RE.test(id)) return { pack, id };
+    const names = [spec.name, ...(Array.isArray(spec.also) ? spec.also : [])]
+      .filter((n) => typeof n === "string" && n.trim() && n.length <= 200).slice(0, 3);
+    for (const name of names) {
+      for (const pack of LOOKUP_PACKS[spec.type] ?? []) {
+        let id = null;
+        try { id = await deps.findInPack?.(pack, name); } catch { id = null; }
+        if (typeof id === "string" && ID_RE.test(id)) return { pack, id };
+      }
     }
     return null;
+  }
+
+  /** The class's one ChoiceSet (a rogue's racket) answered with the sheet's
+   *  subclass, found by name among the class features, so Foundry need not ask
+   *  (D370). Anything less certain (no subclass, no match, more than one choice
+   *  on the class) is left for Foundry to ask the GM. */
+  async function answerSubclass(spec, data) {
+    if (spec.type !== "class" || typeof spec.subclass !== "string" || !spec.subclass.trim()) return;
+    const rules = Array.isArray(data.system?.rules) ? data.system.rules : [];
+    const choices = rules.filter((r) => isObj(r) && r.key === "ChoiceSet" && typeof r.flag === "string" && r.flag);
+    if (choices.length !== 1) return;
+    let id = null;
+    try { id = await deps.findInPack?.(SUBCLASS_PACK, spec.subclass, { prefix: true }); } catch { id = null; }
+    if (typeof id !== "string" || !ID_RE.test(id)) return;
+    const flags = data.flags ?? (data.flags = {});
+    const pf2e = flags.pf2e ?? (flags.pf2e = {});
+    pf2e.rulesSelections = { ...(pf2e.rulesSelections ?? {}), [choices[0].flag]: `Compendium.${SUBCLASS_PACK}.Item.${id}` };
   }
 
   const ref = (actor, extra) => ({ document_id: actor.id, uuid: actor.uuid ?? `Actor.${actor.id}`, ...extra });
@@ -261,6 +284,7 @@ export function createCharacterApplier(deps) {
       }
       const data = await itemData(spec);
       if (!data) { counts.skipped += 1; continue; }
+      await answerSubclass(spec, data);
       if (spec.type === "spell") {
         const entry = await ensureEntry(actor, spec.entry === "focus" ? "focus" : "main", sc, state);
         if (!entry) { counts.skipped += 1; continue; }

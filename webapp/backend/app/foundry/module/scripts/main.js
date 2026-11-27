@@ -24,6 +24,9 @@ let formApp = null;
 
 const t = (key, data) => (data ? game.i18n.format(key, data) : game.i18n.localize(key));
 const camel = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// While a command is being applied, the server hears it is still in hand this
+// often (its own wait for an answer is 60 s).
+const PROGRESS_MS = 15000;
 
 function statusText(state) {
   switch (state.status) {
@@ -366,13 +369,17 @@ Hooks.once("ready", () => {
     getProperty: (doc, path) => foundry.utils.getProperty(doc, path),
     // CHECK: pack.getIndex() lists {_id, name} for every entry. A name matches
     // in any case and with either apostrophe; the first match wins.
-    findInPack: async (packId, name) => {
+    // With { prefix: true }, an entry whose name starts with the name and a
+    // space also matches ("Thief Racket" for a subclass "Thief"), an exact
+    // name first.
+    findInPack: async (packId, name, opts = {}) => {
       const pack = game.packs.get(packId);
       if (!pack) return null;
       const norm = (s) => String(s ?? "").replace(/[’‘]/g, "'").trim().toLowerCase();
       const want = norm(name);
       const index = await pack.getIndex();
       for (const e of index) if (norm(e.name) === want) return e._id;
+      if (opts.prefix) for (const e of index) if (norm(e.name).startsWith(`${want} `)) return e._id;
       return null;
     },
   });
@@ -432,7 +439,15 @@ Hooks.once("ready", () => {
     // `created_at` is optional on the frame; without it a command counts as fresh.
     const queuedAt = Date.parse(frame.created_at ?? "");
     const waitedMs = Number.isNaN(queuedAt) ? 0 : Math.max(0, Date.now() - queuedAt);
-    const outcome = await applier.apply(frame);
+    // A character's build can take a while, and Foundry may stop to ask the GM
+    // a question (a racket, a feat's choice): say so, and tell the server the
+    // command is still being applied so it neither resends nor gives up (D370,
+    // #1443). An older server ignores the frame.
+    const building = frame.kind === "create_character" || frame.kind === "update_character";
+    if (building) ui.notifications?.info(t("QUESTBOARD.Sheet.Adding", { name: name || "the character" }));
+    const ticker = setInterval(() => link.send({ type: "progress", id: frame.id }), PROGRESS_MS);
+    let outcome;
+    try { outcome = await applier.apply(frame); } finally { clearInterval(ticker); }
     if (!outcome) return;
     link.send(outcome.frame);
     whispers.result({ kind: outcome.kind, name, ok: outcome.ok, error: outcome.error, waitedMs });

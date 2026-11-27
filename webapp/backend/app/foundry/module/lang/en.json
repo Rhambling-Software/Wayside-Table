@@ -49,6 +49,9 @@
       "Paired": "This world is now paired with Quest Board ({campaign}).",
       "Unpaired": "This world is no longer paired with Quest Board.",
       "Down": "Quest Board has been out of reach for {minutes} minutes. Things sent from it will wait until it's back."
+    },
+    "Sheet": {
+      "Adding": "Quest Board is adding {name}'s build. Foundry may ask you a few questions."
     }
   }
 }

@@ -809,17 +809,27 @@ def character_payload(
         ref = singles.get(field)
         single = _text(data.get(field), 200)
         if ref or single:
-            items.append(
-                {
-                    "row": f"single:{field}",
-                    "type": field,
-                    "name": single or "",
-                    # Not among the campaign's rules: the module looks for it
-                    # by name in the system's own compendium (#1440).
-                    "compendium": dict(ref) if ref else None,
-                    **({} if ref else {"lookup": True}),
-                }
-            )
+            spec: dict[str, Any] = {
+                "row": f"single:{field}",
+                "type": field,
+                "name": single or "",
+                # Not among the campaign's rules: the module looks for it by
+                # name in the system's own compendium (#1440).
+                "compendium": dict(ref) if ref else None,
+                **({} if ref else {"lookup": True}),
+            }
+            ancestry = _text(data.get("ancestry"), 100)
+            if field == "heritage" and single and ancestry:
+                # pf2e names some heritages with their ancestry ("Versatile
+                # Human" for a sheet's "Versatile"): a second name to try.
+                spec["also"] = [f"{single} {ancestry}"[:200]]
+            subclass = _text(data.get("class.subclass"), 100)
+            if field == "class" and subclass:
+                # The class's own choice (a rogue's racket) is the sheet's
+                # subclass: the module answers Foundry's question with it
+                # (D370), and Foundry asks the GM only what the sheet can't say.
+                spec["subclass"] = subclass
+            items.append(spec)
     for lore in data.get("lores") or []:
         if isinstance(lore, Mapping) and _text(lore.get("name"), 100):
             rank = _int(lore.get("rank"))
