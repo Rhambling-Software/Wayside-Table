@@ -1047,6 +1047,14 @@ Where the build differs from the design above, and what was confirmed.
 - **A class or ancestry that differs from the actor's is skipped and reported,
   not replaced.** That is the v5.0 rule: replacing one would delete the items it
   granted; the GM changes it in Foundry.
+- **How long a send takes, and why (#1443, measured on the dev world with Ossian's 23 items).**
+  - rc3 took about 2½ min: one `getDocument` per compendium entry (about 6.4 s each on pf2e) and one `createEmbeddedDocuments` per item (1–5 s each, one actor preparation each).
+  - Now: names resolve against the in-memory indexes (milliseconds), every entry is fetched a pack at a time with `getDocuments({_id__in})` (2.7 s for 21), the class, ancestry, heritage, background and deity are made one by one (one call for all of them measured slower: 90 s against 48), and every other new item goes in one call, spells in one more.
+  - End to end: 80 s cold, 45 s once pf2e has its compendiums loaded.
+  - Almost all of what remains is pf2e building its ChoiceSet prompts (a rogue's racket, Natural Ambition's feat, Versatile Human's general feat): 10–70 s each, before the prompt shows.
+  - Pre-answering a choice did not work for the racket: the Rogue class grants its features through `system.items`, not a GrantItem rule, so neither `rulesSelections` on the class nor a `preCreateItem` hook nor `preselectChoices` reaches it.
+  - The owner's goal is under 10 s; a send with no choices to make, or a re-send, can approach it; a first send of a class with choices cannot, while pf2e builds those lists.
+- **Foundry's questions (D370, Q280 (a)).** The module answers what the sheet records where it can (`answerSubclass`, a class's own single ChoiceSet; it does not reach the rogue's racket, above). Foundry asks the GM the rest, behind the notice "Quest Board is adding {name}'s build. Foundry may ask you a few questions." While it applies, the module sends `{type: "progress", id}` every 15 s and the server restarts that command's 60 s wait (`touch_command`), so a long apply is neither resent nor failed. A result that arrives after a `no_answer` failure is still taken.
 - **`CHARACTER_MIN_MODULE` is `"5.0.0-rc3"`**: the name lookup (#1440) is in the
   rc3 module, and an rc2 module would refuse a payload that carries one.
 - **The first-link preview says only what "Keep Quest Board's" writes**
