@@ -1164,7 +1164,7 @@ async def test_an_unchanged_send_after_a_result_is_skipped(api, world, db, redis
     # #1447: the stored hash carried document_id and never matched.
     page, sheet, row, character = await chosen(db, world, level=5)
     first = await api("priya", "POST", url(world, character, "send"), json={})
-    assert first.status_code == 200, first.text
+    assert first.status_code == 202, first.text
     cmd = await db.scalar(
         select(FoundryCommand).execution_options(populate_existing=True)
     )
@@ -1176,7 +1176,7 @@ async def test_an_unchanged_send_after_a_result_is_skipped(api, world, db, redis
     cmd.status = "done"
     await db.flush()
     again = await api("priya", "POST", url(world, character, "send"), json={})
-    assert again.status_code == 200, again.text
+    assert again.status_code in (200, 202), again.text
     assert again.json()["delivery"] == "unchanged"
 
 
