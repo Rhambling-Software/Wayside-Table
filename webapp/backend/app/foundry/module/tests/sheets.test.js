@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApplier } from "../scripts/apply.js";
-import { createCharacterApplier, checkSystem, checkItem } from "../scripts/sheets.js";
+import { baseName, createCharacterApplier, checkSystem, checkItem } from "../scripts/sheets.js";
 import { createCharacters } from "../scripts/character.js";
 
 const getProperty = (doc, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), doc);
@@ -25,7 +25,7 @@ function world({ compendium = {}, packs = {} } = {}) {
     updateActor: (a, patch) => a.update(patch),
     fromCompendium: async (pack, id) => compendium[`${pack}.${id}`] ?? null,
     actorItems: (a) => a.items,
-    createItems: async (a, list) => list.map((d) => { const it = { id: `I${++seq}`, ...structuredClone(d), parent: a }; a.items.push(it); log.push(["createItem", d.name]); return it; }),
+    createItems: async (a, list) => (log.push(["createCall", list.length]), list).map((d) => { const it = { id: `I${++seq}`, ...structuredClone(d), parent: a }; a.items.push(it); log.push(["createItem", d.name]); return it; }),
     updateItem: async (it, patch) => { log.push(["updateItem", it.name, patch]); for (const [k, v] of Object.entries(patch)) setDeep(it, k, v); },
     deleteItems: async (a, ids) => { log.push(["deleteItems", ids]); a.items = a.items.filter((i) => !ids.includes(i.id)); },
     readBuild: (a, spec) => ({ actor: { name: a.name, spec: Boolean(spec) } }),
@@ -304,4 +304,41 @@ test("a heritage is also tried with its ancestry's name", async () => {
   assert.equal(out.ok, true, out.error);
   assert.equal(w.actors[0].items[0].name, "Versatile Human");
   assert.deepEqual(out.result.missing, []);
+});
+
+test("a rune or a bracketed detail is left out of a name for a second try", () => {
+  assert.equal(baseName("+1 striking rapier"), "rapier");
+  assert.equal(baseName("+2 greater striking Longsword"), "Longsword");
+  assert.equal(baseName("Rope (50 feet)"), "Rope");
+  assert.equal(baseName("Healing Potion (Minor)"), "Healing Potion");
+  assert.equal(baseName("Dagger"), "Dagger");
+});
+
+test("feats and gear are made in one call after the class and ancestry, one by one", async () => {
+  const w = world({
+    compendium: { "pf2e.equipment-srd.LS1": LONGSWORD, "pf2e.ancestries.HU1": HUMAN, "pf2e.classes.RO1": ROGUE, ...COMP },
+    packs: { "pf2e.equipment-srd": { longsword: "LS1" }, "pf2e.ancestries": { human: "HU1" }, "pf2e.classes": { rogue: "RO1" }, "pf2e.feats-srd": { toughness: "AmP0qu7c5dlBSath" } },
+  });
+  const items = [
+    { row: "r2", type: "equipment", name: "Longsword", compendium: null, lookup: true, system: { quantity: 1 } },
+    { row: "single:class", type: "class", name: "Rogue", compendium: null, lookup: true },
+    { row: "r3", type: "feat", name: "Toughness", compendium: null, lookup: true },
+    { row: "single:ancestry", type: "ancestry", name: "Human", compendium: null, lookup: true },
+  ];
+  const out = await w.applier.apply(frame("create_character", { document: doc(), items, keep: items.map((i) => i.row) }));
+  assert.equal(out.ok, true, out.error);
+  const calls = w.log.filter(([k]) => k === "createCall").map(([, n]) => n);
+  assert.deepEqual(calls, [1, 1, 2]);
+  assert.equal(out.result.items.created, 4);
+});
+
+test("a feat a single already granted is updated, not made twice", async () => {
+  const SAILOR = { _id: "s", name: "Sailor", type: "background", system: {}, _stats: {} };
+  const w = world({ compendium: { "pf2e.backgrounds.SA1": SAILOR, ...COMP }, packs: { "pf2e.backgrounds": { sailor: "SA1" }, "pf2e.feats-srd": { toughness: "AmP0qu7c5dlBSath" } } });
+  const actor = w.makeActor({ type: "character", name: "Seelah", flags: { "quest-board": { link: "L1" } } });
+  // As if the background had granted the feat already.
+  actor.items.push({ id: "G1", name: "Toughness", type: "feat", system: {}, _stats: { compendiumSource: "Compendium.pf2e.feats-srd.Item.AmP0qu7c5dlBSath" } });
+  const items = [{ row: "r3", type: "feat", name: "Toughness", compendium: null, lookup: true, system: { location: "general-3" } }];
+  await w.applier.apply(frame("update_character", { document_id: actor.id, document: doc(), items, keep: ["r3"] }));
+  assert.equal(actor.items.filter((i) => i.name === "Toughness").length, 1);
 });

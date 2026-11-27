@@ -360,6 +360,12 @@ Hooks.once("ready", () => {
       const doc = await game.packs.get(pack)?.getDocument(id);
       return doc ? doc.toObject() : null;
     },
+    // Measured on a pf2e world (#1443): one getDocuments per pack, not one
+    // getDocument per entry (2.7 s against 135 s for a character's 21).
+    fromCompendiumMany: async (pack, ids) => {
+      const docs = await game.packs.get(pack)?.getDocuments({ _id__in: ids });
+      return (docs ?? []).map((d) => d.toObject());
+    },
     actorItems: (actor) => actor.items,
     // CHECK: createEmbeddedDocuments("Item", data) returns the created items.
     createItems: (actor, data) => actor.createEmbeddedDocuments("Item", data),

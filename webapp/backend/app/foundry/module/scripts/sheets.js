@@ -48,6 +48,17 @@ export const MISSING_MAX = 50;
 /** Where a class's subclass (a racket, a muse, a doctrine…) is found by name. */
 export const SUBCLASS_PACK = "pf2e.classfeatures";
 
+/** A sheet's item name as pf2e's compendium names the base item: runes
+ *  ("+1 striking rapier" → "rapier") and a bracketed detail ("Rope (50
+ *  feet)" → "Rope") left out (#1443). The full name is always tried first. */
+export function baseName(name) {
+  return String(name ?? "")
+    .replace(/\s*\([^)]*\)\s*$/, "")
+    .replace(/^\+\d+\s+/, "")
+    .replace(/^(?:(?:greater|major)\s+)?(?:striking|resilient)\s+/i, "")
+    .trim();
+}
+
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isInt = (v) => Number.isInteger(v);
 const qb = (doc) => doc?.flags?.[FLAG_SCOPE] ?? null;
@@ -152,14 +163,17 @@ function checkSpellcasting(sc) {
  *   getProperty(doc, path)
  *   findInPack(pack, name)      optional: the id of the entry of that name in a
  *                               compendium pack (any case), or null
+ *   fromCompendiumMany(pack, ids) optional: those entries of a pack as plain
+ *                               objects, in one fetch
  */
 export function createCharacterApplier(deps) {
   const { actors, getActor, createActor, updateActor, fromCompendium, actorItems, createItems, updateItem, deleteItems, readBuild, getProperty } = deps;
 
   /** A looked-up row's compendium reference, from the system's own packs. */
   async function lookUp(spec) {
-    const names = [spec.name, ...(Array.isArray(spec.also) ? spec.also : [])]
+    const given = [spec.name, ...(Array.isArray(spec.also) ? spec.also : [])]
       .filter((n) => typeof n === "string" && n.trim() && n.length <= 200).slice(0, 3);
+    const names = [...new Set([...given, ...given.map(baseName)])].filter(Boolean);
     for (const name of names) {
       for (const pack of LOOKUP_PACKS[spec.type] ?? []) {
         let id = null;
@@ -197,10 +211,35 @@ export function createCharacterApplier(deps) {
   function findByCommand(id) { for (const a of actors()) if (qb(a)?.command === id) return a; return null; }
   function findByLink(link) { for (const a of actors()) if (qb(a)?.link === link) return a; return null; }
 
-  async function itemData(spec) {
+  /** Every compendium entry the specs name, fetched a pack at a time: one
+   *  `getDocument` costs seconds on a pf2e world and a character names twenty
+   *  or more, while one `getDocuments({_id__in})` per pack takes about as long
+   *  as one (#1443: 135 s one by one, 2.7 s by pack). A pack that fails is
+   *  left to the single fetch. */
+  async function prefetch(specs) {
+    const cache = new Map();
+    if (typeof deps.fromCompendiumMany !== "function") return cache;
+    const byPack = new Map();
+    for (const s of specs) {
+      if (!s.compendium) continue;
+      const ids = byPack.get(s.compendium.pack) ?? new Set();
+      ids.add(s.compendium.id);
+      byPack.set(s.compendium.pack, ids);
+    }
+    await Promise.all([...byPack].map(async ([pack, ids]) => {
+      let docs = [];
+      try { docs = await deps.fromCompendiumMany(pack, [...ids]); } catch { docs = []; }
+      for (const d of Array.isArray(docs) ? docs : []) if (isObj(d) && typeof d._id === "string") cache.set(`${pack}.${d._id}`, d);
+    }));
+    return cache;
+  }
+
+  async function itemData(spec, cache) {
     if (spec.compendium) {
-      let base = null;
-      try { base = await fromCompendium(spec.compendium.pack, spec.compendium.id); } catch { base = null; }
+      let base = cache?.get(`${spec.compendium.pack}.${spec.compendium.id}`) ?? null;
+      if (!base) {
+        try { base = await fromCompendium(spec.compendium.pack, spec.compendium.id); } catch { base = null; }
+      }
       if (!isObj(base)) return null; // not in this world: skipped, and reported
       // The world's own compendium entry is trusted (the NPC push's rule): copy
       // it whole except identity, placement, ownership and bookkeeping.
@@ -254,23 +293,34 @@ export function createCharacterApplier(deps) {
     const counts = { created: 0, updated: 0, deleted: 0, skipped: 0 };
     const missing = [];
     const state = { entries: {} };
+    // Names first (the indexes are in memory: milliseconds), then every entry
+    // in one fetch per pack, before anything is made.
+    for (const spec of specs) {
+      if (spec.compendium || spec.lookup !== true) continue;
+      spec.compendium = await lookUp(spec);
+      if (!spec.compendium) spec.notFound = true;
+    }
+    const cache = await prefetch(specs);
     const order = (s) => (SINGLES.includes(s.type) ? 0 : s.type === "feat" ? 1 : s.type === "spell" ? 3 : 2);
     const prepared = {};
+    // The class, ancestry, heritage, background and deity are made one at a
+    // time, in order: each can grant items the rest are matched against, and
+    // pf2e took longer to make them in one call than one by one (#1443).
+    // Everything else new goes in one call, and spells in a second: one
+    // actor preparation instead of twenty (235 s one by one, 71 s so).
+    const batch = [];
+    const spells = [];
     for (const spec of [...specs].sort((a, b) => order(a) - order(b))) {
       const items = itemList(actor);
-      let found = findItem(items, spec);
+      const found = findItem(items, spec);
       // One class, one ancestry: a different one already there is the GM's
       // to change in Foundry, not something to stack a second beside.
       if (!found && SINGLES.includes(spec.type) && items.some((i) => i.type === spec.type)) { counts.skipped += 1; continue; }
-      if (!found && !spec.compendium && spec.lookup === true) {
-        spec.compendium = await lookUp(spec);
-        if (spec.compendium) found = findItem(items, spec);
-        else if (spec.type !== "equipment") {
-          // Not in Foundry's compendium either: reported by name, not made.
-          counts.skipped += 1;
-          if (missing.length < MISSING_MAX) missing.push(spec.name.slice(0, 100));
-          continue;
-        }
+      if (!found && spec.notFound && spec.type !== "equipment") {
+        // Not in Foundry's compendium either: reported by name, not made.
+        counts.skipped += 1;
+        if (missing.length < MISSING_MAX) missing.push(spec.name.slice(0, 100));
+        continue;
       }
       if (found) {
         if (PLAY_ITEMS.includes(found.type)) continue; // the pull owns their counts
@@ -282,20 +332,37 @@ export function createCharacterApplier(deps) {
         if (Object.keys(patch).length) { await updateItem(found, patch); counts.updated += 1; }
         continue;
       }
-      const data = await itemData(spec);
+      const data = await itemData(spec, cache);
       if (!data) { counts.skipped += 1; continue; }
       await answerSubclass(spec, data);
-      if (spec.type === "spell") {
-        const entry = await ensureEntry(actor, spec.entry === "focus" ? "focus" : "main", sc, state);
-        if (!entry) { counts.skipped += 1; continue; }
-        data.system = { ...(data.system ?? {}), location: { value: entry.id } };
-        const [made] = await createItems(actor, [data]);
+      if (SINGLES.includes(spec.type)) {
+        await createItems(actor, [data]);
         counts.created += 1;
-        if (spec.prepared && isInt(spec.rank) && spec.rank >= 1 && spec.rank <= 10 && made) (prepared[spec.rank] ??= []).push(made.id);
-        continue;
+      } else if (spec.type === "spell") {
+        spells.push({ spec, data });
+      } else {
+        batch.push(data);
       }
-      await createItems(actor, [data]);
-      counts.created += 1;
+    }
+    if (batch.length) {
+      await createItems(actor, batch);
+      counts.created += batch.length;
+    }
+    const placed = [];
+    for (const { spec, data } of spells) {
+      const entry = await ensureEntry(actor, spec.entry === "focus" ? "focus" : "main", sc, state);
+      if (!entry) { counts.skipped += 1; continue; }
+      data.system = { ...(data.system ?? {}), location: { value: entry.id } };
+      placed.push({ spec, data });
+    }
+    if (placed.length) {
+      // Foundry answers the created documents in the order they were given.
+      const made = (await createItems(actor, placed.map((p) => p.data))) ?? [];
+      counts.created += placed.length;
+      placed.forEach(({ spec }, n) => {
+        const doc = made[n];
+        if (doc && spec.prepared && isInt(spec.rank) && spec.rank >= 1 && spec.rank <= 10) (prepared[spec.rank] ??= []).push(doc.id);
+      });
     }
     if (Object.keys(prepared).length && state.entries.main) {
       const patch = {};
