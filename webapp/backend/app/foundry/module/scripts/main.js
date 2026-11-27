@@ -373,6 +373,8 @@ Hooks.once("ready", () => {
     deleteItems: (actor, ids) => actor.deleteEmbeddedDocuments("Item", ids),
     readBuild: (actor, spec) => characters.readBuild(actor, spec),
     getProperty: (doc, path) => foundry.utils.getProperty(doc, path),
+    // D370: only when items are about to be made, which is when pf2e may ask.
+    onBuilding: (name) => ui.notifications?.info(t("QUESTBOARD.Sheet.Adding", { name: name || "the character" })),
     // CHECK: pack.getIndex() lists {_id, name} for every entry. A name matches
     // in any case and with either apostrophe; the first match wins.
     // With { prefix: true }, an entry whose name starts with the name and a
@@ -446,11 +448,10 @@ Hooks.once("ready", () => {
     const queuedAt = Date.parse(frame.created_at ?? "");
     const waitedMs = Number.isNaN(queuedAt) ? 0 : Math.max(0, Date.now() - queuedAt);
     // A character's build can take a while, and Foundry may stop to ask the GM
-    // a question (a racket, a feat's choice): say so, and tell the server the
-    // command is still being applied so it neither resends nor gives up (D370,
-    // #1443). An older server ignores the frame.
-    const building = frame.kind === "create_character" || frame.kind === "update_character";
-    if (building) ui.notifications?.info(t("QUESTBOARD.Sheet.Adding", { name: name || "the character" }));
+    // a question (a racket, a feat's choice): tell the server the command is
+    // still being applied so it neither resends nor gives up (#1443). The GM's
+    // notice comes from the applier, only when items are made (D370). An older
+    // server ignores the frame.
     const ticker = setInterval(() => link.send({ type: "progress", id: frame.id }), PROGRESS_MS);
     let outcome;
     try { outcome = await applier.apply(frame); } finally { clearInterval(ticker); }

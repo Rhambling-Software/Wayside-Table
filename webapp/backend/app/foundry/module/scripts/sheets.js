@@ -133,6 +133,16 @@ export function checkItem(it) {
         if (typeof v.inSlot === "boolean") e.inSlot = v.inSlot;
         if (typeof v.invested === "boolean") e.invested = v.invested;
         overlay.equipped = e;
+      } else if (k === "runes" && isObj(v)) {
+        // A weapon's or armour's fundamental runes (#1447), nothing else.
+        const r = {};
+        for (const [rk, top] of [["potency", 4], ["striking", 3], ["resilient", 3]]) {
+          if (v[rk] === undefined) continue;
+          if (!(isInt(v[rk]) && v[rk] >= 0 && v[rk] <= top)) throw new Refused("invalid", "A rune is malformed.");
+          r[rk] = v[rk];
+        }
+        if (Object.keys(v).some((rk) => !["potency", "striking", "resilient"].includes(rk))) throw new Refused("not_allowed", "That part of an item is not Quest Board's to write.");
+        overlay.runes = r;
       } else throw new Refused("not_allowed", "That part of an item is not Quest Board's to write.");
     }
   }
@@ -165,6 +175,8 @@ function checkSpellcasting(sc) {
  *                               compendium pack (any case), or null
  *   fromCompendiumMany(pack, ids) optional: those entries of a pack as plain
  *                               objects, in one fetch
+ *   onBuilding(name)            optional: told once, before the first item is
+ *                               made (the GM's notice that Foundry may ask)
  */
 export function createCharacterApplier(deps) {
   const { actors, getActor, createActor, updateActor, fromCompendium, actorItems, createItems, updateItem, deleteItems, readBuild, getProperty } = deps;
@@ -247,6 +259,7 @@ export function createCharacterApplier(deps) {
       const data = { ...rest, flags: { ...(rest.flags ?? {}), [FLAG_SCOPE]: { row: spec.row } } };
       data.system = { ...(data.system ?? {}), ...spec.overlay };
       if (spec.overlay.equipped) data.system.equipped = { ...(rest.system?.equipped ?? {}), ...spec.overlay.equipped };
+      if (spec.overlay.runes) data.system.runes = { ...(rest.system?.runes ?? {}), ...spec.overlay.runes };
       return data;
     }
     const sys = spec.type === "lore" ? { proficient: spec.overlay.proficient ?? { value: 1 } } : { quantity: spec.overlay.quantity ?? 1, ...(spec.overlay.equipped ? { equipped: spec.overlay.equipped } : {}) };
@@ -285,7 +298,11 @@ export function createCharacterApplier(deps) {
   }
 
   /** Create or reconcile the items of a payload on *actor*. */
-  async function reconcile(actor, payload, { create }) {
+  async function reconcile(actor, payload, { create, name }) {
+    // Said once, and only when something will be made: that is when pf2e may
+    // stop to ask the GM a question (D370; #1447: not on an unchanged send).
+    let told = false;
+    const tell = () => { if (!told) { told = true; try { deps.onBuilding?.(name); } catch { /* a notice is never worth failing over */ } } };
     const specs = (Array.isArray(payload.items) ? payload.items : []).map(checkItem);
     if (specs.length > ITEMS_MAX) throw new Refused("invalid", "Too many items.");
     const keep = Array.isArray(payload.keep) ? payload.keep.filter((k) => typeof k === "string").slice(0, ITEMS_MAX) : [];
@@ -329,6 +346,7 @@ export function createCharacterApplier(deps) {
         if (spec.overlay.quantity !== undefined) patch["system.quantity"] = spec.overlay.quantity;
         if (spec.overlay.proficient) patch["system.proficient.value"] = spec.overlay.proficient.value;
         if (spec.overlay.equipped) patch["system.equipped"] = { ...(found.system?.equipped ?? {}), ...spec.overlay.equipped };
+        for (const [rk, rv] of Object.entries(spec.overlay.runes ?? {})) if (found.system?.runes?.[rk] !== rv) patch[`system.runes.${rk}`] = rv;
         if (Object.keys(patch).length) { await updateItem(found, patch); counts.updated += 1; }
         continue;
       }
@@ -336,6 +354,7 @@ export function createCharacterApplier(deps) {
       if (!data) { counts.skipped += 1; continue; }
       await answerSubclass(spec, data);
       if (SINGLES.includes(spec.type)) {
+        tell();
         await createItems(actor, [data]);
         counts.created += 1;
       } else if (spec.type === "spell") {
@@ -345,6 +364,7 @@ export function createCharacterApplier(deps) {
       }
     }
     if (batch.length) {
+      tell();
       await createItems(actor, batch);
       counts.created += batch.length;
     }
@@ -356,6 +376,7 @@ export function createCharacterApplier(deps) {
       placed.push({ spec, data });
     }
     if (placed.length) {
+      tell();
       // Foundry answers the created documents in the order they were given.
       const made = (await createItems(actor, placed.map((p) => p.data))) ?? [];
       counts.created += placed.length;
@@ -403,7 +424,7 @@ export function createCharacterApplier(deps) {
       node[keys.at(-1)] = value;
     }
     const actor = await createActor({ name: doc.name, type: "character", system, flags: { [FLAG_SCOPE]: { link, command: id } } });
-    const { counts, missing } = await reconcile(actor, payload, { create: true });
+    const { counts, missing } = await reconcile(actor, payload, { create: true, name: doc.name });
     const init = isObj(payload.play_init) ? payload.play_init : {};
     const start = {};
     if (isInt(init.hero) && init.hero >= 0 && init.hero <= 3) start["system.resources.heroPoints.value"] = init.hero;
@@ -430,7 +451,7 @@ export function createCharacterApplier(deps) {
     // Adopted (the first-link choice said so): it gets our link flag, nothing else.
     if (!ours) patch[`flags.${FLAG_SCOPE}.link`] = link;
     await updateActor(target, patch);
-    const { counts, missing } = await reconcile(target, payload, { create: false });
+    const { counts, missing } = await reconcile(target, payload, { create: false, name: doc.name });
     return { ...resultFor(target, { duplicate: false, created: false, from_compendium: false }, payload.read), items: counts, missing };
   }
 

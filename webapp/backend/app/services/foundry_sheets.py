@@ -378,6 +378,7 @@ async def _payload(
                 "field": r.get("field"),
                 "name": r.get("name"),
                 "fields": r.get("fields") or {},
+                "runes": ((r.get("overrides") or {}).get("runes") or None),
                 "compendium": ref.get("compendium"),
                 "foundry_type": ref.get("foundry_type"),
             }
@@ -394,6 +395,18 @@ async def _payload(
     # What the module reads back for the result: the server's own paths.
     payload["read"] = C.Pf2eCharacter.build_request()
     return payload
+
+
+#: Keys a send adds after the build is settled (the target, the one-time
+#: adoption): not part of whether the build changed.
+PER_SEND_KEYS = ("document_id", "adopt")
+
+
+def push_hash(payload: dict[str, Any]) -> str:
+    """The build a payload carries, for the unchanged short circuit. The same
+    for the payload checked before a send and the one stored on its command
+    (#1447: the stored one carried ``document_id`` and never matched)."""
+    return C.payload_hash({k: v for k, v in payload.items() if k not in PER_SEND_KEYS})
 
 
 async def send(
@@ -429,7 +442,7 @@ async def send(
     link_uuid = link.id if link is not None else uuid.uuid4()
     manual = bool(((link.foundry_build or {}) if link else {}).get("manual"))
     payload = await _payload(db, ctx, link_uuid, create=create, manual=manual)
-    digest = C.payload_hash(payload)
+    digest = push_hash(payload)
     if link is not None and not force and not create and link.last_push_hash == digest:
         return {"command": None, "delivery": "unchanged", "created": False}
     if create:
@@ -540,7 +553,7 @@ async def on_result(
         if character.foundry_document_id != result["document_id"]:
             character.foundry_document_id = result["document_id"]
             character.foundry_link_source = "sent"
-    link.last_push_hash = C.payload_hash(cmd.payload)
+    link.last_push_hash = push_hash(cmd.payload)
     build = result.get("build")
     projection = None
     if isinstance(build, dict):
