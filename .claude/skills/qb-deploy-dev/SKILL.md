@@ -3,8 +3,8 @@ name: qb-deploy-dev
 description: >-
   Deploy a Quest Board release or prerelease tag to the dev host (docker-test)
   from the published images (git checkout of the tag, compose pull and up), then
-  verify version and health, via the global dev-server skill. Manual only.
-disable-model-invocation: true
+  verify version and health, via the global dev-server skill. Run it when the
+  owner asks for a dev deploy, by command or in words. Never prod.
 argument-hint: "[version to deploy, e.g. 4.5.0-rc1; default the newest prerelease or release tag]"
 ---
 
