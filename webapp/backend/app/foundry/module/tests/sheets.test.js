@@ -30,6 +30,7 @@ function world({ compendium = {}, packs = {} } = {}) {
     deleteItems: async (a, ids) => { log.push(["deleteItems", ids]); a.items = a.items.filter((i) => !ids.includes(i.id)); },
     readBuild: (a, spec) => ({ actor: { name: a.name, spec: Boolean(spec) } }),
     getProperty,
+    onBuilding: (name) => log.push(["building", name]),
     findInPack: async (pack, name, opts = {}) => {
       const index = packs[pack] ?? {};
       const want = name.toLowerCase();
@@ -341,4 +342,28 @@ test("a feat a single already granted is updated, not made twice", async () => {
   const items = [{ row: "r3", type: "feat", name: "Toughness", compendium: null, lookup: true, system: { location: "general-3" } }];
   await w.applier.apply(frame("update_character", { document_id: actor.id, document: doc(), items, keep: ["r3"] }));
   assert.equal(actor.items.filter((i) => i.name === "Toughness").length, 1);
+});
+
+test("a weapon's runes go on the item, made or already there", async () => {
+  const w = world({ compendium: { "pf2e.equipment-srd.LS1": LONGSWORD }, packs: { "pf2e.equipment-srd": { longsword: "LS1" } } });
+  const items = [{ row: "r2", type: "equipment", name: "Longsword", compendium: null, lookup: true, system: { quantity: 1, runes: { potency: 1, striking: 1 } } }];
+  const out = await w.applier.apply(frame("create_character", { document: doc(), items, keep: ["r2"] }));
+  assert.equal(out.ok, true, out.error);
+  const sword = w.actors[0].items[0];
+  assert.deepEqual(sword.system.runes, { potency: 1, striking: 1 });
+  const again = await w.applier.apply(frame("update_character", { document_id: w.actors[0].id, document: doc(), items: [{ ...items[0], system: { quantity: 1, runes: { potency: 2, striking: 1 } } }], keep: ["r2"] }, "c2"));
+  assert.equal(again.ok, true, again.error);
+  assert.equal(sword.system.runes.potency, 2);
+  const bad = await w.applier.apply(frame("create_character", { document: doc({ flags: { "quest-board": { link: "L9" } } }), items: [{ ...items[0], system: { runes: { property: "flaming" } } }] }, "c3"));
+  assert.equal(bad.ok, false);
+});
+
+test("the GM is told only when items are about to be made", async () => {
+  const w = world({ compendium: COMP, packs: { "pf2e.feats-srd": { toughness: "AmP0qu7c5dlBSath" } } });
+  const items = [{ row: "r3", type: "feat", name: "Toughness", compendium: null, lookup: true }];
+  await w.applier.apply(frame("create_character", { document: doc(), items, keep: ["r3"] }));
+  assert.deepEqual(w.log.filter(([k]) => k === "building"), [["building", "Seelah"]]);
+  // The same again: nothing to make, nothing said.
+  await w.applier.apply(frame("update_character", { document_id: w.actors[0].id, document: doc(), items, keep: ["r3"] }, "c2"));
+  assert.equal(w.log.filter(([k]) => k === "building").length, 1);
 });

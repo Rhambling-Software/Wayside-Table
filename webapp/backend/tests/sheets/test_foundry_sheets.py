@@ -1158,3 +1158,33 @@ def test_the_report_lists_what_foundry_could_not_find_once_each():
     )
     names = [line["name"] for line in lines if line["kind"] == "skipped"]
     assert names == ["Odd Row", "Homebrew Feat", "x" * 100]
+
+
+async def test_an_unchanged_send_after_a_result_is_skipped(api, world, db, redis):
+    # #1447: the stored hash carried document_id and never matched.
+    page, sheet, row, character = await chosen(db, world, level=5)
+    first = await api("priya", "POST", url(world, character, "send"), json={})
+    assert first.status_code == 202, first.text
+    cmd = await db.scalar(
+        select(FoundryCommand).execution_options(populate_existing=True)
+    )
+    assert "document_id" in cmd.payload
+    link = await link_of(db, row, character)
+    await foundry_sheets.on_result(
+        db, cmd, link, {"document_id": ACTOR, "build": None}, NOW
+    )
+    cmd.status = "done"
+    await db.flush()
+    again = await api("priya", "POST", url(world, character, "send"), json={})
+    assert again.status_code in (200, 202), again.text
+    assert again.json()["delivery"] == "unchanged"
+
+
+def test_the_push_hash_ignores_the_per_send_keys():
+    p = {"document": {"name": "A"}, "items": []}
+    assert foundry_sheets.push_hash(p) == foundry_sheets.push_hash(
+        {**p, "document_id": "X", "adopt": True}
+    )
+    assert foundry_sheets.push_hash(p) != foundry_sheets.push_hash(
+        {**p, "items": [{"row": "r"}]}
+    )

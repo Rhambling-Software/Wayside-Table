@@ -304,3 +304,48 @@ def test_every_fixture_projects():
         p = C.project_build(prepared(json.loads(f.read_text())))
         assert p["scalars"]["level"] >= 1
         assert len(json.dumps(p)) < C.MAX_PROJECTION_BYTES
+
+
+def test_runes_come_from_the_row_else_the_name():
+    assert C.runes_of({"potency": 1, "striking": 1}, "Rapier") == {
+        "potency": 1,
+        "striking": 1,
+    }
+    assert C.runes_of(None, "+1 striking rapier") == {"potency": 1, "striking": 1}
+    assert C.runes_of(None, "+2 greater striking longsword") == {
+        "potency": 2,
+        "striking": 2,
+    }
+    assert C.runes_of(None, "+1 resilient leather armor") == {
+        "potency": 1,
+        "resilient": 1,
+    }
+    assert C.runes_of(None, "+3 rapier") == {"potency": 3}
+    assert C.runes_of(None, "Rapier") == {}
+    # Out of range or the wrong type: left out.
+    assert C.runes_of({"potency": 9, "striking": "x", "resilient": 2}, "") == {
+        "resilient": 2
+    }
+
+
+def test_an_inventory_row_carries_its_runes():
+    out = C.character_payload(
+        link="L",
+        data={"name": "A"},
+        rows=[
+            {
+                "id": "r1",
+                "field": "inventory",
+                "name": "+1 striking rapier",
+                "fields": {"qty": 1, "where": "held"},
+                "runes": {"potency": 1, "striking": 1},
+                "compendium": {"pack": "pf2e.equipment-srd", "id": "R1"},
+                "foundry_type": "weapon",
+            }
+        ],
+        singles={},
+        create=False,
+        manual=False,
+    )
+    [item] = out["items"]
+    assert item["system"]["runes"] == {"potency": 1, "striking": 1}

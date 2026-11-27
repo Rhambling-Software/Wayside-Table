@@ -736,6 +736,34 @@ def _carry(fields: Mapping[str, Any]) -> dict[str, Any]:
     return equipped
 
 
+RUNE_GRADES = {"": 1, "greater": 2, "major": 3}
+_RUNE_NAME = re.compile(
+    r"^\+(?P<potency>[1-4])\s+(?:(?P<grade>greater|major)\s+)?(?P<kind>striking|resilient)?\b",
+    re.IGNORECASE,
+)
+
+
+def runes_of(stored: Any, name: str) -> dict[str, int]:
+    """A weapon's or armour's fundamental runes: the row's own (its
+    ``overrides.runes``), else read from a name like "+1 striking rapier"
+    (#1447: the base item was found and the runes were lost). Only potency
+    (1-4), striking and resilient (1-3) are ever sent."""
+    out: dict[str, int] = {}
+    if isinstance(stored, Mapping):
+        for key, top in (("potency", 4), ("striking", 3), ("resilient", 3)):
+            n = _int(stored.get(key))
+            if n is not None and 0 < n <= top:
+                out[key] = n
+        return out
+    m = _RUNE_NAME.match(str(name or "").strip())
+    if not m:
+        return out
+    out["potency"] = int(m.group("potency"))
+    if m.group("kind"):
+        out[m.group("kind").lower()] = RUNE_GRADES[(m.group("grade") or "").lower()]
+    return out
+
+
 #: A sheet list → the Foundry item type a row of it is, when no rules record
 #: says (its name is then looked up in the system's own compendium).
 LOOKUP_TYPES = {
@@ -877,6 +905,9 @@ def character_payload(
             qty = _int(fields.get("qty"))
             overlay["quantity"] = qty if qty is not None and qty >= 0 else 1
             overlay["equipped"] = _carry(fields)
+            runes = runes_of(row.get("runes"), name)
+            if runes:
+                overlay["runes"] = runes
         elif field in ("spells", "cantrips", "focus_spells"):
             item["entry"] = "focus" if field == "focus_spells" else "main"
             item["rank"] = _int(fields.get("rank"))
