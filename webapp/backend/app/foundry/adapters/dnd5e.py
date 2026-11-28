@@ -679,6 +679,11 @@ class Dnd5eAdapter:
             text = "" if raw is None else str(raw).strip()
             if not label or not text:
                 continue
+            # A GM-only row is never parsed into a field a player can read:
+            # it goes to the GM biography as the text it was.
+            if row.get("visibility") == "gm":
+                private_rows.append(_row(label, text))
+                continue
             key = _label_key(label)
             if key == "senses":
                 senses_text.append(text)
@@ -694,9 +699,7 @@ class Dnd5eAdapter:
                 if parsed is not None:
                     values[key] = parsed
                     continue
-            (private_rows if row.get("visibility") == "gm" else public_rows).append(
-                _row(label, text)
-            )
+            public_rows.append(_row(label, text))
 
         system: dict[str, Any] = {}
         if isinstance(source.foundry_system, dict):

@@ -215,6 +215,41 @@ def test_wrong_types_are_dropped_never_errors():
     assert doc["type"] == "npc"
 
 
+@pytest.mark.parametrize(
+    "label,text",
+    [
+        ("Senses", "truesight 120 ft."),
+        ("Languages", "Common, Infernal, the duke's private cipher"),
+        ("Alignment", "Lawful Evil"),
+        ("AC", "27"),
+        ("Speed", "90 ft."),
+        ("Reliquary", "hidden under the altar"),
+    ],
+)
+def test_a_gm_only_row_never_reaches_a_player_readable_place(label, text):
+    s = actor(sidebar=[{"label": label, "value": text, "visibility": "gm"}])[
+        "system"
+    ]
+    bio = s["details"]["biography"]
+    assert text in bio["value"]
+    assert "public" not in bio
+    flat = json.dumps({k: v for k, v in s.items() if k != "details"})
+    assert flat == "{}"
+    assert "alignment" not in s["details"]
+
+
+def test_a_public_row_still_maps_next_to_a_gm_row():
+    s = actor(
+        sidebar=[
+            {"label": "Senses", "value": "darkvision 60 ft.", "visibility": "public"},
+            {"label": "Senses", "value": "truesight 120 ft.", "visibility": "gm"},
+        ]
+    )["system"]
+    assert s["attributes"]["senses"]["ranges"] == {"darkvision": 60}
+    assert "truesight" in s["details"]["biography"]["value"]
+    assert "truesight" not in json.dumps(s["attributes"])
+
+
 def test_audience_gm_text_never_in_public():
     doc = actor(
         summary_md="The ferryman nods.",
