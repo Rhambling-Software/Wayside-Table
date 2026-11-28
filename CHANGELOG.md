@@ -10,6 +10,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [5.0.1] — 2026-11-28
+
+Security fixes. The images now take the operating system's security updates
+when they're built, so they no longer ship base packages with known, fixed
+vulnerabilities (`libzstd1`, `libgssapi-krb5-2`, `libxml2`). Also updated:
+authlib 1.9.10 (sign-in), and pytest 9, eslint 10.16 and Mailpit for
+development and tests.
+
+**No migrations.** `BOT_CONTRACT_VERSION` is unchanged (2). To upgrade from
+5.0.0: `make backup-now`, then `git checkout v5.0.1 && docker compose pull &&
+docker compose up -d`. Tried on the dev server as `5.0.1-rc1`.
+
+**Security**
+
+- **[repo] The images now take the operating system's security fixes when they're built (#132).** The backend and bot images (Debian) and the frontend image (Alpine) were shipping base packages with known, already-fixed vulnerabilities (`libzstd1`, `libxml2`), because they only got fixes when the upstream base image happened to refresh. Each build now upgrades those packages first.
+
 ## [5.0.0] — 2026-11-28
 
 Foundry: Connect & Push. Quest Board pairs with a Foundry VTT world through its
