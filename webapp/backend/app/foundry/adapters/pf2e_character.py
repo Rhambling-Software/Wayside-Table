@@ -921,6 +921,11 @@ def character_payload(
         "items": items,
         "keep": sorted({i["row"] for i in items}),
         "skipped": skipped[:50],
+        # What the sheet chose, by name: the subclass and every feat and class
+        # feature. When pf2e stops to ask (a rogue's racket, Natural Ambition's
+        # feat), the module picks the option of one of these names, and asks
+        # the GM only when none matches (D370).
+        "answers": _answers(data, rows),
     }
     tradition = data.get("spellcasting.tradition")
     if tradition:
@@ -944,6 +949,27 @@ def character_payload(
             "full_hp": True,
         }
     return payload
+
+
+ANSWERS_MAX = 100
+
+
+def _answers(data: Mapping[str, Any], rows: list[Mapping[str, Any]]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    sub = _text(data.get("class.subclass"), 100)
+    names = [sub] if sub else []
+    names += [
+        str(r.get("name") or "")
+        for r in rows
+        if r.get("field") in ("feats", "class_features")
+    ]
+    for name in names:
+        name = " ".join(name.split())[:100]
+        if name and name.casefold() not in seen:
+            seen.add(name.casefold())
+            out.append(name)
+    return out[:ANSWERS_MAX]
 
 
 def payload_hash(payload: Mapping[str, Any]) -> str:

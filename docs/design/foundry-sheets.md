@@ -1054,6 +1054,20 @@ Where the build differs from the design above, and what was confirmed.
   - Almost all of what remains is pf2e building its ChoiceSet prompts (a rogue's racket, Natural Ambition's feat, Versatile Human's general feat): 10–70 s each, before the prompt shows.
   - Pre-answering a choice did not work for the racket: the Rogue class grants its features through `system.items`, not a GrantItem rule, so neither `rulesSelections` on the class nor a `preCreateItem` hook nor `preselectChoices` reaches it.
   - The owner's goal is under 10 s; a send with no choices to make, or a re-send, can approach it; a first send of a class with choices cannot, while pf2e builds those lists.
+- **Answering from the sheet (v5.1, measured 2026-11-28).** Presetting
+  `flags.pf2e.rulesSelections` on an item's data does not stop pf2e asking,
+  whether the ChoiceSet is the item's own (Versatile Human
+  `versatileHeritage`, Natural Ambition `naturalAmbition`) or granted (the
+  rogue's `roguesRacket`). pf2e builds the list and prompts anyway, and the
+  build time is the same with or without (cold about 48 s, warm 12–15 s). What
+  works is answering the prompt: the payload carries `answers` (the sheet's
+  subclass, feats and class features by name), and while it is applied the
+  module hooks `renderPickAThingPrompt` and clicks the `.select-button` whose
+  text matches one. The prompt resolves and the choice is granted (the Thief
+  racket, measured). A prompt with no match, or a searchable-dropdown one
+  (Versatile Human's general feat), is left for the GM. This saves the GM's
+  clicks, not pf2e's list-building, so under 10 s for a class with choices
+  stays out of reach.
 - **Foundry's questions (D370, Q280 (a)).** The module answers what the sheet records where it can (`answerSubclass`, a class's own single ChoiceSet; it does not reach the rogue's racket, above). Foundry asks the GM the rest, behind the notice "Quest Board is adding {name}'s build. Foundry may ask you a few questions." While it applies, the module sends `{type: "progress", id}` every 15 s and the server restarts that command's 60 s wait (`touch_command`), so a long apply is neither resent nor failed. A result that arrives after a `no_answer` failure is still taken.
 - **`CHARACTER_MIN_MODULE` is `"5.0.0-rc3"`**: the name lookup (#1440) is in the
   rc3 module, and an rc2 module would refuse a payload that carries one.
