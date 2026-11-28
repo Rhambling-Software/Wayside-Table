@@ -1,0 +1,1 @@
+- **[repo] CI runs faster and uses fewer runners (#1454).** The backend tests run in three parallel shards instead of one 50-minute job. The lint, version-sync and feedback-site checks share one job. Renovate rebases an open PR only when it conflicts, and groups patch and minor updates by kind, one PR each per Monday.

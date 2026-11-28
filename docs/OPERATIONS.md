@@ -1115,7 +1115,7 @@ land before the tag**, or the release body comes out empty.
    make check-versions
    ```
 
-   CI runs the same check as the "Bot/backend version sync" job, so a missed
+   CI runs the same check in the "Quick checks" job, so a missed
    bump fails the release PR rather than reaching a deploy.
 
 2. **Gather the changelog fragments, then write the version header.**

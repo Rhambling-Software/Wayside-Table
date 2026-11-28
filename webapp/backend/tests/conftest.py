@@ -121,6 +121,32 @@ TEST_BOT_KEY = "test-bot-api-key-hex32chars0000"
 # ── Command-line options ───────────────────────────────────────────────────────
 
 
+def shard_of(nodeid: str, total: int) -> int:
+    """The shard (1 to *total*) a test belongs to: by its file, so a file's
+    tests (and the module-scoped fixtures they share) stay in one shard, and
+    stably, so a test does not move between shards from run to run."""
+    import zlib
+
+    path = nodeid.split("::", 1)[0]
+    return zlib.crc32(path.encode()) % total + 1
+
+
+def pytest_collection_modifyitems(config, items):
+    """CI runs the suite in shards (#1454): ``QB_SHARD_TOTAL`` jobs, this one
+    ``QB_SHARD_INDEX`` (1-based). Unset, or 1, runs everything, as locally."""
+    total = int(os.environ.get("QB_SHARD_TOTAL", "1") or "1")
+    if total <= 1:
+        return
+    index = int(os.environ["QB_SHARD_INDEX"])
+    if not 1 <= index <= total:
+        raise pytest.UsageError(f"QB_SHARD_INDEX must be 1 to {total}, not {index}")
+    keep = [it for it in items if shard_of(it.nodeid, total) == index]
+    drop = [it for it in items if shard_of(it.nodeid, total) != index]
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+    items[:] = keep
+
+
 def pytest_addoption(parser):
     """Declare ``--live`` for the provider conformance suite (#359).
 
