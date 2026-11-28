@@ -313,9 +313,9 @@ def test_round_trip_with_the_import_map():
     back = import_map.stats_values(
         {"type": "npc", "system": sent["system"]}, "creature"
     )
-    # The import map reads the pre-6.x movement paths, so speed is the one value
-    # it cannot read back from the 6.x paths this adapter writes.
-    assert back == {k: v for k, v in read.items() if k != "speed"}
+    # The import map reads the 6.x ``movement.speeds`` this adapter writes as
+    # well as the older paths, so everything comes back, speed included.
+    assert back == read
     assert sent["system"]["attributes"]["movement"]["speeds"] == {
         "walk": 30,
         "climb": 20,
