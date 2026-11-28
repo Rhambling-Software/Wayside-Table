@@ -687,17 +687,21 @@ class Dnd5eAdapter:
         senses_text: list[str] = []
         languages_text: list[str] = []
         alignment_text = ""
+        # Values a GM-only row supplied: any leftover text from them goes to
+        # the GM biography, never the public one.
+        gm_keys: set[str] = set()
         for row in source.sidebar or []:
             label = str(row.get("label") or "").strip()
             raw = row.get("value")
             text = "" if raw is None else str(raw).strip()
             if not label or not text:
                 continue
-            # A GM-only row is never parsed into a field a player can read:
-            # it goes to the GM biography as the text it was.
-            if row.get("visibility") == "gm":
-                private_rows.append(_row(label, text))
-                continue
+            # A GM-only row may still fill the actor's stats and traits:
+            # Foundry needs them (an NPC's AC decides hits), and the sheet is
+            # GM-only unless the GM shares it, since Quest Board never sets
+            # ownership. What it must never reach is the public biography,
+            # which players with Limited access read (#1458).
+            gm_row = row.get("visibility") == "gm"
             key = _label_key(label)
             if key == "senses":
                 senses_text.append(text)
@@ -712,8 +716,10 @@ class Dnd5eAdapter:
                 parsed = _sidebar_value(key, text)
                 if parsed is not None:
                     values[key] = parsed
+                    if gm_row:
+                        gm_keys.add(key)
                     continue
-            public_rows.append(_row(label, text))
+            (private_rows if gm_row else public_rows).append(_row(label, text))
 
         system: dict[str, Any] = {}
         if isinstance(source.foundry_system, dict):
@@ -725,7 +731,7 @@ class Dnd5eAdapter:
                 if node is not None:
                     _set(system, path, node)
 
-        left: list[tuple[str, str]] = []  # (label, text) with no path
+        left: list[tuple[str, str, str]] = []  # (label, text, key) with no path
 
         for key, short in ABILITY_CODES.items():
             number = _as_int(values.get(key))
@@ -733,7 +739,7 @@ class Dnd5eAdapter:
             if number is not None and low <= number <= high:
                 _set(system, ("abilities", short, "value"), number)
             elif values.get(key) is not None:
-                left.append((VALUE_LABELS[key], str(values[key])))
+                left.append((VALUE_LABELS[key], str(values[key]), key))
 
         ac = _as_int(values.get("armor_class"))
         if ac is not None:
@@ -750,7 +756,9 @@ class Dnd5eAdapter:
             if cr is not None:
                 _set(system, ("details", "cr"), cr)
             else:
-                left.append((VALUE_LABELS["challenge_rating"], str(cr_raw)))
+                left.append(
+                    (VALUE_LABELS["challenge_rating"], str(cr_raw), "challenge_rating")
+                )
 
         size_raw = values.get("size")
         if size_raw is not None:
@@ -758,7 +766,7 @@ class Dnd5eAdapter:
             if size is not None:
                 _set(system, ("traits", "size"), size)
             else:
-                left.append((VALUE_LABELS["size"], str(size_raw)))
+                left.append((VALUE_LABELS["size"], str(size_raw), "size"))
 
         type_raw = values.get("creature_type")
         if isinstance(type_raw, str) and type_raw.strip():
@@ -781,7 +789,7 @@ class Dnd5eAdapter:
             if hover and speeds:
                 _set(system, ("attributes", "movement", "hover"), True)
             if rest:
-                left.append((VALUE_LABELS["speed"], ", ".join(rest)))
+                left.append((VALUE_LABELS["speed"], ", ".join(rest), "speed"))
 
         if senses_text:
             ranges, special = parse_senses("; ".join(senses_text))
@@ -811,8 +819,9 @@ class Dnd5eAdapter:
             public.append(source.summary_md)
         if source.body_md:
             public.append(source.body_md)
-        for label, text in left:
-            public.append(_row(label, text))
+        for label, text, key in left:
+            # What a GM-only row supplied stays with the GM (#1458).
+            (private if key in gm_keys else public).append(_row(label, text))
         public.extend(public_rows)
         if source.lacks_attacks:
             public.append(f"*{LACKS_ATTACKS_NOTE}*")

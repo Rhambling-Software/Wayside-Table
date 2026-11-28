@@ -216,36 +216,47 @@ def test_wrong_types_are_dropped_never_errors():
 
 
 @pytest.mark.parametrize(
-    "label,text",
+    "label,text,path,expected",
     [
-        ("Senses", "truesight 120 ft."),
-        ("Languages", "Common, Infernal, the duke's private cipher"),
-        ("Alignment", "Lawful Evil"),
-        ("AC", "27"),
-        ("Speed", "90 ft."),
-        ("Reliquary", "hidden under the altar"),
+        ("AC", "27", ("attributes", "ac", "flat"), 27),
+        ("Speed", "90 ft.", ("attributes", "movement", "speeds", "walk"), 90),
+        ("Senses", "truesight 120 ft.", ("attributes", "senses", "ranges", "truesight"), 120),
+        ("Alignment", "Lawful Evil", ("details", "alignment"), "Lawful Evil"),
     ],
 )
-def test_a_gm_only_row_never_reaches_a_player_readable_place(label, text):
+def test_a_gm_only_stat_fills_the_actor_but_never_the_public_biography(
+    label, text, path, expected
+):
+    # #1458: Foundry needs the stat (an NPC's AC decides hits), and the sheet is
+    # GM-only unless the GM shares it. The public biography, which players with
+    # Limited access read, never carries it.
     s = actor(sidebar=[{"label": label, "value": text, "visibility": "gm"}])["system"]
-    bio = s["details"]["biography"]
-    assert text in bio["value"]
-    assert "public" not in bio
-    flat = json.dumps({k: v for k, v in s.items() if k != "details"})
-    assert flat == "{}"
-    assert "alignment" not in s["details"]
+    node = s
+    for step in path:
+        node = node[step]
+    assert node == expected
+    assert text not in s.get("details", {}).get("biography", {}).get("public", "")
 
 
-def test_a_public_row_still_maps_next_to_a_gm_row():
+def test_an_unmapped_gm_row_and_a_gm_rows_leftovers_go_to_the_gm_biography():
     s = actor(
         sidebar=[
-            {"label": "Senses", "value": "darkvision 60 ft.", "visibility": "public"},
-            {"label": "Senses", "value": "truesight 120 ft.", "visibility": "gm"},
+            {"label": "Reliquary", "value": "hidden under the altar", "visibility": "gm"},
+            {"label": "Speed", "value": "40 ft., teleport at will", "visibility": "gm"},
         ]
     )["system"]
-    assert s["attributes"]["senses"]["ranges"] == {"darkvision": 60}
-    assert "truesight" in s["details"]["biography"]["value"]
-    assert "truesight" not in json.dumps(s["attributes"])
+    bio = s["details"]["biography"]
+    assert "hidden under the altar" in bio["value"]
+    assert "teleport at will" in bio["value"]
+    assert "public" not in bio
+    assert s["attributes"]["movement"]["speeds"]["walk"] == 40
+
+
+def test_a_public_rows_leftovers_still_go_to_the_public_biography():
+    s = actor(
+        sidebar=[{"label": "Speed", "value": "40 ft., teleport at will", "visibility": "public"}]
+    )["system"]
+    assert "teleport at will" in s["details"]["biography"]["public"]
 
 
 def test_audience_gm_text_never_in_public():
