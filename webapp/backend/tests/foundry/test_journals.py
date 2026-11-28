@@ -207,7 +207,7 @@ async def test_a_journal_needs_a_world_but_not_a_matching_system(
     entry = await page(db, campaign)
     assert (await push(gm_client, campaign, entry.id)).status_code == 409
     campaign.game_system_id = game_systems["pf2e"].id
-    await make_world(db, campaign, gm_user, system_id="dnd5e")
+    await make_world(db, campaign, gm_user, system_id="swade")
     r = await push(gm_client, campaign, entry.id)
     assert r.status_code == 202
 
@@ -484,7 +484,7 @@ async def test_generic_actors_carry_it_too(
     db, campaign, gm_user, gm_client, game_systems, lore_image_file
 ):
     campaign.game_system_id = game_systems["dnd5e"].id
-    await make_world(db, campaign, gm_user, system_id="dnd5e")
+    await make_world(db, campaign, gm_user, system_id="swade")
     entry = await lore_image_file("Odile")
     await push(gm_client, campaign, entry.id)
     doc = (await commands(db, campaign))[0].payload["document"]

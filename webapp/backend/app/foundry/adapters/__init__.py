@@ -18,10 +18,14 @@ from app.foundry.adapters.base import (
     fmt_num,
     generic_play_event,
 )
+from app.foundry.adapters.dnd5e import Dnd5eAdapter
 from app.foundry.adapters.generic import GenericAdapter
 from app.foundry.adapters.pf2e import Pf2eAdapter
 
-REGISTRY: dict[str, FoundryAdapter] = {"pf2e": Pf2eAdapter()}
+REGISTRY: dict[str, FoundryAdapter] = {
+    "dnd5e": Dnd5eAdapter(),
+    "pf2e": Pf2eAdapter(),
+}
 
 
 GENERIC = GenericAdapter()
@@ -43,6 +47,7 @@ __all__ = [
     "NpcSource",
     "GENERIC",
     "GenericAdapter",
+    "Dnd5eAdapter",
     "PlayEvent",
     "PlayField",
     "fmt_num",
