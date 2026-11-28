@@ -159,9 +159,101 @@ Coins (`currency.*`) stay out, as in pf2e (D369 (d)).
 the pf2e sheets needed the iconics, and a 5e character fixture of
 owner-invented content.
 
+## 6. Slice 4 plan (after the test bed, 2026-11-28)
+
+Measured on the "[test] 5e" world (foundry-dev, dnd5e 6.0.6) with an
+invented level-3 Ranger, "[test] Wren Ashby" (Human, Soldier, Hunter), built
+in code. A class created by `createEmbeddedDocuments` arrives with level 3,
+**`hp.max` 0 and no features**, although it defines 32 advancements. Setting
+the HitPoints advancement value (`{"1":"max","2":"avg","3":"avg"}`) gives
+`hp.max` 28. Creating the ItemGrant items for levels 1–3 with
+`flags.dnd5e.advancementOrigin` gives the seven features. **Nothing prompts.**
+
+### What a send writes
+
+- **Build values straight onto the actor, not through advancements.** That
+  covers ability scores, save and skill proficiencies, armour, weapon and
+  tool training, languages and size. They all come from the sheet, which
+  already records every choice the advancement steps would ask for:
+  - Size and Skillful (species);
+  - ability improvements and tool choices (background);
+  - skills, ItemChoice and Subclass (class).
+
+  The fixed Trait grants (a class's saves, its armour and weapon training)
+  are on the sheet too.
+- **Items, looked up by name:** class, subclass, species, background, feats,
+  weapons, armour, gear and spells. Per Q281, the 2024 pack is tried first,
+  then 2014. The pack map is `classes24`/`classes`, `origins24`/`races`
+  and `backgrounds`, `feats24`, `spells24`/`spells`, `equipment24`/`items`.
+  - Fetched a pack at a time, created in one batch after the class, species
+    and background, as on pf2e.
+  - Armour and weapons the sheet marks as worn or held are created equipped.
+- **The class's HitPoints advancement value**, from the sheet's "Hit points
+  by level" (`hp_levels`: `roll` or `fixed`, with the value). Level 1 is
+  `"max"`. A level with no row is `"avg"` and is noted (Q282).
+- **Class and subclass features:** the module reads the ItemGrant
+  advancements of the class and subclass compendium docs. For each level up
+  to the class level, it creates the granted items, stamped with
+  `flags.dnd5e.advancementOrigin` (`<class item id>.<advancement id>`), as
+  dnd5e itself does. A feature already on the actor is updated, not created
+  again.
+  - dnd5e adds a spell a feature casts (Favored Enemy → Hunter's Mark) by
+    itself. A spell row that already exists from that is matched, not
+    duplicated.
+- **Spells** with `system.method` (`"spell"`, or `"pact"` for a warlock) and
+  `system.prepared` (1 prepared, 2 always), and `sourceClass` set to the
+  class identifier.
+- **The first send** sets current HP to the new maximum, as pf2e's
+  `play_init` does. Inspiration starts at the sheet's value.
+- **Coins:** none (D369 (d)).
+
+### What is read back (the build projection, Update from Foundry)
+
+The mirror of pf2e's `project_build`, from the same paths:
+- the class items' `levels` and identifier;
+- subclass, species and background names;
+- ability scores, save and skill proficiencies, training and languages;
+- items with their compendium source, quantity and equipped state;
+- spells with method and prepared;
+- the HitPoints advancement value.
+
+Play state is read separately: HP value and temp, death saves, inspiration,
+exhaustion, spell slots left (`spells.spellN.value`), items' `uses.spent`,
+consumable quantities, and conditions (ActiveEffects with `statuses`).
+`changed_since`, the three-way read-in and the unchanged short circuit work
+as on pf2e.
+
+### Where it lives
+
+- **Server:** `app/foundry/adapters/dnd5e_character.py`, the counterpart of
+  `pf2e_character.py`: `build_request`, `project_build`, `play_state`,
+  `character_payload`, `sheet_projection` and `diff_lines`.
+  `foundry_sheets.py` picks the module by the campaign's system instead of
+  importing pf2e's directly.
+- **The sheet definition:** `app/sheets/builtin/dnd5e/character.json` gains
+  an `imports.foundry` map, so `sheet_import` can read a projection into a
+  5e sheet.
+- **Module:** `sheets.js` dispatches on the payload's `system`: pf2e as
+  today, and a `dnd5e` applier. The dnd5e applier does the lookup, the
+  per-pack fetch, the batched create, the HitPoints value, the feature
+  grants with origin flags, and spells. It keeps the progress frames, the
+  missing list and the D370 notice. **It never runs the AdvancementManager.**
+- **Fixture:** a copy of Wren with all descriptions stripped, so it carries
+  only names, structure and numbers. It's built from SRD 5.2.1 content
+  (CC-BY-4.0), so it's committed with an attribution note beside it.
+
+### Checks before release
+
+On the "[test] 5e" world, with the v5.1 rc:
+- send Wren from a sheet, and check level, HP, AC, features and spells;
+- level up in Foundry, then Update from Foundry;
+- check play state pulls back;
+- check the play record reads 5e rolls;
+- check Members shows the class line.
+
 ## Questions for the owner
 
-None for slices 1–3. Slice 4 asks two, when it comes:
+None for slices 1–3. Slice 4 asks two (Q281 and Q282 on the Questions page, 2026-11-28):
 - which rule set a 5e campaign's Foundry world is assumed to use when a name
   exists in both, recommended 2024 first;
 - whether a send should fill in hit points as the class's average or ask, recommended average, as dnd5e's own default.
