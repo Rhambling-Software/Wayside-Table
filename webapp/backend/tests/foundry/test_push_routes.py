@@ -221,7 +221,7 @@ async def test_generic_push_queues_an_actor_with_a_journal(
     db, campaign, gm_user, gm_client, game_systems
 ):
     campaign.game_system_id = game_systems["dnd5e"].id
-    await make_world(db, campaign, gm_user, system_id="dnd5e")
+    await make_world(db, campaign, gm_user, system_id="swade")
     entry = await page(
         db,
         campaign,
@@ -253,7 +253,7 @@ async def test_generic_conjured_npc_pushes_too(
     db, campaign, gm_user, gm_client, game_systems
 ):
     campaign.game_system_id = game_systems["dnd5e"].id
-    await make_world(db, campaign, gm_user, system_id="dnd5e")
+    await make_world(db, campaign, gm_user, system_id="swade")
     run = await npc_run(db, campaign)
     r = await push(gm_client, campaign, "generation_result", run.id)
     assert r.status_code == 202

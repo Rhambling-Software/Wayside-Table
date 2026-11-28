@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import redis_pool
 from app.foundry.text import clean_text
-from app.foundry.adapters import NpcSource, adapter_for
+from app.foundry.adapters import GENERIC, NpcSource, adapter_for
 from app.foundry.adapters.pf2e import safe_img
 from app.models.audience import AUDIENCE_GM, AUDIENCE_TABLE
 from app.models.campaign import Campaign
@@ -140,7 +140,17 @@ async def readiness(db: AsyncSession, campaign_id: uuid.UUID) -> Readiness:
         system = await db.get(GameSystem, campaign.game_system_id)
         if system is not None:
             key, name = system.key, system.name
-    return Readiness(campaign, world, key, name, adapter_for(key))
+    adapter = adapter_for(key)
+    # An adapter that says so (dnd5e) keeps the generic behaviour in a world
+    # that runs another system, rather than refusing with a mismatch. pf2e
+    # does not say so and still reports one.
+    if (
+        world is not None
+        and getattr(adapter, "generic_fallback", False)
+        and world.system_id != key
+    ):
+        adapter = GENERIC
+    return Readiness(campaign, world, key, name, adapter)
 
 
 def _mismatch_message(ready: Readiness) -> str:
@@ -164,6 +174,8 @@ _VALUE_KEYS = (
     "perception",
     "speed",
     "size",
+    "challenge_rating",
+    "creature_type",
     "strength",
     "dexterity",
     "constitution",
