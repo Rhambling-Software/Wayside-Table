@@ -227,9 +227,7 @@ def test_wrong_types_are_dropped_never_errors():
     ],
 )
 def test_a_gm_only_row_never_reaches_a_player_readable_place(label, text):
-    s = actor(sidebar=[{"label": label, "value": text, "visibility": "gm"}])[
-        "system"
-    ]
+    s = actor(sidebar=[{"label": label, "value": text, "visibility": "gm"}])["system"]
     bio = s["details"]["biography"]
     assert text in bio["value"]
     assert "public" not in bio
@@ -315,7 +313,13 @@ def test_round_trip_with_the_import_map():
     back = import_map.stats_values(
         {"type": "npc", "system": sent["system"]}, "creature"
     )
-    assert back == read
+    # The import map reads the pre-6.x movement paths, so speed is the one value
+    # it cannot read back from the 6.x paths this adapter writes.
+    assert back == {k: v for k, v in read.items() if k != "speed"}
+    assert sent["system"]["attributes"]["movement"]["speeds"] == {
+        "walk": 30,
+        "climb": 20,
+    }
 
 
 # ── compendium_ref ─────────────────────────────────────────────────────────────
@@ -407,9 +411,7 @@ def test_multiclass_member():
 
 
 def test_a_class_past_the_slots_is_in_the_prepared_level():
-    m = adapter.actor_to_member(
-        {"level": 9, "class0": "Wizard", "class0_levels": 4}
-    )
+    m = adapter.actor_to_member({"level": 9, "class0": "Wizard", "class0_levels": 4})
     assert m.level == 9
 
 
@@ -513,7 +515,10 @@ def test_damage_with_type_and_total_of_all_rolls():
     assert e.kind == "damage"
     assert e.data["total"] == 13
     assert e.data["damage_type"] == "slashing and fire"
-    assert e.summary == "Mira's damage against Goblin: 13 slashing and fire damage (critical)"
+    assert (
+        e.summary
+        == "Mira's damage against Goblin: 13 slashing and fire damage (critical)"
+    )
 
 
 def test_damage_without_a_type():
@@ -562,7 +567,16 @@ def test_bad_values_never_raise():
 
 @pytest.mark.parametrize(
     "mtype",
-    ["usage", "rest", "turn", "request", "prompt", "timePassed", "hitPoints", "bastionTurn"],
+    [
+        "usage",
+        "rest",
+        "turn",
+        "request",
+        "prompt",
+        "timePassed",
+        "hitPoints",
+        "bastionTurn",
+    ],
 )
 def test_system_messages(mtype):
     card = raw({"type": mtype}, total=None, kind_hint="chat", text="Longsword")
@@ -601,9 +615,7 @@ async def test_dnd5e_campaign_in_another_world_falls_back_to_generic(
     assert ready.mismatch is None
 
 
-async def test_dnd5e_campaign_with_no_world_has_the_adapter(
-    db, campaign, game_systems
-):
+async def test_dnd5e_campaign_with_no_world_has_the_adapter(db, campaign, game_systems):
     campaign.game_system_id = game_systems["dnd5e"].id
     await db.flush()
     ready = await foundry_push.readiness(db, campaign.id)

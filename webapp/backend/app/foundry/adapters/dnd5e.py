@@ -224,7 +224,7 @@ def _size_of(value: Any) -> str | None:
 
 
 def parse_cr(value: Any) -> float | int | None:
-    """"1/4" is 0.25, "5" is 5, "1/2" is 0.5; anything else None."""
+    """ "1/4" is 0.25, "5" is 5, "1/2" is 0.5; anything else None."""
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -257,14 +257,14 @@ def parse_speed(text: str) -> tuple[dict[str, int], bool, list[str]]:
     hover = False
     left: list[str] = []
     for piece in re.split(r"[,;]", text):
-        part = piece.strip().rstrip(".").strip()
+        part = piece.strip()
         if not part:
             continue
-        if part.lower() == "hover":
+        if part.lower().strip(".") == "hover":
             hover = True
             continue
         match = _SPEED_TOKEN.match(part)
-        if not match or match.group("rest").strip():
+        if not match or match.group("rest").strip(" ."):
             left.append(part)
             continue
         mode = (match.group("mode") or "walk").lower()
@@ -286,7 +286,11 @@ def parse_senses(text: str) -> tuple[dict[str, int], str]:
         if not part:
             continue
         match = _SENSE_TOKEN.match(part)
-        if match and not match.group("rest") and match.group("key").lower() not in ranges:
+        if (
+            match
+            and not match.group("rest")
+            and match.group("key").lower() not in ranges
+        ):
             ranges[match.group("key").lower()] = int(match.group("n"))
         else:
             special.append(part)
@@ -605,8 +609,10 @@ class Dnd5eAdapter:
             if total_text is not None:
                 kind_text = data.get("damage_type")
                 crit = " (critical)" if data.get("critical") else ""
-                line += f": {total_text} {kind_text} damage{crit}" if kind_text else (
-                    f": {total_text} damage{crit}"
+                line += (
+                    f": {total_text} {kind_text} damage{crit}"
+                    if kind_text
+                    else (f": {total_text} damage{crit}")
                 )
         else:
             what = self._check_name(kind, values, label)
@@ -625,13 +631,17 @@ class Dnd5eAdapter:
         """The sum of every roll in a damage message (a hit's weapon and rider
         are separate rolls)."""
         rolls = raw.get("rolls")
-        totals = [
-            r["total"]
-            for r in rolls
-            if isinstance(r, dict)
-            and isinstance(r.get("total"), (int, float))
-            and not isinstance(r.get("total"), bool)
-        ] if isinstance(rolls, list) else []
+        totals = (
+            [
+                r["total"]
+                for r in rolls
+                if isinstance(r, dict)
+                and isinstance(r.get("total"), (int, float))
+                and not isinstance(r.get("total"), bool)
+            ]
+            if isinstance(rolls, list)
+            else []
+        )
         return sum(totals) if totals else first
 
     @staticmethod
@@ -646,13 +656,17 @@ class Dnd5eAdapter:
                 return "concentration save"
             if stype == "death":
                 return "death save"
-            return f"{ability_name} saving throw" if ability_name else (
-                label or "saving throw"
+            return (
+                f"{ability_name} saving throw"
+                if ability_name
+                else (label or "saving throw")
             )
         skill = values.get("skill")
-        skill_name = SKILL_NAMES.get(skill.lower(), _plain(skill)) if isinstance(
-            skill, str
-        ) else None
+        skill_name = (
+            SKILL_NAMES.get(skill.lower(), _plain(skill))
+            if isinstance(skill, str)
+            else None
+        )
         tool = _plain(values.get("tool"))
         if skill_name:
             return f"{skill_name} check"
@@ -761,7 +775,9 @@ class Dnd5eAdapter:
             speeds, hover, rest = parse_speed(str(speed_raw))
             for mode in SPEED_MODES:
                 if mode in speeds:
-                    _set(system, ("attributes", "movement", "speeds", mode), speeds[mode])
+                    _set(
+                        system, ("attributes", "movement", "speeds", mode), speeds[mode]
+                    )
             if hover and speeds:
                 _set(system, ("attributes", "movement", "hover"), True)
             if rest:
