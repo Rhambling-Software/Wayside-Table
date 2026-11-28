@@ -1,1 +1,0 @@
-- **[webapp] Members: Refresh now shows a newly linked character's Foundry line without a page reload, and the Foundry block says when the world has no player characters yet (#1415).**

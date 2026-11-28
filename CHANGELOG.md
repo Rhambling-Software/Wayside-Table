@@ -10,6 +10,96 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [5.0.0] — 2026-11-28
+
+Foundry: Connect & Push. Quest Board pairs with a Foundry VTT world through its
+own module: NPCs, creatures and every other wiki page go to Foundry (as actors
+or journals, with pictures and working links), Members shows each character's
+Foundry actor and links Foundry users to members, a character's Foundry
+portrait fills an empty wiki picture, character sheets go to and from Foundry
+(Pathfinder 2e), and while a session is played Quest Board keeps what happened
+in Foundry and grounds the summary on the dice, hiding any creature the
+players can't see. A "Connecting Foundry" guide is in Help.
+
+**Nine migrations** (`f5001a1b2c3d` the connection, `a5002b3c4d5e` the push
+queue and links, `b6003a1b2c3d` Foundry characters on Members, `c6004a1b2c3d`
+journals, `c7004a1b2c3d` the play record, `c8005a1b2c3d` the play record's
+public form, `d9006a1b2c3d` Foundry users, `c9006a1b2c3d` a world's origin and
+trust, `e9007a1b2c3d` character sheets), all additive. `BOT_CONTRACT_VERSION`
+is unchanged (2). To upgrade from 4.8.x: `make backup-now`,
+`git checkout v5.0.0 && docker compose pull`, then `make migrate-safe` and
+`docker compose up -d`. Then install the Quest Board module in Foundry from
+Settings → Foundry and pair your world; an administrator trusts a world on
+your own network under Admin → Discord. Tried on the dev server as
+`5.0.0-rc1` to `5.0.0-rc5`.
+
+**Added**
+
+- **[webapp] Character sheets and Foundry (#1249, #14; Pathfinder 2e first).** A character linked to a Foundry actor keeps its play state (hit points, conditions, hero points, spell slots, focus, expended spells and consumables) up to date from Foundry whenever the world is open, with no sheet version. A build change made in Foundry (a level-up included) shows "Foundry's build differs" with **Update from Foundry**, which saves a new sheet version you can put back. **Send to Foundry** (the character's player, or a GM) makes the actor the first time and later updates its build, never its play state. A character already in Foundry asks once: use Quest Board's sheet or Foundry's. Session start sends the hero point reset to Foundry for a linked character. Needs the Quest Board module from this release; an older one is told to update. Migration `e9007a1b2c3d`.
+- **[webapp] A "From Foundry" timeline on a played session's page (#1382).** When Foundry recorded play, the session shows its rolls, attacks, saves, chat and bookmarks as lines at their time; GM-only lines are marked and shown to GMs only, and on the Review tab a line's time opens the transcript at that second.
+- **[webapp] A "Connecting Foundry" guide in Help (#1426).** For GMs who play in Foundry VTT: installing the module and pairing a world, characters and Foundry users on Members, what Send to Foundry sends, character sheets to and from Foundry, what Foundry records during a session, portraits, and what to check when something isn't working. The GM guide points to it.
+- **[webapp] Foundry users are linked to Quest Board members (#1427, D368).** A Foundry user who owns a character linked to a member is that member, and a GM's user is matched to a GM member by name; Members lists each link under "Foundry characters" with Change and Unlink, and a link a GM sets survives a refresh. This closes three gaps in the play record: typed chat from an actor with no linked character can now be erased per member, a whisper between two players can be read by those two players (and GMs, never in the transcript or summary), and typing as another player's character is attributed to the person who typed it. Needs the updated Foundry module. One migration.
+- **[webapp] A linked character's Foundry portrait becomes its wiki page's picture when the page has none (#1428, D354).** The module sends each actor's picture path; a worker fetches it only from the paired world's own https origin (public addresses only, no redirect to another host, the usual size and type limits, re-encoded like an upload). A picture someone chose is never replaced.
+- **[webapp] An administrator can trust a paired Foundry world on a home network, so its portraits arrive (#1428).** Under Admin, Discord, "Foundry worlds on your network". The approval is per world, applies only to that world's own recorded host, is withdrawn when the world is paired again, and never reaches cloud-metadata addresses.
+- **[webapp] Quest Board can pair with a Foundry world.** A GM makes a pairing code
+  for the campaign, types it into the Quest Board module in Foundry, and the world
+  is connected over a WebSocket at `/api/foundry/ws`; only one GM's browser holds
+  the link at a time and the others wait. The server serves its own module at
+  `/api/foundry/module.json` and `/api/foundry/quest-board.zip`, the campaign's
+  status (who holds the link, who is paired) is at `GET /api/campaigns/{id}/foundry`,
+  and the owner can unpair the world or remove one GM. Tokens are stored only as a
+  hash. Adds two tables (`foundry_worlds`, `foundry_tokens`) and an upgrade-header
+  `location` in `nginx.conf` for the socket (#5, #6).
+- **[webapp] Settings → Foundry.** A GM can pair a Foundry world with the campaign from Settings: copy this server's module link into Foundry, make a one-time pairing code, and type it in. The page then shows whether the world is connected and whose browser holds the link, lists the paired Foundry GMs (the owner can remove any, a GM the ones they paired), lets a GM make a code for another GM, and lets the owner unpair the world (#5, #6).
+- **[webapp] Send to Foundry.** A GM can send a conjured NPC (name and notes), an NPC or creature wiki page (its stat block, with the page text as public notes and its GM blocks as GM notes) and a rules-library creature to the campaign's paired Foundry world as an actor. The button is only there when the world is paired and plays the same game as the campaign. It shows Sending, In Foundry, or "Waiting for Foundry" when no GM has the world open, offers Try again on a failure, and reads "Send again" once sent. Settings → Foundry says how many things are waiting for Foundry, lists them with Cancel, shows what failed in the last seven days, and says so when the world runs a different game (#9).
+- **[webapp] The backend for sending things to a paired Foundry world (#9, #146, #7, #148, #151).**
+  A GM can queue a conjured NPC, a wiki page or a rules-library creature as an
+  actor in the campaign's Foundry world. The queue is kept in Postgres and
+  delivered across both workers to the one connected GM browser, each command
+  applied once, retried when unanswered and failed with a reason after 5
+  attempts or 14 days. A second send updates the same actor, an unchanged one
+  queues nothing, and the Pathfinder 2e adapter maps level, AC, HP, Perception,
+  abilities, size and speed, with everything else kept in the actor's notes.
+  New routes: `POST /api/campaigns/{id}/foundry/push`, `GET .../foundry/commands`,
+  `DELETE .../foundry/commands/{command_id}` and `GET .../foundry/push-status`.
+- **[webapp] Send to Foundry works for a game system with no Foundry adapter yet.** A campaign on any other system (D&D 5e, for now) can send an NPC to its paired world as an actor with the name and portrait, in the world's own NPC type, plus a GM-only journal entry in a "Quest Board" folder holding the description, the GM notes and the facts; players' text never goes. The world may run any system. Settings → Foundry says how much such a send carries. Pathfinder 2e keeps its full actor and still requires a pf2e world.
+- **[webapp] Send to Foundry now sends every wiki page, and pushed NPCs get their pictures (#13, #150).** A page that isn't an NPC or a creature goes to the paired world as one journal with two pages: "For the table", which players can read when the wiki page is visible to everyone, and "GM notes" for GMs only. Players' own blocks are never sent. A stored picture reaches Foundry by a long, unguessable link that serves only that one image, and is used for the actor's portrait and its token; unpairing the world turns every link off. This adds a migration (two CHECK constraints widened, no table changes).
+- **[webapp] Members shows each character's Foundry actor.** With a paired Foundry world, a linked character's line says its level, class, ancestry, HP and AC (Pathfinder 2e), and when it was last refreshed. GMs and that character's own player see it. The module sends the world's player characters when the world opens and when the GM presses Refresh. Characters are linked to their actors by name (or a "heard as" name) automatically, and the GM can link, change or unlink the rest. Unpairing the world clears the links. One migration (`foundry_actors`, and two columns on `campaign_characters`); update the Quest Board module in Foundry from its manifest (#7, #8).
+- **[webapp] Quest Board now keeps what happens in Foundry while a session is played, and uses it (#1382).** While a session is in progress, the paired Foundry world's Game Master sends rolls, attacks, damage, saves, skill checks, spells, initiative, combat rounds and turns, typed chat and "Mark this moment" bookmarks, and Quest Board stores them beside the session with a time that lines up with the recording. Pathfinder 2e reads its outcomes ("a critical hit") and targets; other systems keep each roll's total. What Foundry showed only to the GMs (blind rolls, whispers) stays GM-only. The session page shows a "From Foundry" timeline beside the transcript, or below it on a phone: each event is a line with its time, a bookmark stands out, GM-only lines carry the "GMs only" chip and only GMs see them, and selecting a time moves the transcript to that second. Public typed chat joins the transcript as lines marked "[typed]"; whispers never do. The summary is grounded on the dice: for numbers and outcomes (a hit or a miss, damage, who went down) the summariser reads what Foundry recorded, and for what people said and decided it reads the transcript. Only what Foundry showed everyone reaches the summary, since players read it. A bookmark marks the moment as pivotal: the events within a minute of it are treated as essential in the summary, and quotes within ten seconds of it lead the highlights. Anyone at the table can bookmark, with a key of their own choosing ("Quest Board: Mark this moment" in Configure Controls) or a button in the chat panel that shows while a session is being captured. The bot also sends the recording's start time in UTC (`t0_utc`) with the audio, an additive field.
+
+**Changed**
+
+- **[repo] Celery 5.7.0, with the Redis client moved to 8.1.0 in the backend and the bot.** Celery 5.7's kombu needs redis-py 6.4 or newer, so the long-held 5.x pin had to move with it (it was held there because an older kombu needed redis-py below 6.5).
+- **[webapp] A hidden creature's name typed in Foundry chat reads "a creature" to players (D366).** The play record already hid a creature the players can't see when it spoke or was a roll's target. Now, when someone types that creature's name in chat, or it appears in a roll's description, players and the summary read "a creature" there too. GMs still see the name. Needs the Quest Board module from this release.
+
+**Fixed**
+
+- **[webapp] Pictures and wiki links sent to Foundry now arrive correctly (#1415).** A picture's link ends in its file type (`.webp`, `.png`, `.jpg`, `.gif`), so Foundry no longer refuses it with "does not have a valid file extension". A `[[wiki link]]` to a page already sent to the same world becomes a Foundry link; every other link, and every link to a page the reader of that text cannot see, is just its words instead of raw brackets.
+- **[webapp] Members: Refresh now shows a newly linked character's Foundry line without a page reload, and the Foundry block says when the world has no player characters yet (#1415).**
+- **[webapp] The Foundry play record no longer hides whole events, or leaks names.** An event that names a creature the players can't see (the speaker or a target) now stays on the timeline, and players, the summary and the transcript read "a creature" in place of the name; GMs still see the real name (D366). A target that is the roller itself (a save) is no longer treated as a name, and Pathfinder's own messages ("X takes 4 damage.") are no longer recorded as something a person typed. Needs the updated Foundry module for the speaker check. One migration.
+- **[webapp] A generic-system NPC's GM-only facts can link GM-only pages in its Foundry journal (#1429).** They were read with the players' links, so a GM-only page showed as plain words in a journal only the GM sees.
+- **[webapp] Character sheets and Foundry: fixes from testing (#1440).**
+  - **Update from Foundry** now brings in only what changed in Foundry since the last sync. It used to copy Foundry's whole sheet, which could overwrite ability scores and proficiencies Foundry never had.
+  - **Send to Foundry** finds feats, spells, gear, class and ancestry in Foundry's own compendium by name when the campaign's rules don't cover them. The sheet lists anything Foundry didn't have.
+  - The first-time "which version" preview no longer promises what won't change, and says what stays as it is in Foundry.
+  - A character not built yet in Foundry no longer empties the sheet's hit points.
+  - The list of changes reads in words ("Athletics: Trained → Expert").
+
+  Needs the Quest Board module from this release.
+- **[webapp] Sending a character to Foundry is much faster and no longer gives up partway (#1443).**
+  - In testing, a character with 23 feats and items took about 2½ minutes. It now takes about 45–80 seconds, and most of what's left is Pathfinder preparing the questions it asks.
+  - When Pathfinder stops to ask the GM something (a rogue's racket, a feat's choice), a notice in Foundry says so, and Quest Board waits for the answer instead of giving up and trying again.
+  - Gear is found by its base name ("+1 striking rapier", "Rope (50 feet)"), and a heritage by its full name ("Versatile Human").
+  - Hit points no longer show above the sheet's maximum, and the list of changes names armour and weapon proficiencies.
+
+  Needs the Quest Board module from this release.
+- **[webapp] Sending a character to Foundry keeps a weapon's or armour's runes, and an unchanged re-send is skipped (#1447).** A "+1 striking rapier" used to arrive as a plain rapier. Sending again with nothing changed no longer re-applies the whole character, and the "Foundry may ask you a few questions" notice only appears when something is actually being added. Needs the Quest Board module from this release.
+- **[webapp] Foundry push fixes from the live test.** An updated creature keeps its damage (or stays at full HP at the new maximum), a speed is no longer repeated in the notes, the connect form no longer says "not paired" twice or to a paired GM on standby, and the status marker under the players list stays on one line.
+
+**Security**
+
+- **[repo] The daily dependency check is green again.** New advisories against build and lint tools (none in what ships): zod, fast-uri and serialize-javascript move to fixed versions, and three that only a breaking tool upgrade would clear (deepmerge, glob, minimatch, all reached only through our own config at build time) are allowlisted with their reasons, to re-check by February.
+
 ## [4.8.0] — 2026-11-13
 
 A Living World Fills In. Fill it in rolls a wiki page's empty facts, and the

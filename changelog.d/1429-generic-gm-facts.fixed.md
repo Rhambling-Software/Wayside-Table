@@ -1,1 +1,0 @@
-- **[webapp] A generic-system NPC's GM-only facts can link GM-only pages in its Foundry journal (#1429).** They were read with the players' links, so a GM-only page showed as plain words in a journal only the GM sees.
