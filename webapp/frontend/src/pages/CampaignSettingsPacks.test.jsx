@@ -149,7 +149,9 @@ describe("Content packs · the list (AD-144, CA-103)", () => {
     const row = await rowFor("Tidewater Bestiary");
     expect(row).toHaveTextContent("v2.1");
     expect(row).toHaveTextContent("In use");
-    expect(row).toHaveTextContent("Pathfinder 2e · 214 creatures, 40 hazards");
+    // The system's name comes from the game systems read, which can land after
+    // the packs too (the row reads "pf2e" until it does; seen 2026-11-28).
+    await waitFor(() => expect(row).toHaveTextContent("Pathfinder 2e · 214 creatures, 40 hazards"));
     expect(within(row).getByRole("link", { name: "terms" })).toHaveAttribute(
       "href",
       "https://creativecommons.org/licenses/by/4.0/",
