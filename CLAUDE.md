@@ -47,7 +47,7 @@ alongside. It never blocks startup (a mismatch only logs a warning), but it must
 be set to the backend's `APP_VERSION` in every release commit.
 
 **Both invariants are enforced by CI** (`scripts/check_version_sync.py`, run by
-the "Bot/backend version sync" job). Run `make check-versions` locally before a
+the "Quick checks" job). Run `make check-versions` locally before a
 release commit. See `docs/OPERATIONS.md` → "Cutting a Release".
 
 **Changelog.** New entries go in `changelog.d/` as a small fragment file, never
@@ -259,7 +259,7 @@ only copy: do not restate them elsewhere.
 - **default branch:** main   # from .forgejo/workflows/ci.yml `branches: ["main"]`
 - **protected main:** yes   # docs/OPERATIONS.md "Cutting a Release" step 3 lands a release by PR; the protection rule itself was not read
 - **required checks:** `CI / *` (every CI job)   # owner confirmed 2026-10-03 (#1042); the rule set of 2026-06-24 used the same glob
-  - jobs `ci.yml` defines, for reference only: `Frontend (shard 1/2)`, `Frontend (shard 2/2)`, `Backend migration, tests, and audit`, `Summarisation accuracy eval harness (stub provider)`, `Bot tests and audit`, `Backend lint (ruff)`, `Feedback site tests`, `Bot/backend version sync`, `Docker image build`, `Does this change touch the recording path?`, `Synthetic session harness (no GPU, no LLM)` (runs only when the diff touches the recording path), `Which journeys does this change need?`, `End-to-end journeys (desktop)`, `End-to-end journeys (phone)`, `End-to-end journeys (keyboard)` (on a pull request: none when the diff cannot affect them, all three when it touches the journeys, their stack or a release branch, otherwise `desktop` only; all three on main, #1173)   # from .forgejo/workflows/ci.yml
+  - jobs `ci.yml` defines, for reference only: `Frontend (shard 1/2)`, `Frontend (shard 2/2)`, `Backend migration, tests, and audit` (three shards, Forgejo appends `(1)` to `(3)`; #1454), `Summarisation accuracy eval harness (stub provider)`, `Bot tests and audit`, `Quick checks (lint, version sync, feedback site)`, `Foundry module tests`, `Docker image build`, `Does this change touch the recording path?`, `Synthetic session harness (no GPU, no LLM)` (runs only when the diff touches the recording path), `Which journeys does this change need?`, `End-to-end journeys (desktop)`, `End-to-end journeys (phone)`, `End-to-end journeys (keyboard)` (on a pull request: none when the diff cannot affect them, all three when it touches the journeys, their stack or a release branch, otherwise `desktop` only; all three on main, #1173)   # from .forgejo/workflows/ci.yml
 
 ### Test recipes
 - **where:** local-docker   # from the former .claude/skills/qb-test/SKILL.md
@@ -359,7 +359,7 @@ only copy: do not restate them elsewhere.
   - `bot/questboard_bot/api_client.py`: `BOT_EXPECTED_APP_VERSION` (set equal to `APP_VERSION`)
   - `docker-compose.images.yml`: the six `image:` tags (`migrate`, `backend`, `worker`, `beat`, `frontend`, `bot`), set equal to `APP_VERSION`; `check_version_sync.py` enforces it   # from #1043
   - `BOT_CONTRACT_VERSION` in both files: only on a backwards-incompatible `/api/bot/*` change, then on both sides in the same commit
-- **version check:** `python scripts/check_version_sync.py` (`make check-versions`); CI runs it as the "Bot/backend version sync" job   # from docs/OPERATIONS.md, ci.yml version-sync
+- **version check:** `python scripts/check_version_sync.py` (`make check-versions`); CI runs it in the "Quick checks" job   # from docs/OPERATIONS.md, ci.yml quick-checks (#1454)
 - **changelog:** fragments (changelog.d, make changelog)   # from changelog.d/README.md. After `make changelog`, add a `## [X.Y.Z] — YYYY-MM-DD` header at the top of `[Unreleased]`; the preamble says whether there are migrations and whether `BOT_CONTRACT_VERSION` changed. `.forgejo/workflows/release.yml` reads `CHANGELOG.md`, not the fragments, so the changelog must land before the tag or the release body is empty.
 - **prerelease changelog:** the fragments are not gathered for an rc (no `make changelog`, no `CHANGELOG.md` heading); they stay in `changelog.d/` for the final. `release.yml` renders the rc's notes from `changelog.d/` with `python3 scripts/changelog.py render`, under a first line saying it is a prerelease for the dev server.   # from #1043, docs/OPERATIONS.md "Cutting a prerelease"
 - **tag format:** vX.Y.Z (annotated: `git tag -a vX.Y.Z -m "vX.Y.Z — <milestone name>"`); a tag containing `-` is a prerelease (example in the workflow: vX.Y.Z-rc1)   # from release.yml (`v*.*.*`, `contains(ref_name, '-')`), docs/OPERATIONS.md

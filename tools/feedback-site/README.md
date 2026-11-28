@@ -211,7 +211,7 @@ shared between them via relative links — which is why they are served at
 
 ## Tests
 
-CI runs these on every push and pull request (the "Feedback site tests" job).
+CI runs these on every push and pull request (the "Feedback site tests" step of the "Quick checks" job).
 To run them yourself:
 
 ```sh
