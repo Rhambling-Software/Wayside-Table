@@ -1,1 +1,0 @@
-- **[webapp] An administrator can trust a paired Foundry world on a home network, so its portraits arrive (#1428).** Under Admin, Discord, "Foundry worlds on your network". The approval is per world, applies only to that world's own recorded host, is withdrawn when the world is paired again, and never reaches cloud-metadata addresses.
