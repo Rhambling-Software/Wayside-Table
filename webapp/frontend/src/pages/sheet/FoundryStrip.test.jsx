@@ -200,3 +200,12 @@ test("a send waiting while the world is open doesn't say it waits for a GM", asy
   expect(await screen.findByText(/In Foundry/)).toBeInTheDocument();
   expect(screen.queryByText(SAYS.waiting)).toBeNull();
 });
+
+test("a send with nothing new says Foundry already has it", async () => {
+  ask({ state: "linked", can_send: true, connected: true });
+  api.sendCharacter.mockResolvedValue({ command: null, delivery: "unchanged" });
+  draw();
+  await userEvent.click(await screen.findByRole("button", { name: SAYS.send }));
+  expect(await screen.findByText(SAYS.unchanged)).toBeInTheDocument();
+  expect(screen.queryByText(SAYS.sent)).toBeNull();
+});

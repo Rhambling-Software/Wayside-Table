@@ -36,6 +36,8 @@ export const SAYS = {
   sendAgain: "Send to Foundry",
   sending: "Sending…",
   sent: "Sent to Foundry.",
+  // #1447 follow-up: a send with nothing new says so, rather than "Sent".
+  unchanged: "Foundry already has this.",
   waiting: "Waiting for Foundry. It goes when a GM opens the world.",
   failed: (error) => `Foundry couldn’t take it: ${error}`,
   retry: "Try again",
@@ -315,7 +317,7 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
     setNotice(null);
     try {
       const out = await sendCharacter(campaignId, id, {});
-      setNotice(out.delivery === "unchanged" ? SAYS.sent : out.delivery === "waiting" ? SAYS.waiting : SAYS.sending);
+      setNotice(out.delivery === "unchanged" ? SAYS.unchanged : out.delivery === "waiting" ? SAYS.waiting : SAYS.sending);
       await reload();
     } catch (err) {
       setError(err.message);
