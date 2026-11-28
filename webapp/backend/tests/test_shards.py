@@ -21,9 +21,7 @@ def test_a_test_files_shard_is_stable_and_in_range():
 
 
 def test_the_three_shards_share_the_files_roughly_evenly():
-    files = [
-        str(p.relative_to(TESTS.parent)) for p in TESTS.rglob("test_*.py")
-    ]
+    files = [str(p.relative_to(TESTS.parent)) for p in TESTS.rglob("test_*.py")]
     counts = [0, 0, 0]
     for f in files:
         counts[shard_of(f, 3) - 1] += 1
