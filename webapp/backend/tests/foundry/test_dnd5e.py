@@ -220,7 +220,12 @@ def test_wrong_types_are_dropped_never_errors():
     [
         ("AC", "27", ("attributes", "ac", "flat"), 27),
         ("Speed", "90 ft.", ("attributes", "movement", "speeds", "walk"), 90),
-        ("Senses", "truesight 120 ft.", ("attributes", "senses", "ranges", "truesight"), 120),
+        (
+            "Senses",
+            "truesight 120 ft.",
+            ("attributes", "senses", "ranges", "truesight"),
+            120,
+        ),
         ("Alignment", "Lawful Evil", ("details", "alignment"), "Lawful Evil"),
     ],
 )
@@ -241,7 +246,11 @@ def test_a_gm_only_stat_fills_the_actor_but_never_the_public_biography(
 def test_an_unmapped_gm_row_and_a_gm_rows_leftovers_go_to_the_gm_biography():
     s = actor(
         sidebar=[
-            {"label": "Reliquary", "value": "hidden under the altar", "visibility": "gm"},
+            {
+                "label": "Reliquary",
+                "value": "hidden under the altar",
+                "visibility": "gm",
+            },
             {"label": "Speed", "value": "40 ft., teleport at will", "visibility": "gm"},
         ]
     )["system"]
@@ -254,7 +263,13 @@ def test_an_unmapped_gm_row_and_a_gm_rows_leftovers_go_to_the_gm_biography():
 
 def test_a_public_rows_leftovers_still_go_to_the_public_biography():
     s = actor(
-        sidebar=[{"label": "Speed", "value": "40 ft., teleport at will", "visibility": "public"}]
+        sidebar=[
+            {
+                "label": "Speed",
+                "value": "40 ft., teleport at will",
+                "visibility": "public",
+            }
+        ]
     )["system"]
     assert "teleport at will" in s["details"]["biography"]["public"]
 

@@ -819,9 +819,10 @@ class Dnd5eAdapter:
             public.append(source.summary_md)
         if source.body_md:
             public.append(source.body_md)
+        gm_left: list[str] = []
         for label, text, key in left:
             # What a GM-only row supplied stays with the GM (#1458).
-            (private if key in gm_keys else public).append(_row(label, text))
+            (gm_left if key in gm_keys else public).append(_row(label, text))
         public.extend(public_rows)
         if source.lacks_attacks:
             public.append(f"*{LACKS_ATTACKS_NOTE}*")
@@ -831,6 +832,7 @@ class Dnd5eAdapter:
             private.append(_row("Secret", source.secret))
         if source.gm_notes_md:
             private.append(source.gm_notes_md)
+        private.extend(gm_left)
         private.extend(private_rows)
 
         public_html = cap_bytes(
