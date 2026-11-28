@@ -233,7 +233,7 @@ services:
   # SMTP server (app/notifications/email.py), so this is a real one — Mailpit
   # accepts everything and exposes it at /api/v1/messages.
   mailpit:
-    image: axllent/mailpit:v1.32
+    image: axllent/mailpit:v1.34
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: "1"
       MP_SMTP_AUTH_ALLOW_INSECURE: "1"
