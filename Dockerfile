@@ -54,7 +54,11 @@ ARG PG_MAJOR=18
 #   sha256:      0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76
 # tests/test_pgdg_key_in_repo.py checks both against the file.
 COPY docker/keys/pgdg.asc /usr/share/keyrings/pgdg.asc
+# `apt-get upgrade` takes the distribution's security fixes at build time, so an
+# image never ships a base package the fleet scanner (#132) finds already fixed
+# upstream; the python base image only refreshes now and then.
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
         libmagic1 ffmpeg rclone curl ca-certificates \
     && . /etc/os-release \
@@ -154,7 +158,10 @@ RUN npm run build
 
 FROM nginx:1.31-alpine AS frontend-prod
 
-RUN rm /etc/nginx/conf.d/default.conf
+# The base's security fixes at build time (#132: libxml2 was fixed upstream and
+# not yet in the nginx image).
+RUN apk upgrade --no-cache \
+    && rm /etc/nginx/conf.d/default.conf
 
 COPY webapp/frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=frontend-builder /app/dist /usr/share/nginx/html
@@ -174,7 +181,9 @@ FROM python:3.12-slim AS bot-base
 RUN groupadd -r botuser && useradd -r -g botuser botuser
 
 # FFmpeg required for audio mixing (WAV → MP3). git required for pip git+ deps.
+# `apt-get upgrade` takes the base's security fixes at build time (#132).
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ffmpeg git \
     && rm -rf /var/lib/apt/lists/*
 

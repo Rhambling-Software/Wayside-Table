@@ -53,7 +53,10 @@ def test_parse_silencedetect_dangling_start_closes_at_total():
 def test_compute_speech_spans_complement_and_padding():
     silences = [(0.0, 10.0), (12.0, 100.0), (102.0, 120.0)]
     spans = compute_speech_spans(silences, total_duration=120.0, padding_ms=300)
-    assert spans == pytest.approx([(9.7, 12.3), (99.7, 102.3)])
+    # pytest 9's approx takes flat sequences only: compare the pairs flattened.
+    assert [t for span in spans for t in span] == pytest.approx(
+        [9.7, 12.3, 99.7, 102.3]
+    )
 
 
 def test_compute_speech_spans_fully_silent_returns_empty():
@@ -71,7 +74,7 @@ def test_compute_speech_spans_merges_padded_neighbours():
     # of the two speech regions makes them overlap, so they merge into one span.
     silences = [(5.0, 5.4)]
     spans = compute_speech_spans(silences, total_duration=15.0, padding_ms=300)
-    assert spans == pytest.approx([(0.0, 15.0)])
+    assert len(spans) == 1 and list(spans[0]) == pytest.approx([0.0, 15.0])
 
 
 def test_offset_segments_shifts_start_and_end():
