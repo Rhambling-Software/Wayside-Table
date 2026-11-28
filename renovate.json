@@ -32,6 +32,8 @@
   "schedule": [
     "before 9am on monday"
   ],
+  "updateNotScheduled": false,
+  "rebaseWhen": "conflicted",
   "prConcurrentLimit": 10,
   "prHourlyLimit": 3,
   "platformAutomerge": true,
@@ -43,7 +45,7 @@
     ]
   },
   "vulnerabilityAlerts": {
-    "description": "These rules only fire on platform-supplied advisory data (GitHub Dependabot alerts). Forgejo does not provide that, so on this host they were inert \u2014 Renovate happily automerged react-router-dom deeper into a range with an open high-severity advisory (#282). osvVulnerabilityAlerts below makes Renovate query the OSV database itself, so vulnerability-driven PRs work independently of the platform.",
+    "description": "These rules only fire on platform-supplied advisory data (GitHub Dependabot alerts). Forgejo does not provide that, so on this host they were inert — Renovate happily automerged react-router-dom deeper into a range with an open high-severity advisory (#282). osvVulnerabilityAlerts below makes Renovate query the OSV database itself, so vulnerability-driven PRs work independently of the platform.",
     "labels": [
       "dependencies",
       "security"
@@ -54,6 +56,50 @@
   },
   "osvVulnerabilityAlerts": true,
   "packageRules": [
+    {
+      "description": "#1454: an open PR is rebased only when it conflicts, and an existing branch is updated only in the Monday window (updateNotScheduled false above), so a move on main no longer re-runs the full suite for every open Renovate PR. Patch and minor updates arrive grouped by manager, one PR each per Monday, rather than one PR per package. Grouped per manager, not all together, so one broken update holds back only its own kind. The automerge rules below still apply to each group's updates; the postgres and playwright groups, later, still win.",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor"
+      ],
+      "groupName": "npm non-major"
+    },
+    {
+      "matchManagers": [
+        "pip_requirements"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor"
+      ],
+      "groupName": "pip non-major"
+    },
+    {
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor",
+        "digest"
+      ],
+      "groupName": "docker non-major"
+    },
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor",
+        "digest"
+      ],
+      "groupName": "actions non-major"
+    },
     {
       "description": "Automerge patch/minor for dev dependencies (npm). CI covers them; they never ship to prod.",
       "matchManagers": [
@@ -93,7 +139,7 @@
       "automerge": true
     },
     {
-      "description": "Automerge Docker base-image patch/minor \u2014 the docker-build CI job validates them.",
+      "description": "Automerge Docker base-image patch/minor — the docker-build CI job validates them.",
       "matchManagers": [
         "dockerfile",
         "docker-compose"
@@ -131,7 +177,7 @@
       "enabled": false
     },
     {
-      "description": "Don't let pip_requirements also manage the compiled bot lockfile \u2014 the pip-compile manager owns it. pip_requirements edits pins in place, one package per PR, without re-running pip-compile; that decoupled pydantic from its exact pydantic-core pin and made every pydantic bump fail with ResolutionImpossible. Scoped to this one file so webapp/backend/requirements.txt and the requirements-dev.txt files keep using pip_requirements.",
+      "description": "Don't let pip_requirements also manage the compiled bot lockfile — the pip-compile manager owns it. pip_requirements edits pins in place, one package per PR, without re-running pip-compile; that decoupled pydantic from its exact pydantic-core pin and made every pydantic bump fail with ResolutionImpossible. Scoped to this one file so webapp/backend/requirements.txt and the requirements-dev.txt files keep using pip_requirements.",
       "matchManagers": [
         "pip_requirements"
       ],
@@ -149,7 +195,7 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "Leave the pinned discord-ext-voice-recv fork alone \u2014 it tracks upstream PR #56 by commit, not a release.",
+      "description": "Leave the pinned discord-ext-voice-recv fork alone — it tracks upstream PR #56 by commit, not a release.",
       "matchPackageNames": [
         "discord-ext-voice-recv"
       ],

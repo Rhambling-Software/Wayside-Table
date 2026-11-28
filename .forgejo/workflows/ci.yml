@@ -1,10 +1,14 @@
 name: CI
 
 on:
+  # A release in progress is built on its own branch from main, develop/X.Y,
+  # and merged into main only when it ships (owner, 2026-11-28), so a patch cut
+  # from main never carries an unreleased feature. Those branches, and pull
+  # requests into them, get the same CI as main.
   push:
-    branches: ["main"]
+    branches: ["main", "develop/**"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "develop/**"]
   workflow_dispatch:
 
 # Cancel superseded runs on the same ref. Renovate rebases its branches often,
@@ -90,8 +94,16 @@ jobs:
           node scripts/audit-allowlist.mjs
 
   backend:
+    # Three shards (#1454): the suite was one ~50-minute serial job that set the
+    # whole run's length. Each shard is its own job with its own Postgres, and
+    # conftest.py keeps a file's tests together in one shard. No "(shard N)" in
+    # the name: Forgejo appends the matrix value itself (#1203).
     name: Backend migration, tests, and audit
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
 
     services:
       postgres:
@@ -128,6 +140,8 @@ jobs:
       OIDC_CLIENT_ID: ci-client-id
       OIDC_CLIENT_SECRET: ci-client-secret
       OIDC_REDIRECT_URI: http://localhost:8000/auth/callback
+      QB_SHARD_TOTAL: "3"
+      QB_SHARD_INDEX: ${{ matrix.shard }}
 
     steps:
       - name: Checkout
@@ -158,6 +172,7 @@ jobs:
       # would fail on any prod-dep CVE of any severity. The strict, blocking
       # sweep (incl. dev deps) runs daily in dependency-audit.yml.
       - name: Audit runtime dependencies (advisory)
+        if: matrix.shard == 1
         working-directory: webapp/backend
         run: pip-audit --cache-dir "${RUNNER_TEMP:-/tmp}/pip-audit-cache" -r requirements.txt
         continue-on-error: true
@@ -246,8 +261,19 @@ jobs:
         run: pip-audit --cache-dir "${RUNNER_TEMP:-/tmp}/pip-audit-cache" -r requirements.txt
         continue-on-error: true
 
-  lint-backend:
-    name: Backend lint (ruff)
+  # Three small checks in one job (#1454): each needs only Python 3.12, and
+  # three jobs paid three checkouts and setups for about a minute of work.
+  # Every step runs even when one before it fails (`success() || failure()`),
+  # so one failure never hides another, and each step's name says which check
+  # it is.
+  #
+  # Version sync: the backend and bot each carry version constants that
+  # CLAUDE.md requires be bumped on both sides in the same commit
+  # (BOT_EXPECTED_APP_VERSION drifted across six releases when nothing checked
+  # it, #268). Feedback site: tools/feedback-site is where the redesign is
+  # reviewed (#659), and its tests went unrun once (#673, #675).
+  quick-checks:
+    name: Quick checks (lint, version sync, feedback site)
     runs-on: ubuntu-latest
 
     steps:
@@ -260,53 +286,34 @@ jobs:
           python-version: "3.12"
 
       # Pin to the same ruff version as .pre-commit-config.yaml so CI and the
-      # local hook never disagree on lint results.
+      # local hook never disagree. scripts/ and webapp/frontend/e2e/ are held
+      # to the same bar as application code.
       - name: Install ruff
         run: pip install ruff==0.4.4
 
-      # scripts/ is included so repo-level tooling (e.g. check_version_sync.py)
-      # is held to the same lint bar as application code, and
-      # webapp/frontend/e2e/ so the journeys harness's fakes and seed (#726) —
-      # Python that runs in a container and is nobody's idea of frontend code —
-      # are held to it too.
       - name: Ruff check
         run: ruff check webapp/backend/ scripts/ webapp/frontend/e2e/
 
-      # Formatting gate. The tree was reformatted with ruff 0.4.4 in #20; keep
-      # this ruff version in lockstep with .pre-commit-config.yaml and
-      # requirements-dev.txt so CI, the hook, and local runs never disagree.
       - name: Ruff format check
+        if: success() || failure()
         run: ruff format --check webapp/backend/ scripts/ webapp/frontend/e2e/
 
-  # tools/feedback-site is not part of Quest Board and shares no code with it,
-  # but it is where the whole redesign is reviewed (#659) -- one page per lane,
-  # each needing a route. #673 shipped a lane page with no route and a test that
-  # would have caught it, because nothing ran that test (#675). It also serves
-  # /prototype/shared/{name}, the one piece of this service with real security
-  # logic, whose tests were equally unrun.
-  #
-  # Unconditional rather than path-gated: the suite is about a second, and a
-  # paths filter is one more thing to get wrong.
-  feedback-site:
-    name: Feedback site tests
-    runs-on: ubuntu-latest
+      # Stdlib only: no install, so neither component's dependencies can break it.
+      - name: Check version constants agree
+        if: success() || failure()
+        run: python scripts/check_version_sync.py
 
-    steps:
-      - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Check changelog fragments
+        if: success() || failure()
+        run: python scripts/changelog.py check
 
-      - name: Set up Python
-        uses: https://data.forgejo.org/actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      # From the file, not an inline list, so this and the README's local
-      # command install the same versions the image does.
-      - name: Install dependencies
+      - name: Install feedback site dependencies
+        if: success() || failure()
         run: pip install -r requirements-dev.txt
         working-directory: tools/feedback-site
 
-      - name: Tests
+      - name: Feedback site tests
+        if: success() || failure()
         run: python -m pytest -q
         working-directory: tools/feedback-site
 
@@ -323,40 +330,6 @@ jobs:
 
       - name: Tests
         run: docker run --rm -v "$PWD:/w" -w /w node:24-alpine node --test "webapp/backend/app/foundry/module/tests/*.test.js"
-
-  # Cross-component gate: the backend and bot each carry version constants that
-  # CLAUDE.md requires be bumped on both sides in the same commit. Nothing
-  # enforced that, and BOT_EXPECTED_APP_VERSION silently drifted across six
-  # releases as a result (#268). BOT_CONTRACT_VERSION drifting is worse — the
-  # bot's startup handshake exits non-zero on a mismatch, so an unguarded bump
-  # would go green here and then fail the deploy.
-  #
-  # Its own job rather than a step inside a component job, so a failure names
-  # the actual problem instead of showing up as "Backend lint failed".
-  version-sync:
-    name: Bot/backend version sync
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v7
-
-      - name: Set up Python
-        uses: https://data.forgejo.org/actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      # Deliberately dependency-free (stdlib ast only), so this needs no install
-      # step and cannot be broken by either component's dependency resolution.
-      - name: Check version constants agree
-        run: python scripts/check_version_sync.py
-
-      # changelog.d/ fragments (#851) replace direct edits to CHANGELOG.md's
-      # [Unreleased] section, which used to clash between PRs merged close
-      # together. Also stdlib-only; piggybacks on this job for the same
-      # reason as above rather than earning its own.
-      - name: Check changelog fragments
-        run: python scripts/changelog.py check
 
   docker:
     name: Docker image build
@@ -596,8 +569,8 @@ jobs:
             exit 0
           fi
           case "$HEAD_REF" in
-            chore/release-*)
-              say true "$all" "A release branch: all three projects run."
+            chore/release-*|release/*|develop/*)
+              say true "$all" "A release branch (or a release's develop branch going to main): all three projects run."
               exit 0 ;;
           esac
           if [ -z "$BASE" ] || ! changed=$(git diff --no-renames --name-only "$BASE"...HEAD) || [ -z "$changed" ]; then
