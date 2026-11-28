@@ -1095,6 +1095,24 @@ reach.
 
 ## Cutting a Release
 
+### Where a release is built (owner, 2026-11-28)
+
+- **A feature release (X.Y.0) is built on its own branch from `main`:**
+  `develop/X.Y`, e.g. `develop/5.1`. Feature PRs target that branch, not
+  `main`. Its prereleases (`vX.Y.0-rcN`) are tagged on the develop branch and
+  tried on dev from there.
+- **It merges into `main` only when it ships:** a `develop/X.Y → main` PR, then
+  the release steps below on `main`. Until then `main` holds only what has
+  been released, so a patch cut from `main` can never ship a feature early.
+- **A patch (X.Y.Z) is built from `main`**, released, and then merged (or
+  rebased) into any open `develop/*` branch so the next release carries it.
+- **One release following another:** a branch for work that follows a release
+  still in progress may start from that release's develop branch instead of
+  `main`.
+- CI runs on `develop/**` and on pull requests into it as it does on `main`.
+
+### The steps
+
 Releases are tagged from `main`. Pushing a `v*.*.*` tag fires
 `.forgejo/workflows/release.yml`, which extracts that version's section from
 `CHANGELOG.md` and publishes a Forgejo release — so **the changelog entry must

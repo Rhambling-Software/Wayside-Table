@@ -1,10 +1,14 @@
 name: CI
 
 on:
+  # A release in progress is built on its own branch from main, develop/X.Y,
+  # and merged into main only when it ships (owner, 2026-11-28), so a patch cut
+  # from main never carries an unreleased feature. Those branches, and pull
+  # requests into them, get the same CI as main.
   push:
-    branches: ["main"]
+    branches: ["main", "develop/**"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "develop/**"]
   workflow_dispatch:
 
 # Cancel superseded runs on the same ref. Renovate rebases its branches often,
@@ -565,8 +569,8 @@ jobs:
             exit 0
           fi
           case "$HEAD_REF" in
-            chore/release-*)
-              say true "$all" "A release branch: all three projects run."
+            chore/release-*|release/*|develop/*)
+              say true "$all" "A release branch (or a release's develop branch going to main): all three projects run."
               exit 0 ;;
           esac
           if [ -z "$BASE" ] || ! changed=$(git diff --no-renames --name-only "$BASE"...HEAD) || [ -z "$changed" ]; then
