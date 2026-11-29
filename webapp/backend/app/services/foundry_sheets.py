@@ -686,16 +686,26 @@ def _from_foundry(entry: LoreEntry, world: Any) -> bool:
     )
 
 
+def _is_picture(payload: Any) -> bool:
+    return isinstance(payload, dict) and "picture" in payload
+
+
 async def auto_picture(
     db: AsyncSession,
     redis,
     entry_id: uuid.UUID,
+    author_id: uuid.UUID | None = None,
     *,
     now: datetime | None = None,
 ) -> str:
     """A character page's picture changed: its linked actor's portrait and
     token follow. A removed picture sends nothing (Foundry keeps its own), and
-    a picture that came from Foundry is never sent back."""
+    a picture that came from Foundry is never sent back.
+
+    Only a picture set by someone who may edit the character (its player, a
+    GM) goes: the same gate as the automatic send. A wiki editor who isn't
+    one changes the page, not Foundry; a change nobody is known to have made
+    sends nothing."""
     from app.foundry.adapters.pf2e import safe_img
 
     now = now or utcnow()
@@ -720,6 +730,12 @@ async def auto_picture(
         return "pending"
     if _from_foundry(entry, ready.world):
         return "from_foundry"
+    user = await db.get(User, author_id) if author_id is not None else None
+    if user is None:
+        return "no_author"
+    ctx = await _open_ctx(db, character.campaign_id, character, user)
+    if ctx is None or not ctx.access.can_edit:
+        return "no_access"
     img, own = foundry_push._page_picture(entry)
     if not own:
         img = safe_img(img)
@@ -1651,8 +1667,8 @@ async def drop_stale_resets(
 
     keep = []
     for row in claimed:
-        if row.kind != "set_play" or row.source_index != PLAY_INDEX:
-            # A portrait (PICTURE_INDEX, #1464) belongs to no session.
+        if row.kind != "set_play" or _is_picture(row.payload):
+            # A portrait (#1464) belongs to no session.
             keep.append(row)
             continue
         raw = (

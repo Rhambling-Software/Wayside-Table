@@ -66,7 +66,9 @@ def auto_send_sheet(sheet_id: str, author_id: str | None, attempt: int = 0) -> s
     import uuid
 
     outcome = asyncio.run(
-        _auto_send_async(uuid.UUID(sheet_id), uuid.UUID(author_id) if author_id else None)
+        _auto_send_async(
+            uuid.UUID(sheet_id), uuid.UUID(author_id) if author_id else None
+        )
     )
     if outcome == "busy" and attempt < AUTO_RETRY_MAX:
         # A send is with Foundry right now: this version goes after it.
@@ -93,22 +95,27 @@ async def _auto_send_async(sheet_id, author_id) -> str:
 
 
 @celery_app.task(name="app.tasks.foundry_tasks.auto_send_picture")
-def auto_send_picture(entry_id: str) -> str:
+def auto_send_picture(entry_id: str, author_id: str | None = None) -> str:
     """A linked character's new wiki picture becomes its Foundry portrait and
-    token (#1464). A picture that came from Foundry is never sent back."""
+    token (#1464), when *author_id* (who set it) may edit the character. A
+    picture that came from Foundry is never sent back."""
     import uuid
 
-    return asyncio.run(_auto_picture_async(uuid.UUID(entry_id)))
+    return asyncio.run(
+        _auto_picture_async(
+            uuid.UUID(entry_id), uuid.UUID(author_id) if author_id else None
+        )
+    )
 
 
-async def _auto_picture_async(entry_id) -> str:
+async def _auto_picture_async(entry_id, author_id) -> str:
     from app import redis_pool
     from app.database import task_session
     from app.services import foundry_sheets
 
     try:
         async with redis_pool.adhoc_client() as redis, task_session() as db:
-            return await foundry_sheets.auto_picture(db, redis, entry_id)
+            return await foundry_sheets.auto_picture(db, redis, entry_id, author_id)
     except Exception:  # noqa: BLE001
         logger.warning("Foundry picture update failed", exc_info=True)
         return "error"

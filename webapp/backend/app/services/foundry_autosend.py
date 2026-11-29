@@ -8,7 +8,9 @@ commit, by a worker task, so a save can never fail because of Foundry:
   (``foundry_sheets.auto_send``). A version Foundry itself caused (Update from
   Foundry, kind ``foundry``) never sends: in that commit the sheet is skipped.
 - **A wiki page's picture changing** (``LoreEntry.image_url``): a linked
-  character's actor gets the new portrait (``foundry_sheets.auto_picture``).
+  character's actor gets the new portrait (``foundry_sheets.auto_picture``),
+  only when the person who set it (``image_added_by_id``) may edit the
+  character.
 
 A rollback forgets what was noted. Enqueueing is best effort: a broker that is
 down costs the automatic send, never the save, and Send again still works.
@@ -53,7 +55,11 @@ def _note_pictures(session, _flush_context, _instances) -> None:
             continue
         history = _history(obj, "image_url")
         if history is not None and history.has_changes():
-            session.info.setdefault(_PICTURES, set()).add(obj.id)
+            # Who set it (the picture routes record it, #1181): the send is
+            # gated on that person being allowed to edit the character.
+            session.info.setdefault(_PICTURES, {})[obj.id] = getattr(
+                obj, "image_added_by_id", None
+            )
 
 
 def _history(obj, attr: str):
@@ -68,7 +74,7 @@ def _history(obj, attr: str):
 @event.listens_for(OrmSession, "after_commit")
 def _after_commit(session) -> None:
     sheets = session.info.pop(_SHEETS, None) or {}
-    pictures = session.info.pop(_PICTURES, None) or set()
+    pictures = session.info.pop(_PICTURES, None) or {}
     if not sheets and not pictures:
         return
     try:
@@ -85,9 +91,11 @@ def _after_commit(session) -> None:
             )
         except Exception:  # noqa: BLE001 - a broker hiccup costs the auto send only
             logger.warning("Foundry automatic send could not be queued")
-    for entry_id in pictures:
+    for entry_id, author_id in pictures.items():
+        if author_id is None:
+            continue  # nobody known to have set it: nothing goes
         try:
-            foundry_tasks.auto_send_picture.delay(str(entry_id))
+            foundry_tasks.auto_send_picture.delay(str(entry_id), str(author_id))
         except Exception:  # noqa: BLE001
             logger.warning("Foundry picture update could not be queued")
 

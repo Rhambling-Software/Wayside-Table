@@ -11,21 +11,29 @@ from __future__ import annotations
 import uuid
 from unittest.mock import patch
 
+import pytest
 from sqlalchemy import select
 
 from app.models.foundry import FoundryCommand
 from app.models.sheet import CharacterSheet
-from app.services import foundry_autosend, foundry_sheets
+from app.services import foundry_autosend, foundry_link, foundry_sheets
 from app.tasks import foundry_tasks
-from tests.sheets.test_foundry_sheets import (  # noqa: F401 - the redis fixture
+from tests.foundry.conftest import ClockedRedis
+from tests.sheets.test_foundry_sheets import (
     NOW,
     chosen,
     link_of,
     observe,
-    redis,
     setup,
     url,
 )
+
+
+@pytest.fixture
+def redis(monkeypatch):
+    fake = ClockedRedis()
+    monkeypatch.setattr(foundry_link, "redis_client", lambda: fake)
+    return fake
 
 
 async def _commands(db, **where):
@@ -79,7 +87,7 @@ async def test_a_broker_that_is_down_never_reaches_the_save(db):
 
 
 async def test_saving_a_sheet_notes_it(api, world, db, redis):
-    page, sheet, row, character = await chosen(db, world)
+    page, sheet, row, character = await chosen(db, world, level=1)
     db.sync_session.info.pop(foundry_autosend._SHEETS, None)
     sid = _sheet_id(sheet)
     s = await db.scalar(select(CharacterSheet).where(CharacterSheet.id == sid))
@@ -97,7 +105,7 @@ async def test_saving_a_sheet_notes_it(api, world, db, redis):
 async def test_a_hot_control_change_is_not_a_version_and_notes_nothing(
     api, world, db, redis
 ):
-    page, sheet, row, character = await chosen(db, world)
+    page, sheet, row, character = await chosen(db, world, level=1)
     sid = _sheet_id(sheet)
     s = await db.scalar(select(CharacterSheet).where(CharacterSheet.id == sid))
     dagger = next(e for e in s.entries if e["name"] == "Dagger")
@@ -128,15 +136,20 @@ async def test_a_hot_control_change_is_not_a_version_and_notes_nothing(
 async def test_a_linked_chosen_character_is_sent_and_waiting_ones_fold(
     db, world, redis
 ):
-    page, sheet, row, character = await chosen(db, world)
+    page, sheet, row, character = await chosen(db, world, level=1)
     author = world.users["priya"].id
     sid = _sheet_id(sheet)
     out = await foundry_sheets.auto_send(db, redis, sid, author, now=NOW)
     assert out == "queued"
     cmds = await _commands(db, kind="update_character")
-    assert len(cmds) == 1 and cmds[0].payload["document_id"] == character.foundry_document_id
+    assert (
+        len(cmds) == 1
+        and cmds[0].payload["document_id"] == character.foundry_document_id
+    )
     # a second version while the first still waits for the world: one command
-    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "coalesced"
+    assert (
+        await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "coalesced"
+    )
     assert len(await _commands(db, kind="update_character")) == 1
     # one already with Foundry: the next is tried later
     cmds[0].status = "sent"
@@ -145,7 +158,7 @@ async def test_a_linked_chosen_character_is_sent_and_waiting_ones_fold(
 
 
 async def test_nothing_new_sends_nothing(db, world, redis):
-    page, sheet, row, character = await chosen(db, world)
+    page, sheet, row, character = await chosen(db, world, level=1)
     author = world.users["priya"].id
     sid = _sheet_id(sheet)
     assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "queued"
@@ -154,7 +167,9 @@ async def test_nothing_new_sends_nothing(db, world, redis):
     link.last_push_hash = foundry_sheets.push_hash(cmd.payload)
     cmd.status = "done"
     await db.flush()
-    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "unchanged"
+    assert (
+        await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "unchanged"
+    )
     assert len(await _commands(db, kind="update_character")) == 1
 
 
@@ -172,7 +187,7 @@ async def test_never_a_first_send_or_one_before_the_choice(db, world, redis):
 
 
 async def test_an_old_module_gets_nothing(db, world, redis):
-    page, sheet, row, character = await chosen(db, world)
+    page, sheet, row, character = await chosen(db, world, level=1)
     row.module_version = "4.9.0"
     await db.flush()
     out = await foundry_sheets.auto_send(
@@ -235,17 +250,24 @@ async def test_send_again_ends_a_wait(api, world, db, redis):
 PICTURE = "https://pictures.example/ossian.png"
 
 
-async def _pictured(db, world, *, module="5.1.0-rc1"):
-    page, sheet, row, character = await chosen(db, world)
+async def _pictured(db, world, *, module="5.1.0-rc1", by="priya"):
+    """Ossian's page gets a picture, set by *by* (the routes record who)."""
+    page, sheet, row, character = await chosen(db, world, level=1)
     row.module_version = module
     page.image_url = PICTURE
+    page.image_added_by_id = world.users[by].id if by else None
     await db.flush()
     return page, row, character
 
 
+def _by(world, who="priya"):
+    return world.users[who].id
+
+
 async def test_a_new_picture_goes_to_the_portrait_and_token(db, world, redis):
     page, row, character = await _pictured(db, world)
-    assert await foundry_sheets.auto_picture(db, redis, page.id, now=NOW) == "queued"
+    out = await foundry_sheets.auto_picture(db, redis, page.id, _by(world), now=NOW)
+    assert out == "queued"
     (cmd,) = await _commands(db, kind="set_play")
     assert cmd.source_index == foundry_sheets.PICTURE_INDEX
     assert cmd.payload == {
@@ -259,16 +281,48 @@ async def test_a_new_picture_goes_to_the_portrait_and_token(db, world, redis):
     # replaced again before the world opens: still one
     page.image_url = "https://pictures.example/ossian-2.png"
     await db.flush()
-    assert await foundry_sheets.auto_picture(db, redis, page.id, now=NOW) == "coalesced"
+    out = await foundry_sheets.auto_picture(db, redis, page.id, _by(world), now=NOW)
+    assert out == "coalesced"
     (cmd,) = await _commands(db, kind="set_play")
     assert cmd.payload["picture"]["img"].endswith("ossian-2.png")
+
+
+async def test_a_gm_may_set_it_too(db, world, redis):
+    page, row, character = await _pictured(db, world, by="dana")
+    out = await foundry_sheets.auto_picture(db, redis, page.id, _by(world, "dana"))
+    assert out == "queued"
+
+
+async def test_someone_who_may_not_edit_the_character_sends_nothing(
+    db, world, redis
+):
+    """Marcus is a member who doesn't play Ossian and isn't a GM. A wiki page
+    can be open to direct edits by other members (D234), so he may be able to
+    change the page's picture, but that changes the page, never Foundry."""
+    page, row, character = await _pictured(db, world, by="marcus")
+    out = await foundry_sheets.auto_picture(db, redis, page.id, _by(world, "marcus"))
+    assert out == "no_access"
+    assert not await _commands(db, kind="set_play")
+
+
+async def test_a_change_nobody_is_known_to_have_made_sends_nothing(db, world, redis):
+    page, row, character = await _pictured(db, world, by=None)
+    assert await foundry_sheets.auto_picture(db, redis, page.id, None) == "no_author"
+    assert not await _commands(db, kind="set_play")
+    # and the hook doesn't even queue it
+    db.sync_session.info.pop(foundry_autosend._PICTURES, None)
+    page.image_url = "https://pictures.example/other.png"
+    await db.flush()
+    with patch.object(foundry_tasks.auto_send_picture, "delay") as delay:
+        foundry_autosend._after_commit(db.sync_session)
+    delay.assert_not_called()
 
 
 async def test_a_removed_picture_leaves_foundrys_alone(db, world, redis):
     page, row, character = await _pictured(db, world)
     page.image_url = None
     await db.flush()
-    assert await foundry_sheets.auto_picture(db, redis, page.id) == "removed"
+    assert await foundry_sheets.auto_picture(db, redis, page.id, _by(world)) == "removed"
     assert not await _commands(db, kind="set_play")
 
 
@@ -277,21 +331,23 @@ async def test_a_picture_brought_in_from_foundry_is_never_sent_back(db, world, r
     row.origin = "https://foundry.example:30000"
     page.image_source_url = "https://foundry.example:30000/worlds/w1/ossian.webp"
     await db.flush()
-    assert await foundry_sheets.auto_picture(db, redis, page.id) == "from_foundry"
+    out = await foundry_sheets.auto_picture(db, redis, page.id, _by(world))
+    assert out == "from_foundry"
     assert not await _commands(db, kind="set_play")
 
 
-async def test_a_picture_needs_the_new_module_and_a_chosen_link(db, world, redis):
+async def test_a_picture_needs_the_new_module(db, world, redis):
     page, row, character = await _pictured(db, world, module="5.0.0")
-    assert await foundry_sheets.auto_picture(db, redis, page.id) == "old_module"
+    out = await foundry_sheets.auto_picture(db, redis, page.id, _by(world))
+    assert out == "old_module"
     assert not await _commands(db, kind="set_play")
 
 
-async def test_a_page_picture_change_is_noted_for_after_the_commit(db, world, redis):
+async def test_a_page_picture_change_is_noted_with_who_set_it(db, world, redis):
     page, row, character = await _pictured(db, world)
     db.sync_session.info.pop(foundry_autosend._PICTURES, None)
     page.image_url = "https://pictures.example/new.png"
     await db.flush()
     with patch.object(foundry_tasks.auto_send_picture, "delay") as delay:
         foundry_autosend._after_commit(db.sync_session)
-    delay.assert_called_once_with(str(page.id))
+    delay.assert_called_once_with(str(page.id), str(_by(world)))
