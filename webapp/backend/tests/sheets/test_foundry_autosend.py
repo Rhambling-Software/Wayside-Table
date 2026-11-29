@@ -293,9 +293,7 @@ async def test_a_gm_may_set_it_too(db, world, redis):
     assert out == "queued"
 
 
-async def test_someone_who_may_not_edit_the_character_sends_nothing(
-    db, world, redis
-):
+async def test_someone_who_may_not_edit_the_character_sends_nothing(db, world, redis):
     """Marcus is a member who doesn't play Ossian and isn't a GM. A wiki page
     can be open to direct edits by other members (D234), so he may be able to
     change the page's picture, but that changes the page, never Foundry."""
@@ -305,9 +303,7 @@ async def test_someone_who_may_not_edit_the_character_sends_nothing(
     assert not await _commands(db, kind="set_play")
 
 
-async def test_a_change_replaced_since_by_someone_else_is_superseded(
-    db, world, redis
-):
+async def test_a_change_replaced_since_by_someone_else_is_superseded(db, world, redis):
     """Priya set a picture; before her run, Marcus (who may not edit Ossian)
     replaced it. Priya's run must not send Marcus's picture on her access,
     and Marcus's own run sends nothing either."""
@@ -346,7 +342,9 @@ async def test_a_removed_picture_leaves_foundrys_alone(db, world, redis):
     page, row, character = await _pictured(db, world)
     page.image_url = None
     await db.flush()
-    assert await foundry_sheets.auto_picture(db, redis, page.id, _by(world)) == "removed"
+    assert (
+        await foundry_sheets.auto_picture(db, redis, page.id, _by(world)) == "removed"
+    )
     assert not await _commands(db, kind="set_play")
 
 
