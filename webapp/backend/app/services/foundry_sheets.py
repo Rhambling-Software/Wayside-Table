@@ -33,6 +33,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import off_loop
 from app.foundry.adapters import dnd5e_character, pf2e_character
 from app.foundry.adapters import pf2e_character as C
 from app.models.campaign import CampaignMember, MemberRole
@@ -1533,11 +1534,12 @@ async def _read_in(
         if was_held and sheet_id is not None:
             # D374: Foundry's changes are on the sheet now, so the change made
             # here that waited for them goes (the unchanged check still holds).
-            _queue_auto_send(sheet_id, user.id)
+            await off_loop(_queue_auto_send, sheet_id, user.id)
     return out
 
 
 def _queue_auto_send(sheet_id: uuid.UUID, author_id: uuid.UUID) -> None:
+    """Publishes: call it through ``off_loop`` (#841)."""
     try:
         from app.tasks import foundry_tasks
 

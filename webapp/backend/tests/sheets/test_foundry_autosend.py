@@ -50,40 +50,85 @@ def _sheet_id(sheet) -> uuid.UUID:
 # ── The hook: noted in the transaction, queued after the commit ──────────────
 
 
+async def _note(db, sid, kind, author, *, linked=True):
+    async def _linked(_db, _entry):
+        return linked
+
+    with patch.object(foundry_autosend, "_is_linked", _linked):
+        await foundry_autosend.note_version(db, sid, uuid.uuid4(), kind, author)
+
+
+def _published(db):
+    """Run the after-commit hook and return what it published."""
+    with patch.object(foundry_autosend, "publish") as publish:
+        foundry_autosend._after_commit(db.sync_session)
+    return publish
+
+
 async def test_a_build_version_is_queued_after_the_commit(db):
     sid, author = uuid.uuid4(), uuid.uuid4()
-    foundry_autosend.note_version(db, sid, "save", author)
-    with patch.object(foundry_tasks.auto_send_sheet, "delay") as delay:
-        foundry_autosend._after_commit(db.sync_session)
-    delay.assert_called_once_with(str(sid), str(author))
+    await _note(db, sid, "save", author)
+    publish = _published(db)
+    publish.assert_called_once_with(
+        foundry_tasks.auto_send_sheet, str(sid), str(author)
+    )
+
+
+async def test_an_unlinked_character_is_never_noted(db):
+    await _note(db, uuid.uuid4(), "save", uuid.uuid4(), linked=False)
+    _published(db).assert_not_called()
 
 
 async def test_a_version_foundry_caused_never_sends_in_that_commit(db):
     sid, author = uuid.uuid4(), uuid.uuid4()
-    foundry_autosend.note_version(db, sid, "level_before", author)
-    foundry_autosend.note_version(db, sid, "foundry", author)
-    foundry_autosend.note_version(db, sid, "save", author)
-    other = uuid.uuid4()
-    foundry_autosend.note_version(db, other, "migration", author)
-    with patch.object(foundry_tasks.auto_send_sheet, "delay") as delay:
-        foundry_autosend._after_commit(db.sync_session)
-    delay.assert_not_called()
+    await _note(db, sid, "level_before", author)
+    await _note(db, sid, "foundry", author)
+    await _note(db, sid, "save", author)
+    await _note(db, uuid.uuid4(), "migration", author)
+    _published(db).assert_not_called()
 
 
 async def test_a_rollback_forgets_what_was_noted(db):
-    foundry_autosend.note_version(db, uuid.uuid4(), "save", uuid.uuid4())
+    await _note(db, uuid.uuid4(), "save", uuid.uuid4())
     foundry_autosend._after_rollback(db.sync_session)
-    with patch.object(foundry_tasks.auto_send_sheet, "delay") as delay:
-        foundry_autosend._after_commit(db.sync_session)
-    delay.assert_not_called()
+    _published(db).assert_not_called()
 
 
-async def test_a_broker_that_is_down_never_reaches_the_save(db):
-    foundry_autosend.note_version(db, uuid.uuid4(), "save", uuid.uuid4())
-    with patch.object(
-        foundry_tasks.auto_send_sheet, "delay", side_effect=RuntimeError("down")
-    ):
-        foundry_autosend._after_commit(db.sync_session)  # does not raise
+async def test_a_broker_that_is_down_never_reaches_the_save():
+    # No event loop in this thread: publish sends directly, and swallows.
+    import threading
+
+    errors = []
+
+    def run():
+        try:
+            with patch.object(
+                foundry_tasks.auto_send_sheet, "delay", side_effect=RuntimeError("down")
+            ):
+                foundry_autosend.publish(foundry_tasks.auto_send_sheet, "s", "a")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    t = threading.Thread(target=run)
+    t.start()
+    t.join()
+    assert errors == []
+
+
+async def test_under_a_loop_the_publish_leaves_the_loop():
+    import threading
+
+    seen = []
+    done = threading.Event()
+
+    def delay(*_args):
+        seen.append(threading.current_thread().name)
+        done.set()
+
+    with patch.object(foundry_tasks.auto_send_sheet, "delay", delay):
+        foundry_autosend.publish(foundry_tasks.auto_send_sheet, "s", "a")
+        assert done.wait(5)
+    assert seen and seen[0].startswith("qb-broker")
 
 
 async def test_saving_a_sheet_notes_it(api, world, db, redis):
@@ -333,9 +378,7 @@ async def test_a_change_nobody_is_known_to_have_made_sends_nothing(db, world, re
     db.sync_session.info.pop(foundry_autosend._PICTURES, None)
     page.image_url = "https://pictures.example/other.png"
     await db.flush()
-    with patch.object(foundry_tasks.auto_send_picture, "delay") as delay:
-        foundry_autosend._after_commit(db.sync_session)
-    delay.assert_not_called()
+    _published(db).assert_not_called()
 
 
 async def test_a_removed_picture_leaves_foundrys_alone(db, world, redis):
@@ -370,6 +413,6 @@ async def test_a_page_picture_change_is_noted_with_who_set_it(db, world, redis):
     db.sync_session.info.pop(foundry_autosend._PICTURES, None)
     page.image_url = "https://pictures.example/new.png"
     await db.flush()
-    with patch.object(foundry_tasks.auto_send_picture, "delay") as delay:
-        foundry_autosend._after_commit(db.sync_session)
-    delay.assert_called_once_with(str(page.id), str(_by(world)))
+    _published(db).assert_called_once_with(
+        foundry_tasks.auto_send_picture, str(page.id), str(_by(world))
+    )
