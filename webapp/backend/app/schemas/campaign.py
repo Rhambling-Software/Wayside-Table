@@ -237,6 +237,9 @@ class CampaignUpdate(BaseModel):
     # D204 (IS-461): levels by XP from the ledger, or by milestone. Absent
     # leaves it alone; null is refused (the column has no "unset").
     advancement: Literal["xp", "milestone"] | None = None
+    # D371: which D&D 5e rules the game uses. Absent leaves it alone; null is
+    # refused.
+    dnd5e_rules: Literal["2024", "2014"] | None = None
     audio_retention_mode: str | None = None
     audio_retention_days: int | None = Field(default=None, ge=1)
     transcript_retention_mode: str | None = None
@@ -272,6 +275,13 @@ class CampaignUpdate(BaseModel):
         # Runs only for a value the request sent: None is an explicit null.
         if v is None:
             raise ValueError("Say whether characters level by XP or by milestone.")
+        return v
+
+    @field_validator("dnd5e_rules")
+    @classmethod
+    def validate_dnd5e_rules(cls, v: str | None) -> str:
+        if v is None:
+            raise ValueError("Say whether the game uses the 2024 or the 2014 rules.")
         return v
 
     @field_validator("discord_webhook_url")
@@ -600,6 +610,8 @@ class CampaignResponse(BaseModel):
     narrative_style: str | None
     # D204: "xp" (from the campaign's XP ledger) or "milestone" (IS-461).
     advancement: str = "xp"
+    # D371: "2024" (SRD 5.2.1) or "2014" (SRD 5.1); read for a 5e campaign.
+    dnd5e_rules: str = "2024"
     recap_in_reminder: bool = True
     # D123: how many minutes before a session's confirmed start a recording
     # may begin (Settings → Recording, retention & AI).

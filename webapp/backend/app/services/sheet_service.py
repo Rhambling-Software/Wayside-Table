@@ -1267,7 +1267,9 @@ async def record_version(
     """
     now = now or utcnow()
     # #1464: a build change made here goes to Foundry after the commit.
-    foundry_autosend.note_version(db, sheet.id, kind, author_id)
+    await foundry_autosend.note_version(
+        db, sheet.id, sheet.lore_entry_id, kind, author_id
+    )
     last = await db.scalar(
         select(CharacterSheetVersion)
         .where(CharacterSheetVersion.sheet_id == sheet.id)

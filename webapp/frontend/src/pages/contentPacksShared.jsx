@@ -97,6 +97,24 @@ export function whatsInIt(counts) {
   return null;
 }
 
+/** D371: which D&D rules a 5e pack's content is from, as the row says it. */
+export const EDITION_LABELS = {
+  2024: "2024 rules",
+  2014: "2014 rules",
+  mixed: "2014 and 2024 rules mixed",
+};
+
+/**
+ * D371: a 5e pack whose rules aren't the campaign's is labelled, never
+ * blocked: the GM may want it anyway. Null when they match, or either is
+ * unknown.
+ */
+export function editionMismatch(packEdition, rules) {
+  if (!packEdition || !rules || packEdition === rules) return null;
+  const theirs = EDITION_LABELS[packEdition] ?? packEdition;
+  return `Not this campaign’s rules: it has the ${theirs}, and this campaign uses the ${EDITION_LABELS[rules]}.`;
+}
+
 export const onDay = (iso) => (iso ? formatZoned(iso, null, { day: "numeric", month: "long" }) : "");
 
 /**
@@ -154,12 +172,14 @@ export function Licence({ licence }) {
   );
 }
 
-export function PackRow({ pack, campaignId, admin, systemName, importer, turningOn, error, onRemove, onTurnOff, onTurnOn, turningOff, children }) {
+export function PackRow({ pack, campaignId, admin, systemName, importer, turningOn, error, onRemove, onTurnOff, onTurnOn, turningOff, rules = null, children }) {
   const status = STATUS[pack.status] ?? { label: pack.status, kind: "default" };
   const settled = pack.status === "active" || pack.status === "disabled";
   const licensed = Boolean(pack.licence?.name || pack.licence?.id);
   const what = whatsInIt(pack.counts);
   const system = systemName(pack.system_key) ?? "Unknown system";
+  const edition = pack.edition ? EDITION_LABELS[pack.edition] : null;
+  const mismatch = editionMismatch(pack.edition, rules);
 
   return (
     <li className={`pk${pack.status === "disabled" ? " pk--off" : ""}`} data-testid="pack-row">
@@ -171,6 +191,7 @@ export function PackRow({ pack, campaignId, admin, systemName, importer, turning
         </div>
         <div className="pk__meta">
           {system}
+          {edition && ` · ${edition}`}
           {pack.status === "importing" ? " · reading the file" : what ? ` · ${what}` : ""}
           {pack.status === "failed" && " · nothing imported"}
         </div>
@@ -184,6 +205,7 @@ export function PackRow({ pack, campaignId, admin, systemName, importer, turning
             <Icon name="warning" /> {pack.status_detail}
           </div>
         )}
+        {mismatch && <div className="pk__detail">{mismatch}</div>}
         {pack.status_detail && pack.status === "disabled" && (
           <div className="pk__detail">Turned off by an administrator: “{pack.status_detail}”</div>
         )}
@@ -263,7 +285,7 @@ export function TurnOffForm({ pack, onDone, onCancel }) {
 /* ── The list ─────────────────────────────────────────────────────────────── */
 
 /** `extra(pack)` renders under a row: Admin's sheet definitions of that pack (IS-430). */
-export function Loaded({ campaignId, admin, systemName, names, list, reload, extra }) {
+export function Loaded({ campaignId, admin, systemName, names, list, reload, extra, rules = null }) {
   const [fresh, setFresh] = useState({});
   const [removing, setRemoving] = useState(null);
   const [turningOff, setTurningOff] = useState(null);
@@ -277,7 +299,14 @@ export function Loaded({ campaignId, admin, systemName, names, list, reload, ext
   if (list.status === "done" && list.result !== last) setLast(list.result);
   const rows = list.status === "done" ? list.result : last;
 
-  const packs = useMemo(() => (rows ?? []).map((p) => fresh[p.id] ?? p), [rows, fresh]);
+  // D371: for a 5e campaign, the packs of its own rules come first; the
+  // order is otherwise the server's (by name), and nothing is hidden.
+  const packs = useMemo(() => {
+    const all = (rows ?? []).map((p) => fresh[p.id] ?? p);
+    if (!rules) return all;
+    const rank = (p) => (p.system_key === "dnd5e" && p.edition && p.edition !== rules ? 1 : 0);
+    return all.map((p, i) => [p, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([p]) => p);
+  }, [rows, fresh, rules]);
 
   // A pack over 2 MiB is read by a worker and comes back "importing"; it is
   // read again until it settles. Keyed on *which* packs are loading, so the
@@ -358,6 +387,7 @@ export function Loaded({ campaignId, admin, systemName, names, list, reload, ext
             campaignId={campaignId}
             admin={admin}
             systemName={systemName}
+            rules={pack.system_key === "dnd5e" ? rules : null}
             importer={pack.imported_by ? names[pack.imported_by] : null}
             turningOn={onId === pack.id}
             turningOff={turningOff === pack.id}

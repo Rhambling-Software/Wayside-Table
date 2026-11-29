@@ -215,6 +215,51 @@ def test_the_srd_5_2_1_view_of_a_raw_record():
     assert build_5e_starter.srd_2024_view(condition) is None
 
 
+def test_5e_starter_2014_edition_keeps_only_the_srd_5_1(out_dir: Path):
+    """D371: ``--edition 2014`` builds the SRD 5.1 starter, never mixed with
+    the 2024 rules, under its own key, name and notice."""
+    out = out_dir / "open5e-srd-2014.qbpack"
+    assert (
+        run(
+            build_5e_starter, OPEN5E_SOURCE, out, "--pin", "v9.9.9", "--edition", "2014"
+        )
+        == 0
+    )
+    manifest, records = read_pack(out)
+    assert {record["extra"]["document_key"] for record in records} == {"srd-2014"}
+    by_name = {record["name"]: record for record in records}
+    assert set(by_name) == {"Hollow Tallow Golem", "Old Tallowwood Club", "Mired"}
+    # The condition takes the SRD 5.1's own description, not the 2024 one.
+    assert by_name["Mired"]["body_md"] == "The older SRD's mud."
+    assert by_name["Old Tallowwood Club"]["slug"] == "tallowwood-club"
+
+    assert manifest["key"] == "open5e-srd-2014"
+    assert manifest["name"] == "D&D 5e SRD 5.1 (2014)"
+    assert manifest["source"]["documents"] == ["srd-2014"]
+    notice = manifest["licence"]["notice"]
+    assert "System Reference Document 5.1" in notice
+    assert "5.2.1" not in notice
+    assert manifest["withheld"][0]["documents"]["srd-2024"] >= 1
+
+
+def test_the_srd_5_1_view_of_a_condition():
+    condition = {
+        "key": "mired",
+        "name": "Mired",
+        "document": {"key": "core"},
+        "descriptions": [
+            {"desc": "Old.", "document": "srd-2014"},
+            {"desc": "New.", "document": "srd-2024"},
+        ],
+    }
+    assert build_5e_starter.srd_view(condition, "srd-2014") == {
+        "key": "srd-2014_mired",
+        "name": "Mired",
+        "desc": "Old.",
+        "document__key": "srd-2014",
+    }
+
+
 def test_the_api_itself_is_a_source():
     assert build_5e_starter.is_api_base("https://api.open5e.com/v2/")
     assert build_5e_starter.is_api_base("https://api.open5e.com/v2")
@@ -238,6 +283,8 @@ def test_5e_starter_manifest_carries_the_srd_attribution(out_dir: Path):
     assert manifest["publisher"] == "Wizards of the Coast LLC"
     assert manifest["source"]["pin"] == "v9.9.9"
     assert manifest["source"]["documents"] == ["srd-2024"]
+    assert manifest["key"] == "open5e-srd"
+    assert manifest["name"] == "D&D 5e SRD 5.2.1 (2024)"
 
     licence = manifest["licence"]
     assert licence["id"] == "cc-by-4.0"

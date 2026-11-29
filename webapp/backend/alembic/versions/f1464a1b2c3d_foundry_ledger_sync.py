@@ -13,7 +13,7 @@
   is remembered by keeping its row).
 
 Revision ID: f1464a1b2c3d
-Revises: e9007a1b2c3d
+Revises: d371a1b2c3d4
 Create Date: 2026-11-29
 
 **Downgrade** drops the table and the three columns; nothing else refers to
@@ -24,7 +24,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "f1464a1b2c3d"
-down_revision = "e9007a1b2c3d"
+down_revision = "d371a1b2c3d4"
 branch_labels = None
 depends_on = None
 

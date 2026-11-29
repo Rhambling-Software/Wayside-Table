@@ -12,8 +12,12 @@ commit, by a worker task, so a save can never fail because of Foundry:
   only when the person who set it (``image_added_by_id``) may edit the
   character.
 
-A rollback forgets what was noted. Enqueueing is best effort: a broker that is
-down costs the automatic send, never the save, and Send again still works.
+A rollback forgets what was noted. Only a character linked to a Foundry actor
+is noted at all, so an ordinary save (and the demo seed, which may not publish
+anything) queues nothing. Enqueueing is best effort and never runs on the event
+loop (#841): under an event loop the publish goes to ``app.enqueue``'s broker
+thread and is not awaited; a broker that is down costs the automatic send,
+never the save, and Send again still works.
 """
 
 from __future__ import annotations
@@ -35,15 +39,38 @@ _SHEETS = "qb_foundry_auto_sheets"
 _PICTURES = "qb_foundry_auto_pictures"
 
 
-def note_version(db, sheet_id: uuid.UUID, kind: str, author_id) -> None:
-    """Called by ``record_version``: remember the sheet for after the commit.
-    *db* is the AsyncSession (or a plain Session)."""
+async def note_version(
+    db, sheet_id: uuid.UUID, lore_entry_id, kind: str, author_id
+) -> None:
+    """Called by ``record_version``: remember the sheet for after the commit,
+    when its character is linked to a Foundry actor. *db* is the AsyncSession."""
+    if lore_entry_id is None or not await _is_linked(db, lore_entry_id):
+        return
     session = getattr(db, "sync_session", db)
     noted: dict = session.info.setdefault(_SHEETS, {})
     prior = noted.get(sheet_id)
     blocked = kind in FOUNDRY_KINDS or (prior is not None and prior[1])
     sends = kind in SENDING_KINDS or (prior is not None and prior[0])
     noted[sheet_id] = (sends, blocked, author_id or (prior[2] if prior else None))
+
+
+def _linked_query(lore_entry_id):
+    from sqlalchemy import select
+
+    from app.models.campaign_character import CampaignCharacter
+
+    return (
+        select(CampaignCharacter.id)
+        .where(
+            CampaignCharacter.lore_entry_id == lore_entry_id,
+            CampaignCharacter.foundry_document_id.is_not(None),
+        )
+        .limit(1)
+    )
+
+
+async def _is_linked(db, lore_entry_id) -> bool:
+    return (await db.scalar(_linked_query(lore_entry_id))) is not None
 
 
 @event.listens_for(OrmSession, "before_flush")
@@ -54,7 +81,11 @@ def _note_pictures(session, _flush_context, _instances) -> None:
         if not isinstance(obj, LoreEntry):
             continue
         history = _history(obj, "image_url")
-        if history is not None and history.has_changes():
+        if (
+            history is not None
+            and history.has_changes()
+            and session.scalar(_linked_query(obj.id)) is not None
+        ):
             # Who set it (the picture routes record it, #1181): the send is
             # gated on that person being allowed to edit the character.
             session.info.setdefault(_PICTURES, {})[obj.id] = getattr(
@@ -85,19 +116,39 @@ def _after_commit(session) -> None:
     for sheet_id, (sends, blocked, author_id) in sheets.items():
         if not sends or blocked:
             continue
-        try:
-            foundry_tasks.auto_send_sheet.delay(
-                str(sheet_id), str(author_id) if author_id else None
-            )
-        except Exception:  # noqa: BLE001 - a broker hiccup costs the auto send only
-            logger.warning("Foundry automatic send could not be queued")
+        queue_autosend_task(
+            foundry_tasks.auto_send_sheet,
+            str(sheet_id),
+            str(author_id) if author_id else None,
+        )
     for entry_id, author_id in pictures.items():
         if author_id is None:
             continue  # nobody known to have set it: nothing goes
+        queue_autosend_task(
+            foundry_tasks.auto_send_picture, str(entry_id), str(author_id)
+        )
+
+
+def queue_autosend_task(task, *args) -> None:
+    """``task.delay(*args)`` without blocking an event loop (#841): under a
+    running loop it goes to the broker thread and is not awaited; in a worker
+    (no loop) it is published directly. A failure is logged, never raised."""
+    import asyncio
+
+    def _deliver_autosend() -> None:
         try:
-            foundry_tasks.auto_send_picture.delay(str(entry_id), str(author_id))
-        except Exception:  # noqa: BLE001
-            logger.warning("Foundry picture update could not be queued")
+            task.delay(*args)
+        except Exception:  # noqa: BLE001 - a broker hiccup costs the auto send only
+            logger.warning("Foundry automatic send could not be queued")
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        _deliver_autosend()
+        return
+    from app.enqueue import _pool
+
+    loop.run_in_executor(_pool(), _deliver_autosend)
 
 
 @event.listens_for(OrmSession, "after_rollback")

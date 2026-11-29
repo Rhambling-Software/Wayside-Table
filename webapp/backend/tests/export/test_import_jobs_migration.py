@@ -35,7 +35,7 @@ def _module():
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (it moved here from
     ``tests/sheets/test_level_waiting_migration.py`` with ``d1054a2b3c4e``;
-    the head is now ``f1464a1b2c3d``, the party ledger and Foundry, #1464)."""
+    the head is now ``f1464a1b2c3d``, the party ledger and Foundry, #1464, which revises ``d371a1b2c3d4``)."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
