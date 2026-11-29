@@ -703,9 +703,11 @@ async def auto_picture(
     a picture that came from Foundry is never sent back.
 
     Only a picture set by someone who may edit the character (its player, a
-    GM) goes: the same gate as the automatic send. A wiki editor who isn't
-    one changes the page, not Foundry; a change nobody is known to have made
-    sends nothing."""
+    GM) goes: the same gate as the automatic send, checked against whoever
+    set the picture as it is now (``image_added_by_id``). A wiki editor who
+    isn't one changes the page, not Foundry; a change nobody is known to
+    have made sends nothing; a change already replaced by another is
+    ``superseded``."""
     from app.foundry.adapters.pf2e import safe_img
 
     now = now or utcnow()
@@ -730,7 +732,13 @@ async def auto_picture(
         return "pending"
     if _from_foundry(entry, ready.world):
         return "from_foundry"
-    user = await db.get(User, author_id) if author_id is not None else None
+    # The decision is about the picture as it is now, and whoever set *it*:
+    # if someone else has replaced it since this change, that change's own
+    # run decides, and this one sends nothing.
+    setter = getattr(entry, "image_added_by_id", None)
+    if author_id is not None and setter != author_id:
+        return "superseded"
+    user = await db.get(User, setter) if setter is not None else None
     if user is None:
         return "no_author"
     ctx = await _open_ctx(db, character.campaign_id, character, user)

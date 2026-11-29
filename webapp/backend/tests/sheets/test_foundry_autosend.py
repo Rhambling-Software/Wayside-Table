@@ -181,7 +181,7 @@ async def test_never_a_first_send_or_one_before_the_choice(db, world, redis):
     character = world.characters["Ossian Vale"]
     character.foundry_document_id = "3HEoe8SqQ0mhL4pv"
     await db.flush()
-    await observe(db, row, character, level=3)
+    await observe(db, row, character, level=1)
     assert await foundry_sheets.auto_send(db, redis, sid, author) == "pending"
     assert not await _commands(db)
 
@@ -302,6 +302,30 @@ async def test_someone_who_may_not_edit_the_character_sends_nothing(
     page, row, character = await _pictured(db, world, by="marcus")
     out = await foundry_sheets.auto_picture(db, redis, page.id, _by(world, "marcus"))
     assert out == "no_access"
+    assert not await _commands(db, kind="set_play")
+
+
+async def test_a_change_replaced_since_by_someone_else_is_superseded(
+    db, world, redis
+):
+    """Priya set a picture; before her run, Marcus (who may not edit Ossian)
+    replaced it. Priya's run must not send Marcus's picture on her access,
+    and Marcus's own run sends nothing either."""
+    page, row, character = await _pictured(db, world, by="priya")
+    page.image_url = "https://pictures.example/marcus.png"
+    page.image_added_by_id = _by(world, "marcus")
+    await db.flush()
+    out = await foundry_sheets.auto_picture(db, redis, page.id, _by(world))
+    assert out == "superseded"
+    out = await foundry_sheets.auto_picture(db, redis, page.id, _by(world, "marcus"))
+    assert out == "no_access"
+    assert not await _commands(db, kind="set_play")
+
+
+async def test_the_gate_is_on_the_setter_now_not_the_one_handed_in(db, world, redis):
+    """A run with no author handed in still checks whoever set the picture."""
+    page, row, character = await _pictured(db, world, by="marcus")
+    assert await foundry_sheets.auto_picture(db, redis, page.id, None) == "no_access"
     assert not await _commands(db, kind="set_play")
 
 
