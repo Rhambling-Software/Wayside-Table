@@ -1,0 +1,290 @@
+"""Character sheets and Foundry for D&D 5e (#1399, docs/design/foundry-dnd5e.md
+§5-§7), on the real service and routes.
+
+The discussions tests' Amberwake, made a 5e campaign with a paired dnd5e
+world: Priya plays Ossian Vale. The Foundry side is the stripped Wren fixture
+(tests/fixtures/foundry_dnd5e).
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+
+from app.models.foundry import FoundryCommand, FoundryLink, FoundryWorld
+from app.models.lore_entry import LoreEntry, LoreType
+from app.models.sheet import CharacterSheet, CharacterSheetVersion
+from app.services import (
+    foundry_link,
+    foundry_push,
+    foundry_sheets,
+    game_system_service,
+    sheet_definitions_service,
+    sheet_service,
+)
+from tests.foundry.conftest import ClockedRedis
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "foundry_dnd5e"
+NOW = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+
+
+def wren() -> dict:
+    return json.loads((FIXTURES / "wren3.json").read_text())
+
+
+@pytest.fixture
+def redis(monkeypatch):
+    fake = ClockedRedis()
+    monkeypatch.setattr(foundry_link, "redis_client", lambda: fake)
+    return fake
+
+
+async def setup(db, world, *, module_version="5.1.0-rc1"):
+    systems = await game_system_service.ensure_builtin_systems(db)
+    await sheet_definitions_service.ensure_builtin(db)
+    campaign = world.campaign
+    campaign.game_system_id = systems["dnd5e"].id
+    page = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.player_character,
+        title="Ossian Vale",
+        body="",
+    )
+    db.add(page)
+    await db.flush()
+    character = world.characters["Ossian Vale"]
+    character.lore_entry_id = page.id
+    row = FoundryWorld(
+        campaign_id=campaign.id,
+        world_id="w5e",
+        world_title="[test] 5e",
+        system_id="dnd5e",
+        system_version="6.0.6",
+        core_version="14.369",
+        module_version=module_version,
+        paired_by_user_id=world.users["dana"].id,
+    )
+    db.add(row)
+    await db.flush()
+    sheet = await sheet_service.create_sheet(
+        db,
+        campaign.id,
+        page.id,
+        world.users["dana"],
+        {
+            "data": {
+                "name": "Ossian Vale",
+                "level": 3,
+                "abilities.dex.score": 16,
+                "abilities.dex.save_prof": True,
+                "skills.stealth.prof": "proficient",
+                "spellcasting.ability": "wis",
+                "spellcasting.progression": "half",
+                "hp_levels": [{"level": 2, "method": "roll", "value": 7}],
+            },
+            "entries": [
+                {
+                    "field": "class",
+                    "kind": "class",
+                    "name": "Ranger",
+                    "fields": {"subclass": "Hunter"},
+                },
+                {"field": "species", "kind": "ancestry", "name": "Human"},
+                {
+                    "field": "inventory",
+                    "kind": "item",
+                    "name": "Longbow",
+                    "fields": {"qty": 1, "equipped": True},
+                },
+                {
+                    "field": "spells",
+                    "kind": "spell",
+                    "name": "Cure Wounds",
+                    "fields": {"prepared": True},
+                },
+            ],
+        },
+    )
+    await db.flush()
+    return page, sheet, row, character
+
+
+def url(world, character, tail):
+    return (
+        f"/api/campaigns/{world.campaign.id}/characters/{character.id}/foundry/{tail}"
+    )
+
+
+async def link_of(db, character):
+    return await db.scalar(
+        select(FoundryLink)
+        .where(
+            FoundryLink.source_id == character.id,
+            FoundryLink.source_type == "character_sheet",
+        )
+        .execution_options(populate_existing=True)
+    )
+
+
+async def test_a_5e_send_carries_the_class_its_hit_points_and_the_rules(
+    api, world, db, redis
+):
+    page, sheet, row, character = await setup(db, world)
+    state = (await api("priya", "GET", url(world, character, "sheet"))).json()
+    assert state["available"] is True and state["state"] == "none"
+    r = await api("priya", "POST", url(world, character, "send"), json={})
+    assert r.status_code == 202, r.text
+    cmd = await db.scalar(select(FoundryCommand))
+    p = cmd.payload
+    assert cmd.kind == "create_character"
+    assert p["system"] == "dnd5e" and p["rules"] == "2024"
+    assert p["class"]["name"] == "Ranger" and p["class"]["subclass"] == "Hunter"
+    assert p["class"]["hp"] == {"1": "max", "2": 7, "3": "avg"}
+    assert p["report_notes"] == [{"kind": "hp_average", "levels": [3]}]
+    assert p["document"]["system"]["abilities"]["dex"] == {"value": 16, "proficient": 1}
+    assert {i["name"]: i["type"] for i in p["items"]} == {
+        "Human": "race",
+        "Longbow": "item",
+        "Cure Wounds": "spell",
+    }
+    # The module reads back the 5e paths.
+    assert any(f["path"] == "system.abilities.dex.value" for f in p["read"]["paths"])
+
+
+async def test_the_campaigns_rules_edition_goes_with_the_send(api, world, db, redis):
+    page, sheet, row, character = await setup(db, world)
+    # Set by the campaign's settings (D371); read here as it would be.
+    world.campaign.dnd5e_rules = "2014"
+    assert foundry_sheets.rules_edition(world.campaign) == "2014"
+    r = await api("priya", "POST", url(world, character, "send"), json={})
+    assert r.status_code == 202, r.text
+    cmd = await db.scalar(select(FoundryCommand))
+    assert cmd.payload["rules"] == "2014"
+
+
+async def test_a_5e_send_needs_the_51_module(api, world, db, redis):
+    page, sheet, row, character = await setup(db, world, module_version="5.0.1")
+    state = (await api("priya", "GET", url(world, character, "sheet"))).json()
+    assert state["old_module"] is True
+    r = await api("priya", "POST", url(world, character, "send"), json={})
+    assert r.status_code == 409 and "Update the Quest Board module" in r.json()["detail"]
+    assert foundry_sheets.module_ok("5.0.1", "pf2e")
+    assert not foundry_sheets.module_ok("5.0.1", "dnd5e")
+    assert foundry_sheets.module_ok("5.1.0-rc1", "dnd5e")
+
+
+async def test_a_result_links_reports_and_the_pull_writes_play_state(
+    api, world, db, redis
+):
+    page, sheet, row, character = await setup(db, world)
+    await api("priya", "POST", url(world, character, "send"), json={})
+    cmd = await db.scalar(select(FoundryCommand))
+    done = await foundry_push.apply_result(
+        db,
+        cmd.campaign_id,
+        cmd.id,
+        {
+            "ok": True,
+            "result": {
+                "document_id": "WREN5E00000001",
+                "created": True,
+                "build": {"actor": wren()},
+                "missing": ["Invented Feat"],
+                "other_edition": ["Longbow"],
+            },
+        },
+        NOW,
+    )
+    await db.flush()
+    assert done.status == "done"
+    await db.refresh(character)
+    assert character.foundry_document_id == "WREN5E00000001"
+    link = await link_of(db, character)
+    assert link.baseline_hash == link.foundry_build_hash
+    assert link.foundry_build["system"] == "dnd5e"
+    state = (await api("priya", "GET", url(world, character, "sheet"))).json()
+    assert state["state"] == "linked"
+    kinds = {line["kind"]: line for line in state["report"]}
+    assert kinds["skipped"]["name"] == "Invented Feat"
+    assert kinds["other_edition"] == {
+        "kind": "other_edition",
+        "rules": "2014",
+        "names": ["Longbow"],
+    }
+    assert kinds["hp_average"]["levels"] == [3]
+
+    # The watch frame names the 5e paths.
+    frame = foundry_sheets.watch_frame(True, ["WREN5E00000001"], "dnd5e")
+    assert any(f["path"] == "statuses" for f in frame["play"]["paths"])
+
+    # The pull: hit points, a condition and a death save, no version.
+    sheet_id = uuid.UUID(str(sheet["id"]))
+    versions = len(
+        (
+            await db.scalars(
+                select(CharacterSheetVersion).where(
+                    CharacterSheetVersion.sheet_id == sheet_id
+                )
+            )
+        ).all()
+    )
+    actor = wren()
+    actor["system"]["attributes"]["hp"] = {"value": 12, "temp": 3, "max": 28}
+    actor["system"]["attributes"]["death"] = {"success": 1, "failure": 0}
+    actor["statuses"] = ["poisoned"]
+    received, written = await foundry_sheets.apply_play(
+        db,
+        row.campaign_id,
+        row.id,
+        {"actors": [{"id": "WREN5E00000001", "actor": actor}]},
+        NOW,
+        system_key="dnd5e",
+    )
+    assert (received, written) == (1, 1)
+    after = await db.scalar(
+        select(CharacterSheet)
+        .where(CharacterSheet.id == sheet_id)
+        .execution_options(populate_existing=True)
+    )
+    assert after.resources["hp"]["current"] == 12 and after.resources["hp"]["temp"] == 3
+    assert after.resources["conditions"]["poisoned"]["value"] == 1
+    track = after.resources["death_saves.successes"]
+    assert track == 1 or track.get("value") == 1
+    assert (
+        len(
+            (
+                await db.scalars(
+                    select(CharacterSheetVersion).where(
+                        CharacterSheetVersion.sheet_id == sheet_id
+                    )
+                )
+            ).all()
+        )
+        == versions
+    )
+
+
+async def test_a_pf2e_world_never_takes_a_5e_campaigns_characters(
+    api, world, db, redis
+):
+    page, sheet, row, character = await setup(db, world)
+    row.system_id = "pf2e"
+    await db.flush()
+    r = await api("priya", "POST", url(world, character, "send"), json={})
+    assert r.status_code == 409
+    assert (
+        await foundry_sheets.store_build(
+            db,
+            row.campaign_id,
+            row.id,
+            {"id": "X", "actor": wren()},
+            NOW,
+            system_key="swade",
+        )
+        is False
+    )

@@ -398,14 +398,18 @@ Hooks.once("ready", () => {
     // With { prefix: true }, an entry whose name starts with the name and a
     // space also matches ("Thief Racket" for a subclass "Thief"), an exact
     // name first.
+    // With { type }, only an entry of that item type (or one of those) counts:
+    // dnd5e's origins24 holds species, backgrounds and their features (#1399).
     findInPack: async (packId, name, opts = {}) => {
       const pack = game.packs.get(packId);
       if (!pack) return null;
       const norm = (s) => String(s ?? "").replace(/[’‘]/g, "'").trim().toLowerCase();
       const want = norm(name);
-      const index = await pack.getIndex();
-      for (const e of index) if (norm(e.name) === want) return e._id;
-      if (opts.prefix) for (const e of index) if (norm(e.name).startsWith(`${want} `)) return e._id;
+      const types = opts.type ? [].concat(opts.type) : null;
+      const index = types ? await pack.getIndex({ fields: ["type"] }) : await pack.getIndex();
+      const ok = (e) => !types || types.includes(e.type);
+      for (const e of index) if (ok(e) && norm(e.name) === want) return e._id;
+      if (opts.prefix) for (const e of index) if (ok(e) && norm(e.name).startsWith(`${want} `)) return e._id;
       return null;
     },
   });
@@ -549,6 +553,9 @@ Hooks.once("ready", () => {
   Hooks.on("updateActor", (actor, change) => characters.onUpdateActor(actor, change));
   for (const hook of ["createItem", "updateItem", "deleteItem"]) {
     Hooks.on(hook, (item) => characters.onItem(item));
+  }
+  for (const hook of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"]) {
+    Hooks.on(hook, (effect) => characters.onEffect(effect));
   }
   Hooks.on("deleteActor", (actor) => characters.onDeleteActor(actor));
   Hooks.on("createChatMessage", (message) => play.onChat(message));

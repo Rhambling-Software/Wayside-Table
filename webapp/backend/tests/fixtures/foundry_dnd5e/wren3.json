@@ -1,0 +1,490 @@
+{
+ "name": "[test] Wren Ashby",
+ "system": {
+  "abilities": {
+   "str": {
+    "value": 12,
+    "proficient": 1
+   },
+   "dex": {
+    "value": 16,
+    "proficient": 1
+   },
+   "con": {
+    "value": 14,
+    "proficient": 0
+   },
+   "int": {
+    "value": 10,
+    "proficient": 0
+   },
+   "wis": {
+    "value": 14,
+    "proficient": 0
+   },
+   "cha": {
+    "value": 8,
+    "proficient": 0
+   }
+  },
+  "skills": {
+   "acr": {
+    "value": 0
+   },
+   "ani": {
+    "value": 0
+   },
+   "arc": {
+    "value": 0
+   },
+   "ath": {
+    "value": 0
+   },
+   "dec": {
+    "value": 0
+   },
+   "his": {
+    "value": 0
+   },
+   "ins": {
+    "value": 0
+   },
+   "itm": {
+    "value": 0
+   },
+   "inv": {
+    "value": 0
+   },
+   "med": {
+    "value": 0
+   },
+   "nat": {
+    "value": 0
+   },
+   "prc": {
+    "value": 1
+   },
+   "prf": {
+    "value": 0
+   },
+   "per": {
+    "value": 0
+   },
+   "rel": {
+    "value": 0
+   },
+   "slt": {
+    "value": 0
+   },
+   "ste": {
+    "value": 1
+   },
+   "sur": {
+    "value": 1
+   }
+  },
+  "traits": {
+   "size": "med",
+   "languages": {
+    "value": [
+     "common",
+     "elvish"
+    ],
+    "custom": ""
+   },
+   "weaponProf": {
+    "value": [
+     "sim",
+     "mar"
+    ]
+   },
+   "armorProf": {
+    "value": [
+     "lgt",
+     "med",
+     "shl"
+    ]
+   }
+  },
+  "attributes": {
+   "spellcasting": "wis",
+   "movement": {
+    "speeds": {
+     "walk": 30
+    }
+   },
+   "hp": {
+    "value": 28,
+    "temp": 0,
+    "max": 28
+   },
+   "death": {
+    "success": 0,
+    "failure": 0
+   },
+   "inspiration": false,
+   "exhaustion": 0
+  },
+  "details": {
+   "level": 3
+  },
+  "spells": {
+   "spell1": {
+    "value": 3,
+    "max": 3
+   }
+  }
+ },
+ "items": [
+  {
+   "_id": "6Rjp7Pl2dPV3bZih",
+   "name": "Human",
+   "type": "race",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.origins24.Item.phbspHuman000000"
+   },
+   "system": {
+    "identifier": "human",
+    "type": {
+     "value": "humanoid"
+    }
+   }
+  },
+  {
+   "_id": "49IXfSy4qMZPKZa8",
+   "name": "Soldier",
+   "type": "background",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.origins24.Item.phbbgSoldier0000"
+   },
+   "system": {
+    "identifier": "soldier"
+   }
+  },
+  {
+   "_id": "3vxkB3nEY7idNgns",
+   "name": "Ranger",
+   "type": "class",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.classes24.Item.phbrgrRanger0000"
+   },
+   "system": {
+    "identifier": "ranger",
+    "levels": 3,
+    "spellcasting": {
+     "progression": "half",
+     "ability": "wis"
+    }
+   }
+  },
+  {
+   "_id": "xqDNXo7cxjljRgjk",
+   "name": "Hunter",
+   "type": "subclass",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.classes24.Item.phbrgrHunter0000"
+   },
+   "system": {
+    "identifier": "hunter",
+    "classIdentifier": "ranger",
+    "spellcasting": {
+     "progression": "none",
+     "ability": ""
+    }
+   }
+  },
+  {
+   "_id": "NJs1Aftq4aRkqk6R",
+   "name": "Longbow",
+   "type": "weapon",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.equipment24.Item.phbwepLongbow000"
+   },
+   "system": {
+    "identifier": "longbow",
+    "type": {
+     "value": "martialR"
+    },
+    "quantity": 1,
+    "equipped": false,
+    "attuned": false
+   }
+  },
+  {
+   "_id": "9TMKltXQsDy0Zoq1",
+   "name": "Shortsword",
+   "type": "weapon",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.equipment24.Item.phbwepShortsword"
+   },
+   "system": {
+    "identifier": "shortsword",
+    "type": {
+     "value": "martialM"
+    },
+    "quantity": 1,
+    "equipped": false,
+    "attuned": false
+   }
+  },
+  {
+   "_id": "RDtLctZM88EwRjdV",
+   "name": "Studded Leather Armor",
+   "type": "equipment",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.equipment24.Item.phbarmStuddedLea"
+   },
+   "system": {
+    "identifier": "studded-leather-armor",
+    "type": {
+     "value": "light"
+    },
+    "quantity": 1,
+    "equipped": false,
+    "attuned": false
+   }
+  },
+  {
+   "_id": "g1uNk4vqmUTcUTkX",
+   "name": "Arrows",
+   "type": "consumable",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.equipment24.Item.phbamoArrows0000"
+   },
+   "system": {
+    "identifier": "arrows",
+    "type": {
+     "value": "ammo"
+    },
+    "quantity": 20,
+    "equipped": false,
+    "attuned": false
+   }
+  },
+  {
+   "_id": "bgLmF7vBRLGe4vh8",
+   "name": "Potion of Healing",
+   "type": "consumable",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.equipment24.Item.dmgPotionOfHeali"
+   },
+   "system": {
+    "identifier": "potion-of-healing",
+    "type": {
+     "value": "potion"
+    },
+    "quantity": 1,
+    "equipped": false,
+    "attuned": false
+   }
+  },
+  {
+   "_id": "3OMUFB4XpkGDLFSL",
+   "name": "Explorer's Pack",
+   "type": "container",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.equipment24.Item.phbagExplorersPa"
+   },
+   "system": {
+    "identifier": "explorers-pack",
+    "quantity": 1,
+    "equipped": false,
+    "attuned": false
+   }
+  },
+  {
+   "_id": "d44jbNm3JiaqW716",
+   "name": "Hunter's Mark",
+   "type": "spell",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.spells24.Item.phbsplHuntersMar"
+   },
+   "system": {
+    "identifier": "hunters-mark",
+    "level": 1,
+    "method": "spell",
+    "prepared": 0
+   }
+  },
+  {
+   "_id": "5DkQw1eanYbXFYdl",
+   "name": "Cure Wounds",
+   "type": "spell",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.spells24.Item.phbsplCureWounds"
+   },
+   "system": {
+    "identifier": "cure-wounds",
+    "level": 1,
+    "method": "spell",
+    "prepared": 0
+   }
+  },
+  {
+   "_id": "8jDHhxPRQNCZpcUx",
+   "name": "Goodberry",
+   "type": "spell",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.spells24.Item.phbsplGoodberry0"
+   },
+   "system": {
+    "identifier": "goodberry",
+    "level": 1,
+    "method": "spell",
+    "prepared": 0
+   }
+  },
+  {
+   "_id": "BfUTRqbMNguAn7Qa",
+   "name": "Spellcasting",
+   "type": "feat",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.classes24.Item.phbrgrSpellcasti"
+   },
+   "system": {
+    "identifier": "spellcasting",
+    "type": {
+     "value": "class"
+    }
+   },
+   "flags": {
+    "dnd5e": {
+     "advancementOrigin": "3vxkB3nEY7idNgns.R77BAIzMfcPq0urg"
+    }
+   }
+  },
+  {
+   "_id": "gFMusiEf8VED8iNu",
+   "name": "Favored Enemy",
+   "type": "feat",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.classes24.Item.phbrgrFavoredEne"
+   },
+   "system": {
+    "identifier": "favored-enemy",
+    "type": {
+     "value": "class"
+    }
+   },
+   "flags": {
+    "dnd5e": {
+     "advancementOrigin": "3vxkB3nEY7idNgns.R77BAIzMfcPq0urg"
+    }
+   }
+  },
+  {
+   "_id": "Q213hy6m0D4NXXhC",
+   "name": "Weapon Mastery",
+   "type": "feat",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.classes24.Item.phbrgrWeaponMast"
+   },
+   "system": {
+    "identifier": "weapon-mastery",
+    "type": {
+     "value": "class"
+    }
+   },
+   "flags": {
+    "dnd5e": {
+     "advancementOrigin": "3vxkB3nEY7idNgns.R77BAIzMfcPq0urg"
+    }
+   }
+  },
+  {
+   "_id": "tp8UqGIH048Qn5gl",
+   "name": "Hunter's Mark",
+   "type": "spell",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.spells24.Item.phbsplHuntersMar"
+   },
+   "system": {
+    "identifier": "hunters-mark",
+    "level": 1,
+    "method": "spell",
+    "prepared": 0
+   },
+   "flags": {
+    "dnd5e": {
+     "cachedFor": ".Item.gFMusiEf8VED8iNu.Activity.18OW4UKZ5cSPPLhC"
+    }
+   }
+  },
+  {
+   "_id": "O1wVvxjj3CsGlhSQ",
+   "name": "Fighting Style",
+   "type": "feat",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.classes24.Item.phbrgrFightingSt"
+   },
+   "system": {
+    "identifier": "fighting-style",
+    "type": {
+     "value": "class"
+    }
+   },
+   "flags": {
+    "dnd5e": {
+     "advancementOrigin": "3vxkB3nEY7idNgns.0XJhkNDTm9P3K5n3"
+    }
+   }
+  },
+  {
+   "_id": "K3UOkJvlh1RZ9YvA",
+   "name": "Deft Explorer",
+   "type": "feat",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.classes24.Item.phbrgrDeftExplor"
+   },
+   "system": {
+    "identifier": "deft-explorer",
+    "type": {
+     "value": "class"
+    }
+   },
+   "flags": {
+    "dnd5e": {
+     "advancementOrigin": "3vxkB3nEY7idNgns.0XJhkNDTm9P3K5n3"
+    }
+   }
+  },
+  {
+   "_id": "lzIIGMIX7MnPMPhn",
+   "name": "Hunter's Lore",
+   "type": "feat",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.classes24.Item.phbrgrHuntersLor"
+   },
+   "system": {
+    "identifier": "hunters-lore",
+    "type": {
+     "value": "class"
+    }
+   },
+   "flags": {
+    "dnd5e": {
+     "advancementOrigin": "xqDNXo7cxjljRgjk.wacj6x75L5ZaZUky"
+    }
+   }
+  },
+  {
+   "_id": "5ECgcuXwSV7jSYUx",
+   "name": "Hunter's Prey",
+   "type": "feat",
+   "_stats": {
+    "compendiumSource": "Compendium.dnd5e.classes24.Item.phbrgrHuntersPre"
+   },
+   "system": {
+    "identifier": "hunters-prey",
+    "type": {
+     "value": "class"
+    }
+   },
+   "flags": {
+    "dnd5e": {
+     "advancementOrigin": "xqDNXo7cxjljRgjk.wacj6x75L5ZaZUky"
+    }
+   }
+  }
+ ]
+}

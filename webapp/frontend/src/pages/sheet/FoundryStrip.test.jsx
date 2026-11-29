@@ -194,6 +194,30 @@ test("what a send couldn't find in Foundry's compendium is listed", async () => 
   expect(await screen.findByText(SAYS.notSent("Homebrew Feat, Lucky Charm"))).toBeInTheDocument();
 });
 
+test("a D&D send says what came from the other rules and which hit points were averaged", async () => {
+  ask({
+    state: "linked",
+    can_send: true,
+    connected: true,
+    report: [
+      { kind: "other_edition", rules: "2014", names: ["Longbow", "Goodberry"] },
+      { kind: "hp_average", levels: [3, 4, 5] },
+    ],
+  });
+  draw();
+  expect(await screen.findByText(SAYS.otherEdition("2014", "Longbow, Goodberry"))).toBeInTheDocument();
+  expect(screen.getByText("Hit points for levels 3, 4 and 5 used the class average.")).toBeInTheDocument();
+  expect(SAYS.hpAverage([2])).toBe("Hit points for level 2 used the class average.");
+});
+
+test("D&D lines read as a person would say them", () => {
+  expect(lineText({ kind: "value", path: "abilities.dex.score", from: 14, to: 16 })).toBe("Dexterity: 14 → 16");
+  expect(lineText({ kind: "value", path: "abilities.dex.save_prof", from: false, to: true })).toBe("Dexterity saving throw: Not proficient → Proficient");
+  expect(lineText({ kind: "value", path: "skills.sleight_of_hand.prof", from: "none", to: "expertise" })).toBe("Sleight of hand: None → Expertise");
+  expect(lineText({ kind: "added", field: "species", name: "Human" })).toBe("Species added: Human");
+  expect(noteText("kept:species")).toBe(SAYS.notes.kept("species"));
+});
+
 test("a send waiting while the world is open doesn't say it waits for a GM", async () => {
   ask({ state: "linked", can_send: true, connected: true, waiting: true });
   draw();

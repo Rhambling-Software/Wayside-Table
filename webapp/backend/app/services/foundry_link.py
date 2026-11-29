@@ -1074,12 +1074,15 @@ class FoundrySession:
             if (
                 ready.world is None
                 or ready.mismatch
-                or ready.system_key != "pf2e"
-                or not foundry_sheets.module_ok(ready.world.module_version)
+                or foundry_sheets.module_for(ready.system_key) is None
+                or ready.world.system_id != ready.system_key
+                or not foundry_sheets.module_ok(
+                    ready.world.module_version, ready.system_key
+                )
             ):
                 return None
             ids = await foundry_sheets.watched_ids(db, ident.campaign_id)
-            return foundry_sheets.watch_frame(True, ids)
+            return foundry_sheets.watch_frame(True, ids, ready.system_key)
 
     async def _send_watch(self, ident: _Ident) -> None:
         """Holder only: tell the module which linked actors to watch and which
@@ -1118,17 +1121,28 @@ class FoundrySession:
                 ready.world is None
                 or ready.world.id != tok.world_id
                 or ready.mismatch
-                or ready.system_key != "pf2e"
+                or foundry_sheets.module_for(ready.system_key) is None
+                or ready.world.system_id != ready.system_key
             ):
                 return None
             now = self._now()
             if name == "character_build":
                 out = await foundry_sheets.store_build(
-                    db, ident.campaign_id, tok.world_id, data, now
+                    db,
+                    ident.campaign_id,
+                    tok.world_id,
+                    data,
+                    now,
+                    system_key=ready.system_key,
                 )
             elif name == "character_play":
                 received, written = await foundry_sheets.apply_play(
-                    db, ident.campaign_id, tok.world_id, data, now
+                    db,
+                    ident.campaign_id,
+                    tok.world_id,
+                    data,
+                    now,
+                    system_key=ready.system_key,
                 )
                 out = f"{received}/{written}"
             else:

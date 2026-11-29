@@ -73,9 +73,16 @@ export const SAYS = {
   },
   // #1440: what a send couldn't take.
   notSent: (names) => `Not found in Foundry’s compendium, so not sent: ${names}.`,
+  // #1399: a D&D send. D371: what was found only in the other rules edition;
+  // D372: the levels whose hit points were the class's average.
+  otherEdition: (rules, names) => `Found only in the ${rules} rules, and sent from there: ${names}.`,
+  hpAverage: (levels) =>
+    levels.length === 1
+      ? `Hit points for level ${levels[0]} used the class average.`
+      : `Hit points for levels ${levels.slice(0, -1).join(", ")} and ${levels.at(-1)} used the class average.`,
 };
 
-const SINGLE_WORDS = { ancestry: "ancestry", heritage: "heritage", background: "background", class: "class", deity: "deity" };
+const SINGLE_WORDS = { ancestry: "ancestry", heritage: "heritage", background: "background", class: "class", deity: "deity", species: "species" };
 
 /** A note key from the server, as a person reads it; unknown keys say nothing. */
 export function noteText(key) {
@@ -90,7 +97,8 @@ export const POLL_FOR_MS = 30000;
 /** One line of a diff, as a person reads it. */
 export function lineText(line) {
   if (line.kind === "value") {
-    const show = /\.rank$/.test(String(line.path)) ? rankOf : shown;
+    const path = String(line.path);
+    const show = /\.rank$/.test(path) ? rankOf : /\.save_prof$/.test(path) ? saveOf : /^skills\.\w+\.prof$/.test(path) ? profOf : shown;
     return `${labelOf(line.path)}: ${show(line.from)} → ${show(line.to)}`;
   }
   if (line.kind === "added") return `${listOf(line.field)} added: ${line.name}`;
@@ -102,6 +110,10 @@ export function lineText(line) {
 const shown = (v) => (v === null || v === undefined ? "none" : Array.isArray(v) ? v.join(", ") : String(v));
 const RANKS = ["Untrained", "Trained", "Expert", "Master", "Legendary"];
 const rankOf = (v) => (Number.isInteger(v) && RANKS[v] ? RANKS[v] : shown(v));
+// D&D 5e (#1399): a save is proficient or not; a skill none, proficient or expertise.
+const saveOf = (v) => (v === true ? "Proficient" : v === false ? "Not proficient" : shown(v));
+const PROFS = { none: "None", proficient: "Proficient", expertise: "Expertise" };
+const profOf = (v) => PROFS[v] ?? shown(v);
 const ABILITY_WORDS = { str: "Strength", dex: "Dexterity", con: "Constitution", int: "Intelligence", wis: "Wisdom", cha: "Charisma" };
 const PROFICIENCY_WORDS = {
   unarmored: "Unarmored defense",
@@ -124,8 +136,14 @@ const LABELS = {
 const labelOf = (path) => {
   const p = String(path);
   if (LABELS[p]) return LABELS[p];
-  let m = /^abilities\.(\w+)\.(mod|partial)$/.exec(p);
-  if (m && ABILITY_WORDS[m[1]]) return m[2] === "partial" ? `${ABILITY_WORDS[m[1]]} (partial boost)` : ABILITY_WORDS[m[1]];
+  let m = /^abilities\.(\w+)\.(mod|partial|score|save_prof)$/.exec(p);
+  if (m && ABILITY_WORDS[m[1]]) {
+    if (m[2] === "partial") return `${ABILITY_WORDS[m[1]]} (partial boost)`;
+    if (m[2] === "save_prof") return `${ABILITY_WORDS[m[1]]} saving throw`;
+    return ABILITY_WORDS[m[1]];
+  }
+  m = /^skills\.(\w+)\.prof$/.exec(p);
+  if (m) return m[1].replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
   m = /^proficiency\.(\w+)\.rank$/.exec(p);
   if (m) return PROFICIENCY_WORDS[m[1]] ?? `${m[1].replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase())} proficiency`;
   m = /^(skills|saves)\.(\w+)\.rank$/.exec(p);
@@ -138,7 +156,7 @@ const labelOf = (path) => {
     .replace(/[._]/g, " ")
     .replace(/^\w/, (c) => c.toUpperCase());
 };
-const LISTS = { feats: "Feats", class_features: "Class features", inventory: "Items", spells: "Spells", cantrips: "Cantrips", focus_spells: "Focus spells" };
+const LISTS = { feats: "Feats", class_features: "Class features", inventory: "Items", spells: "Spells", cantrips: "Cantrips", focus_spells: "Focus spells", class: "Class", species: "Species", background: "Background" };
 const listOf = (field) => LISTS[field] ?? "Rows";
 
 /**
@@ -374,6 +392,8 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
 
   const linked = state.state === "linked" || state.state === "differs";
   const notSent = (state.report ?? []).filter((r) => r.kind === "skipped" && r.name).map((r) => r.name);
+  const otherEdition = (state.report ?? []).find((r) => r.kind === "other_edition" && Array.isArray(r.names) && r.names.length);
+  const hpAverage = (state.report ?? []).find((r) => r.kind === "hp_average" && Array.isArray(r.levels) && r.levels.length);
   const sendLabel = busy === "send" || state.waiting ? SAYS.sending : SAYS.send;
   return (
     <section className="cs-foundry" aria-label="Foundry">
@@ -395,6 +415,8 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
       {linked && !state.connected ? <p className="cs-foundry__fine">{SAYS.controlsClosed}</p> : null}
       {state.waiting && !busy && !state.connected ? <p className="cs-foundry__fine">{SAYS.waiting}</p> : null}
       {linked && notSent.length ? <p className="cs-foundry__fine">{SAYS.notSent(notSent.join(", "))}</p> : null}
+      {linked && otherEdition ? <p className="cs-foundry__fine">{SAYS.otherEdition(otherEdition.rules, otherEdition.names.join(", "))}</p> : null}
+      {linked && hpAverage ? <p className="cs-foundry__fine">{SAYS.hpAverage(hpAverage.levels)}</p> : null}
       {notice && !state.waiting ? (
         <p role="status" className="cs-foundry__fine">
           {notice}

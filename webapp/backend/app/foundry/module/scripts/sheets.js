@@ -11,6 +11,7 @@
 
 import { Refused, FLAG_SCOPE } from "./apply.js";
 import { checkSpec } from "./character.js";
+import { createDnd5eApplier } from "./sheets5e.js";
 
 const ID_RE = /^[A-Za-z0-9]{1,64}$/;
 const PACK_RE = /^[a-z0-9_-]+\.[a-z0-9_-]+$/i;
@@ -498,10 +499,19 @@ export function createCharacterApplier(deps) {
     return ref(target, { duplicate: false, created: false, from_compendium: false });
   }
 
+  // A dnd5e character (#1399) has its own applier: no prompts to answer, but
+  // features and hit points to grant by hand.
+  let dnd5e = null;
+
   return {
     async run(id, kind, payload) {
       if (kind === "set_play") return setPlay(payload);
       if (payload.read !== undefined && !checkSpec(payload.read)) throw new Refused("invalid", "The read request is malformed.");
+      if (payload?.system === "dnd5e") {
+        dnd5e ??= createDnd5eApplier(deps);
+        return dnd5e.run(id, kind, payload);
+      }
+      if (payload?.system !== undefined && payload.system !== "pf2e") throw new Refused("not_allowed", "That game system's characters are not supported.");
       return kind === "create_character" ? create(id, payload) : update(id, payload);
     },
   };
