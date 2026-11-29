@@ -318,14 +318,17 @@ async def _compendium_refs(
     out: dict[str, dict[str, Any]] = {}
     if not ids:
         return out
-    for rid, source_ref, extra in await db.execute(
+    for rid, rname, source_ref, extra in await db.execute(
         select(
-            ReferenceEntry.id, ReferenceEntry.source_ref, ReferenceEntry.extra
+            ReferenceEntry.id,
+            ReferenceEntry.name,
+            ReferenceEntry.source_ref,
+            ReferenceEntry.extra,
         ).where(ReferenceEntry.id.in_(ids))
     ):
         comp = C.compendium_for_item(source_ref)
         ftype = (extra or {}).get("foundry_type")
-        out[str(rid)] = {"compendium": comp, "foundry_type": ftype}
+        out[str(rid)] = {"compendium": comp, "foundry_type": ftype, "name": rname}
     return out
 
 
@@ -376,7 +379,9 @@ async def _payload(
             {
                 "id": r.get("id"),
                 "field": r.get("field"),
-                "name": r.get("name"),
+                # A row linked to a rules record keeps no name of its own
+                # when it is the record's: the record's is the row's.
+                "name": r.get("name") or ref.get("name"),
                 "fields": r.get("fields") or {},
                 "runes": ((r.get("overrides") or {}).get("runes") or None),
                 "compendium": ref.get("compendium"),

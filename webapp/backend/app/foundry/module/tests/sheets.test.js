@@ -31,6 +31,7 @@ function world({ compendium = {}, packs = {} } = {}) {
     readBuild: (a, spec) => ({ actor: { name: a.name, spec: Boolean(spec) } }),
     getProperty,
     onBuilding: (name) => log.push(["building", name]),
+    answerPrompts: (names) => { log.push(["answering", names]); return () => log.push(["stopped"]); },
     findInPack: async (pack, name, opts = {}) => {
       const index = packs[pack] ?? {};
       const want = name.toLowerCase();
@@ -366,4 +367,23 @@ test("the GM is told only when items are about to be made", async () => {
   // The same again: nothing to make, nothing said.
   await w.applier.apply(frame("update_character", { document_id: w.actors[0].id, document: doc(), items, keep: ["r3"] }, "c2"));
   assert.equal(w.log.filter(([k]) => k === "building").length, 1);
+});
+
+test("pf2e's questions are answered from the sheet's names only while the payload is applied", async () => {
+  const w = world({ compendium: COMP, packs: { "pf2e.feats-srd": { toughness: "AmP0qu7c5dlBSath" } } });
+  const items = [{ row: "r3", type: "feat", name: "Toughness", compendium: null, lookup: true }];
+  await w.applier.apply(frame("create_character", { document: doc(), items, keep: ["r3"], answers: ["Thief", "Nimble Dodge", 7, ""] }));
+  const kinds = w.log.map(([k]) => k);
+  assert.deepEqual(w.log.find(([k]) => k === "answering"), ["answering", ["Thief", "Nimble Dodge"]]);
+  // Started before the first item is made, stopped after the last.
+  assert.ok(kinds.indexOf("answering") < kinds.indexOf("createItem"));
+  assert.ok(kinds.lastIndexOf("createItem") < kinds.indexOf("stopped"));
+});
+
+test("answering stops even when the apply fails", async () => {
+  const w = world({ compendium: COMP });
+  const out = await w.applier.apply(frame("create_character", { document: doc(), items: [{ row: "r9", type: "feat", name: "X", compendium: null }], answers: ["Thief"] }));
+  assert.equal(out.ok, false);
+  const kinds = w.log.map(([k]) => k);
+  if (kinds.includes("answering")) assert.ok(kinds.includes("stopped"));
 });

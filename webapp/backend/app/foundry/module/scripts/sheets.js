@@ -177,6 +177,9 @@ function checkSpellcasting(sc) {
  *                               objects, in one fetch
  *   onBuilding(name)            optional: told once, before the first item is
  *                               made (the GM's notice that Foundry may ask)
+ *   answerPrompts(names)        optional: start answering pf2e's choice
+ *                               prompts with an option of one of these names;
+ *                               returns a function that stops it
  */
 export function createCharacterApplier(deps) {
   const { actors, getActor, createActor, updateActor, fromCompendium, actorItems, createItems, updateItem, deleteItems, readBuild, getProperty } = deps;
@@ -298,7 +301,27 @@ export function createCharacterApplier(deps) {
   }
 
   /** Create or reconcile the items of a payload on *actor*. */
+  /** The names the sheet chose (the subclass, its feats and class features),
+   *  for answering pf2e's questions while this payload is applied (D370). */
+  function answersOf(payload) {
+    return (Array.isArray(payload.answers) ? payload.answers : [])
+      .filter((n) => typeof n === "string" && n.trim() && n.length <= 100)
+      .slice(0, 100);
+  }
+
   async function reconcile(actor, payload, { create, name }) {
+    // While this runs, a pf2e question whose option matches one of the sheet's
+    // names is answered with it; anything else is left for the GM (D370).
+    let stop = null;
+    try { stop = deps.answerPrompts?.(answersOf(payload)) ?? null; } catch { stop = null; }
+    try {
+      return await reconcileItems(actor, payload, { create, name });
+    } finally {
+      try { if (typeof stop === "function") stop(); } catch { /* never worth failing over */ }
+    }
+  }
+
+  async function reconcileItems(actor, payload, { create, name }) {
     // Said once, and only when something will be made: that is when pf2e may
     // stop to ask the GM a question (D370; #1447: not on an unchanged send).
     let told = false;

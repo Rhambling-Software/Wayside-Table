@@ -373,6 +373,24 @@ Hooks.once("ready", () => {
     deleteItems: (actor, ids) => actor.deleteEmbeddedDocuments("Item", ids),
     readBuild: (actor, spec) => characters.readBuild(actor, spec),
     getProperty: (doc, path) => foundry.utils.getProperty(doc, path),
+    // D370: while a character is applied, a pf2e choice prompt (a rogue's
+    // racket, Natural Ambition's feat) whose option matches a name the sheet
+    // chose is answered with it. Measured on foundry-dev (pf2e 8.7): clicking
+    // the option's `.select-button` resolves PickAThingPrompt and the choice
+    // is granted. A prompt with no match is left for the GM.
+    // CHECK: a searchable-dropdown prompt (Versatile Human's general feat) has
+    // no buttons; it is left for the GM until that form is handled.
+    answerPrompts: (names) => {
+      const want = new Set(names.map((n) => n.replace(/[’‘]/g, "'").trim().toLowerCase()));
+      if (!want.size) return () => {};
+      const id = Hooks.on("renderPickAThingPrompt", (app, element) => {
+        const root = element instanceof HTMLElement ? element : (element?.[0] ?? app?.element);
+        const buttons = root ? Array.from(root.querySelectorAll("button.select-button")) : [];
+        const hit = buttons.find((b) => want.has(b.textContent.replace(/[’‘]/g, "'").trim().toLowerCase()));
+        if (hit) hit.click();
+      });
+      return () => Hooks.off("renderPickAThingPrompt", id);
+    },
     // D370: only when items are about to be made, which is when pf2e may ask.
     onBuilding: (name) => ui.notifications?.info(t("QUESTBOARD.Sheet.Adding", { name: name || "the character" })),
     // CHECK: pack.getIndex() lists {_id, name} for every entry. A name matches
