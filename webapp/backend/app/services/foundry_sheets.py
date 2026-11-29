@@ -67,6 +67,14 @@ MIN_MODULE = {"pf2e": CHARACTER_MIN_MODULE, "dnd5e": DND5E_MIN_MODULE}
 SOURCE_TYPE = "character_sheet"
 BUILD_INDEX = 0
 PLAY_INDEX = 1
+#: A linked character's portrait (#1464): a ``set_play`` of its own, so a
+#: picture change never waits behind, or replaces, a hero point reset.
+PICTURE_INDEX = 2
+#: The first module whose ``set_play`` takes a picture.
+PICTURE_MIN_MODULE = "5.1.0-rc1"
+#: The report entry that says a change made in Quest Board is waiting for the
+#: GM to look at Foundry's changes first (D374).
+HELD = "held"
 MAX_WATCHED = 20
 MAX_PLAY_ACTORS = 20
 
@@ -278,6 +286,7 @@ async def state(
     out["play_at"] = _iso(link.play_at)
     out["last_pushed_at"] = _iso(link.last_pushed_at)
     out["report"] = list(link.report or [])[:40]
+    out["held"] = out["state"] == "differs" and _is_held(link)
     out["controls_locked"] = bool(connected)
     if out["state"] == "differs":
         lines = C.diff_lines(link.baseline_build or {}, link.foundry_build or {})
@@ -482,12 +491,36 @@ async def send(
     if ctx is None or not ctx.access.can_edit:
         raise SheetFoundryError(409, MSG_NO_SHEET)
     link = await link_for(db, ready.world.id, character.id)
+    return await _queue_build(
+        db, redis, ready, character, ctx, link, user, force=force, now=now
+    )
+
+
+async def _queue_build(
+    db: AsyncSession,
+    redis,
+    ready,
+    character: CampaignCharacter,
+    ctx: S.Ctx,
+    link: FoundryLink | None,
+    user: User,
+    *,
+    force: bool,
+    now: datetime,
+    auto: bool = False,
+) -> dict[str, Any]:
+    """What Send to Foundry and the automatic send share (#1464). An automatic
+    send folds into a command still waiting for the world (``coalesced``), and
+    says ``busy`` while one is with Foundry, so the caller can try later."""
+    campaign_id = character.campaign_id
     delivery = "now" if await _holder(redis, campaign_id) else "waiting"
     existing = await foundry_push._active_command(
         db, campaign_id, SOURCE_TYPE, character.id, BUILD_INDEX
     )
-    if existing is not None:
+    if existing is not None and not auto:
         return {"command": existing, "delivery": delivery, "created": False}
+    if existing is not None and existing.status != "queued":
+        return {"command": existing, "delivery": "busy", "created": False}
     create = character.foundry_document_id is None
     if not create and (link is None or _pending(link)):
         raise SheetFoundryError(409, MSG_CHOOSE)
@@ -497,6 +530,17 @@ async def send(
         db, ctx, link_uuid, create=create, manual=manual, C=MODULES[ready.system_key]
     )
     digest = push_hash(payload)
+    if existing is not None:
+        # Still waiting for the world: the newer build replaces it.
+        if push_hash(existing.payload or {}) != digest:
+            if existing.kind == "update_character":
+                payload["document_id"] = character.foundry_document_id
+            existing.payload = payload
+            existing.label = str(
+                ctx.sheet.data.get("name") or character.name or "Unnamed"
+            )[:200]
+            await _commit_one(db)
+        return {"command": existing, "delivery": "coalesced", "created": False}
     if link is not None and not force and not create and link.last_push_hash == digest:
         return {"command": None, "delivery": "unchanged", "created": False}
     if create:
@@ -525,10 +569,194 @@ async def send(
     if link is not None:
         # The last send's report is about that send: a new one starts clean, so
         # the strip never names as missing what this one may bring (#1443).
+        # That also ends a wait (D374): Send again is the GM's answer.
         link.report = []
     await _commit_one(db)
     await foundry_push.publish_nudge(redis, campaign_id)
     return {"command": command, "delivery": delivery, "created": True}
+
+
+# ── What goes by itself (#1464, D374) ────────────────────────────────────────
+
+
+def _is_held(link: FoundryLink | None) -> bool:
+    return link is not None and any(
+        isinstance(r, dict) and r.get("kind") == HELD for r in (link.report or [])
+    )
+
+
+def _hold(link: FoundryLink) -> None:
+    if not _is_held(link):
+        link.report = [*list(link.report or []), {"kind": HELD}]
+
+
+def _unhold(link: FoundryLink) -> None:
+    if _is_held(link):
+        link.report = [
+            r
+            for r in (link.report or [])
+            if not (isinstance(r, dict) and r.get("kind") == HELD)
+        ]
+
+
+async def _linked_character(
+    db: AsyncSession, lore_entry_id: uuid.UUID | None
+) -> CampaignCharacter | None:
+    if lore_entry_id is None:
+        return None
+    return await db.scalar(
+        select(CampaignCharacter).where(
+            CampaignCharacter.lore_entry_id == lore_entry_id
+        )
+    )
+
+
+async def auto_send(
+    db: AsyncSession,
+    redis,
+    sheet_id: uuid.UUID,
+    author_id: uuid.UUID | None,
+    *,
+    now: datetime | None = None,
+) -> str:
+    """A new sheet version, after its commit: send the build as Send to Foundry
+    would, for a character that is linked and chosen. Returns what happened
+    (for the log and the tests): ``queued``, ``coalesced``, ``unchanged``,
+    ``held`` (Foundry has changes nobody has looked at, D374), ``busy`` (a
+    send is with Foundry now), or why nothing applies."""
+    now = now or utcnow()
+    sheet = await db.get(CharacterSheet, sheet_id)
+    if sheet is None:
+        return "no_sheet"
+    character = await _linked_character(db, sheet.lore_entry_id)
+    if character is None or character.foundry_document_id is None:
+        # Never a first send by itself: making an actor is the GM's call.
+        return "not_linked"
+    try:
+        ready = await _ready(db, character.campaign_id)
+    except SheetFoundryError:
+        return "not_ready"
+    link = await link_for(db, ready.world.id, character.id)
+    if link is None or _pending(link):
+        return "pending"
+    if _differs(link):
+        _hold(link)
+        await db.commit()
+        return "held"
+    user = await db.get(User, author_id) if author_id is not None else None
+    if user is None:
+        return "no_author"
+    ctx = await _open_ctx(db, character.campaign_id, character, user)
+    if ctx is None or not ctx.access.can_edit:
+        return "no_access"
+    try:
+        out = await _queue_build(
+            db,
+            redis,
+            ready,
+            character,
+            ctx,
+            link,
+            user,
+            force=False,
+            now=now,
+            auto=True,
+        )
+    except SheetFoundryError as err:
+        logger.info("Foundry automatic send not made: %s", err.detail)
+        return "refused"
+    if out["delivery"] in ("busy", "coalesced", "unchanged"):
+        return out["delivery"]
+    return "queued"
+
+
+def _from_foundry(entry: LoreEntry, world: Any) -> bool:
+    """The page's picture was brought in from this world (#1428): its source
+    address is on the world's own origin."""
+    from urllib.parse import urlsplit
+
+    source = getattr(entry, "image_source_url", None)
+    origin = getattr(world, "origin", None)
+    if not source or not origin:
+        return False
+    a, b = urlsplit(source), urlsplit(origin)
+    return bool(a.netloc) and (a.scheme, a.netloc.lower()) == (
+        b.scheme,
+        b.netloc.lower(),
+    )
+
+
+async def auto_picture(
+    db: AsyncSession,
+    redis,
+    entry_id: uuid.UUID,
+    *,
+    now: datetime | None = None,
+) -> str:
+    """A character page's picture changed: its linked actor's portrait and
+    token follow. A removed picture sends nothing (Foundry keeps its own), and
+    a picture that came from Foundry is never sent back."""
+    from app.foundry.adapters.pf2e import safe_img
+
+    now = now or utcnow()
+    entry = await db.get(LoreEntry, entry_id)
+    if entry is None or getattr(entry, "deleted_at", None) is not None:
+        return "no_page"
+    if not entry.image_url:
+        return "removed"
+    character = await _linked_character(db, entry.id)
+    if character is None or character.foundry_document_id is None:
+        return "not_linked"
+    try:
+        ready = await _ready(db, character.campaign_id, need_module=False)
+    except SheetFoundryError:
+        return "not_ready"
+    if _version_key(ready.world.module_version or "") < _version_key(
+        PICTURE_MIN_MODULE
+    ):
+        return "old_module"
+    link = await link_for(db, ready.world.id, character.id)
+    if link is None or _pending(link):
+        return "pending"
+    if _from_foundry(entry, ready.world):
+        return "from_foundry"
+    img, own = foundry_push._page_picture(entry)
+    if not own:
+        img = safe_img(img)
+    if not img:
+        return "no_picture"
+    payload = {
+        "document_id": character.foundry_document_id,
+        "values": [],
+        "picture": {"img": img},
+    }
+    existing = await foundry_push._active_command(
+        db, character.campaign_id, SOURCE_TYPE, character.id, PICTURE_INDEX
+    )
+    if existing is not None:
+        if existing.status != "queued":
+            return "busy"
+        existing.payload = payload
+        await _commit_one(db)
+        return "coalesced"
+    db.add(
+        FoundryCommand(
+            campaign_id=character.campaign_id,
+            kind="set_play",
+            payload=payload,
+            source_type=SOURCE_TYPE,
+            source_id=character.id,
+            source_index=PICTURE_INDEX,
+            link_id=link.id,
+            label=character.name[:200],
+            status="queued",
+            created_at=now,
+            expires_at=now + foundry_push.COMMAND_LIFETIME,
+        )
+    )
+    await _commit_one(db)
+    await foundry_push.publish_nudge(redis, character.campaign_id)
+    return "queued"
 
 
 async def _commit_one(db: AsyncSession) -> None:
@@ -1274,10 +1502,24 @@ async def _read_in(
         link.baseline_build = link.foundry_build
         link.baseline_hash = link.foundry_build_hash
         link.foundry_build_at = link.foundry_build_at or utcnow()
-        if out.get("character_id") and character.lore_entry_id is None:
-            pass
+        was_held = _is_held(link)
+        _unhold(link)
+        sheet_id = mapping_ctx.sheet.id if mapping_ctx is not None else None
         await db.commit()
+        if was_held and sheet_id is not None:
+            # D374: Foundry's changes are on the sheet now, so the change made
+            # here that waited for them goes (the unchanged check still holds).
+            _queue_auto_send(sheet_id, user.id)
     return out
+
+
+def _queue_auto_send(sheet_id: uuid.UUID, author_id: uuid.UUID) -> None:
+    try:
+        from app.tasks import foundry_tasks
+
+        foundry_tasks.auto_send_sheet.delay(str(sheet_id), str(author_id))
+    except Exception:  # noqa: BLE001 - Send again still works
+        logger.warning("Foundry automatic send could not be queued")
 
 
 async def diff(
@@ -1409,7 +1651,8 @@ async def drop_stale_resets(
 
     keep = []
     for row in claimed:
-        if row.kind != "set_play":
+        if row.kind != "set_play" or row.source_index != PLAY_INDEX:
+            # A portrait (PICTURE_INDEX, #1464) belongs to no session.
             keep.append(row)
             continue
         raw = (

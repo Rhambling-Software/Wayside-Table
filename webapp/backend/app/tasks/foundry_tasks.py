@@ -50,3 +50,65 @@ def set_character_portrait(
             uuid.UUID(entry_id), uuid.UUID(campaign_id), url, host
         )
     )
+
+
+#: How long a sent-but-unfinished build command is waited for before the next
+#: automatic send is tried again, and how many times (#1464).
+AUTO_RETRY_SECONDS = 60
+AUTO_RETRY_MAX = 10
+
+
+@celery_app.task(name="app.tasks.foundry_tasks.auto_send_sheet")
+def auto_send_sheet(sheet_id: str, author_id: str | None, attempt: int = 0) -> str:
+    """A new sheet version of a linked character goes to Foundry by itself
+    (#1464, D374), unless Foundry has changes nobody has looked at. Never
+    raises: an automatic send that can't go leaves Send again to the GM."""
+    import uuid
+
+    outcome = asyncio.run(
+        _auto_send_async(uuid.UUID(sheet_id), uuid.UUID(author_id) if author_id else None)
+    )
+    if outcome == "busy" and attempt < AUTO_RETRY_MAX:
+        # A send is with Foundry right now: this version goes after it.
+        try:
+            auto_send_sheet.apply_async(
+                (sheet_id, author_id, attempt + 1), countdown=AUTO_RETRY_SECONDS
+            )
+        except Exception:  # noqa: BLE001 - the next save, or Send again, does it
+            logger.warning("Foundry automatic send could not be re-queued")
+    return outcome
+
+
+async def _auto_send_async(sheet_id, author_id) -> str:
+    from app import redis_pool
+    from app.database import task_session
+    from app.services import foundry_sheets
+
+    try:
+        async with redis_pool.adhoc_client() as redis, task_session() as db:
+            return await foundry_sheets.auto_send(db, redis, sheet_id, author_id)
+    except Exception:  # noqa: BLE001 - logged, never raised into the worker loop
+        logger.warning("Foundry automatic send failed", exc_info=True)
+        return "error"
+
+
+@celery_app.task(name="app.tasks.foundry_tasks.auto_send_picture")
+def auto_send_picture(entry_id: str) -> str:
+    """A linked character's new wiki picture becomes its Foundry portrait and
+    token (#1464). A picture that came from Foundry is never sent back."""
+    import uuid
+
+    return asyncio.run(_auto_picture_async(uuid.UUID(entry_id)))
+
+
+async def _auto_picture_async(entry_id) -> str:
+    from app import redis_pool
+    from app.database import task_session
+    from app.services import foundry_sheets
+
+    try:
+        async with redis_pool.adhoc_client() as redis, task_session() as db:
+            return await foundry_sheets.auto_picture(db, redis, entry_id)
+    except Exception:  # noqa: BLE001
+        logger.warning("Foundry picture update failed", exc_info=True)
+        return "error"

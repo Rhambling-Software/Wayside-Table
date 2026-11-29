@@ -9,7 +9,7 @@
 // make except to give it the few properties the sheet owns, and never logs a
 // payload.
 
-import { Refused, FLAG_SCOPE } from "./apply.js";
+import { Refused, FLAG_SCOPE, imgAllowed } from "./apply.js";
 import { checkSpec } from "./character.js";
 import { createDnd5eApplier } from "./sheets5e.js";
 
@@ -485,16 +485,30 @@ export function createCharacterApplier(deps) {
     if (payload.stale === true) throw new Refused("invalid", "That reset is out of date.");
     if (typeof payload.document_id !== "string" || !ID_RE.test(payload.document_id)) throw new Refused("invalid", "The command has no document id.");
     const values = payload.values;
-    if (!Array.isArray(values) || values.length < 1 || values.length > PLAY_PATHS.length) throw new Refused("invalid", "The play values are malformed.");
+    // #1464: a portrait alone is a set_play with no values.
+    const picture = payload.picture;
+    const least = picture === undefined ? 1 : 0;
+    if (!Array.isArray(values) || values.length < least || values.length > PLAY_PATHS.length) throw new Refused("invalid", "The play values are malformed.");
     const patch = {};
     for (const v of values) {
       if (!isObj(v) || !PLAY_PATHS.includes(v.path)) throw new Refused("not_allowed", "That part of play state is not Quest Board's to write.");
       if (!(isInt(v.value) && v.value >= 0 && v.value <= 3)) throw new Refused("invalid", "A play value is malformed.");
       patch[v.path] = v.value;
     }
+    if (picture !== undefined) {
+      // Only the portrait and the token's picture, and only a picture link this
+      // module would take on an NPC (https, or this Quest Board's own link).
+      if (!isObj(picture) || Object.keys(picture).some((k) => k !== "img") || !imgAllowed(picture.img, deps.origin)) {
+        throw new Refused("invalid", "The picture is not allowed.");
+      }
+      patch.img = picture.img;
+      patch["prototypeToken.texture.src"] = picture.img;
+    }
     const target = getActor(payload.document_id);
     if (!target) throw new Refused("invalid", "That actor is not in this world.");
     if (target.type !== "character") throw new Refused("not_allowed", "That actor is not a character.");
+    // A portrait goes only to an actor Quest Board made or adopted (its link flag).
+    if (picture !== undefined && !target.flags?.[FLAG_SCOPE]) throw new Refused("not_allowed", "That actor was not made by Quest Board.");
     await updateActor(target, patch);
     return ref(target, { duplicate: false, created: false, from_compendium: false });
   }

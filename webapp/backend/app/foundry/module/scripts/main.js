@@ -372,6 +372,8 @@ Hooks.once("ready", () => {
     updateItem: (item, patch) => item.update(patch),
     deleteItems: (actor, ids) => actor.deleteEmbeddedDocuments("Item", ids),
     readBuild: (actor, spec) => characters.readBuild(actor, spec),
+    // A linked character's portrait (#1464) is a picture link of this Quest Board.
+    origin: QB.origin,
     getProperty: (doc, path) => foundry.utils.getProperty(doc, path),
     // D370: while a character is applied, a pf2e choice prompt (a rogue's
     // racket, Natural Ambition's feat) whose option matches a name the sheet

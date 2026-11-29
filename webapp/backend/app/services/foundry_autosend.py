@@ -1,0 +1,98 @@
+"""What goes to Foundry by itself, once a change is committed (#1464, D374).
+
+Two triggers, both noted during the transaction and acted on only after its
+commit, by a worker task, so a save can never fail because of Foundry:
+
+- **A new sheet version** (``sheet_service.record_version``) of a build kind:
+  the character's build is sent as Send to Foundry would send it
+  (``foundry_sheets.auto_send``). A version Foundry itself caused (Update from
+  Foundry, kind ``foundry``) never sends: in that commit the sheet is skipped.
+- **A wiki page's picture changing** (``LoreEntry.image_url``): a linked
+  character's actor gets the new portrait (``foundry_sheets.auto_picture``).
+
+A rollback forgets what was noted. Enqueueing is best effort: a broker that is
+down costs the automatic send, never the save, and Send again still works.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+
+from sqlalchemy import event
+from sqlalchemy.orm import Session as OrmSession
+
+logger = logging.getLogger(__name__)
+
+#: The version kinds that are a build change made in Quest Board.
+SENDING_KINDS = frozenset({"save", "level_up", "restore", "import", "conversion"})
+#: A version Foundry caused: the sheet is left alone for that commit.
+FOUNDRY_KINDS = frozenset({"foundry"})
+
+_SHEETS = "qb_foundry_auto_sheets"
+_PICTURES = "qb_foundry_auto_pictures"
+
+
+def note_version(db, sheet_id: uuid.UUID, kind: str, author_id) -> None:
+    """Called by ``record_version``: remember the sheet for after the commit.
+    *db* is the AsyncSession (or a plain Session)."""
+    session = getattr(db, "sync_session", db)
+    noted: dict = session.info.setdefault(_SHEETS, {})
+    prior = noted.get(sheet_id)
+    blocked = kind in FOUNDRY_KINDS or (prior is not None and prior[1])
+    sends = kind in SENDING_KINDS or (prior is not None and prior[0])
+    noted[sheet_id] = (sends, blocked, author_id or (prior[2] if prior else None))
+
+
+@event.listens_for(OrmSession, "before_flush")
+def _note_pictures(session, _flush_context, _instances) -> None:
+    from app.models.lore_entry import LoreEntry
+
+    for obj in session.dirty:
+        if not isinstance(obj, LoreEntry):
+            continue
+        history = _history(obj, "image_url")
+        if history is not None and history.has_changes():
+            session.info.setdefault(_PICTURES, set()).add(obj.id)
+
+
+def _history(obj, attr: str):
+    from sqlalchemy import inspect
+
+    try:
+        return inspect(obj).attrs[attr].history
+    except Exception:  # noqa: BLE001 - an object without the attribute
+        return None
+
+
+@event.listens_for(OrmSession, "after_commit")
+def _after_commit(session) -> None:
+    sheets = session.info.pop(_SHEETS, None) or {}
+    pictures = session.info.pop(_PICTURES, None) or set()
+    if not sheets and not pictures:
+        return
+    try:
+        from app.tasks import foundry_tasks
+    except Exception:  # noqa: BLE001 - never let this reach the caller
+        logger.warning("Foundry automatic send: the task module could not load")
+        return
+    for sheet_id, (sends, blocked, author_id) in sheets.items():
+        if not sends or blocked:
+            continue
+        try:
+            foundry_tasks.auto_send_sheet.delay(
+                str(sheet_id), str(author_id) if author_id else None
+            )
+        except Exception:  # noqa: BLE001 - a broker hiccup costs the auto send only
+            logger.warning("Foundry automatic send could not be queued")
+    for entry_id in pictures:
+        try:
+            foundry_tasks.auto_send_picture.delay(str(entry_id))
+        except Exception:  # noqa: BLE001
+            logger.warning("Foundry picture update could not be queued")
+
+
+@event.listens_for(OrmSession, "after_rollback")
+def _after_rollback(session) -> None:
+    session.info.pop(_SHEETS, None)
+    session.info.pop(_PICTURES, None)
