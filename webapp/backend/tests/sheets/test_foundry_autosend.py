@@ -105,7 +105,9 @@ async def test_a_broker_that_is_down_never_reaches_the_save():
             with patch.object(
                 foundry_tasks.auto_send_sheet, "delay", side_effect=RuntimeError("down")
             ):
-                foundry_autosend.queue_autosend_task(foundry_tasks.auto_send_sheet, "s", "a")
+                foundry_autosend.queue_autosend_task(
+                    foundry_tasks.auto_send_sheet, "s", "a"
+                )
         except Exception as exc:  # noqa: BLE001
             errors.append(exc)
 

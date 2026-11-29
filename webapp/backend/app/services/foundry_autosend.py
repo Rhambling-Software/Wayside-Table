@@ -124,7 +124,9 @@ def _after_commit(session) -> None:
     for entry_id, author_id in pictures.items():
         if author_id is None:
             continue  # nobody known to have set it: nothing goes
-        queue_autosend_task(foundry_tasks.auto_send_picture, str(entry_id), str(author_id))
+        queue_autosend_task(
+            foundry_tasks.auto_send_picture, str(entry_id), str(author_id)
+        )
 
 
 def queue_autosend_task(task, *args) -> None:
