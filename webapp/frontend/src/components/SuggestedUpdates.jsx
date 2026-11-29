@@ -13,7 +13,7 @@
  * Proposed wording (Wording Review): one place, so a change is a one-line swap.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, InlineError, List, ListRow, Section, useAsync } from "../ui/index.js";
 import { plainError } from "../utils/plainError.js";
 import {
@@ -53,23 +53,24 @@ export function SuggestedUpdates({ campaignId, entryId = null, onChanged }) {
   const [rows, setRows] = useState([]);
   const [problem, setProblem] = useState(null);
 
-  const load = useCallback(async () => {
-    try {
-      if (entryId) {
-        const out = await fetchPageFoundrySuggestions(campaignId, entryId);
+  useEffect(() => {
+    let gone = false;
+    Promise.resolve()
+      .then(async () =>
+        entryId
+          ? fetchPageFoundrySuggestions(campaignId, entryId)
+          : { suggestions: await fetchFoundrySuggestions(campaignId), problem: null },
+      )
+      .then((out) => {
+        if (gone) return;
         setRows(out?.suggestions ?? []);
         setProblem(out?.problem ?? null);
-      } else {
-        setRows((await fetchFoundrySuggestions(campaignId)) ?? []);
-      }
-    } catch {
-      setRows([]);
-    }
+      })
+      .catch(() => !gone && setRows([]));
+    return () => {
+      gone = true;
+    };
   }, [campaignId, entryId]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const decide = useAsync(async (id, action) => {
     if (action === "dismiss") await dismissFoundrySuggestion(campaignId, id);
