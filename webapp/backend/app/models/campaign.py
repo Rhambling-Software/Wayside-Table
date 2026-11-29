@@ -58,6 +58,10 @@ MEDIA_ADD_MODES: tuple[str, ...] = ("editors", "gm_only")
 #: (Settings → General, lane 11 PR 16). TEXT + CHECK; a test compares this
 #: with the migration's CHECK.
 ADVANCEMENT_MODES: tuple[str, ...] = ("xp", "milestone")
+#: Which D&D 5e rules a campaign plays by (D371): the 2024 rules (SRD 5.2.1)
+#: or the 2014 rules (SRD 5.1). Read only for a 5e campaign; the rules
+#: library, the builder and Foundry lookups try this edition first.
+DND5E_RULES: tuple[str, ...] = ("2024", "2014")
 
 #: Who picks a session's line of the night (#1191): the GM, or the table by
 #: vote. TEXT + CHECK, default the GM.
@@ -109,6 +113,10 @@ class Campaign(Base):
         CheckConstraint(
             _in_list("advancement", ADVANCEMENT_MODES),
             name="ck_campaigns_advancement",
+        ),
+        CheckConstraint(
+            _in_list("dnd5e_rules", DND5E_RULES),
+            name="ck_campaigns_dnd5e_rules",
         ),
         CheckConstraint(
             _in_list("line_of_the_night_mode", LINE_OF_THE_NIGHT_MODES),
@@ -249,6 +257,10 @@ class Campaign(Base):
     # How characters level (D204, lane 11); see ADVANCEMENT_MODES.
     advancement: Mapped[str] = mapped_column(
         Text, nullable=False, default="xp", server_default="xp"
+    )
+    # Which D&D 5e rules the game uses (D371); see DND5E_RULES.
+    dnd5e_rules: Mapped[str] = mapped_column(
+        Text, nullable=False, default="2024", server_default="2024"
     )
     # Quote board / session highlights (#116). Max quotes the extraction LLM may
     # keep per session, and whether the approved top quote is echoed to Discord.

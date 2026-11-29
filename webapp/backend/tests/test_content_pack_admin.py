@@ -257,7 +257,7 @@ async def test_an_unknown_pack_id_is_a_404_not_a_500(
 # ── Starters ──────────────────────────────────────────────────────────────────
 
 
-async def test_the_starters_are_the_two_packs_of_this_versions_release(
+async def test_the_starters_are_the_packs_of_this_versions_release(
     admin_client: AsyncClient, monkeypatch
 ):
     """The URL follows APP_VERSION, so an rc fetches from the rc's own release."""
@@ -265,7 +265,7 @@ async def test_the_starters_are_the_two_packs_of_this_versions_release(
     resp = await admin_client.get("/api/admin/content-packs/starters")
     assert resp.status_code == 200
     by_key = {s["key"]: s for s in resp.json()}
-    assert set(by_key) == {"pf2e-orc", "open5e-srd"}
+    assert set(by_key) == {"pf2e-orc", "open5e-srd", "open5e-srd-2014"}
     base = f"{content_packs.STARTER_RELEASE_BASE}/v9.9.9-rc2"
     assert by_key["pf2e-orc"]["url"] == f"{base}/pf2e-orc.qbpack"
     assert by_key["open5e-srd"]["url"] == f"{base}/open5e-srd.qbpack"
@@ -275,6 +275,23 @@ async def test_the_starters_are_the_two_packs_of_this_versions_release(
     assert "TX 9-307-067" in by_key["pf2e-orc"]["licence"]["notice"]
     assert by_key["open5e-srd"]["licence"]["id"] == "cc-by-4.0"
     assert "Wizards of the Coast LLC" in by_key["open5e-srd"]["licence"]["notice"]
+
+
+async def test_each_5e_starter_is_one_edition(admin_client: AsyncClient, monkeypatch):
+    """D371: the 2024 and the 2014 rules are separate starters, each labelled."""
+    monkeypatch.setattr(content_packs, "APP_VERSION", "9.9.9")
+    resp = await admin_client.get("/api/admin/content-packs/starters")
+    by_key = {s["key"]: s for s in resp.json()}
+    new, old = by_key["open5e-srd"], by_key["open5e-srd-2014"]
+    assert (new["edition"], old["edition"]) == ("2024", "2014")
+    assert new["name"] == "D&D 5e SRD 5.2.1 (2024)"
+    assert old["name"] == "D&D 5e SRD 5.1 (2014)"
+    base = f"{content_packs.STARTER_RELEASE_BASE}/v9.9.9"
+    assert old["url"] == f"{base}/open5e-srd-2014.qbpack"
+    assert old["licence"]["id"] == "cc-by-4.0"
+    assert "System Reference Document 5.1" in old["licence"]["notice"]
+    assert "5.2.1" not in old["licence"]["notice"]
+    assert by_key["pf2e-orc"]["edition"] is None
 
 
 async def test_fetching_a_starter_asks_for_this_versions_asset(

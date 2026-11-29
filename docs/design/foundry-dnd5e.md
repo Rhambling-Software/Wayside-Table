@@ -75,8 +75,9 @@ pf2e, is a later improvement and needs the module (section 5).
 
 **Two rule sets.** dnd5e 6.x ships the 2014 SRD packs (`monsters`, `spells`,
 `classes`, …) and the 2024 packs (`actors24`, `spells24`, `classes24`,
-`origins24`, `feats24`, `equipment24`). SRD 5.2.1 is the 2024 rules, so
-lookups try the `*24` pack first, then the 2014 one.
+`origins24`, `feats24`, `equipment24`). Which set a lookup tries first is
+the campaign's rules edition (D371, section 7); the other set is the
+fallback.
 
 ## 2. Members
 
@@ -182,15 +183,15 @@ the HitPoints advancement value (`{"1":"max","2":"avg","3":"avg"}`) gives
   The fixed Trait grants (a class's saves, its armour and weapon training)
   are on the sheet too.
 - **Items, looked up by name:** class, subclass, species, background, feats,
-  weapons, armour, gear and spells. Per Q281, the 2024 pack is tried first,
-  then 2014. The pack map is `classes24`/`classes`, `origins24`/`races`
+  weapons, armour, gear and spells. The campaign's rules edition's pack is
+  tried first, then the other's (D371, section 7). The pack map is `classes24`/`classes`, `origins24`/`races`
   and `backgrounds`, `feats24`, `spells24`/`spells`, `equipment24`/`items`.
   - Fetched a pack at a time, created in one batch after the class, species
     and background, as on pf2e.
   - Armour and weapons the sheet marks as worn or held are created equipped.
 - **The class's HitPoints advancement value**, from the sheet's "Hit points
   by level" (`hp_levels`: `roll` or `fixed`, with the value). Level 1 is
-  `"max"`. A level with no row is `"avg"` and is noted (Q282).
+  `"max"`. A level with no row is `"avg"` and is noted on the sheet (D372).
 - **Class and subclass features:** the module reads the ItemGrant
   advancements of the class and subclass compendium docs. For each level up
   to the class level, it creates the granted items, stamped with
@@ -284,9 +285,54 @@ On the "[test] 5e" world, with the v5.1 rc:
 - check the play record reads 5e rolls;
 - check Members shows the class line.
 
+## 7. The rules edition, per game (D371)
+
+The owner's choice (Q281 (c), 2026-11-29): **a GM chooses, per campaign,
+which D&D rules the game uses, the 2024 rules (SRD 5.2.1) or the 2014 rules
+(SRD 5.1). That choice covers the content pack too.**
+
+- **The setting.** A campaign whose system is D&D 5e gets "Rules: 2024
+  (SRD 5.2.1) / 2014 (SRD 5.1)" beside the game system in its settings.
+  - It's stored on the campaign as `dnd5e_rules` (`"2024"` or `"2014"`).
+  - Existing and new campaigns start at 2024, which is what everything
+    assumes today.
+  - Only a GM changes it. A change affects the next lookup and send. Nothing
+    already in Foundry or on a sheet changes, and the setting says so.
+- **Content packs.** There are two 5e starters, each one edition, never
+  mixed:
+  - the existing "D&D 5e SRD 5.2.1 (2024)";
+  - a new "D&D 5e SRD 5.1 (2014)", built from Open5e's `srd-2014` document
+    and stripped as D203 strips the 2024 one. The SRD 5.1 is CC-BY-4.0, and
+    its notice is already in `open5e.py`.
+
+  Settings → Packs offers the starter that matches the campaign's rules first,
+  and labels every 5e pack with its edition, read from the pack's
+  `documents` (2014, 2024 or mixed). A pack of the other edition isn't
+  blocked, since that's the GM's call, but it's labelled. This narrows D203's
+  "dropping the 2014 document": the 2024 starter stays 2024-only, and 2014
+  gets its own starter.
+- **The rules library.** Where the same entry exists in both editions, the
+  campaign's edition is shown first:
+  - a condition's per-ruleset descriptions (`_PREFERRED_DESCRIPTIONS` follows
+    the setting);
+  - two enabled packs both naming a "Longbow".
+- **The sheet.** One definition serves both editions. Only a few things
+  depend on the edition:
+  - the word "Species" or "Race";
+  - the 2024-only partial weapon trainings;
+  - the background's origin feat.
+
+  The builder's lists show the campaign's edition's entries first.
+- **Foundry.** A send or an NPC lookup tries the edition's packs first
+  (`classes24` or `classes`, and so on), then the other edition's. A thing
+  found only in the other edition is still used, and the send report lists
+  it ("Found only in the 2014 rules: …").
+
+**Order.** The setting and the Foundry lookup come with slice 4. The 2014
+starter is a build-script change, published as a release step like the
+other starters (D243). The library and builder ordering follow it.
+
 ## Questions for the owner
 
-None for slices 1–3. Slice 4 asks two (Q281 and Q282 on the Questions page, 2026-11-28):
-- which rule set a 5e campaign's Foundry world is assumed to use when a name
-  exists in both, recommended 2024 first;
-- whether a send should fill in hit points as the class's average or ask, recommended average, as dnd5e's own default.
+None open. Q281 → D371 (section 7), Q282 → D372 (the class's average for a
+level with no row, noted on the sheet).
