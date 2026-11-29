@@ -116,7 +116,7 @@ def _after_commit(session) -> None:
     for sheet_id, (sends, blocked, author_id) in sheets.items():
         if not sends or blocked:
             continue
-        publish(
+        queue_autosend_task(
             foundry_tasks.auto_send_sheet,
             str(sheet_id),
             str(author_id) if author_id else None,
@@ -124,16 +124,16 @@ def _after_commit(session) -> None:
     for entry_id, author_id in pictures.items():
         if author_id is None:
             continue  # nobody known to have set it: nothing goes
-        publish(foundry_tasks.auto_send_picture, str(entry_id), str(author_id))
+        queue_autosend_task(foundry_tasks.auto_send_picture, str(entry_id), str(author_id))
 
 
-def publish(task, *args) -> None:
+def queue_autosend_task(task, *args) -> None:
     """``task.delay(*args)`` without blocking an event loop (#841): under a
     running loop it goes to the broker thread and is not awaited; in a worker
     (no loop) it is published directly. A failure is logged, never raised."""
     import asyncio
 
-    def _send() -> None:
+    def _deliver_autosend() -> None:
         try:
             task.delay(*args)
         except Exception:  # noqa: BLE001 - a broker hiccup costs the auto send only
@@ -142,11 +142,11 @@ def publish(task, *args) -> None:
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
-        _send()
+        _deliver_autosend()
         return
     from app.enqueue import _pool
 
-    loop.run_in_executor(_pool(), _send)
+    loop.run_in_executor(_pool(), _deliver_autosend)
 
 
 @event.listens_for(OrmSession, "after_rollback")

@@ -60,7 +60,7 @@ async def _note(db, sid, kind, author, *, linked=True):
 
 def _published(db):
     """Run the after-commit hook and return what it published."""
-    with patch.object(foundry_autosend, "publish") as publish:
+    with patch.object(foundry_autosend, "queue_autosend_task") as publish:
         foundry_autosend._after_commit(db.sync_session)
     return publish
 
@@ -105,7 +105,7 @@ async def test_a_broker_that_is_down_never_reaches_the_save():
             with patch.object(
                 foundry_tasks.auto_send_sheet, "delay", side_effect=RuntimeError("down")
             ):
-                foundry_autosend.publish(foundry_tasks.auto_send_sheet, "s", "a")
+                foundry_autosend.queue_autosend_task(foundry_tasks.auto_send_sheet, "s", "a")
         except Exception as exc:  # noqa: BLE001
             errors.append(exc)
 
@@ -126,7 +126,7 @@ async def test_under_a_loop_the_publish_leaves_the_loop():
         done.set()
 
     with patch.object(foundry_tasks.auto_send_sheet, "delay", delay):
-        foundry_autosend.publish(foundry_tasks.auto_send_sheet, "s", "a")
+        foundry_autosend.queue_autosend_task(foundry_tasks.auto_send_sheet, "s", "a")
         assert done.wait(5)
     assert seen and seen[0].startswith("qb-broker")
 
