@@ -26,7 +26,24 @@ Today none of this happens:
 - **A build change made in Foundry** still shows "Foundry's build differs",
   with Update from Foundry.
 
-## 1. Build changes in Quest Board go automatically
+## 0. Foundry is the source of truth (owner, 2026-11-29; D374)
+
+Many groups will have played in Foundry for a long time before they try
+Quest Board. **Nothing Quest Board does automatically may overwrite progress
+made in Foundry.** In practice:
+
+- **The first link** of an existing character offers "Use Foundry's
+  character" first, as the recommended choice. "Use Quest Board's sheet"
+  stays for a group that built in Quest Board first. Its preview already
+  lists everything Foundry would lose.
+- **Coins and items are never replaced wholesale.** Quest Board sends
+  *changes* to Foundry, such as "+50 gp" or "add Ring of Feather Falling",
+  never totals or whole inventories. It removes only items it added itself.
+- **An automatic send never runs over unread Foundry changes.** If
+  Foundry's build has changed since Quest Board last read it, the send waits.
+  The GM sees the suggested updates (section 3) first.
+
+## 1. Build changes in Quest Board go automatically (confirmed)
 
 A new **sheet version** of a linked, chosen character queues the same
 `update_character` that Send to Foundry queues:
@@ -34,10 +51,14 @@ A new **sheet version** of a linked, chosen character queues the same
 - a feat, spell or gear change;
 - a put-back.
 
-It goes the moment the world is open, or waits as Send does today. The
-unchanged short circuit (#1447) keeps an edit that changes nothing in Foundry
-from sending anything. **Send to Foundry stays**, as "Send again", for a GM
-who wants to force it.
+It goes the moment the world is open, or waits as Send does today.
+- The unchanged short circuit (#1447) keeps an edit that changes nothing in
+  Foundry from sending anything.
+- If Foundry's build differs from what Quest Board last read, the automatic
+  send waits (section 0). The sheet says "Waiting: Foundry has changes to
+  look at first."
+- **Send to Foundry stays**, as "Send again", for a GM who wants to force a
+  send. It keeps the preview of what Foundry will change.
 
 Edits made through the sheet's hot controls (HP, conditions) are play state:
 they're never versions and never pushed.
@@ -51,40 +72,57 @@ signed picture link the NPC push already uses. A Foundry portrait that was
 
 ## 3. Treasure: the ledger, the sheet and Foundry
 
-**Decided (Q283 (a), owner, 2026-11-29; D373).** The ledger records what
-the party found and who carries it. The sheet records what the character
-carries. **The ledger feeds the sheet**, and the sheet feeds Foundry, so
-there is one path into Foundry.
+**Decided (Q283 (a), owner, 2026-11-29; D373):** the ledger feeds the sheet,
+and the sheet feeds Foundry, so there is one path into Foundry. **Foundry
+stays the truth for what a character actually has** (section 0). The ledger
+sends changes, and Foundry's changes come back.
+
+### Quest Board → Foundry
 
 - **Loot held by a character:** a loot entry whose holder is a character
   appears on that character's sheet as an inventory row, marked as from the
-  ledger and linked to the entry.
-  - Changing the holder moves the row.
-  - Removing the entry, or giving it to the party, takes the row away.
-  - These rows are edited on the ledger, not the sheet, and they reach
-    Foundry like any other row (section 1).
-- **Gold held by a character:** the sum of that character's
-  `gold_ledger_entries` *is* the sheet's coins, read-only on the sheet
-  (converted to the system's coin fields: pp/gp/sp/cp, plus ep for 5e).
-  Coins then go to Foundry as part of the character's play state, pushed
-  only when the ledger changes.
-- **Gold changed in Foundry** (spent at a shop, picked up) is pulled with the
-  play state, and the difference becomes a **ledger entry** on that
-  character: "Changed in Foundry", with the session if one is in progress.
-  The sheet's coins follow. This is the owner's [S7] rule.
-- **An item gained or dropped in Foundry** is a build change, as today: "Foundry's
-  build differs" and Update from Foundry. The ledger isn't changed
-  automatically. A GM records treasure on the ledger, and Update from Foundry
-  shows the GM what the character picked up. If an item that came from the
-  ledger is removed in Foundry, the sheet flags it for the GM ("Foundry no
-  longer has the ledger's Ring of Feather Falling") instead of changing the
-  ledger.
+  ledger and linked to the entry. It's edited on the ledger.
+  - **Assigning an entry** adds the item in Foundry.
+  - **Changing the holder** moves it.
+  - **Removing the entry, or giving it to the party,** removes it from
+    Foundry, but only the item Quest Board added. An item that was already
+    in Foundry is never removed.
+- **Gold given to a character** on the ledger goes to Foundry as a change to
+  their coins ("+50 gp"), converted to the system's coins: pp/gp/sp/cp, plus
+  ep for 5e. Foundry's total is never overwritten.
 
-**Coins on the first send** (`foundry-sheets.md` §4): with the ledger as the
-record, a newly created actor gets the ledger's coins, and an adopted actor
-does too; Foundry's own coins are replaced. A first link that reads in
-Foundry's character ("Keep Foundry's") records Foundry's coins as one
-opening ledger entry, so nothing is counted twice.
+### Foundry → Quest Board: suggested updates
+
+The GM decides. A **Suggested updates** card on the campaign's Foundry page,
+and on the character's sheet, lists what Foundry shows that the ledger
+doesn't. Each suggestion has **Add to the ledger** / **Not treasure**
+(dismiss):
+- "Wren picked up a Potion of Healing in Foundry." → add a loot entry held
+  by Wren.
+- "Foundry no longer has the ledger's Ring of Feather Falling (Wren)." →
+  remove the entry, or give it back to the party.
+- An item moved between two characters → change the holder.
+
+The suggestion is worked out from the play-state pull, so it needs no new
+Foundry command. A dismissed suggestion doesn't come back for the same item.
+This is built so a later campaign setting can apply the suggestions
+automatically. The owner may choose that later, and it's not built now.
+
+**Coins changed in Foundry** (spent at a shop, picked up) become a ledger
+entry on that character on their own: "Changed in Foundry", with the session
+if one is in progress. That's the [S7] rule, and it only records what
+Foundry already holds, so it can't overwrite anything. The GM can edit or
+reword the entry afterwards.
+
+### The first link
+
+Foundry's coins and items win, whichever first-link choice is made:
+- Foundry's coins become **one opening ledger entry** for the character
+  ("In Foundry when linked").
+- Foundry's items stay. They're offered as suggested updates, so a GM can
+  bring existing treasure onto the ledger or leave it.
+
+Nothing is counted twice, and nothing Foundry had is lost.
 
 ## 4. Effects and resources
 
@@ -108,4 +146,8 @@ Section 3 needs:
 
 ## Questions for the owner
 
-None open. Q283 (a) is D373.
+None open:
+- Q283 (a) is D373.
+- The owner's review of 2026-11-29 is D374, which covers three answers:
+  automatic sends confirmed; suggested updates from Foundry, which the GM
+  decides; Foundry as the source of truth.
