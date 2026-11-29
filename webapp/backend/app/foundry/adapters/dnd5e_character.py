@@ -352,10 +352,18 @@ def project_build(actor: Mapping[str, Any]) -> dict[str, Any]:
     )
     if langs:
         put("languages", langs)
-    weapons = [WEAPON_NAMES[c] for c in _list(_get(actor, "system.traits.weaponProf.value")) if c in WEAPON_NAMES]
+    weapons = [
+        WEAPON_NAMES[c]
+        for c in _list(_get(actor, "system.traits.weaponProf.value"))
+        if c in WEAPON_NAMES
+    ]
     if weapons:
         put("weapon_training", _ordered(weapons, tuple(WEAPONS)))
-    armor = [ARMOR_NAMES[c] for c in _list(_get(actor, "system.traits.armorProf.value")) if c in ARMOR_NAMES]
+    armor = [
+        ARMOR_NAMES[c]
+        for c in _list(_get(actor, "system.traits.armorProf.value"))
+        if c in ARMOR_NAMES
+    ]
     if armor:
         put("armor_training", _ordered(armor, tuple(ARMOR)))
     ability = _get(actor, "system.attributes.spellcasting")
@@ -387,7 +395,9 @@ def project_build(actor: Mapping[str, Any]) -> dict[str, Any]:
         if progression in PROGRESSIONS:
             put("spellcasting.progression", progression)
         elif isinstance(progression, str) and progression not in ("", "none"):
-            notes.append(f"{cls.get('name')}: {progression} spellcasting has no place on the sheet.")
+            notes.append(
+                f"{cls.get('name')}: {progression} spellcasting has no place on the sheet."
+            )
 
     for item in items:
         kind = item.get("type")
@@ -407,7 +417,9 @@ def project_build(actor: Mapping[str, Any]) -> dict[str, Any]:
                 fields["equipped"] = True
             if _get(item, "system.attuned") is True:
                 fields["attuned"] = True
-            bucket = extras["consumables"] if kind in PLAY_ITEM_TYPES else lists["inventory"]
+            bucket = (
+                extras["consumables"] if kind in PLAY_ITEM_TYPES else lists["inventory"]
+            )
             bucket.append(_row("item", item, fields))
         elif kind == "spell":
             if _get(item, "flags.dnd5e.cachedFor"):
@@ -418,7 +430,11 @@ def project_build(actor: Mapping[str, Any]) -> dict[str, Any]:
             else:
                 prepared = _get(item, "system.prepared")
                 fields = {}
-                if isinstance(prepared, (int, float)) and not isinstance(prepared, bool) and prepared >= 1:
+                if (
+                    isinstance(prepared, (int, float))
+                    and not isinstance(prepared, bool)
+                    and prepared >= 1
+                ):
                     fields["prepared"] = True
                 lists["spells"].append(_row("spell", item, fields))
 
@@ -464,12 +480,19 @@ def play_state(actor: Mapping[str, Any]) -> dict[str, Any]:
         if left is not None and mx and 0 <= left <= 99:
             resources[f"spell_slots.{n}"] = left
     left = _int(_get(actor, "system.spells.pact.value"))
-    if left is not None and _int(_get(actor, "system.spells.pact.max")) and 0 <= left <= 99:
+    if (
+        left is not None
+        and _int(_get(actor, "system.spells.pact.max"))
+        and 0 <= left <= 99
+    ):
         resources["pact_slots"] = left
     if resources:
         out["resources"] = resources
     tracks: dict[str, int] = {}
-    for path, key in (("death_saves.successes", "success"), ("death_saves.failures", "failure")):
+    for path, key in (
+        ("death_saves.successes", "success"),
+        ("death_saves.failures", "failure"),
+    ):
         n = _int(_get(actor, f"system.attributes.death.{key}"))
         if n is not None and n >= 0:
             tracks[path] = min(n, TRACKS[path])
@@ -518,9 +541,7 @@ def rules_of(value: Any) -> str:
     return value if value in RULES else DEFAULT_RULES
 
 
-def hit_points_value(
-    level: int, rows: Any
-) -> tuple[dict[str, Any], list[int]]:
+def hit_points_value(level: int, rows: Any) -> tuple[dict[str, Any], list[int]]:
     """The class's HitPoints advancement value from the sheet's "Hit points by
     level", and the levels that had no row (D372: the class's average, noted).
     Level 1 is the maximum. A ``roll`` row sends its number; a ``fixed`` row is
@@ -677,7 +698,9 @@ def character_payload(
         elif field in ("spells", "cantrips"):
             item["spell"] = {
                 "method": "pact" if pact and field == "spells" else "spell",
-                "prepared": 1 if field == "cantrips" or fields.get("prepared") is True else 0,
+                "prepared": 1
+                if field == "cantrips" or fields.get("prepared") is True
+                else 0,
             }
         items.append(item)
 
@@ -757,16 +780,23 @@ def sheet_projection(
         and not (k.startswith("skills.") and not k.endswith(".prof"))
     }
     for k in ABILITIES:
-        scalars[f"abilities.{k}.save_prof"] = scalars.get(f"abilities.{k}.save_prof") is True
+        scalars[f"abilities.{k}.save_prof"] = (
+            scalars.get(f"abilities.{k}.save_prof") is True
+        )
     for sheet_key in SKILLS:
         scalars.setdefault(f"skills.{sheet_key}.prof", "none")
-    for key, order in (("weapon_training", tuple(WEAPONS)), ("armor_training", tuple(ARMOR))):
+    for key, order in (
+        ("weapon_training", tuple(WEAPONS)),
+        ("armor_training", tuple(ARMOR)),
+    ):
         if isinstance(scalars.get(key), list):
             scalars[key] = _ordered(scalars[key], order) or None
             if scalars[key] is None:
                 scalars.pop(key)
     if isinstance(scalars.get("languages"), list):
-        scalars["languages"] = sorted(dict.fromkeys(str(x)[:60] for x in scalars["languages"] if x))
+        scalars["languages"] = sorted(
+            dict.fromkeys(str(x)[:60] for x in scalars["languages"] if x)
+        )
     lists: dict[str, list[dict]] = {k: [] for k in LIST_KINDS}
     for row in entries:
         field = row.get("field")

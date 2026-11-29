@@ -93,6 +93,8 @@ async def setup(db, world, *, module_version="5.1.0-rc1"):
                     "kind": "class",
                     "name": "Ranger",
                     "fields": {"subclass": "Hunter"},
+                    # No rules record: the hit die the sheet's maximum needs.
+                    "overrides": {"hit_die": 10},
                 },
                 {"field": "species", "kind": "ancestry", "name": "Human"},
                 {
@@ -172,7 +174,9 @@ async def test_a_5e_send_needs_the_51_module(api, world, db, redis):
     state = (await api("priya", "GET", url(world, character, "sheet"))).json()
     assert state["old_module"] is True
     r = await api("priya", "POST", url(world, character, "send"), json={})
-    assert r.status_code == 409 and "Update the Quest Board module" in r.json()["detail"]
+    assert (
+        r.status_code == 409 and "Update the Quest Board module" in r.json()["detail"]
+    )
     assert foundry_sheets.module_ok("5.0.1", "pf2e")
     assert not foundry_sheets.module_ok("5.0.1", "dnd5e")
     assert foundry_sheets.module_ok("5.1.0-rc1", "dnd5e")

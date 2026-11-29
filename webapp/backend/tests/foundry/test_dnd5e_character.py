@@ -57,7 +57,12 @@ ROWS = [
         "fields": {"qty": 1, "equipped": True},
         "compendium": {"pack": "dnd5e.equipment24", "id": "phbwepLongbow000"},
     },
-    {"id": "p1", "field": "spells", "name": "Cure Wounds", "fields": {"prepared": True}},
+    {
+        "id": "p1",
+        "field": "spells",
+        "name": "Cure Wounds",
+        "fields": {"prepared": True},
+    },
     {"id": "p2", "field": "cantrips", "name": "Druidcraft", "fields": {}},
     {"id": "x1", "field": "features", "name": "Favored Enemy", "fields": {}},
 ]
@@ -233,8 +238,18 @@ def test_a_warlocks_spells_are_pact_magic():
 
 
 def test_the_rules_edition_travels_and_anything_else_reads_as_2024():
-    assert D.character_payload(link="L", data=DATA, rows=ROWS, create=False, rules="2014")["rules"] == "2014"
-    assert D.character_payload(link="L", data=DATA, rows=ROWS, create=False, rules="1981")["rules"] == "2024"
+    assert (
+        D.character_payload(link="L", data=DATA, rows=ROWS, create=False, rules="2014")[
+            "rules"
+        ]
+        == "2014"
+    )
+    assert (
+        D.character_payload(link="L", data=DATA, rows=ROWS, create=False, rules="1981")[
+            "rules"
+        ]
+        == "2024"
+    )
     assert D.rules_of(None) == "2024"
 
 
@@ -280,18 +295,29 @@ def test_a_second_class_or_species_is_skipped_not_sent():
 
 def test_a_sheet_that_matches_foundry_has_nothing_to_change():
     actor = wren()
-    entries = [
-        {"field": "class", "name": "Ranger", "fields": {"subclass": "Hunter"}},
-        {"field": "species", "name": "Human", "fields": {}},
-        {"field": "background", "name": "Soldier", "fields": {}},
-    ] + [
-        {"field": "inventory", "name": n, "fields": {"qty": 1}}
-        for n in ("Longbow", "Shortsword", "Studded Leather Armor", "Explorer's Pack")
-    ] + [
-        {"field": "spells", "name": n, "fields": {"prepared": False}}
-        for n in ("Cure Wounds", "Goodberry", "Hunter's Mark")
-    ]
-    data = {k: v for k, v in DATA.items() if k not in ("heroic_inspiration", "hp_levels")}
+    entries = (
+        [
+            {"field": "class", "name": "Ranger", "fields": {"subclass": "Hunter"}},
+            {"field": "species", "name": "Human", "fields": {}},
+            {"field": "background", "name": "Soldier", "fields": {}},
+        ]
+        + [
+            {"field": "inventory", "name": n, "fields": {"qty": 1}}
+            for n in (
+                "Longbow",
+                "Shortsword",
+                "Studded Leather Armor",
+                "Explorer's Pack",
+            )
+        ]
+        + [
+            {"field": "spells", "name": n, "fields": {"prepared": False}}
+            for n in ("Cure Wounds", "Goodberry", "Hunter's Mark")
+        ]
+    )
+    data = {
+        k: v for k, v in DATA.items() if k not in ("heroic_inspiration", "hp_levels")
+    }
     sheet = D.sheet_projection(data, entries)
     assert D.diff_lines(D.project_build(actor), sheet) == []
     # A skill the sheet leaves unsaid is "none", as Foundry says it.
@@ -312,8 +338,15 @@ def test_the_first_link_preview_keeps_foundrys_class_and_rows():
 
 
 def test_only_a_dnd5e_pack_is_a_compendium_reference():
-    ref = {"format": "foundry", "id": "phbwepLongbow000", "path": "packs/dnd5e/equipment24/x.json"}
-    assert D.compendium_for_item(ref) == {"pack": "dnd5e.equipment24", "id": "phbwepLongbow000"}
+    ref = {
+        "format": "foundry",
+        "id": "phbwepLongbow000",
+        "path": "packs/dnd5e/equipment24/x.json",
+    }
+    assert D.compendium_for_item(ref) == {
+        "pack": "dnd5e.equipment24",
+        "id": "phbwepLongbow000",
+    }
     assert D.compendium_for_item({**ref, "format": "open5e"}) is None
     assert D.compendium_for_item({**ref, "id": "../../x"}) is None
     assert D.compendium_for_item(None) is None
