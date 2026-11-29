@@ -220,7 +220,9 @@ def test_5e_starter_2014_edition_keeps_only_the_srd_5_1(out_dir: Path):
     the 2024 rules, under its own key, name and notice."""
     out = out_dir / "open5e-srd-2014.qbpack"
     assert (
-        run(build_5e_starter, OPEN5E_SOURCE, out, "--pin", "v9.9.9", "--edition", "2014")
+        run(
+            build_5e_starter, OPEN5E_SOURCE, out, "--pin", "v9.9.9", "--edition", "2014"
+        )
         == 0
     )
     manifest, records = read_pack(out)

@@ -285,6 +285,7 @@ describe("General · which D&D rules a 5e game uses (D371)", () => {
   it("sends the 2014 rules on Save, and opens on them next time", async () => {
     const user = userEvent.setup();
     api.fetchCampaign.mockResolvedValue(fiveE());
+    api.updateCampaign.mockImplementation(async (_id, body) => fiveE(body));
     renderPage();
     await user.click(await screen.findByRole("radio", { name: /2014 rules/ }));
     await user.click(screen.getByRole("button", { name: "Save" }));

@@ -31,5 +31,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("ALTER TABLE campaigns DROP CONSTRAINT IF EXISTS ck_campaigns_dnd5e_rules")
+    op.execute(
+        "ALTER TABLE campaigns DROP CONSTRAINT IF EXISTS ck_campaigns_dnd5e_rules"
+    )
     op.execute("ALTER TABLE campaigns DROP COLUMN IF EXISTS dnd5e_rules")

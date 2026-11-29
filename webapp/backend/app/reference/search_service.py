@@ -344,11 +344,11 @@ async def _edition_rank(
     from app.models.campaign import Campaign
     from app.reference import editions
 
-    rules = await db.scalar(select(Campaign.dnd5e_rules).where(Campaign.id == campaign_id))
-    document = editions.EDITION_DOCUMENTS.get(rules or "", "srd-2024")
-    return case(
-        (ReferenceEntry.extra["document_key"].astext == document, 0), else_=1
+    rules = await db.scalar(
+        select(Campaign.dnd5e_rules).where(Campaign.id == campaign_id)
     )
+    document = editions.EDITION_DOCUMENTS.get(rules or "", "srd-2024")
+    return case((ReferenceEntry.extra["document_key"].astext == document, 0), else_=1)
 
 
 async def search(

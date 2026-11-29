@@ -119,7 +119,9 @@ async def test_the_campaigns_edition_leads_a_name_both_editions_have(
         ("srd-old", "srd-2014", "Old Tallowwood Club"),
     ):
         pack = await make_pack(db, key=key, name=key)
-        entry = await make_entry(db, pack, slug="tallowwood-club", name=name, kind="item")
+        entry = await make_entry(
+            db, pack, slug="tallowwood-club", name=name, kind="item"
+        )
         entry.extra = {"document_key": document}
     await db.flush()
 
