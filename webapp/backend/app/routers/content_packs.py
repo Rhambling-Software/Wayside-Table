@@ -46,7 +46,8 @@ from app.models.game_system import GameSystem
 from app.models.reference_entry import ReferenceEntry
 from app.models.user import User
 from app.reference import adapters as adapter_registry
-from app.reference.adapters.open5e import SRD_2024_NOTICE
+from app.reference.adapters.open5e import SRD_2014_NOTICE, SRD_2024_NOTICE
+from app.reference import editions
 from app.reference import affirmation as affirmation_module
 from app.reference import browse as reference_browse
 from app.reference import (
@@ -98,6 +99,9 @@ _SRD_STARTER_LICENCE = {
     "notice": SRD_2024_NOTICE,
 }
 
+#: The SRD 5.1 starter's licence (D371): the same CC-BY-4.0, the 5.1 notice.
+_SRD_2014_STARTER_LICENCE = {**_SRD_STARTER_LICENCE, "notice": SRD_2014_NOTICE}
+
 
 def starter_url(filename: str) -> str:
     """Where this version's release keeps *filename*."""
@@ -121,13 +125,30 @@ def starters() -> tuple[dict, ...]:
         },
         {
             "key": "open5e-srd",
-            "name": "D&D 5e SRD 5.2.1 (Open5e)",
+            "name": "D&D 5e SRD 5.2.1 (2024)",
             "system_key": "dnd5e",
+            "edition": "2024",
             "licence": dict(_SRD_STARTER_LICENCE),
             "url": starter_url("open5e-srd.qbpack"),
             "description": (
-                "The 5.2.1 SRD's classes, species, backgrounds, feats and "
-                "equipment, with its creatures, spells, conditions and rules."
+                "The 2024 rules: the 5.2.1 SRD's classes, species, backgrounds, "
+                "feats and equipment, with its creatures, spells, conditions "
+                "and rules."
+            ),
+        },
+        {
+            # D371: a campaign may play by the 2014 rules, so they have their
+            # own starter, never mixed with the 2024 one.
+            "key": "open5e-srd-2014",
+            "name": "D&D 5e SRD 5.1 (2014)",
+            "system_key": "dnd5e",
+            "edition": "2014",
+            "licence": dict(_SRD_2014_STARTER_LICENCE),
+            "url": starter_url("open5e-srd-2014.qbpack"),
+            "description": (
+                "The 2014 rules: the 5.1 SRD's classes, races, backgrounds, "
+                "feats and equipment, with its creatures, spells, conditions "
+                "and rules."
             ),
         },
     )
@@ -174,6 +195,9 @@ class ContentPackResponse(BaseModel):
     updated_at: datetime
     disabled_at: datetime | None
     disabled_by: uuid.UUID | None
+    #: D371: which D&D 5e rules a 5e pack's content is from, read from its
+    #: documents: "2024", "2014", "mixed", or None (not 5e, or no SRD).
+    edition: str | None = None
 
 
 class ImportResponse(BaseModel):
@@ -313,6 +337,8 @@ class StarterResponse(BaseModel):
     licence: dict
     url: str
     description: str | None = None
+    #: D371: "2024" or "2014" for a 5e starter, else None.
+    edition: str | None = None
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -330,12 +356,22 @@ async def _system_keys(db: AsyncSession, packs: list[ContentPack]) -> dict:
     return {row.id: row.key for row in rows}
 
 
+async def _editions(db: AsyncSession, packs: list[ContentPack], keys: dict) -> dict:
+    """D371: each 5e pack's edition, by pack id."""
+    dnd5e_ids = {system_id for system_id, key in keys.items() if key == "dnd5e"}
+    if not dnd5e_ids:
+        return {}
+    return await editions.pack_editions(db, packs, dnd5e_ids)
+
+
 async def _pack_response(db: AsyncSession, pack: ContentPack) -> ContentPackResponse:
     keys = await _system_keys(db, [pack])
-    return _build_pack_response(pack, keys)
+    return _build_pack_response(pack, keys, await _editions(db, [pack], keys))
 
 
-def _build_pack_response(pack: ContentPack, keys: dict) -> ContentPackResponse:
+def _build_pack_response(
+    pack: ContentPack, keys: dict, pack_editions: dict | None = None
+) -> ContentPackResponse:
     return ContentPackResponse(
         id=pack.id,
         scope=pack.scope,
@@ -362,6 +398,7 @@ def _build_pack_response(pack: ContentPack, keys: dict) -> ContentPackResponse:
         updated_at=pack.updated_at,
         disabled_at=pack.disabled_at,
         disabled_by=pack.disabled_by,
+        edition=(pack_editions or {}).get(pack.id),
     )
 
 
@@ -726,7 +763,8 @@ async def list_content_packs(
             )
     packs = list((await db.execute(stmt.order_by(ContentPack.name))).scalars().all())
     keys = await _system_keys(db, packs)
-    return [_build_pack_response(pack, keys) for pack in packs]
+    pack_editions = await _editions(db, packs, keys)
+    return [_build_pack_response(pack, keys, pack_editions) for pack in packs]
 
 
 @router.get(

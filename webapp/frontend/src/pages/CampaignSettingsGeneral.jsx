@@ -100,6 +100,7 @@ function seed(campaign) {
     quorum: campaign.quorum_min_players == null ? "" : String(campaign.quorum_min_players),
     voteHours: campaign.vote_auto_close_hours == null ? "" : String(campaign.vote_auto_close_hours),
     advancement: campaign.advancement === "milestone" ? "milestone" : "xp",
+    dnd5eRules: campaign.dnd5e_rules === "2014" ? "2014" : "2024",
     lineOfTheNight: campaign.line_of_the_night_mode === "vote" ? "vote" : "gm",
   };
 }
@@ -119,6 +120,24 @@ const ADVANCEMENT_OPTIONS = [
     description: "No XP. You say when a character reaches a level, with Level up on their sheet.",
   },
 ];
+
+/* ── Which D&D 5e rules the game uses (D371) ──────────────────────────────── */
+
+export const DND5E_RULES_OPTIONS = [
+  {
+    value: "2024",
+    title: "2024 rules",
+    description: "SRD 5.2.1. Rules, the builder and Foundry look in the 2024 rules first.",
+  },
+  {
+    value: "2014",
+    title: "2014 rules",
+    description: "SRD 5.1. Rules, the builder and Foundry look in the 2014 rules first.",
+  },
+];
+
+export const DND5E_RULES_HINT =
+  "A change applies to what is looked up and sent from now on. Nothing already on a sheet or in Foundry changes.";
 
 /* ── The line of the night (#1191) ────────────────────────────────────────── */
 
@@ -544,6 +563,9 @@ function GeneralForm({ campaignId, campaign }) {
 
   const systems = useAsync(fetchGameSystems, { immediate: true });
   const registry = systems.status === "done" ? (systems.result ?? []) : [];
+  // D371: the rules choice is a D&D 5e campaign's only, read from the system
+  // the form has selected, so it appears as soon as 5e is picked.
+  const is5e = registry.find((s) => s.id === form.systemId)?.key === "dnd5e";
   const zones = useMemo(() => zoneOptions(), []);
 
   // D22: leaving with something unsaved asks first, and only while there is
@@ -571,6 +593,8 @@ function GeneralForm({ campaignId, campaign }) {
       quorum_min_players: quorum > 0 ? quorum : null,
       vote_auto_close_hours: hours > 0 ? hours : null,
       advancement: form.advancement,
+      // Sent only for a 5e campaign; any other system has no use for it.
+      ...(is5e ? { dnd5e_rules: form.dnd5eRules } : {}),
       line_of_the_night_mode: form.lineOfTheNight,
     });
     // What the server made of it is what the form now holds, so the next
@@ -599,6 +623,20 @@ function GeneralForm({ campaignId, campaign }) {
             value={form}
             onChange={(v) => set(v)}
           />
+
+          {is5e && (
+            <div>
+              <Choices
+                legend="Rules"
+                name="dnd5e_rules"
+                options={DND5E_RULES_OPTIONS}
+                value={form.dnd5eRules}
+                onChange={(dnd5eRules) => set({ dnd5eRules })}
+                side
+              />
+              <p className="form__hint">{DND5E_RULES_HINT}</p>
+            </div>
+          )}
 
           <Textarea
             label="What it is about"

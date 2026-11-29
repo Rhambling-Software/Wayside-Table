@@ -330,6 +330,27 @@ async def count(
     return int(total or 0)
 
 
+async def _edition_rank(
+    db: AsyncSession, system_key: str, campaign_id: uuid.UUID | None
+):
+    """D371: inside a group, the campaign's D&D rules edition comes first.
+
+    The 2024 and 2014 SRD starters both carry a ``tallowwood-club``; for a 5e
+    campaign the one from its own edition (``extra.document_key``) leads the
+    group. Anywhere else, and for every other system, it orders nothing.
+    """
+    if system_key != "dnd5e" or campaign_id is None:
+        return literal(0, Integer)
+    from app.models.campaign import Campaign
+    from app.reference import editions
+
+    rules = await db.scalar(select(Campaign.dnd5e_rules).where(Campaign.id == campaign_id))
+    document = editions.EDITION_DOCUMENTS.get(rules or "", "srd-2024")
+    return case(
+        (ReferenceEntry.extra["document_key"].astext == document, 0), else_=1
+    )
+
+
 async def search(
     db: AsyncSession,
     *,
@@ -379,6 +400,7 @@ async def search(
         return []
     conditions, rank, prefix_rank, query_text = matching
     sort_by = sort_expression(selection)
+    edition_rank = await _edition_rank(db, system_key, campaign_id)
     offset = max(0, int(offset or 0))
     if query_text or not uncapped_offset:
         offset = min(offset, CANDIDATES)
@@ -404,6 +426,7 @@ async def search(
             cast(prefix_rank, Integer).label("prefix_rank"),
             cast(rank, Float).label("rank"),
             case((ContentPack.scope == "campaign", 0), else_=1).label("scope_rank"),
+            edition_rank.label("edition_rank"),
             (sort_by if sort_by is not None else literal(None, Numeric)).label(
                 "sort_value"
             ),
@@ -462,6 +485,7 @@ async def search(
                 group.c.kind.asc(),
                 group.c.slug.asc(),
                 group.c.scope_rank.asc(),
+                group.c.edition_rank.asc(),
                 group.c.name.asc(),
                 group.c.id.asc(),
             )
