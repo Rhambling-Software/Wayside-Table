@@ -78,6 +78,29 @@ test("a pending character is asked which is right, with no Send", async () => {
   expect(screen.queryByRole("button", { name: SAYS.send })).toBeNull();
 });
 
+test("Foundry's version comes first and is the recommended one (D374)", async () => {
+  ask({ state: "pending", can_send: false });
+  draw();
+  const theirs = await screen.findByRole("button", { name: SAYS.useTheirs });
+  const mine = screen.getByRole("button", { name: SAYS.useMine });
+  expect(theirs.compareDocumentPosition(mine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText(SAYS.recommended)).toBeInTheDocument();
+});
+
+test("a change made here waits while Foundry's build differs (D374)", async () => {
+  ask({ state: "differs", can_send: true, connected: true, held: true, differs: { count: 1, summary: ["Level 3 → 4"] } });
+  draw();
+  expect(await screen.findByText(SAYS.held)).toBeInTheDocument();
+  expect(SAYS.held).toBe("Waiting: Foundry has changes to look at first.");
+});
+
+test("no waiting line when nothing is held", async () => {
+  ask({ state: "differs", can_send: true, connected: true, differs: { count: 1, summary: ["Level 3 → 4"] } });
+  draw();
+  expect(await screen.findByText(SAYS.differs)).toBeInTheDocument();
+  expect(screen.queryByText(SAYS.held)).toBeNull();
+});
+
 test("use Quest Board's sheet: the preview lists what Foundry will change, then confirms", async () => {
   ask({ state: "pending", can_send: false });
   api.chooseCharacterSource
@@ -116,12 +139,13 @@ test("a character with no sheet can only be made from Foundry's", async () => {
   expect(screen.queryByRole("button", { name: SAYS.useMine })).toBeNull();
 });
 
-test("a linked character: when it was last heard, and Send", async () => {
+test("a linked character: when it was last heard, and Send again", async () => {
   ask({ state: "linked", can_send: true, play_at: new Date(Date.now() - 5 * 60_000).toISOString(), connected: true });
   draw();
   expect(await screen.findByText(/In Foundry/)).toBeInTheDocument();
   expect(screen.getByText(/From Foundry,/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: SAYS.send })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: SAYS.sendAgain })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: SAYS.send })).toBeNull();
   expect(screen.getByText(SAYS.controlsLocked)).toBeInTheDocument();
 });
 
@@ -229,7 +253,7 @@ test("a send with nothing new says Foundry already has it", async () => {
   ask({ state: "linked", can_send: true, connected: true });
   api.sendCharacter.mockResolvedValue({ command: null, delivery: "unchanged" });
   draw();
-  await userEvent.click(await screen.findByRole("button", { name: SAYS.send }));
+  await userEvent.click(await screen.findByRole("button", { name: SAYS.sendAgain }));
   expect(await screen.findByText(SAYS.unchanged)).toBeInTheDocument();
   expect(screen.queryByText(SAYS.sent)).toBeNull();
 });

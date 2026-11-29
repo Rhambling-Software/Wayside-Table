@@ -67,6 +67,7 @@ from app.models.lore_entry import LoreEntry
 from app.models.reference_entry import ReferenceEntry
 from app.models.sheet import CharacterSheet, CharacterSheetVersion
 from app.models.user import User
+from app.services import foundry_autosend
 from app.services import lore_service, sheet_values, wiki_audience, wiki_text
 from app.services import sheet_definitions_service as defs
 from app.services import sheet_projection
@@ -1265,6 +1266,10 @@ async def record_version(
     version never holds a state newer than the one after it.
     """
     now = now or utcnow()
+    # #1464: a build change made here goes to Foundry after the commit.
+    await foundry_autosend.note_version(
+        db, sheet.id, sheet.lore_entry_id, kind, author_id
+    )
     last = await db.scalar(
         select(CharacterSheetVersion)
         .where(CharacterSheetVersion.sheet_id == sheet.id)

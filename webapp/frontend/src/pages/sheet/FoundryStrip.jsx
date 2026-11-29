@@ -9,9 +9,11 @@
  *  - `none`     the character is not in Foundry: **Send to Foundry** makes it.
  *  - `pending`  it is linked on Members and nobody has chosen yet: the choice
  *               card, with the preview of what would change either way.
- *  - `linked`   "In Foundry", when it was last heard from, **Send to Foundry**.
+ *  - `linked`   "In Foundry", when it was last heard from, **Send again**. A
+ *               new sheet version goes by itself (#1464); the button forces it.
  *  - `differs`  as `linked`, and the banner "Foundry's build differs" with
- *               **See what's different** and **Update from Foundry**.
+ *               **See what's different** and **Update from Foundry**. With
+ *               `held`, a change made here is waiting for that (D374).
  *
  * An old module reads as one line, "Update the Quest Board module in Foundry to
  * send characters." No button.
@@ -33,7 +35,10 @@ import { agoText } from "../discussions/talk.js";
 export const SAYS = {
   send: "Send to Foundry",
   sendSub: "Adds this character to the Foundry world.",
-  sendAgain: "Send to Foundry",
+  sendAgain: "Send again",
+  // D374: a change made here waits while Foundry has changes nobody has looked at.
+  held: "Waiting: Foundry has changes to look at first.",
+  recommended: "Recommended.",
   sending: "Sending…",
   sent: "Sent to Foundry.",
   // #1447 follow-up: a send with nothing new says so, rather than "Sent".
@@ -292,6 +297,17 @@ function Choice({ campaignId, state, version, onDone, onSheet, name }) {
         </>
       ) : (
         <div className="cs-foundry__options">
+          {/* D374: Foundry is the source of truth, so its version comes first and is the recommended one. */}
+          <div>
+            <Button variant="primary" onClick={() => look("foundry")} disabled={busy}>
+              {noSheet ? SAYS.makeFromFoundry : SAYS.useTheirs}
+            </Button>
+            {noSheet ? null : (
+              <p className="cs-foundry__fine">
+                <strong>{SAYS.recommended}</strong> {SAYS.useTheirsHelp}
+              </p>
+            )}
+          </div>
           {noSheet ? null : (
             <div>
               <Button variant="secondary" onClick={() => look("quest_board")} disabled={busy}>
@@ -300,12 +316,6 @@ function Choice({ campaignId, state, version, onDone, onSheet, name }) {
               <p className="cs-foundry__fine">{SAYS.useMineHelp}</p>
             </div>
           )}
-          <div>
-            <Button variant="secondary" onClick={() => look("foundry")} disabled={busy}>
-              {noSheet ? SAYS.makeFromFoundry : SAYS.useTheirs}
-            </Button>
-            {noSheet ? null : <p className="cs-foundry__fine">{SAYS.useTheirsHelp}</p>}
-          </div>
         </div>
       )}
       {error ? <InlineError>{error}</InlineError> : null}
@@ -394,7 +404,8 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
   const notSent = (state.report ?? []).filter((r) => r.kind === "skipped" && r.name).map((r) => r.name);
   const otherEdition = (state.report ?? []).find((r) => r.kind === "other_edition" && Array.isArray(r.names) && r.names.length);
   const hpAverage = (state.report ?? []).find((r) => r.kind === "hp_average" && Array.isArray(r.levels) && r.levels.length);
-  const sendLabel = busy === "send" || state.waiting ? SAYS.sending : SAYS.send;
+  const held = linked && state.state === "differs" && Boolean(state.held);
+  const sendLabel = busy === "send" || state.waiting ? SAYS.sending : linked ? SAYS.sendAgain : SAYS.send;
   return (
     <section className="cs-foundry" aria-label="Foundry">
       <div className="row-wrap cs-foundry__row">
@@ -414,6 +425,7 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
       {linked && state.connected ? <p className="cs-foundry__fine">{SAYS.controlsLocked}</p> : null}
       {linked && !state.connected ? <p className="cs-foundry__fine">{SAYS.controlsClosed}</p> : null}
       {state.waiting && !busy && !state.connected ? <p className="cs-foundry__fine">{SAYS.waiting}</p> : null}
+      {held ? <p className="cs-foundry__fine">{SAYS.held}</p> : null}
       {linked && notSent.length ? <p className="cs-foundry__fine">{SAYS.notSent(notSent.join(", "))}</p> : null}
       {linked && otherEdition ? <p className="cs-foundry__fine">{SAYS.otherEdition(otherEdition.rules, otherEdition.names.join(", "))}</p> : null}
       {linked && hpAverage ? <p className="cs-foundry__fine">{SAYS.hpAverage(hpAverage.levels)}</p> : null}
