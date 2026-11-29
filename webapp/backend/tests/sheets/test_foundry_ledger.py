@@ -76,9 +76,7 @@ async def movements(db, character, origin=None):
     q = select(GoldLedgerEntry).where(GoldLedgerEntry.character_id == character.id)
     if origin is not None:
         q = q.where(GoldLedgerEntry.foundry_origin == origin)
-    return (
-        await db.scalars(q.execution_options(populate_existing=True))
-    ).all()
+    return (await db.scalars(q.execution_options(populate_existing=True))).all()
 
 
 async def ledger_command(db, character):
@@ -233,7 +231,11 @@ async def test_gold_for_a_linked_character_goes_as_a_difference_and_coalesces(
             "dana",
             "POST",
             ledger_url(world, "gold"),
-            json={"amount": amount, "currency": "gp", "character_id": str(character.id)},
+            json={
+                "amount": amount,
+                "currency": "gp",
+                "character_id": str(character.id),
+            },
         )
         assert r.status_code in (200, 201), r.text
         assert await foundry_ledger.flush(db, redis, character.id, now=NOW) in (
@@ -392,7 +394,9 @@ async def test_an_item_picked_up_in_foundry_is_suggested_and_the_gm_adds_it(
     assert "Glittering Idol" in pending and pending["Glittering Idol"].kind == "gained"
     sid = pending["Glittering Idol"].id
     # A player sees none of it.
-    assert (await api("priya", "GET", ledger_url(world, "foundry/suggestions"))).status_code == 403
+    assert (
+        await api("priya", "GET", ledger_url(world, "foundry/suggestions"))
+    ).status_code == 403
     listed = await api("dana", "GET", ledger_url(world, "foundry/suggestions"))
     assert any(s["name"] == "Glittering Idol" for s in listed.json())
     refused = await api(
@@ -419,8 +423,12 @@ async def test_an_item_picked_up_in_foundry_is_suggested_and_the_gm_adds_it(
 async def test_not_treasure_is_remembered(api, world, db, redis):
     page, sheet, row, character = await linked(db, world)
     await report(db, row, actor_with(extra=[IDOL]))
-    sid = next(s.id for s in await suggestions(db, character) if s.name == "Glittering Idol")
-    r = await api("dana", "POST", ledger_url(world, f"foundry/suggestions/{sid}/dismiss"))
+    sid = next(
+        s.id for s in await suggestions(db, character) if s.name == "Glittering Idol"
+    )
+    r = await api(
+        "dana", "POST", ledger_url(world, f"foundry/suggestions/{sid}/dismiss")
+    )
     assert r.status_code == 200
     await report(db, row, actor_with(extra=[IDOL]))
     assert "Glittering Idol" not in {s.name for s in await suggestions(db, character)}
@@ -494,7 +502,10 @@ async def test_an_item_that_moved_to_another_character_in_foundry_is_suggested(
     shown = next(s for s in listed if s["kind"] == "moved")
     assert shown["from_character_name"] == "Wren Halloway"
     r = await api(
-        "dana", "POST", ledger_url(world, f"foundry/suggestions/{moved[0].id}/accept"), json={}
+        "dana",
+        "POST",
+        ledger_url(world, f"foundry/suggestions/{moved[0].id}/accept"),
+        json={},
     )
     assert r.status_code == 200, r.text
     await db.refresh(line)

@@ -31,9 +31,7 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("ALTER TABLE foundry_links ADD COLUMN IF NOT EXISTS ledger JSONB")
-    op.execute(
-        "ALTER TABLE loot_entries ADD COLUMN IF NOT EXISTS foundry_item_id TEXT"
-    )
+    op.execute("ALTER TABLE loot_entries ADD COLUMN IF NOT EXISTS foundry_item_id TEXT")
     op.execute(
         "ALTER TABLE gold_ledger_entries ADD COLUMN IF NOT EXISTS foundry_origin TEXT"
     )

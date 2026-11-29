@@ -229,9 +229,7 @@ async def note_gold(db: AsyncSession, entry: GoldLedgerEntry, sign: int) -> None
         logger.warning("Foundry ledger: a gold change could not be noted")
 
 
-async def note_loot(
-    db: AsyncSession, campaign_id: uuid.UUID, character_ids
-) -> None:
+async def note_loot(db: AsyncSession, campaign_id: uuid.UUID, character_ids) -> None:
     """These characters' ledger items changed (a line given, taken, removed,
     brought back or edited): their Foundry items follow on the next flush."""
     try:
@@ -286,9 +284,7 @@ async def _loot_payload(
     campaign = await db.get(Campaign, character.campaign_id)
     sent = state.get("loot_sent") or {}
     entries = []
-    for line in (await _held_lines(db, character.campaign_id, character.id))[
-        :MAX_LOOT
-    ]:
+    for line in (await _held_lines(db, character.campaign_id, character.id))[:MAX_LOOT]:
         key = str(line.id)
         qty = max(1, int(line.qty or 1))
         prior = sent.get(key)
@@ -913,7 +909,7 @@ async def accept(
 async def dismiss(
     db: AsyncSession, campaign_id: uuid.UUID, suggestion_id: uuid.UUID, user: User
 ) -> dict[str, Any]:
-    """"Not treasure": kept as dismissed, so the same item isn't offered again."""
+    """ "Not treasure": kept as dismissed, so the same item isn't offered again."""
     row = await _suggestion(db, campaign_id, suggestion_id)
     row.status = "dismissed"
     row.decided_at = utcnow()
