@@ -287,7 +287,7 @@ def _row(kind: str, item: Mapping[str, Any], fields: dict[str, Any]) -> dict:
 
 def _language_names(codes: Any, custom: Any) -> list[str]:
     out = [
-        LANGUAGE_NAMES.get(c, c.replace("-", " ").title())
+        LANGUAGE_NAMES.get(c, " ".join(w.capitalize() for w in c.split("-")))
         for c in _list(codes)
         if isinstance(c, str) and c
     ]
