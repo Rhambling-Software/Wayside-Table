@@ -9182,6 +9182,9 @@ async def build_campaign_export(
             # whether a level waits on XP.
             "game_system_key": game_system_key,
             "advancement": campaign.advancement,
+            # Which D&D 5e rules the game uses (D371). A file without the key
+            # (an older export) imports as the 2024 rules.
+            "dnd5e_rules": campaign.dnd5e_rules,
             "description": campaign.description,
             "timezone": campaign.timezone,
             "reminder_offsets_minutes": campaign.reminder_offsets_minutes,

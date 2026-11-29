@@ -784,7 +784,7 @@ async def import_campaign(
     # is still nothing to undo. They are written after the pages, below. A
     # file older than 17 has neither, and a key of that name in one is left
     # unread, as it always was.
-    from app.models.campaign import ADVANCEMENT_MODES
+    from app.models.campaign import ADVANCEMENT_MODES, DND5E_RULES
     from app.models.game_system import GameSystem
     from app.services import (
         atlas_archive,
@@ -917,6 +917,13 @@ async def import_campaign(
         # How its characters level (D204): a sheet reads it. XP unless the
         # file says milestones.
         advancement=advancement or "xp",
+        # Which D&D 5e rules the game uses (D371); an older file has no key,
+        # and the 2024 rules are what everything assumed before it.
+        dnd5e_rules=(
+            campaign_data["dnd5e_rules"]
+            if campaign_data.get("dnd5e_rules") in DND5E_RULES
+            else "2024"
+        ),
         description=campaign_data.get("description"),
         timezone=campaign_data.get("timezone"),
         reminder_offsets_minutes=campaign_data.get("reminder_offsets_minutes"),

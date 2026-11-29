@@ -1201,7 +1201,9 @@ and `APP_VERSION`, `BOT_EXPECTED_APP_VERSION` and the image tags set to
 ### Building the starter packs
 
 Admin → Content packs lists the **starter packs** — the Pathfinder 2e core
-(ORC) and the D&D 5e SRD 5.2.1 (CC-BY-4.0) — from `starters()` in
+(ORC), and two D&D 5e starters, one per rules edition (D371): the SRD 5.2.1
+for the 2024 rules and the SRD 5.1 for the 2014 rules (both CC-BY-4.0) — from
+`starters()` in
 `webapp/backend/app/routers/content_packs.py`. Nothing is bundled in the image
 (owner answer L1): each release serves them as assets on its own release page.
 The repository commits only the scripts and a ~60-entry mechanics-only sample
@@ -1233,18 +1235,22 @@ When a release should ship (or refresh) them:
    python scripts/content/build_5e_starter.py \
        --source https://api.open5e.com/v2/ --pin <yyyy-mm-dd> \
        --out dist/open5e/open5e-srd.qbpack
+   python scripts/content/build_5e_starter.py --edition 2014 \
+       --source https://api.open5e.com/v2/ --pin <yyyy-mm-dd> \
+       --out dist/open5e-2014/open5e-srd-2014.qbpack
    ```
 
-   Give each its own output directory: both scripts write `SOURCES.md` beside
-   the pack, so a shared one would be overwritten by the second build. Run each
+   Give each its own output directory: every build writes `SOURCES.md` beside
+   the pack, so a shared one would be overwritten by the next build. Run each
    with `--dry-run` first to see the counts (the Pathfinder build needs the
    clone, about 600 MB; the 5e build crawls the API).
 
    **Read `SOURCES.md` before publishing**: the Pathfinder build keeps only ORC
    records, only the Player Core books' character options, and strips setting
    prose (ancestry, heritage, background and class descriptions always; any
-   other description that names a term in `RESERVED_TERMS`); the 5e build keeps
-   only the `srd-2024` document. The "Withheld" table says how many records
+   other description that names a term in `RESERVED_TERMS`); each 5e build keeps
+   only its own document, `srd-2024` (the default) or `srd-2014`
+   (`--edition 2014`), and never mixes the two. The "Withheld" table says how many records
    each rule removed — a sudden jump means upstream changed shape. Keep the
    reviewed copies in `docs/content-packs/<version>/`. The `.qbpack` files are
    never committed. A pack must stay under the 50 MiB fetch cap and the
@@ -1255,8 +1261,9 @@ When a release should ship (or refresh) them:
    the numbers you expect. A pack over 2 MiB is imported by the worker, not
    in the request. Note any warnings the import reports in the release notes.
 
-4. **Publish** both `.qbpack` files as assets on **every release that should
-   offer them**, named exactly `pf2e-orc.qbpack` and `open5e-srd.qbpack`. There
+4. **Publish** all three `.qbpack` files as assets on **every release that
+   should offer them**, named exactly `pf2e-orc.qbpack`, `open5e-srd.qbpack`
+   and `open5e-srd-2014.qbpack`. There
    is nothing to add to the code at release time: the fetch address is built
    from the running `APP_VERSION` (`starter_url()`), as
    `<forge>/rbrooks/Quest-Board/releases/download/v<APP_VERSION>/<file>`, so a

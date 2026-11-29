@@ -42,7 +42,7 @@ import { settingsSection } from "../shell/settingsSections.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { CAMPAIGN_WHO, Loaded, LoadOne } from "./contentPacksShared.jsx";
 import { listPacks } from "../api/contentPacks.js";
-import { fetchMembers } from "../api/campaigns.js";
+import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
 import { fetchGameSystems } from "../api/gameSystems.js";
 
 const SECTION = settingsSection("packs");
@@ -55,6 +55,10 @@ function Packs({ campaignId }) {
   const list = useAsync(() => listPacks({ scope: "campaign", campaignId }), { immediate: true });
   const systems = useAsync(fetchGameSystems, { immediate: true });
   const members = useAsync(() => fetchMembers(campaignId), { immediate: true });
+  // D371: a 5e campaign's rules, so a pack of the other edition is labelled.
+  const campaign = useAsync(() => fetchCampaign(campaignId), { immediate: true });
+  const game = campaign.status === "done" ? campaign.result : null;
+  const rules = game?.game_system_ref?.key === "dnd5e" ? (game.dnd5e_rules ?? "2024") : null;
 
   const systemList = systems.status === "done" ? (systems.result ?? []) : [];
   const systemName = (key) => {
@@ -86,6 +90,7 @@ function Packs({ campaignId }) {
             names={names}
             list={list}
             reload={list.retry}
+            rules={rules}
           />
         </Section>
       </SectionBoundary>
