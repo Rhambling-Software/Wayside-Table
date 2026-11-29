@@ -51,10 +51,10 @@ signed picture link the NPC push already uses. A Foundry portrait that was
 
 ## 3. Treasure: the ledger, the sheet and Foundry
 
-**The open question (Q283).** The ledger records what the party found and who
-carries it. The sheet records what the character carries. Recommended: **the
-ledger feeds the sheet**, and the sheet feeds Foundry, so there is one path
-into Foundry.
+**Decided (Q283 (a), owner, 2026-11-29; D373).** The ledger records what
+the party found and who carries it. The sheet records what the character
+carries. **The ledger feeds the sheet**, and the sheet feeds Foundry, so
+there is one path into Foundry.
 
 - **Loot held by a character:** a loot entry whose holder is a character
   appears on that character's sheet as an inventory row, marked as from the
@@ -108,5 +108,4 @@ Section 3 needs:
 
 ## Questions for the owner
 
-- **Q283:** does the ledger feed the sheet (recommended), or does it go to
-  Foundry on its own?
+None open. Q283 (a) is D373.
