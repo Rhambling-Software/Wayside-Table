@@ -53,6 +53,8 @@ function checkPaths(list) {
  *  them, bounded in depth, keys and items. Anything else is dropped. */
 export function cleanDeep(value, depth = 0) {
   if (value === null) return { keep: true, value: null };
+  // dnd5e keeps some lists as Sets (an actor's statuses, its languages).
+  if (value instanceof Set) value = Array.from(value);
   if (typeof value === "string") return { keep: true, value: value.slice(0, STRING_MAX) };
   if (typeof value === "boolean") return { keep: true, value };
   if (typeof value === "number") return Number.isFinite(value) ? { keep: true, value } : { keep: false };
@@ -117,8 +119,8 @@ export function readActor(actor, spec, getProperty) {
 
 // Which changes to an actor matter. A diff check on the *keys* of the change,
 // not a read of any value.
-const PLAY_KEYS = ["attributes", "resources"];
-const BUILD_KEYS = ["details", "build", "skills", "abilities", "traits", "saves", "perception", "proficiencies"];
+const PLAY_KEYS = ["attributes", "resources", "spells"];
+const BUILD_KEYS = ["details", "build", "skills", "abilities", "traits", "saves", "perception", "proficiencies", "tools"];
 
 /** What an `updateActor` change touches: { play, build }. */
 export function classifyChange(change) {
@@ -265,6 +267,14 @@ export function createCharacters(deps) {
       const type = item.type;
       if (playSpec.item_types.includes(type)) markPlay(id);
       else if (buildSpec.item_types.includes(type)) markBuild(id);
+    },
+    /** `createActiveEffect`, `updateActiveEffect`, `deleteActiveEffect`: a
+     *  dnd5e condition is an effect on the actor (#1399), play state. */
+    onEffect(effect) {
+      const parent = effect?.parent;
+      const id = parent?.id;
+      if (!isHolder() || !watched.has(id) || !playSpec) return;
+      markPlay(id);
     },
     /** `deleteActor`. */
     onDeleteActor(actor) {

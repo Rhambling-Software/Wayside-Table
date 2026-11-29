@@ -243,6 +243,39 @@ as on pf2e.
   only names, structure and numbers. It's built from SRD 5.2.1 content
   (CC-BY-4.0), so it's committed with an attribution note beside it.
 
+### As built (slice 4, 2026-11-29)
+
+Where the build differs from the plan above:
+
+- **Grants come from four items, not two.** The module applies the ItemGrant
+  advancements of the species and the background as well as the class and
+  subclass. Species traits are features the sheet doesn't list, and a
+  background's origin feat is matched to the sheet's feat of the same
+  compendium entry, so it is never made twice. A feat is read back as the
+  character's even when a background granted it. Features (type `class`,
+  `race`, `background`) are not read back.
+- **Not sent:**
+  - speed, which comes from the species;
+  - tool proficiencies, which the sheet keeps as free text and dnd5e as keys;
+  - limited uses;
+  - the 2024-only partial weapon trainings.
+- **Not read back:** the class's HitPoints value. The advancement map is too
+  big for the build frame, so Update from Foundry leaves "Hit points by
+  level" as the sheet has it.
+- **Inspiration** is sent on the first send and read in the play state, but
+  not written to the sheet. The sheet keeps it as a build value, not a
+  resource, so writing it would make a version.
+- **Rows** in the projection are keyed by kind and name, as the sheet's
+  are, so the first-link preview lines up. The compendium id travels as
+  the row's `source`.
+- **Gear Foundry doesn't have** is made as `loot` of that name, so it is
+  carried. A feat, spell, class or species Foundry doesn't have is listed
+  as not found.
+- **2014 feats:** dnd5e ships no 2014 feats pack, so a 2014 game looks for
+  feats in `feats24`, and the send says so.
+- The module needs to be **5.1.0-rc1** or later for a 5e character
+  (`DND5E_MIN_MODULE`). pf2e is unchanged at 5.0.0-rc3.
+
 ### Checks before release
 
 On the "[test] 5e" world, with the v5.1 rc:

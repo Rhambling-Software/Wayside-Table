@@ -1092,6 +1092,18 @@ def hero_reset_command(document_id: str, value: int, session_id: str) -> dict[st
     }
 
 
+def build_request() -> dict[str, Any]:
+    return {"paths": ACTOR_PATHS, "item_paths": ITEM_PATHS, "item_types": ITEM_TYPES}
+
+
+def watch_request() -> dict[str, Any]:
+    return {
+        "paths": PLAY_ACTOR_PATHS,
+        "item_paths": PLAY_ITEM_PATHS,
+        "item_types": PLAY_ITEM_TYPES_WATCHED,
+    }
+
+
 class Pf2eCharacter:
     """The adapter-facing facade: ``base.FoundryAdapter`` looks for these."""
 

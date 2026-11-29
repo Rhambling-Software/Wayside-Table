@@ -33,6 +33,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.foundry.adapters import dnd5e_character, pf2e_character
 from app.foundry.adapters import pf2e_character as C
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.campaign_character import CampaignCharacter
@@ -55,6 +56,13 @@ logger = logging.getLogger(__name__)
 #: The first Quest Board module that speaks these frames (D369: a campaign on
 #: an older one is told to update the module; there is no shim).
 CHARACTER_MIN_MODULE = "5.0.0-rc3"
+#: The first that applies a dnd5e character (#1399).
+DND5E_MIN_MODULE = "5.1.0-rc1"
+
+#: The character map of each system Foundry sheets support (#1399): the same
+#: public names in each, picked by the campaign's system.
+MODULES = {"pf2e": pf2e_character, "dnd5e": dnd5e_character}
+MIN_MODULE = {"pf2e": CHARACTER_MIN_MODULE, "dnd5e": DND5E_MIN_MODULE}
 
 SOURCE_TYPE = "character_sheet"
 BUILD_INDEX = 0
@@ -63,7 +71,9 @@ MAX_WATCHED = 20
 MAX_PLAY_ACTORS = 20
 
 MSG_NO_WORLD = "Pair a Foundry world in Settings first."
-MSG_NOT_PF2E = "Foundry sheets are currently only supported for Pathfinder 2e."
+MSG_NOT_PF2E = (
+    "Foundry sheets are currently only supported for Pathfinder 2e and D&D 5e."
+)
 MSG_OLD_MODULE = "Update the Quest Board module in Foundry to send characters."
 MSG_CHOOSE = "Choose first: which one is right, Quest Board's sheet or Foundry's?"
 MSG_CHOSEN = "That choice is made already."
@@ -99,8 +109,27 @@ def _version_key(version: str) -> tuple:
     return (int(major), int(minor), int(patch), 0 if rc else 1, int(rc or 0))
 
 
-def module_ok(version: str | None) -> bool:
-    return _version_key(version or "") >= _version_key(CHARACTER_MIN_MODULE)
+def module_ok(version: str | None, system_key: str | None = None) -> bool:
+    least = MIN_MODULE.get(system_key or "pf2e", CHARACTER_MIN_MODULE)
+    return _version_key(version or "") >= _version_key(least)
+
+
+def module_for(system_key: str | None):
+    """The character map for a system, or None when it has none."""
+    return MODULES.get(system_key or "")
+
+
+def _payload_module(payload: Any):
+    """The map a command's payload was built with: a dnd5e payload says so,
+    a pf2e one (made before #1399) does not."""
+    system = payload.get("system") if isinstance(payload, dict) else None
+    return MODULES.get(system or "pf2e", pf2e_character)
+
+
+def rules_edition(campaign: Any) -> str:
+    """The D&D rules a campaign plays (D371): ``"2024"`` unless it says
+    ``"2014"``."""
+    return dnd5e_character.rules_of(getattr(campaign, "dnd5e_rules", None))
 
 
 # ── Loading ──────────────────────────────────────────────────────────────────
@@ -132,13 +161,13 @@ async def _ready(db: AsyncSession, campaign_id: uuid.UUID, *, need_module: bool 
     if ready.world is None:
         raise SheetFoundryError(409, MSG_NO_WORLD)
     if (
-        ready.system_key != C.SYSTEM_KEY
-        or getattr(ready.adapter, "system_key", None) != C.SYSTEM_KEY
+        ready.system_key not in MODULES
+        or getattr(ready.adapter, "system_key", None) != ready.system_key
     ):
         raise SheetFoundryError(409, MSG_NOT_PF2E)
     if ready.mismatch:
         raise SheetFoundryError(409, foundry_push._mismatch_message(ready))
-    if need_module and not module_ok(ready.world.module_version):
+    if need_module and not module_ok(ready.world.module_version, ready.system_key):
         raise SheetFoundryError(409, MSG_OLD_MODULE)
     return ready
 
@@ -215,7 +244,8 @@ async def state(
         ready = await _ready(db, campaign_id, need_module=False)
     except SheetFoundryError:
         return {"available": False}
-    old_module = not module_ok(ready.world.module_version)
+    old_module = not module_ok(ready.world.module_version, ready.system_key)
+    C = MODULES[ready.system_key]
     link = await link_for(db, ready.world.id, character.id)
     connected = await _holder(redis, campaign_id)
     waiting = (
@@ -289,7 +319,12 @@ def summarise(lines: list[dict[str, Any]]) -> list[str]:
     )
     if gear:
         out.append(f"{gear} item added" if gear == 1 else f"{gear} items added")
-    ranks = sum(1 for x in lines if x["kind"] == "value" and ".rank" in x["path"])
+    ranks = sum(
+        1
+        for x in lines
+        if x["kind"] == "value"
+        and (".rank" in x["path"] or str(x["path"]).endswith(".prof"))
+    )
     if ranks:
         out.append(
             f"{ranks} proficiency changed"
@@ -306,7 +341,7 @@ def summarise(lines: list[dict[str, Any]]) -> list[str]:
 
 
 async def _compendium_refs(
-    db: AsyncSession, ctx: S.Ctx, entries: list[dict]
+    db: AsyncSession, ctx: S.Ctx, entries: list[dict], C=pf2e_character
 ) -> dict[str, dict[str, Any]]:
     """Each row's rules record → ``{compendium, foundry_type}``."""
     ids = {
@@ -333,7 +368,7 @@ async def _compendium_refs(
 
 
 async def _single_refs(
-    db: AsyncSession, ctx: S.Ctx, data: dict[str, Any]
+    db: AsyncSession, ctx: S.Ctx, data: dict[str, Any], C=pf2e_character
 ) -> dict[str, dict[str, str] | None]:
     """The compendium reference of the sheet's class, ancestry, heritage,
     background and deity, found by name among the campaign's rules."""
@@ -368,10 +403,11 @@ async def _payload(
     *,
     create: bool,
     manual: bool,
+    C=pf2e_character,
 ) -> dict[str, Any]:
     sheet = ctx.sheet
     entries = [dict(r) for r in (sheet.entries or []) if isinstance(r, dict)]
-    refs = await _compendium_refs(db, ctx, entries)
+    refs = await _compendium_refs(db, ctx, entries, C)
     rows = []
     for r in entries:
         ref = refs.get(str((r.get("ref") or {}).get("entry_id")), {})
@@ -389,16 +425,25 @@ async def _payload(
             }
         )
     data = dict(sheet.data or {})
-    payload = C.character_payload(
-        link=str(link_uuid),
-        data=data,
-        rows=rows,
-        singles=await _single_refs(db, ctx, data),
-        create=create,
-        manual=manual,
-    )
+    if C is pf2e_character:
+        payload = C.character_payload(
+            link=str(link_uuid),
+            data=data,
+            rows=rows,
+            singles=await _single_refs(db, ctx, data, C),
+            create=create,
+            manual=manual,
+        )
+    else:
+        payload = C.character_payload(
+            link=str(link_uuid),
+            data=data,
+            rows=rows,
+            create=create,
+            rules=rules_edition(ctx.campaign),
+        )
     # What the module reads back for the result: the server's own paths.
-    payload["read"] = C.Pf2eCharacter.build_request()
+    payload["read"] = C.build_request()
     return payload
 
 
@@ -411,7 +456,9 @@ def push_hash(payload: dict[str, Any]) -> str:
     """The build a payload carries, for the unchanged short circuit. The same
     for the payload checked before a send and the one stored on its command
     (#1447: the stored one carried ``document_id`` and never matched)."""
-    return C.payload_hash({k: v for k, v in payload.items() if k not in PER_SEND_KEYS})
+    return pf2e_character.payload_hash(
+        {k: v for k, v in payload.items() if k not in PER_SEND_KEYS}
+    )
 
 
 async def send(
@@ -446,7 +493,9 @@ async def send(
         raise SheetFoundryError(409, MSG_CHOOSE)
     link_uuid = link.id if link is not None else uuid.uuid4()
     manual = bool(((link.foundry_build or {}) if link else {}).get("manual"))
-    payload = await _payload(db, ctx, link_uuid, create=create, manual=manual)
+    payload = await _payload(
+        db, ctx, link_uuid, create=create, manual=manual, C=MODULES[ready.system_key]
+    )
     digest = push_hash(payload)
     if link is not None and not force and not create and link.last_push_hash == digest:
         return {"command": None, "delivery": "unchanged", "created": False}
@@ -504,6 +553,7 @@ def _report(
     seen: dict[str, Any],
     *,
     not_found: Any = None,
+    other_edition: Any = None,
 ) -> list[dict]:
     """What the page says after a send. ``skipped``: rows that never left
     (nothing to look them up by) and rows Foundry's compendium did not have
@@ -538,6 +588,27 @@ def _report(
     for note in ((seen or {}).get("notes") or [])[:10]:
         if isinstance(note, str) and "second or an item" in note:
             lines.append({"kind": "note", "text": note[:160]})
+    # dnd5e (#1399): what the module found only in the other rules edition
+    # (D371), and the levels whose hit points were the class's average (D372).
+    if isinstance(other_edition, list) and other_edition:
+        names = [
+            clean
+            for n in other_edition[:MISSING_MAX]
+            if isinstance(n, str) and (clean := " ".join(n.split())[:100])
+        ]
+        if names:
+            lines.append(
+                {
+                    "kind": "other_edition",
+                    "rules": "2014" if payload.get("rules") == "2024" else "2024",
+                    "names": list(dict.fromkeys(names)),
+                }
+            )
+    for note in payload.get("report_notes") or []:
+        if isinstance(note, dict) and note.get("kind") == "hp_average":
+            levels = [lv for lv in note.get("levels") or [] if isinstance(lv, int)]
+            if levels:
+                lines.append({"kind": "hp_average", "levels": levels[:20]})
     return lines[:40]
 
 
@@ -559,6 +630,7 @@ async def on_result(
             character.foundry_document_id = result["document_id"]
             character.foundry_link_source = "sent"
     link.last_push_hash = push_hash(cmd.payload)
+    C = _payload_module(cmd.payload)
     build = result.get("build")
     projection = None
     if isinstance(build, dict):
@@ -586,22 +658,26 @@ async def on_result(
         dict(sheet.data or {}) if sheet else {},
         projection or {},
         not_found=result.get("missing"),
+        other_edition=result.get("other_edition"),
     )
 
 
 # ── What the module reports ──────────────────────────────────────────────────
 
 
-def watch_frame(adapter_ready: bool, actor_ids: list[str]) -> dict[str, Any] | None:
+def watch_frame(
+    adapter_ready: bool, actor_ids: list[str], system_key: str = "pf2e"
+) -> dict[str, Any] | None:
     """The ``watch`` request: the linked actors and the paths to read."""
-    if not adapter_ready or not actor_ids:
+    C = module_for(system_key)
+    if not adapter_ready or not actor_ids or C is None:
         return None
     return {
         "type": "request",
         "name": "watch",
         "actors": [{"id": i} for i in actor_ids[:MAX_WATCHED]],
-        "play": C.Pf2eCharacter.watch_request(),
-        "build": C.Pf2eCharacter.build_request(),
+        "play": C.watch_request(),
+        "build": C.build_request(),
     }
 
 
@@ -636,9 +712,13 @@ async def store_build(
     world_id: uuid.UUID,
     data: Any,
     now: datetime,
+    system_key: str = "pf2e",
 ) -> bool:
     """A ``character_build`` event: keep the observed build of a linked
     character. True when stored. Never changes the sheet."""
+    C = module_for(system_key)
+    if C is None:
+        return False
     if not isinstance(data, dict) or not isinstance(data.get("actor"), dict):
         return False
     character = await _character_by_actor(db, campaign_id, data.get("id"))
@@ -678,7 +758,11 @@ def _cur(res: dict, path: str) -> Any:
 
 
 def play_ops(
-    ctx: S.Ctx, sheet: CharacterSheet, play: dict[str, Any], values: dict[str, Any]
+    ctx: S.Ctx,
+    sheet: CharacterSheet,
+    play: dict[str, Any],
+    values: dict[str, Any],
+    tracks: dict[str, int] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """The ops that bring the sheet's hot half to *play*, only where it
     differs, and the new ``hp`` resource when it differs (written directly: its
@@ -701,7 +785,12 @@ def play_ops(
     resource("focus", play.get("focus"))
     for slot, left in (play.get("slots") or {}).items():
         resource(f"slots.{slot}.left", left)
-    for track in C.TRACKS:
+    # dnd5e (#1399): spell and pact slots by sheet path, only where the sheet
+    # has slots of that level (a hidden resource is never written).
+    for path, left in (play.get("resources") or {}).items():
+        if isinstance(path, str) and (values.get(f"{path}.max") or 0) > 0:
+            resource(path, left)
+    for track in tracks if tracks is not None else C.TRACKS:
         spec = fields.get(track) or {}
         if spec.get("type") != "track":
             continue
@@ -799,10 +888,14 @@ async def apply_play(
     world_id: uuid.UUID,
     data: Any,
     now: datetime,
+    system_key: str = "pf2e",
 ) -> tuple[int, int]:
     """A ``character_play`` event: each linked, chosen character's hot half
     brought to what Foundry says. Returns ``(received, written)``. No
     version; ``resources_rev`` bumps only when something changed."""
+    C = module_for(system_key)
+    if C is None:
+        return 0, 0
     if not isinstance(data, dict) or not isinstance(data.get("actors"), list):
         return 0, 0
     received = written = 0
@@ -831,7 +924,7 @@ async def apply_play(
         try:
             async with db.begin_nested():
                 if await _write_play(
-                    db, campaign_id, sheet, character, item["actor"], link, now
+                    db, campaign_id, sheet, character, item["actor"], link, now, C
                 ):
                     written += 1
         except Exception as exc:  # noqa: BLE001 - one bad actor never costs the batch
@@ -854,7 +947,9 @@ def has_hit_points(play: dict[str, Any]) -> bool:
     return isinstance(mx, (int, float)) and mx > 0
 
 
-async def _write_play(db, campaign_id, sheet, character, actor, link, now) -> bool:
+async def _write_play(
+    db, campaign_id, sheet, character, actor, link, now, C=pf2e_character
+) -> bool:
     from app.models.campaign import Campaign
 
     campaign = await db.get(Campaign, campaign_id)
@@ -886,7 +981,7 @@ async def _write_play(db, campaign_id, sheet, character, actor, link, now) -> bo
         return False
     resolved = await S.resolve_entries(db, campaign_id, sheet.entries or [])
     values = S.run(ctx, S._state(sheet), resolved).get("values") or {}
-    ops, hp_new = play_ops(ctx, sheet, play, values)
+    ops, hp_new = play_ops(ctx, sheet, play, values, tracks=C.TRACKS)
     ops += row_ops(ctx, sheet, play)
     link.play_at = now
     if hp_new is not None:
@@ -1084,8 +1179,10 @@ async def choose(
     ctx = await _open_ctx(db, campaign_id, character, user)
     if ctx is None or not ctx.access.can_edit:
         raise SheetFoundryError(409, MSG_NO_SHEET)
+    C = MODULES[ready.system_key]
+    preview = what_a_send_changes if C is pf2e_character else C.what_a_send_changes
     sheet_p = C.sheet_projection(ctx.sheet.data or {}, ctx.sheet.entries or [])
-    lines, notes = what_a_send_changes(
+    lines, notes = preview(
         C.diff_lines(link.foundry_build or {}, sheet_p), link.foundry_build or {}
     )
     if not confirm:
@@ -1099,7 +1196,7 @@ async def choose(
     # Queue the update with adopt: the module may update an actor that carries
     # no Quest Board flag, only when told to and only a character.
     await _ready(db, campaign_id)
-    payload = await _payload(db, ctx, link.id, create=False, manual=False)
+    payload = await _payload(db, ctx, link.id, create=False, manual=False, C=C)
     payload["document_id"] = character.foundry_document_id
     payload["adopt"] = True
     existing = await foundry_push._active_command(

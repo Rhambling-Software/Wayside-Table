@@ -1,0 +1,221 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createCharacterApplier } from "../scripts/sheets.js";
+import { checkSystem5e, checkItem5e, grantsOf, advancementsOf } from "../scripts/sheets5e.js";
+
+// Invented content in the shape of dnd5e 6.x compendium entries (names only,
+// no rules text): enough to drive every path of the applier with fakes.
+const getProperty = (doc, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), doc);
+const setDeep = (o, path, v) => { const k = path.split("."); let n = o; k.slice(0, -1).forEach((x) => { n = n[x] ??= {}; }); n[k.at(-1)] = v; };
+let seq = 0;
+
+const grantAdv = (level, ...uuids) => ({ type: "ItemGrant", level, configuration: { items: uuids.map((uuid) => ({ uuid, optional: false })) }, value: {} });
+
+function packs() {
+  const doc = (pack, _id, name, type, system = {}) => [`${pack}.${_id}`, { _id, name, type, system, flags: {} }];
+  return Object.fromEntries([
+    doc("dnd5e.classes24", "rgr", "Ranger", "class", {
+      identifier: "ranger",
+      levels: 1,
+      advancement: {
+        hpAdv: { type: "HitPoints", value: {} },
+        g1: grantAdv(1, "Compendium.dnd5e.classes24.Item.fe1"),
+        g2: grantAdv(2, "Compendium.dnd5e.classes24.Item.fe2"),
+        g5: grantAdv(5, "Compendium.dnd5e.classes24.Item.fe5"),
+        sub: { type: "Subclass", level: 3, value: {} },
+      },
+    }),
+    doc("dnd5e.classes24", "fe1", "Favored Enemy", "feat", { type: { value: "class" } }),
+    doc("dnd5e.classes24", "fe2", "Deft Explorer", "feat", { type: { value: "class" } }),
+    doc("dnd5e.classes24", "fe5", "Extra Attack", "feat", { type: { value: "class" } }),
+    doc("dnd5e.classes24", "hun", "Hunter", "subclass", { classIdentifier: "ranger", advancement: { s3: grantAdv(3, "Compendium.dnd5e.classes24.Item.hp3"), s7: grantAdv(7, "Compendium.dnd5e.classes24.Item.hp7") } }),
+    doc("dnd5e.classes24", "hp3", "Hunter's Prey", "feat", { type: { value: "class" } }),
+    doc("dnd5e.classes24", "hp7", "Defensive Tactics", "feat", { type: { value: "class" } }),
+    doc("dnd5e.origins24", "hum", "Human", "race", { advancement: { r0: grantAdv(0, "Compendium.dnd5e.origins24.Item.skl") } }),
+    doc("dnd5e.origins24", "skl", "Skillful", "feat", { type: { value: "race" } }),
+    doc("dnd5e.origins24", "sol", "Soldier", "background", { advancement: { b0: grantAdv(0, "Compendium.dnd5e.feats24.Item.sav") } }),
+    doc("dnd5e.feats24", "sav", "Savage Attacker", "feat", { type: { value: "feat" } }),
+    doc("dnd5e.items", "lbw", "Longbow", "weapon", { quantity: 1, equipped: false }),
+    doc("dnd5e.spells24", "cur", "Cure Wounds", "spell", { level: 1 }),
+  ]);
+}
+
+function world({ compendium = packs() } = {}) {
+  const actors = [];
+  const log = [];
+  const makeActor = (data) => {
+    const a = { id: `A${++seq}`, type: data.type, name: data.name, flags: data.flags ?? {}, system: data.system ?? {}, items: [] };
+    a.system.attributes = { ...(a.system.attributes ?? {}), hp: { max: 28, value: 0 } };
+    actors.push(a);
+    a.update = async (patch) => { log.push(["update", patch]); for (const [k, v] of Object.entries(patch)) setDeep(a, k, v); };
+    return a;
+  };
+  const index = Object.values(Object.entries(compendium).reduce((acc, [key, d]) => {
+    const pack = key.slice(0, key.lastIndexOf("."));
+    (acc[pack] ??= []).push({ pack, _id: d._id, name: d.name, type: d.type });
+    return acc;
+  }, {})).flat();
+  const characters = createCharacterApplier({
+    actors: () => actors,
+    getActor: (id) => actors.find((a) => a.id === id) ?? null,
+    createActor: async (data) => { log.push(["createActor", data]); return makeActor(data); },
+    updateActor: (a, patch) => a.update(patch),
+    fromCompendium: async (pack, id) => structuredClone(compendium[`${pack}.${id}`] ?? null),
+    fromCompendiumMany: async (pack, ids) => ids.map((id) => compendium[`${pack}.${id}`]).filter(Boolean).map((d) => structuredClone(d)),
+    actorItems: (a) => a.items,
+    createItems: async (a, list) => { log.push(["createCall", list.map((d) => d.name)]); return list.map((d) => { const it = { id: `I${++seq}`, ...structuredClone(d), parent: a }; a.items.push(it); return it; }); },
+    updateItem: async (it, patch) => { log.push(["updateItem", it.name, patch]); for (const [k, v] of Object.entries(patch)) setDeep(it, k, v); },
+    deleteItems: async (a, ids) => { log.push(["deleteItems", ids]); a.items = a.items.filter((i) => !ids.includes(i.id)); },
+    readBuild: (a) => ({ actor: { name: a.name } }),
+    getProperty,
+    findInPack: async (pack, name, opts = {}) => {
+      const types = opts.type ? [].concat(opts.type) : null;
+      const hit = index.find((e) => e.pack === pack && e.name.toLowerCase() === name.toLowerCase() && (!types || types.includes(e.type)));
+      return hit?._id ?? null;
+    },
+    onBuilding: (n) => log.push(["building", n]),
+  });
+  return { actors, log, characters };
+}
+
+const payload = (over = {}) => ({
+  system: "dnd5e",
+  rules: "2024",
+  document: { name: "Wren Ashby", type: "character", system: { abilities: { dex: { value: 16, proficient: 1 } }, skills: { ste: { value: 1 } }, traits: { size: "med", weaponProf: { value: ["sim", "mar"] } } }, flags: { "quest-board": { link: "L1" } } },
+  class: { row: "c1", name: "Ranger", compendium: null, lookup: true, levels: 3, hp: { 1: "max", 2: 6, 3: "avg" }, subclass: "Hunter" },
+  items: [
+    { row: "s1", type: "race", name: "Human", compendium: null, lookup: true },
+    { row: "b1", type: "background", name: "Soldier", compendium: null, lookup: true },
+    { row: "f1", type: "feat", name: "Savage Attacker", compendium: null, lookup: true },
+    { row: "f2", type: "feat", name: "Invented Feat", compendium: null, lookup: true },
+    { row: "i1", type: "item", name: "Longbow", compendium: null, lookup: true, system: { quantity: 1, equipped: true, attuned: false } },
+    { row: "i2", type: "item", name: "Lucky Pebble", compendium: null, lookup: true, system: { quantity: 2, equipped: false, attuned: false } },
+    { row: "p1", type: "spell", name: "Cure Wounds", compendium: null, lookup: true, spell: { method: "spell", prepared: 1 } },
+  ],
+  keep: ["b1", "c1", "f1", "f2", "i1", "i2", "p1", "s1"],
+  play_init: { full_hp: true, inspiration: true },
+  ...over,
+});
+
+test("a dnd5e send makes the class with its level, hit points and features, by hand", async () => {
+  const { actors, log, characters } = world();
+  const out = await characters.run("cmd1", "create_character", payload());
+  const a = actors[0];
+  assert.equal(out.created, true);
+  const cls = a.items.find((i) => i.type === "class");
+  assert.equal(cls.system.levels, 3);
+  assert.deepEqual(cls.system.advancement.hpAdv.value, { 1: "max", 2: 6, 3: "avg" });
+  const names = a.items.map((i) => i.name);
+  // Granted up to level 3, never beyond: no Extra Attack (5), no Defensive Tactics (7).
+  for (const n of ["Favored Enemy", "Deft Explorer", "Hunter", "Hunter's Prey", "Skillful", "Savage Attacker"]) assert.ok(names.includes(n), n);
+  assert.ok(!names.includes("Extra Attack") && !names.includes("Defensive Tactics"));
+  // Each granted feature is stamped as dnd5e stamps one.
+  const fe = a.items.find((i) => i.name === "Favored Enemy");
+  assert.equal(fe.flags.dnd5e.advancementOrigin, `${cls.id}.g1`);
+  const prey = a.items.find((i) => i.name === "Hunter's Prey");
+  assert.equal(prey.flags.dnd5e.advancementOrigin, `${a.items.find((i) => i.type === "subclass").id}.s3`);
+  // The background's feat and the sheet's feat of the same name are one item.
+  assert.equal(names.filter((n) => n === "Savage Attacker").length, 1);
+  // Gear found only in the 2014 rules is used, and said; gear Foundry lacks is loot.
+  assert.deepEqual(out.other_edition, ["Longbow"]);
+  const bow = a.items.find((i) => i.name === "Longbow");
+  assert.equal(bow.system.equipped, true);
+  assert.equal(a.items.find((i) => i.name === "Lucky Pebble").type, "loot");
+  assert.deepEqual(out.missing, ["Invented Feat"]);
+  const spell = a.items.find((i) => i.name === "Cure Wounds");
+  assert.equal(spell.system.method, "spell");
+  assert.equal(spell.system.prepared, 1);
+  assert.equal(spell.system.sourceClass, "ranger");
+  // Full HP and inspiration on the first send; build values on the actor.
+  assert.equal(a.system.attributes.hp.value, 28);
+  assert.equal(a.system.attributes.inspiration, true);
+  assert.equal(a.system.abilities.dex.value, 16);
+  assert.equal(a.system.skills.ste.value, 1);
+  assert.equal(log.filter((l) => l[0] === "building").length, 1);
+});
+
+test("a level-up adds what the new levels grant and changes nothing twice", async () => {
+  const { actors, log, characters } = world();
+  await characters.run("cmd1", "create_character", payload());
+  const a = actors[0];
+  const before = a.items.length;
+  log.length = 0;
+  const up = payload({ class: { ...payload().class, levels: 7, hp: { 1: "max", 2: 6, 3: "avg", 4: "avg", 5: 9, 6: "avg", 7: "avg" } }, document_id: a.id });
+  await characters.run("cmd2", "update_character", up);
+  const cls = a.items.find((i) => i.type === "class");
+  assert.equal(cls.system.levels, 7);
+  assert.equal(cls.system.advancement.hpAdv.value[5], 9);
+  const names = a.items.map((i) => i.name);
+  assert.ok(names.includes("Extra Attack") && names.includes("Defensive Tactics"));
+  assert.equal(a.items.length, before + 2);
+  assert.equal(names.filter((n) => n === "Favored Enemy").length, 1);
+});
+
+test("a row that left the sheet goes; an item Quest Board did not make stays", async () => {
+  const { actors, characters } = world();
+  await characters.run("cmd1", "create_character", payload());
+  const a = actors[0];
+  a.items.push({ id: "mine", name: "Family Heirloom", type: "loot", system: {}, flags: {} });
+  const p = payload({ document_id: a.id });
+  p.items = p.items.filter((i) => i.row !== "i2");
+  p.keep = p.keep.filter((k) => k !== "i2");
+  await characters.run("cmd2", "update_character", p);
+  const names = a.items.map((i) => i.name);
+  assert.ok(!names.includes("Lucky Pebble"));
+  assert.ok(names.includes("Family Heirloom"));
+});
+
+test("the 2014 rules look in the 2014 packs first", async () => {
+  const c = packs();
+  c["dnd5e.spells.old"] = { _id: "old", name: "Cure Wounds", type: "spell", system: { level: 1 }, flags: {} };
+  const { actors, characters } = world({ compendium: c });
+  const out = await characters.run("cmd1", "create_character", payload({ rules: "2014" }));
+  const spell = actors[0].items.find((i) => i.name === "Cure Wounds");
+  assert.equal(spell._stats.compendiumSource, "Compendium.dnd5e.spells.Item.old");
+  // The class, species and background exist only as 2024 entries here.
+  assert.ok(out.other_edition.includes("Ranger") && !out.other_edition.includes("Longbow"));
+});
+
+test("a different class already on an adopted actor is kept, never stacked", async () => {
+  const { actors, characters } = world();
+  const a = { id: "X1", type: "character", name: "Old", flags: {}, system: {}, items: [{ id: "k", name: "Fighter", type: "class", system: { levels: 3 }, flags: {} }] };
+  a.update = async (patch) => { for (const [k, v] of Object.entries(patch)) setDeep(a, k, v); };
+  actors.push(a);
+  await assert.rejects(characters.run("cmd1", "update_character", payload({ document_id: "X1" })), /not made by Quest Board/);
+  const out = await characters.run("cmd2", "update_character", payload({ document_id: "X1", adopt: true }));
+  assert.equal(a.items.filter((i) => i.type === "class").length, 1);
+  assert.ok(out.items.skipped >= 1);
+  assert.equal(a.flags["quest-board"].link, "L1");
+});
+
+test("only the allow-listed build paths are written", () => {
+  assert.throws(() => checkSystem5e({ attributes: { hp: { value: 5 } } }), /not Quest Board's/);
+  assert.throws(() => checkSystem5e({ currency: { gp: 5 } }), /not Quest Board's/);
+  assert.throws(() => checkSystem5e({ abilities: { str: { value: 31 } } }), /malformed/);
+  assert.throws(() => checkSystem5e({ skills: { ste: { value: 3 } } }), /malformed/);
+  assert.throws(() => checkSystem5e({ traits: { weaponProf: { value: ["exotic"] } } }), /malformed/);
+  assert.deepEqual(checkSystem5e({ skills: { ste: { value: 0.5 } }, traits: { size: "sm" } }), { "system.skills.ste.value": 0.5, "system.traits.size": "sm" });
+  assert.throws(() => checkItem5e({ row: "r", type: "weapon", name: "x", lookup: true }), /not allowed/);
+  assert.throws(() => checkItem5e({ row: "r", type: "item", name: "x", lookup: true, system: { price: 5 } }), /not Quest Board's/);
+  assert.throws(() => checkItem5e({ row: "r", type: "feat", name: "x" }), /compendium reference/);
+});
+
+test("grants: by level, optional ones left out, either advancement shape", () => {
+  const data = { system: { advancement: { a: grantAdv(1, "Compendium.dnd5e.x.Item.one"), b: { type: "ItemGrant", level: 2, configuration: { items: [{ uuid: "Compendium.dnd5e.x.Item.two", optional: true }] } }, c: grantAdv(4, "Compendium.dnd5e.x.Item.four") } } };
+  assert.deepEqual(grantsOf(data, 3).map((g) => g.id), ["one"]);
+  assert.deepEqual(grantsOf(data, 4).map((g) => g.id), ["one", "four"]);
+  assert.deepEqual(advancementsOf({ system: { advancement: [{ _id: "z", type: "HitPoints" }] } }).map(([id]) => id), ["z"]);
+});
+
+test("a Set (dnd5e's statuses, its languages) is read as a list", async () => {
+  const { cleanDeep, readActor } = await import("../scripts/character.js");
+  assert.deepEqual(cleanDeep(new Set(["prone", "poisoned"])).value, ["prone", "poisoned"]);
+  const actor = { statuses: new Set(["prone"]), items: [] };
+  const spec = { paths: [{ path: "statuses", deep: true }], item_paths: [], item_types: [] };
+  assert.deepEqual(readActor(actor, spec, getProperty).statuses, ["prone"]);
+});
+
+test("a payload of another system is refused", async () => {
+  const { characters } = world();
+  await assert.rejects(characters.run("c", "create_character", { ...payload(), system: "swade" }), /not supported/);
+});
