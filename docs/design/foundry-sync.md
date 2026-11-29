@@ -101,9 +101,9 @@ opening ledger entry, so nothing is counted twice.
 Nothing new for section 1, which uses the existing `update_character`.
 Section 2 uses the existing picture link and an actor update.
 Section 3 needs:
-- coins read in the play-state paths (pf2e `system.currency`? no: pf2e keeps
-  coins as treasure items, so the coin items' quantities are read and
-  written; 5e `system.currency.*`);
+- coins read in the play-state paths: pf2e keeps coins as treasure items,
+  so the coin items' quantities are read and written; 5e uses
+  `system.currency.*`;
 - a coin write in `set_play`'s allow-list, used only when the ledger changes.
 
 ## Questions for the owner
