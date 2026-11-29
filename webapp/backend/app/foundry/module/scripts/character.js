@@ -120,7 +120,9 @@ export function readActor(actor, spec, getProperty) {
 // Which changes to an actor matter. A diff check on the *keys* of the change,
 // not a read of any value.
 const PLAY_KEYS = ["attributes", "resources", "spells"];
-const BUILD_KEYS = ["details", "build", "skills", "abilities", "traits", "saves", "perception", "proficiencies", "tools"];
+// "currency": a dnd5e character's coins (#1464) travel in the build report,
+// for the party ledger; they are never part of the build itself.
+const BUILD_KEYS = ["details", "build", "skills", "abilities", "traits", "saves", "perception", "proficiencies", "tools", "currency"];
 
 /** What an `updateActor` change touches: { play, build }. */
 export function classifyChange(change) {

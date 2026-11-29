@@ -115,3 +115,33 @@ export const fetchCharacterDiff = (campaignId, characterId, options = {}) =>
 /** Update from Foundry: a new version of the sheet. `{confirm, expected_version, expected_hash}`. */
 export const updateFromFoundry = (campaignId, characterId, body, options = {}) =>
   request(`${sheetBase(campaignId, characterId)}/update`, { ...options, method: "POST", body: JSON.stringify(body) });
+
+/* ── The party ledger and Foundry (#1464, D373, D374) ────────────────────── */
+
+/**
+ * What Foundry shows that the party ledger doesn't: `[{id, kind, character_id,
+ * character_name, from_character_id, from_character_name, name, qty}]`.
+ * `kind` is `gained`, `removed` or `moved`. GM only.
+ */
+export const fetchFoundrySuggestions = (campaignId, options = {}) =>
+  request(`${base(campaignId)}/suggestions`, { ...options, cache: false });
+
+/** One character's suggestions, from their page: `{suggestions, problem}`. GM only. */
+export const fetchPageFoundrySuggestions = (campaignId, entryId, options = {}) =>
+  request(`/api/campaigns/${campaignId}/lore/${entryId}/foundry-suggestions`, { ...options, cache: false });
+
+/** Take a suggestion: the ledger changes. `action` `remove` or `pool` for an item Foundry no longer has. */
+export const acceptFoundrySuggestion = (campaignId, suggestionId, action = null, options = {}) =>
+  request(`${base(campaignId)}/suggestions/${suggestionId}/accept`, {
+    ...options,
+    method: "POST",
+    body: JSON.stringify(action ? { action } : {}),
+  });
+
+/** "Not treasure": not offered again for that item. */
+export const dismissFoundrySuggestion = (campaignId, suggestionId, options = {}) =>
+  request(`${base(campaignId)}/suggestions/${suggestionId}/dismiss`, { ...options, method: "POST" });
+
+/** The party ledger's lines a character holds, from their page: `[{id, name, qty, page}]`. */
+export const fetchPageLedgerItems = (campaignId, entryId, options = {}) =>
+  request(`/api/campaigns/${campaignId}/lore/${entryId}/ledger-items`, { ...options, cache: false });

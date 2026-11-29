@@ -243,7 +243,8 @@ export function createDnd5eApplier(deps) {
     const byRow = items.find((i) => qb(i)?.row === spec.row);
     if (byRow) return byRow;
     if (spec.compendium) {
-      const hit = items.find((i) => !qb(i)?.row && sourceOf(i) === spec.compendium.id && !getProperty(i, "flags.dnd5e.cachedFor"));
+      // Never the party ledger's item (#1464): that one is the ledger's to manage.
+      const hit = items.find((i) => !qb(i)?.row && !qb(i)?.loot && sourceOf(i) === spec.compendium.id && !getProperty(i, "flags.dnd5e.cachedFor"));
       if (hit) return hit;
     }
     if (spec.type === "spell") {

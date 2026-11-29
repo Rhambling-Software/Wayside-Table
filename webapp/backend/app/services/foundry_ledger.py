@@ -1,0 +1,937 @@
+"""The party ledger, a linked character and Foundry (#1464, D373, D374).
+
+Contract: ``docs/design/foundry-sync.md`` §0 and §3. **Foundry is the source of
+truth** for what a character actually has: Quest Board sends *changes*, never
+totals or whole inventories, and it removes only the items it added itself.
+
+Three flows, all for a character whose Foundry link is chosen (not pending):
+
+* **Quest Board → Foundry.** A ledger change is noted in the same transaction
+  as the change (:func:`note_gold`, :func:`note_loot`, called by
+  ``loot_service``): gold as a signed amount in copper added to the link's
+  outbox, loot as "this character's ledger items changed". After the commit a
+  worker task (:func:`flush`) turns the outbox into one ``set_play`` command
+  at :data:`LEDGER_INDEX`, coalesced while it waits for the world. The module
+  adjusts the coins by the difference and reconciles only the items that carry
+  Quest Board's ledger flag.
+* **Coins changed in Foundry → the ledger.** Every ``character_build`` report
+  carries the coins (``ledger_items.coins_of``). The link remembers the total
+  the ledger expects Foundry to hold (``expected_cp``); a report that differs,
+  while no ledger command is with Foundry, is written as a
+  :class:`GoldLedgerEntry` "Changed in Foundry" (``foundry_origin='change'``),
+  which is never sent back. The first report after the link is chosen writes
+  the difference between Foundry's coins and the ledger's as "In Foundry when
+  linked" (``'opening'``), so nothing is counted twice and nothing Foundry had
+  is lost.
+* **Items changed in Foundry → suggested updates.** The same report's carried
+  items are compared with the ledger (:func:`recompute`). What differs becomes
+  a :class:`FoundrySuggestion` the GM accepts (:func:`accept`, the one path a
+  later "apply automatically" campaign setting would also call) or dismisses
+  (remembered: the row is kept).
+
+``foundry_links.ledger`` (JSONB) holds, per link::
+
+    {"coins": {"gp": 12, ...},  # what Foundry last reported
+     "coins_cp": 1200,           # the same, in copper
+     "expected_cp": 1200,        # what the ledger expects Foundry to hold
+     "outbox_cp": 0,             # gold waiting to be sent, signed copper
+     "prefer": "gp",             # the coin the last movement was in
+     "loot_dirty": false,        # this character's ledger items changed
+     "loot_sent": {entry id: qty},
+     "loot_failures": 0,
+     "carried": [...],           # what Foundry last reported carrying
+     "problem": "..."}           # why the last ledger command failed
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
+
+from sqlalchemy import event, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session as OrmSession
+
+from app.foundry.adapters import ledger_items as L
+from app.models.campaign_character import CampaignCharacter
+from app.models.content_pack import utcnow
+from app.models.foundry import FoundryCommand, FoundryLink, FoundrySuggestion
+from app.models.loot import GoldLedgerEntry, LootEntry
+from app.models.party import HOLDER_CHARACTER, HOLDER_POOL
+from app.models.user import User
+
+logger = logging.getLogger(__name__)
+
+#: The queue slot of a character's ledger command (0 the build, 1 the hero
+#: point reset, 2 the portrait).
+LEDGER_INDEX = 3
+#: The first Quest Board module that applies a ledger command.
+LEDGER_MIN_MODULE = "5.1.0-rc1"
+
+DESC_CHANGE = "Changed in Foundry"
+DESC_OPENING = "In Foundry when linked"
+
+MAX_LOOT = 100
+MAX_LOOT_FAILURES = 3
+MAX_SUGGESTIONS = 200
+
+MSG_NOT_FOUND = "That suggestion isn't there any more."
+MSG_DECIDED = "That suggestion has been decided already."
+MSG_BAD_ACTION = "That isn't something this suggestion can do."
+
+_FLUSH = "qb_foundry_ledger_flush"
+
+#: A ledger line's currency → the coin it is, by its first word.
+_COIN_WORDS = {
+    "pp": "pp",
+    "platinum": "pp",
+    "gp": "gp",
+    "gold": "gp",
+    "ep": "ep",
+    "electrum": "ep",
+    "sp": "sp",
+    "silver": "sp",
+    "cp": "cp",
+    "copper": "cp",
+}
+
+
+class LedgerSyncError(Exception):
+    def __init__(self, status: int, detail: str):
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+# ── Coins ────────────────────────────────────────────────────────────────────
+
+
+def coin_of(currency: str | None) -> str | None:
+    """The coin a ledger line is in: ``None`` or ``""`` is gold; a currency
+    that isn't a coin ("credits", "favours") is None, and is never synced."""
+    if currency is None or not currency.strip():
+        return "gp"
+    word = currency.strip().lower().replace(".", " ").split()[0]
+    return _COIN_WORDS.get(word)
+
+
+def entry_cp(system: str, amount: Any, currency: str | None) -> int | None:
+    """A ledger amount in copper, or None when it isn't in coins."""
+    coin = coin_of(currency)
+    rates = L.COIN_RATES.get(system) or {}
+    if coin is None or coin not in rates:
+        return None
+    try:
+        value = Decimal(str(amount)) * rates[coin]
+    except (ArithmeticError, ValueError):
+        return None
+    return int(value.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def _gp(cp: int) -> Decimal:
+    return (Decimal(cp) / 100).quantize(Decimal("0.01"))
+
+
+# ── The link's state ─────────────────────────────────────────────────────────
+
+
+def _state(link: FoundryLink) -> dict[str, Any]:
+    return dict(link.ledger or {})
+
+
+def _save(link: FoundryLink, state: dict[str, Any]) -> None:
+    link.ledger = dict(state)  # a new object, so the JSONB change is seen
+
+
+def _version_ok(version: str | None) -> bool:
+    from app.services.foundry_sheets import _version_key
+
+    return _version_key(version or "") >= _version_key(LEDGER_MIN_MODULE)
+
+
+async def _chosen(
+    db: AsyncSession, campaign_id: uuid.UUID, character_id: uuid.UUID | None
+):
+    """``(ready, character, link)`` for a character linked and chosen in this
+    campaign's paired world, or None."""
+    from app.services import foundry_sheets as FS
+
+    if character_id is None:
+        return None
+    character = await db.get(CampaignCharacter, character_id)
+    if (
+        character is None
+        or character.campaign_id != campaign_id
+        or character.foundry_document_id is None
+    ):
+        return None
+    try:
+        ready = await FS._ready(db, campaign_id, need_module=False)
+    except FS.SheetFoundryError:
+        return None
+    link = await FS.link_for(db, ready.world.id, character.id)
+    if link is None or FS._pending(link):
+        return None
+    return ready, character, link
+
+
+def _mark(db, character_id: uuid.UUID) -> None:
+    session = getattr(db, "sync_session", db)
+    session.info.setdefault(_FLUSH, set()).add(character_id)
+
+
+@event.listens_for(OrmSession, "after_commit")
+def _after_commit(session) -> None:
+    ids = session.info.pop(_FLUSH, None)
+    if not ids:
+        return
+    try:
+        from app.tasks import foundry_tasks
+
+        for character_id in ids:
+            foundry_tasks.ledger_flush.delay(str(character_id))
+    except Exception:  # noqa: BLE001 - the next report from Foundry retries
+        logger.warning("Foundry ledger sync could not be queued")
+
+
+@event.listens_for(OrmSession, "after_rollback")
+def _after_rollback(session) -> None:
+    session.info.pop(_FLUSH, None)
+
+
+# ── Noting a ledger change (the caller's transaction) ────────────────────────
+
+
+async def note_gold(db: AsyncSession, entry: GoldLedgerEntry, sign: int) -> None:
+    """A gold movement for a character was made (+1), removed (-1) or brought
+    back (+1): its amount goes to Foundry as a change. A movement Foundry made
+    is never sent back; before the first report after linking, the opening
+    entry reconciles instead, so nothing is sent twice."""
+    if entry.character_id is None or entry.foundry_origin is not None:
+        return
+    try:
+        found = await _chosen(db, entry.campaign_id, entry.character_id)
+        if found is None:
+            return
+        ready, character, link = found
+        cp = entry_cp(ready.system_key, entry.amount, entry.currency)
+        state = _state(link)
+        if not cp or state.get("expected_cp") is None:
+            return
+        state["outbox_cp"] = int(state.get("outbox_cp") or 0) + sign * cp
+        state["prefer"] = coin_of(entry.currency) or "gp"
+        _save(link, state)
+        _mark(db, character.id)
+    except Exception:  # noqa: BLE001 - the ledger write never fails for Foundry
+        logger.warning("Foundry ledger: a gold change could not be noted")
+
+
+async def note_loot(db: AsyncSession, campaign_id: uuid.UUID, character_ids) -> None:
+    """These characters' ledger items changed (a line given, taken, removed,
+    brought back or edited): their Foundry items follow on the next flush."""
+    try:
+        for character_id in {c for c in character_ids if c is not None}:
+            found = await _chosen(db, campaign_id, character_id)
+            if found is None:
+                continue
+            _ready, character, link = found
+            state = _state(link)
+            state["loot_dirty"] = True
+            state["loot_failures"] = 0
+            _save(link, state)
+            _mark(db, character.id)
+    except Exception:  # noqa: BLE001 - the ledger write never fails for Foundry
+        logger.warning("Foundry ledger: a loot change could not be noted")
+
+
+# ── Sending ──────────────────────────────────────────────────────────────────
+
+
+async def _held_lines(
+    db: AsyncSession, campaign_id: uuid.UUID, character_id: uuid.UUID
+) -> list[LootEntry]:
+    return list(
+        (
+            await db.execute(
+                select(LootEntry)
+                .where(
+                    LootEntry.campaign_id == campaign_id,
+                    LootEntry.holder_kind == HOLDER_CHARACTER,
+                    LootEntry.holder_character_id == character_id,
+                    LootEntry.deleted_at.is_(None),
+                )
+                .order_by(LootEntry.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+def _rules(campaign: Any) -> str:
+    value = getattr(campaign, "dnd5e_rules", None)
+    return value if value in ("2014", "2024") else "2024"
+
+
+async def _loot_payload(
+    db: AsyncSession, character: CampaignCharacter, system: str, state: dict
+) -> dict[str, Any]:
+    from app.models.campaign import Campaign
+
+    campaign = await db.get(Campaign, character.campaign_id)
+    sent = state.get("loot_sent") or {}
+    entries = []
+    for line in (await _held_lines(db, character.campaign_id, character.id))[:MAX_LOOT]:
+        key = str(line.id)
+        qty = max(1, int(line.qty or 1))
+        prior = sent.get(key)
+        entries.append(
+            {
+                "entry": key,
+                "name": " ".join(line.name.split())[: L.NAME_MAX],
+                "qty": qty,
+                "item_id": line.foundry_item_id,
+                "qty_delta": qty - prior if isinstance(prior, int) else 0,
+            }
+        )
+    packs = L.LOOT_PACKS.get(system, {})
+    return {
+        "entries": entries,
+        "packs": packs.get(_rules(campaign) if system == "dnd5e" else "", []),
+        "fallback_type": L.FALLBACK_TYPE.get(system, "loot"),
+    }
+
+
+async def flush(
+    db: AsyncSession, redis, character_id: uuid.UUID, *, now: datetime | None = None
+) -> str:
+    """Turn a character's outbox into its ledger command: ``queued``,
+    ``coalesced`` (into one still waiting for the world), ``busy`` (one is
+    with Foundry now; its result flushes again), ``nothing``, or why not."""
+    from app.services import foundry_push
+    from app.services.foundry_sheets import SOURCE_TYPE
+
+    now = now or utcnow()
+    character = await db.get(CampaignCharacter, character_id)
+    if character is None:
+        return "no_character"
+    found = await _chosen(db, character.campaign_id, character.id)
+    if found is None:
+        return "not_linked"
+    ready, character, link = found
+    if not _version_ok(ready.world.module_version):
+        return "old_module"
+    state = _state(link)
+    outbox = int(state.get("outbox_cp") or 0)
+    dirty = bool(state.get("loot_dirty"))
+    if not outbox and not dirty:
+        return "nothing"
+    existing = await foundry_push._active_command(
+        db, character.campaign_id, SOURCE_TYPE, character.id, LEDGER_INDEX
+    )
+    if existing is not None and existing.status != "queued":
+        return "busy"
+    payload = (
+        dict(existing.payload)
+        if existing is not None
+        else {
+            "document_id": character.foundry_document_id,
+            "values": [],
+            "ledger": {"system": ready.system_key},
+        }
+    )
+    ledger = dict(payload.get("ledger") or {"system": ready.system_key})
+    if outbox:
+        total = int(ledger.get("coins_cp") or 0) + outbox
+        prefer = state.get("prefer") or "gp"
+        ledger.pop("coins", None)
+        ledger.pop("coins_cp", None)
+        if total:
+            ledger["coins_cp"] = total
+            ledger["coins"] = L.split_cp(ready.system_key, total, prefer)
+        state["outbox_cp"] = 0
+    if dirty:
+        ledger["loot"] = await _loot_payload(db, character, ready.system_key, state)
+        state["loot_dirty"] = False
+    _save(link, state)
+    if "coins" not in ledger and "loot" not in ledger:
+        if existing is not None:
+            await db.delete(existing)  # gold given and taken back: nothing to do
+        await db.commit()
+        return "nothing"
+    payload["ledger"] = ledger
+    if existing is not None:
+        existing.payload = payload
+        await db.commit()
+        return "coalesced"
+    db.add(
+        FoundryCommand(
+            campaign_id=character.campaign_id,
+            kind="set_play",
+            payload=payload,
+            source_type=SOURCE_TYPE,
+            source_id=character.id,
+            source_index=LEDGER_INDEX,
+            link_id=link.id,
+            label=character.name[:200],
+            status="queued",
+            created_at=now,
+            expires_at=now + foundry_push.COMMAND_LIFETIME,
+        )
+    )
+    from sqlalchemy.exc import IntegrityError
+
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Another flush got there first (one active command per slot): it
+        # carried this outbox too, or the next flush will.
+        await db.rollback()
+        return "busy"
+    await foundry_push.publish_nudge(redis, character.campaign_id)
+    return "queued"
+
+
+async def on_result(
+    db: AsyncSession,
+    cmd: FoundryCommand,
+    ok: bool,
+    result: dict[str, Any] | None,
+    now: datetime,
+) -> None:
+    """A ledger command's answer (the caller's transaction). On success the
+    coins it moved join the total the ledger expects, and the items it made are
+    remembered on their lines. On failure the reason is kept for the GM, and
+    the items are tried again a few times."""
+    if cmd.source_index != LEDGER_INDEX or cmd.link_id is None:
+        return
+    link = await db.get(FoundryLink, cmd.link_id)
+    if link is None:
+        return
+    ledger = (cmd.payload or {}).get("ledger") or {}
+    state = _state(link)
+    if ok:
+        coins_cp = ledger.get("coins_cp")
+        if isinstance(coins_cp, int) and state.get("expected_cp") is not None:
+            state["expected_cp"] = int(state["expected_cp"]) + coins_cp
+        loot = ledger.get("loot")
+        answer = (result or {}).get("loot")
+        answer = answer if isinstance(answer, dict) else {}
+        state.pop("problem", None)
+        if isinstance(loot, dict) and answer.get("error") is True:
+            # The coins moved; the items didn't: they are tried again.
+            failures = int(state.get("loot_failures") or 0) + 1
+            state["loot_failures"] = failures
+            state["loot_dirty"] = failures < MAX_LOOT_FAILURES
+            state["problem"] = "Foundry could not change this character's items."
+        elif isinstance(loot, dict):
+            state["loot_sent"] = {
+                e["entry"]: e["qty"]
+                for e in loot.get("entries") or []
+                if isinstance(e, dict) and isinstance(e.get("qty"), int)
+            }
+            made = answer.get("items")
+            if isinstance(made, dict):
+                await _remember_items(db, cmd, made)
+            state["loot_failures"] = 0
+    else:
+        state["problem"] = (cmd.error or "Foundry could not make that change.")[:300]
+        if "loot" in ledger:
+            failures = int(state.get("loot_failures") or 0) + 1
+            state["loot_failures"] = failures
+            state["loot_dirty"] = failures < MAX_LOOT_FAILURES
+    _save(link, state)
+    if state.get("outbox_cp") or state.get("loot_dirty"):
+        _mark(db, cmd.source_id)
+
+
+async def _remember_items(db: AsyncSession, cmd: FoundryCommand, made: dict) -> None:
+    for key, item_id in list(made.items())[:MAX_LOOT]:
+        if not (isinstance(item_id, str) and L._ID.match(item_id)):
+            continue
+        try:
+            entry_id = uuid.UUID(str(key))
+        except ValueError:
+            continue
+        line = await db.get(LootEntry, entry_id)
+        if (
+            line is not None
+            and line.campaign_id == cmd.campaign_id
+            and line.holder_character_id == cmd.source_id
+        ):
+            line.foundry_item_id = item_id
+
+
+# ── What Foundry reports ─────────────────────────────────────────────────────
+
+
+async def _session_now(db: AsyncSession, campaign_id: uuid.UUID) -> uuid.UUID | None:
+    from app.models.session import Session, SessionStatus
+
+    return await db.scalar(
+        select(Session.id)
+        .where(
+            Session.campaign_id == campaign_id,
+            Session.status == SessionStatus.in_progress,
+        )
+        .limit(1)
+    )
+
+
+async def _ledger_cp(
+    db: AsyncSession, system: str, campaign_id: uuid.UUID, character_id: uuid.UUID
+) -> int:
+    rows = (
+        await db.execute(
+            select(GoldLedgerEntry.amount, GoldLedgerEntry.currency).where(
+                GoldLedgerEntry.campaign_id == campaign_id,
+                GoldLedgerEntry.character_id == character_id,
+                GoldLedgerEntry.deleted_at.is_(None),
+            )
+        )
+    ).all()
+    return sum(entry_cp(system, amount, currency) or 0 for amount, currency in rows)
+
+
+async def _write_movement(
+    db: AsyncSession,
+    character: CampaignCharacter,
+    cp: int,
+    origin: str,
+    description: str,
+) -> GoldLedgerEntry:
+    entry = GoldLedgerEntry(
+        campaign_id=character.campaign_id,
+        session_id=await _session_now(db, character.campaign_id),
+        amount=_gp(cp),
+        currency="gp",
+        description=description,
+        member_user_id=character.user_id,
+        character_id=character.id,
+        foundry_origin=origin,
+    )
+    db.add(entry)
+    await db.flush()
+    return entry
+
+
+async def observe(
+    db: AsyncSession,
+    character: CampaignCharacter,
+    link: FoundryLink,
+    actor: dict[str, Any],
+    system: str,
+    now: datetime,
+) -> None:
+    """A ``character_build`` report of a chosen character (the caller's
+    transaction): coins Foundry changed become a ledger entry, and what it
+    carries is compared with the ledger. Then anything waiting is sent."""
+    from app.services import foundry_push
+    from app.services.foundry_sheets import SOURCE_TYPE
+
+    state = _state(link)
+    coins = L.coins_of(system, actor)
+    if coins is not None:
+        observed = L.value_cp(system, coins)
+        state["coins"] = coins
+        state["coins_cp"] = observed
+        command = await foundry_push._active_command(
+            db, character.campaign_id, SOURCE_TYPE, character.id, LEDGER_INDEX
+        )
+        in_flight = (
+            command is not None
+            and command.status == "sent"
+            and "coins" in ((command.payload or {}).get("ledger") or {})
+        )
+        expected = state.get("expected_cp")
+        if expected is None:
+            # The first report since the link was chosen: the ledger takes
+            # Foundry's coins as they are (D374), as one opening movement.
+            diff = observed - await _ledger_cp(
+                db, system, character.campaign_id, character.id
+            )
+            if diff:
+                await _write_movement(db, character, diff, "opening", DESC_OPENING)
+            state["expected_cp"] = observed
+        elif observed != int(expected) and not in_flight:
+            await _write_movement(
+                db, character, observed - int(expected), "change", DESC_CHANGE
+            )
+            state["expected_cp"] = observed
+    carried = L.carried_of(system, actor)
+    if carried is not None:
+        state["carried"] = carried
+        _save(link, state)
+        await recompute(db, character, link, carried, now)
+    _save(link, state)
+    if state.get("outbox_cp") or state.get("loot_dirty"):
+        _mark(db, character.id)
+
+
+# ── Suggested updates ────────────────────────────────────────────────────────
+
+
+async def _campaign_lines(db: AsyncSession, campaign_id: uuid.UUID) -> list[LootEntry]:
+    return list(
+        (
+            await db.execute(
+                select(LootEntry).where(
+                    LootEntry.campaign_id == campaign_id,
+                    LootEntry.deleted_at.is_(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+async def _carried_elsewhere(
+    db: AsyncSession, link: FoundryLink
+) -> tuple[set[str], set[str]]:
+    """The item ids and ledger flags the world's other linked characters
+    carry, as last reported."""
+    from app.services.foundry_sheets import BUILD_INDEX, SOURCE_TYPE
+
+    rows = (
+        await db.execute(
+            select(FoundryLink.ledger).where(
+                FoundryLink.world_id == link.world_id,
+                FoundryLink.source_type == SOURCE_TYPE,
+                FoundryLink.source_index == BUILD_INDEX,
+                FoundryLink.id != link.id,
+            )
+        )
+    ).scalars()
+    ids: set[str] = set()
+    flags: set[str] = set()
+    for ledger in rows:
+        for item in (ledger or {}).get("carried") or []:
+            if isinstance(item, dict):
+                if item.get("id"):
+                    ids.add(str(item["id"]))
+                if item.get("loot"):
+                    flags.add(str(item["loot"]))
+    return ids, flags
+
+
+async def recompute(
+    db: AsyncSession,
+    character: CampaignCharacter,
+    link: FoundryLink,
+    carried: list[dict[str, Any]],
+    now: datetime,
+) -> None:
+    """What this character carries in Foundry, against the ledger: the
+    pending suggestions are made to match. A decided suggestion (accepted or
+    dismissed) is kept and never offered again for the same item."""
+    lines = await _campaign_lines(db, character.campaign_id)
+    by_id = {str(e.id): e for e in lines}
+    by_item = {e.foundry_item_id: e for e in lines if e.foundry_item_id}
+    here_ids = {str(i["id"]) for i in carried}
+    here_flags = {str(i["loot"]) for i in carried if i.get("loot")}
+    elsewhere_ids, elsewhere_flags = await _carried_elsewhere(db, link)
+    want: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def held_here(line: LootEntry) -> bool:
+        return (
+            line.holder_kind == HOLDER_CHARACTER
+            and line.holder_character_id == character.id
+        )
+
+    for item in carried:
+        line = by_id.get(str(item["loot"])) if item.get("loot") else None
+        line = line or by_item.get(item["id"])
+        if line is not None:
+            if held_here(line):
+                if line.foundry_item_id != item["id"]:
+                    line.foundry_item_id = item["id"]  # found it: remember it
+                continue
+            want[("moved", item["id"])] = {
+                "foundry_item_id": item["id"],
+                "loot_entry_id": line.id,
+                "from_character_id": line.holder_character_id
+                if line.holder_kind == HOLDER_CHARACTER
+                else None,
+                "name": item["name"],
+                "qty": item["qty"],
+            }
+            continue
+        if item.get("loot") or item.get("row"):
+            # Quest Board's own: a ledger line since removed (the next send
+            # takes it away), or one of the sheet's build rows. Not treasure.
+            continue
+        want[("gained", item["id"])] = {
+            "foundry_item_id": item["id"],
+            "name": item["name"],
+            "qty": item["qty"],
+        }
+    for line in lines:
+        if not held_here(line) or not line.foundry_item_id:
+            continue
+        key = str(line.id)
+        if line.foundry_item_id in here_ids or key in here_flags:
+            continue
+        if line.foundry_item_id in elsewhere_ids or key in elsewhere_flags:
+            continue  # another character has it: theirs says "moved"
+        want[("removed", key)] = {
+            "loot_entry_id": line.id,
+            "foundry_item_id": line.foundry_item_id,
+            "name": line.name[: L.NAME_MAX],
+            "qty": max(1, int(line.qty or 1)),
+        }
+
+    rows = list(
+        (
+            await db.execute(
+                select(FoundrySuggestion).where(
+                    FoundrySuggestion.character_id == character.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    existing = {(r.kind, r.item_key): r for r in rows}
+    for key, row in existing.items():
+        if row.status == "pending" and key not in want:
+            await db.delete(row)  # Foundry and the ledger agree again
+    added = 0
+    for (kind, item_key), fields in want.items():
+        row = existing.get((kind, item_key))
+        if row is not None:
+            if row.status == "pending":
+                for name, value in fields.items():
+                    setattr(row, name, value)
+            continue
+        if len(rows) + added >= MAX_SUGGESTIONS:
+            break
+        db.add(
+            FoundrySuggestion(
+                id=uuid.uuid4(),
+                campaign_id=character.campaign_id,
+                character_id=character.id,
+                kind=kind,
+                item_key=item_key,
+                created_at=now,
+                **fields,
+            )
+        )
+        added += 1
+    await db.flush()
+
+
+def suggestion_view(row: FoundrySuggestion, names: dict) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "kind": row.kind,
+        "character_id": row.character_id,
+        "character_name": names.get(row.character_id),
+        "from_character_id": row.from_character_id,
+        "from_character_name": names.get(row.from_character_id),
+        "loot_entry_id": row.loot_entry_id,
+        "name": row.name,
+        "qty": row.qty,
+        "created_at": row.created_at,
+    }
+
+
+async def pending(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    character_id: uuid.UUID | None = None,
+) -> list[dict[str, Any]]:
+    """The GM's pending suggestions for a campaign, or one character."""
+    stmt = select(FoundrySuggestion).where(
+        FoundrySuggestion.campaign_id == campaign_id,
+        FoundrySuggestion.status == "pending",
+    )
+    if character_id is not None:
+        stmt = stmt.where(FoundrySuggestion.character_id == character_id)
+    rows = list(
+        (
+            await db.execute(
+                stmt.order_by(FoundrySuggestion.created_at).limit(MAX_SUGGESTIONS)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    ids = {r.character_id for r in rows} | {
+        r.from_character_id for r in rows if r.from_character_id
+    }
+    names = {}
+    if ids:
+        names = dict(
+            (
+                await db.execute(
+                    select(CampaignCharacter.id, CampaignCharacter.name).where(
+                        CampaignCharacter.id.in_(ids),
+                        CampaignCharacter.campaign_id == campaign_id,
+                    )
+                )
+            ).all()
+        )
+    return [suggestion_view(r, names) for r in rows]
+
+
+async def problem_for(
+    db: AsyncSession, campaign_id: uuid.UUID, character_id: uuid.UUID
+) -> str | None:
+    found = await _chosen(db, campaign_id, character_id)
+    if found is None:
+        return None
+    return _state(found[2]).get("problem")
+
+
+async def _suggestion(
+    db: AsyncSession, campaign_id: uuid.UUID, suggestion_id: uuid.UUID
+) -> FoundrySuggestion:
+    row = await db.scalar(
+        select(FoundrySuggestion)
+        .where(
+            FoundrySuggestion.id == suggestion_id,
+            FoundrySuggestion.campaign_id == campaign_id,
+        )
+        .with_for_update()
+    )
+    if row is None:
+        raise LedgerSyncError(404, MSG_NOT_FOUND)
+    if row.status != "pending":
+        raise LedgerSyncError(409, MSG_DECIDED)
+    return row
+
+
+#: What each kind of suggestion can do. The first is what Accept does.
+ACTIONS = {"gained": ("add",), "removed": ("remove", "pool"), "moved": ("move",)}
+
+
+async def accept(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    suggestion_id: uuid.UUID,
+    user: User,
+    action: str | None = None,
+) -> dict[str, Any]:
+    """The GM takes a suggestion: the ledger changes as it says. This is the
+    one path that changes the ledger from Foundry's items, so a later
+    "apply suggestions automatically" setting calls it too."""
+    from app.schemas.loot import HolderIn, LootCreate, LootTransfer
+    from app.services import loot_service
+
+    row = await _suggestion(db, campaign_id, suggestion_id)
+    action = action or ACTIONS[row.kind][0]
+    if action not in ACTIONS[row.kind]:
+        raise LedgerSyncError(422, MSG_BAD_ACTION)
+    session_id = await _session_now(db, campaign_id)
+    if row.kind == "gained":
+        # One transaction: the line knows its Foundry item before anything is
+        # sent, so the module marks that item as the ledger's instead of making
+        # a second one.
+        data = LootCreate(
+            name=row.name[:300],
+            qty=max(1, row.qty),
+            holder=HolderIn(kind="character", character_id=row.character_id),
+            session_id=session_id,
+        )
+        holder = await loot_service.resolve_holder(
+            db,
+            campaign_id,
+            holder=data.holder,
+            holder_user_id=None,
+            session_id=session_id,
+        )
+        line = LootEntry(
+            campaign_id=campaign_id,
+            session_id=session_id,
+            name=data.name,
+            qty=data.qty,
+            foundry_item_id=row.foundry_item_id,
+            created_by_id=user.id,
+        )
+        loot_service._set_holder(line, holder)
+        db.add(line)
+        await db.flush()
+        db.add(
+            loot_service._custody(
+                line,
+                "found",
+                before=None,
+                after=holder,
+                session_id=session_id,
+                note=None,
+                actor_id=user.id,
+            )
+        )
+        row.status = "accepted"
+        row.decided_at = utcnow()
+        row.decided_by_id = user.id
+        await note_loot(db, campaign_id, [row.character_id])
+        await db.commit()
+        return {"status": "accepted", "loot_entry_id": line.id}
+    line = await db.get(LootEntry, row.loot_entry_id) if row.loot_entry_id else None
+    if line is None or line.campaign_id != campaign_id:
+        await db.delete(row)
+        await db.commit()
+        raise LedgerSyncError(404, MSG_NOT_FOUND)
+    row.status = "accepted"
+    row.decided_at = utcnow()
+    row.decided_by_id = user.id
+    await db.flush()
+    if action == "remove":
+        line.deleted_at = utcnow()
+        await note_loot(db, campaign_id, [line.holder_character_id])
+        await db.commit()
+    elif action == "pool":
+        await loot_service.transfer_loot(
+            db,
+            line,
+            LootTransfer(holder=HolderIn(kind=HOLDER_POOL), session_id=session_id),
+            actor_id=user.id,
+        )
+    else:  # move
+        line.foundry_item_id = row.foundry_item_id
+        await loot_service.transfer_loot(
+            db,
+            line,
+            LootTransfer(
+                holder=HolderIn(kind="character", character_id=row.character_id),
+                session_id=session_id,
+            ),
+            actor_id=user.id,
+        )
+    return {"status": "accepted", "loot_entry_id": line.id}
+
+
+async def dismiss(
+    db: AsyncSession, campaign_id: uuid.UUID, suggestion_id: uuid.UUID, user: User
+) -> dict[str, Any]:
+    """ "Not treasure": kept as dismissed, so the same item isn't offered again."""
+    row = await _suggestion(db, campaign_id, suggestion_id)
+    row.status = "dismissed"
+    row.decided_at = utcnow()
+    row.decided_by_id = user.id
+    await db.commit()
+    return {"status": "dismissed"}
+
+
+# ── The ledger lines a character holds, for the sheet ────────────────────────
+
+
+async def held_views(
+    db: AsyncSession, campaign_id: uuid.UUID, character_id: uuid.UUID, user: User
+) -> list[dict[str, Any]]:
+    """The party ledger's lines this character holds, as *user* may read them.
+    Read from the ledger every time, never copied onto the sheet, so the two
+    can't drift: the ledger is where they are edited."""
+    from app.services import loot_service
+
+    lines = await _held_lines(db, campaign_id, character_id)
+    views = await loot_service.loot_views(db, campaign_id, user.id, lines)
+    return [
+        {"id": v["id"], "name": v["name"], "qty": v["qty"], "page": v["page"]}
+        for v in views
+    ]

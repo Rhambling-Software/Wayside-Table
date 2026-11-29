@@ -1005,6 +1005,17 @@ def _bool(value: Any) -> bool:
     return value is True
 
 
+async def _ledger_result(db, cmd, ok: bool, result, now) -> None:
+    """A character's ledger command (#1464): its answer moves the coins the
+    ledger expects and remembers the items it made."""
+    if cmd.kind != "set_play" or cmd.source_type != "character_sheet":
+        return
+    from app.services import foundry_ledger
+
+    if cmd.source_index == foundry_ledger.LEDGER_INDEX:
+        await foundry_ledger.on_result(db, cmd, ok, result, now)
+
+
 async def apply_result(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -1055,6 +1066,7 @@ async def apply_result(
         cmd.error = (
             clean_text(error if isinstance(error, str) else "")[:ERROR_MAX] or None
         )
+        await _ledger_result(db, cmd, False, None, now)
         return cmd
 
     cmd.status = "done"
@@ -1066,6 +1078,7 @@ async def apply_result(
         "from_compendium": _bool(result.get("from_compendium")),
     }
     if cmd.kind == "set_play":
+        await _ledger_result(db, cmd, True, result, now)
         return cmd  # play state is not a document: it makes and moves no link
     world = (
         await db.execute(

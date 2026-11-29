@@ -395,6 +395,12 @@ Hooks.once("ready", () => {
     },
     // D370: only when items are about to be made, which is when pf2e may ask.
     onBuilding: (name) => ui.notifications?.info(t("QUESTBOARD.Sheet.Adding", { name: name || "the character" })),
+    // The party ledger's coins on a pf2e character (#1464): pf2e keeps coins as
+    // treasure items, and its own inventory API makes change.
+    // CHECK: pf2e 8.x `actor.inventory.addCoins` / `removeCoins` (the latter
+    // returns false when the purse can't pay).
+    addCoins: (actor, coins) => actor.inventory?.addCoins?.(coins),
+    removeCoins: async (actor, coins) => (await actor.inventory?.removeCoins?.(coins)) === true,
     // CHECK: pack.getIndex() lists {_id, name} for every entry. A name matches
     // in any case and with either apostrophe; the first match wins.
     // With { prefix: true }, an entry whose name starts with the name and a

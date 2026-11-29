@@ -19,6 +19,11 @@ const fdy = vi.hoisted(() => ({
   unpairFoundry: vi.fn(),
   fetchFoundryCommands: vi.fn(),
   cancelFoundryCommand: vi.fn(),
+  fetchFoundrySuggestions: vi.fn(async () => []),
+  acceptFoundrySuggestion: vi.fn(),
+  dismissFoundrySuggestion: vi.fn(),
+  fetchPageFoundrySuggestions: vi.fn(),
+  fetchPageLedgerItems: vi.fn(),
 }));
 const auth = vi.hoisted(() => ({ user: { id: "u-ryan", display_name: "Ryan" } }));
 
