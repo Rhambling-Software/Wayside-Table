@@ -12,6 +12,7 @@
 import { Refused, FLAG_SCOPE, imgAllowed } from "./apply.js";
 import { checkSpec } from "./character.js";
 import { createDnd5eApplier } from "./sheets5e.js";
+import { checkLedger, createLedger } from "./ledger.js";
 
 const ID_RE = /^[A-Za-z0-9]{1,64}$/;
 const PACK_RE = /^[a-z0-9_-]+\.[a-z0-9_-]+$/i;
@@ -277,7 +278,8 @@ export function createCharacterApplier(deps) {
     if (byRow) return byRow;
     if (spec.type === "lore") return items.find((i) => i.type === "lore" && i.name === spec.name) ?? null;
     if (spec.compendium) {
-      const hit = items.find((i) => (spec.lookup === true || i.type === spec.type) && !qb(i)?.row && sourceOf(i) === spec.compendium.id);
+      // Never the party ledger's item (#1464): that one is the ledger's to manage.
+      const hit = items.find((i) => (spec.lookup === true || i.type === spec.type) && !qb(i)?.row && !qb(i)?.loot && sourceOf(i) === spec.compendium.id);
       if (hit) return hit;
     }
     return null;
@@ -485,9 +487,11 @@ export function createCharacterApplier(deps) {
     if (payload.stale === true) throw new Refused("invalid", "That reset is out of date.");
     if (typeof payload.document_id !== "string" || !ID_RE.test(payload.document_id)) throw new Refused("invalid", "The command has no document id.");
     const values = payload.values;
-    // #1464: a portrait alone is a set_play with no values.
+    // #1464: a portrait alone, or the party ledger's change alone, is a
+    // set_play with no values.
     const picture = payload.picture;
-    const least = picture === undefined ? 1 : 0;
+    const ledger = payload.ledger === undefined ? undefined : checkLedger(payload.ledger);
+    const least = picture === undefined && ledger === undefined ? 1 : 0;
     if (!Array.isArray(values) || values.length < least || values.length > PLAY_PATHS.length) throw new Refused("invalid", "The play values are malformed.");
     const patch = {};
     for (const v of values) {
@@ -509,9 +513,13 @@ export function createCharacterApplier(deps) {
     if (target.type !== "character") throw new Refused("not_allowed", "That actor is not a character.");
     // A portrait goes only to an actor Quest Board made or adopted (its link flag).
     if (picture !== undefined && !target.flags?.[FLAG_SCOPE]) throw new Refused("not_allowed", "That actor was not made by Quest Board.");
-    await updateActor(target, patch);
-    return ref(target, { duplicate: false, created: false, from_compendium: false });
+    if (Object.keys(patch).length) await updateActor(target, patch);
+    // The party ledger (#1464): coins by the difference, and only the items
+    // carrying the ledger's flag.
+    const moved = ledger === undefined ? {} : await (ledgerApplier ??= createLedger(deps)).apply(target, ledger);
+    return { ...ref(target, { duplicate: false, created: false, from_compendium: false }), ...moved };
   }
+  let ledgerApplier = null;
 
   // A dnd5e character (#1399) has its own applier: no prompts to answer, but
   // features and hit points to grant by hand.

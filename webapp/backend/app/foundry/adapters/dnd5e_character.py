@@ -28,6 +28,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from app.foundry.adapters.ledger_items import is_ledger_item
 from app.foundry.adapters.pf2e_character import (
     _get,
     _int,
@@ -177,6 +178,8 @@ ACTOR_PATHS: list[dict[str, Any]] = (
         {"path": "system.attributes.movement.walk"},
         {"path": "system.attributes.movement.speeds.walk"},
         {"path": "system.attributes.spellcasting"},
+        # The coins the party ledger follows (#1464): never part of the build.
+        {"path": "system.currency", "deep": True},
     ]
     + [{"path": f"system.abilities.{k}.value"} for k in ABILITIES]
     + [{"path": f"system.abilities.{k}.proficient"} for k in ABILITIES]
@@ -189,6 +192,7 @@ ITEM_PATHS: list[dict[str, Any]] = [
     {"path": "type"},
     {"path": "_stats.compendiumSource"},
     {"path": "flags.quest-board.row"},
+    {"path": "flags.quest-board.loot"},
     {"path": "flags.dnd5e.advancementOrigin"},
     {"path": "flags.dnd5e.cachedFor"},
     {"path": "system.identifier"},
@@ -305,7 +309,12 @@ def project_build(actor: Mapping[str, Any]) -> dict[str, Any]:
     service's three-way read-in, hash and diff work unchanged. Tolerant: a
     value of the wrong type is left out, never an error."""
     raw = actor.get("items")
-    items = [i for i in raw if isinstance(i, dict)] if isinstance(raw, list) else []
+    items = (
+        # The party ledger's items (#1464) are not the build's.
+        [i for i in raw if isinstance(i, dict) and not is_ledger_item(i)]
+        if isinstance(raw, list)
+        else []
+    )
     items.sort(key=lambda i: (str(i.get("_id") or ""), str(i.get("name") or "")))
     scalars: dict[str, Any] = {}
     notes: list[str] = []

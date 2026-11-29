@@ -46,6 +46,7 @@ from app.models.user import User
 from app.services.sheet_service import SheetChanged
 from app.services import (
     foundry_images,
+    foundry_ledger,
     foundry_link,
     foundry_members,
     foundry_push,
@@ -633,3 +634,103 @@ async def foundry_socket(websocket: WebSocket) -> None:
         origin=websocket.headers.get("origin"),
     )
     await session.run()
+
+
+# ── The party ledger and Foundry (#1464, D373, D374) ─────────────────────────
+
+
+class SuggestionAccept(BaseModel):
+    # "remove" or "pool" for an item Foundry no longer has; empty is the
+    # suggestion's own (add, move, remove).
+    action: Literal["add", "remove", "pool", "move"] | None = None
+
+
+def _ledger_error(err: foundry_ledger.LedgerSyncError) -> HTTPException:
+    return HTTPException(status_code=err.status, detail=err.detail)
+
+
+async def _page_character(
+    db: AsyncSession, campaign_id: uuid.UUID, entry_id: uuid.UUID
+) -> CampaignCharacter | None:
+    return await db.scalar(
+        select(CampaignCharacter).where(
+            CampaignCharacter.campaign_id == campaign_id,
+            CampaignCharacter.lore_entry_id == entry_id,
+        )
+    )
+
+
+@router.get("/campaigns/{campaign_id}/foundry/suggestions")
+async def list_foundry_suggestions(
+    campaign_id: uuid.UUID,
+    _gm: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[dict]:
+    """What Foundry shows that the party ledger doesn't, for the GM to decide."""
+    return await foundry_ledger.pending(db, campaign_id)
+
+
+@router.get("/campaigns/{campaign_id}/lore/{entry_id}/foundry-suggestions")
+async def list_page_foundry_suggestions(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    _gm: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """One character's suggestions, on their sheet (GM only), and why the last
+    change to their Foundry coins or items didn't go, if it didn't."""
+    character = await _page_character(db, campaign_id, entry_id)
+    if character is None:
+        return {"suggestions": [], "problem": None}
+    return {
+        "suggestions": await foundry_ledger.pending(db, campaign_id, character.id),
+        "problem": await foundry_ledger.problem_for(db, campaign_id, character.id),
+    }
+
+
+@router.post("/campaigns/{campaign_id}/foundry/suggestions/{suggestion_id}/accept")
+@limiter.limit("60/minute")
+async def accept_foundry_suggestion(
+    request: Request,
+    campaign_id: uuid.UUID,
+    suggestion_id: uuid.UUID,
+    body: SuggestionAccept,
+    user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    try:
+        return await foundry_ledger.accept(
+            db, campaign_id, suggestion_id, user, body.action
+        )
+    except foundry_ledger.LedgerSyncError as err:
+        raise _ledger_error(err)
+
+
+@router.post("/campaigns/{campaign_id}/foundry/suggestions/{suggestion_id}/dismiss")
+@limiter.limit("60/minute")
+async def dismiss_foundry_suggestion(
+    request: Request,
+    campaign_id: uuid.UUID,
+    suggestion_id: uuid.UUID,
+    user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    try:
+        return await foundry_ledger.dismiss(db, campaign_id, suggestion_id, user)
+    except foundry_ledger.LedgerSyncError as err:
+        raise _ledger_error(err)
+
+
+@router.get("/campaigns/{campaign_id}/lore/{entry_id}/ledger-items")
+async def list_page_ledger_items(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[dict]:
+    """The party ledger's lines a character holds, for their sheet. Read from
+    the ledger each time (edited there, never on the sheet)."""
+    character = await _page_character(db, campaign_id, entry_id)
+    if character is None:
+        return []
+    return await foundry_ledger.held_views(db, campaign_id, character.id, user)

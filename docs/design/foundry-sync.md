@@ -124,6 +124,47 @@ Foundry's coins and items win, whichever first-link choice is made:
 
 Nothing is counted twice, and nothing Foundry had is lost.
 
+### As built (#1464, 2026-11-29)
+
+- **Where it lives:** `app/services/foundry_ledger.py` (the three flows),
+  `app/foundry/adapters/ledger_items.py` (coins and carried items read from a
+  report, per system) and the module's `scripts/ledger.js`. The link's state
+  is one JSONB column, `foundry_links.ledger`; the suggestions are
+  `foundry_suggestions`.
+- **The sheet's ledger rows are read, not stored.** "From the party ledger"
+  on a sheet is the ledger's lines that character holds, read on every page
+  load (`GET …/lore/{entry}/ledger-items`). A copy on the sheet would have to
+  be kept in step on every ledger write and could drift; a read can't.
+- **Coins and items travel in the build report**, not the play-state pull:
+  the build report already reads every carried item (and pf2e's coins are
+  treasure items), and dnd5e's `system.currency` was added to it. Both are
+  kept out of the build projection, so a purchase never reads as "Foundry's
+  build differs" and never holds an automatic send. A coin change reaches the
+  ledger after the report's 30-second quiet time.
+- **Sending:** a ledger change is noted in its own transaction (an outbox on
+  the link: signed copper, and "items changed"), and a worker turns it into
+  one `set_play` command at queue slot 3, coalesced while it waits for the
+  world. Coins go as signed amounts per coin; pf2e's own purse makes change,
+  and dnd5e's is made change for by breaking larger coins first. The items
+  go as the full list of the ledger's lines that character holds; the module
+  removes only items carrying `flags.quest-board.loot` that aren't on it,
+  marks Foundry's own item when the GM added it to the ledger, and changes a
+  quantity only by the difference since the last send.
+- **Coins from Foundry:** the link remembers the total the ledger expects;
+  a report that differs while no ledger command is with Foundry becomes a
+  "Changed in Foundry" entry (`foundry_origin = 'change'`), in gold pieces,
+  with the session if one is in progress. Entries Foundry made are never
+  sent back, removed or restored included.
+- **The opening entry** is the difference between Foundry's coins and the
+  ledger's own total for that character, so a ledger that already tracked
+  some of it isn't counted twice. Gold recorded before the first report isn't
+  sent (the opening reconciles it).
+- **Not built:** a ledger line's *name* change doesn't rename the Foundry
+  item (the item is Foundry's once it's there); a gold line in a currency that
+  isn't a coin ("favours") is never synced; a failed coin change isn't
+  retried (the reason is shown to the GM on the sheet), while failed items
+  are retried up to three times.
+
 ## 4. Effects and resources
 
 - **Effects** (pf2e effect items, 5e ActiveEffects that aren't conditions)

@@ -23,6 +23,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from app.foundry.adapters.ledger_items import is_ledger_item
+
 SYSTEM_KEY = "pf2e"
 
 ABILITIES = ("str", "dex", "con", "int", "wis", "cha")
@@ -78,6 +80,7 @@ ITEM_PATHS: list[dict[str, Any]] = [
     {"path": "_stats.compendiumSource"},
     {"path": "flags.pf2e.grantedBy.id"},
     {"path": "flags.quest-board.row"},
+    {"path": "flags.quest-board.loot"},
     {"path": "system.slug"},
     {"path": "system.level.value"},
     {"path": "system.category"},
@@ -259,7 +262,9 @@ def project_build(actor: Mapping[str, Any]) -> dict[str, Any]:
     """
     raw_items = actor.get("items")
     items = (
-        [i for i in raw_items if isinstance(i, dict)]
+        # An item put there for the party ledger is the ledger's, not the
+        # build's (#1464): Update from Foundry never reads it into the sheet.
+        [i for i in raw_items if isinstance(i, dict) and not is_ledger_item(i)]
         if isinstance(raw_items, list)
         else []
     )

@@ -195,6 +195,7 @@ from app.models.foundry import (
     FoundryCommand as FoundryCommand,
     FoundryEvent as FoundryEvent,
     FoundryLink as FoundryLink,
+    FoundrySuggestion as FoundrySuggestion,
     FoundryToken as FoundryToken,
     FoundryUser as FoundryUser,
     FoundryWorld as FoundryWorld,

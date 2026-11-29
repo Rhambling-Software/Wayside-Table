@@ -67,6 +67,22 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# A linked character's Foundry actor follows the ledger (#1464, D373): each
+# change is noted in its own transaction, and sent after the commit.
+
+
+async def _note_loot(db: AsyncSession, campaign_id: uuid.UUID, character_ids) -> None:
+    from app.services import foundry_ledger
+
+    await foundry_ledger.note_loot(db, campaign_id, character_ids)
+
+
+async def _note_gold(db: AsyncSession, entry: GoldLedgerEntry, sign: int) -> None:
+    from app.services import foundry_ledger
+
+    await foundry_ledger.note_gold(db, entry, sign)
+
+
 @dataclass(frozen=True)
 class Holder:
     kind: str = HOLDER_POOL
@@ -244,6 +260,7 @@ async def create_loot(
             actor_id=creator.id,
         )
     )
+    await _note_loot(db, campaign_id, [holder.character_id])
     await db.commit()
     await db.refresh(entry)
     return entry
@@ -287,6 +304,8 @@ async def update_loot(
         )
     for field, value in fields.items():
         setattr(entry, field, value)
+    if "qty" in fields or "name" in fields:
+        await _note_loot(db, entry.campaign_id, [entry.holder_character_id])
     await db.commit()
     await db.refresh(entry)
     return entry
@@ -330,6 +349,9 @@ async def transfer_loot(
                 actor_id=actor_id,
             )
         )
+        await _note_loot(
+            db, entry.campaign_id, [before.character_id, after.character_id]
+        )
     await db.commit()
     await db.refresh(entry)
     return entry
@@ -366,6 +388,11 @@ async def record_custody(
         actor_id=actor_id,
     )
     db.add(row)
+    await _note_loot(
+        db,
+        entry.campaign_id,
+        [before.character_id, entry.holder_character_id],
+    )
     await db.commit()
     await db.refresh(row)
     return row
@@ -375,12 +402,16 @@ async def soft_delete_loot(db: AsyncSession, entry: LootEntry) -> None:
     """Mark a loot entry deleted (recoverable). Idempotent."""
     if entry.deleted_at is None:
         entry.deleted_at = _now()
+        await _note_loot(db, entry.campaign_id, [entry.holder_character_id])
         await db.commit()
 
 
 async def restore_loot(db: AsyncSession, entry: LootEntry) -> LootEntry:
     """The undo of removing it (D12): back as it was."""
+    was_deleted = entry.deleted_at is not None
     entry.deleted_at = None
+    if was_deleted:
+        await _note_loot(db, entry.campaign_id, [entry.holder_character_id])
     await db.commit()
     await db.refresh(entry)
     return entry
@@ -483,6 +514,8 @@ async def create_gold(
         created_by_id=creator.id,
     )
     db.add(entry)
+    await db.flush()
+    await _note_gold(db, entry, +1)
     await db.commit()
     await db.refresh(entry)
     return entry
@@ -513,11 +546,15 @@ async def delete_gold(db: AsyncSession, entry: GoldLedgerEntry) -> None:
     """Removed with an undo (D12). Idempotent."""
     if entry.deleted_at is None:
         entry.deleted_at = _now()
+        await _note_gold(db, entry, -1)
         await db.commit()
 
 
 async def restore_gold(db: AsyncSession, entry: GoldLedgerEntry) -> GoldLedgerEntry:
+    was_deleted = entry.deleted_at is not None
     entry.deleted_at = None
+    if was_deleted:
+        await _note_gold(db, entry, +1)
     await db.commit()
     await db.refresh(entry)
     return entry

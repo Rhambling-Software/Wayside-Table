@@ -271,6 +271,85 @@ class FoundryLink(Base):
         default=list,
         server_default=text("'[]'::jsonb"),
     )
+    # The party ledger and a linked character (#1464, D373/D374): the coins and
+    # carried items Foundry last reported, the coin total the ledger expects
+    # Foundry to hold, what is waiting to be sent, and the quantity last sent
+    # for each ledger item. Shape: ``app/services/foundry_ledger.py``.
+    ledger: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text()), nullable=True
+    )
+
+
+class FoundrySuggestion(Base):
+    """Something Foundry shows that the party ledger doesn't (#1464, D374): an
+    item a character picked up, a ledger item Foundry no longer has, or one
+    that moved to another character. The GM decides: accepted (the ledger
+    changes) or dismissed (remembered, never offered again for that item)."""
+
+    __tablename__ = "foundry_suggestions"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('gained', 'removed', 'moved')",
+            name="ck_foundry_suggestions_kind",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'accepted', 'dismissed')",
+            name="ck_foundry_suggestions_status",
+        ),
+        UniqueConstraint(
+            "character_id", "kind", "item_key", name="uq_foundry_suggestions_item"
+        ),
+        Index("ix_foundry_suggestions_campaign_status", "campaign_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    character_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaign_characters.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    # What the suggestion is about, stable across reports: the Foundry item's
+    # id (gained, moved) or the loot entry's id (removed).
+    item_key: Mapped[str] = mapped_column(Text, nullable=False)
+    foundry_item_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    loot_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("loot_entries.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    # For "moved": the character the ledger says holds it.
+    from_character_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaign_characters.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    qty: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, default="pending", server_default=text("'pending'")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    decided_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
 
 
 class FoundryActor(Base):

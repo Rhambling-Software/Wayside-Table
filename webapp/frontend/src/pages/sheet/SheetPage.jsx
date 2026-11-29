@@ -95,6 +95,7 @@ import { ProjectModal } from "./ProjectModal.jsx";
 import { ConvertDraft, ConvertNotice, useConvertOffer } from "./ConvertSheet.jsx";
 import { IMPORT_FROM_PATHBUILDER, ImportPathbuilder } from "./ImportPathbuilder.jsx";
 import { FoundryStrip, useFoundrySheet } from "./FoundryStrip.jsx";
+import { LedgerItems, SuggestedUpdates } from "../../components/SuggestedUpdates.jsx";
 import "../../ui/Tabs/Tabs.css";
 import "../../components/session/session.css";
 import "./Sheet.css";
@@ -840,6 +841,12 @@ export default function SheetPage() {
         version={editor.sheet?.version}
         onSheet={(out) => editor.adoptKeeping(out.sheet)}
       />
+      {/* #1464: what Foundry shows that the party ledger doesn't (the GM's to
+          decide), and the ledger's lines this character holds. */}
+      {isGm && isCharacter && foundry?.state?.available && (
+        <SuggestedUpdates campaignId={campaignId} entryId={entryId} />
+      )}
+      {isCharacter && <LedgerItems campaignId={campaignId} entryId={entryId} />}
       <div className="cs">
         {!editing && <ConvertNotice sheet={sheet} offer={convertOffer} onConvert={() => setConverting(true)} />}
         {imported && (

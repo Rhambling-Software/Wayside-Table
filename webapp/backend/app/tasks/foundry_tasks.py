@@ -119,3 +119,35 @@ async def _auto_picture_async(entry_id, author_id) -> str:
     except Exception:  # noqa: BLE001
         logger.warning("Foundry picture update failed", exc_info=True)
         return "error"
+
+
+@celery_app.task(name="app.tasks.foundry_tasks.ledger_flush")
+def ledger_flush(character_id: str, attempt: int = 0) -> str:
+    """A linked character's party ledger changed (#1464, D373): the coins and
+    items go to Foundry as changes. Never raises. A command already with
+    Foundry flushes again when its answer arrives; this retries a few times
+    in case that answer never comes."""
+    import uuid
+
+    outcome = asyncio.run(_ledger_flush_async(uuid.UUID(character_id)))
+    if outcome == "busy" and attempt < AUTO_RETRY_MAX:
+        try:
+            ledger_flush.apply_async(
+                (character_id, attempt + 1), countdown=AUTO_RETRY_SECONDS
+            )
+        except Exception:  # noqa: BLE001 - the next report from Foundry flushes
+            logger.warning("Foundry ledger sync could not be re-queued")
+    return outcome
+
+
+async def _ledger_flush_async(character_id) -> str:
+    from app import redis_pool
+    from app.database import task_session
+    from app.services import foundry_ledger
+
+    try:
+        async with redis_pool.adhoc_client() as redis, task_session() as db:
+            return await foundry_ledger.flush(db, redis, character_id)
+    except Exception:  # noqa: BLE001 - logged, never raised into the worker loop
+        logger.warning("Foundry ledger sync failed", exc_info=True)
+        return "error"

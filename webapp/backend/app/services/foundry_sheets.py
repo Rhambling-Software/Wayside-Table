@@ -998,6 +998,18 @@ async def store_build(
     link.foundry_build_hash = digest
     link.foundry_build_at = now
     await db.flush()
+    if not _pending(link):
+        # The party ledger follows what Foundry reports (#1464, D374): coins it
+        # changed become ledger entries, items it shows become suggestions.
+        from app.services import foundry_ledger
+
+        try:
+            async with db.begin_nested():
+                await foundry_ledger.observe(
+                    db, character, link, data["actor"], system_key, now
+                )
+        except Exception:  # noqa: BLE001 - the build is stored all the same
+            logger.warning("Foundry ledger: a report could not be compared")
     return True
 
 
