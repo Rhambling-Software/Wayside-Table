@@ -479,3 +479,146 @@ async def test_a_consumables_count_alone_is_not_a_build_change(api, world, db, r
     assert await _observe5e(db, row, actor)
     state = (await api("priya", "GET", url(world, character, "sheet"))).json()
     assert state["state"] == "linked"
+
+
+
+# ── The rc4 live check: suggested updates for a 5e character ────────────────
+
+
+SPOON = {
+    "_id": "SPOON00000001",
+    "name": "[test] Tin Spoon",
+    "type": "loot",
+    "system": {"quantity": 1},
+}
+
+
+async def _gained(db, character):
+    from app.models.foundry import FoundrySuggestion
+
+    return (
+        await db.scalars(
+            select(FoundrySuggestion)
+            .where(
+                FoundrySuggestion.character_id == character.id,
+                FoundrySuggestion.status == "pending",
+                FoundrySuggestion.kind == "gained",
+            )
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+
+
+def _with(*extra) -> dict:
+    actor = wren()
+    actor["items"] = actor["items"] + [dict(i) for i in extra]
+    return actor
+
+
+async def test_a_5e_item_picked_up_in_foundry_is_suggested_once_and_stays(
+    api, world, db, redis
+):
+    page, sheet, row, character = await _linked5e(api, world, db, redis)
+    assert await _observe5e(db, row, _with(SPOON))
+    spoons = [s for s in await _gained(db, character) if s.name == "[test] Tin Spoon"]
+    assert len(spoons) == 1
+    first = spoons[0].id
+    # The automatic send that the picked-up item holds (or sends) changes
+    # nothing about the suggestion...
+    await foundry_sheets.auto_send(
+        db, redis, uuid.UUID(str(sheet["id"])), world.users["priya"].id, now=NOW
+    )
+    assert await _observe5e(db, row, _with(SPOON))
+    # ...nor does a send's result, nor the follow-up it notes.
+    await api("priya", "POST", url(world, character, "send"), json={})
+    cmd = await db.scalar(
+        select(FoundryCommand)
+        .where(FoundryCommand.status == "queued")
+        .order_by(FoundryCommand.created_at.desc())
+        .limit(1)
+    )
+    if cmd is not None:
+        await foundry_push.apply_result(
+            db,
+            cmd.campaign_id,
+            cmd.id,
+            {
+                "ok": True,
+                "result": {
+                    "document_id": ACTOR5E,
+                    "created": False,
+                    "build": {"actor": _with(SPOON)},
+                },
+            },
+            NOW,
+        )
+        await db.flush()
+    assert await _observe5e(db, row, _with(SPOON))
+    spoons = [s for s in await _gained(db, character) if s.name == "[test] Tin Spoon"]
+    assert [s.id for s in spoons] == [first]
+
+
+async def test_a_5e_build_row_is_never_suggested_flagged_or_not(api, world, db, redis):
+    page, sheet, row, character = await _linked5e(api, world, db, redis)
+    flagged = {
+        "_id": "FLAG00000001",
+        "name": "Ours by flag",
+        "type": "equipment",
+        "system": {"quantity": 1},
+        "flags": {"quest-board": {"row": "some-row"}},
+    }
+    assert await _observe5e(db, row, _with(flagged))
+    names = {s.name for s in await _gained(db, character)}
+    # The sheet's Longbow is unflagged in Foundry (read in, not sent): gear.
+    assert "Longbow" not in names
+    assert "Ours by flag" not in names
+    # Gear that is not on the sheet is still Foundry's to offer.
+    assert "Shortsword" in names
+
+
+async def test_a_5e_first_link_with_foundrys_character_suggests_no_build_gear(
+    api, world, db, redis
+):
+    page, sheet, row, character = await setup(db, world)
+    character.foundry_document_id = ACTOR5E
+    character.foundry_link_source = "gm"
+    await db.flush()
+    assert await _observe5e(db, row, _wren_at(4))
+    version = (await _sheet_row(db, sheet)).version
+    r = await api(
+        "priya",
+        "POST",
+        url(world, character, "choose"),
+        json={"choice": "foundry", "confirm": True, "expected_version": version},
+    )
+    assert r.status_code == 200, r.text
+    assert await _observe5e(db, row, _wren_at(4))
+    assert {s.name for s in await _gained(db, character)} == set()
+    # A thing picked up afterwards is treasure to offer.
+    actor = _wren_at(4)
+    actor["items"].append(dict(SPOON))
+    assert await _observe5e(db, row, actor)
+    assert {s.name for s in await _gained(db, character)} == {"[test] Tin Spoon"}
+
+
+async def test_a_stale_suggestion_for_a_build_row_is_cleared(api, world, db, redis):
+    from app.models.foundry import FoundrySuggestion
+
+    page, sheet, row, character = await _linked5e(api, world, db, redis)
+    longbow = next(i for i in wren()["items"] if i["name"] == "Longbow")
+    db.add(
+        FoundrySuggestion(
+            id=uuid.uuid4(),
+            campaign_id=character.campaign_id,
+            character_id=character.id,
+            kind="gained",
+            item_key=longbow["_id"],
+            foundry_item_id=longbow["_id"],
+            name="Longbow",
+            qty=1,
+            created_at=NOW,
+        )
+    )
+    await db.flush()
+    assert await _observe5e(db, row, wren())
+    assert "Longbow" not in {s.name for s in await _gained(db, character)}
