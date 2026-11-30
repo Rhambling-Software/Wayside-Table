@@ -481,7 +481,6 @@ async def test_a_consumables_count_alone_is_not_a_build_change(api, world, db, r
     assert state["state"] == "linked"
 
 
-
 # ── The rc4 live check: suggested updates for a 5e character ────────────────
 
 
