@@ -388,9 +388,7 @@ async def test_after_a_refusal_a_corrected_line_sends_only_itself(
     assert set(cmd.payload["ledger"]["gold_entries"]) == {r.json()["id"]}
 
 
-async def test_a_refused_line_never_holds_back_another_change(
-    api, world, db, redis
-):
+async def test_a_refused_line_never_holds_back_another_change(api, world, db, redis):
     page, sheet, row, character = await linked(db, world)
     await report(db, row, actor_with())
     await _refused_withdrawal(api, world, db, redis, character)

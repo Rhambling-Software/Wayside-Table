@@ -314,7 +314,9 @@ async def test_with_the_world_open_a_send_asks_for_a_fresh_build_first(
     page, sheet, row, character = await chosen(db, world, level=1)
     await _open_world(redis, world.campaign.id)
     sid, author = _sheet_id(sheet), world.users["priya"].id
-    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "verifying"
+    assert (
+        await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "verifying"
+    )
     assert not await _commands(db, kind="update_character")
     assert await redis.get(foundry_members.want_actors_key(world.campaign.id))
     # The fresh report matches: the send goes, once, without asking again.
@@ -338,7 +340,9 @@ async def test_a_fresh_build_that_differs_holds_the_send_never_sends_it(
     page, sheet, row, character = await chosen(db, world, level=1)
     await _open_world(redis, world.campaign.id)
     sid, author = _sheet_id(sheet), world.users["priya"].id
-    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "verifying"
+    assert (
+        await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "verifying"
+    )
     db.sync_session.info.pop(foundry_autosend._VERIFIED, None)
     await observe(db, row, character, level=5)  # the newer report differs
     _published(db).assert_not_called()
