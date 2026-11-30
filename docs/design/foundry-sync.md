@@ -118,7 +118,7 @@ reword the entry afterwards.
 
 Foundry's coins and items win, whichever first-link choice is made:
 - Foundry's coins become **one opening ledger entry** for the character
-  ("In Foundry when linked").
+  ("Matched to Foundry's coins when linked").
 - Foundry's items stay. They're offered as suggested updates, so a GM can
   bring existing treasure onto the ledger or leave it.
 
@@ -164,6 +164,28 @@ Nothing is counted twice, and nothing Foundry had is lost.
   isn't a coin ("favours") is never synced; a failed coin change isn't
   retried (the reason is shown to the GM on the sheet), while failed items
   are retried up to three times.
+
+### After the rc1 live check (2026-11-30)
+
+- **Ledger commands were cancelled before they left.** The stale check meant
+  for the session-start hero point reset dropped every `set_play` without a
+  live session, which included the ledger's. It now drops only a hero reset
+  (`_is_hero_reset`: `set_play` at `PLAY_INDEX` carrying a `session_id`).
+  Ledger changes and portraits are never stale.
+- **Which consumables a character carries counts as build (§0).** A potion
+  deleted in Foundry was put back by the next automatic send, because
+  consumables were left out of the build entirely. A consumable added or
+  removed now reads as "Foundry's build differs", holds the automatic send,
+  shows in the diff and is removed from the sheet by Update from Foundry. A
+  change of count alone is still play state. The build hash is unchanged
+  (`consumables_differ` is checked beside it), so no character linked before
+  this reads as changed.
+- **The opening entry** reads "Matched to Foundry's coins when linked": it is
+  the amount that makes the ledger match Foundry's coins, not the amount
+  Foundry held.
+- **The sheet state's `has_sheet`** now says whether a sheet exists. It used
+  to mean "has a page", so a page with no sheet offered "Use Quest Board's".
+  `can_send` follows it.
 
 ## 4. Effects and resources
 

@@ -190,12 +190,14 @@ async def link_for(
 
 
 def _differs(link: FoundryLink | None) -> bool:
-    return (
-        link is not None
-        and link.baseline_hash is not None
-        and link.foundry_build_hash is not None
-        and link.foundry_build_hash != link.baseline_hash
-    )
+    """Foundry's build is not the last one both sides agreed on: the hash of
+    the build moved, or a consumable was added or removed (D374; their counts
+    are play state and never count)."""
+    if link is None or link.baseline_hash is None or link.foundry_build_hash is None:
+        return False
+    if link.foundry_build_hash != link.baseline_hash:
+        return True
+    return pf2e_character.consumables_differ(link.baseline_build, link.foundry_build)
 
 
 def _pending(link: FoundryLink | None) -> bool:
@@ -263,18 +265,28 @@ async def state(
         )
         is not None
     )
+    # Whether a sheet exists, not only a page (the rc1 live check: a page with
+    # no sheet read as having one, so the choice offered "Use Quest Board's").
+    has_sheet = character.lore_entry_id is not None and (
+        await db.scalar(
+            select(CharacterSheet.id).where(
+                CharacterSheet.lore_entry_id == character.lore_entry_id
+            )
+        )
+        is not None
+    )
     out: dict[str, Any] = {
         "available": True,
         "character_id": str(character.id),
         "old_module": old_module,
         "connected": connected,
         "waiting": waiting,
-        "has_sheet": character.lore_entry_id is not None,
+        "has_sheet": has_sheet,
         "linked_actor": character.foundry_document_id is not None,
     }
     if character.foundry_document_id is None:
         out["state"] = "none"
-        out["can_send"] = character.lore_entry_id is not None
+        out["can_send"] = has_sheet
         return out
     if _pending(link) or link is None:
         out["state"] = "pending"
@@ -282,7 +294,7 @@ async def state(
         out["can_send"] = False
         return out
     out["state"] = "differs" if _differs(link) else "linked"
-    out["can_send"] = character.lore_entry_id is not None
+    out["can_send"] = has_sheet
     out["observed_at"] = _iso(link.foundry_build_at)
     out["play_at"] = _iso(link.play_at)
     out["last_pushed_at"] = _iso(link.last_pushed_at)
@@ -691,6 +703,20 @@ def _is_picture(payload: Any) -> bool:
     return isinstance(payload, dict) and "picture" in payload
 
 
+def _is_hero_reset(row: Any) -> bool:
+    """The session-start hero point reset (D209): the one ``set_play`` tied to a
+    session, queued at ``PLAY_INDEX`` with a ``session_id``. Only it may go
+    stale."""
+    payload = row.payload if isinstance(row.payload, dict) else {}
+    return (
+        row.kind == "set_play"
+        and row.source_index == PLAY_INDEX
+        and "session_id" in payload
+        and "picture" not in payload
+        and "ledger" not in payload
+    )
+
+
 async def auto_picture(
     db: AsyncSession,
     redis,
@@ -1028,10 +1054,18 @@ def play_ops(
     play: dict[str, Any],
     values: dict[str, Any],
     tracks: dict[str, int] | None = None,
+    *,
+    in_step: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """The ops that bring the sheet's hot half to *play*, only where it
     differs, and the new ``hp`` resource when it differs (written directly: its
-    bound is Foundry's maximum as well as the sheet's)."""
+    bound is Foundry's maximum as well as the sheet's).
+
+    *in_step*: Foundry's build is the one both sides last agreed on, so its
+    maximum is the character's (D367: Foundry owns hit points) and bounds the
+    current; the sheet's own can be wrong, as when a campaign has no rules
+    pack to give the class a hit die (rc1 live check: 20 / 37 read as 16).
+    Out of step, the sheet's maximum bounds it instead (#1443)."""
     res = sheet.resources or {}
     fields = ctx.fields
     ops: list[dict[str, Any]] = []
@@ -1080,7 +1114,10 @@ def play_ops(
         # The sheet's own maximum bounds it: Foundry's can be another level's
         # (a level-up not brought in yet), and 71 / 68 reads as broken (#1443).
         sheet_max = values.get("hp.max")
-        if isinstance(sheet_max, (int, float)) and sheet_max > 0:
+        foundry_max = hp.get("max")
+        if in_step and isinstance(foundry_max, (int, float)) and foundry_max > 0:
+            mx = foundry_max
+        elif isinstance(sheet_max, (int, float)) and sheet_max > 0:
             mx = sheet_max
         else:
             mx = max(
@@ -1246,7 +1283,9 @@ async def _write_play(
         return False
     resolved = await S.resolve_entries(db, campaign_id, sheet.entries or [])
     values = S.run(ctx, S._state(sheet), resolved).get("values") or {}
-    ops, hp_new = play_ops(ctx, sheet, play, values, tracks=C.TRACKS)
+    ops, hp_new = play_ops(
+        ctx, sheet, play, values, tracks=C.TRACKS, in_step=not _differs(link)
+    )
     ops += row_ops(ctx, sheet, play)
     link.play_at = now
     if hp_new is not None:
@@ -1353,6 +1392,20 @@ def changed_since(
             if isinstance(r, dict) and C.norm_name(str(r.get("name") or "")) not in had
         ]
         out["extras"] = extras
+    # A consumable Foundry no longer carries is removed from the sheet too
+    # (D374): presence is build, only the count is play state.
+    still = {
+        C.norm_name(str(r.get("name") or ""))
+        for r in ((projection.get("extras") or {}).get("consumables") or [])
+        if isinstance(r, dict)
+    }
+    dropped = [
+        r
+        for r in ((baseline.get("extras") or {}).get("consumables") or [])
+        if isinstance(r, dict) and C.norm_name(str(r.get("name") or "")) not in still
+    ]
+    if dropped:
+        gone["inventory"] = list(gone.get("inventory") or []) + dropped
     return out, {"lists": gone}
 
 
@@ -1567,6 +1620,7 @@ async def diff(
     if not await _may(db, campaign_id, character, user):
         raise SheetFoundryError(403, MSG_NOT_YOURS)
     _ready_, link = await _link_checked(db, campaign_id, character)
+    C = module_for(getattr(_ready_, "system_key", None)) or pf2e_character
     lines = C.diff_lines(link.baseline_build or {}, link.foundry_build or {})
     return {
         "hash": link.foundry_build_hash,
@@ -1689,8 +1743,9 @@ async def drop_stale_resets(
 
     keep = []
     for row in claimed:
-        if row.kind != "set_play" or _is_picture(row.payload):
-            # A portrait (#1464) belongs to no session.
+        if not _is_hero_reset(row):
+            # Only the session-start hero point reset belongs to a session. A
+            # portrait, a ledger change (#1464) or anything else is never stale.
             keep.append(row)
             continue
         raw = (

@@ -113,6 +113,8 @@ NOT_PF2E = (
     "Pathbuilder builds are for Pathfinder 2e, and this campaign plays {system}. "
     "Converting a sheet into another system is planned, not here yet."
 )
+#: The systems whose character definition reads a Foundry build projection.
+FOUNDRY_SYSTEMS = frozenset({"pf2e", "dnd5e"})
 NOT_A_PC = "Only a player character's page takes a Pathbuilder character."
 NOT_ALLOWED = "Only a GM or the character's player can import a character."
 REPLACE_FIRST = (
@@ -563,7 +565,13 @@ async def run(
             raise SheetError(NOT_ALLOWED, 403)
     campaign = await db.get(Campaign, campaign_id)
     ref = await defs.for_campaign(db, campaign, "character")
-    if ref.system_key != "pf2e":
+    # Pathbuilder builds are pf2e's; a Foundry read-in takes any system whose
+    # character definition maps a Foundry projection (``imports.foundry``):
+    # pf2e and dnd5e (#1399; rc1 live check: 5e's choice and Update were 422).
+    if source == foundry.SOURCE:
+        if ref.system_key not in FOUNDRY_SYSTEMS:
+            raise SheetError(NOT_PF2E.format(system=ref.system_short_name), 422)
+    elif ref.system_key != "pf2e":
         raise SheetError(NOT_PF2E.format(system=ref.system_short_name), 422)
     cd = await defs.compiled(db, ref)
     default = (

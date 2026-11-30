@@ -43,7 +43,7 @@ import {
   useAsync,
 } from "../../ui/index.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
-import { useIsGm } from "../../hooks/useCampaignRole.js";
+import { useCampaignSystemKey, useIsGm } from "../../hooks/useCampaignRole.js";
 import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
 import { fetchLoreEntry, fetchMembers } from "../../api/campaigns.js";
 import {
@@ -363,6 +363,8 @@ export default function SheetPage() {
   const [search] = useSearchParams();
   const { user } = useAuth();
   const { gm: isGm } = useIsGm(campaignId);
+  // Pathbuilder builds are Pathfinder 2e's: a page with no sheet yet offers it only there.
+  const campaignSystem = useCampaignSystemKey(campaignId);
 
   const entryLoad = useAsync(() => fetchLoreEntry(campaignId, entryId));
   const { run: runEntry } = entryLoad;
@@ -656,7 +658,7 @@ export default function SheetPage() {
         <p className="muted">This page has no sheet yet.</p>
         <div className="row-wrap">
           {mayMake && <MakeSheetButton campaignId={campaignId} entryId={entryId} variant="primary" onMade={() => runEntry()} />}
-          {mayMake && isCharacter && (
+          {mayMake && isCharacter && campaignSystem === "pf2e" && (
             <Button aria-haspopup="dialog" onClick={() => setImporting(true)}>
               {IMPORT_FROM_PATHBUILDER}…
             </Button>

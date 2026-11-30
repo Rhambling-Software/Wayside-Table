@@ -221,7 +221,7 @@ def test_the_payload_writes_build_values_and_the_class_with_its_hit_points():
     # Features are the class's to grant: never sent as rows.
     assert "Favored Enemy" not in items
     assert p["keep"] == sorted(["c1", "s1", "b1", "f1", "i1", "p1", "p2"])
-    assert p["play_init"] == {"full_hp": True, "inspiration": True}
+    assert p["play_init"] == {"full_hp": True, "full_slots": True, "inspiration": True}
 
 
 def test_an_update_has_no_type_and_no_play_init():

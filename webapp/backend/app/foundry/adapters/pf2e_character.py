@@ -553,6 +553,30 @@ def validate_projection(value: Any) -> dict[str, Any] | None:
 # ── Differences between two projections ──────────────────────────────────────
 
 
+def consumable_keys(projection: Mapping[str, Any] | None) -> dict[str, str]:
+    """``{row key: name}`` of a projection's consumables and ammunition.
+
+    Which consumables a character carries is build data (D374, the rc1 live
+    check: a potion deleted in Foundry was put back by the next automatic
+    send); how many is play state. Kept out of :func:`build_hash` so the hash
+    of every actor already linked stays what it was."""
+    rows = ((projection or {}).get("extras") or {}).get("consumables") or []
+    out: dict[str, str] = {}
+    for r in rows:
+        if isinstance(r, Mapping) and isinstance(r.get("name"), str):
+            key = r.get("key") if isinstance(r.get("key"), str) else None
+            out[key or f"item:n:{norm_name(r['name'])}"] = r["name"]
+    return out
+
+
+def consumables_differ(
+    old: Mapping[str, Any] | None, new: Mapping[str, Any] | None
+) -> bool:
+    """Whether a consumable was added or removed between two projections; a
+    change of count alone is not one."""
+    return consumable_keys(old).keys() != consumable_keys(new).keys()
+
+
 def diff_lines(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str, Any]]:
     """What changed from *old* to *new*, for "See what's different": scalars
     (``{label key, from, to}``) and the rows added or removed per list."""
@@ -575,6 +599,12 @@ def diff_lines(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str,
                 out.append(
                     {"kind": "changed", "field": field, "name": after[key]["name"]}
                 )
+    # A consumable's presence is build (D374); its count is play state.
+    before_c, after_c = consumable_keys(old), consumable_keys(new)
+    for key in sorted(after_c.keys() - before_c.keys()):
+        out.append({"kind": "added", "field": "inventory", "name": after_c[key]})
+    for key in sorted(before_c.keys() - after_c.keys()):
+        out.append({"kind": "removed", "field": "inventory", "name": before_c[key]})
     la = {r["name"]: r["rank"] for r in old.get("lores") or []}
     lb = {r["name"]: r["rank"] for r in new.get("lores") or []}
     for name in sorted(set(la) | set(lb)):
