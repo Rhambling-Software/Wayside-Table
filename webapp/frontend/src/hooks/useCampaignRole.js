@@ -43,3 +43,26 @@ export function useIsGm(campaignId) {
   const answered = role.id === campaignId;
   return { gm: answered && role.value === "gm", known: answered };
 }
+
+/**
+ * useCampaignSystemKey — the campaign's game system key ("pf2e", "dnd5e"), or
+ * null until known or when it has none. A page with no sheet yet has no
+ * sheet's system to go by (the rc1 live check: a 5e page offered Pathbuilder).
+ */
+export function useCampaignSystemKey(campaignId) {
+  const [found, setFound] = useState({ id: null, key: null });
+
+  useEffect(() => {
+    if (!campaignId) return undefined;
+    const ctrl = new AbortController();
+    fetchCampaigns({ signal: ctrl.signal })
+      .then((list) => {
+        const mine = (Array.isArray(list) ? list : []).find((c) => c.id === campaignId);
+        setFound({ id: campaignId, key: mine?.game_system_ref?.key ?? null });
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [campaignId]);
+
+  return found.id === campaignId ? found.key : null;
+}

@@ -276,6 +276,27 @@ Where the build differs from the plan above:
 - The module needs to be **5.1.0-rc1** or later for a 5e character
   (`DND5E_MIN_MODULE`). pf2e is unchanged at 5.0.0-rc3.
 
+### After the rc1 live check (2026-11-30)
+
+- **Read back in:** "Use Foundry's character" and Update from Foundry work for
+  5e. `sheet_import.run` took Foundry projections for pf2e only. It now takes
+  any system in `FOUNDRY_SYSTEMS`, through the definition's `imports.foundry`
+  map. Pathbuilder stays pf2e-only.
+- **A spell a feature casts** (Favored Enemy's Hunter's Mark, flagged
+  `flags.dnd5e.cachedFor`) matches the sheet's row of that spell and is left
+  to its feature: not made a second time, never rewritten.
+- **Spell slots start full** on a created actor (`play_init.full_slots`). A
+  later send, or an adopted actor's first, never touches them: they are play
+  Foundry holds.
+- **Lookups use the pack's default index** (`scripts/packs.js`). Asking
+  `getIndex({fields: ["type"]})` rebuilt `equipment24`'s index from every
+  document, 44–50 s on a cold send. Foundry 13+'s default index carries
+  `type`, and an entry without one is checked by fetching that document.
+- **Hit points pulled back** are bounded by Foundry's maximum while the
+  builds are in step (D367), so a sheet whose own maximum is wrong, as in a
+  campaign with no rules pack, no longer cuts them down. Out of step (a
+  level-up not brought in), the sheet's maximum still bounds them (#1443).
+
 ### Checks before release
 
 On the "[test] 5e" world, with the v5.1 rc:

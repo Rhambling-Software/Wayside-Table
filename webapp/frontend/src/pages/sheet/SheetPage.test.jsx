@@ -785,10 +785,20 @@ describe("More: the exports", () => {
 
   it("offers Import from Pathbuilder beside Make a sheet on a character's page with no sheet (#958)", async () => {
     serve({ entry: { sheet: null } });
+    api.fetchCampaigns.mockResolvedValue([{ id: "campaign-1", my_role: "player", game_system_ref: { key: "pf2e" } }]);
     open();
     expect(await screen.findByRole("button", { name: "Make a sheet" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Import from Pathbuilder…" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Import from Pathbuilder…" }));
     expect(screen.getByRole("dialog", { name: "Import from Pathbuilder" })).toBeInTheDocument();
+  });
+
+  it("offers no Pathbuilder import on a page with no sheet in a D&D 5e campaign", async () => {
+    serve({ entry: { sheet: null } });
+    api.fetchCampaigns.mockResolvedValue([{ id: "campaign-1", my_role: "player", game_system_ref: { key: "dnd5e" } }]);
+    open();
+    expect(await screen.findByRole("button", { name: "Make a sheet" })).toBeInTheDocument();
+    await waitFor(() => expect(api.fetchCampaigns).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Import from Pathbuilder…" })).toBeNull();
   });
 
   it("offers a reader only Open the page and the exports: no Versions, no Make a block…", async () => {

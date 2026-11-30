@@ -12,6 +12,7 @@ import { createWhispers } from "./whispers.js";
 import { createMembers } from "./members.js";
 import { createCharacters } from "./character.js";
 import { createCharacterApplier } from "./sheets.js";
+import { findInPack } from "./packs.js";
 import { createPlay } from "./play.js";
 import { pairingView, messageKeyToShow } from "./form.js";
 import { keybindingSpec, syncButton } from "./bookmark.js";
@@ -401,25 +402,11 @@ Hooks.once("ready", () => {
     // returns false when the purse can't pay).
     addCoins: (actor, coins) => actor.inventory?.addCoins?.(coins),
     removeCoins: async (actor, coins) => (await actor.inventory?.removeCoins?.(coins)) === true,
-    // CHECK: pack.getIndex() lists {_id, name} for every entry. A name matches
-    // in any case and with either apostrophe; the first match wins.
-    // With { prefix: true }, an entry whose name starts with the name and a
-    // space also matches ("Thief Racket" for a subclass "Thief"), an exact
-    // name first.
+    // By name, from the pack's default index (packs.js: never `fields`, which
+    // rebuilt dnd5e's equipment24 index for 44–50 s on a cold send).
     // With { type }, only an entry of that item type (or one of those) counts:
     // dnd5e's origins24 holds species, backgrounds and their features (#1399).
-    findInPack: async (packId, name, opts = {}) => {
-      const pack = game.packs.get(packId);
-      if (!pack) return null;
-      const norm = (s) => String(s ?? "").replace(/[’‘]/g, "'").trim().toLowerCase();
-      const want = norm(name);
-      const types = opts.type ? [].concat(opts.type) : null;
-      const index = types ? await pack.getIndex({ fields: ["type"] }) : await pack.getIndex();
-      const ok = (e) => !types || types.includes(e.type);
-      for (const e of index) if (ok(e) && norm(e.name) === want) return e._id;
-      if (opts.prefix) for (const e of index) if (ok(e) && norm(e.name).startsWith(`${want} `)) return e._id;
-      return null;
-    },
+    findInPack: (packId, name, opts = {}) => findInPack(game.packs.get(packId), name, opts),
   });
 
   const applier = createApplier({

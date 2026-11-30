@@ -726,8 +726,12 @@ def character_payload(
     if average and cls is not None:
         payload["report_notes"] = [{"kind": "hp_average", "levels": average}]
     if create:
+        # A new actor starts rested: full hit points and every spell slot
+        # (rc1 live check: slots arrived as 0 of 3). Never on a later send, nor
+        # on an adopted actor, whose slots are play Foundry already holds.
         payload["play_init"] = {
             "full_hp": True,
+            "full_slots": True,
             "inspiration": data.get("heroic_inspiration") is True,
         }
     return payload

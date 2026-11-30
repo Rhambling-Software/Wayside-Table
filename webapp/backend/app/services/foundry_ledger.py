@@ -72,7 +72,7 @@ LEDGER_INDEX = 3
 LEDGER_MIN_MODULE = "5.1.0-rc1"
 
 DESC_CHANGE = "Changed in Foundry"
-DESC_OPENING = "In Foundry when linked"
+DESC_OPENING = "Matched to Foundry's coins when linked"
 
 MAX_LOOT = 100
 MAX_LOOT_FAILURES = 3

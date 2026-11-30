@@ -292,3 +292,190 @@ async def test_a_pf2e_world_never_takes_a_5e_campaigns_characters(
         )
         is False
     )
+
+
+# ── The rc1 live check: reading a 5e build back into the sheet ───────────────
+
+
+ACTOR5E = "WREN5E00000001"
+
+
+async def _sheet_row(db, sheet):
+    return await db.scalar(
+        select(CharacterSheet)
+        .where(CharacterSheet.id == uuid.UUID(str(sheet["id"])))
+        .execution_options(populate_existing=True)
+    )
+
+
+async def _observe5e(db, row, actor):
+    stored = await foundry_sheets.store_build(
+        db, row.campaign_id, row.id, {"id": ACTOR5E, "actor": actor}, NOW, "dnd5e"
+    )
+    await db.flush()
+    return stored
+
+
+def _wren_at(level: int) -> dict:
+    actor = wren()
+    for item in actor["items"]:
+        if item["type"] == "class":
+            item["system"]["levels"] = level
+    return actor
+
+
+async def _linked5e(api, world, db, redis):
+    """Sent, and Foundry's answer stored: a linked, chosen 5e character."""
+    page, sheet, row, character = await setup(db, world)
+    await api("priya", "POST", url(world, character, "send"), json={})
+    cmd = await db.scalar(select(FoundryCommand))
+    await foundry_push.apply_result(
+        db,
+        cmd.campaign_id,
+        cmd.id,
+        {
+            "ok": True,
+            "result": {
+                "document_id": ACTOR5E,
+                "created": True,
+                "build": {"actor": wren()},
+            },
+        },
+        NOW,
+    )
+    await db.flush()
+    return page, sheet, row, character
+
+
+async def test_a_5e_first_link_can_keep_foundrys_character(api, world, db, redis):
+    page, sheet, row, character = await setup(db, world)
+    character.foundry_document_id = ACTOR5E
+    character.foundry_link_source = "gm"
+    await db.flush()
+    assert await _observe5e(db, row, _wren_at(4))
+    r = await api(
+        "priya", "POST", url(world, character, "choose"), json={"choice": "foundry"}
+    )
+    assert r.status_code == 200, r.text  # was 422: "Pathbuilder builds are for…"
+    assert r.json()["committed"] is False
+    version = (await _sheet_row(db, sheet)).version
+    r = await api(
+        "priya",
+        "POST",
+        url(world, character, "choose"),
+        json={"choice": "foundry", "confirm": True, "expected_version": version},
+    )
+    assert r.status_code == 200, r.text
+    after = await _sheet_row(db, sheet)
+    assert after.data["level"] == 4
+    names = {(e.get("field"), e.get("name")) for e in after.entries}
+    assert ("class", "Ranger") in names
+    link = await link_of(db, character)
+    assert link.baseline_hash == link.foundry_build_hash
+
+
+async def test_5e_update_from_foundry_reads_a_level_in_and_releases_a_held_send(
+    api, world, db, redis
+):
+    from unittest.mock import patch
+
+    from app.tasks import foundry_tasks
+
+    page, sheet, row, character = await _linked5e(api, world, db, redis)
+    assert await _observe5e(db, row, _wren_at(4))
+    state = (await api("priya", "GET", url(world, character, "sheet"))).json()
+    assert state["state"] == "differs"
+    # A change made in Quest Board now waits for Foundry's (D374).
+    out = await foundry_sheets.auto_send(
+        db, redis, uuid.UUID(str(sheet["id"])), world.users["priya"].id, now=NOW
+    )
+    assert out == "held"
+    diff = (await api("priya", "GET", url(world, character, "diff"))).json()
+    version = (await _sheet_row(db, sheet)).version
+    with patch.object(foundry_tasks.auto_send_sheet, "delay") as delay:
+        r = await api(
+            "priya",
+            "POST",
+            url(world, character, "update"),
+            json={
+                "confirm": True,
+                "expected_version": version,
+                "expected_hash": diff["hash"],
+            },
+        )
+    assert r.status_code == 200, r.text  # was 422
+    assert (await _sheet_row(db, sheet)).data["level"] == 4
+    delay.assert_called_once()  # the held change goes now
+    state = (await api("priya", "GET", url(world, character, "sheet"))).json()
+    assert state["state"] == "linked" and not state["held"]
+
+
+async def test_a_consumable_deleted_in_foundry_is_a_build_change(api, world, db, redis):
+    page, sheet, row, character = await _linked5e(api, world, db, redis)
+    actor = wren()
+    actor["items"] = [i for i in actor["items"] if i["name"] != "Arrows"]
+    assert await _observe5e(db, row, actor)
+    state = (await api("priya", "GET", url(world, character, "sheet"))).json()
+    assert state["state"] == "differs"  # the next automatic send must wait
+    diff = (await api("priya", "GET", url(world, character, "diff"))).json()
+    assert {"kind": "removed", "field": "inventory", "name": "Arrows"} in diff["lines"]
+    out = await foundry_sheets.auto_send(
+        db, redis, uuid.UUID(str(sheet["id"])), world.users["priya"].id, now=NOW
+    )
+    assert out == "held"
+
+
+async def _pull_hp(db, row, actor, sheet):
+    await foundry_sheets.apply_play(
+        db,
+        row.campaign_id,
+        row.id,
+        {"actors": [{"id": ACTOR5E, "actor": actor}]},
+        NOW,
+        system_key="dnd5e",
+    )
+    await db.flush()
+    return (await _sheet_row(db, sheet)).resources["hp"]["current"]
+
+
+async def test_in_step_foundrys_maximum_bounds_the_pulled_hit_points(
+    api, world, db, redis
+):
+    page, sheet, row, character = await _linked5e(api, world, db, redis)
+    actor = wren()
+    actor["system"]["attributes"]["hp"] = {"value": 35, "temp": 0, "max": 40}
+    # Above the sheet's own maximum (no rules pack here): Foundry's is the bound.
+    assert await _pull_hp(db, row, actor, sheet) == 35
+
+
+async def test_out_of_step_the_sheets_maximum_still_bounds_them(api, world, db, redis):
+    page, sheet, row, character = await _linked5e(api, world, db, redis)
+    actor = _wren_at(4)  # a level-up not brought in yet (#1443)
+    actor["system"]["attributes"]["hp"] = {"value": 99, "temp": 0, "max": 99}
+    assert await _observe5e(db, row, actor)
+    current = await _pull_hp(db, row, actor, sheet)
+    assert current < 99
+
+
+async def test_a_page_with_no_sheet_has_no_sheet_and_cannot_be_sent(
+    api, world, db, redis
+):
+    page, sheet, row, character = await setup(db, world)
+    state = (await api("priya", "GET", url(world, character, "sheet"))).json()
+    assert state["has_sheet"] is True and state["can_send"] is True
+    await db.delete(await _sheet_row(db, sheet))
+    await db.flush()
+    state = (await api("priya", "GET", url(world, character, "sheet"))).json()
+    # The page is there; the sheet is not (was True: it meant "has a page").
+    assert state["has_sheet"] is False and state["can_send"] is False
+
+
+async def test_a_consumables_count_alone_is_not_a_build_change(api, world, db, redis):
+    page, sheet, row, character = await _linked5e(api, world, db, redis)
+    actor = wren()
+    for item in actor["items"]:
+        if item["name"] == "Arrows":
+            item["system"]["quantity"] = 3
+    assert await _observe5e(db, row, actor)
+    state = (await api("priya", "GET", url(world, character, "sheet"))).json()
+    assert state["state"] == "linked"

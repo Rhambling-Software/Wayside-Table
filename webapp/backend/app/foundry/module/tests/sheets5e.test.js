@@ -37,6 +37,7 @@ function packs() {
     doc("dnd5e.feats24", "sav", "Savage Attacker", "feat", { type: { value: "feat" } }),
     doc("dnd5e.items", "lbw", "Longbow", "weapon", { quantity: 1, equipped: false }),
     doc("dnd5e.spells24", "cur", "Cure Wounds", "spell", { level: 1 }),
+    doc("dnd5e.spells24", "hmk", "Hunter's Mark", "spell", { level: 1 }),
   ]);
 }
 
@@ -46,6 +47,8 @@ function world({ compendium = packs() } = {}) {
   const makeActor = (data) => {
     const a = { id: `A${++seq}`, type: data.type, name: data.name, flags: data.flags ?? {}, system: data.system ?? {}, items: [] };
     a.system.attributes = { ...(a.system.attributes ?? {}), hp: { max: 28, value: 0 } };
+    // What dnd5e derives from the class: a level-3 ranger's three 1st-level slots.
+    a.system.spells = { spell1: { max: 3, value: 0 }, spell2: { max: 0, value: 0 }, pact: { max: 0, value: 0 } };
     actors.push(a);
     a.update = async (patch) => { log.push(["update", patch]); for (const [k, v] of Object.entries(patch)) setDeep(a, k, v); };
     return a;
@@ -218,4 +221,32 @@ test("a Set (dnd5e's statuses, its languages) is read as a list", async () => {
 test("a payload of another system is refused", async () => {
   const { characters } = world();
   await assert.rejects(characters.run("c", "create_character", { ...payload(), system: "swade" }), /not supported/);
+});
+
+// ── The rc1 live check ───────────────────────────────────────────────────────
+
+test("a new actor starts with its spell slots full; a later send never touches them", async () => {
+  const { actors, characters } = world();
+  await characters.run("cmd1", "create_character", { ...payload(), play_init: { full_hp: true, full_slots: true } });
+  const a = actors[0];
+  assert.equal(a.system.spells.spell1.value, 3);
+  assert.equal(a.system.spells.spell2.value, 0); // no slots of that level: left alone
+  a.system.spells.spell1.value = 1; // two used in play
+  await characters.run("cmd2", "update_character", payload({ document_id: a.id, play_init: undefined }));
+  assert.equal(a.system.spells.spell1.value, 1);
+});
+
+test("a spell a feature already cast is matched, never made a second time", async () => {
+  const { actors, log, characters } = world();
+  await characters.run("cmd1", "create_character", payload());
+  const a = actors[0];
+  // dnd5e adds Favored Enemy's Hunter's Mark itself, flagged as the feature's.
+  a.items.push({ id: "IHM", name: "Hunter's Mark", type: "spell", system: { method: "spell", prepared: 2 }, flags: { dnd5e: { cachedFor: ".Item.fe1.Activity.cast", sourceId: "Compendium.dnd5e.spells24.Item.hmk" } } });
+  log.length = 0;
+  const items = [...payload().items, { row: "p2", type: "spell", name: "Hunter's Mark", compendium: null, lookup: true, spell: { method: "spell", prepared: 1 } }];
+  await characters.run("cmd2", "update_character", payload({ document_id: a.id, items, keep: [...payload().keep, "p2"] }));
+  assert.equal(a.items.filter((i) => i.name === "Hunter's Mark").length, 1);
+  // The feature's spell is the feature's: not rewritten to the sheet's row.
+  assert.ok(!log.some((l) => l[0] === "updateItem" && l[1] === "Hunter's Mark"));
+  assert.equal(a.items.find((i) => i.id === "IHM").system.prepared, 2);
 });

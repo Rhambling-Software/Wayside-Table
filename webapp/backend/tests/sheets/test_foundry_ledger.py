@@ -170,7 +170,7 @@ async def test_the_first_report_after_linking_opens_the_ledger_with_foundrys_coi
     assert len(opening) == 1
     # Foundry has 2.30 gp; the ledger had 1 gp: the opening is the difference.
     assert opening[0].amount == Decimal("1.30")
-    assert opening[0].description == foundry_ledger.DESC_OPENING
+    assert opening[0].description == "Matched to Foundry's coins when linked"
     link = await link_of(db, row, character)
     assert link.ledger["expected_cp"] == 230
 
@@ -246,6 +246,12 @@ async def test_gold_for_a_linked_character_goes_as_a_difference_and_coalesces(
     assert cmd.kind == "set_play" and cmd.status == "queued"
     assert cmd.payload["ledger"]["coins"] == {"gp": 30}
     assert cmd.payload["values"] == []
+    # A ledger change belongs to no session: the hero reset's stale check, run
+    # on every claimed batch, never drops it (rc1 live check: it always did).
+    kept = await foundry_sheets.drop_stale_resets(db, world.campaign.id, [cmd], NOW)
+    assert kept == [cmd]
+    cmd = await ledger_command(db, character)
+    assert cmd.status == "queued"
     # The answer: Foundry has the 30 gp now, so its report of it is no change.
     await foundry_push.apply_result(
         db,

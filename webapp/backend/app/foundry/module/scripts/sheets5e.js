@@ -179,6 +179,8 @@ export function createDnd5eApplier(deps) {
     return typeof s === "string" && s.includes(".Item.") ? s.split(".Item.")[1] : null;
   };
   const norm = (s) => String(s ?? "").replace(/[’‘]/g, "'").trim().toLowerCase();
+  /** A spell dnd5e added for a feature that casts it (Favored Enemy's Hunter's Mark). */
+  const cached = (item) => Boolean(getProperty(item, "flags.dnd5e.cachedFor"));
   function findByCommand(id) { for (const a of actors()) if (qb(a)?.command === id) return a; return null; }
   function findByLink(link) { for (const a of actors()) if (qb(a)?.link === link) return a; return null; }
 
@@ -244,13 +246,15 @@ export function createDnd5eApplier(deps) {
     if (byRow) return byRow;
     if (spec.compendium) {
       // Never the party ledger's item (#1464): that one is the ledger's to manage.
-      const hit = items.find((i) => !qb(i)?.row && !qb(i)?.loot && sourceOf(i) === spec.compendium.id && !getProperty(i, "flags.dnd5e.cachedFor"));
+      // A spell a feature casts counts (rc1 live check: Hunter's Mark twice).
+      const hit = items.find((i) => !qb(i)?.row && !qb(i)?.loot && sourceOf(i) === spec.compendium.id && (spec.type === "spell" || !cached(i)));
       if (hit) return hit;
     }
     if (spec.type === "spell") {
-      // A spell the actor has by name (made by hand, or an earlier send's), but
-      // never one a feature casts.
-      return items.find((i) => i.type === "spell" && !qb(i)?.row && norm(i.name) === norm(spec.name) && !getProperty(i, "flags.dnd5e.cachedFor")) ?? null;
+      // A spell the actor has by name: made by hand, an earlier send's, or one
+      // a feature casts (Favored Enemy's Hunter's Mark), which is matched, not
+      // made a second time, and left to its feature.
+      return items.find((i) => i.type === "spell" && !qb(i)?.row && norm(i.name) === norm(spec.name)) ?? null;
     }
     return null;
   }
@@ -384,6 +388,7 @@ export function createDnd5eApplier(deps) {
       const found = findItem(items, spec);
       if (found) {
         if (PLAY_ITEMS.includes(found.type)) continue; // the pull owns their counts
+        if (cached(found)) continue; // a feature's spell: the feature manages it
         const patch = {};
         for (const k of ["quantity", "equipped", "attuned"]) if (spec.overlay[k] !== undefined && found.system?.[k] !== spec.overlay[k]) patch[`system.${k}`] = spec.overlay[k];
         if (spec.spell) {
@@ -459,6 +464,13 @@ export function createDnd5eApplier(deps) {
     const fresh = getActor(actor.id) ?? actor;
     const max = fresh.system?.attributes?.hp?.max;
     if (init.full_hp === true && isInt(max) && max > 0) start["system.attributes.hp.value"] = max;
+    if (init.full_slots === true) {
+      // Every slot level the class gives, and a warlock's pact slots, full.
+      for (const [key, slot] of Object.entries(fresh.system?.spells ?? {})) {
+        if (!/^(spell[1-9]|pact)$/.test(key) || !isObj(slot)) continue;
+        if (isInt(slot.max) && slot.max > 0 && slot.value !== slot.max) start[`system.spells.${key}.value`] = slot.max;
+      }
+    }
     if (typeof init.inspiration === "boolean") start["system.attributes.inspiration"] = init.inspiration;
     if (Object.keys(start).length) await updateActor(fresh, start);
     return { ...resultFor(fresh, { duplicate: false, created: true, from_compendium: false }, payload.read), items: counts, missing, other_edition: otherEdition };

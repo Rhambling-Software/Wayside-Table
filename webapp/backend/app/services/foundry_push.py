@@ -866,6 +866,8 @@ async def claim_commands(
                 FoundryCommand.payload,
                 FoundryCommand.label,
                 FoundryCommand.created_at,
+                # What the stale check tells a hero reset by (#1464).
+                FoundryCommand.source_index,
             )
             .execution_options(synchronize_session=False)
         )
