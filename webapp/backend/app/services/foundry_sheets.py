@@ -76,6 +76,12 @@ PICTURE_MIN_MODULE = "5.1.0-rc1"
 #: The report entry that says a change made in Quest Board is waiting for the
 #: GM to look at Foundry's changes first (D374).
 HELD = "held"
+#: An automatic send waiting for a fresh report of Foundry's build before it
+#: goes (rc2 live check: Foundry reports a build change up to 30 s late, and a
+#: send made on the older report put back what had been deleted).
+VERIFY = "verify"
+#: How long a send waits for that report; after it, the send is held.
+VERIFY_SECONDS = 90
 MAX_WATCHED = 20
 MAX_PLAY_ACTORS = 20
 
@@ -299,7 +305,9 @@ async def state(
     out["play_at"] = _iso(link.play_at)
     out["last_pushed_at"] = _iso(link.last_pushed_at)
     out["report"] = list(link.report or [])[:40]
-    out["held"] = out["state"] == "differs" and _is_held(link)
+    out["held"] = (out["state"] == "differs" and _is_held(link)) or _verify_expired(
+        link, utcnow()
+    )
     out["controls_locked"] = bool(connected)
     if out["state"] == "differs":
         lines = C.diff_lines(link.baseline_build or {}, link.foundry_build or {})
@@ -612,6 +620,65 @@ def _unhold(link: FoundryLink) -> None:
         ]
 
 
+def _verifying(link: FoundryLink | None) -> dict | None:
+    for r in (link.report if link is not None else None) or []:
+        if isinstance(r, dict) and r.get("kind") == VERIFY:
+            return r
+    return None
+
+
+def _verify_expired_at(marker: dict, now: datetime) -> bool:
+    try:
+        at = datetime.fromisoformat(str(marker.get("at")))
+    except ValueError:
+        return True
+    return now - at > timedelta(seconds=VERIFY_SECONDS)
+
+
+def _verify_expired(link: FoundryLink | None, now: datetime) -> bool:
+    """A send asked for a fresh report and none came in time: it is held."""
+    marker = _verifying(link)
+    return marker is not None and _verify_expired_at(marker, now)
+
+
+def _set_verifying(link: FoundryLink, sheet_id, author_id, now: datetime) -> None:
+    rest = [
+        r
+        for r in (link.report or [])
+        if not (isinstance(r, dict) and r.get("kind") == VERIFY)
+    ]
+    link.report = [
+        *rest,
+        {
+            "kind": VERIFY,
+            "sheet": str(sheet_id),
+            "author": str(author_id) if author_id else None,
+            "at": now.isoformat(),
+        },
+    ]
+
+
+def _clear_verifying(link: FoundryLink) -> dict | None:
+    marker = _verifying(link)
+    if marker is not None:
+        link.report = [r for r in (link.report or []) if r is not marker]
+    return marker
+
+
+async def _ask_for_build(redis, campaign_id: uuid.UUID) -> bool:
+    """Ask the holder for a fresh report of every watched character (the same
+    note a Refresh leaves: the module sends each build at once, without its
+    30 s quiet time). False if the note could not be left."""
+    from app.services import foundry_members
+
+    try:
+        await foundry_members.ask_for_actors(redis, campaign_id)
+    except Exception:  # noqa: BLE001 - then the send is held, never sent stale
+        logger.warning("Foundry sheets: a fresh build could not be asked for")
+        return False
+    return True
+
+
 async def _linked_character(
     db: AsyncSession, lore_entry_id: uuid.UUID | None
 ) -> CampaignCharacter | None:
@@ -631,12 +698,20 @@ async def auto_send(
     author_id: uuid.UUID | None,
     *,
     now: datetime | None = None,
+    verified: bool = False,
 ) -> str:
     """A new sheet version, after its commit: send the build as Send to Foundry
     would, for a character that is linked and chosen. Returns what happened
     (for the log and the tests): ``queued``, ``coalesced``, ``unchanged``,
-    ``held`` (Foundry has changes nobody has looked at, D374), ``busy`` (a
-    send is with Foundry now), or why nothing applies."""
+    ``held`` (Foundry has changes nobody has looked at, D374), ``verifying``
+    (a fresh report of Foundry's build was asked for; it decides, in
+    :func:`store_build`), ``busy`` (a send is with Foundry now), or why
+    nothing applies.
+
+    With a GM's world open, a send never goes on a report that may be stale:
+    Foundry reports a build change only after 30 s of quiet, so the world is
+    asked for a fresh one first (*verified* is the second call, made when it
+    has come and still matches)."""
     now = now or utcnow()
     sheet = await db.get(CharacterSheet, sheet_id)
     if sheet is None:
@@ -653,6 +728,7 @@ async def auto_send(
     if link is None or _pending(link):
         return "pending"
     if _differs(link):
+        _clear_verifying(link)
         _hold(link)
         await db.commit()
         return "held"
@@ -662,6 +738,17 @@ async def auto_send(
     ctx = await _open_ctx(db, character.campaign_id, character, user)
     if ctx is None or not ctx.access.can_edit:
         return "no_access"
+    if verified:
+        _clear_verifying(link)
+    elif await _holder(redis, character.campaign_id):
+        _set_verifying(link, sheet_id, author_id, now)
+        await db.commit()
+        if not await _ask_for_build(redis, character.campaign_id):
+            _clear_verifying(link)
+            _hold(link)
+            await db.commit()
+            return "held"
+        return "verifying"
     try:
         out = await _queue_build(
             db,
@@ -1024,6 +1111,16 @@ async def store_build(
     link.foundry_build = projection
     link.foundry_build_hash = digest
     link.foundry_build_at = now
+    marker = _clear_verifying(link) if not _pending(link) else None
+    release = None
+    if marker is not None:
+        # The fresh report a waiting automatic send asked for: it goes only if
+        # Foundry's build still matches the one both sides agreed on, and in
+        # time; otherwise the send is held for the GM (D374).
+        if _differs(link) or _verify_expired_at(marker, now):
+            _hold(link)
+        else:
+            release = (marker.get("sheet"), marker.get("author"))
     await db.flush()
     if not _pending(link):
         # The party ledger follows what Foundry reports (#1464, D374): coins it
@@ -1037,6 +1134,12 @@ async def store_build(
                 )
         except Exception:  # noqa: BLE001 - the build is stored all the same
             logger.warning("Foundry ledger: a report could not be compared")
+    if release is not None:
+        # Noted last: the ledger's savepoint above ends with session events
+        # that would forget anything noted before it.
+        from app.services import foundry_autosend
+
+        foundry_autosend.note_verified(db, *release)
     return True
 
 

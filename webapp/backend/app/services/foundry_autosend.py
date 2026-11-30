@@ -37,6 +37,17 @@ FOUNDRY_KINDS = frozenset({"foundry"})
 
 _SHEETS = "qb_foundry_auto_sheets"
 _PICTURES = "qb_foundry_auto_pictures"
+_VERIFIED = "qb_foundry_auto_verified"
+
+
+def note_verified(db, sheet_id, author_id) -> None:
+    """A fresh report of Foundry's build came in for a waiting automatic send,
+    and it still matches (``foundry_sheets.store_build``): the send goes after
+    this commit, without asking again."""
+    if not sheet_id:
+        return
+    session = getattr(db, "sync_session", db)
+    session.info.setdefault(_VERIFIED, {})[str(sheet_id)] = author_id
 
 
 async def note_version(
@@ -106,7 +117,8 @@ def _history(obj, attr: str):
 def _after_commit(session) -> None:
     sheets = session.info.pop(_SHEETS, None) or {}
     pictures = session.info.pop(_PICTURES, None) or {}
-    if not sheets and not pictures:
+    verified = session.info.pop(_VERIFIED, None) or {}
+    if not sheets and not pictures and not verified:
         return
     try:
         from app.tasks import foundry_tasks
@@ -126,6 +138,14 @@ def _after_commit(session) -> None:
             continue  # nobody known to have set it: nothing goes
         queue_autosend_task(
             foundry_tasks.auto_send_picture, str(entry_id), str(author_id)
+        )
+    for sheet_id, author_id in verified.items():
+        queue_autosend_task(
+            foundry_tasks.auto_send_sheet,
+            sheet_id,
+            str(author_id) if author_id else None,
+            0,
+            True,
         )
 
 
@@ -151,7 +171,13 @@ def queue_autosend_task(task, *args) -> None:
     loop.run_in_executor(_pool(), _deliver_autosend)
 
 
-@event.listens_for(OrmSession, "after_rollback")
-def _after_rollback(session) -> None:
+@event.listens_for(OrmSession, "after_soft_rollback")
+def _after_rollback(session, previous_transaction=None) -> None:
+    # Only the outermost transaction's rollback forgets what was noted: a
+    # SAVEPOINT rolled back inside it (begin_nested) leaves the rest of the
+    # transaction, and what it noted, to commit.
+    if previous_transaction is not None and previous_transaction.parent is not None:
+        return
     session.info.pop(_SHEETS, None)
     session.info.pop(_PICTURES, None)
+    session.info.pop(_VERIFIED, None)

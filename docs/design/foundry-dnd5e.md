@@ -297,6 +297,18 @@ Where the build differs from the plan above:
   campaign with no rules pack, no longer cuts them down. Out of step (a
   level-up not brought in), the sheet's maximum still bounds them (#1443).
 
+### After the rc2 live check (2026-11-30)
+
+- **The first send was still slow** (123 s after a world restart, 63 s in a
+  fresh browser session; 4.7 s once warm). The default index of `equipment24`
+  alone took about 54 s to load the first time in a session. The module now
+  warms the lookup packs' indexes in the background, 5 s after `ready`, one at
+  a time with a short pause between them (`packs.js`: `lookupPackIds`,
+  `warmPacks`). It covers both editions for 5e (2024 first), and pf2e's packs
+  and subclass pack. Each index loads once per session (`packIndex`). A send
+  that comes while a pack is warming waits for the same load, and a pack that
+  fails to warm is tried again by the lookup that needs it.
+
 ### Checks before release
 
 On the "[test] 5e" world, with the v5.1 rc:

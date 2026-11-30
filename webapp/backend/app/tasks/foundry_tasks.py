@@ -59,15 +59,23 @@ AUTO_RETRY_MAX = 10
 
 
 @celery_app.task(name="app.tasks.foundry_tasks.auto_send_sheet")
-def auto_send_sheet(sheet_id: str, author_id: str | None, attempt: int = 0) -> str:
+def auto_send_sheet(
+    sheet_id: str, author_id: str | None, attempt: int = 0, verified: bool = False
+) -> str:
     """A new sheet version of a linked character goes to Foundry by itself
     (#1464, D374), unless Foundry has changes nobody has looked at. Never
-    raises: an automatic send that can't go leaves Send again to the GM."""
+    raises: an automatic send that can't go leaves Send again to the GM.
+
+    *verified*: a fresh report of Foundry's build has just come in and still
+    matches (``foundry_sheets.store_build``), so the send goes without asking
+    again. A retry after ``busy`` asks again: by then it may be stale."""
     import uuid
 
     outcome = asyncio.run(
         _auto_send_async(
-            uuid.UUID(sheet_id), uuid.UUID(author_id) if author_id else None
+            uuid.UUID(sheet_id),
+            uuid.UUID(author_id) if author_id else None,
+            verified,
         )
     )
     if outcome == "busy" and attempt < AUTO_RETRY_MAX:
@@ -81,14 +89,16 @@ def auto_send_sheet(sheet_id: str, author_id: str | None, attempt: int = 0) -> s
     return outcome
 
 
-async def _auto_send_async(sheet_id, author_id) -> str:
+async def _auto_send_async(sheet_id, author_id, verified: bool = False) -> str:
     from app import redis_pool
     from app.database import task_session
     from app.services import foundry_sheets
 
     try:
         async with redis_pool.adhoc_client() as redis, task_session() as db:
-            return await foundry_sheets.auto_send(db, redis, sheet_id, author_id)
+            return await foundry_sheets.auto_send(
+                db, redis, sheet_id, author_id, verified=verified
+            )
     except Exception:  # noqa: BLE001 - logged, never raised into the worker loop
         logger.warning("Foundry automatic send failed", exc_info=True)
         return "error"
