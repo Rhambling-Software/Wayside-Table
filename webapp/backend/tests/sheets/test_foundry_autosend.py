@@ -324,7 +324,7 @@ async def test_with_the_world_open_a_send_asks_for_a_fresh_build_first(
     await observe(db, row, character, level=1)
     publish = _published(db)
     publish.assert_called_once_with(
-        foundry_tasks.auto_send_sheet, str(sid), author, 0, True
+        foundry_tasks.auto_send_sheet, str(sid), str(author), 0, True
     )
     out = await foundry_sheets.auto_send(db, redis, sid, author, now=NOW, verified=True)
     assert out == "queued"

@@ -1112,6 +1112,7 @@ async def store_build(
     link.foundry_build_hash = digest
     link.foundry_build_at = now
     marker = _clear_verifying(link) if not _pending(link) else None
+    release = None
     if marker is not None:
         # The fresh report a waiting automatic send asked for: it goes only if
         # Foundry's build still matches the one both sides agreed on, and in
@@ -1119,11 +1120,7 @@ async def store_build(
         if _differs(link) or _verify_expired_at(marker, now):
             _hold(link)
         else:
-            from app.services import foundry_autosend
-
-            foundry_autosend.note_verified(
-                db, marker.get("sheet"), marker.get("author")
-            )
+            release = (marker.get("sheet"), marker.get("author"))
     await db.flush()
     if not _pending(link):
         # The party ledger follows what Foundry reports (#1464, D374): coins it
@@ -1137,6 +1134,12 @@ async def store_build(
                 )
         except Exception:  # noqa: BLE001 - the build is stored all the same
             logger.warning("Foundry ledger: a report could not be compared")
+    if release is not None:
+        # Noted last: the ledger's savepoint above ends with session events
+        # that would forget anything noted before it.
+        from app.services import foundry_autosend
+
+        foundry_autosend.note_verified(db, *release)
     return True
 
 
