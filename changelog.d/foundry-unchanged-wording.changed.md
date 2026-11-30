@@ -1,1 +1,0 @@
-- **[webapp] Sending a character to Foundry when nothing has changed now says "Foundry already has this."** instead of "Sent to Foundry."

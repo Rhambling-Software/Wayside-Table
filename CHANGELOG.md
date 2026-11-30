@@ -10,6 +10,44 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [5.1.0] — 2026-11-30
+
+Foundry: D&D 5e and automatic sync. D&D 5e campaigns now go to Foundry in
+full: NPCs and creatures as 5e actors, and character sheets to and from
+Foundry with their class features, hit points and spells. A GM picks whether a
+5e campaign plays the 2024 or the 2014 rules. A linked character now stays in
+step with Foundry by itself: build changes and portraits go automatically, the
+party ledger's gold and loot reach Foundry as changes, coins spent in Foundry
+come back as ledger entries, and items picked up in Foundry become suggested
+updates for the GM. Foundry stays the source of truth: nothing automatic
+overwrites progress made there. A Pathfinder send answers Foundry's questions
+from the sheet.
+
+**Two migrations** (`d371a1b2c3d4` a campaign's 5e rules edition,
+`f1464a1b2c3d` the party ledger and Foundry), both additive.
+`BOT_CONTRACT_VERSION` is unchanged (2). To upgrade from 5.0.x:
+`make backup-now`, then `git checkout v5.1.0 && docker compose pull &&
+docker compose up -d` (or `make migrate-safe` before `up`). Then update the
+Quest Board module in each Foundry world: the new features need the 5.1
+module. Tried on the dev server as `5.1.0-rc1` to `rc6`. The starter content
+packs are offered from Admin → Content packs once their files are attached to
+this release.
+
+**Added**
+
+- **[webapp] A D&D 5e campaign's NPCs and creatures now go to Foundry as full 5e actors, with stats, speed, senses, languages and notes. Members shows a 5e character's level, class, species, hit points and armour class, and the play record reads 5e attacks, damage, saves and checks.** A 5e campaign whose Foundry world runs another system keeps sending the plain NPC and journal it sent before.
+- **[webapp] A D&D 5e campaign chooses its rules: the 2024 rules (SRD 5.2.1) or the 2014 rules (SRD 5.1).** It's in Settings → General, beside the game system, and starts at 2024. The rules library puts the chosen edition first where a name exists in both. Content packs say which rules they have, and one of the other edition is labelled, not blocked. There is now a 2014 starter pack beside the 2024 one (D371).
+- **[webapp] A character linked to Foundry now stays in step by itself: a level-up, a new feat or spell, or a change of gear goes to Foundry without pressing Send.** It goes as soon as a GM has the world open. If Foundry has changes of its own that nobody has looked at yet, the change waits, and the sheet says so, so nothing played in Foundry is overwritten. A new picture on the character's page becomes their portrait and token in Foundry, and a portrait that came from Foundry is never sent back. When a character is first linked, keeping Foundry's version is now the recommended choice. The button is now "Send again", for sending by hand. It needs the Quest Board module from 5.1 in Foundry.
+- **[webapp] The party ledger and Foundry now keep each other up to date for a linked character.** Gold given to a character on the ledger reaches their coins in Foundry, and loot they hold appears in their Foundry inventory and on their sheet. Coins spent or picked up in Foundry show up on the ledger by themselves, as "Changed in Foundry". Items picked up, dropped or handed over in Foundry become suggested updates for the GM to add to the ledger or leave, so nothing changes on the ledger without the GM's say. Foundry stays in charge of what a character really has: Quest Board only ever adds or takes away what changed, and only removes items it put there. When a character is first linked, the coins they already had in Foundry are added to the ledger once, so nothing is counted twice. It needs the Quest Board module from 5.1 in Foundry.
+- **[webapp] A D&D 5e character sheet can now be sent to Foundry, and kept in step with it, as Pathfinder sheets already can.** A send gives the character their class, level, subclass, species, background, feats, gear and spells, with the class features and hit points each level grants. Foundry asks nothing while it does it. Any level whose hit points the sheet doesn't record gets the class average, and the sheet says so. Hit points, conditions, death saves and spell slots used in Foundry come back to the sheet. Anything found only in the other edition's rules (2014 or 2024) is still sent, and the sheet lists it. It needs the Quest Board module from 5.1 in Foundry.
+
+**Changed**
+
+- **[repo] CI runs faster and uses fewer runners (#1454).** The backend tests run in three parallel shards instead of one 50-minute job. The lint, version-sync and feedback-site checks share one job. Renovate rebases an open PR only when it conflicts, and groups patch and minor updates by kind, one PR each per Monday.
+- **[repo] Each feature release is now built on its own branch (`develop/X.Y`) and merged into `main` only when it ships,** so a patch release never carries unfinished features. CI runs on those branches too.
+- **[webapp] Sending a character to Foundry when nothing has changed now says "Foundry already has this."** instead of "Sent to Foundry."
+- **[webapp] Sending a Pathfinder character to Foundry answers Foundry's questions from the sheet.** When Pathfinder stops to ask something the sheet already says, such as a rogue's racket or the feat Natural Ambition grants, Quest Board picks that answer for the GM. Only a question the sheet can't answer is left for the GM. Needs the Quest Board module from this release.
+
 ## [5.0.1] — 2026-11-28
 
 Security fixes. The images now take the operating system's security updates

@@ -1,1 +1,0 @@
-- **[repo] Each feature release is now built on its own branch (`develop/X.Y`) and merged into `main` only when it ships,** so a patch release never carries unfinished features. CI runs on those branches too.
