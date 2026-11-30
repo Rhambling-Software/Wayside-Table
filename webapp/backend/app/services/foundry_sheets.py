@@ -710,7 +710,7 @@ def _is_hero_reset(row: Any) -> bool:
     payload = row.payload if isinstance(row.payload, dict) else {}
     return (
         row.kind == "set_play"
-        and row.source_index == PLAY_INDEX
+        and getattr(row, "source_index", None) == PLAY_INDEX
         and "session_id" in payload
         and "picture" not in payload
         and "ledger" not in payload

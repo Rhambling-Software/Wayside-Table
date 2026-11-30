@@ -572,8 +572,14 @@ def consumable_keys(projection: Mapping[str, Any] | None) -> dict[str, str]:
 def consumables_differ(
     old: Mapping[str, Any] | None, new: Mapping[str, Any] | None
 ) -> bool:
-    """Whether a consumable was added or removed between two projections; a
-    change of count alone is not one."""
+    """Whether a consumable was added or removed between two of Foundry's
+    builds; a change of count alone is not one, and a build stored without
+    ``extras`` never reads as changed."""
+    if not (
+        isinstance((old or {}).get("extras"), dict)
+        and isinstance((new or {}).get("extras"), dict)
+    ):
+        return False
     return consumable_keys(old).keys() != consumable_keys(new).keys()
 
 
@@ -599,8 +605,11 @@ def diff_lines(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str,
                 out.append(
                     {"kind": "changed", "field": field, "name": after[key]["name"]}
                 )
-    # A consumable's presence is build (D374); its count is play state.
-    before_c, after_c = consumable_keys(old), consumable_keys(new)
+    # A consumable's presence is build (D374); its count is play state. Only
+    # between two of Foundry's builds: a sheet's projection carries no extras.
+    both = isinstance(old.get("extras"), dict) and isinstance(new.get("extras"), dict)
+    before_c = consumable_keys(old) if both else {}
+    after_c = consumable_keys(new) if both else {}
     for key in sorted(after_c.keys() - before_c.keys()):
         out.append({"kind": "added", "field": "inventory", "name": after_c[key]})
     for key in sorted(before_c.keys() - after_c.keys()):
