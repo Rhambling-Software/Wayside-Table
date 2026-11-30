@@ -116,6 +116,9 @@ class LootEntry(Base):
         nullable=True,
     )
     """IS-119: the item's own page, once it is notable ("Make it a page")."""
+    foundry_item_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """#1464: the item this line is in its holder's Foundry actor, once known
+    (Quest Board made it, or the GM added Foundry's own to the ledger)."""
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -221,6 +224,10 @@ class GoldLedgerEntry(Base):
     amount: Mapped[Decimal] = mapped_column(Numeric, nullable=False)
     currency: Mapped[str | None] = mapped_column(Text, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # #1464: a movement Foundry made ("change": coins changed in Foundry;
+    # "opening": the coins Foundry had when the character was linked). It
+    # records what Foundry already holds, so it is never sent back.
+    foundry_origin: Mapped[str | None] = mapped_column(Text, nullable=True)
     # NULL = the party's fund. The player of ``character_id``, kept for one
     # release (D198).
     member_user_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -248,4 +255,11 @@ class GoldLedgerEntry(Base):
     )
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "foundry_origin IS NULL OR foundry_origin IN ('change', 'opening')",
+            name="ck_gold_ledger_entries_foundry_origin",
+        ),
     )

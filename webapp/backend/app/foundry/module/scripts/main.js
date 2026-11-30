@@ -11,7 +11,9 @@ import { createApplier, sceneEvent } from "./apply.js";
 import { createWhispers } from "./whispers.js";
 import { createMembers } from "./members.js";
 import { createCharacters } from "./character.js";
-import { createCharacterApplier } from "./sheets.js";
+import { createCharacterApplier, LOOKUP_PACKS, SUBCLASS_PACK } from "./sheets.js";
+import { LOOKUP_PACKS_5E } from "./sheets5e.js";
+import { findInPack, lookupPackIds, warmPacks } from "./packs.js";
 import { createPlay } from "./play.js";
 import { pairingView, messageKeyToShow } from "./form.js";
 import { keybindingSpec, syncButton } from "./bookmark.js";
@@ -27,6 +29,9 @@ const camel = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 // While a command is being applied, the server hears it is still in hand this
 // often (its own wait for an answer is 60 s).
 const PROGRESS_MS = 15000;
+// How long after the world is ready the compendium indexes start warming, so
+// the world's own start-up goes first.
+const WARM_DELAY_MS = 5000;
 
 function statusText(state) {
   switch (state.status) {
@@ -340,6 +345,17 @@ Hooks.once("ready", () => {
   // Only a full Gamemaster holds a link (the server refuses anyone else).
   if (game.user.role !== 4) return;
 
+  // Warm the compendium indexes a character send looks things up in, in the
+  // background and one at a time (rc2 live check: the first lookup in a session
+  // waited about 54 s for dnd5e's equipment24 index). A send that comes first
+  // shares the same load; a system with no character adapter warms nothing.
+  const warmIds = lookupPackIds(game.system?.id, { pf2e: LOOKUP_PACKS, pf2eSubclass: SUBCLASS_PACK, dnd5e: LOOKUP_PACKS_5E });
+  if (warmIds.length) {
+    setTimeout(() => {
+      warmPacks(warmIds, (id) => game.packs.get(id)).catch(() => {});
+    }, WARM_DELAY_MS);
+  }
+
   // Character sheets (#1249): the watcher and the applier share one world.
   const characters = createCharacters({
     actors: () => game.actors.contents ?? Array.from(game.actors),
@@ -372,24 +388,40 @@ Hooks.once("ready", () => {
     updateItem: (item, patch) => item.update(patch),
     deleteItems: (actor, ids) => actor.deleteEmbeddedDocuments("Item", ids),
     readBuild: (actor, spec) => characters.readBuild(actor, spec),
+    // A linked character's portrait (#1464) is a picture link of this Quest Board.
+    origin: QB.origin,
     getProperty: (doc, path) => foundry.utils.getProperty(doc, path),
+    // D370: while a character is applied, a pf2e choice prompt (a rogue's
+    // racket, Natural Ambition's feat) whose option matches a name the sheet
+    // chose is answered with it. Measured on foundry-dev (pf2e 8.7): clicking
+    // the option's `.select-button` resolves PickAThingPrompt and the choice
+    // is granted. A prompt with no match is left for the GM.
+    // CHECK: a searchable-dropdown prompt (Versatile Human's general feat) has
+    // no buttons; it is left for the GM until that form is handled.
+    answerPrompts: (names) => {
+      const want = new Set(names.map((n) => n.replace(/[’‘]/g, "'").trim().toLowerCase()));
+      if (!want.size) return () => {};
+      const id = Hooks.on("renderPickAThingPrompt", (app, element) => {
+        const root = element instanceof HTMLElement ? element : (element?.[0] ?? app?.element);
+        const buttons = root ? Array.from(root.querySelectorAll("button.select-button")) : [];
+        const hit = buttons.find((b) => want.has(b.textContent.replace(/[’‘]/g, "'").trim().toLowerCase()));
+        if (hit) hit.click();
+      });
+      return () => Hooks.off("renderPickAThingPrompt", id);
+    },
     // D370: only when items are about to be made, which is when pf2e may ask.
     onBuilding: (name) => ui.notifications?.info(t("QUESTBOARD.Sheet.Adding", { name: name || "the character" })),
-    // CHECK: pack.getIndex() lists {_id, name} for every entry. A name matches
-    // in any case and with either apostrophe; the first match wins.
-    // With { prefix: true }, an entry whose name starts with the name and a
-    // space also matches ("Thief Racket" for a subclass "Thief"), an exact
-    // name first.
-    findInPack: async (packId, name, opts = {}) => {
-      const pack = game.packs.get(packId);
-      if (!pack) return null;
-      const norm = (s) => String(s ?? "").replace(/[’‘]/g, "'").trim().toLowerCase();
-      const want = norm(name);
-      const index = await pack.getIndex();
-      for (const e of index) if (norm(e.name) === want) return e._id;
-      if (opts.prefix) for (const e of index) if (norm(e.name).startsWith(`${want} `)) return e._id;
-      return null;
-    },
+    // The party ledger's coins on a pf2e character (#1464): pf2e keeps coins as
+    // treasure items, and its own inventory API makes change.
+    // CHECK: pf2e 8.x `actor.inventory.addCoins` / `removeCoins` (the latter
+    // returns false when the purse can't pay).
+    addCoins: (actor, coins) => actor.inventory?.addCoins?.(coins),
+    removeCoins: async (actor, coins) => (await actor.inventory?.removeCoins?.(coins)) === true,
+    // By name, from the pack's default index (packs.js: never `fields`, which
+    // rebuilt dnd5e's equipment24 index for 44–50 s on a cold send).
+    // With { type }, only an entry of that item type (or one of those) counts:
+    // dnd5e's origins24 holds species, backgrounds and their features (#1399).
+    findInPack: (packId, name, opts = {}) => findInPack(game.packs.get(packId), name, opts),
   });
 
   const applier = createApplier({
@@ -531,6 +563,9 @@ Hooks.once("ready", () => {
   Hooks.on("updateActor", (actor, change) => characters.onUpdateActor(actor, change));
   for (const hook of ["createItem", "updateItem", "deleteItem"]) {
     Hooks.on(hook, (item) => characters.onItem(item));
+  }
+  for (const hook of ["createActiveEffect", "updateActiveEffect", "deleteActiveEffect"]) {
+    Hooks.on(hook, (effect) => characters.onEffect(effect));
   }
   Hooks.on("deleteActor", (actor) => characters.onDeleteActor(actor));
   Hooks.on("createChatMessage", (message) => play.onChat(message));

@@ -135,6 +135,43 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/* ── D&D rules editions (D371) ─────────────────────────────────────────────── */
+
+describe("Content packs · D&D rules editions (D371)", () => {
+  const DND = { id: "gs-5e", key: "dnd5e", short_name: "D&D 5e", name: "Dungeons & Dragons 5th Edition" };
+  const NEW = pack({ id: "p6", name: "D&D 5e SRD 5.2.1 (2024)", system_key: "dnd5e", edition: "2024" });
+  const OLD = pack({ id: "p7", name: "D&D 5e SRD 5.1 (2014)", system_key: "dnd5e", edition: "2014" });
+
+  beforeEach(() => {
+    api.fetchGameSystems.mockResolvedValue([PF2E, DND]);
+    api.listPacks.mockResolvedValue([OLD, NEW]);
+  });
+
+  it("says which rules each 5e pack has", async () => {
+    renderPage();
+    expect(within(await rowFor("D&D 5e SRD 5.1 (2014)")).getByText(/2014 rules/)).toBeInTheDocument();
+    expect(within(await rowFor("D&D 5e SRD 5.2.1 (2024)")).getByText(/2024 rules/)).toBeInTheDocument();
+  });
+
+  it("puts the campaign's own rules first, and labels the other without blocking it", async () => {
+    api.fetchCampaign.mockResolvedValue({
+      id: CAMPAIGN,
+      name: "The Amberwake Accord",
+      is_owner: true,
+      game_system_ref: DND,
+      dnd5e_rules: "2024",
+    });
+    renderPage();
+    const old = await rowFor("D&D 5e SRD 5.1 (2014)");
+    await waitFor(() =>
+      expect(within(old).getByText(/Not this campaign’s rules: it has the 2014 rules/)).toBeInTheDocument(),
+    );
+    const names = screen.getAllByTestId("pack-row").map((li) => li.querySelector(".pk__name").textContent);
+    expect(names).toEqual(["D&D 5e SRD 5.2.1 (2024)", "D&D 5e SRD 5.1 (2014)"]);
+    expect(within(await rowFor("D&D 5e SRD 5.2.1 (2024)")).queryByText(/Not this campaign’s rules/)).toBeNull();
+  });
+});
+
 /* ── The list ─────────────────────────────────────────────────────────────── */
 
 describe("Content packs · the list (AD-144, CA-103)", () => {

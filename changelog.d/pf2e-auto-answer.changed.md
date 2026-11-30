@@ -1,0 +1,1 @@
+- **[webapp] Sending a Pathfinder character to Foundry answers Foundry's questions from the sheet.** When Pathfinder stops to ask something the sheet already says, such as a rogue's racket or the feat Natural Ambition grants, Quest Board picks that answer for the GM. Only a question the sheet can't answer is left for the GM. Needs the Quest Board module from this release.

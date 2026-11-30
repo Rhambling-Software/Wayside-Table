@@ -192,7 +192,9 @@ class FoundryAdapter(Protocol):
   `summary_md`, `body_md`, `gm_notes_md`, `values` (schema_v1 keys),
   `sidebar` (rows), `img`, `foundry_system` (a reference entry's
   `extra.system`) and `compendium`. A field a source doesn't have is empty.
-- **Registry:** `{"pf2e": Pf2eAdapter}`. The campaign's adapter is
+- **Registry:** `{"pf2e": Pf2eAdapter, "dnd5e": Dnd5eAdapter}` (the 5e one is in
+  `docs/design/foundry-dnd5e.md`; a 5e campaign paired with a world that does
+  not run dnd5e falls back to the generic adapter, no mismatch). The campaign's adapter is
   `campaigns.game_system_id → game_systems.key` (#151: one identity, no
   Foundry-only system field). No adapter means Send to Foundry is not shown
   (D36, IS-278).

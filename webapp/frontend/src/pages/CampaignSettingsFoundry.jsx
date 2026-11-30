@@ -44,6 +44,7 @@ import {
   removeFoundryGm,
   unpairFoundry,
 } from "../api/foundry.js";
+import { SuggestedUpdates } from "../components/SuggestedUpdates.jsx";
 import "./CampaignSettingsFoundry.css";
 
 // ac-030, approved: what unpairing does. Shown in the band and in its confirm.
@@ -408,6 +409,9 @@ function Paired({ campaignId, data, me, refresh, gameName }) {
         )}
         <Failures campaignId={campaignId} count={data.waiting ?? 0} />
       </Section>
+
+      {/* #1464: what Foundry shows that the party ledger doesn't. */}
+      <SuggestedUpdates campaignId={campaignId} />
 
       <Section
         title={

@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Build the D&D 5e SRD 5.2.1 starter pack from Open5e data (#553, D203).
+"""Build a D&D 5e SRD starter pack from Open5e data (#553, D203, D371).
 
     python scripts/content/build_5e_starter.py \
         --source ~/saved/open5e-v2 --pin 2026-09-30 \
         --out dist/open5e-srd.qbpack
+
+    python scripts/content/build_5e_starter.py --edition 2014 \
+        --source ~/saved/open5e-v2 --pin 2026-09-30 \
+        --out dist/open5e-srd-2014.qbpack
 
     python scripts/content/build_5e_starter.py \
         --source https://api.open5e.com/v2/ --pin 2026-09-30 \
@@ -11,18 +15,20 @@
 
 Takes saved Open5e v2 API pages — a directory, a zip, or one file; anything
 `Open5eAdapter` reads — or the API itself (a ``https://…/v2/`` base URL, which
-is crawled for the resources in :data:`RESOURCES`), and keeps **only** the
-SRD 5.2.1 document, ``srd-2024``: the one release under CC-BY-4.0 that the 5e
-sheet definition is written against (D203 dropped the SRD 5.1). Every other
-Open5e document is either the older SRD or third-party OGL content, so it is
-dropped and counted rather than imported.
+is crawled for the resources in :data:`RESOURCES`), and keeps **only one**
+SRD document: by default the SRD 5.2.1, ``srd-2024`` (the 2024 rules), or with
+``--edition 2014`` the SRD 5.1, ``srd-2014`` (the 2014 rules). Both are
+released under CC-BY-4.0. A GM chooses per campaign which rules the game uses
+(D371), so each edition is its own starter and neither is ever mixed with the
+other. Every other Open5e document (the other edition, or third-party OGL
+content) is dropped and counted rather than imported.
 
 Two things the API does that the pack should not inherit, handled on the raw
 records before the adapter sees them (:func:`srd_2024_view`):
 
 * **Conditions** live under Open5e's own ``core`` document with one
-  description per ruleset. The SRD 5.2.1's description becomes a
-  ``srd-2024`` record; a condition with none is dropped.
+  description per ruleset. The chosen SRD's description becomes a record of
+  that document; a condition with none is dropped.
 * **Keys carry the document** (``srd-2024_longsword``). With one document in
   the pack that prefix says nothing, so the record slugs lose it
   (:func:`strip_document_prefix`) and read ``longsword`` — the slug a sheet row
@@ -64,6 +70,7 @@ from _qbpack import (
 )
 from app.reference.adapters.base import Licence, NormalizedRecord
 from app.reference.adapters.open5e import (
+    SRD_2014_NOTICE,
     SRD_2024_NOTICE,
     Open5eAdapter,
     _document_key,
@@ -74,9 +81,31 @@ from app.reference.adapters.open5e import (
 
 GENERATOR = "scripts/content/build_5e_starter.py"
 
-#: The only Open5e document this starter ships (D203: SRD 5.2.1 only).
+#: The 2024 starter's Open5e document (D203: SRD 5.2.1 only, never mixed).
 SRD_DOCUMENT = "srd-2024"
 SRD_DOCUMENTS = (SRD_DOCUMENT,)
+
+#: Each edition's starter (D371): its one document, key, name, notice and the
+#: SRD's own name. The 2024 key and file name are the ones every release has
+#: shipped, so they are kept.
+EDITIONS: dict[str, dict[str, str]] = {
+    "2024": {
+        "document": "srd-2024",
+        "key": "open5e-srd",
+        "name": "D&D 5e SRD 5.2.1 (2024)",
+        "srd": "System Reference Document 5.2.1",
+        "short": "SRD 5.2.1",
+        "notice": SRD_2024_NOTICE,
+    },
+    "2014": {
+        "document": "srd-2014",
+        "key": "open5e-srd-2014",
+        "name": "D&D 5e SRD 5.1 (2014)",
+        "srd": "System Reference Document 5.1",
+        "short": "SRD 5.1",
+        "notice": SRD_2014_NOTICE,
+    },
+}
 
 CC_BY_URL = "https://creativecommons.org/licenses/by/4.0/legalcode"
 
@@ -97,17 +126,17 @@ RESOURCES = (
     "feats",
 )
 
-DEFAULT_KEY = "open5e-srd"
-DEFAULT_NAME = "D&D 5e SRD 5.2.1 (Open5e)"
+DEFAULT_KEY = EDITIONS["2024"]["key"]
+DEFAULT_NAME = EDITIONS["2024"]["name"]
 PUBLISHER = "Wizards of the Coast LLC"
 
 
-def srd_licence() -> Licence:
+def srd_licence(edition: str = "2024") -> Licence:
     return Licence(
         id="cc-by-4.0",
         name="Creative Commons Attribution 4.0 International",
         url=CC_BY_URL,
-        notice=SRD_2024_NOTICE,
+        notice=EDITIONS[edition]["notice"],
         redistributable=True,
     )
 
@@ -115,50 +144,57 @@ def srd_licence() -> Licence:
 # ── The raw-record rules (pure) ───────────────────────────────────────────────
 
 
-def srd_2024_view(record: dict) -> dict | None:
-    """The record as the SRD 5.2.1 has it, or None when it is not the SRD's.
+def srd_view(record: dict, document: str = SRD_DOCUMENT) -> dict | None:
+    """The record as *document* has it, or None when it is not that SRD's.
 
-    A record of the ``srd-2024`` document is kept as it is. A condition filed
-    under Open5e's ``core`` document with a ``srd-2024`` description becomes a
-    record of that document with that description. Anything else is None.
+    A record of *document* is kept as it is. A condition filed under Open5e's
+    ``core`` document with a description for *document* becomes a record of
+    that document with that description. Anything else is None.
     """
-    if _document_key(record) == SRD_DOCUMENT:
+    if _document_key(record) == document:
         return record
     descriptions = record.get("descriptions")
     if not isinstance(descriptions, list):
         return None
     for item in descriptions:
-        if not isinstance(item, dict) or item.get("document") != SRD_DOCUMENT:
+        if not isinstance(item, dict) or item.get("document") != document:
             continue
         text = item.get("desc")
         if not isinstance(text, str) or not text.strip():
             continue
         key = str(record.get("key") or record.get("name") or "").strip()
         return {
-            "key": f"{SRD_DOCUMENT}_{key}",
+            "key": f"{document}_{key}",
             "name": record.get("name"),
             "desc": text,
-            "document__key": SRD_DOCUMENT,
+            "document__key": document,
         }
     return None
 
 
-def strip_document_prefix(record: NormalizedRecord) -> NormalizedRecord:
+def srd_2024_view(record: dict) -> dict | None:
+    """The record as the SRD 5.2.1 has it (:func:`srd_view` for ``srd-2024``)."""
+    return srd_view(record, SRD_DOCUMENT)
+
+
+def strip_document_prefix(
+    record: NormalizedRecord, document: str = SRD_DOCUMENT
+) -> NormalizedRecord:
     """``srd-2024-longsword`` → ``longsword``, in place."""
-    prefix = f"{SRD_DOCUMENT}-"
+    prefix = f"{document}-"
     if record.slug.startswith(prefix) and len(record.slug) > len(prefix):
         record.slug = record.slug[len(prefix) :]
     return record
 
 
 def select_srd(
-    records: Iterable[dict],
+    records: Iterable[dict], document: str = SRD_DOCUMENT
 ) -> tuple[list[dict], dict[str, int]]:
     """``(kept raw records, dropped count by document)``."""
     kept: list[dict] = []
     dropped: dict[str, int] = {}
     for record in records:
-        view = srd_2024_view(record)
+        view = srd_view(record, document)
         if view is None:
             label = _document_key(record) or "(no document)"
             dropped[label] = dropped.get(label, 0) + 1
@@ -176,11 +212,13 @@ def is_api_base(source: str) -> bool:
     return lowered.startswith(("http://", "https://")) and lowered.endswith("/v2")
 
 
-def fetch_api(base: str, workdir: Path) -> Path:  # pragma: no cover - network
-    """Save every page of :data:`RESOURCES` for ``srd-2024`` under *workdir*.
+def fetch_api(  # pragma: no cover - network
+    base: str, workdir: Path, document: str = SRD_DOCUMENT
+) -> Path:
+    """Save every page of :data:`RESOURCES` for *document* under *workdir*.
 
     Conditions are fetched unfiltered: the API files them under its own
-    ``core`` document (see :func:`srd_2024_view`).
+    ``core`` document (see :func:`srd_view`).
     """
     import httpx
 
@@ -191,7 +229,7 @@ def fetch_api(base: str, workdir: Path) -> Path:  # pragma: no cover - network
         for resource in RESOURCES:
             params: dict[str, Any] = {"format": "json", "limit": 200}
             if resource != "conditions":
-                params["document__key"] = SRD_DOCUMENT
+                params["document__key"] = document
             url: str | None = f"{root}/{resource}/"
             page = 0
             while url:
@@ -206,8 +244,10 @@ def fetch_api(base: str, workdir: Path) -> Path:  # pragma: no cover - network
     return target
 
 
-def stage_srd(source: Path, staging: Path) -> dict[str, int]:
-    """Write the SRD 5.2.1 view of every record under *source* to *staging*.
+def stage_srd(
+    source: Path, staging: Path, document: str = SRD_DOCUMENT
+) -> dict[str, int]:
+    """Write *document*'s view of every record under *source* to *staging*.
 
     Returns the dropped counts by document.
     """
@@ -216,9 +256,9 @@ def stage_srd(source: Path, staging: Path) -> dict[str, int]:
     for where, blob in adapter._read_sources(source):
         if blob.strip():
             raw.extend(_records_from_payload(_load_json(blob, where)))
-    kept, dropped = select_srd(raw)
+    kept, dropped = select_srd(raw, document)
     staging.mkdir(parents=True, exist_ok=True)
-    (staging / "srd-2024.json").write_text(
+    (staging / f"{document}.json").write_text(
         json.dumps(kept, ensure_ascii=False), encoding="utf-8", newline="\n"
     )
     return dropped
@@ -230,26 +270,36 @@ def stage_srd(source: Path, staging: Path) -> dict[str, int]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog=GENERATOR,
-        description="Build the D&D 5e SRD 5.2.1 starter .qbpack from Open5e data.",
+        description="Build a D&D 5e SRD starter .qbpack from Open5e data.",
     )
     add_common_args(parser)
+    parser.add_argument(
+        "--edition",
+        choices=sorted(EDITIONS),
+        default="2024",
+        help="Which rules: 2024 (SRD 5.2.1, the default) or 2014 (SRD 5.1).",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    edition = EDITIONS[args.edition]
+    document = edition["document"]
     workdir = Path(tempfile.mkdtemp(prefix="qb-5e-starter-"))
     try:
         if is_api_base(args.source):
-            source = fetch_api(args.source, workdir)
+            source = fetch_api(args.source, workdir, document)
         else:
             source = resolve_source(args.source, workdir)
         staging = workdir / "srd-only"
-        dropped_documents = stage_srd(source, staging)
+        dropped_documents = stage_srd(source, staging, document)
         dropped = sum(dropped_documents.values())
 
         meta, stream = Open5eAdapter().read(staging, system_hint="dnd5e")
-        kept = sort_records(strip_document_prefix(record) for record in stream)
+        kept = sort_records(
+            strip_document_prefix(record, document) for record in stream
+        )
         if args.limit is not None:
             kept = kept[: args.limit]
 
@@ -260,19 +310,19 @@ def main(argv: list[str] | None = None) -> int:
 
         if not kept:
             report(
-                f"error: no {SRD_DOCUMENT} records were found in "
+                f"error: no {document} records were found in "
                 f"{args.source}. Nothing to build."
             )
             return 1
 
-        licence = srd_licence()
+        licence = srd_licence(args.edition)
         withheld = []
         if dropped:
             withheld.append(
                 {
                     "reason": (
-                        "document is not the SRD 5.2.1; only srd-2024 is "
-                        "shipped (CC-BY-4.0, D203)"
+                        f"document is not the {edition['short']}; only "
+                        f"{document} is shipped (CC-BY-4.0, D203, D371)"
                     ),
                     "count": dropped,
                     "documents": dict(sorted(dropped_documents.items())),
@@ -281,15 +331,15 @@ def main(argv: list[str] | None = None) -> int:
 
         created_at = resolve_created_at(args.created_at)
         manifest = build_manifest(
-            key=args.key or DEFAULT_KEY,
-            name=args.name or DEFAULT_NAME,
+            key=args.key or edition["key"],
+            name=args.name or edition["name"],
             version=args.pin,
             system_key="dnd5e",
             publisher=PUBLISHER,
             description=(
                 "Creatures, spells, conditions and rules, and the classes, "
                 "species, backgrounds, feats and equipment, from the D&D 5e "
-                "System Reference Document 5.2.1, via Open5e. Redistributed "
+                f"{edition['srd']}, via Open5e. Redistributed "
                 "under CC-BY-4.0. " + provenance_line(UPSTREAM, args.pin)
             ),
             licence=licence,
@@ -302,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
                 "upstream": UPSTREAM,
                 "input": str(args.source),
                 "pin": args.pin,
-                "documents": list(SRD_DOCUMENTS),
+                "documents": [document],
             },
         )
 
@@ -310,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
         summary = (
             f"{counts['records']} records "
             f"({', '.join(f'{k} {v}' for k, v in counts['by_kind'].items())}) "
-            f"from {SRD_DOCUMENT}; {dropped} withheld"
+            f"from {document}; {dropped} withheld"
         )
         if args.dry_run:
             print(f"[dry-run] would write {args.out}: {summary}")
@@ -321,7 +371,7 @@ def main(argv: list[str] | None = None) -> int:
         write_sources_md(
             sources_path(args),
             render_sources_md(
-                title="D&D 5e SRD 5.2.1 starter pack — sources",
+                title=f"D&D 5e {edition['short']} starter pack — sources",
                 generator=GENERATOR,
                 source=str(args.source),
                 pin=args.pin,
@@ -335,8 +385,8 @@ def main(argv: list[str] | None = None) -> int:
                             ["document", "name", "licence", "records"],
                             [
                                 [
-                                    f"`{SRD_DOCUMENT}`",
-                                    document_display_name(SRD_DOCUMENT),
+                                    f"`{document}`",
+                                    document_display_name(document),
                                     "cc-by-4.0",
                                     counts["records"],
                                 ]

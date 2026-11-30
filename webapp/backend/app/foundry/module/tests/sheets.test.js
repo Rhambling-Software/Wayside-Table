@@ -29,8 +29,10 @@ function world({ compendium = {}, packs = {} } = {}) {
     updateItem: async (it, patch) => { log.push(["updateItem", it.name, patch]); for (const [k, v] of Object.entries(patch)) setDeep(it, k, v); },
     deleteItems: async (a, ids) => { log.push(["deleteItems", ids]); a.items = a.items.filter((i) => !ids.includes(i.id)); },
     readBuild: (a, spec) => ({ actor: { name: a.name, spec: Boolean(spec) } }),
+    origin: "https://qb.example",
     getProperty,
     onBuilding: (name) => log.push(["building", name]),
+    answerPrompts: (names) => { log.push(["answering", names]); return () => log.push(["stopped"]); },
     findInPack: async (pack, name, opts = {}) => {
       const index = packs[pack] ?? {};
       const want = name.toLowerCase();
@@ -196,6 +198,26 @@ test("set_play writes hero points only, and refuses any other path or a bad valu
   const npc = w.makeActor({ type: "npc", name: "N", flags: {}, system: {} });
   const refused = await w.applier.apply(frame("set_play", { document_id: npc.id, values: [{ path: "system.resources.heroPoints.value", value: 1 }] }, "c4"));
   assert.equal(refused.frame.error_code, "not_allowed");
+});
+
+test("set_play sets a linked character's portrait and token, and nothing else (#1464)", async () => {
+  const w = world();
+  const actor = w.makeActor({ type: "character", name: "A", flags: { "quest-board": { link: "L1" } }, system: {} });
+  const img = "https://qb.example/api/foundry/img/abc123.webp";
+  const ok = await w.applier.apply(frame("set_play", { document_id: actor.id, values: [], picture: { img } }));
+  assert.equal(ok.ok, true, ok.error);
+  assert.equal(actor.img, img);
+  assert.equal(actor.prototypeToken.texture.src, img);
+  const bad = await w.applier.apply(frame("set_play", { document_id: actor.id, values: [], picture: { img: "javascript:alert(1)" } }, "c2"));
+  assert.equal(bad.frame.error_code, "invalid");
+  const extra = await w.applier.apply(frame("set_play", { document_id: actor.id, values: [], picture: { img, name: "x" } }, "c3"));
+  assert.equal(extra.frame.error_code, "invalid");
+  const empty = await w.applier.apply(frame("set_play", { document_id: actor.id, values: [] }, "c4"));
+  assert.equal(empty.frame.error_code, "invalid");
+  const theirs = w.makeActor({ type: "character", name: "B", flags: {}, system: {} });
+  const refused = await w.applier.apply(frame("set_play", { document_id: theirs.id, values: [], picture: { img } }, "c5"));
+  assert.equal(refused.frame.error_code, "not_allowed");
+  assert.equal(theirs.img, undefined);
 });
 
 test("the character kinds are refused when the module cannot apply them", async () => {
@@ -366,4 +388,23 @@ test("the GM is told only when items are about to be made", async () => {
   // The same again: nothing to make, nothing said.
   await w.applier.apply(frame("update_character", { document_id: w.actors[0].id, document: doc(), items, keep: ["r3"] }, "c2"));
   assert.equal(w.log.filter(([k]) => k === "building").length, 1);
+});
+
+test("pf2e's questions are answered from the sheet's names only while the payload is applied", async () => {
+  const w = world({ compendium: COMP, packs: { "pf2e.feats-srd": { toughness: "AmP0qu7c5dlBSath" } } });
+  const items = [{ row: "r3", type: "feat", name: "Toughness", compendium: null, lookup: true }];
+  await w.applier.apply(frame("create_character", { document: doc(), items, keep: ["r3"], answers: ["Thief", "Nimble Dodge", 7, ""] }));
+  const kinds = w.log.map(([k]) => k);
+  assert.deepEqual(w.log.find(([k]) => k === "answering"), ["answering", ["Thief", "Nimble Dodge"]]);
+  // Started before the first item is made, stopped after the last.
+  assert.ok(kinds.indexOf("answering") < kinds.indexOf("createItem"));
+  assert.ok(kinds.lastIndexOf("createItem") < kinds.indexOf("stopped"));
+});
+
+test("answering stops even when the apply fails", async () => {
+  const w = world({ compendium: COMP });
+  const out = await w.applier.apply(frame("create_character", { document: doc(), items: [{ row: "r9", type: "feat", name: "X", compendium: null }], answers: ["Thief"] }));
+  assert.equal(out.ok, false);
+  const kinds = w.log.map(([k]) => k);
+  if (kinds.includes("answering")) assert.ok(kinds.includes("stopped"));
 });

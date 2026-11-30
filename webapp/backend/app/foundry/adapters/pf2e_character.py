@@ -23,6 +23,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from app.foundry.adapters.ledger_items import is_ledger_item
+
 SYSTEM_KEY = "pf2e"
 
 ABILITIES = ("str", "dex", "con", "int", "wis", "cha")
@@ -78,6 +80,7 @@ ITEM_PATHS: list[dict[str, Any]] = [
     {"path": "_stats.compendiumSource"},
     {"path": "flags.pf2e.grantedBy.id"},
     {"path": "flags.quest-board.row"},
+    {"path": "flags.quest-board.loot"},
     {"path": "system.slug"},
     {"path": "system.level.value"},
     {"path": "system.category"},
@@ -259,7 +262,9 @@ def project_build(actor: Mapping[str, Any]) -> dict[str, Any]:
     """
     raw_items = actor.get("items")
     items = (
-        [i for i in raw_items if isinstance(i, dict)]
+        # An item put there for the party ledger is the ledger's, not the
+        # build's (#1464): Update from Foundry never reads it into the sheet.
+        [i for i in raw_items if isinstance(i, dict) and not is_ledger_item(i)]
         if isinstance(raw_items, list)
         else []
     )
@@ -548,6 +553,36 @@ def validate_projection(value: Any) -> dict[str, Any] | None:
 # ── Differences between two projections ──────────────────────────────────────
 
 
+def consumable_keys(projection: Mapping[str, Any] | None) -> dict[str, str]:
+    """``{row key: name}`` of a projection's consumables and ammunition.
+
+    Which consumables a character carries is build data (D374, the rc1 live
+    check: a potion deleted in Foundry was put back by the next automatic
+    send); how many is play state. Kept out of :func:`build_hash` so the hash
+    of every actor already linked stays what it was."""
+    rows = ((projection or {}).get("extras") or {}).get("consumables") or []
+    out: dict[str, str] = {}
+    for r in rows:
+        if isinstance(r, Mapping) and isinstance(r.get("name"), str):
+            key = r.get("key") if isinstance(r.get("key"), str) else None
+            out[key or f"item:n:{norm_name(r['name'])}"] = r["name"]
+    return out
+
+
+def consumables_differ(
+    old: Mapping[str, Any] | None, new: Mapping[str, Any] | None
+) -> bool:
+    """Whether a consumable was added or removed between two of Foundry's
+    builds; a change of count alone is not one, and a build stored without
+    ``extras`` never reads as changed."""
+    if not (
+        isinstance((old or {}).get("extras"), dict)
+        and isinstance((new or {}).get("extras"), dict)
+    ):
+        return False
+    return consumable_keys(old).keys() != consumable_keys(new).keys()
+
+
 def diff_lines(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str, Any]]:
     """What changed from *old* to *new*, for "See what's different": scalars
     (``{label key, from, to}``) and the rows added or removed per list."""
@@ -570,6 +605,15 @@ def diff_lines(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str,
                 out.append(
                     {"kind": "changed", "field": field, "name": after[key]["name"]}
                 )
+    # A consumable's presence is build (D374); its count is play state. Only
+    # between two of Foundry's builds: a sheet's projection carries no extras.
+    both = isinstance(old.get("extras"), dict) and isinstance(new.get("extras"), dict)
+    before_c = consumable_keys(old) if both else {}
+    after_c = consumable_keys(new) if both else {}
+    for key in sorted(after_c.keys() - before_c.keys()):
+        out.append({"kind": "added", "field": "inventory", "name": after_c[key]})
+    for key in sorted(before_c.keys() - after_c.keys()):
+        out.append({"kind": "removed", "field": "inventory", "name": before_c[key]})
     la = {r["name"]: r["rank"] for r in old.get("lores") or []}
     lb = {r["name"]: r["rank"] for r in new.get("lores") or []}
     for name in sorted(set(la) | set(lb)):
@@ -921,6 +965,11 @@ def character_payload(
         "items": items,
         "keep": sorted({i["row"] for i in items}),
         "skipped": skipped[:50],
+        # What the sheet chose, by name: the subclass and every feat and class
+        # feature. When pf2e stops to ask (a rogue's racket, Natural Ambition's
+        # feat), the module picks the option of one of these names, and asks
+        # the GM only when none matches (D370).
+        "answers": _answers(data, rows),
     }
     tradition = data.get("spellcasting.tradition")
     if tradition:
@@ -944,6 +993,27 @@ def character_payload(
             "full_hp": True,
         }
     return payload
+
+
+ANSWERS_MAX = 100
+
+
+def _answers(data: Mapping[str, Any], rows: list[Mapping[str, Any]]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    sub = _text(data.get("class.subclass"), 100)
+    names = [sub] if sub else []
+    names += [
+        str(r.get("name") or "")
+        for r in rows
+        if r.get("field") in ("feats", "class_features")
+    ]
+    for name in names:
+        name = " ".join(name.split())[:100]
+        if name and name.casefold() not in seen:
+            seen.add(name.casefold())
+            out.append(name)
+    return out[:ANSWERS_MAX]
 
 
 def payload_hash(payload: Mapping[str, Any]) -> str:
@@ -1063,6 +1133,18 @@ def hero_reset_command(document_id: str, value: int, session_id: str) -> dict[st
         "document_id": document_id,
         "session_id": session_id,
         "values": [{"path": HERO_PATH, "value": int(value)}],
+    }
+
+
+def build_request() -> dict[str, Any]:
+    return {"paths": ACTOR_PATHS, "item_paths": ITEM_PATHS, "item_types": ITEM_TYPES}
+
+
+def watch_request() -> dict[str, Any]:
+    return {
+        "paths": PLAY_ACTOR_PATHS,
+        "item_paths": PLAY_ITEM_PATHS,
+        "item_types": PLAY_ITEM_TYPES_WATCHED,
     }
 
 

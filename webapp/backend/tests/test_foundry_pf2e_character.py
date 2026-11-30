@@ -349,3 +349,21 @@ def test_an_inventory_row_carries_its_runes():
     )
     [item] = out["items"]
     assert item["system"]["runes"] == {"potency": 1, "striking": 1}
+
+
+def test_the_payload_carries_the_sheets_chosen_names_as_answers():
+    out = C.character_payload(
+        link="L",
+        data={"name": "A", "class.subclass": "Thief"},
+        rows=[
+            {"id": "r1", "field": "feats", "name": "Nimble Dodge", "fields": {}},
+            {"id": "r2", "field": "class_features", "name": "Sneak Attack"},
+            {"id": "r3", "field": "inventory", "name": "Dagger", "fields": {}},
+            {"id": "r4", "field": "feats", "name": "nimble  dodge", "fields": {}},
+        ],
+        singles={},
+        create=False,
+        manual=False,
+    )
+    # The subclass first, then feats and class features, once each; no gear.
+    assert out["answers"] == ["Thief", "Nimble Dodge", "Sneak Attack"]

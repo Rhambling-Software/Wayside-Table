@@ -445,14 +445,21 @@ def _speed_text(system: dict) -> str | None:
     if not isinstance(movement, dict):
         return None
     units = as_text(movement.get("units")) or "ft."
+    if units == "ft":
+        units = "ft."
+    # dnd5e 6.x keeps the speeds under ``movement.speeds`` (formula strings);
+    # earlier versions, and the 2014 packs' sources, have them on ``movement``
+    # itself (#1399: a creature sent to a 6.x world reads back with its speed).
+    speeds = movement.get("speeds")
+    modes = speeds if isinstance(speeds, dict) and speeds else movement
     parts: list[str] = []
-    walk = as_int(movement.get("walk"))
+    walk = as_int(modes.get("walk"))
     if walk:
         parts.append(f"{walk} {units}")
-    for mode in sorted(movement):
-        if mode in ("walk", "units", "hover"):
+    for mode in sorted(modes):
+        if mode in ("walk", "units", "hover", "speeds", "special"):
             continue
-        value = as_int(movement.get(mode))
+        value = as_int(modes.get(mode))
         if not value:
             continue
         parts.append(f"{mode} {value} {units}")

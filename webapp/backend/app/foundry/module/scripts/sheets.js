@@ -9,8 +9,10 @@
 // make except to give it the few properties the sheet owns, and never logs a
 // payload.
 
-import { Refused, FLAG_SCOPE } from "./apply.js";
+import { Refused, FLAG_SCOPE, imgAllowed } from "./apply.js";
 import { checkSpec } from "./character.js";
+import { createDnd5eApplier } from "./sheets5e.js";
+import { checkLedger, createLedger } from "./ledger.js";
 
 const ID_RE = /^[A-Za-z0-9]{1,64}$/;
 const PACK_RE = /^[a-z0-9_-]+\.[a-z0-9_-]+$/i;
@@ -177,20 +179,31 @@ function checkSpellcasting(sc) {
  *                               objects, in one fetch
  *   onBuilding(name)            optional: told once, before the first item is
  *                               made (the GM's notice that Foundry may ask)
+ *   answerPrompts(names)        optional: start answering pf2e's choice
+ *                               prompts with an option of one of these names;
+ *                               returns a function that stops it
  */
 export function createCharacterApplier(deps) {
   const { actors, getActor, createActor, updateActor, fromCompendium, actorItems, createItems, updateItem, deleteItems, readBuild, getProperty } = deps;
 
-  /** A looked-up row's compendium reference, from the system's own packs. */
+  /** Names a pack was searched for and does not have, for this session. */
+  const notIn = new Set();
+
+  /** A looked-up row's compendium reference, from the system's own packs
+   *  (the lookup packs of that type only, never every pack in the world). */
   async function lookUp(spec) {
     const given = [spec.name, ...(Array.isArray(spec.also) ? spec.also : [])]
       .filter((n) => typeof n === "string" && n.trim() && n.length <= 200).slice(0, 3);
     const names = [...new Set([...given, ...given.map(baseName)])].filter(Boolean);
     for (const name of names) {
       for (const pack of LOOKUP_PACKS[spec.type] ?? []) {
+        const key = `${pack}\u0000${String(name).trim().toLowerCase()}`;
+        if (notIn.has(key)) continue;
         let id = null;
-        try { id = await deps.findInPack?.(pack, name); } catch { id = null; }
+        let failed = false;
+        try { id = await deps.findInPack?.(pack, name); } catch { failed = true; }
         if (typeof id === "string" && ID_RE.test(id)) return { pack, id };
+        if (!failed && id === null) notIn.add(key); // a failed search is tried again
       }
     }
     return null;
@@ -273,7 +286,8 @@ export function createCharacterApplier(deps) {
     if (byRow) return byRow;
     if (spec.type === "lore") return items.find((i) => i.type === "lore" && i.name === spec.name) ?? null;
     if (spec.compendium) {
-      const hit = items.find((i) => (spec.lookup === true || i.type === spec.type) && !qb(i)?.row && sourceOf(i) === spec.compendium.id);
+      // Never the party ledger's item (#1464): that one is the ledger's to manage.
+      const hit = items.find((i) => (spec.lookup === true || i.type === spec.type) && !qb(i)?.row && !qb(i)?.loot && sourceOf(i) === spec.compendium.id);
       if (hit) return hit;
     }
     return null;
@@ -298,7 +312,27 @@ export function createCharacterApplier(deps) {
   }
 
   /** Create or reconcile the items of a payload on *actor*. */
+  /** The names the sheet chose (the subclass, its feats and class features),
+   *  for answering pf2e's questions while this payload is applied (D370). */
+  function answersOf(payload) {
+    return (Array.isArray(payload.answers) ? payload.answers : [])
+      .filter((n) => typeof n === "string" && n.trim() && n.length <= 100)
+      .slice(0, 100);
+  }
+
   async function reconcile(actor, payload, { create, name }) {
+    // While this runs, a pf2e question whose option matches one of the sheet's
+    // names is answered with it; anything else is left for the GM (D370).
+    let stop = null;
+    try { stop = deps.answerPrompts?.(answersOf(payload)) ?? null; } catch { stop = null; }
+    try {
+      return await reconcileItems(actor, payload, { create, name });
+    } finally {
+      try { if (typeof stop === "function") stop(); } catch { /* never worth failing over */ }
+    }
+  }
+
+  async function reconcileItems(actor, payload, { create, name }) {
     // Said once, and only when something will be made: that is when pf2e may
     // stop to ask the GM a question (D370; #1447: not on an unchanged send).
     let told = false;
@@ -461,24 +495,53 @@ export function createCharacterApplier(deps) {
     if (payload.stale === true) throw new Refused("invalid", "That reset is out of date.");
     if (typeof payload.document_id !== "string" || !ID_RE.test(payload.document_id)) throw new Refused("invalid", "The command has no document id.");
     const values = payload.values;
-    if (!Array.isArray(values) || values.length < 1 || values.length > PLAY_PATHS.length) throw new Refused("invalid", "The play values are malformed.");
+    // #1464: a portrait alone, or the party ledger's change alone, is a
+    // set_play with no values.
+    const picture = payload.picture;
+    const ledger = payload.ledger === undefined ? undefined : checkLedger(payload.ledger);
+    const least = picture === undefined && ledger === undefined ? 1 : 0;
+    if (!Array.isArray(values) || values.length < least || values.length > PLAY_PATHS.length) throw new Refused("invalid", "The play values are malformed.");
     const patch = {};
     for (const v of values) {
       if (!isObj(v) || !PLAY_PATHS.includes(v.path)) throw new Refused("not_allowed", "That part of play state is not Quest Board's to write.");
       if (!(isInt(v.value) && v.value >= 0 && v.value <= 3)) throw new Refused("invalid", "A play value is malformed.");
       patch[v.path] = v.value;
     }
+    if (picture !== undefined) {
+      // Only the portrait and the token's picture, and only a picture link this
+      // module would take on an NPC (https, or this Quest Board's own link).
+      if (!isObj(picture) || Object.keys(picture).some((k) => k !== "img") || !imgAllowed(picture.img, deps.origin)) {
+        throw new Refused("invalid", "The picture is not allowed.");
+      }
+      patch.img = picture.img;
+      patch["prototypeToken.texture.src"] = picture.img;
+    }
     const target = getActor(payload.document_id);
     if (!target) throw new Refused("invalid", "That actor is not in this world.");
     if (target.type !== "character") throw new Refused("not_allowed", "That actor is not a character.");
-    await updateActor(target, patch);
-    return ref(target, { duplicate: false, created: false, from_compendium: false });
+    // A portrait goes only to an actor Quest Board made or adopted (its link flag).
+    if (picture !== undefined && !target.flags?.[FLAG_SCOPE]) throw new Refused("not_allowed", "That actor was not made by Quest Board.");
+    if (Object.keys(patch).length) await updateActor(target, patch);
+    // The party ledger (#1464): coins by the difference, and only the items
+    // carrying the ledger's flag.
+    const moved = ledger === undefined ? {} : await (ledgerApplier ??= createLedger(deps)).apply(target, ledger);
+    return { ...ref(target, { duplicate: false, created: false, from_compendium: false }), ...moved };
   }
+  let ledgerApplier = null;
+
+  // A dnd5e character (#1399) has its own applier: no prompts to answer, but
+  // features and hit points to grant by hand.
+  let dnd5e = null;
 
   return {
     async run(id, kind, payload) {
       if (kind === "set_play") return setPlay(payload);
       if (payload.read !== undefined && !checkSpec(payload.read)) throw new Refused("invalid", "The read request is malformed.");
+      if (payload?.system === "dnd5e") {
+        dnd5e ??= createDnd5eApplier(deps);
+        return dnd5e.run(id, kind, payload);
+      }
+      if (payload?.system !== undefined && payload.system !== "pf2e") throw new Refused("not_allowed", "That game system's characters are not supported.");
       return kind === "create_character" ? create(id, payload) : update(id, payload);
     },
   };

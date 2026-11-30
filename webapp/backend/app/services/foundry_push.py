@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import redis_pool
 from app.foundry.text import clean_text
-from app.foundry.adapters import NpcSource, adapter_for
+from app.foundry.adapters import GENERIC, NpcSource, adapter_for
 from app.foundry.adapters.pf2e import safe_img
 from app.models.audience import AUDIENCE_GM, AUDIENCE_TABLE
 from app.models.campaign import Campaign
@@ -140,7 +140,17 @@ async def readiness(db: AsyncSession, campaign_id: uuid.UUID) -> Readiness:
         system = await db.get(GameSystem, campaign.game_system_id)
         if system is not None:
             key, name = system.key, system.name
-    return Readiness(campaign, world, key, name, adapter_for(key))
+    adapter = adapter_for(key)
+    # An adapter that says so (dnd5e) keeps the generic behaviour in a world
+    # that runs another system, rather than refusing with a mismatch. pf2e
+    # does not say so and still reports one.
+    if (
+        world is not None
+        and getattr(adapter, "generic_fallback", False)
+        and world.system_id != key
+    ):
+        adapter = GENERIC
+    return Readiness(campaign, world, key, name, adapter)
 
 
 def _mismatch_message(ready: Readiness) -> str:
@@ -164,6 +174,8 @@ _VALUE_KEYS = (
     "perception",
     "speed",
     "size",
+    "challenge_rating",
+    "creature_type",
     "strength",
     "dexterity",
     "constitution",
@@ -854,6 +866,8 @@ async def claim_commands(
                 FoundryCommand.payload,
                 FoundryCommand.label,
                 FoundryCommand.created_at,
+                # What the stale check tells a hero reset by (#1464).
+                FoundryCommand.source_index,
             )
             .execution_options(synchronize_session=False)
         )
@@ -993,6 +1007,17 @@ def _bool(value: Any) -> bool:
     return value is True
 
 
+async def _ledger_result(db, cmd, ok: bool, result, now) -> None:
+    """A character's ledger command (#1464): its answer moves the coins the
+    ledger expects and remembers the items it made."""
+    if cmd.kind != "set_play" or cmd.source_type != "character_sheet":
+        return
+    from app.services import foundry_ledger
+
+    if cmd.source_index == foundry_ledger.LEDGER_INDEX:
+        await foundry_ledger.on_result(db, cmd, ok, result, now)
+
+
 async def apply_result(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -1043,6 +1068,7 @@ async def apply_result(
         cmd.error = (
             clean_text(error if isinstance(error, str) else "")[:ERROR_MAX] or None
         )
+        await _ledger_result(db, cmd, False, None, now)
         return cmd
 
     cmd.status = "done"
@@ -1054,6 +1080,7 @@ async def apply_result(
         "from_compendium": _bool(result.get("from_compendium")),
     }
     if cmd.kind == "set_play":
+        await _ledger_result(db, cmd, True, result, now)
         return cmd  # play state is not a document: it makes and moves no link
     world = (
         await db.execute(

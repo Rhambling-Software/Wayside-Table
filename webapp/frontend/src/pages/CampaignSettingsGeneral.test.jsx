@@ -29,8 +29,8 @@ vi.mock("../api/campaigns.js", async (importOriginal) => ({
 vi.mock("../api/gameSystems.js", () => ({ fetchGameSystems: api.fetchGameSystems }));
 
 const CAMPAIGN = "c1";
-const PF2E = { id: "gs-pf2e", short_name: "Pathfinder 2e", name: "Pathfinder Second Edition", aliases: ["Pathfinder 2nd ed."] };
-const DND = { id: "gs-5e", short_name: "D&D 5e", name: "Dungeons & Dragons 5th Edition", aliases: [] };
+const PF2E = { id: "gs-pf2e", key: "pf2e", short_name: "Pathfinder 2e", name: "Pathfinder Second Edition", aliases: ["Pathfinder 2nd ed."] };
+const DND = { id: "gs-5e", key: "dnd5e", short_name: "D&D 5e", name: "Dungeons & Dragons 5th Edition", aliases: [] };
 
 const campaign = (over = {}) => ({
   id: CAMPAIGN,
@@ -261,6 +261,47 @@ describe("General · how characters level (IS-461, D204)", () => {
     api.fetchCampaign.mockResolvedValue(campaign({ advancement: "milestone" }));
     renderPage();
     expect(await screen.findByRole("radio", { name: /Levels by milestone/ })).toBeChecked();
+  });
+});
+
+describe("General · which D&D rules a 5e game uses (D371)", () => {
+  const fiveE = (over = {}) => campaign({ game_system: "D&D 5e", game_system_ref: DND, ...over });
+
+  it("is not asked for a game that isn't D&D 5e", async () => {
+    renderPage();
+    await screen.findByRole("radio", { name: /Levels by XP/ });
+    expect(screen.queryByRole("group", { name: "Rules" })).not.toBeInTheDocument();
+  });
+
+  it("is the 2024 rules until the GM chooses, and says nothing sent changes", async () => {
+    api.fetchCampaign.mockResolvedValue(fiveE());
+    renderPage();
+    expect(await screen.findByRole("radio", { name: /2024 rules/ })).toBeChecked();
+    expect(screen.getByRole("group", { name: "Rules" })).toBeInTheDocument();
+    expect(screen.getByText(/SRD 5\.1\./)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing already on a sheet or in Foundry changes/)).toBeInTheDocument();
+  });
+
+  it("sends the 2014 rules on Save, and opens on them next time", async () => {
+    const user = userEvent.setup();
+    api.fetchCampaign.mockResolvedValue(fiveE());
+    api.updateCampaign.mockImplementation(async (_id, body) => fiveE(body));
+    renderPage();
+    await user.click(await screen.findByRole("radio", { name: /2014 rules/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ dnd5e_rules: "2014" })),
+    );
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /2014 rules/ })).toBeChecked();
+  });
+
+  it("doesn't send it for another system", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
+    expect(api.updateCampaign.mock.calls[0][1]).not.toHaveProperty("dnd5e_rules");
   });
 });
 

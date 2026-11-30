@@ -1014,5 +1014,38 @@
       "text": "Ability Score Improvement or a feat at 4, 8, 12 and 16; an Epic Boon or another feat at 19. +2 to one score or +1 to two; no score above 20."
     }
   ],
-  "imports": {"generic": {"name": "name", "inventory": "inventory", "notes": "notes"}}
+  "imports": {
+    "generic": {"name": "name", "inventory": "inventory", "notes": "notes"},
+    "foundry": {
+      "label": "Foundry VTT (dnd5e)",
+      "lists": {
+        "class": "class",
+        "species": "species",
+        "background": "background",
+        "feats": "feats",
+        "inventory": "inventory",
+        "spells": "spells",
+        "cantrips": "cantrips"
+      },
+      "row_fields": {
+        "class": ["subclass"],
+        "species": [],
+        "background": [],
+        "feats": [],
+        "inventory": ["qty", "equipped", "attuned"],
+        "spells": ["prepared"],
+        "cantrips": []
+      },
+      "kinds": {
+        "class": "class",
+        "species": "ancestry",
+        "background": "background",
+        "feats": "feat",
+        "inventory": "item",
+        "spells": "spell",
+        "cantrips": "spell"
+      },
+      "hot_rows": {"inventory": ["qty"]}
+    }
+  }
 }

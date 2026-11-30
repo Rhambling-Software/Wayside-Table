@@ -33,6 +33,8 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import off_loop
+from app.foundry.adapters import dnd5e_character, pf2e_character
 from app.foundry.adapters import pf2e_character as C
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.campaign_character import CampaignCharacter
@@ -55,15 +57,38 @@ logger = logging.getLogger(__name__)
 #: The first Quest Board module that speaks these frames (D369: a campaign on
 #: an older one is told to update the module; there is no shim).
 CHARACTER_MIN_MODULE = "5.0.0-rc3"
+#: The first that applies a dnd5e character (#1399).
+DND5E_MIN_MODULE = "5.1.0-rc1"
+
+#: The character map of each system Foundry sheets support (#1399): the same
+#: public names in each, picked by the campaign's system.
+MODULES = {"pf2e": pf2e_character, "dnd5e": dnd5e_character}
+MIN_MODULE = {"pf2e": CHARACTER_MIN_MODULE, "dnd5e": DND5E_MIN_MODULE}
 
 SOURCE_TYPE = "character_sheet"
 BUILD_INDEX = 0
 PLAY_INDEX = 1
+#: A linked character's portrait (#1464): a ``set_play`` of its own, so a
+#: picture change never waits behind, or replaces, a hero point reset.
+PICTURE_INDEX = 2
+#: The first module whose ``set_play`` takes a picture.
+PICTURE_MIN_MODULE = "5.1.0-rc1"
+#: The report entry that says a change made in Quest Board is waiting for the
+#: GM to look at Foundry's changes first (D374).
+HELD = "held"
+#: An automatic send waiting for a fresh report of Foundry's build before it
+#: goes (rc2 live check: Foundry reports a build change up to 30 s late, and a
+#: send made on the older report put back what had been deleted).
+VERIFY = "verify"
+#: How long a send waits for that report; after it, the send is held.
+VERIFY_SECONDS = 90
 MAX_WATCHED = 20
 MAX_PLAY_ACTORS = 20
 
 MSG_NO_WORLD = "Pair a Foundry world in Settings first."
-MSG_NOT_PF2E = "Foundry sheets are currently only supported for Pathfinder 2e."
+MSG_NOT_PF2E = (
+    "Foundry sheets are currently only supported for Pathfinder 2e and D&D 5e."
+)
 MSG_OLD_MODULE = "Update the Quest Board module in Foundry to send characters."
 MSG_CHOOSE = "Choose first: which one is right, Quest Board's sheet or Foundry's?"
 MSG_CHOSEN = "That choice is made already."
@@ -99,8 +124,27 @@ def _version_key(version: str) -> tuple:
     return (int(major), int(minor), int(patch), 0 if rc else 1, int(rc or 0))
 
 
-def module_ok(version: str | None) -> bool:
-    return _version_key(version or "") >= _version_key(CHARACTER_MIN_MODULE)
+def module_ok(version: str | None, system_key: str | None = None) -> bool:
+    least = MIN_MODULE.get(system_key or "pf2e", CHARACTER_MIN_MODULE)
+    return _version_key(version or "") >= _version_key(least)
+
+
+def module_for(system_key: str | None):
+    """The character map for a system, or None when it has none."""
+    return MODULES.get(system_key or "")
+
+
+def _payload_module(payload: Any):
+    """The map a command's payload was built with: a dnd5e payload says so,
+    a pf2e one (made before #1399) does not."""
+    system = payload.get("system") if isinstance(payload, dict) else None
+    return MODULES.get(system or "pf2e", pf2e_character)
+
+
+def rules_edition(campaign: Any) -> str:
+    """The D&D rules a campaign plays (D371): ``"2024"`` unless it says
+    ``"2014"``."""
+    return dnd5e_character.rules_of(getattr(campaign, "dnd5e_rules", None))
 
 
 # ── Loading ──────────────────────────────────────────────────────────────────
@@ -132,13 +176,13 @@ async def _ready(db: AsyncSession, campaign_id: uuid.UUID, *, need_module: bool 
     if ready.world is None:
         raise SheetFoundryError(409, MSG_NO_WORLD)
     if (
-        ready.system_key != C.SYSTEM_KEY
-        or getattr(ready.adapter, "system_key", None) != C.SYSTEM_KEY
+        ready.system_key not in MODULES
+        or getattr(ready.adapter, "system_key", None) != ready.system_key
     ):
         raise SheetFoundryError(409, MSG_NOT_PF2E)
     if ready.mismatch:
         raise SheetFoundryError(409, foundry_push._mismatch_message(ready))
-    if need_module and not module_ok(ready.world.module_version):
+    if need_module and not module_ok(ready.world.module_version, ready.system_key):
         raise SheetFoundryError(409, MSG_OLD_MODULE)
     return ready
 
@@ -152,12 +196,14 @@ async def link_for(
 
 
 def _differs(link: FoundryLink | None) -> bool:
-    return (
-        link is not None
-        and link.baseline_hash is not None
-        and link.foundry_build_hash is not None
-        and link.foundry_build_hash != link.baseline_hash
-    )
+    """Foundry's build is not the last one both sides agreed on: the hash of
+    the build moved, or a consumable was added or removed (D374; their counts
+    are play state and never count)."""
+    if link is None or link.baseline_hash is None or link.foundry_build_hash is None:
+        return False
+    if link.foundry_build_hash != link.baseline_hash:
+        return True
+    return pf2e_character.consumables_differ(link.baseline_build, link.foundry_build)
 
 
 def _pending(link: FoundryLink | None) -> bool:
@@ -215,12 +261,23 @@ async def state(
         ready = await _ready(db, campaign_id, need_module=False)
     except SheetFoundryError:
         return {"available": False}
-    old_module = not module_ok(ready.world.module_version)
+    old_module = not module_ok(ready.world.module_version, ready.system_key)
+    C = MODULES[ready.system_key]
     link = await link_for(db, ready.world.id, character.id)
     connected = await _holder(redis, campaign_id)
     waiting = (
         await foundry_push._active_command(
             db, campaign_id, SOURCE_TYPE, character.id, BUILD_INDEX
+        )
+        is not None
+    )
+    # Whether a sheet exists, not only a page (the rc1 live check: a page with
+    # no sheet read as having one, so the choice offered "Use Quest Board's").
+    has_sheet = character.lore_entry_id is not None and (
+        await db.scalar(
+            select(CharacterSheet.id).where(
+                CharacterSheet.lore_entry_id == character.lore_entry_id
+            )
         )
         is not None
     )
@@ -230,12 +287,12 @@ async def state(
         "old_module": old_module,
         "connected": connected,
         "waiting": waiting,
-        "has_sheet": character.lore_entry_id is not None,
+        "has_sheet": has_sheet,
         "linked_actor": character.foundry_document_id is not None,
     }
     if character.foundry_document_id is None:
         out["state"] = "none"
-        out["can_send"] = character.lore_entry_id is not None
+        out["can_send"] = has_sheet
         return out
     if _pending(link) or link is None:
         out["state"] = "pending"
@@ -243,11 +300,14 @@ async def state(
         out["can_send"] = False
         return out
     out["state"] = "differs" if _differs(link) else "linked"
-    out["can_send"] = character.lore_entry_id is not None
+    out["can_send"] = has_sheet
     out["observed_at"] = _iso(link.foundry_build_at)
     out["play_at"] = _iso(link.play_at)
     out["last_pushed_at"] = _iso(link.last_pushed_at)
     out["report"] = list(link.report or [])[:40]
+    out["held"] = (out["state"] == "differs" and _is_held(link)) or _verify_expired(
+        link, utcnow()
+    )
     out["controls_locked"] = bool(connected)
     if out["state"] == "differs":
         lines = C.diff_lines(link.baseline_build or {}, link.foundry_build or {})
@@ -289,7 +349,12 @@ def summarise(lines: list[dict[str, Any]]) -> list[str]:
     )
     if gear:
         out.append(f"{gear} item added" if gear == 1 else f"{gear} items added")
-    ranks = sum(1 for x in lines if x["kind"] == "value" and ".rank" in x["path"])
+    ranks = sum(
+        1
+        for x in lines
+        if x["kind"] == "value"
+        and (".rank" in x["path"] or str(x["path"]).endswith(".prof"))
+    )
     if ranks:
         out.append(
             f"{ranks} proficiency changed"
@@ -306,7 +371,7 @@ def summarise(lines: list[dict[str, Any]]) -> list[str]:
 
 
 async def _compendium_refs(
-    db: AsyncSession, ctx: S.Ctx, entries: list[dict]
+    db: AsyncSession, ctx: S.Ctx, entries: list[dict], C=pf2e_character
 ) -> dict[str, dict[str, Any]]:
     """Each row's rules record → ``{compendium, foundry_type}``."""
     ids = {
@@ -318,19 +383,22 @@ async def _compendium_refs(
     out: dict[str, dict[str, Any]] = {}
     if not ids:
         return out
-    for rid, source_ref, extra in await db.execute(
+    for rid, rname, source_ref, extra in await db.execute(
         select(
-            ReferenceEntry.id, ReferenceEntry.source_ref, ReferenceEntry.extra
+            ReferenceEntry.id,
+            ReferenceEntry.name,
+            ReferenceEntry.source_ref,
+            ReferenceEntry.extra,
         ).where(ReferenceEntry.id.in_(ids))
     ):
         comp = C.compendium_for_item(source_ref)
         ftype = (extra or {}).get("foundry_type")
-        out[str(rid)] = {"compendium": comp, "foundry_type": ftype}
+        out[str(rid)] = {"compendium": comp, "foundry_type": ftype, "name": rname}
     return out
 
 
 async def _single_refs(
-    db: AsyncSession, ctx: S.Ctx, data: dict[str, Any]
+    db: AsyncSession, ctx: S.Ctx, data: dict[str, Any], C=pf2e_character
 ) -> dict[str, dict[str, str] | None]:
     """The compendium reference of the sheet's class, ancestry, heritage,
     background and deity, found by name among the campaign's rules."""
@@ -365,10 +433,11 @@ async def _payload(
     *,
     create: bool,
     manual: bool,
+    C=pf2e_character,
 ) -> dict[str, Any]:
     sheet = ctx.sheet
     entries = [dict(r) for r in (sheet.entries or []) if isinstance(r, dict)]
-    refs = await _compendium_refs(db, ctx, entries)
+    refs = await _compendium_refs(db, ctx, entries, C)
     rows = []
     for r in entries:
         ref = refs.get(str((r.get("ref") or {}).get("entry_id")), {})
@@ -376,7 +445,9 @@ async def _payload(
             {
                 "id": r.get("id"),
                 "field": r.get("field"),
-                "name": r.get("name"),
+                # A row linked to a rules record keeps no name of its own
+                # when it is the record's: the record's is the row's.
+                "name": r.get("name") or ref.get("name"),
                 "fields": r.get("fields") or {},
                 "runes": ((r.get("overrides") or {}).get("runes") or None),
                 "compendium": ref.get("compendium"),
@@ -384,16 +455,25 @@ async def _payload(
             }
         )
     data = dict(sheet.data or {})
-    payload = C.character_payload(
-        link=str(link_uuid),
-        data=data,
-        rows=rows,
-        singles=await _single_refs(db, ctx, data),
-        create=create,
-        manual=manual,
-    )
+    if C is pf2e_character:
+        payload = C.character_payload(
+            link=str(link_uuid),
+            data=data,
+            rows=rows,
+            singles=await _single_refs(db, ctx, data, C),
+            create=create,
+            manual=manual,
+        )
+    else:
+        payload = C.character_payload(
+            link=str(link_uuid),
+            data=data,
+            rows=rows,
+            create=create,
+            rules=rules_edition(ctx.campaign),
+        )
     # What the module reads back for the result: the server's own paths.
-    payload["read"] = C.Pf2eCharacter.build_request()
+    payload["read"] = C.build_request()
     return payload
 
 
@@ -406,7 +486,9 @@ def push_hash(payload: dict[str, Any]) -> str:
     """The build a payload carries, for the unchanged short circuit. The same
     for the payload checked before a send and the one stored on its command
     (#1447: the stored one carried ``document_id`` and never matched)."""
-    return C.payload_hash({k: v for k, v in payload.items() if k not in PER_SEND_KEYS})
+    return pf2e_character.payload_hash(
+        {k: v for k, v in payload.items() if k not in PER_SEND_KEYS}
+    )
 
 
 async def send(
@@ -430,19 +512,56 @@ async def send(
     if ctx is None or not ctx.access.can_edit:
         raise SheetFoundryError(409, MSG_NO_SHEET)
     link = await link_for(db, ready.world.id, character.id)
+    return await _queue_build(
+        db, redis, ready, character, ctx, link, user, force=force, now=now
+    )
+
+
+async def _queue_build(
+    db: AsyncSession,
+    redis,
+    ready,
+    character: CampaignCharacter,
+    ctx: S.Ctx,
+    link: FoundryLink | None,
+    user: User,
+    *,
+    force: bool,
+    now: datetime,
+    auto: bool = False,
+) -> dict[str, Any]:
+    """What Send to Foundry and the automatic send share (#1464). An automatic
+    send folds into a command still waiting for the world (``coalesced``), and
+    says ``busy`` while one is with Foundry, so the caller can try later."""
+    campaign_id = character.campaign_id
     delivery = "now" if await _holder(redis, campaign_id) else "waiting"
     existing = await foundry_push._active_command(
         db, campaign_id, SOURCE_TYPE, character.id, BUILD_INDEX
     )
-    if existing is not None:
+    if existing is not None and not auto:
         return {"command": existing, "delivery": delivery, "created": False}
+    if existing is not None and existing.status != "queued":
+        return {"command": existing, "delivery": "busy", "created": False}
     create = character.foundry_document_id is None
     if not create and (link is None or _pending(link)):
         raise SheetFoundryError(409, MSG_CHOOSE)
     link_uuid = link.id if link is not None else uuid.uuid4()
     manual = bool(((link.foundry_build or {}) if link else {}).get("manual"))
-    payload = await _payload(db, ctx, link_uuid, create=create, manual=manual)
+    payload = await _payload(
+        db, ctx, link_uuid, create=create, manual=manual, C=MODULES[ready.system_key]
+    )
     digest = push_hash(payload)
+    if existing is not None:
+        # Still waiting for the world: the newer build replaces it.
+        if push_hash(existing.payload or {}) != digest:
+            if existing.kind == "update_character":
+                payload["document_id"] = character.foundry_document_id
+            existing.payload = payload
+            existing.label = str(
+                ctx.sheet.data.get("name") or character.name or "Unnamed"
+            )[:200]
+            await _commit_one(db)
+        return {"command": existing, "delivery": "coalesced", "created": False}
     if link is not None and not force and not create and link.last_push_hash == digest:
         return {"command": None, "delivery": "unchanged", "created": False}
     if create:
@@ -471,10 +590,362 @@ async def send(
     if link is not None:
         # The last send's report is about that send: a new one starts clean, so
         # the strip never names as missing what this one may bring (#1443).
+        # That also ends a wait (D374): Send again is the GM's answer.
         link.report = []
     await _commit_one(db)
     await foundry_push.publish_nudge(redis, campaign_id)
     return {"command": command, "delivery": delivery, "created": True}
+
+
+# ── What goes by itself (#1464, D374) ────────────────────────────────────────
+
+
+def _is_held(link: FoundryLink | None) -> bool:
+    return link is not None and any(
+        isinstance(r, dict) and r.get("kind") == HELD for r in (link.report or [])
+    )
+
+
+def _hold(link: FoundryLink, sheet_id=None, author_id=None) -> None:
+    """Hold an automatic send for the GM (D374). The marker remembers which
+    sheet waits and whose change it is, so that when Foundry's difference goes
+    away by itself (rc5 live check: the items picked up were removed again) the
+    waiting send is released instead of silently dropped."""
+    rest = [
+        r
+        for r in (link.report or [])
+        if not (isinstance(r, dict) and r.get("kind") == HELD)
+    ]
+    prior = _held_marker(link) or {}
+    marker = {"kind": HELD}
+    sheet = str(sheet_id) if sheet_id else prior.get("sheet")
+    author = str(author_id) if author_id else prior.get("author")
+    if sheet:
+        marker["sheet"] = sheet
+    if author:
+        marker["author"] = author
+    link.report = [*rest, marker]
+
+
+def _held_marker(link: FoundryLink | None) -> dict | None:
+    for r in (link.report if link is not None else None) or []:
+        if isinstance(r, dict) and r.get("kind") == HELD:
+            return r
+    return None
+
+
+def _unhold(link: FoundryLink) -> None:
+    if _is_held(link):
+        link.report = [
+            r
+            for r in (link.report or [])
+            if not (isinstance(r, dict) and r.get("kind") == HELD)
+        ]
+
+
+def _verifying(link: FoundryLink | None) -> dict | None:
+    for r in (link.report if link is not None else None) or []:
+        if isinstance(r, dict) and r.get("kind") == VERIFY:
+            return r
+    return None
+
+
+def _verify_expired_at(marker: dict, now: datetime) -> bool:
+    try:
+        at = datetime.fromisoformat(str(marker.get("at")))
+    except ValueError:
+        return True
+    return now - at > timedelta(seconds=VERIFY_SECONDS)
+
+
+def _verify_expired(link: FoundryLink | None, now: datetime) -> bool:
+    """A send asked for a fresh report and none came in time: it is held."""
+    marker = _verifying(link)
+    return marker is not None and _verify_expired_at(marker, now)
+
+
+def _set_verifying(link: FoundryLink, sheet_id, author_id, now: datetime) -> None:
+    rest = [
+        r
+        for r in (link.report or [])
+        if not (isinstance(r, dict) and r.get("kind") == VERIFY)
+    ]
+    link.report = [
+        *rest,
+        {
+            "kind": VERIFY,
+            "sheet": str(sheet_id),
+            "author": str(author_id) if author_id else None,
+            "at": now.isoformat(),
+        },
+    ]
+
+
+def _clear_verifying(link: FoundryLink) -> dict | None:
+    marker = _verifying(link)
+    if marker is not None:
+        link.report = [r for r in (link.report or []) if r is not marker]
+    return marker
+
+
+async def _ask_for_build(redis, campaign_id: uuid.UUID) -> bool:
+    """Ask the holder for a fresh report of every watched character (the same
+    note a Refresh leaves: the module sends each build at once, without its
+    30 s quiet time). False if the note could not be left."""
+    from app.services import foundry_members
+
+    try:
+        await foundry_members.ask_for_actors(redis, campaign_id)
+    except Exception:  # noqa: BLE001 - then the send is held, never sent stale
+        logger.warning("Foundry sheets: a fresh build could not be asked for")
+        return False
+    return True
+
+
+async def _linked_character(
+    db: AsyncSession, lore_entry_id: uuid.UUID | None
+) -> CampaignCharacter | None:
+    if lore_entry_id is None:
+        return None
+    return await db.scalar(
+        select(CampaignCharacter).where(
+            CampaignCharacter.lore_entry_id == lore_entry_id
+        )
+    )
+
+
+async def auto_send(
+    db: AsyncSession,
+    redis,
+    sheet_id: uuid.UUID,
+    author_id: uuid.UUID | None,
+    *,
+    now: datetime | None = None,
+    verified: bool = False,
+) -> str:
+    """A new sheet version, after its commit: send the build as Send to Foundry
+    would, for a character that is linked and chosen. Returns what happened
+    (for the log and the tests): ``queued``, ``coalesced``, ``unchanged``,
+    ``held`` (Foundry has changes nobody has looked at, D374), ``verifying``
+    (a fresh report of Foundry's build was asked for; it decides, in
+    :func:`store_build`), ``busy`` (a send is with Foundry now), or why
+    nothing applies.
+
+    With a GM's world open, a send never goes on a report that may be stale:
+    Foundry reports a build change only after 30 s of quiet, so the world is
+    asked for a fresh one first (*verified* is the second call, made when it
+    has come and still matches)."""
+    now = now or utcnow()
+    sheet = await db.get(CharacterSheet, sheet_id)
+    if sheet is None:
+        return "no_sheet"
+    character = await _linked_character(db, sheet.lore_entry_id)
+    if character is None or character.foundry_document_id is None:
+        # Never a first send by itself: making an actor is the GM's call.
+        return "not_linked"
+    try:
+        ready = await _ready(db, character.campaign_id)
+    except SheetFoundryError:
+        return "not_ready"
+    link = await link_for(db, ready.world.id, character.id)
+    if link is None or _pending(link):
+        return "pending"
+    if _differs(link):
+        _clear_verifying(link)
+        _hold(link, sheet_id, author_id)
+        await db.commit()
+        return "held"
+    user = await db.get(User, author_id) if author_id is not None else None
+    if user is None:
+        return "no_author"
+    ctx = await _open_ctx(db, character.campaign_id, character, user)
+    if ctx is None or not ctx.access.can_edit:
+        return "no_access"
+    if await _already_pushed(db, ready, character, ctx, link):
+        # Nothing newer than what Foundry was last sent: no fresh report needed
+        # (the convergence check after every result lands here, rc3 check).
+        if _clear_verifying(link) is not None:
+            await db.commit()
+        return "unchanged"
+    if verified:
+        _clear_verifying(link)
+    elif await _holder(redis, character.campaign_id):
+        _set_verifying(link, sheet_id, author_id, now)
+        await db.commit()
+        if not await _ask_for_build(redis, character.campaign_id):
+            _clear_verifying(link)
+            _hold(link, sheet_id, author_id)
+            await db.commit()
+            return "held"
+        return "verifying"
+    try:
+        out = await _queue_build(
+            db,
+            redis,
+            ready,
+            character,
+            ctx,
+            link,
+            user,
+            force=False,
+            now=now,
+            auto=True,
+        )
+    except SheetFoundryError as err:
+        logger.info("Foundry automatic send not made: %s", err.detail)
+        return "refused"
+    if out["delivery"] in ("busy", "coalesced", "unchanged"):
+        return out["delivery"]
+    return "queued"
+
+
+async def _already_pushed(
+    db: AsyncSession,
+    ready,
+    character: CampaignCharacter,
+    ctx: S.Ctx,
+    link: FoundryLink,
+) -> bool:
+    """The sheet as it is now is what Foundry was last sent, and no send of it
+    is waiting or with Foundry. The same digest :func:`_queue_build` compares."""
+    if link.last_push_hash is None or character.foundry_document_id is None:
+        return False
+    if await foundry_push._active_command(
+        db, character.campaign_id, SOURCE_TYPE, character.id, BUILD_INDEX
+    ):
+        return False
+    manual = bool((link.foundry_build or {}).get("manual"))
+    payload = await _payload(
+        db, ctx, link.id, create=False, manual=manual, C=MODULES[ready.system_key]
+    )
+    return push_hash(payload) == link.last_push_hash
+
+
+def _from_foundry(entry: LoreEntry, world: Any) -> bool:
+    """The page's picture was brought in from this world (#1428): its source
+    address is on the world's own origin."""
+    from urllib.parse import urlsplit
+
+    source = getattr(entry, "image_source_url", None)
+    origin = getattr(world, "origin", None)
+    if not source or not origin:
+        return False
+    a, b = urlsplit(source), urlsplit(origin)
+    return bool(a.netloc) and (a.scheme, a.netloc.lower()) == (
+        b.scheme,
+        b.netloc.lower(),
+    )
+
+
+def _is_picture(payload: Any) -> bool:
+    return isinstance(payload, dict) and "picture" in payload
+
+
+def _is_hero_reset(row: Any) -> bool:
+    """The session-start hero point reset (D209): the one ``set_play`` tied to a
+    session, queued at ``PLAY_INDEX`` with a ``session_id``. Only it may go
+    stale."""
+    payload = row.payload if isinstance(row.payload, dict) else {}
+    return (
+        row.kind == "set_play"
+        and getattr(row, "source_index", None) == PLAY_INDEX
+        and "session_id" in payload
+        and "picture" not in payload
+        and "ledger" not in payload
+    )
+
+
+async def auto_picture(
+    db: AsyncSession,
+    redis,
+    entry_id: uuid.UUID,
+    author_id: uuid.UUID | None = None,
+    *,
+    now: datetime | None = None,
+) -> str:
+    """A character page's picture changed: its linked actor's portrait and
+    token follow. A removed picture sends nothing (Foundry keeps its own), and
+    a picture that came from Foundry is never sent back.
+
+    Only a picture set by someone who may edit the character (its player, a
+    GM) goes: the same gate as the automatic send, checked against whoever
+    set the picture as it is now (``image_added_by_id``). A wiki editor who
+    isn't one changes the page, not Foundry; a change nobody is known to
+    have made sends nothing; a change already replaced by another is
+    ``superseded``."""
+    from app.foundry.adapters.pf2e import safe_img
+
+    now = now or utcnow()
+    entry = await db.get(LoreEntry, entry_id)
+    if entry is None or getattr(entry, "deleted_at", None) is not None:
+        return "no_page"
+    if not entry.image_url:
+        return "removed"
+    character = await _linked_character(db, entry.id)
+    if character is None or character.foundry_document_id is None:
+        return "not_linked"
+    try:
+        ready = await _ready(db, character.campaign_id, need_module=False)
+    except SheetFoundryError:
+        return "not_ready"
+    if _version_key(ready.world.module_version or "") < _version_key(
+        PICTURE_MIN_MODULE
+    ):
+        return "old_module"
+    link = await link_for(db, ready.world.id, character.id)
+    if link is None or _pending(link):
+        return "pending"
+    if _from_foundry(entry, ready.world):
+        return "from_foundry"
+    # The decision is about the picture as it is now, and whoever set *it*:
+    # if someone else has replaced it since this change, that change's own
+    # run decides, and this one sends nothing.
+    setter = getattr(entry, "image_added_by_id", None)
+    if author_id is not None and setter != author_id:
+        return "superseded"
+    user = await db.get(User, setter) if setter is not None else None
+    if user is None:
+        return "no_author"
+    ctx = await _open_ctx(db, character.campaign_id, character, user)
+    if ctx is None or not ctx.access.can_edit:
+        return "no_access"
+    img, own = foundry_push._page_picture(entry)
+    if not own:
+        img = safe_img(img)
+    if not img:
+        return "no_picture"
+    payload = {
+        "document_id": character.foundry_document_id,
+        "values": [],
+        "picture": {"img": img},
+    }
+    existing = await foundry_push._active_command(
+        db, character.campaign_id, SOURCE_TYPE, character.id, PICTURE_INDEX
+    )
+    if existing is not None:
+        if existing.status != "queued":
+            return "busy"
+        existing.payload = payload
+        await _commit_one(db)
+        return "coalesced"
+    db.add(
+        FoundryCommand(
+            campaign_id=character.campaign_id,
+            kind="set_play",
+            payload=payload,
+            source_type=SOURCE_TYPE,
+            source_id=character.id,
+            source_index=PICTURE_INDEX,
+            link_id=link.id,
+            label=character.name[:200],
+            status="queued",
+            created_at=now,
+            expires_at=now + foundry_push.COMMAND_LIFETIME,
+        )
+    )
+    await _commit_one(db)
+    await foundry_push.publish_nudge(redis, character.campaign_id)
+    return "queued"
 
 
 async def _commit_one(db: AsyncSession) -> None:
@@ -499,6 +970,7 @@ def _report(
     seen: dict[str, Any],
     *,
     not_found: Any = None,
+    other_edition: Any = None,
 ) -> list[dict]:
     """What the page says after a send. ``skipped``: rows that never left
     (nothing to look them up by) and rows Foundry's compendium did not have
@@ -533,6 +1005,27 @@ def _report(
     for note in ((seen or {}).get("notes") or [])[:10]:
         if isinstance(note, str) and "second or an item" in note:
             lines.append({"kind": "note", "text": note[:160]})
+    # dnd5e (#1399): what the module found only in the other rules edition
+    # (D371), and the levels whose hit points were the class's average (D372).
+    if isinstance(other_edition, list) and other_edition:
+        names = [
+            clean
+            for n in other_edition[:MISSING_MAX]
+            if isinstance(n, str) and (clean := " ".join(n.split())[:100])
+        ]
+        if names:
+            lines.append(
+                {
+                    "kind": "other_edition",
+                    "rules": "2014" if payload.get("rules") == "2024" else "2024",
+                    "names": list(dict.fromkeys(names)),
+                }
+            )
+    for note in payload.get("report_notes") or []:
+        if isinstance(note, dict) and note.get("kind") == "hp_average":
+            levels = [lv for lv in note.get("levels") or [] if isinstance(lv, int)]
+            if levels:
+                lines.append({"kind": "hp_average", "levels": levels[:20]})
     return lines[:40]
 
 
@@ -554,6 +1047,7 @@ async def on_result(
             character.foundry_document_id = result["document_id"]
             character.foundry_link_source = "sent"
     link.last_push_hash = push_hash(cmd.payload)
+    C = _payload_module(cmd.payload)
     build = result.get("build")
     projection = None
     if isinstance(build, dict):
@@ -576,27 +1070,50 @@ async def on_result(
                 CharacterSheet.lore_entry_id == character.lore_entry_id
             )
         )
+    # A send finishing must not end another one's wait: an automatic send
+    # saved while this one was with Foundry left its marker here, and the
+    # fresh report it asked for releases it (rc3 live check: a level-up saved
+    # during another send was lost when this report replaced the marker).
+    waiting = _verifying(link)
     link.report = _report(
         cmd.payload,
         dict(sheet.data or {}) if sheet else {},
         projection or {},
         not_found=result.get("missing"),
+        other_edition=result.get("other_edition"),
     )
+    if waiting is not None:
+        link.report = [*link.report, waiting]
+    # Convergence: if the sheet has moved on since this command was built, one
+    # more automatic send follows. It ends at "unchanged" when it hasn't, so it
+    # never loops; a failed command never gets here.
+    if (
+        sheet is not None
+        and cmd.created_by_user_id is not None
+        and not _pending(link)
+        and not _is_held(link)
+    ):
+        from app.services import foundry_autosend
+
+        foundry_autosend.note_followup(db, sheet.id, cmd.created_by_user_id)
 
 
 # ── What the module reports ──────────────────────────────────────────────────
 
 
-def watch_frame(adapter_ready: bool, actor_ids: list[str]) -> dict[str, Any] | None:
+def watch_frame(
+    adapter_ready: bool, actor_ids: list[str], system_key: str = "pf2e"
+) -> dict[str, Any] | None:
     """The ``watch`` request: the linked actors and the paths to read."""
-    if not adapter_ready or not actor_ids:
+    C = module_for(system_key)
+    if not adapter_ready or not actor_ids or C is None:
         return None
     return {
         "type": "request",
         "name": "watch",
         "actors": [{"id": i} for i in actor_ids[:MAX_WATCHED]],
-        "play": C.Pf2eCharacter.watch_request(),
-        "build": C.Pf2eCharacter.build_request(),
+        "play": C.watch_request(),
+        "build": C.build_request(),
     }
 
 
@@ -631,9 +1148,13 @@ async def store_build(
     world_id: uuid.UUID,
     data: Any,
     now: datetime,
+    system_key: str = "pf2e",
 ) -> bool:
     """A ``character_build`` event: keep the observed build of a linked
     character. True when stored. Never changes the sheet."""
+    C = module_for(system_key)
+    if C is None:
+        return False
     if not isinstance(data, dict) or not isinstance(data.get("actor"), dict):
         return False
     character = await _character_by_actor(db, campaign_id, data.get("id"))
@@ -660,7 +1181,43 @@ async def store_build(
     link.foundry_build = projection
     link.foundry_build_hash = digest
     link.foundry_build_at = now
+    marker = _clear_verifying(link) if not _pending(link) else None
+    release = None
+    if marker is not None:
+        # The fresh report a waiting automatic send asked for: it goes only if
+        # Foundry's build still matches the one both sides agreed on, and in
+        # time; otherwise the send is held for the GM (D374).
+        if _differs(link) or _verify_expired_at(marker, now):
+            _hold(link, marker.get("sheet"), marker.get("author"))
+        else:
+            release = (marker.get("sheet"), marker.get("author"))
+    elif not _pending(link) and _is_held(link) and not _differs(link):
+        # Foundry's difference went away by itself (what was picked up was
+        # removed again): nothing is left for the GM to look at, so the send
+        # that waited goes, through the same checked path as any release.
+        held = _held_marker(link) or {}
+        _unhold(link)
+        if held.get("sheet") and held.get("author"):
+            release = (held["sheet"], held["author"])
     await db.flush()
+    if not _pending(link):
+        # The party ledger follows what Foundry reports (#1464, D374): coins it
+        # changed become ledger entries, items it shows become suggestions.
+        from app.services import foundry_ledger
+
+        try:
+            async with db.begin_nested():
+                await foundry_ledger.observe(
+                    db, character, link, data["actor"], system_key, now
+                )
+        except Exception:  # noqa: BLE001 - the build is stored all the same
+            logger.warning("Foundry ledger: a report could not be compared")
+    if release is not None:
+        # Noted last: the ledger's savepoint above ends with session events
+        # that would forget anything noted before it.
+        from app.services import foundry_autosend
+
+        foundry_autosend.note_verified(db, *release)
     return True
 
 
@@ -673,11 +1230,23 @@ def _cur(res: dict, path: str) -> Any:
 
 
 def play_ops(
-    ctx: S.Ctx, sheet: CharacterSheet, play: dict[str, Any], values: dict[str, Any]
+    ctx: S.Ctx,
+    sheet: CharacterSheet,
+    play: dict[str, Any],
+    values: dict[str, Any],
+    tracks: dict[str, int] | None = None,
+    *,
+    in_step: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     """The ops that bring the sheet's hot half to *play*, only where it
     differs, and the new ``hp`` resource when it differs (written directly: its
-    bound is Foundry's maximum as well as the sheet's)."""
+    bound is Foundry's maximum as well as the sheet's).
+
+    *in_step*: Foundry's build is the one both sides last agreed on, so its
+    maximum is the character's (D367: Foundry owns hit points) and bounds the
+    current; the sheet's own can be wrong, as when a campaign has no rules
+    pack to give the class a hit die (rc1 live check: 20 / 37 read as 16).
+    Out of step, the sheet's maximum bounds it instead (#1443)."""
     res = sheet.resources or {}
     fields = ctx.fields
     ops: list[dict[str, Any]] = []
@@ -696,7 +1265,12 @@ def play_ops(
     resource("focus", play.get("focus"))
     for slot, left in (play.get("slots") or {}).items():
         resource(f"slots.{slot}.left", left)
-    for track in C.TRACKS:
+    # dnd5e (#1399): spell and pact slots by sheet path, only where the sheet
+    # has slots of that level (a hidden resource is never written).
+    for path, left in (play.get("resources") or {}).items():
+        if isinstance(path, str) and (values.get(f"{path}.max") or 0) > 0:
+            resource(path, left)
+    for track in tracks if tracks is not None else C.TRACKS:
         spec = fields.get(track) or {}
         if spec.get("type") != "track":
             continue
@@ -721,7 +1295,10 @@ def play_ops(
         # The sheet's own maximum bounds it: Foundry's can be another level's
         # (a level-up not brought in yet), and 71 / 68 reads as broken (#1443).
         sheet_max = values.get("hp.max")
-        if isinstance(sheet_max, (int, float)) and sheet_max > 0:
+        foundry_max = hp.get("max")
+        if in_step and isinstance(foundry_max, (int, float)) and foundry_max > 0:
+            mx = foundry_max
+        elif isinstance(sheet_max, (int, float)) and sheet_max > 0:
             mx = sheet_max
         else:
             mx = max(
@@ -794,10 +1371,14 @@ async def apply_play(
     world_id: uuid.UUID,
     data: Any,
     now: datetime,
+    system_key: str = "pf2e",
 ) -> tuple[int, int]:
     """A ``character_play`` event: each linked, chosen character's hot half
     brought to what Foundry says. Returns ``(received, written)``. No
     version; ``resources_rev`` bumps only when something changed."""
+    C = module_for(system_key)
+    if C is None:
+        return 0, 0
     if not isinstance(data, dict) or not isinstance(data.get("actors"), list):
         return 0, 0
     received = written = 0
@@ -826,7 +1407,7 @@ async def apply_play(
         try:
             async with db.begin_nested():
                 if await _write_play(
-                    db, campaign_id, sheet, character, item["actor"], link, now
+                    db, campaign_id, sheet, character, item["actor"], link, now, C
                 ):
                     written += 1
         except Exception as exc:  # noqa: BLE001 - one bad actor never costs the batch
@@ -849,7 +1430,9 @@ def has_hit_points(play: dict[str, Any]) -> bool:
     return isinstance(mx, (int, float)) and mx > 0
 
 
-async def _write_play(db, campaign_id, sheet, character, actor, link, now) -> bool:
+async def _write_play(
+    db, campaign_id, sheet, character, actor, link, now, C=pf2e_character
+) -> bool:
     from app.models.campaign import Campaign
 
     campaign = await db.get(Campaign, campaign_id)
@@ -881,7 +1464,9 @@ async def _write_play(db, campaign_id, sheet, character, actor, link, now) -> bo
         return False
     resolved = await S.resolve_entries(db, campaign_id, sheet.entries or [])
     values = S.run(ctx, S._state(sheet), resolved).get("values") or {}
-    ops, hp_new = play_ops(ctx, sheet, play, values)
+    ops, hp_new = play_ops(
+        ctx, sheet, play, values, tracks=C.TRACKS, in_step=not _differs(link)
+    )
     ops += row_ops(ctx, sheet, play)
     link.play_at = now
     if hp_new is not None:
@@ -988,6 +1573,20 @@ def changed_since(
             if isinstance(r, dict) and C.norm_name(str(r.get("name") or "")) not in had
         ]
         out["extras"] = extras
+    # A consumable Foundry no longer carries is removed from the sheet too
+    # (D374): presence is build, only the count is play state.
+    still = {
+        C.norm_name(str(r.get("name") or ""))
+        for r in ((projection.get("extras") or {}).get("consumables") or [])
+        if isinstance(r, dict)
+    }
+    dropped = [
+        r
+        for r in ((baseline.get("extras") or {}).get("consumables") or [])
+        if isinstance(r, dict) and C.norm_name(str(r.get("name") or "")) not in still
+    ]
+    if dropped:
+        gone["inventory"] = list(gone.get("inventory") or []) + dropped
     return out, {"lists": gone}
 
 
@@ -1079,8 +1678,10 @@ async def choose(
     ctx = await _open_ctx(db, campaign_id, character, user)
     if ctx is None or not ctx.access.can_edit:
         raise SheetFoundryError(409, MSG_NO_SHEET)
+    C = MODULES[ready.system_key]
+    preview = what_a_send_changes if C is pf2e_character else C.what_a_send_changes
     sheet_p = C.sheet_projection(ctx.sheet.data or {}, ctx.sheet.entries or [])
-    lines, notes = what_a_send_changes(
+    lines, notes = preview(
         C.diff_lines(link.foundry_build or {}, sheet_p), link.foundry_build or {}
     )
     if not confirm:
@@ -1094,7 +1695,7 @@ async def choose(
     # Queue the update with adopt: the module may update an actor that carries
     # no Quest Board flag, only when told to and only a character.
     await _ready(db, campaign_id)
-    payload = await _payload(db, ctx, link.id, create=False, manual=False)
+    payload = await _payload(db, ctx, link.id, create=False, manual=False, C=C)
     payload["document_id"] = character.foundry_document_id
     payload["adopt"] = True
     existing = await foundry_push._active_command(
@@ -1172,10 +1773,25 @@ async def _read_in(
         link.baseline_build = link.foundry_build
         link.baseline_hash = link.foundry_build_hash
         link.foundry_build_at = link.foundry_build_at or utcnow()
-        if out.get("character_id") and character.lore_entry_id is None:
-            pass
+        was_held = _is_held(link)
+        _unhold(link)
+        sheet_id = mapping_ctx.sheet.id if mapping_ctx is not None else None
         await db.commit()
+        if was_held and sheet_id is not None:
+            # D374: Foundry's changes are on the sheet now, so the change made
+            # here that waited for them goes (the unchanged check still holds).
+            await off_loop(_queue_auto_send, sheet_id, user.id)
     return out
+
+
+def _queue_auto_send(sheet_id: uuid.UUID, author_id: uuid.UUID) -> None:
+    """Publishes: call it through ``off_loop`` (#841)."""
+    try:
+        from app.tasks import foundry_tasks
+
+        foundry_tasks.auto_send_sheet.delay(str(sheet_id), str(author_id))
+    except Exception:  # noqa: BLE001 - Send again still works
+        logger.warning("Foundry automatic send could not be queued")
 
 
 async def diff(
@@ -1185,6 +1801,7 @@ async def diff(
     if not await _may(db, campaign_id, character, user):
         raise SheetFoundryError(403, MSG_NOT_YOURS)
     _ready_, link = await _link_checked(db, campaign_id, character)
+    C = module_for(getattr(_ready_, "system_key", None)) or pf2e_character
     lines = C.diff_lines(link.baseline_build or {}, link.foundry_build or {})
     return {
         "hash": link.foundry_build_hash,
@@ -1307,7 +1924,9 @@ async def drop_stale_resets(
 
     keep = []
     for row in claimed:
-        if row.kind != "set_play":
+        if not _is_hero_reset(row):
+            # Only the session-start hero point reset belongs to a session. A
+            # portrait, a ledger change (#1464) or anything else is never stale.
             keep.append(row)
             continue
         raw = (
