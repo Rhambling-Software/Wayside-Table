@@ -35,6 +35,10 @@ Three flows, all for a character whose Foundry link is chosen (not pending):
      "coins_cp": 1200,           # the same, in copper
      "expected_cp": 1200,        # what the ledger expects Foundry to hold
      "outbox_cp": 0,             # gold waiting to be sent, signed copper
+     "outbox_entries": {id: cp}, # the same, per ledger line
+     "refused": {id: cp},        # what Foundry refused, per ledger line: it
+                                 # was never applied, so removing that line
+                                 # later sends nothing (rc2 live check)
      "prefer": "gp",             # the coin the last movement was in
      "loot_dirty": false,        # this character's ledger items changed
      "loot_sent": {entry id: qty},
@@ -76,6 +80,7 @@ DESC_OPENING = "Matched to Foundry's coins when linked"
 
 MAX_LOOT = 100
 MAX_LOOT_FAILURES = 3
+MAX_REFUSED = 200
 MAX_SUGGESTIONS = 200
 
 MSG_NOT_FOUND = "That suggestion isn't there any more."
@@ -221,7 +226,26 @@ async def note_gold(db: AsyncSession, entry: GoldLedgerEntry, sign: int) -> None
         state = _state(link)
         if not cp or state.get("expected_cp") is None:
             return
-        state["outbox_cp"] = int(state.get("outbox_cp") or 0) + sign * cp
+        delta = sign * cp
+        key = str(entry.id)
+        refused = dict(state.get("refused") or {})
+        if key in refused:
+            # Foundry never took this line's change: removing (or bringing
+            # back) the line settles against that, and nothing is sent for it.
+            rest = int(refused[key]) + delta
+            if rest:
+                refused[key] = rest
+            else:
+                refused.pop(key)
+            state["refused"] = refused
+            _save(link, state)
+            return
+        state["outbox_cp"] = int(state.get("outbox_cp") or 0) + delta
+        entries = dict(state.get("outbox_entries") or {})
+        entries[key] = int(entries.get(key) or 0) + delta
+        if not entries[key]:
+            entries.pop(key)
+        state["outbox_entries"] = entries
         state["prefer"] = coin_of(entry.currency) or "gp"
         _save(link, state)
         _mark(db, character.id)
@@ -344,7 +368,7 @@ async def flush(
         }
     )
     ledger = dict(payload.get("ledger") or {"system": ready.system_key})
-    if outbox:
+    if outbox or state.get("outbox_entries"):
         total = int(ledger.get("coins_cp") or 0) + outbox
         prefer = state.get("prefer") or "gp"
         ledger.pop("coins", None)
@@ -352,9 +376,26 @@ async def flush(
         if total:
             ledger["coins_cp"] = total
             ledger["coins"] = L.split_cp(ready.system_key, total, prefer)
+        # Which ledger lines the coins came from, so a refusal is kept per
+        # line (``on_result``). Not read by the module.
+        carried = dict(ledger.get("gold_entries") or {})
+        for key, cp in (state.get("outbox_entries") or {}).items():
+            carried[key] = int(carried.get(key) or 0) + int(cp)
+            if not carried[key]:
+                carried.pop(key)
+        ledger.pop("gold_entries", None)
+        if carried and total:
+            ledger["gold_entries"] = carried
         state["outbox_cp"] = 0
+        state["outbox_entries"] = {}
     if dirty:
-        ledger["loot"] = await _loot_payload(db, character, ready.system_key, state)
+        loot = await _loot_payload(db, character, ready.system_key, state)
+        # Nothing held and nothing ever applied: there is nothing for Foundry
+        # to add or take away (a failed add whose line was then removed).
+        if loot["entries"] or state.get("loot_sent"):
+            ledger["loot"] = loot
+        else:
+            ledger.pop("loot", None)
         state["loot_dirty"] = False
     _save(link, state)
     if "coins" not in ledger and "loot" not in ledger:
@@ -413,10 +454,24 @@ async def on_result(
         return
     ledger = (cmd.payload or {}).get("ledger") or {}
     state = _state(link)
+    carried = ledger.get("gold_entries")
+    carried = carried if isinstance(carried, dict) else {}
     if ok:
         coins_cp = ledger.get("coins_cp")
         if isinstance(coins_cp, int) and state.get("expected_cp") is not None:
             state["expected_cp"] = int(state["expected_cp"]) + coins_cp
+        if carried and state.get("refused"):
+            # A result that arrives after its command was failed (a late
+            # answer): what was counted as refused was applied after all.
+            refused = dict(state["refused"])
+            for key, cp in carried.items():
+                if key in refused and isinstance(cp, int):
+                    rest = int(refused[key]) - cp
+                    if rest:
+                        refused[key] = rest
+                    else:
+                        refused.pop(key)
+            state["refused"] = refused
         loot = ledger.get("loot")
         answer = (result or {}).get("loot")
         answer = answer if isinstance(answer, dict) else {}
@@ -439,6 +494,19 @@ async def on_result(
             state["loot_failures"] = 0
     else:
         state["problem"] = (cmd.error or "Foundry could not make that change.")[:300]
+        if isinstance(ledger.get("coins_cp"), int) and carried:
+            # Foundry took none of these coins: remember them per line, so the
+            # next change is worked out from what Foundry really holds.
+            refused = dict(state.get("refused") or {})
+            for key, cp in carried.items():
+                if not isinstance(cp, int) or not cp:
+                    continue
+                rest = int(refused.get(key) or 0) + cp
+                if rest:
+                    refused[key] = rest
+                else:
+                    refused.pop(key, None)
+            state["refused"] = dict(list(refused.items())[-MAX_REFUSED:])
         if "loot" in ledger:
             failures = int(state.get("loot_failures") or 0) + 1
             state["loot_failures"] = failures

@@ -20,10 +20,12 @@ from app.services import foundry_autosend, foundry_link, foundry_sheets
 from app.tasks import foundry_tasks
 from tests.foundry.conftest import ClockedRedis
 from tests.sheets.test_foundry_sheets import (
+    ACTOR,
     NOW,
     chosen,
     link_of,
     observe,
+    seelah,
     setup,
     url,
 )
@@ -290,6 +292,90 @@ async def test_send_again_ends_a_wait(api, world, db, redis):
     assert r.status_code in (200, 202), r.text
     link = await link_of(db, row, character)
     assert not foundry_sheets._is_held(link)
+
+
+# ── A fresh report first, with the world open (rc2 live check) ───────────────
+#
+# Foundry reports a build change only after 30 s of quiet. Under load, Update
+# from Foundry read a report from before a deletion, released the waiting send,
+# and the send put the deleted item back. With a GM's world open, an automatic
+# send now asks for a fresh report and goes only if that still matches.
+
+
+async def _open_world(redis, campaign_id):
+    await redis.set(foundry_link.holder_key(campaign_id), "worker-1")
+
+
+async def test_with_the_world_open_a_send_asks_for_a_fresh_build_first(
+    db, world, redis
+):
+    from app.services import foundry_members
+
+    page, sheet, row, character = await chosen(db, world, level=1)
+    await _open_world(redis, world.campaign.id)
+    sid, author = _sheet_id(sheet), world.users["priya"].id
+    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "verifying"
+    assert not await _commands(db, kind="update_character")
+    assert await redis.get(foundry_members.want_actors_key(world.campaign.id))
+    # The fresh report matches: the send goes, once, without asking again.
+    db.sync_session.info.pop(foundry_autosend._VERIFIED, None)
+    await observe(db, row, character, level=1)
+    publish = _published(db)
+    publish.assert_called_once_with(
+        foundry_tasks.auto_send_sheet, str(sid), author, 0, True
+    )
+    out = await foundry_sheets.auto_send(db, redis, sid, author, now=NOW, verified=True)
+    assert out == "queued"
+    link = await link_of(db, row, character)
+    assert foundry_sheets._verifying(link) is None
+
+
+async def test_a_fresh_build_that_differs_holds_the_send_never_sends_it(
+    api, db, world, redis
+):
+    """The race itself: the report the release read was stale, the fresh one
+    shows Foundry changed. The send is held, not sent."""
+    page, sheet, row, character = await chosen(db, world, level=1)
+    await _open_world(redis, world.campaign.id)
+    sid, author = _sheet_id(sheet), world.users["priya"].id
+    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "verifying"
+    db.sync_session.info.pop(foundry_autosend._VERIFIED, None)
+    await observe(db, row, character, level=5)  # the newer report differs
+    _published(db).assert_not_called()
+    assert not await _commands(db, kind="update_character")
+    link = await link_of(db, row, character)
+    assert foundry_sheets._is_held(link) and foundry_sheets._verifying(link) is None
+    state = (await api("priya", "GET", url(world, character, "sheet"))).json()
+    assert state["state"] == "differs" and state["held"] is True
+
+
+async def test_no_fresh_report_in_time_holds_the_send(db, world, redis):
+    from datetime import timedelta
+
+    page, sheet, row, character = await chosen(db, world, level=1)
+    await _open_world(redis, world.campaign.id)
+    sid, author = _sheet_id(sheet), world.users["priya"].id
+    await foundry_sheets.auto_send(db, redis, sid, author, now=NOW)
+    link = await link_of(db, row, character)
+    assert not foundry_sheets._verify_expired(link, NOW + timedelta(seconds=10))
+    late = NOW + timedelta(seconds=foundry_sheets.VERIFY_SECONDS + 1)
+    assert foundry_sheets._verify_expired(link, late)
+    # A report that arrives after the wait no longer releases it.
+    db.sync_session.info.pop(foundry_autosend._VERIFIED, None)
+    await foundry_sheets.store_build(
+        db, row.campaign_id, row.id, {"id": ACTOR, "actor": seelah(1)}, late
+    )
+    _published(db).assert_not_called()
+    link = await link_of(db, row, character)
+    assert foundry_sheets._is_held(link)
+
+
+async def test_with_no_world_open_the_send_waits_in_the_queue_as_before(
+    db, world, redis
+):
+    page, sheet, row, character = await chosen(db, world, level=1)
+    sid, author = _sheet_id(sheet), world.users["priya"].id
+    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "queued"
 
 
 # ── The picture ──────────────────────────────────────────────────────────────

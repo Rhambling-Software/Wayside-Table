@@ -86,6 +86,9 @@ async def ledger_command(db, character):
             FoundryCommand.source_id == character.id,
             FoundryCommand.source_index == foundry_ledger.LEDGER_INDEX,
         )
+        # the active one first, when an earlier one failed
+        .order_by(FoundryCommand.status != "queued", FoundryCommand.created_at.desc())
+        .limit(1)
         .execution_options(populate_existing=True)
     )
 
@@ -323,6 +326,142 @@ async def test_a_purse_that_cant_pay_is_kept_for_the_gm(api, world, db, redis):
     assert r.json()["problem"] == "Not enough coins."
     link = await link_of(db, row, character)
     assert link.ledger["expected_cp"] == 230, "nothing moved"
+
+
+async def _refused_withdrawal(api, world, db, redis, character, amount="-1000"):
+    r = await api(
+        "dana",
+        "POST",
+        ledger_url(world, "gold"),
+        json={"amount": amount, "currency": "gp", "character_id": str(character.id)},
+    )
+    assert r.status_code in (200, 201), r.text
+    assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "queued"
+    cmd = await ledger_command(db, character)
+    await foundry_push.apply_result(
+        db,
+        world.campaign.id,
+        cmd.id,
+        {"ok": False, "error_code": "invalid", "error": "Not enough coins."},
+        NOW,
+    )
+    return r.json()["id"]
+
+
+async def test_removing_a_refused_line_sends_nothing(api, world, db, redis):
+    """rc2 live check: deleting a refused -1000 gp line sent +1000 gp, undoing a
+    change Foundry never made. A refusal is kept per line, and settles it."""
+    page, sheet, row, character = await linked(db, world)
+    await report(db, row, actor_with())
+    gold_id = await _refused_withdrawal(api, world, db, redis, character)
+    r = await api("dana", "DELETE", ledger_url(world, f"gold/{gold_id}"))
+    assert r.status_code == 204, r.text
+    assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "nothing"
+    cmd = await ledger_command(db, character)
+    assert cmd is None or cmd.status != "queued"
+    link = await link_of(db, row, character)
+    assert link.ledger.get("refused") == {}
+    assert link.ledger["expected_cp"] == 230
+
+
+async def test_after_a_refusal_a_corrected_line_sends_only_itself(
+    api, world, db, redis
+):
+    """Refused -1000, then the GM removes it and enters -2 instead: only -2 goes,
+    worked out from what Foundry really took (nothing)."""
+    page, sheet, row, character = await linked(db, world)
+    await report(db, row, actor_with())
+    gold_id = await _refused_withdrawal(api, world, db, redis, character)
+    await api("dana", "DELETE", ledger_url(world, f"gold/{gold_id}"))
+    r = await api(
+        "dana",
+        "POST",
+        ledger_url(world, "gold"),
+        json={"amount": "-2", "currency": "gp", "character_id": str(character.id)},
+    )
+    assert r.status_code in (200, 201), r.text
+    assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "queued"
+    cmd = await ledger_command(db, character)
+    assert cmd.status == "queued"
+    assert cmd.payload["ledger"]["coins_cp"] == -200
+    # Only the new line: the refused one is settled, not sent.
+    assert set(cmd.payload["ledger"]["gold_entries"]) == {r.json()["id"]}
+
+
+async def test_a_refused_line_never_holds_back_another_change(
+    api, world, db, redis
+):
+    page, sheet, row, character = await linked(db, world)
+    await report(db, row, actor_with())
+    await _refused_withdrawal(api, world, db, redis, character)
+    r = await api(
+        "dana",
+        "POST",
+        ledger_url(world, "gold"),
+        json={"amount": "5", "currency": "gp", "character_id": str(character.id)},
+    )
+    assert r.status_code in (200, 201), r.text
+    assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "queued"
+    cmd = await ledger_command(db, character)
+    assert cmd.payload["ledger"]["coins_cp"] == 500
+
+
+async def test_a_refused_line_brought_back_is_tried_again(api, world, db, redis):
+    page, sheet, row, character = await linked(db, world)
+    await report(db, row, actor_with())
+    gold_id = await _refused_withdrawal(api, world, db, redis, character, "-3")
+    await api("dana", "DELETE", ledger_url(world, f"gold/{gold_id}"))
+    await foundry_ledger.flush(db, redis, character.id, now=NOW)
+    r = await api("dana", "POST", ledger_url(world, f"gold/{gold_id}/restore"))
+    assert r.status_code == 200, r.text
+    assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "queued"
+    cmd = await ledger_command(db, character)
+    assert cmd.payload["ledger"]["coins_cp"] == -300
+
+
+async def test_a_late_success_after_a_refusal_clears_it(api, world, db, redis):
+    """A command failed for want of an answer can still be applied late: then
+    the coins did move, and the line is no longer counted as refused."""
+    page, sheet, row, character = await linked(db, world)
+    await report(db, row, actor_with())
+    gold_id = await _refused_withdrawal(api, world, db, redis, character, "-1")
+    cmd = await ledger_command(db, character)
+    await foundry_ledger.on_result(db, cmd, True, {"document_id": ACTOR}, NOW)
+    link = await link_of(db, row, character)
+    assert gold_id not in (link.ledger.get("refused") or {})
+
+
+async def test_a_failed_item_add_then_removing_the_line_sends_no_removal(
+    api, world, db, redis
+):
+    page, sheet, row, character = await linked(db, world)
+    await report(db, row, actor_with())
+    r = await api(
+        "dana",
+        "POST",
+        ledger_url(world, "loot"),
+        json={
+            "name": "Glittering Idol",
+            "qty": 1,
+            "holder": {"kind": "character", "character_id": str(character.id)},
+        },
+    )
+    line_id = r.json()["id"]
+    await foundry_ledger.flush(db, redis, character.id, now=NOW)
+    cmd = await ledger_command(db, character)
+    await foundry_push.apply_result(
+        db,
+        world.campaign.id,
+        cmd.id,
+        {"ok": False, "error_code": "invalid", "error": "Foundry said no."},
+        NOW,
+    )
+    r = await api("dana", "DELETE", ledger_url(world, f"loot/{line_id}"))
+    assert r.status_code == 204, r.text
+    # Nothing was ever added, so there is nothing to take away.
+    assert await foundry_ledger.flush(db, redis, character.id, now=NOW) == "nothing"
+    line = await db.get(LootEntry, uuid.UUID(line_id), populate_existing=True)
+    assert line.foundry_item_id is None
 
 
 # ── Ledger items go to Foundry ───────────────────────────────────────────────

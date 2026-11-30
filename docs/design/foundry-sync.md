@@ -187,6 +187,32 @@ Nothing is counted twice, and nothing Foundry had is lost.
   to mean "has a page", so a page with no sheet offered "Use Quest Board's".
   `can_send` follows it.
 
+### After the rc2 live check (2026-11-30)
+
+- **A refused gold change is kept per ledger line.** A withdrawal Foundry
+  refused ("Not enough coins.") was dropped from the outbox, so deleting its
+  ledger line then sent the opposite (+1000 gp) for a change that never
+  happened. Each ledger command now carries which lines its coins came from
+  (`gold_entries`). A refusal records them in `ledger.refused`, and a later
+  removal or restore of such a line settles against it and sends nothing.
+  A refused line never holds back any other change. A late success clears it.
+  Items already worked from what Foundry took (`loot_sent` is written only
+  on success). A failed add whose line is then removed now sends no item
+  change at all.
+- **An automatic send asks for a fresh report first, with the world open.**
+  The module reports a build change only after 30 s of quiet, so under load
+  Update from Foundry read a report from before a deletion, released the
+  waiting send, and the send put the deleted item back. With a holder
+  connected, an automatic send (including the one Update from Foundry
+  releases) records a `verify` marker and leaves the same note a Refresh
+  does, so the module reports every watched build at once.
+  - The fresh report decides, in `store_build`: it goes only if Foundry's
+    build still matches the agreed one (`foundry_autosend.note_verified`,
+    then `auto_send(..., verified=True)`). If it differs, the send is held.
+  - No fresh report within 90 s (`VERIFY_SECONDS`): the send is held for the
+    GM.
+  - With no world open, the command waits in the queue as before.
+
 ## 4. Effects and resources
 
 - **Effects** (pf2e effect items, 5e ActiveEffects that aren't conditions)

@@ -11,8 +11,9 @@ import { createApplier, sceneEvent } from "./apply.js";
 import { createWhispers } from "./whispers.js";
 import { createMembers } from "./members.js";
 import { createCharacters } from "./character.js";
-import { createCharacterApplier } from "./sheets.js";
-import { findInPack } from "./packs.js";
+import { createCharacterApplier, LOOKUP_PACKS, SUBCLASS_PACK } from "./sheets.js";
+import { LOOKUP_PACKS_5E } from "./sheets5e.js";
+import { findInPack, lookupPackIds, warmPacks } from "./packs.js";
 import { createPlay } from "./play.js";
 import { pairingView, messageKeyToShow } from "./form.js";
 import { keybindingSpec, syncButton } from "./bookmark.js";
@@ -28,6 +29,9 @@ const camel = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 // While a command is being applied, the server hears it is still in hand this
 // often (its own wait for an answer is 60 s).
 const PROGRESS_MS = 15000;
+// How long after the world is ready the compendium indexes start warming, so
+// the world's own start-up goes first.
+const WARM_DELAY_MS = 5000;
 
 function statusText(state) {
   switch (state.status) {
@@ -340,6 +344,17 @@ Hooks.once("ready", () => {
 
   // Only a full Gamemaster holds a link (the server refuses anyone else).
   if (game.user.role !== 4) return;
+
+  // Warm the compendium indexes a character send looks things up in, in the
+  // background and one at a time (rc2 live check: the first lookup in a session
+  // waited about 54 s for dnd5e's equipment24 index). A send that comes first
+  // shares the same load; a system with no character adapter warms nothing.
+  const warmIds = lookupPackIds(game.system?.id, { pf2e: LOOKUP_PACKS, pf2eSubclass: SUBCLASS_PACK, dnd5e: LOOKUP_PACKS_5E });
+  if (warmIds.length) {
+    setTimeout(() => {
+      warmPacks(warmIds, (id) => game.packs.get(id)).catch(() => {});
+    }, WARM_DELAY_MS);
+  }
 
   // Character sheets (#1249): the watcher and the applier share one world.
   const characters = createCharacters({
