@@ -691,6 +691,55 @@ async def _carried_elsewhere(
     return ids, flags
 
 
+def _norm(name: Any) -> str:
+    if not isinstance(name, str):
+        return ""
+    out = name.replace("\u2019", "'").replace("\u2018", "'")
+    return " ".join(out.casefold().split())
+
+
+async def _sheet_row_names(db: AsyncSession, character: CampaignCharacter) -> set[str]:
+    """The names of the character's build rows (inventory, weapons, armour,
+    consumables, and the rest of the sheet's entries): never treasure, whether
+    or not Foundry's item carries Quest Board's row flag (rc4 live check: after
+    "Use Foundry's character" or Update from Foundry, the rows read in from
+    Foundry are unflagged, and each became a "gained" suggestion)."""
+    from app.models.reference_entry import ReferenceEntry
+    from app.models.sheet import CharacterSheet
+
+    if character.lore_entry_id is None:
+        return set()
+    sheet = await db.scalar(
+        select(CharacterSheet).where(
+            CharacterSheet.lore_entry_id == character.lore_entry_id,
+            CharacterSheet.entity_kind == "character",
+            CharacterSheet.status == "active",
+        )
+    )
+    if sheet is None:
+        return set()
+    names: set[str] = set()
+    ref_ids: list[uuid.UUID] = []
+    for entry in sheet.entries or []:
+        if not isinstance(entry, dict):
+            continue
+        name = _norm(entry.get("name"))
+        if name:
+            names.add(name)
+        ref = entry.get("ref") if isinstance(entry.get("ref"), dict) else {}
+        try:
+            if ref.get("entry_id"):
+                ref_ids.append(uuid.UUID(str(ref["entry_id"])))
+        except ValueError:
+            continue
+    if ref_ids:
+        rows = await db.scalars(
+            select(ReferenceEntry.name).where(ReferenceEntry.id.in_(ref_ids))
+        )
+        names |= {_norm(n) for n in rows if _norm(n)}
+    return names
+
+
 async def recompute(
     db: AsyncSession,
     character: CampaignCharacter,
@@ -707,6 +756,7 @@ async def recompute(
     here_ids = {str(i["id"]) for i in carried}
     here_flags = {str(i["loot"]) for i in carried if i.get("loot")}
     elsewhere_ids, elsewhere_flags = await _carried_elsewhere(db, link)
+    build_names = await _sheet_row_names(db, character)
     want: dict[tuple[str, str], dict[str, Any]] = {}
 
     def held_here(line: LootEntry) -> bool:
@@ -736,6 +786,10 @@ async def recompute(
         if item.get("loot") or item.get("row"):
             # Quest Board's own: a ledger line since removed (the next send
             # takes it away), or one of the sheet's build rows. Not treasure.
+            continue
+        if _norm(item["name"]) in build_names:
+            # A build row the sheet already has, unflagged because it was read
+            # in from Foundry: the character's gear, not treasure (rc4).
             continue
         want[("gained", item["id"])] = {
             "foundry_item_id": item["id"],

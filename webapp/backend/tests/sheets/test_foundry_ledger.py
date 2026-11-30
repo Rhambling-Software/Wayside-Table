@@ -563,6 +563,29 @@ async def test_an_item_picked_up_in_foundry_is_suggested_and_the_gm_adds_it(
     assert cmd.payload["ledger"]["loot"]["entries"][0]["item_id"] == "IDOL9"
 
 
+async def test_a_build_row_read_in_from_foundry_is_never_suggested(
+    api, world, db, redis
+):
+    """rc4 live check: an unflagged item the sheet already lists as a build row
+    (read in by "Use Foundry's character" or Update from Foundry) is the
+    character's gear, never treasure; a stale suggestion for it is cleared."""
+    from app.models.sheet import CharacterSheet
+
+    page, sheet, row, character = await linked(db, world)
+    await report(db, row, actor_with(extra=[IDOL]))
+    assert "Glittering Idol" in {s.name for s in await suggestions(db, character)}
+    record = await db.scalar(
+        select(CharacterSheet).where(CharacterSheet.id == uuid.UUID(str(sheet["id"])))
+    )
+    record.entries = [
+        *(record.entries or []),
+        {"field": "inventory", "kind": "item", "name": "Glittering  idol"},
+    ]
+    await db.flush()
+    await report(db, row, actor_with(extra=[IDOL]))
+    assert "Glittering Idol" not in {s.name for s in await suggestions(db, character)}
+
+
 async def test_not_treasure_is_remembered(api, world, db, redis):
     page, sheet, row, character = await linked(db, world)
     await report(db, row, actor_with(extra=[IDOL]))

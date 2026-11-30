@@ -235,6 +235,25 @@ Nothing is counted twice, and nothing Foundry had is lost.
     digest with the last push (`_already_pushed`) before asking Foundry for a
     fresh report, so a check with nothing to send costs no refresh.
 
+### After the rc4 live check (2026-11-30)
+
+- **No suggestion seen for Ivo's picked-up items: a test-script fault, not the
+  feature.** The rc4 scripts read `.suggestions` from
+  `GET /campaigns/{id}/foundry/suggestions`, which answers a plain list, so
+  they never saw one; each suggestion was then cleared when the script removed
+  the item again, which is why the database held none. rc1's script read the
+  list and saw them. Tests now cover a picked-up 5e item suggested once and
+  surviving a held automatic send, a send's result and the follow-up.
+- **Build gear is never treasure (refines D374).** Foundry's items at the first
+  link become suggestions only when they are not the sheet's build rows. A
+  carried item is skipped when it carries Quest Board's row flag, or its name
+  is the name of one of the sheet's entries (the entry's own name, or its rules
+  record's). "Use Foundry's character" and Update from Foundry read Foundry's
+  items onto the sheet without stamping them, and each had become a "gained"
+  suggestion (six for Wren on dev). Pending suggestions this rule now excludes
+  are removed at the next report (`foundry_ledger.recompute`,
+  `_sheet_row_names`).
+
 ## 4. Effects and resources
 
 - **Effects** (pf2e effect items, 5e ActiveEffects that aren't conditions)
