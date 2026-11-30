@@ -410,9 +410,7 @@ async def test_5e_update_from_foundry_reads_a_level_in_and_releases_a_held_send(
     assert state["state"] == "linked" and not state["held"]
 
 
-async def test_a_consumable_deleted_in_foundry_is_a_build_change(
-    api, world, db, redis
-):
+async def test_a_consumable_deleted_in_foundry_is_a_build_change(api, world, db, redis):
     page, sheet, row, character = await _linked5e(api, world, db, redis)
     actor = wren()
     actor["items"] = [i for i in actor["items"] if i["name"] != "Arrows"]
@@ -450,9 +448,7 @@ async def test_in_step_foundrys_maximum_bounds_the_pulled_hit_points(
     assert await _pull_hp(db, row, actor, sheet) == 35
 
 
-async def test_out_of_step_the_sheets_maximum_still_bounds_them(
-    api, world, db, redis
-):
+async def test_out_of_step_the_sheets_maximum_still_bounds_them(api, world, db, redis):
     page, sheet, row, character = await _linked5e(api, world, db, redis)
     actor = _wren_at(4)  # a level-up not brought in yet (#1443)
     actor["system"]["attributes"]["hp"] = {"value": 99, "temp": 0, "max": 99}
