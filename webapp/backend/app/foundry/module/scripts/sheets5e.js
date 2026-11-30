@@ -184,7 +184,12 @@ export function createDnd5eApplier(deps) {
   function findByCommand(id) { for (const a of actors()) if (qb(a)?.command === id) return a; return null; }
   function findByLink(link) { for (const a of actors()) if (qb(a)?.link === link) return a; return null; }
 
-  /** `{ pack, id, other }` for a name, the edition's packs first. */
+  /** Names a pack was searched for and does not have, for this session (rc3
+   *  live check: an item picked up in Foundry was searched for on every send). */
+  const notIn = new Set();
+
+  /** `{ pack, id, other }` for a name, the edition's packs first. Only the
+   *  lookup packs of that kind are searched, never every pack in the world. */
   async function lookUp(kind, name, rules) {
     const spec = LOOKUP_PACKS_5E[kind];
     if (!spec) return null;
@@ -193,13 +198,33 @@ export function createDnd5eApplier(deps) {
     for (const [edition, isOther] of [[rules, false], [other, true]]) {
       for (const n of names) {
         for (const pack of spec[edition] ?? []) {
+          const key = `${pack}\u0000${kind}\u0000${norm(n)}`;
+          if (notIn.has(key)) continue;
           let id = null;
-          try { id = await deps.findInPack?.(pack, n, { type: spec.types }); } catch { id = null; }
+          let failed = false;
+          try { id = await deps.findInPack?.(pack, n, { type: spec.types }); } catch { failed = true; }
           if (typeof id === "string" && ID_RE.test(id)) return { pack, id, other: isOther };
+          if (!failed && id === null) notIn.add(key); // a failed search is tried again next time
         }
       }
     }
     return null;
+  }
+
+  /** The item types a row of *kind* may already be on the actor as. */
+  const TYPES_OF = { item: GEAR, spell: ["spell"], feat: ["feat"], race: ["race"], background: ["background"] };
+
+  /** An item the actor already has for this row: made for it by an earlier
+   *  send (the row flag), or one of the same name and type that Quest Board
+   *  didn't make (picked up in Foundry, then brought onto the sheet). Such a
+   *  row needs no compendium at all. Never the ledger's item, never a feature's
+   *  spell for anything but a spell row. */
+  function existingFor(items, spec) {
+    const byRow = items.find((i) => qb(i)?.row === spec.row);
+    if (byRow) return byRow;
+    const types = TYPES_OF[spec.type];
+    if (!types) return null;
+    return items.find((i) => !qb(i)?.row && !qb(i)?.loot && types.includes(i.type) && norm(i.name) === norm(spec.name) && (spec.type === "spell" || !cached(i))) ?? null;
   }
 
   async function fetchMany(refs) {
@@ -256,6 +281,9 @@ export function createDnd5eApplier(deps) {
       // made a second time, and left to its feature.
       return items.find((i) => i.type === "spell" && !qb(i)?.row && norm(i.name) === norm(spec.name)) ?? null;
     }
+    // Gear or a feat Foundry already has by name and type (picked up there,
+    // then brought onto the sheet): matched, never made a second time (rc3).
+    if (!spec.compendium) return existingFor(items, spec);
     return null;
   }
 
@@ -293,8 +321,11 @@ export function createDnd5eApplier(deps) {
 
     // Names first, then every entry in one fetch per pack (#1443).
     const lookups = [...specs, ...(cls ? [cls] : [])];
+    const before = itemList(actor);
     for (const spec of lookups) {
       if (spec.compendium || !spec.lookup) continue;
+      // An item the actor already holds for this row needs no lookup (rc3).
+      if (spec.type !== "class" && existingFor(before, spec)) continue;
       const hit = await lookUp(spec.type, spec.name, rules);
       if (hit) {
         spec.compendium = { pack: hit.pack, id: hit.id };

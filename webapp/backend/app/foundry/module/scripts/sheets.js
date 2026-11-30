@@ -186,16 +186,24 @@ function checkSpellcasting(sc) {
 export function createCharacterApplier(deps) {
   const { actors, getActor, createActor, updateActor, fromCompendium, actorItems, createItems, updateItem, deleteItems, readBuild, getProperty } = deps;
 
-  /** A looked-up row's compendium reference, from the system's own packs. */
+  /** Names a pack was searched for and does not have, for this session. */
+  const notIn = new Set();
+
+  /** A looked-up row's compendium reference, from the system's own packs
+   *  (the lookup packs of that type only, never every pack in the world). */
   async function lookUp(spec) {
     const given = [spec.name, ...(Array.isArray(spec.also) ? spec.also : [])]
       .filter((n) => typeof n === "string" && n.trim() && n.length <= 200).slice(0, 3);
     const names = [...new Set([...given, ...given.map(baseName)])].filter(Boolean);
     for (const name of names) {
       for (const pack of LOOKUP_PACKS[spec.type] ?? []) {
+        const key = `${pack}\u0000${String(name).trim().toLowerCase()}`;
+        if (notIn.has(key)) continue;
         let id = null;
-        try { id = await deps.findInPack?.(pack, name); } catch { id = null; }
+        let failed = false;
+        try { id = await deps.findInPack?.(pack, name); } catch { failed = true; }
         if (typeof id === "string" && ID_RE.test(id)) return { pack, id };
+        if (!failed && id === null) notIn.add(key); // a failed search is tried again
       }
     }
     return null;

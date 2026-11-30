@@ -44,6 +44,7 @@ function packs() {
 function world({ compendium = packs() } = {}) {
   const actors = [];
   const log = [];
+  const finds = [];
   const makeActor = (data) => {
     const a = { id: `A${++seq}`, type: data.type, name: data.name, flags: data.flags ?? {}, system: data.system ?? {}, items: [] };
     a.system.attributes = { ...(a.system.attributes ?? {}), hp: { max: 28, value: 0 } };
@@ -72,13 +73,14 @@ function world({ compendium = packs() } = {}) {
     readBuild: (a) => ({ actor: { name: a.name } }),
     getProperty,
     findInPack: async (pack, name, opts = {}) => {
+      finds.push([pack, name]);
       const types = opts.type ? [].concat(opts.type) : null;
       const hit = index.find((e) => e.pack === pack && e.name.toLowerCase() === name.toLowerCase() && (!types || types.includes(e.type)));
       return hit?._id ?? null;
     },
     onBuilding: (n) => log.push(["building", n]),
   });
-  return { actors, log, characters };
+  return { actors, log, characters, finds };
 }
 
 const payload = (over = {}) => ({
@@ -249,4 +251,37 @@ test("a spell a feature already cast is matched, never made a second time", asyn
   // The feature's spell is the feature's: not rewritten to the sheet's row.
   assert.ok(!log.some((l) => l[0] === "updateItem" && l[1] === "Hunter's Mark"));
   assert.equal(a.items.find((i) => i.id === "IHM").system.prepared, 2);
+});
+
+// ── The rc3 live check ───────────────────────────────────────────────────────
+
+test("a name no pack has is searched for in the lookup packs only, once each", async () => {
+  const { characters, finds } = world();
+  const items = [{ row: "i9", type: "item", name: "Mystery Widget", compendium: null, lookup: true, system: { quantity: 1 } }];
+  await characters.run("cmd1", "create_character", payload({ items, keep: ["c1", "i9"] }));
+  const widget = finds.filter(([, n]) => n === "Mystery Widget").map(([p]) => p);
+  assert.deepEqual(widget, ["dnd5e.equipment24", "dnd5e.items"]);
+});
+
+test("an item the actor already holds by name needs no lookup and is never made twice", async () => {
+  const { actors, characters, finds } = world();
+  await characters.run("cmd1", "create_character", payload());
+  const a = actors[0];
+  // Picked up in Foundry (no Quest Board flag), then brought onto the sheet.
+  a.items.push({ id: "IROPE", name: "[test] Rope", type: "loot", system: { quantity: 1 }, flags: {} });
+  finds.length = 0;
+  const items = [...payload().items, { row: "i9", type: "item", name: "[test] Rope", compendium: null, lookup: true, system: { quantity: 1 } }];
+  await characters.run("cmd2", "update_character", payload({ document_id: a.id, items, keep: [...payload().keep, "i9"] }));
+  assert.ok(!finds.some(([, n]) => n === "[test] Rope"));
+  assert.equal(a.items.filter((i) => i.name === "[test] Rope").length, 1);
+});
+
+test("a name not found is remembered: the next send does not search for it again", async () => {
+  const { actors, characters, finds } = world();
+  await characters.run("cmd1", "create_character", payload());
+  const a = actors[0];
+  assert.ok(finds.some(([, n]) => n === "Invented Feat"));
+  finds.length = 0;
+  await characters.run("cmd2", "update_character", payload({ document_id: a.id }));
+  assert.ok(!finds.some(([, n]) => n === "Invented Feat"));
 });

@@ -537,3 +537,141 @@ async def test_a_page_picture_change_is_noted_with_who_set_it(db, world, redis):
     _published(db).assert_called_once_with(
         foundry_tasks.auto_send_picture, str(page.id), str(_by(world))
     )
+
+
+# ── A version saved while another send is under way (rc3 live check) ─────────
+#
+# On dev a level-up saved while an earlier send was with Foundry never reached
+# it: that send's result rewrote the link's report and with it the waiting
+# send's marker, so the fresh report released nothing.
+
+
+def _level_in(payload) -> int | None:
+    import json
+
+    text = json.dumps(payload)
+    for n in range(1, 21):
+        if f'"level": {{"value": {n}}}' in text:
+            return n
+    return None
+
+
+async def _level_up(db, sid, level):
+    from sqlalchemy.orm.attributes import flag_modified
+
+    s = await db.scalar(
+        select(CharacterSheet)
+        .where(CharacterSheet.id == sid)
+        .execution_options(populate_existing=True)
+    )
+    s.data = {**(s.data or {}), "level": level}
+    flag_modified(s, "data")
+    await db.flush()
+
+
+async def _finish(db, row, character, cmd):
+    """The module answers *cmd*: the result as apply_result would hand it on."""
+    link = await link_of(db, row, character)
+    await foundry_sheets.on_result(
+        db,
+        cmd,
+        link,
+        {"document_id": character.foundry_document_id, "build": None},
+        NOW,
+    )
+    cmd.status = "done"
+    await db.flush()
+    return link
+
+
+async def test_a_level_up_saved_while_a_send_waits_rides_on_it(db, world, redis):
+    page, sheet, row, character = await chosen(db, world, level=1)
+    sid, author = _sheet_id(sheet), world.users["priya"].id
+    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "queued"
+    await _level_up(db, sid, 5)
+    assert (
+        await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "coalesced"
+    )
+    cmds = await _commands(db, kind="update_character")
+    assert len(cmds) == 1 and _level_in(cmds[0].payload) == 5
+
+
+async def test_a_level_up_saved_while_a_send_is_with_foundry_follows_it(
+    db, world, redis
+):
+    page, sheet, row, character = await chosen(db, world, level=1)
+    sid, author = _sheet_id(sheet), world.users["priya"].id
+    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "queued"
+    first = (await _commands(db, kind="update_character"))[0]
+    first.status = "sent"
+    await db.flush()
+    await _level_up(db, sid, 5)
+    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "busy"
+    # The first send's result notes one more check, and that one sends level 5.
+    db.sync_session.info.pop(foundry_autosend._SHEETS, None)
+    await _finish(db, row, character, first)
+    noted = db.sync_session.info.get(foundry_autosend._SHEETS) or {}
+    assert noted.get(sid) == (True, False, author)
+    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "queued"
+    cmds = await _commands(db, kind="update_character", status="queued")
+    assert len(cmds) == 1 and _level_in(cmds[0].payload) == 5
+
+
+async def test_a_waiting_send_survives_another_sends_result(db, world, redis):
+    """The verified path: a marker set while another send was with Foundry
+    outlives that send's result, and the fresh report then releases it."""
+    page, sheet, row, character = await chosen(db, world, level=1)
+    sid, author = _sheet_id(sheet), world.users["priya"].id
+    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "queued"
+    first = (await _commands(db, kind="update_character"))[0]
+    first.status = "sent"
+    await db.flush()
+    await _open_world(redis, world.campaign.id)
+    await _level_up(db, sid, 5)
+    link = await link_of(db, row, character)
+    foundry_sheets._set_verifying(link, sid, author, NOW)
+    await db.flush()
+    link = await _finish(db, row, character, first)
+    assert foundry_sheets._verifying(link) is not None
+    db.sync_session.info.pop(foundry_autosend._VERIFIED, None)
+    db.sync_session.info.pop(foundry_autosend._SHEETS, None)
+    await observe(db, row, character, level=1)  # the fresh report, in step
+    _published(db).assert_any_call(
+        foundry_tasks.auto_send_sheet, str(sid), str(author), 0, True
+    )
+    out = await foundry_sheets.auto_send(db, redis, sid, author, now=NOW, verified=True)
+    assert out == "queued"
+    cmds = await _commands(db, kind="update_character", status="queued")
+    assert len(cmds) == 1 and _level_in(cmds[0].payload) == 5
+
+
+async def test_the_convergence_check_ends_at_unchanged_and_asks_nothing(
+    db, world, redis
+):
+    from app.services import foundry_members
+
+    page, sheet, row, character = await chosen(db, world, level=1)
+    sid, author = _sheet_id(sheet), world.users["priya"].id
+    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "queued"
+    cmd = (await _commands(db, kind="update_character"))[0]
+    await _finish(db, row, character, cmd)
+    # The follow-up, with the world open: nothing newer, so no fresh report is
+    # asked for and no command is made. One check, no loop.
+    await _open_world(redis, world.campaign.id)
+    assert (
+        await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "unchanged"
+    )
+    assert not await redis.get(foundry_members.want_actors_key(world.campaign.id))
+    assert len(await _commands(db, kind="update_character")) == 1
+
+
+async def test_no_follow_up_after_a_send_with_no_author(db, world, redis):
+    page, sheet, row, character = await chosen(db, world, level=1)
+    sid, author = _sheet_id(sheet), world.users["priya"].id
+    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "queued"
+    cmd = (await _commands(db, kind="update_character"))[0]
+    cmd.created_by_user_id = None
+    await db.flush()
+    db.sync_session.info.pop(foundry_autosend._SHEETS, None)
+    await _finish(db, row, character, cmd)
+    assert not db.sync_session.info.get(foundry_autosend._SHEETS)
