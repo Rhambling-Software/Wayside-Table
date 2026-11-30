@@ -309,6 +309,25 @@ Where the build differs from the plan above:
   that comes while a pack is warming waits for the same load, and a pack that
   fails to warm is tried again by the lookup that needs it.
 
+### After the rc3 live check (2026-11-30)
+
+- **Warm sends are fast now** (6.1 s after 2 minutes with the world open,
+  0.5 s for a second send). A send started within seconds of the world opening
+  still waits for the warm-up (68 s).
+- **An item picked up in Foundry made a send crawl** (334 s), and would have
+  been made a second time. "[test] Rope" was picked up in Foundry and brought
+  onto the sheet by Update from Foundry, so the actor held it without Quest
+  Board's flag. Each send still looked it up by name in both editions'
+  packs, and with no compendium entry it would have been created again as
+  loot.
+  - A row the actor already has is matched before any lookup
+    (`existingFor`): by the row flag, then by name and item type, never the
+    ledger's item. Such a row needs no compendium at all.
+  - The by-name search stays limited to the lookup packs of that kind
+    (`LOOKUP_PACKS_5E`, the campaign's edition first), never every pack.
+  - A name a pack doesn't have is remembered for the session, for pf2e too,
+    and a search that failed is tried again.
+
 ### Checks before release
 
 On the "[test] 5e" world, with the v5.1 rc:

@@ -50,6 +50,18 @@ def note_verified(db, sheet_id, author_id) -> None:
     session.info.setdefault(_VERIFIED, {})[str(sheet_id)] = author_id
 
 
+def note_followup(db, sheet_id, author_id) -> None:
+    """A character command finished (``foundry_sheets.on_result``): check once
+    more after this commit that Foundry has the sheet as it is now. The send
+    it makes, if any, goes through the usual automatic path."""
+    session = getattr(db, "sync_session", db)
+    noted: dict = session.info.setdefault(_SHEETS, {})
+    prior = noted.get(sheet_id)
+    if prior is not None:
+        return  # already noted in this transaction: that one decides
+    noted[sheet_id] = (True, False, author_id)
+
+
 async def note_version(
     db, sheet_id: uuid.UUID, lore_entry_id, kind: str, author_id
 ) -> None:

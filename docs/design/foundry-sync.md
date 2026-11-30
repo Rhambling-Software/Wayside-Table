@@ -213,6 +213,28 @@ Nothing is counted twice, and nothing Foundry had is lost.
     GM.
   - With no world open, the command waits in the queue as before.
 
+### After the rc3 live check (2026-11-30)
+
+- **A version saved while another send is under way is no longer lost.** On
+  dev a level-up to 5 was saved while an earlier send (a species change) was
+  with Foundry. The level-up's automatic send recorded its `verify` marker
+  and asked for a fresh report. Then the earlier send's result came back, and
+  `foundry_sheets.on_result` rebuilt `link.report` from that result, which
+  removed the marker. The fresh report found no marker and released nothing.
+  Foundry stayed at level 4, with a report of "level: ours 5, theirs 4" (the
+  sheet against the earlier send's read-back).
+  - `on_result` now keeps a waiting send's marker when it rewrites the
+    report.
+  - **The convergence check.** Every successful character result notes one
+    more automatic send (`foundry_autosend.note_followup`), by the command's
+    author. If the sheet has moved on since the command was built, that send
+    carries the newer version. If it hasn't, it ends at `unchanged`. It never
+    loops, a failed command never gets here, and a held or pending link is
+    skipped.
+  - **Unchanged before verifying.** `auto_send` now compares the sheet's
+    digest with the last push (`_already_pushed`) before asking Foundry for a
+    fresh report, so a check with nothing to send costs no refresh.
+
 ## 4. Effects and resources
 
 - **Effects** (pf2e effect items, 5e ActiveEffects that aren't conditions)

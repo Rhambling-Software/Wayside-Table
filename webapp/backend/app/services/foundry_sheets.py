@@ -738,6 +738,12 @@ async def auto_send(
     ctx = await _open_ctx(db, character.campaign_id, character, user)
     if ctx is None or not ctx.access.can_edit:
         return "no_access"
+    if await _already_pushed(db, ready, character, ctx, link):
+        # Nothing newer than what Foundry was last sent: no fresh report needed
+        # (the convergence check after every result lands here, rc3 check).
+        if _clear_verifying(link) is not None:
+            await db.commit()
+        return "unchanged"
     if verified:
         _clear_verifying(link)
     elif await _holder(redis, character.campaign_id):
@@ -768,6 +774,28 @@ async def auto_send(
     if out["delivery"] in ("busy", "coalesced", "unchanged"):
         return out["delivery"]
     return "queued"
+
+
+async def _already_pushed(
+    db: AsyncSession,
+    ready,
+    character: CampaignCharacter,
+    ctx: S.Ctx,
+    link: FoundryLink,
+) -> bool:
+    """The sheet as it is now is what Foundry was last sent, and no send of it
+    is waiting or with Foundry. The same digest :func:`_queue_build` compares."""
+    if link.last_push_hash is None or character.foundry_document_id is None:
+        return False
+    if await foundry_push._active_command(
+        db, character.campaign_id, SOURCE_TYPE, character.id, BUILD_INDEX
+    ):
+        return False
+    manual = bool((link.foundry_build or {}).get("manual"))
+    payload = await _payload(
+        db, ctx, link.id, create=False, manual=manual, C=MODULES[ready.system_key]
+    )
+    return push_hash(payload) == link.last_push_hash
 
 
 def _from_foundry(entry: LoreEntry, world: Any) -> bool:
@@ -1019,6 +1047,11 @@ async def on_result(
                 CharacterSheet.lore_entry_id == character.lore_entry_id
             )
         )
+    # A send finishing must not end another one's wait: an automatic send
+    # saved while this one was with Foundry left its marker here, and the
+    # fresh report it asked for releases it (rc3 live check: a level-up saved
+    # during another send was lost when this report replaced the marker).
+    waiting = _verifying(link)
     link.report = _report(
         cmd.payload,
         dict(sheet.data or {}) if sheet else {},
@@ -1026,6 +1059,20 @@ async def on_result(
         not_found=result.get("missing"),
         other_edition=result.get("other_edition"),
     )
+    if waiting is not None:
+        link.report = [*link.report, waiting]
+    # Convergence: if the sheet has moved on since this command was built, one
+    # more automatic send follows. It ends at "unchanged" when it hasn't, so it
+    # never loops; a failed command never gets here.
+    if (
+        sheet is not None
+        and cmd.created_by_user_id is not None
+        and not _pending(link)
+        and not _is_held(link)
+    ):
+        from app.services import foundry_autosend
+
+        foundry_autosend.note_followup(db, sheet.id, cmd.created_by_user_id)
 
 
 # ── What the module reports ──────────────────────────────────────────────────
