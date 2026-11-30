@@ -202,8 +202,13 @@ def _after_commit(session) -> None:
         logger.warning("Foundry ledger sync could not be queued")
 
 
-@event.listens_for(OrmSession, "after_rollback")
-def _after_rollback(session) -> None:
+@event.listens_for(OrmSession, "after_soft_rollback")
+def _after_rollback(session, previous_transaction=None) -> None:
+    # Only the outermost transaction's rollback forgets what was noted: a
+    # SAVEPOINT rolled back inside it (begin_nested) leaves the rest of the
+    # transaction, and what it noted, to commit.
+    if previous_transaction is not None and previous_transaction.parent is not None:
+        return
     session.info.pop(_FLUSH, None)
 
 

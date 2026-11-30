@@ -96,6 +96,35 @@ async def test_a_rollback_forgets_what_was_noted(db):
     _published(db).assert_not_called()
 
 
+async def test_a_savepoint_rolled_back_keeps_what_was_noted(db):
+    """A SAVEPOINT rolled back inside the transaction (``begin_nested``, as the
+    ledger's ``store_build`` uses) is not the transaction rolling back: what was
+    noted before it still goes after the commit."""
+    sid, author = uuid.uuid4(), uuid.uuid4()
+    await _note(db, sid, "save", author)
+    savepoint = await db.begin_nested()
+    await savepoint.rollback()
+    _published(db).assert_called_once_with(
+        foundry_tasks.auto_send_sheet, str(sid), str(author)
+    )
+
+
+async def test_only_the_outermost_rollback_forgets():
+    class Tx:
+        def __init__(self, parent):
+            self.parent = parent
+
+    class S:
+        info = {}
+
+    s = S()
+    s.info[foundry_autosend._SHEETS] = {"x": (True, False, None)}
+    foundry_autosend._after_rollback(s, Tx(parent=object()))
+    assert foundry_autosend._SHEETS in s.info
+    foundry_autosend._after_rollback(s, Tx(parent=None))
+    assert foundry_autosend._SHEETS not in s.info
+
+
 async def test_a_broker_that_is_down_never_reaches_the_save():
     # No event loop in this thread: publish sends directly, and swallows.
     import threading
