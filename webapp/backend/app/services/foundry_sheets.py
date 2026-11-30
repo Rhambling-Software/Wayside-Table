@@ -606,9 +606,32 @@ def _is_held(link: FoundryLink | None) -> bool:
     )
 
 
-def _hold(link: FoundryLink) -> None:
-    if not _is_held(link):
-        link.report = [*list(link.report or []), {"kind": HELD}]
+def _hold(link: FoundryLink, sheet_id=None, author_id=None) -> None:
+    """Hold an automatic send for the GM (D374). The marker remembers which
+    sheet waits and whose change it is, so that when Foundry's difference goes
+    away by itself (rc5 live check: the items picked up were removed again) the
+    waiting send is released instead of silently dropped."""
+    rest = [
+        r
+        for r in (link.report or [])
+        if not (isinstance(r, dict) and r.get("kind") == HELD)
+    ]
+    prior = _held_marker(link) or {}
+    marker = {"kind": HELD}
+    sheet = str(sheet_id) if sheet_id else prior.get("sheet")
+    author = str(author_id) if author_id else prior.get("author")
+    if sheet:
+        marker["sheet"] = sheet
+    if author:
+        marker["author"] = author
+    link.report = [*rest, marker]
+
+
+def _held_marker(link: FoundryLink | None) -> dict | None:
+    for r in (link.report if link is not None else None) or []:
+        if isinstance(r, dict) and r.get("kind") == HELD:
+            return r
+    return None
 
 
 def _unhold(link: FoundryLink) -> None:
@@ -729,7 +752,7 @@ async def auto_send(
         return "pending"
     if _differs(link):
         _clear_verifying(link)
-        _hold(link)
+        _hold(link, sheet_id, author_id)
         await db.commit()
         return "held"
     user = await db.get(User, author_id) if author_id is not None else None
@@ -751,7 +774,7 @@ async def auto_send(
         await db.commit()
         if not await _ask_for_build(redis, character.campaign_id):
             _clear_verifying(link)
-            _hold(link)
+            _hold(link, sheet_id, author_id)
             await db.commit()
             return "held"
         return "verifying"
@@ -1165,9 +1188,17 @@ async def store_build(
         # Foundry's build still matches the one both sides agreed on, and in
         # time; otherwise the send is held for the GM (D374).
         if _differs(link) or _verify_expired_at(marker, now):
-            _hold(link)
+            _hold(link, marker.get("sheet"), marker.get("author"))
         else:
             release = (marker.get("sheet"), marker.get("author"))
+    elif not _pending(link) and _is_held(link) and not _differs(link):
+        # Foundry's difference went away by itself (what was picked up was
+        # removed again): nothing is left for the GM to look at, so the send
+        # that waited goes, through the same checked path as any release.
+        held = _held_marker(link) or {}
+        _unhold(link)
+        if held.get("sheet") and held.get("author"):
+            release = (held["sheet"], held["author"])
     await db.flush()
     if not _pending(link):
         # The party ledger follows what Foundry reports (#1464, D374): coins it

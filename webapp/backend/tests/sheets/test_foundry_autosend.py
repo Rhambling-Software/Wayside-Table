@@ -323,6 +323,41 @@ async def test_send_again_ends_a_wait(api, world, db, redis):
     assert not foundry_sheets._is_held(link)
 
 
+async def test_a_held_send_goes_when_foundrys_difference_goes_away(api, world, db, redis):
+    """rc5 live check: what was picked up in Foundry held a level-up; once it was
+    removed again, Foundry's build matched once more but the level-up never
+    went, and the sheet no longer said it was held. The hold now remembers the
+    send, and the report that shows the difference gone releases it."""
+    page, sheet, row, character = await chosen(db, world, level=1)
+    await observe(db, row, character, level=5)  # Foundry differs
+    sid, author = _sheet_id(sheet), world.users["priya"].id
+    assert await foundry_sheets.auto_send(db, redis, sid, author, now=NOW) == "held"
+    link = await link_of(db, row, character)
+    marker = foundry_sheets._held_marker(link)
+    assert marker == {"kind": "held", "sheet": str(sid), "author": str(author)}
+    # Foundry is back where both sides agreed: the waiting send is released.
+    db.sync_session.info.pop(foundry_autosend._VERIFIED, None)
+    await observe(db, row, character, level=1)
+    _published(db).assert_called_once_with(
+        foundry_tasks.auto_send_sheet, str(sid), str(author), 0, True
+    )
+    link = await link_of(db, row, character)
+    assert not foundry_sheets._is_held(link)
+    state = (await api("priya", "GET", url(world, character, "sheet"))).json()
+    assert state["state"] == "linked" and not state["held"]
+
+
+async def test_a_report_that_still_differs_keeps_the_hold(db, world, redis):
+    page, sheet, row, character = await chosen(db, world, level=1)
+    await observe(db, row, character, level=5)
+    sid, author = _sheet_id(sheet), world.users["priya"].id
+    await foundry_sheets.auto_send(db, redis, sid, author, now=NOW)
+    db.sync_session.info.pop(foundry_autosend._VERIFIED, None)
+    await observe(db, row, character, level=6)  # still different
+    _published(db).assert_not_called()
+    assert foundry_sheets._is_held(await link_of(db, row, character))
+
+
 # ── A fresh report first, with the world open (rc2 live check) ───────────────
 #
 # Foundry reports a build change only after 30 s of quiet. Under load, Update
