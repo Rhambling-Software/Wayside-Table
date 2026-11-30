@@ -323,7 +323,9 @@ async def test_send_again_ends_a_wait(api, world, db, redis):
     assert not foundry_sheets._is_held(link)
 
 
-async def test_a_held_send_goes_when_foundrys_difference_goes_away(api, world, db, redis):
+async def test_a_held_send_goes_when_foundrys_difference_goes_away(
+    api, world, db, redis
+):
     """rc5 live check: what was picked up in Foundry held a level-up; once it was
     removed again, Foundry's build matched once more but the level-up never
     went, and the sheet no longer said it was held. The hold now remembers the
@@ -353,7 +355,7 @@ async def test_a_report_that_still_differs_keeps_the_hold(db, world, redis):
     sid, author = _sheet_id(sheet), world.users["priya"].id
     await foundry_sheets.auto_send(db, redis, sid, author, now=NOW)
     db.sync_session.info.pop(foundry_autosend._VERIFIED, None)
-    await observe(db, row, character, level=6)  # still different
+    await observe(db, row, character, level=5)  # another report, still different
     _published(db).assert_not_called()
     assert foundry_sheets._is_held(await link_of(db, row, character))
 
