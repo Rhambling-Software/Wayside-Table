@@ -23,10 +23,13 @@ jobs:
     name: Frontend (shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    needs: plan
+    # #1490: start only after the cheap checks, so a lint failure stops the run
+    # before it takes the fleet, and starts are staggered. A skipped quick-checks
+    # (already passed by the PR run on this commit) still lets the job run.
+    needs: [plan, quick-checks]
     # Skipped when nothing it reads changed, or when this exact commit's pull
     # request already passed it: see `plan` and scripts/ci_plan.py.
-    if: needs.plan.outputs.frontend == 'true'
+    if: always() && needs.plan.result == 'success' && (needs.quick-checks.result == 'success' || needs.quick-checks.result == 'skipped') && needs.plan.outputs.frontend == 'true'
 
     # Vitest in two shards, two workers each (#939).
     #
@@ -106,11 +109,17 @@ jobs:
     name: Backend migration, tests, and audit
     runs-on: ubuntu-latest
     timeout-minutes: 75
-    needs: plan
+    # #1490: start only after the cheap checks, so a lint failure stops the run
+    # before it takes the fleet, and starts are staggered. A skipped quick-checks
+    # (already passed by the PR run on this commit) still lets the job run.
+    needs: [plan, quick-checks]
     # Skipped when nothing it reads changed, or when this exact commit's pull
     # request already passed it: see `plan` and scripts/ci_plan.py.
-    if: needs.plan.outputs.backend == 'true'
+    if: always() && needs.plan.result == 'success' && (needs.quick-checks.result == 'success' || needs.quick-checks.result == 'skipped') && needs.plan.outputs.backend == 'true'
     strategy:
+      # #1490: at most two of this matrix at once, so one run can't take the
+      # shared fleet's slots at its peak (a solo run on an idle fleet is slower).
+      max-parallel: 2
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
@@ -198,10 +207,13 @@ jobs:
     name: Summarisation accuracy eval harness (stub provider)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: plan
+    # #1490: start only after the cheap checks, so a lint failure stops the run
+    # before it takes the fleet, and starts are staggered. A skipped quick-checks
+    # (already passed by the PR run on this commit) still lets the job run.
+    needs: [plan, quick-checks]
     # Skipped when nothing it reads changed, or when this exact commit's pull
     # request already passed it: see `plan` and scripts/ci_plan.py.
-    if: needs.plan.outputs.evals == 'true'
+    if: always() && needs.plan.result == 'success' && (needs.quick-checks.result == 'success' || needs.quick-checks.result == 'skipped') && needs.plan.outputs.evals == 'true'
 
     env:
       SECRET_KEY: ci-dummy-secret-key-0000000000000000000000000000000000
@@ -246,10 +258,13 @@ jobs:
     name: Bot tests and audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: plan
+    # #1490: start only after the cheap checks, so a lint failure stops the run
+    # before it takes the fleet, and starts are staggered. A skipped quick-checks
+    # (already passed by the PR run on this commit) still lets the job run.
+    needs: [plan, quick-checks]
     # Skipped when nothing it reads changed, or when this exact commit's pull
     # request already passed it: see `plan` and scripts/ci_plan.py.
-    if: needs.plan.outputs.bot == 'true'
+    if: always() && needs.plan.result == 'success' && (needs.quick-checks.result == 'success' || needs.quick-checks.result == 'skipped') && needs.plan.outputs.bot == 'true'
 
     steps:
       - name: Checkout
@@ -354,10 +369,13 @@ jobs:
     name: Docker image build
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    needs: plan
+    # #1490: start only after the cheap checks, so a lint failure stops the run
+    # before it takes the fleet, and starts are staggered. A skipped quick-checks
+    # (already passed by the PR run on this commit) still lets the job run.
+    needs: [plan, quick-checks]
     # Skipped when nothing it reads changed, or when this exact commit's pull
     # request already passed it: see `plan` and scripts/ci_plan.py.
-    if: needs.plan.outputs.docker == 'true'
+    if: always() && needs.plan.result == 'success' && (needs.quick-checks.result == 'success' || needs.quick-checks.result == 'skipped') && needs.plan.outputs.docker == 'true'
 
     steps:
       - name: Checkout
@@ -397,11 +415,14 @@ jobs:
     name: Synthetic session harness (no GPU, no LLM)
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    needs: plan
+    # #1490: start only after the cheap checks, so a lint failure stops the run
+    # before it takes the fleet, and starts are staggered. A skipped quick-checks
+    # (already passed by the PR run on this commit) still lets the job run.
+    needs: [plan, quick-checks]
     # Only when the change could affect it — see the recording-path step of
     # `plan` below. It always runs on a push and on a manual dispatch, so a
     # branch is never unproved.
-    if: needs.plan.outputs.audio == 'true'
+    if: always() && needs.plan.result == 'success' && (needs.quick-checks.result == 'success' || needs.quick-checks.result == 'skipped') && needs.plan.outputs.audio == 'true'
 
     env:
       # app.config's Settings() validation runs on import even though nothing
@@ -687,9 +708,12 @@ jobs:
     name: End-to-end journeys
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    needs: plan
+    # #1490: start only after the cheap checks, so a lint failure stops the run
+    # before it takes the fleet, and starts are staggered. A skipped quick-checks
+    # (already passed by the PR run on this commit) still lets the job run.
+    needs: [plan, quick-checks]
     # Which projects, and whether at all: see `plan` above (#1173).
-    if: needs.plan.outputs.run == 'true'
+    if: always() && needs.plan.result == 'success' && (needs.quick-checks.result == 'success' || needs.quick-checks.result == 'skipped') && needs.plan.outputs.run == 'true'
 
     # One job per Playwright project, each with a stack of its own (#939).
     #
@@ -703,6 +727,9 @@ jobs:
     # The stack builds its own images (it never reused the docker job's: the
     # two rarely land on the same runner).
     strategy:
+      # #1490: at most two of this matrix at once, so one run can't take the
+      # shared fleet's slots at its peak (a solo run on an idle fleet is slower).
+      max-parallel: 2
       fail-fast: false
       matrix:
         project: ${{ fromJSON(needs.plan.outputs.projects) }}
