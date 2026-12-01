@@ -22,6 +22,7 @@ jobs:
   frontend:
     name: Frontend (shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     # Vitest in two shards, two workers each (#939).
     #
@@ -100,6 +101,7 @@ jobs:
     # the name: Forgejo appends the matrix value itself (#1203).
     name: Backend migration, tests, and audit
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -187,6 +189,7 @@ jobs:
   evals:
     name: Summarisation accuracy eval harness (stub provider)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     env:
       SECRET_KEY: ci-dummy-secret-key-0000000000000000000000000000000000
@@ -230,6 +233,7 @@ jobs:
   bot:
     name: Bot tests and audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -273,8 +277,9 @@ jobs:
   # it, #268). Feedback site: tools/feedback-site is where the redesign is
   # reviewed (#659), and its tests went unrun once (#673, #675).
   quick-checks:
-    name: Quick checks (lint, version sync, feedback site)
+    name: Quick checks (lint, version sync, feedback site, Foundry module)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -317,23 +322,18 @@ jobs:
         run: python -m pytest -q
         working-directory: tools/feedback-site
 
-  # The Foundry VTT module's connection logic (link.js has no Foundry globals,
-  # so node's own test runner drives it with a fake WebSocket). The module's
-  # glue (main.js) needs a live Foundry and is checked there.
-  foundry-module:
-    name: Foundry module tests
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v7
-
-      - name: Tests
+      # The Foundry VTT module (its own job until the ci-speed audit: a whole
+      # runner slot for twenty seconds of work). link.js and the appliers have
+      # no Foundry globals, so node's own test runner drives them; the glue in
+      # main.js needs a live Foundry and is checked there.
+      - name: Foundry module tests
+        if: success() || failure()
         run: docker run --rm -v "$PWD:/w" -w /w node:24-alpine node --test "webapp/backend/app/foundry/module/tests/*.test.js"
 
   docker:
     name: Docker image build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
@@ -350,70 +350,6 @@ jobs:
 
       - name: Build bot-prod image
         run: docker build --target bot-prod -t questboard-bot:ci .
-
-  # Does this change touch what the synthetic-session harness exercises?
-  #
-  # The harness is the slowest job in the workflow (~12½ min), and while it
-  # holds a runner the journeys job — which is the one that actually gates a
-  # merge — waits for one: 4½ minutes on the run this was measured from. Most
-  # PRs never go near the recording path, so on a pull request it runs only
-  # when one of these changed:
-  #
-  #   - its own code, fixtures and tests (`evals/`, `test_synthetic_session_*`)
-  #   - the backend services it imports, and the providers they use
-  #   - the bot's audio utilities and recording cog — the harness vendors the
-  #     bot's ffmpeg command rather than importing it, so a change there has to
-  #     re-run it to keep the two honest
-  #   - the Dockerfile and backend requirements: it runs inside the backend
-  #     image, whose ffmpeg and libopus are part of what it measures
-  #   - this workflow file: a change to how the harness or this check runs
-  #     has to be seen running
-  #
-  # A skipped job reports `skipped` under `CI / …`, and branch protection's
-  # `CI / *` accepts it — tested before this was relied on (#784 merged with
-  # the harness skipped and every other check green).
-  #
-  # Everything else — a push to main, a manual dispatch — runs it regardless,
-  # so anything this list misses through a transitive import is caught on main
-  # rather than never. And the check fails OPEN: if the diff cannot be read,
-  # the harness runs.
-  audio_paths:
-    name: Does this change touch the recording path?
-    runs-on: ubuntu-latest
-    outputs:
-      run: ${{ steps.decide.outputs.run }}
-    steps:
-      - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Decide
-        id: decide
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ "$EVENT" != "pull_request" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "Not a pull request ($EVENT): the harness runs."
-            exit 0
-          fi
-          if [ -z "$BASE" ] || ! changed=$(git diff --name-only "$BASE"...HEAD); then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "Could not read what changed; failing open, so the harness runs."
-            exit 0
-          fi
-          pattern='^(webapp/backend/evals/|webapp/backend/tests/test_synthetic_session_|webapp/backend/app/providers/|webapp/backend/app/services/((audio|speaker|beat|vocabulary|llm|settings)_service|provider_slots)\.py$|webapp/backend/requirements(-dev)?\.txt$|bot/questboard_bot/utils/|bot/questboard_bot/cogs/recording\.py$|Dockerfile$|\.forgejo/workflows/ci\.yml$)'
-          hits=$(printf '%s\n' "$changed" | grep -E "$pattern" || true)
-          if [ -n "$hits" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "Touches the recording path, so the harness runs:"
-            printf '  %s\n' $hits
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Nothing on the recording path changed; the harness is skipped."
-          fi
 
   # Synthetic-session end-to-end harness (#433). Its own job, and not a step in
   # the backend one, for two reasons that are both about honesty:
@@ -436,10 +372,12 @@ jobs:
   synthetic-session:
     name: Synthetic session harness (no GPU, no LLM)
     runs-on: ubuntu-latest
-    needs: audio_paths
-    # Only when the change could affect it — see `audio_paths` above. It always
-    # runs on a push to main and on a manual dispatch, so main is never unproved.
-    if: needs.audio_paths.outputs.run == 'true'
+    timeout-minutes: 40
+    needs: plan
+    # Only when the change could affect it — see the recording-path step of
+    # `plan` below. It always runs on a push and on a manual dispatch, so a
+    # branch is never unproved.
+    if: needs.plan.outputs.audio == 'true'
 
     env:
       # app.config's Settings() validation runs on import even though nothing
@@ -543,12 +481,44 @@ jobs:
   # product code is caught there rather than on its pull request. Anything that
   # cannot be read fails open: all three run. Same shape as `audio_paths`, whose
   # comment records that branch protection accepts a skipped `CI / *` check.
-  journeys_plan:
-    name: Which journeys does this change need?
+  #
+  # The recording-path decision used to be its own job (`audio_paths`). Both
+  # are a full-history checkout and a grep; as one job they cost one runner
+  # slot and one checkout instead of two (ci-speed audit, 2026-11-30).
+  # Does this change touch what the synthetic-session harness exercises?
+  #
+  # The harness is the slowest job in the workflow (~12½ min), and while it
+  # holds a runner the journeys job — which is the one that actually gates a
+  # merge — waits for one: 4½ minutes on the run this was measured from. Most
+  # PRs never go near the recording path, so on a pull request it runs only
+  # when one of these changed:
+  #
+  #   - its own code, fixtures and tests (`evals/`, `test_synthetic_session_*`)
+  #   - the backend services it imports, and the providers they use
+  #   - the bot's audio utilities and recording cog — the harness vendors the
+  #     bot's ffmpeg command rather than importing it, so a change there has to
+  #     re-run it to keep the two honest
+  #   - the Dockerfile and backend requirements: it runs inside the backend
+  #     image, whose ffmpeg and libopus are part of what it measures
+  #   - this workflow file: a change to how the harness or this check runs
+  #     has to be seen running
+  #
+  # A skipped job reports `skipped` under `CI / …`, and branch protection's
+  # `CI / *` accepts it — tested before this was relied on (#784 merged with
+  # the harness skipped and every other check green).
+  #
+  # Everything else — a push to main, a manual dispatch — runs it regardless,
+  # so anything this list misses through a transitive import is caught on main
+  # rather than never. And the check fails OPEN: if the diff cannot be read,
+  # the harness runs.
+  plan:
+    name: What does this change need? (journeys, recording path)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       run: ${{ steps.decide.outputs.run }}
       projects: ${{ steps.decide.outputs.projects }}
+      audio: ${{ steps.audio.outputs.run }}
     steps:
       - name: Checkout
         uses: https://data.forgejo.org/actions/checkout@v7
@@ -599,6 +569,33 @@ jobs:
             say true '["desktop"]' "A pull request to product code: desktop only. Phone and keyboard run on main."
           fi
 
+      - name: Does this change touch the recording path?
+        id: audio
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Not a pull request ($EVENT): the harness runs."
+            exit 0
+          fi
+          if [ -z "$BASE" ] || ! changed=$(git diff --name-only "$BASE"...HEAD); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Could not read what changed; failing open, so the harness runs."
+            exit 0
+          fi
+          pattern='^(webapp/backend/evals/|webapp/backend/tests/test_synthetic_session_|webapp/backend/app/providers/|webapp/backend/app/services/((audio|speaker|beat|vocabulary|llm|settings)_service|provider_slots)\.py$|webapp/backend/requirements(-dev)?\.txt$|bot/questboard_bot/utils/|bot/questboard_bot/cogs/recording\.py$|Dockerfile$|\.forgejo/workflows/ci\.yml$)'
+          hits=$(printf '%s\n' "$changed" | grep -E "$pattern" || true)
+          if [ -n "$hits" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Touches the recording path, so the harness runs:"
+            printf '  %s\n' $hits
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing on the recording path changed; the harness is skipped."
+          fi
+
   # The end-to-end journeys (#726). The brief's seven journeys are the
   # acceptance bar for the redesign (docs/design/v4.5.0-brief.md §2); this is
   # the job that makes them executable, and it is a merge gate — a journey that
@@ -629,16 +626,20 @@ jobs:
   #     reproduced by typing that, which is the whole reason it is a script and
   #     not a dozen `run:` steps.
   #
-  #  3. **`needs: docker`**, because there is no point standing a stack up from
-  #     images that do not build — and it keeps this job's failures about
-  #     journeys rather than about Dockerfiles.
+  #  3. **It does not wait for the `docker` job any more** (ci-speed audit,
+  #     2026-11-30). It used to (`needs: docker`), so that a broken Dockerfile
+  #     failed there rather than here; but the journeys are the run's longest
+  #     jobs, and waiting for that job and then for a free runner put them
+  #     about 18 minutes into the median run. A broken image now fails both
+  #     jobs, and the `docker` job's log still says which stage.
   journeys:
     # No `(${{ matrix.project }})` here: Forgejo appends the matrix value itself (#1203).
     name: End-to-end journeys
     runs-on: ubuntu-latest
-    needs: [docker, journeys_plan]
-    # Which projects, and whether at all: see `journeys_plan` above (#1173).
-    if: needs.journeys_plan.outputs.run == 'true'
+    timeout-minutes: 60
+    needs: plan
+    # Which projects, and whether at all: see `plan` above (#1173).
+    if: needs.plan.outputs.run == 'true'
 
     # One job per Playwright project, each with a stack of its own (#939).
     #
@@ -649,12 +650,12 @@ jobs:
     # a third of that in each. `fail-fast: false` so a failure on the phone does
     # not cancel the desktop run halfway and hide whether it was phone-only.
     #
-    # `needs: docker` stays: the stack builds its own images, but on the same
-    # runner it builds them from the layers the docker job just cached.
+    # The stack builds its own images (it never reused the docker job's: the
+    # two rarely land on the same runner).
     strategy:
       fail-fast: false
       matrix:
-        project: ${{ fromJSON(needs.journeys_plan.outputs.projects) }}
+        project: ${{ fromJSON(needs.plan.outputs.projects) }}
 
     # One stack per run, sharing nothing with another run on the same runner.
     #
