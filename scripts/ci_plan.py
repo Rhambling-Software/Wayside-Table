@@ -53,7 +53,9 @@ RUNS = {
 BACKEND_NEVER_READS = r"^(docs/|changelog\.d/|\.claude/|[^/]+\.md$|LICENSE$|webapp/frontend/(src|public|e2e)/|bot/|tools/)"
 BACKEND_READS_ANYWAY = (
     r"^(webapp/frontend/src/wiki/fillData\.js|webapp/frontend/src/calendar/cases\.json"
-    r"|bot/questboard_bot/api_client\.py|tools/feedback-site/static/fill-data\.js)$"
+    r"|bot/questboard_bot/api_client\.py|tools/feedback-site/static/fill-data\.js"
+    # tests/export/test_import_bounds.py checks the import limits it documents.
+    r"|docs/OPERATIONS\.md)$"
 )
 ALL_PROJECTS = ["desktop", "phone", "keyboard"]
 

@@ -58,6 +58,7 @@ def test_frontend_only_skips_the_backend_and_bot(plan):
         "webapp/frontend/package.json",
         "bot/questboard_bot/api_client.py",
         "tools/feedback-site/static/fill-data.js",
+        "docs/OPERATIONS.md",  # test_import_bounds reads the limits it documents
         "scripts/check_version_sync.py",
         "docker-compose.yml",
         "Dockerfile",
