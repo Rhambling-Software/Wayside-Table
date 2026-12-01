@@ -1111,6 +1111,27 @@ reach.
   `main`.
 - CI runs on `develop/**` and on pull requests into it as it does on `main`.
 
+### A tag's green run, and not running CI twice
+
+A tag needs a full green CI run **on its exact commit**. A pull request's run
+tests the PR's head commit itself. So when a PR is merged by **fast-forward**,
+the commit that lands on `main` or `develop/*` is the commit its PR run already
+passed. The push run then sees that green PR run, by the same commit SHA,
+through the Actions API. It skips every job the PR run passed (they report
+`skipped`) and runs only what the PR run did not: the phone and keyboard
+journeys, and the harness when the PR didn't touch the recording path. See
+`scripts/ci_plan.py`.
+
+For the tag rule, the green run on that commit is then the PR run, plus that
+short push run. With a merge-commit merge the commit is new, so no PR run
+matches and the push run tests everything as before. Either way the tagged
+commit has a full green run on it.
+
+Fast-forward merging needs the PR branch to be up to date with its base:
+"Update branch" by rebase first, and that new head gets its own PR run. Making
+fast-forward the repository's default merge style is a repository setting, not
+something this workflow changes.
+
 ### The steps
 
 Releases are tagged from `main`. Pushing a `v*.*.*` tag fires

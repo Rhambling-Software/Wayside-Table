@@ -23,6 +23,10 @@ jobs:
     name: Frontend (shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    needs: plan
+    # Skipped when nothing it reads changed, or when this exact commit's pull
+    # request already passed it: see `plan` and scripts/ci_plan.py.
+    if: needs.plan.outputs.frontend == 'true'
 
     # Vitest in two shards, two workers each (#939).
     #
@@ -102,6 +106,10 @@ jobs:
     name: Backend migration, tests, and audit
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    needs: plan
+    # Skipped when nothing it reads changed, or when this exact commit's pull
+    # request already passed it: see `plan` and scripts/ci_plan.py.
+    if: needs.plan.outputs.backend == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -190,6 +198,10 @@ jobs:
     name: Summarisation accuracy eval harness (stub provider)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    needs: plan
+    # Skipped when nothing it reads changed, or when this exact commit's pull
+    # request already passed it: see `plan` and scripts/ci_plan.py.
+    if: needs.plan.outputs.evals == 'true'
 
     env:
       SECRET_KEY: ci-dummy-secret-key-0000000000000000000000000000000000
@@ -234,6 +246,10 @@ jobs:
     name: Bot tests and audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    needs: plan
+    # Skipped when nothing it reads changed, or when this exact commit's pull
+    # request already passed it: see `plan` and scripts/ci_plan.py.
+    if: needs.plan.outputs.bot == 'true'
 
     steps:
       - name: Checkout
@@ -280,6 +296,10 @@ jobs:
     name: Quick checks (lint, version sync, feedback site, Foundry module)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    needs: plan
+    # Skipped when nothing it reads changed, or when this exact commit's pull
+    # request already passed it: see `plan` and scripts/ci_plan.py.
+    if: needs.plan.outputs.quick == 'true'
 
     steps:
       - name: Checkout
@@ -334,6 +354,10 @@ jobs:
     name: Docker image build
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    needs: plan
+    # Skipped when nothing it reads changed, or when this exact commit's pull
+    # request already passed it: see `plan` and scripts/ci_plan.py.
+    if: needs.plan.outputs.docker == 'true'
 
     steps:
       - name: Checkout
@@ -516,9 +540,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      run: ${{ steps.decide.outputs.run }}
-      projects: ${{ steps.decide.outputs.projects }}
-      audio: ${{ steps.audio.outputs.run }}
+      run: ${{ steps.needs.outputs.run }}
+      projects: ${{ steps.needs.outputs.projects }}
+      audio: ${{ steps.needs.outputs.audio }}
+      frontend: ${{ steps.needs.outputs.frontend }}
+      backend: ${{ steps.needs.outputs.backend }}
+      evals: ${{ steps.needs.outputs.evals }}
+      bot: ${{ steps.needs.outputs.bot }}
+      docker: ${{ steps.needs.outputs.docker }}
+      quick: ${{ steps.needs.outputs.quick }}
     steps:
       - name: Checkout
         uses: https://data.forgejo.org/actions/checkout@v7
@@ -595,6 +625,26 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "Nothing on the recording path changed; the harness is skipped."
           fi
+
+      # Which jobs this change can affect, and which of them its pull request
+      # already passed on this exact commit (ci-speed audit, 2026-11-30): see
+      # scripts/ci_plan.py for the rules and why each is safe. It fails open:
+      # anything it cannot read or prove, runs. A job it turns off reports
+      # `skipped`, which branch protection's `CI / *` accepts (#784).
+      - name: What each job needs (path rules, and work its pull request already did)
+        id: needs
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          SERVER_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUDIO: ${{ steps.audio.outputs.run }}
+          JOURNEYS_RUN: ${{ steps.decide.outputs.run }}
+          JOURNEYS_PROJECTS: ${{ steps.decide.outputs.projects }}
+        run: python3 scripts/ci_plan.py
 
   # The end-to-end journeys (#726). The brief's seven journeys are the
   # acceptance bar for the redesign (docs/design/v4.5.0-brief.md §2); this is
