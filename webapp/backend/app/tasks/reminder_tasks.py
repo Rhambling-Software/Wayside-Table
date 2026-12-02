@@ -6154,10 +6154,7 @@ async def run_member_erasure(
             newest = await _transcript_versions.showing(db, scrub.session.id)
             if newest is None or newest.text != (scrub.session.transcript or ""):
                 await _transcript_versions.record(
-                    db,
-                    scrub.session,
-                    source=_SOURCE_ERASURE,
-                    created_by_id=actor_id,
+                    db, scrub.session, source=_SOURCE_ERASURE
                 )
 
     # ── 2b. What they typed in Foundry (#1382) ────────────────────────────────

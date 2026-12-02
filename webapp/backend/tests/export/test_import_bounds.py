@@ -687,6 +687,12 @@ def everything() -> dict:
             ],
             "attendance": [{"member_key": "m0", "attended": True}],
             "line_of_the_night": {"kind": "quote", "text": "A line", "speaker": "Wren"},
+            # Earlier texts of both (#1491): neither ends on the text showing,
+            # so each also gets an ``import`` version.
+            "summary_versions": [{"text": "An older summary.", "source": "gm_edit"}],
+            "transcript_versions": [
+                {"text": f"older {n}\nlines", "source": "pipeline"} for n in range(6)
+            ],
         }
         for i in range(3)
     ]
