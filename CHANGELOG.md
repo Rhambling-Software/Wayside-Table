@@ -10,6 +10,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [5.1.1] — 2026-12-02
+
+Recording fix. In 5.1.0 a dependency update (davey 0.2.0, Discord's voice
+encryption library) broke how the bot reads voice: recordings came out as
+noise and their transcripts nearly empty. The bot is back on the version that
+recorded fine, and it's held there until a newer one passes a real recording
+test. Also in this release: CI uses far fewer runner-minutes.
+
+**No migrations.** `BOT_CONTRACT_VERSION` is unchanged (2). To upgrade from
+5.1.0: `make backup-now`, then `git checkout v5.1.1 && docker compose pull &&
+docker compose up -d`. Then run **Test the bot** to confirm a clean recording.
+Tried on the dev server as `5.1.1-rc1`; the dev bot has no Discord token, so
+recording is confirmed on the production server.
+
+**Changed**
+
+- **[repo] CI uses far fewer runner-minutes per change (ci-speed audit).** A pull request now runs only the jobs its change can affect: a docs-only change runs none of the test suites, a frontend-only change skips the backend and the bot, a backend-only change skips the frontend and the bot. The rules come from what each suite actually reads, and anything unreadable runs everything. When a pull request is merged by fast-forward, the run on the branch no longer repeats the jobs the pull request already passed on that same commit. The two small "what does this change need" jobs are one job, the Foundry module tests run inside Quick checks, the end-to-end journeys no longer wait for the Docker image job, and every job has a time limit. The heavy jobs now start only after the quick checks pass, so a lint failure stops a run before it takes the shared runners, and the backend and journey matrices run at most two at a time, so one run can't fill the fleet (#1490).
+
+**Fixed**
+
+- **[bot] Recording works again: a session no longer comes out as noise with a near-empty transcript.** A dependency update in 5.1.0 (davey 0.2.0, Discord's voice encryption library) broke how the bot reads voice, and about 40% of the audio failed to decode. The bot is back on the version that recorded fine, and it's held there until a new one passes a real recording test (#1492).
+
 ## [5.1.0] — 2026-11-30
 
 Foundry: D&D 5e and automatic sync. D&D 5e campaigns now go to Foundry in
