@@ -121,9 +121,7 @@ class MixError(ValueError):
 def _form(value: object) -> str:
     text = " ".join(str(value or "").split()).strip().lower()
     if not text or len(text) > MAX_FORM_CHARS or "/" in text:
-        raise MixError(
-            "Each form of a pronoun set is one short word, with no slash."
-        )
+        raise MixError("Each form of a pronoun set is one short word, with no slash.")
     return text
 
 

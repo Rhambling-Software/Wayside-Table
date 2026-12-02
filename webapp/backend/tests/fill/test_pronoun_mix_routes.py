@@ -35,7 +35,9 @@ async def test_a_campaign_starts_with_the_default_mix_and_stores_nothing(
 
 
 async def test_a_gm_sets_the_mix_and_null_puts_the_default_back(api, world, db):
-    resp = await api("dana", "PATCH", _campaign_url(world), json={"pronoun_mix": XE_ONLY})
+    resp = await api(
+        "dana", "PATCH", _campaign_url(world), json={"pronoun_mix": XE_ONLY}
+    )
     assert resp.status_code == 200, resp.text
     assert resp.json()["pronoun_mix"]["neopronouns"] == ["xe"]
     campaign = await db.get(Campaign, world.campaign.id)
@@ -74,7 +76,9 @@ async def test_a_player_cannot_set_the_mix(api, world):
 async def test_a_company_rolls_its_people_from_the_campaigns_mix_and_saves_them(
     api, world, db
 ):
-    resp = await api("dana", "PATCH", _campaign_url(world), json={"pronoun_mix": XE_ONLY})
+    resp = await api(
+        "dana", "PATCH", _campaign_url(world), json={"pronoun_mix": XE_ONLY}
+    )
     assert resp.status_code == 200, resp.text
     got = await _company(api, world, size="medium", trade="smithy")
     people = [p for p in got["pages"] if p["entry_type"] == "npc"]
@@ -101,7 +105,9 @@ async def test_a_company_rolls_its_people_from_the_campaigns_mix_and_saves_them(
 
 
 async def test_a_rolled_new_person_page_has_pronouns(api, world):
-    resp = await api("dana", "PATCH", _campaign_url(world), json={"pronoun_mix": XE_ONLY})
+    resp = await api(
+        "dana", "PATCH", _campaign_url(world), json={"pronoun_mix": XE_ONLY}
+    )
     assert resp.status_code == 200, resp.text
     got = await _roll(api, world, entry_type="business", fact="Owner")
     new = got["facts"][0]["new"]

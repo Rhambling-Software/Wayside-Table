@@ -53,7 +53,9 @@ def test_the_owners_examples_read_as_tagged():
 @pytest.mark.parametrize("style", PERSON_STYLES)
 @pytest.mark.parametrize("reading", [FEMININE, MASCULINE, EITHER])
 def test_a_reading_holds_every_name_drawn(style, reading):
-    names = generate(style, 10, rng=random.Random(f"{style}-{reading}"), reading=reading)
+    names = generate(
+        style, 10, rng=random.Random(f"{style}-{reading}"), reading=reading
+    )
     assert len(names) == 10
     fem, masc = ENDINGS[style]
     expect = reading
@@ -181,7 +183,10 @@ def test_nothing_rolled_labels_anyone_cis_or_trans():
     """The generator's whole vocabulary for a person: pronoun sets and
     readings. Neither says cis or trans."""
     words = " ".join(
-        [s.label for s in (P.SHE, P.HE, P.THEY, P.SHE_THEY, P.HE_THEY, P.XE, P.ZE, P.FAE)]
+        [
+            s.label
+            for s in (P.SHE, P.HE, P.THEY, P.SHE_THEY, P.HE_THEY, P.XE, P.ZE, P.FAE)
+        ]
         + list(P.DEFAULT_WEIGHTS)
         + [FEMININE, MASCULINE, EITHER]
     )
@@ -271,9 +276,7 @@ def test_a_company_draft_carries_each_persons_pronouns():
 
 def test_a_rolled_npc_page_carries_pronouns():
     rng = random.Random("npc")
-    page = E._new_page(
-        "npc", "dnd5e", rng=rng, key="n1", draw=pool_draw_for(rng)
-    )
+    page = E._new_page("npc", "dnd5e", rng=rng, key="n1", draw=pool_draw_for(rng))
     assert page.pronouns in {
         "she/her",
         "he/him",

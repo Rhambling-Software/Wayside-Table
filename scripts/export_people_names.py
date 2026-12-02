@@ -57,7 +57,10 @@ def build() -> str:
     for s in styles:
         for reading in s["names"]:
             round_ids.append(
-                {"id": f"{s['id']}-{reading}", "label": f"{s['label']} · {_SAID[reading]}"}
+                {
+                    "id": f"{s['id']}-{reading}",
+                    "label": f"{s['label']} · {_SAID[reading]}",
+                }
             )
         round_ids.append({"id": f"{s['id']}-people", "label": f"{s['label']} · people"})
     body = json.dumps(styles, indent=1, ensure_ascii=False)

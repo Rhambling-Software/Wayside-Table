@@ -24,6 +24,6 @@ def _script():
 
 def test_the_committed_round_is_current():
     mod = _script()
-    assert mod.TARGET.read_text(encoding="utf-8") == mod.build(), (
-        "names-people.js is stale: run python scripts/export_people_names.py"
-    )
+    assert (
+        mod.TARGET.read_text(encoding="utf-8") == mod.build()
+    ), "names-people.js is stale: run python scripts/export_people_names.py"

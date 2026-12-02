@@ -69,9 +69,7 @@ def make_draw(rng: random.Random, exclude: Iterable[str] = ()) -> Draw:
     *exclude* (the campaign's page titles, so a roll doesn't clash at save)."""
     taken = list(exclude)
 
-    def draw(
-        style: str, reading: str | None = None, family: str | None = None
-    ) -> str:
+    def draw(style: str, reading: str | None = None, family: str | None = None) -> str:
         names = generate(
             style, 1, rng=rng, exclude=taken, reading=reading, family=family
         )
