@@ -212,7 +212,16 @@ PORTRAIT_MAX_BYTES = 45_000
 PORTRAIT_ASK_SECONDS = 120
 #: What the module may say when it sends nothing; logged, never shown.
 PORTRAIT_UNAVAILABLE = frozenset(
-    {"not_linked", "no_image", "off_origin", "unreadable", "too_large", "bad_type"}
+    {
+        "not_linked",
+        "no_image",
+        "off_origin",
+        "changed",
+        "not_image",
+        "unreadable",
+        "too_large",
+        "bad_type",
+    }
 )
 _PORTRAIT_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 
@@ -228,12 +237,16 @@ def portrait_ask_key(campaign_id: uuid.UUID | str, document_id: str) -> str:
     return f"qb:foundry:portrait-ask:{campaign_id}:{document_id}"
 
 
-def portrait_request_frame(document_id: str, token: str) -> dict:
+def portrait_request_frame(document_id: str, token: str, url: str) -> dict:
+    """The request for one actor's picture. *url* is the address the server
+    checked (``portrait_url``) and will record as the source: the module reads
+    only it, only while it is still the actor's picture, and echoes it back."""
     return {
         "type": "request",
         "name": "portrait",
         "actor": document_id,
         "token": token,
+        "url": url,
         "max_bytes": PORTRAIT_MAX_BYTES,
     }
 

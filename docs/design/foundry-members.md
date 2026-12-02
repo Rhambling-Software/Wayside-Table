@@ -244,25 +244,33 @@ modules keep the fetch, unchanged.
   a path on the paired origin with a picture extension). The same retry key
   and fetch budget apply.
 - **server → module (holder only):** `{"type": "request", "name": "portrait",
-  "actor": "<id>", "token": "<random>", "max_bytes": 45000}`. The request is
+  "actor": "<id>", "token": "<random>", "url": "<the checked address>",
+  "max_bytes": 45000}`. `url` is the address `portrait_url` built and checked,
+  and the one recorded as the source. The request is
   remembered in Redis DB 0 at `qb:foundry:portrait-ask:<campaign>:<actor>`
   (page id, the server-built address, the token, the session's token id), TTL
   120 s.
 - **module → server:** `{"type": "event", "name": "portrait", "data": {"actor",
-  "token", "type": "image/webp", "data": "<base64>"}}`, or
+  "token", "url", "type": "image/webp", "data": "<base64>"}}` (`url` echoed
+  exactly), or
   `{"type": "event", "name": "portrait_unavailable", "data": {"actor",
   "token", "reason"}}` with `reason` one of `not_linked`, `no_image`,
-  `off_origin`, `unreadable`, `too_large`, `bad_type`.
+  `off_origin`, `changed`, `not_image`, `unreadable`, `too_large`, `bad_type`.
 - **The module** answers only for an actor it listed in its last `actors`
-  snapshot, is watching, or that carries Quest Board's link flag; reads the
-  picture only from Foundry's own origin (signed in, same origin); sends PNG,
+  snapshot, is watching, or that carries Quest Board's link flag. It reads
+  **only the address the server sent**, only while it is still the actor's
+  picture (the decoded paths compared; otherwise `changed`, so the stored
+  source always names what was read), only with a picture extension (the
+  server's list; otherwise `not_image`), only on Foundry's own origin (signed
+  in, no redirects). It sends PNG,
   JPEG, WebP or GIF; and keeps the frame under the 64 KiB cap by **downscaling
   and re-encoding to WebP**, never by chunking. A picture it cannot fit in
   45,000 bytes is `too_large`. Chunking was rejected: reassembly would need
   per-socket state on the server that a client could fill, for a picture the
   server re-encodes anyway.
 - **Receiving:** only from the holder; only as the answer to a pending request
-  (the token compared in constant time, the session's own token id); only
+  (the token compared in constant time, the session's own token id, the
+  echoed address equal to the one asked for); only
   while that token still works for the paired world. The base64 must decode to
   at most 45,000 bytes of a declared allowed type. The worker
   (`store_character_portrait`) then requires the actor still linked to that

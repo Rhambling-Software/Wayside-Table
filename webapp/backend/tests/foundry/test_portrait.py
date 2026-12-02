@@ -796,6 +796,7 @@ def answer(frame, **over):
         "data": {
             "actor": frame["actor"],
             "token": frame["token"],
+            "url": frame.get("url", URL),
             "type": "image/png",
             "data": b64(_png()),
             **over,
@@ -810,6 +811,8 @@ async def test_a_new_module_is_asked_and_nothing_is_fetched(
     await until(lambda: portrait_asks(ws))
     frame = portrait_asks(ws)[0]
     assert frame["actor"] == "A1"
+    # The address the server checked and will record; the module reads only it.
+    assert frame["url"] == URL
     assert frame["max_bytes"] == foundry_members.PORTRAIT_MAX_BYTES
     assert queued == []
 
@@ -856,6 +859,30 @@ async def test_a_wrong_token_is_refused_and_does_not_cancel_the_request(
     assert queued == []
     ws.feed(answer(frame))
     await until(lambda: queued)
+
+
+@pytest.mark.parametrize(
+    "echo",
+    [
+        "https://foundry.example.org/worlds/w/other.png",
+        "https://foundry.example.org/worlds/w/a.png?x",
+        None,
+        5,
+    ],
+)
+async def test_an_answer_for_another_address_is_refused(
+    env, pf2e_campaign, gm_user, queued, echo
+):
+    ws, _ = await asked(env, pf2e_campaign, gm_user)
+    await until(lambda: portrait_asks(ws))
+    frame = portrait_asks(ws)[0]
+    ws.feed(answer({**frame, "url": echo}))
+    await asyncio.sleep(0.1)
+    assert queued == []
+    # Not consumed: the right answer still lands, with the asked-for source.
+    ws.feed(answer(frame))
+    await until(lambda: queued)
+    assert queued[0][1][-1] == URL
 
 
 async def test_a_picture_nobody_asked_for_is_refused(

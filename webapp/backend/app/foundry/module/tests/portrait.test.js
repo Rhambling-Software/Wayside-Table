@@ -29,7 +29,8 @@ function harness(over = {}) {
   return { portraits, sent, reads };
 }
 
-const ask = (actor = "A1", extra = {}) => ({ type: "request", name: "portrait", actor, token: TOKEN, ...extra });
+const URL_A = `${ORIGIN}/worlds/w/a.png`;
+const ask = (actor = "A1", extra = {}) => ({ type: "request", name: "portrait", actor, token: TOKEN, url: URL_A, ...extra });
 
 test("a request for a linked actor sends its picture in one portrait frame", async () => {
   const { portraits, sent, reads } = harness();
@@ -39,7 +40,7 @@ test("a request for a linked actor sends its picture in one portrait frame", asy
   assert.deepEqual(sent[0], {
     type: "event",
     name: "portrait",
-    data: { actor: "A1", token: TOKEN, type: "image/png", data: Buffer.from(png()).toString("base64") },
+    data: { actor: "A1", token: TOKEN, url: URL_A, type: "image/png", data: Buffer.from(png()).toString("base64") },
   });
 });
 
@@ -59,7 +60,7 @@ test("other requests are not ours", () => {
 });
 
 test("a malformed request gets no answer at all", async () => {
-  for (const bad of [ask(""), ask("A1", { token: "short" }), ask("x".repeat(65)), ask(5)]) {
+  for (const bad of [ask(""), ask("A1", { token: "short" }), ask("x".repeat(65)), ask(5), ask("A1", { url: undefined }), ask("A1", { url: 5 })]) {
     const { portraits, sent, reads } = harness({ allowed: () => true });
     await portraits.request(bad);
     assert.deepEqual(sent, []);
@@ -80,6 +81,44 @@ test("a picture off Foundry's own origin is never read", async () => {
     await portraits.request(ask());
     assert.deepEqual(reads, []);
     assert.equal(sent[0].data.reason, "off_origin");
+  }
+});
+
+test("a picture changed since the server checked it is not read or sent", async () => {
+  // The actor's picture is now another same-origin file than the one asked for.
+  const h = harness({ actors: { A1: { id: "A1", img: "worlds/w/other.png" } } });
+  await h.portraits.request(ask());
+  assert.deepEqual(h.reads, []);
+  assert.deepEqual(h.sent, [
+    { type: "event", name: "portrait_unavailable", data: { actor: "A1", token: TOKEN, reason: "changed" } },
+  ]);
+});
+
+test("the read is only ever of the address the server sent", async () => {
+  // Same picture, encoded differently by the server: still a match, and the
+  // server's spelling is the one read and echoed.
+  const asked = `${ORIGIN}/worlds/w/my%20pic.png`;
+  const h = harness({ actors: { A1: { id: "A1", img: "worlds/w/my pic.png" } } });
+  await h.portraits.request(ask("A1", { url: asked }));
+  assert.deepEqual(h.reads.map((r) => r.url), [asked]);
+  assert.equal(h.sent[0].data.url, asked);
+});
+
+test("an asked address off the origin, or with a query, is refused", async () => {
+  for (const url of ["https://evil.example.com/worlds/w/a.png", `${URL_A}?x=1`, "not a url"]) {
+    const h = harness();
+    await h.portraits.request(ask("A1", { url }));
+    assert.deepEqual(h.reads, []);
+    assert.equal(h.sent[0].data.reason, "off_origin");
+  }
+});
+
+test("a path without a picture extension is never read", async () => {
+  for (const img of ["worlds/w/notes.json", "icons/svg/mystery-man.svg", "worlds/w/a.png.html"]) {
+    const h = harness({ actors: { A1: { id: "A1", img } } });
+    await h.portraits.request(ask("A1", { url: `${ORIGIN}/${img}` }));
+    assert.deepEqual(h.reads, []);
+    assert.equal(h.sent[0].data.reason, "not_image");
   }
 });
 

@@ -1114,12 +1114,18 @@ class FoundrySession:
             ),
             ex=foundry_members.PORTRAIT_ASK_SECONDS,
         )
-        await self._send(foundry_members.portrait_request_frame(document_id, token))
+        await self._send(
+            foundry_members.portrait_request_frame(document_id, token, url)
+        )
 
-    async def _take_ask(self, ident: _Ident, data: Any) -> dict | None:
+    async def _take_ask(
+        self, ident: _Ident, data: Any, *, echo_url: bool = False
+    ) -> dict | None:
         """The pending request a ``portrait`` or ``portrait_unavailable``
         event answers, consumed; None unless it is this campaign's, asked of
-        this session's token, and the event carries its token."""
+        this session's token, and the event carries its token. With
+        *echo_url*, the event must also name the exact address asked for: the
+        picture stored is the one the recorded source names."""
         ids = foundry_members.portrait_reply_ids(data)
         if ids is None:
             return None
@@ -1138,6 +1144,10 @@ class FoundrySession:
             return None
         if ask.get("token_id") != str(ident.token_id):
             return None
+        if echo_url and (
+            not isinstance(data.get("url"), str) or data["url"] != ask.get("url")
+        ):
+            return None
         # Consumed only once it matched: a wrong guess cannot cancel the ask.
         await self.redis.delete(key)
         ask["document_id"] = document_id
@@ -1150,7 +1160,7 @@ class FoundrySession:
             return
         data = msg.get("data")
         try:
-            ask = await self._take_ask(ident, data)
+            ask = await self._take_ask(ident, data, echo_url=True)
             if ask is None:
                 logger.info("Foundry portrait refused: not asked for")
                 return

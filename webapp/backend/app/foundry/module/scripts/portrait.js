@@ -17,6 +17,9 @@ import { FRAME_BUDGET, ID_MAX } from "./members.js";
 export const PORTRAIT_MAX_BYTES = 45000;
 export const PORTRAIT_TYPES = Object.freeze(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
+// The server's own list (foundry_members.PORTRAIT_EXTENSIONS): nothing else is read.
+export const PORTRAIT_EXTENSIONS = Object.freeze([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+const URL_MAX = 2048;
 
 const bytesOf = (text) => new TextEncoder().encode(text).length;
 
@@ -44,12 +47,31 @@ export function sameOriginUrl(img, origin) {
 }
 
 /**
+ * The decoded path of an address on *origin* with no query or fragment, or
+ * null. Two addresses are the same picture when their paths are equal: the
+ * server and the browser percent-encode a few characters differently.
+ */
+export function picturePath(href, origin) {
+  let url;
+  try { url = new URL(href); } catch { return null; }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.origin !== origin || url.search || url.hash || url.username || url.password) return null;
+  try { return decodeURIComponent(url.pathname); } catch { return null; }
+}
+
+/** Whether a path ends in one of the picture extensions. */
+export function isPicturePath(path) {
+  const lower = typeof path === "string" ? path.toLowerCase() : "";
+  return PORTRAIT_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
+/**
  * deps:
  *   getActor(id)            the Actor, or null
  *   allowed(id)             true for an actor the module listed, watches, or
  *                           Quest Board linked: nothing else is ever sent
  *   origin()                Foundry's own origin (window.location.origin)
- *   readPortrait(url, max)  resolves { type, bytes: Uint8Array } that fits in
+ *   readPortrait(url, max)  reads the server-checked address only; resolves { type, bytes: Uint8Array } that fits in
  *                           *max* bytes, { tooLarge: true }, or null
  *   send(frame)             link.send
  *   isHolder()              true while this browser holds the link
@@ -62,7 +84,7 @@ export function createPortraits(deps) {
     send({ type: "event", name: "portrait_unavailable", data: { actor, token, reason } });
   }
 
-  async function answer(actorId, token, max) {
+  async function answer(actorId, token, asked, max) {
     if (!allowed(actorId)) {
       log.debug("quest-board | portrait refused: actor not linked");
       return reply(actorId, token, "not_linked");
@@ -70,10 +92,17 @@ export function createPortraits(deps) {
     const actor = getActor(actorId);
     const img = typeof actor?.img === "string" ? actor.img : "";
     if (!img) return reply(actorId, token, "no_image");
-    const url = sameOriginUrl(img, origin());
-    if (!url) return reply(actorId, token, "off_origin");
+    const here = origin();
+    const current = sameOriginUrl(img, here);
+    if (!current) return reply(actorId, token, "off_origin");
+    // Only the address the server checked and will record, and only while it
+    // is still this actor's picture: a picture changed since is not sent.
+    const askedPath = picturePath(asked, here);
+    if (!askedPath) return reply(actorId, token, "off_origin");
+    if (picturePath(current, here) !== askedPath) return reply(actorId, token, "changed");
+    if (!isPicturePath(askedPath)) return reply(actorId, token, "not_image");
     let got;
-    try { got = await readPortrait(url, max); } catch { got = null; }
+    try { got = await readPortrait(asked, max); } catch { got = null; }
     // The link may have changed hands while the picture was read.
     if (!isHolder()) return undefined;
     if (got?.tooLarge) return reply(actorId, token, "too_large");
@@ -85,7 +114,7 @@ export function createPortraits(deps) {
     const frame = {
       type: "event",
       name: "portrait",
-      data: { actor: actorId, token, type: got.type, data: toBase64(got.bytes) },
+      data: { actor: actorId, token, url: asked, type: got.type, data: toBase64(got.bytes) },
     };
     if (bytesOf(JSON.stringify(frame)) > FRAME_BUDGET) return reply(actorId, token, "too_large");
     send(frame);
@@ -100,14 +129,18 @@ export function createPortraits(deps) {
      */
     request(frame) {
       if (frame?.name !== "portrait") return false;
-      const { actor, token } = frame;
-      if (typeof actor !== "string" || !actor || actor.length > ID_MAX || typeof token !== "string" || !TOKEN_RE.test(token)) {
+      const { actor, token, url } = frame;
+      if (
+        typeof actor !== "string" || !actor || actor.length > ID_MAX
+        || typeof token !== "string" || !TOKEN_RE.test(token)
+        || typeof url !== "string" || !url || url.length > URL_MAX
+      ) {
         log.debug("quest-board | portrait request refused: bad request");
         return Promise.resolve();
       }
       if (!isHolder()) return Promise.resolve();
       const asked = Number.isInteger(frame.max_bytes) && frame.max_bytes > 0 ? frame.max_bytes : PORTRAIT_MAX_BYTES;
-      return answer(actor, token, Math.min(asked, PORTRAIT_MAX_BYTES)).catch(() => {
+      return answer(actor, token, url, Math.min(asked, PORTRAIT_MAX_BYTES)).catch(() => {
         log.debug("quest-board | portrait could not be sent");
       });
     },
