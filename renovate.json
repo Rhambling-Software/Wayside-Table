@@ -202,7 +202,7 @@
       "allowedVersions": "<0.2"
     },
     {
-      "description": "Leave the pinned discord-ext-voice-recv fork alone — it tracks upstream PR #56 by commit, not a release.",
+      "description": "Leave the pinned discord-ext-voice-recv fork alone: it is the rdphillips7 fork pinned by commit (#1497); move it deliberately, with a Test the bot on prod.",
       "matchPackageNames": [
         "discord-ext-voice-recv"
       ],

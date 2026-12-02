@@ -1,0 +1,1 @@
+- **[bot] Recording is sturdier when Discord's voice encryption has a problem (#1497).** The bot uses a better-maintained voice library: if a moment of audio can't be decrypted it's recorded as silence and counted, instead of turning into loud noise, and the bot recovers after a voice reconnect instead of failing every packet from then on.
