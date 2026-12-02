@@ -8646,6 +8646,11 @@ async def regenerate_session_title_suggestions(
 # additive: an older Quest Board would import the campaign with no calendar and
 # no dates and say nothing, so the version says the file carries them and an
 # older one refuses it.
+#
+# Still 21, additively (#1491, Q286): each session's ``summary_versions`` and
+# ``transcript_versions``, every version oldest first (``text``, ``source``,
+# ``created_at``, ``author_member_key``). An older Quest Board ignores them and
+# imports the texts showing, as it always did.
 EXPORT_SCHEMA_VERSION = "21"
 
 
@@ -8658,6 +8663,18 @@ def _safe_filename(text: str, max_len: int = 60) -> str:
 
 def _iso(dt) -> str | None:
     return dt.isoformat() if dt is not None else None
+
+
+def _version_dict(version, member_key: dict) -> dict:
+    """One summary or transcript version as an export carries it (#1491)."""
+    return {
+        "text": version.text,
+        "source": version.source,
+        "created_at": _iso(version.created_at),
+        "author_member_key": member_key.get(version.created_by)
+        if version.created_by
+        else None,
+    }
 
 
 def _export_kind(row, main_party: uuid.UUID | None) -> str:
@@ -8815,6 +8832,33 @@ async def build_campaign_export(
             .all()
         ):
             attendance_by_session.setdefault(att.session_id, []).append(att)
+
+    # Every version of both texts (Q286, #1491), oldest first, so a moved
+    # campaign keeps the history its GMs can put back. Authors travel as member
+    # keys; ``restored_from_id`` does not (an id means nothing elsewhere).
+    from app.models.session_summary_version import (
+        SessionSummaryVersion as _SummaryVersion,
+    )
+    from app.models.session_transcript_version import (
+        SessionTranscriptVersion as _TranscriptVersion,
+    )
+
+    summary_versions_by_session: dict[uuid.UUID, list] = {}
+    transcript_versions_by_session: dict[uuid.UUID, list] = {}
+    if all_session_ids:
+        for model, into in (
+            (_SummaryVersion, summary_versions_by_session),
+            (_TranscriptVersion, transcript_versions_by_session),
+        ):
+            for version in (
+                await db.scalars(
+                    sel(model)
+                    .join(Session, Session.id == model.session_id)
+                    .where(Session.campaign_id == campaign_id)
+                    .order_by(model.created_at, model.id)
+                )
+            ).all():
+                into.setdefault(version.session_id, []).append(version)
 
     # Each session's line of the night (#1191), by what it says: a highlight's
     # id means nothing on another server. Only the stored pick; a vote not yet
@@ -9282,6 +9326,19 @@ async def build_campaign_export(
                 # The line of the night (#1191): the highlight's own words,
                 # or null. Additive; an older file has no such key.
                 "line_of_the_night": line_by_session.get(s.id),
+                # Every version of the summary and the transcript (Q286,
+                # #1491), oldest first. Additive; an older file has neither
+                # key. A binned transcript's versions stay with it.
+                "summary_versions": [
+                    _version_dict(v, member_key)
+                    for v in summary_versions_by_session.get(s.id, [])
+                ],
+                "transcript_versions": [
+                    _version_dict(v, member_key)
+                    for v in transcript_versions_by_session.get(s.id, [])
+                ]
+                if readable_transcript(s) is not None
+                else [],
                 # D97's audiences (v11). ``author_member_key`` is a ``mine``
                 # note's author, or who created a shared one;
                 # ``updated_by_member_key`` who saved it last.

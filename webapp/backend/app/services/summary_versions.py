@@ -8,7 +8,8 @@ more. Each writer calls :func:`record` in the same transaction as the write:
 * the recompose task — ``rewrite``, with the run and how many corrections;
 * ``restore-previous-summary`` — ``put_back``, from the version it restores;
 * ``PATCH /sessions/{id}`` — ``gm_edit``, only when the text really changed;
-* a campaign import — ``import``.
+* a campaign import — every version the file carries, and ``import`` for a
+  summary they do not end on (Q286, #1491).
 
 The migration wrote ``legacy`` rows for everything that existed before.
 
@@ -43,12 +44,15 @@ def record(
     run_id: uuid.UUID | None = None,
     correction_count: int | None = None,
     restored_from_id: uuid.UUID | None = None,
+    created_at: datetime | None = None,
 ) -> SessionSummaryVersion:
     """Append the version *session* is about to show, in the caller's transaction.
 
     *text* defaults to ``session.summary``, so a writer calls this straight
-    after assigning it.
+    after assigning it. *created_at* is for an import carrying a version's own
+    date (Q286); everything else takes the server's clock.
     """
+    columns = {"created_at": created_at} if created_at is not None else {}
     return text_versions.record(
         db,
         SessionSummaryVersion,
@@ -59,6 +63,7 @@ def record(
         restored_from_id=restored_from_id,
         run_id=run_id,
         correction_count=correction_count,
+        **columns,
     )
 
 

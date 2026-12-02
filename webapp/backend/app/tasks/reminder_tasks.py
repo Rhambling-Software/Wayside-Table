@@ -3868,6 +3868,16 @@ def process_audio(
                         summarisation_run.id if summarisation_run is not None else None
                     ),
                 )
+                # And the transcript's (#1491): a reprocess keeps the old one
+                # as a version the GM can put back, the last five of them.
+                from app.models.session_transcript_version import (
+                    SOURCE_PIPELINE as TRANSCRIPT_SOURCE_PIPELINE,
+                )
+                from app.services import transcript_versions
+
+                await transcript_versions.record(
+                    db, session, source=TRANSCRIPT_SOURCE_PIPELINE
+                )
                 processed_at = datetime.now(timezone.utc)
                 session.transcript_updated_at = processed_at
                 # Write-once (#791): the retention clock starts at the first
@@ -5498,6 +5508,10 @@ async def _enforce_retention_async() -> None:
                     TranscriptSegment.session_id == session.id
                 )
             )
+            # And so do its versions (#1491): retention removes them with it.
+            from app.services import transcript_versions as _transcript_versions
+
+            await _transcript_versions.delete_all(db, session.id)
             result = await db.execute(
                 delete(LoreExtractCache).where(
                     LoreExtractCache.session_id == session.id
@@ -5943,7 +5957,8 @@ async def run_member_erasure(
     file/dir and never logs transcript or quote text.
 
     Returns a counts dict:
-    ``{sessions_scrubbed, wavs_deleted, cache_rows, quotes_deleted, changed}``.
+    ``{sessions_scrubbed, wavs_deleted, cache_rows, quotes_deleted,
+    transcript_versions_scrubbed, changed}`` (and the Foundry chat counts).
     """
     import logging
     from datetime import datetime as _dt, timezone as _tz
@@ -6003,6 +6018,34 @@ async def run_member_erasure(
             scrub.session.transcript_updated_at = _dt.now(_tz.utc)
             scrubbed_ids.add(scrub.session.id)
             affected_ids.add(scrub.session.id)
+
+    # ── 2a. Every stored version of every transcript (#1491, D94) ─────────────
+    # A version is a whole earlier text, so one left alone would bring the
+    # erased words back the moment a GM put it back. Scrubbed in place, in
+    # every session (not only those whose current text changed: a GM may have
+    # edited them out of the transcript and left them in a version), with the
+    # names the hand-edited path uses plus every name the plan learned. Then a
+    # session whose transcript changed records it as an ``erasure`` version,
+    # unless the newest version, scrubbed, already reads exactly that.
+    from app.models.session_transcript_version import (
+        SOURCE_ERASURE as _SOURCE_ERASURE,
+    )
+    from app.services import transcript_versions as _transcript_versions
+
+    versions_scrubbed = 0
+    for scrub in plan.scrubs:
+        versions_scrubbed += await _transcript_versions.scrub(
+            db, scrub.session.id, plan.deletable_labels | scrub.owner_labels
+        )
+        if scrub.session.id in scrubbed_ids:
+            newest = await _transcript_versions.showing(db, scrub.session.id)
+            if newest is None or newest.text != (scrub.session.transcript or ""):
+                await _transcript_versions.record(
+                    db,
+                    scrub.session,
+                    source=_SOURCE_ERASURE,
+                    created_by_id=actor_id,
+                )
 
     # ── 2b. What they typed in Foundry (#1382) ────────────────────────────────
     # The text of their chat events goes (their lines, any audience), found by
@@ -6085,7 +6128,11 @@ async def run_member_erasure(
             )
 
     changed_anything = (
-        bool(affected_ids) or quotes_deleted > 0 or cache_rows > 0 or chat_cleared > 0
+        bool(affected_ids)
+        or quotes_deleted > 0
+        or cache_rows > 0
+        or chat_cleared > 0
+        or versions_scrubbed > 0
     )
 
     # ── 6. Append the erasure note to each affected session ───────────────────
@@ -6124,6 +6171,7 @@ async def run_member_erasure(
                 "quotes_deleted": quotes_deleted,
                 "foundry_chat_cleared": chat_cleared,
                 "foundry_chat_withheld": chat_withheld,
+                "transcript_versions_scrubbed": versions_scrubbed,
                 # What could not be decided, so the erasure record says plainly
                 # that it is incomplete rather than implying it finished (#407).
                 "ambiguous_labels": sorted(ambiguous),
@@ -6145,6 +6193,7 @@ async def run_member_erasure(
         "quotes_deleted": quotes_deleted,
         "foundry_chat_cleared": chat_cleared,
         "foundry_chat_withheld": chat_withheld,
+        "transcript_versions_scrubbed": versions_scrubbed,
         "changed": changed_anything,
     }
 

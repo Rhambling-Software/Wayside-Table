@@ -30,7 +30,7 @@
  * none: it is saved when it is made.
  */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon, Section, useAsync, useLeaveGuard } from "../../ui/index.js";
 import { clearApiCache } from "../../api/client.js";
 import {
@@ -43,6 +43,8 @@ import {
   fetchSpeakerStats,
   fetchSummaryRecomposeStatus,
   fetchSummaryVersions,
+  fetchTranscriptVersions,
+  fetchProcessAgain,
   recomposeFromSaved,
   recomposeSummary,
   savePendingCorrections,
@@ -90,6 +92,13 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
 
   const pending = useRead(fetchPendingCorrections, id);
   const versions = useRead(fetchSummaryVersions, id);
+  // The transcript's last five (#1491), and whether Process again is open. A
+  // binned transcript's versions are not read, as its text is not.
+  const transcriptVersions = useRead(
+    fetchTranscriptVersions,
+    session.transcript && !session.transcript_trashed_at ? id : null,
+  );
+  const processAgain = useRead(fetchProcessAgain, session.audio_processing_status ? id : null);
   const recompose = useRead(fetchSummaryRecomposeStatus, id);
   const log = useRead(fetchSessionEventLog, id);
   // The run behind the summary, for the events that did not check out. A
@@ -104,18 +113,40 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
 
   const { load: loadPending } = pending;
   const { load: loadVersions } = versions;
+  const { load: loadTranscriptVersions } = transcriptVersions;
+  const { load: loadProcessAgain } = processAgain;
   const { load: loadLog } = log;
   const { load: loadRun } = run;
+
+  // The poll reads only the session: when what Process again and the
+  // transcript's versions follow from changes under it (a run finishing, an
+  // approval, the bin), read them again too. Not on the first render, which
+  // useRead has already read.
+  const followed = [
+    session.audio_processing_status,
+    session.content_approved_at,
+    session.transcript_trashed_at,
+    session.transcript_updated_at,
+  ].join("|");
+  const lastFollowed = useRef(followed);
+  useEffect(() => {
+    if (lastFollowed.current === followed) return;
+    lastFollowed.current = followed;
+    loadProcessAgain();
+    loadTranscriptVersions();
+  }, [followed, loadProcessAgain, loadTranscriptVersions]);
 
   /** Read the session, and everything here that follows from it, again. */
   const refresh = useCallback(async () => {
     const fresh = await onChanged();
     loadPending();
     loadVersions();
+    loadTranscriptVersions();
+    loadProcessAgain();
     loadLog();
     loadRun();
     return fresh;
-  }, [onChanged, loadPending, loadVersions, loadLog, loadRun]);
+  }, [onChanged, loadPending, loadVersions, loadTranscriptVersions, loadProcessAgain, loadLog, loadRun]);
 
   // While the recording is worked on, or wiki updates are looked for, read the
   // session again now and then, so the checklist and the state line move.
@@ -319,8 +350,11 @@ export default function ReviewView({ session, members, me, head, tabs, routed, o
         <ReviewRecording
           session={session}
           members={members}
+          me={me}
           speakers={speakers}
           approve={approve}
+          processAgain={processAgain}
+          transcriptVersions={transcriptVersions}
           transcriptDraft={transcriptDraft}
           setTranscriptDraft={setTranscriptDraft}
           jump={jump}

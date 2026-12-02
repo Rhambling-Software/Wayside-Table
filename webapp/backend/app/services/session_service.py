@@ -860,6 +860,7 @@ async def update_session_with_plan(
     - session_notes: saves the table note (D97), versioned, by *actor_id*
     - summary: a changed text is recorded as a ``gm_edit`` version, by
       *actor_id* (IS-379)
+    - transcript: likewise, as a transcript version (#1491)
     """
     updates = data.model_dump(exclude_unset=True)
     # Not a field to apply — the caller's concurrency token, already checked by
@@ -986,8 +987,22 @@ async def update_session_with_plan(
         )
 
     summary_before = session.summary
+    transcript_before = session.transcript
     for field, value in updates.items():
         setattr(session, field, value)
+    if "transcript" in updates and (updates["transcript"] or "") != (
+        transcript_before or ""
+    ):
+        # So is the transcript's (#1491), the last five of them, on the same
+        # rule: only when the words changed.
+        from app.models.session_transcript_version import (
+            SOURCE_GM_EDIT as TRANSCRIPT_SOURCE_GM_EDIT,
+        )
+        from app.services import transcript_versions
+
+        await transcript_versions.record(
+            db, session, source=TRANSCRIPT_SOURCE_GM_EDIT, created_by_id=actor_id
+        )
     if "summary" in updates and (updates["summary"] or "") != (summary_before or ""):
         # A hand edit is a version too (D51, IS-379) — the one a regenerate
         # used to make unrecoverable. Only when the words changed: saving the

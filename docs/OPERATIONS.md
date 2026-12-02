@@ -3156,6 +3156,8 @@ purpose: each one is a placeholder for an account.
 | Pinned cards | 10,000 |
 | Handouts | 50,000 |
 | Scenes | 5,000 |
+| Summary versions | 100,000 |
+| Lines of earlier transcripts | 2,500,000 |
 | Wiki page aliases | 100,000 |
 | Mentions of a session on wiki pages | 250,000 |
 | Wiki page owners | 50,000 |
@@ -3192,6 +3194,9 @@ What some of them count:
 - **Transcript lines** are the lines of every session's transcript, added
   up. A transcript is text on its session and makes no rows of its own, so
   this bounds how much there is to read.
+- **Lines of earlier transcripts** are the lines of the transcript versions
+  an import keeps: the last five of each session's, added up apart from the
+  live transcripts.
 - **Session notes** and **attendance records** are counted as the file lists
   them, though an import folds a session's notes into its two shared notes
   and its attendance into one placeholder.

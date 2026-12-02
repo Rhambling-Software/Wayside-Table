@@ -19,18 +19,25 @@
  *   the page says so, until when, and offers **Restore** — the transcript's
  *   counterpart of the state line's "the recording is in the bin", except
  *   that a GM can take this one back without an admin.
+ * - **Process again…** (#1491) for a recording that was transcribed, offered
+ *   only while the server says it can be (`processAgain`, the same rule its
+ *   POST applies). It asks first, saying what is replaced, what is kept and
+ *   about how long it takes; a refusal says why. Beside the transcript, its
+ *   **Versions**, the last five, any of which can be put back.
  */
 
-import { Banner, Button, Icon, useAsync } from "../../ui/index.js";
-import { restoreTranscript, retryAudio } from "../../api/sessions.js";
+import { useState } from "react";
+import { Banner, Button, Icon, Modal, useAsync } from "../../ui/index.js";
+import { processAgain as startProcessAgain, restoreTranscript, retryAudio } from "../../api/sessions.js";
 import { useMinute } from "../../utils/when.js";
 import { slotDay } from "./sessionText.js";
 import ErasureNotes from "./ErasureNotes.jsx";
 import TranscriptState from "./TranscriptState.jsx";
 import ReviewSpeakers from "./ReviewSpeakers.jsx";
 import ReviewTranscript from "./ReviewTranscript.jsx";
+import TranscriptVersions from "./TranscriptVersions.jsx";
 import { transcriptState } from "./read.js";
-import { tallyParts } from "./review.js";
+import { processAgainTakes, tallyParts } from "./review.js";
 
 export function Tally({ counts }) {
   const parts = tallyParts(counts);
@@ -125,11 +132,44 @@ export function TranscriptBin({ session, restore }) {
   );
 }
 
+/** Process again's question (#1491): what goes, what stays, how long. */
+export function ProcessAgainQuestion({ open, minutes, busy, error, onKeep, onGo }) {
+  return (
+    <Modal
+      open={open}
+      onClose={onKeep}
+      title="Process the recording again?"
+      actions={
+        <>
+          <Button onClick={onKeep}>Cancel</Button>
+          <Button variant="primary" busy={busy} onClick={onGo}>
+            Process again
+          </Button>
+        </>
+      }
+    >
+      <p>
+        It makes a new transcript and summary from the recording. The current transcript and summary are kept as
+        versions you can put back.
+      </p>
+      <p>{processAgainTakes(minutes)}</p>
+      {error && (
+        <Banner kind="warn" className="sess-rev__failed" title="It did not start">
+          {error.status === 409 && error.message ? error.message : "The recording is as it was — try again."}
+        </Banner>
+      )}
+    </Modal>
+  );
+}
+
 export default function ReviewRecording({
   session,
   members,
+  me,
   speakers,
   approve,
+  processAgain,
+  transcriptVersions,
   transcriptDraft,
   setTranscriptDraft,
   jump,
@@ -144,6 +184,24 @@ export default function ReviewRecording({
 
   const retry = useAsync(async () => {
     await retryAudio(session.id);
+    await onChanged?.();
+    return true;
+  });
+
+  // Process again (#1491): offered only when the server says it can be, and
+  // not for a failed recording, which has Try again.
+  const [asking, setAsking] = useState(false);
+  const canProcessAgain = Boolean(processAgain?.value?.allowed) && status !== "failed";
+  const again = useAsync(async () => {
+    try {
+      await startProcessAgain(session.id);
+    } catch (e) {
+      // Refused: the state it was refused for is read again, so the button
+      // goes if it should, and the question says why.
+      if (e?.status === 409) await onChanged?.();
+      throw e;
+    }
+    setAsking(false);
     await onChanged?.();
     return true;
   });
@@ -193,18 +251,38 @@ export default function ReviewRecording({
         </Banner>
       )}
 
-      {(here || status === "failed") && (
+      {(here || status === "failed" || canProcessAgain) && (
         <div className="row-wrap sess-rev__acts">
           {here ? (
             <Button variant="primary" busy={approve.busy} why={approve.why} onClick={approve.ask}>
               Approve…
             </Button>
-          ) : (
+          ) : status === "failed" ? (
             <Button variant="primary" busy={retry.busy} onClick={() => retry.run()}>
               Try again
             </Button>
+          ) : null}
+          {canProcessAgain && (
+            <Button
+              onClick={() => {
+                again.reset();
+                setAsking(true);
+              }}
+            >
+              Process again…
+            </Button>
           )}
         </div>
+      )}
+      {asking && (
+        <ProcessAgainQuestion
+          open
+          minutes={processAgain?.value?.estimate_minutes ?? null}
+          busy={again.busy}
+          error={again.failed ? again.error : null}
+          onKeep={() => setAsking(false)}
+          onGo={() => again.run()}
+        />
       )}
 
       <TranscriptBin session={session} restore={restore} />
@@ -218,6 +296,15 @@ export default function ReviewRecording({
         jump={jump}
         onSaved={onChanged}
       />
+      {!session.transcript_trashed_at && (
+        <TranscriptVersions
+          read={transcriptVersions}
+          session={session}
+          me={me}
+          processing={status === "processing"}
+          onPutBack={onChanged}
+        />
+      )}
     </>
   );
 }

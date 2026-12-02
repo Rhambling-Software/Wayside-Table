@@ -73,6 +73,8 @@ vi.mock("../../api/sessions.js", () => ({
   // The GM's Review tab (SESS-4).
   fetchPendingCorrections: vi.fn(),
   fetchSummaryVersions: vi.fn(),
+  fetchTranscriptVersions: vi.fn(),
+  fetchProcessAgain: vi.fn(),
   fetchSummaryRecomposeStatus: vi.fn(),
   fetchSpeakerStats: vi.fn(async () => []),
   fetchLatestSummarisationRun: vi.fn(async () => null),
@@ -157,6 +159,8 @@ beforeEach(() => {
   highlightsApi.fetchSessionHighlights.mockResolvedValue([]);
   sessionsApi.fetchPendingCorrections.mockResolvedValue({ corrections: [] });
   sessionsApi.fetchSummaryVersions.mockResolvedValue([]);
+  sessionsApi.fetchTranscriptVersions.mockResolvedValue([]);
+  sessionsApi.fetchProcessAgain.mockResolvedValue({ allowed: false, reason: null, estimate_minutes: null });
   sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue({ status: null });
   discussionsApi.fetchTalkCounts.mockResolvedValue({ discussions_unread: 0, about: { threads: 0, open: 0 }, safety_waiting: null });
   discussionsApi.fetchThreads.mockResolvedValue({ threads: [], next_cursor: null });

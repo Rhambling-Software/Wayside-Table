@@ -2368,6 +2368,70 @@ async def retry_audio(
     return {"detail": "Audio processing re-queued."}
 
 
+class ProcessAgainResponse(BaseModel):
+    """``GET /sessions/{id}/audio/reprocess`` — whether Process again is open."""
+
+    allowed: bool
+    reason: str | None = None
+    """Why not, in a sentence the GM reads; null when allowed."""
+    estimate_minutes: int | None = None
+    """About how long it takes, rounded up to five minutes; null when unknown."""
+
+
+@router.get("/sessions/{session_id}/audio/reprocess")
+async def process_again_state(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ProcessAgainResponse:
+    """Whether this session's recording can be processed again (GM only, #1491).
+
+    The same rule the POST applies (``reprocess_service.refusal``), so the
+    action is offered only when it would be taken, and a refusal says why.
+    The files on disk are checked by the POST, not here.
+    """
+    from app.services import reprocess_service
+
+    reason = reprocess_service.refusal(session)
+    return ProcessAgainResponse(
+        allowed=reason is None,
+        reason=reason,
+        estimate_minutes=await reprocess_service.estimate_minutes(db, session),
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/audio/reprocess", status_code=status.HTTP_202_ACCEPTED
+)
+async def reprocess_audio(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Process this session's recording again (GM only, #1491).
+
+    The current transcript and summary are kept as versions the GM can put
+    back. ``409`` with the reason when the audio is gone (deleted, in the bin
+    or never stored), the session is approved, it is already processing, or
+    the transcript is in the bin. Administrators use
+    ``POST /admin/sessions/{id}/audio/reprocess``.
+    """
+    from app.services import reprocess_service
+
+    try:
+        await reprocess_service.start(
+            db,
+            session,
+            actor_id=current_user.id,
+            event="session.audio.reprocess_queued",
+            description="Recording queued to be processed again by a GM",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    return {"detail": "Audio processing re-queued."}
+
+
 # ── Calendar / ICS download ────────────────────────────────────────────────────
 
 

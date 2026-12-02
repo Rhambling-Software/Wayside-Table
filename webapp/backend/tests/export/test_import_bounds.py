@@ -391,10 +391,16 @@ def test_every_row_an_import_builds_is_bounded_by_a_count_that_exists():
         if by != import_bounds.A_FEW
         for kind, _rows in by
     }
-    # The three counts that bound work and text, and no row of their own: a
+    # The counts that bound work and text, and no row of their own: a
     # session's notes are folded into its two shared notes, its attendance
-    # into one placeholder row, and a transcript is text on its session.
-    no_rows = {"transcript_lines", "session_notes", "attendance"}
+    # into one placeholder row, and a transcript is text on its session (its
+    # versions are rows, bounded per session, #1491).
+    no_rows = {
+        "transcript_lines",
+        "transcript_version_lines",
+        "session_notes",
+        "attendance",
+    }
     assert set(BOUNDS) - bounding == no_rows
 
 

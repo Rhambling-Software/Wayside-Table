@@ -43,6 +43,10 @@ from app.schemas.text_version import (
     SummaryPutBackResponse,
     SummaryVersionListItem,
     SummaryVersionResponse,
+    TranscriptPutBackRequest,
+    TranscriptPutBackResponse,
+    TranscriptVersionListItem,
+    TranscriptVersionResponse,
 )
 from app.services import (
     audit_service,
@@ -50,6 +54,7 @@ from app.services import (
     summary_recompose_service,
     summary_versions,
     text_versions,
+    transcript_versions,
 )
 
 router = APIRouter()
@@ -380,5 +385,164 @@ async def put_back_summary_version(
     return SummaryPutBackResponse(
         changed=True,
         version=SummaryVersionListItem(**_item(result.written, names, showing=True)),
+        updated_at=session.updated_at,
+    )
+
+
+# ── Transcript versions (#1491) ──────────────────────────────────────────────
+
+
+def _transcript_item(version, names: dict, *, showing: bool) -> dict:
+    return {
+        "id": version.id,
+        "source": version.source,
+        "created_at": version.created_at,
+        "created_by": names.get(version.created_by),
+        "restored_from_id": version.restored_from_id,
+        "showing": showing,
+        "preview": text_versions.preview(version.text),
+    }
+
+
+_TRANSCRIPT_VERSION_NOT_HERE = (
+    "That version of the transcript does not belong to this session."
+)
+_TRANSCRIPT_BINNED = (
+    "The transcript is in the bin. Take it out of the bin to see its versions."
+)
+
+
+def _refuse_if_transcript_binned(session: Session) -> None:
+    # Nothing of a binned transcript is read or written (#680): its versions
+    # are as much the transcript as the text is.
+    if session.transcript_trashed_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=_TRANSCRIPT_BINNED
+        )
+
+
+@router.get(
+    "/sessions/{session_id}/transcript-versions",
+    response_model=list[TranscriptVersionListItem],
+)
+async def list_transcript_versions(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[TranscriptVersionListItem]:
+    """The last five versions of the transcript, newest first (GM only).
+
+    The first is the one showing. Empty for a session never transcribed, and
+    ``409`` while the transcript is in the bin.
+    """
+    _refuse_if_transcript_binned(session)
+    versions = await transcript_versions.list_for_session(db, session.id)
+    names = await text_versions.people(db, (v.created_by for v in versions))
+    return [
+        TranscriptVersionListItem(**_transcript_item(v, names, showing=index == 0))
+        for index, v in enumerate(versions)
+    ]
+
+
+@router.get(
+    "/sessions/{session_id}/transcript-versions/{version_id}",
+    response_model=TranscriptVersionResponse,
+)
+async def get_transcript_version(
+    session_id: uuid.UUID,
+    version_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> TranscriptVersionResponse:
+    """One version with its whole text (GM only). 404 if not this session's."""
+    _refuse_if_transcript_binned(session)
+    version = await transcript_versions.get_for_session(db, session.id, version_id)
+    if version is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=_TRANSCRIPT_VERSION_NOT_HERE,
+        )
+    newest = await transcript_versions.showing(db, session.id)
+    names = await text_versions.people(db, [version.created_by])
+    return TranscriptVersionResponse(
+        **_transcript_item(
+            version, names, showing=newest is not None and newest.id == version.id
+        ),
+        text=version.text,
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/transcript-versions/{version_id}/put-back",
+    response_model=TranscriptPutBackResponse,
+)
+async def put_back_transcript_version(
+    session_id: uuid.UUID,
+    version_id: uuid.UUID,
+    body: TranscriptPutBackRequest,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> TranscriptPutBackResponse:
+    """Show an earlier version of the transcript again (GM only).
+
+    Writes it to ``sessions.transcript`` and appends a ``put_back`` version
+    naming the one it copied (itself one of the five kept). A version that
+    already reads as the transcript does is a no-op: ``changed: false``.
+
+    * ``404`` — the version is not this session's.
+    * ``409`` — the recording is being processed, which would replace this
+      moments later; the transcript is in the bin; or ``expected_updated_at``
+      is stale (#403).
+    """
+    from app.models.session import AudioProcessingStatus
+
+    _refuse_if_transcript_binned(session)
+    if session.audio_processing_status == AudioProcessingStatus.processing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "The recording is being processed — wait for that to finish "
+                "before putting an earlier transcript back."
+            ),
+        )
+    require_unmodified_since(
+        session.updated_at, body.expected_updated_at, what="session"
+    )
+    version = await transcript_versions.get_for_session(db, session.id, version_id)
+    if version is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=_TRANSCRIPT_VERSION_NOT_HERE,
+        )
+    if version.text == (session.transcript or ""):
+        return TranscriptPutBackResponse(
+            changed=False, version=None, updated_at=session.updated_at
+        )
+    await audit_service.log_event(
+        db,
+        event="session.transcript_put_back",
+        description=(
+            f"An earlier transcript was put back for session "
+            f"{session.title or 'Untitled'} ({session_id})"
+        ),
+        actor_id=current_user.id,
+        campaign_id=session.campaign_id,
+        target_type="session",
+        target_id=str(session_id),
+    )
+    result = await transcript_versions.put_back(
+        db, session, version_id, actor_id=current_user.id
+    )
+    if result is None or result.written is None:  # pragma: no cover — checked above
+        return TranscriptPutBackResponse(
+            changed=False, version=None, updated_at=session.updated_at
+        )
+    names = await text_versions.people(db, [current_user.id])
+    return TranscriptPutBackResponse(
+        changed=True,
+        version=TranscriptVersionListItem(
+            **_transcript_item(result.written, names, showing=True)
+        ),
         updated_at=session.updated_at,
     )

@@ -134,6 +134,9 @@ from app.models.session_beat import (
 from app.models.session_summary_version import (
     SessionSummaryVersion as SessionSummaryVersion,
 )  # noqa: F401
+from app.models.session_transcript_version import (
+    SessionTranscriptVersion as SessionTranscriptVersion,
+)  # noqa: F401
 from app.models.session_pending_correction import (
     SessionPendingCorrection as SessionPendingCorrection,
 )  # noqa: F401

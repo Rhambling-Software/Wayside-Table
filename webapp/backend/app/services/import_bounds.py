@@ -85,6 +85,14 @@ BOUNDS: dict[str, Bound] = {
     "shelf_pins": Bound(10_000, "pinned card", "pinned cards"),
     "reveals": Bound(50_000, "handout", "handouts"),
     "scenes": Bound(5_000, "scene", "scenes"),
+    # Earlier texts of a session's summary and transcript (Q286, #1491). Only
+    # the last five of a transcript's are read, and their lines are counted
+    # apart from the live transcripts' so a long campaign's history does not
+    # eat the owner's bound on those.
+    "summary_versions": Bound(100_000, "summary version", "summary versions"),
+    "transcript_version_lines": Bound(
+        2_500_000, "line of an earlier transcript", "lines of earlier transcripts"
+    ),
     # ── On a wiki page ───────────────────────────────────────────────────
     "page_aliases": Bound(100_000, "wiki page alias", "wiki page aliases"),
     "page_appearances": Bound(
@@ -156,7 +164,12 @@ ROWS_BUILT: dict[str, tuple[tuple[str, int], ...] | str] = {
     # each (``_plan_notes`` folds every note in the file into those two).
     "Session": (("sessions", 1),),
     "SessionAttendance": (("sessions", 1),),
-    "SessionSummaryVersion": (("sessions", 1),),
+    # Each version the file carries, and an ``import`` one for a summary its
+    # versions do not end on.
+    "SessionSummaryVersion": (("sessions", 1), ("summary_versions", 1)),
+    # The last five the file carries and an ``import`` one, before the five
+    # are kept (#1491).
+    "SessionTranscriptVersion": (("sessions", 6),),
     "SessionNote": (("sessions", 2),),
     # A session's line of the night (#1191), made again as a highlight: at
     # most one for each session.

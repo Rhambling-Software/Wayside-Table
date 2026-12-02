@@ -235,6 +235,40 @@ async def restore_audio(
 
 
 @router.post(
+    "/admin/sessions/{session_id}/audio/reprocess",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def admin_reprocess_audio(
+    session_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Process a session's recording again (admin version, #1491).
+
+    The GM route's rule and steps (``reprocess_service``), from the admin
+    console, for a campaign the administrator need not be a GM of.
+    """
+    from app.services import reprocess_service
+
+    session = await db.get(Session, session_id)
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
+    try:
+        await reprocess_service.start(
+            db,
+            session,
+            actor_id=current_user.id,
+            event="admin.audio.reprocess_queued",
+            description="Recording queued to be processed again from the admin console",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    return {"detail": "Audio processing re-queued."}
+
+
+@router.post(
     "/admin/sessions/{session_id}/audio/retry",
     status_code=status.HTTP_202_ACCEPTED,
 )

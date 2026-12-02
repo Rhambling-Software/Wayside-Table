@@ -1,0 +1,729 @@
+"""Transcript versions and Process again (#1491).
+
+* Every write of ``sessions.transcript`` records a version, and only the last
+  five are kept (Q285). A test fails if a new write path is added without one.
+* The GM sees them and puts one back; putting back is itself a version.
+* Erasure scrubs a member's words from **every** stored version, including a
+  version of a session whose current text no longer has them.
+* Retention removes the versions with the transcript.
+* Export and import carry every version of both texts (Q286); an import keeps
+  the transcript's last five.
+* Process again: GM only (and the admin route), refused when the audio is
+  gone, the session approved, already processing, or the transcript binned.
+"""
+
+import ast
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from sqlalchemy import func, select
+
+from app.config import settings
+from app.models.audit_log import AuditLog
+from app.models.campaign import CampaignMember, MemberRole
+from app.models.session import AudioProcessingStatus, Session
+from app.models.session_summary_version import SessionSummaryVersion
+from app.models.session_transcript_version import (
+    KEEP_VERSIONS,
+    TRANSCRIPT_VERSION_SOURCES,
+    SessionTranscriptVersion,
+)
+from app.services import reprocess_service, summary_versions, transcript_versions
+from tests.import_answer import import_answer
+
+BACKEND = Path(__file__).resolve().parents[1]
+
+
+async def _versions(db, session) -> list[SessionTranscriptVersion]:
+    return await transcript_versions.list_for_session(db, session.id)
+
+
+async def _write(db, session, text, source="pipeline", **kw):
+    session.transcript = text
+    await transcript_versions.record(db, session, source=source, **kw)
+    await db.commit()
+    await db.refresh(session)
+
+
+def _url(session, suffix=""):
+    return f"/api/sessions/{session.id}/transcript-versions{suffix}"
+
+
+# ── 1. The model, the migration and the cap ──────────────────────────────────
+
+
+def test_the_migration_spells_the_models_sources():
+    from importlib import util
+
+    path = BACKEND / "alembic/versions/a1491b2c3d4e_session_transcript_versions.py"
+    spec = util.spec_from_file_location("m1491", path)
+    module = util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.SOURCES == TRANSCRIPT_VERSION_SOURCES
+    assert module.down_revision == "f1464a1b2c3d"
+
+
+async def test_only_the_last_five_are_kept_oldest_dropped_first(
+    db, ready_audio_session
+):
+    for n in range(7):
+        await _write(db, ready_audio_session, f"take {n}")
+
+    versions = await _versions(db, ready_audio_session)
+    assert KEEP_VERSIONS == 5
+    assert [v.text for v in versions] == [f"take {n}" for n in (6, 5, 4, 3, 2)]
+
+
+async def test_the_cap_is_per_session(db, ready_audio_session, confirmed_session):
+    for n in range(6):
+        await _write(db, ready_audio_session, f"a {n}")
+    await _write(db, confirmed_session, "b 0")
+
+    assert len(await _versions(db, ready_audio_session)) == 5
+    assert [v.text for v in await _versions(db, confirmed_session)] == ["b 0"]
+
+
+# ── 2. Every write path records one ──────────────────────────────────────────
+
+#: Every place in ``app/`` that assigns ``<x>.transcript`` or builds a
+#: ``Session(transcript=…)``, by file and enclosing function, and how it keeps
+#: the versions. A new one fails the test below until it is added here, which
+#: is the moment to decide how it records a version.
+WRITERS = {
+    # The pipeline: first run, retry and Process again.
+    ("app/tasks/reminder_tasks.py", "process_audio._run"): "records",
+    # A GM's put-back.
+    ("app/services/transcript_versions.py", "put_back"): "is the version service",
+    # An import.
+    ("app/services/import_service.py", "import_campaign"): "records",
+    # Retention clears the text and deletes the versions with it.
+    ("app/tasks/reminder_tasks.py", "_enforce_retention_async"): "deletes",
+    # Erasure applies the scrub; run_member_erasure scrubs every version and
+    # records the result (test below).
+    ("app/tasks/reminder_tasks.py", "_apply_session_scrub"): "erasure",
+    # A recording test's transcript, not a session's (D150).
+    ("app/services/recording_test_service.py", "_run"): "not a session",
+}
+
+#: Writers that set fields from a request rather than by name; each must
+#: record a version itself.
+DYNAMIC_WRITERS = {("app/services/session_service.py", "update_session_with_plan")}
+
+
+def _transcript_writes() -> set[tuple[str, str]]:
+    found = set()
+    for path in sorted((BACKEND / "app").rglob("*.py")):
+        rel = path.relative_to(BACKEND).as_posix()
+        stack: list[str] = []
+
+        class Visitor(ast.NodeVisitor):
+            def visit_FunctionDef(self, node):
+                stack.append(node.name)
+                self.generic_visit(node)
+                stack.pop()
+
+            visit_AsyncFunctionDef = visit_FunctionDef
+
+            def visit_Assign(self, node):
+                for target in node.targets:
+                    if isinstance(target, ast.Attribute) and target.attr == "transcript":
+                        found.add((rel, ".".join(stack)))
+                self.generic_visit(node)
+
+            def visit_Call(self, node):
+                if isinstance(node.func, ast.Name) and node.func.id == "Session":
+                    if any(k.arg == "transcript" for k in node.keywords):
+                        found.add((rel, ".".join(stack)))
+                self.generic_visit(node)
+
+        Visitor().visit(ast.parse(path.read_text(encoding="utf-8")))
+    return found
+
+
+def _function_source(rel: str, dotted: str) -> str:
+    source = (BACKEND / rel).read_text(encoding="utf-8")
+    node = ast.parse(source)
+    for name in dotted.split("."):
+        node = next(
+            n
+            for n in ast.walk(node)
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name
+        )
+    return ast.get_source_segment(source, node)
+
+
+def test_every_transcript_write_is_one_that_keeps_its_versions():
+    """Fails when a new write of ``sessions.transcript`` appears without a
+    decision about its version (#1491)."""
+    found = _transcript_writes()
+    assert found - set(WRITERS) == set(), (
+        "A new write of .transcript: record a transcript version there "
+        "(app.services.transcript_versions) and list it in WRITERS"
+    )
+    assert set(WRITERS) - found == set(), "WRITERS lists a write that is gone"
+    for (rel, fn), how in WRITERS.items():
+        if how == "records":
+            assert "transcript_versions.record" in _function_source(rel, fn), (rel, fn)
+        if how == "deletes":
+            assert "delete_all" in _function_source(rel, fn), (rel, fn)
+    for rel, fn in DYNAMIC_WRITERS:
+        assert "transcript_versions.record" in _function_source(rel, fn), (rel, fn)
+    erase = _function_source("app/tasks/reminder_tasks.py", "run_member_erasure")
+    assert "_transcript_versions.scrub" in erase
+    assert "_transcript_versions.record" in erase
+
+
+@pytest.fixture
+def pipeline(monkeypatch, tmp_path):
+    """``process_audio`` on the hallucination filter's seam, with the version
+    service spied on (the seam's database is a stand-in)."""
+    import types
+
+    from app.tasks import reminder_tasks
+    from tests.test_hallucination_filter import build_seam
+
+    seam = build_seam(monkeypatch, tmp_path)
+    run = types.SimpleNamespace(id=uuid.uuid4())
+
+    async def _persist(db, session, *, record, identities, model):
+        return run
+
+    monkeypatch.setattr(reminder_tasks, "_persist_summarisation_run", _persist)
+    calls = []
+
+    async def _spy(db, session, **kw):
+        calls.append({"text": session.transcript, **kw})
+
+    monkeypatch.setattr(transcript_versions, "record", _spy)
+    seam["versions"] = calls
+    return seam
+
+
+def test_process_audio_records_one_pipeline_version(pipeline):
+    from app.tasks.reminder_tasks import process_audio
+
+    process_audio.run(pipeline["session_id"], "/audio/session", "", "", 300)
+
+    (call,) = pipeline["versions"]
+    assert call["source"] == "pipeline"
+    assert call["text"] == pipeline["session"].transcript
+
+
+async def test_a_hand_edit_records_a_gm_edit_only_when_the_words_change(
+    gm_client, db, ready_audio_session, gm_user
+):
+    url = f"/api/sessions/{ready_audio_session.id}"
+    edited = await gm_client.patch(url, json={"transcript": "[00:00:01] GM: fixed."})
+    same = await gm_client.patch(url, json={"transcript": "[00:00:01] GM: fixed."})
+    title = await gm_client.patch(url, json={"title": "Another title"})
+
+    assert edited.status_code == same.status_code == title.status_code == 200
+    (version,) = await _versions(db, ready_audio_session)
+    assert (version.source, version.text) == ("gm_edit", "[00:00:01] GM: fixed.")
+    assert version.created_by == gm_user.id
+
+
+# ── 3. The routes: list, one, put back ───────────────────────────────────────
+
+
+async def _token(db, session) -> dict:
+    await db.refresh(session)
+    return {"expected_updated_at": session.updated_at.isoformat()}
+
+
+async def test_the_gm_lists_them_and_puts_one_back(
+    gm_client, db, ready_audio_session, gm_user
+):
+    await _write(db, ready_audio_session, "first run")
+    await _write(db, ready_audio_session, "second run")
+    listed = (await gm_client.get(_url(ready_audio_session))).json()
+    assert [(v["preview"], v["showing"]) for v in listed] == [
+        ("second run", True),
+        ("first run", False),
+    ]
+    one = await gm_client.get(_url(ready_audio_session, f"/{listed[1]['id']}"))
+    assert one.json()["text"] == "first run"
+
+    put = await gm_client.post(
+        _url(ready_audio_session, f"/{listed[1]['id']}/put-back"),
+        json=await _token(db, ready_audio_session),
+    )
+
+    assert put.status_code == 200, put.text
+    assert put.json()["changed"] is True
+    assert put.json()["version"]["source"] == "put_back"
+    assert put.json()["version"]["restored_from_id"] == listed[1]["id"]
+    await db.refresh(ready_audio_session)
+    assert ready_audio_session.transcript == "first run"
+    assert [v.source for v in await _versions(db, ready_audio_session)] == [
+        "put_back",
+        "pipeline",
+        "pipeline",
+    ]
+    assert await db.scalar(
+        select(func.count())
+        .select_from(AuditLog)
+        .where(AuditLog.event == "session.transcript_put_back")
+    )
+
+
+async def test_putting_back_the_one_showing_does_nothing(
+    gm_client, db, ready_audio_session
+):
+    await _write(db, ready_audio_session, "only run")
+    (showing,) = await _versions(db, ready_audio_session)
+
+    put = await gm_client.post(
+        _url(ready_audio_session, f"/{showing.id}/put-back"),
+        json=await _token(db, ready_audio_session),
+    )
+
+    assert put.json()["changed"] is False
+    assert len(await _versions(db, ready_audio_session)) == 1
+
+
+async def test_putting_back_waits_for_processing_and_a_stale_page(
+    gm_client, db, ready_audio_session
+):
+    await _write(db, ready_audio_session, "first run")
+    await _write(db, ready_audio_session, "second run")
+    older = (await _versions(db, ready_audio_session))[1]
+    stale = {"expected_updated_at": "2020-01-01T00:00:00+00:00"}
+
+    behind = await gm_client.post(
+        _url(ready_audio_session, f"/{older.id}/put-back"), json=stale
+    )
+    ready_audio_session.audio_processing_status = AudioProcessingStatus.processing
+    await db.commit()
+    running = await gm_client.post(
+        _url(ready_audio_session, f"/{older.id}/put-back"),
+        json=await _token(db, ready_audio_session),
+    )
+
+    assert behind.status_code == running.status_code == 409
+    await db.refresh(ready_audio_session)
+    assert ready_audio_session.transcript == "second run"
+
+
+async def test_a_binned_transcripts_versions_are_not_read(
+    gm_client, db, ready_audio_session
+):
+    await _write(db, ready_audio_session, "first run")
+    ready_audio_session.transcript_trashed_at = datetime.now(timezone.utc)
+    await db.commit()
+
+    r = await gm_client.get(_url(ready_audio_session))
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == (
+        "The transcript is in the bin. Take it out of the bin to see its versions."
+    )
+
+
+async def test_a_player_cannot_see_or_put_back_a_version(
+    player_client, db, campaign, ready_audio_session, player_user
+):
+    db.add(
+        CampaignMember(
+            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player
+        )
+    )
+    await _write(db, ready_audio_session, "first run")
+    await _write(db, ready_audio_session, "second run")
+    older = (await _versions(db, ready_audio_session))[1]
+
+    listed = await player_client.get(_url(ready_audio_session))
+    put = await player_client.post(
+        _url(ready_audio_session, f"/{older.id}/put-back"),
+        json=await _token(db, ready_audio_session),
+    )
+
+    assert listed.status_code == put.status_code == 403
+
+
+# ── 4. Erasure scrubs every stored version ───────────────────────────────────
+
+
+async def test_erasure_scrubs_the_members_words_from_every_stored_version(db):
+    """Every version, in every session of the campaign, loses the member's
+    lines: the one showing, the older ones, and a version of a session whose
+    current transcript no longer has them at all (a GM edited them out)."""
+    from tests.test_member_erasure import (
+        _CHAR_SPOKEN,
+        _CHAR_WORD,
+        _DISPLAY_SPOKEN,
+        _DISPLAY_WORD,
+        _seed,
+    )
+    from app.tasks.reminder_tasks import run_member_erasure
+
+    data = await _seed(db)
+    session, clean = data["session"], data["clean"]
+    secret = "zzqxolderversionsecret"
+    older = "\n".join(
+        [
+            f"[00:00:01] Thoradin {_CHAR_WORD}: an older take of {secret}.",
+            "[00:00:05] Alice: still here.",
+        ]
+    )
+    current = session.transcript
+    await transcript_versions.record(db, session, source="pipeline", text=older)
+    await transcript_versions.record(db, session, source="gm_edit")
+    # The clean session's transcript has no member lines, but an earlier
+    # version of it does.
+    await transcript_versions.record(
+        db,
+        clean,
+        source="pipeline",
+        text=f"[00:00:01] Bob {_DISPLAY_WORD}: {secret} in the clean one.",
+    )
+    await transcript_versions.record(db, clean, source="gm_edit")
+    await db.flush()
+
+    result = await run_member_erasure(
+        db, data["campaign"].id, data["member"].id, actor_id=data["gm"].id
+    )
+
+    assert result["transcript_versions_scrubbed"] == 4
+    for s in (session, clean):
+        for version in await _versions(db, s):
+            for word in (secret, _CHAR_SPOKEN, _DISPLAY_SPOKEN):
+                assert word not in version.text, (s.title, version.source)
+            # Everyone else's lines are untouched.
+            assert "Alice" in version.text or s is clean
+    # The session whose transcript changed shows it as its newest version.
+    newest = (await _versions(db, session))[0]
+    assert newest.text == session.transcript != current
+    assert "[removed]" in newest.text
+    # And it is idempotent: a second run finds nothing more to scrub.
+    again = await run_member_erasure(
+        db, data["campaign"].id, data["member"].id, actor_id=data["gm"].id
+    )
+    assert again["transcript_versions_scrubbed"] == 0
+
+
+# ── 5. Retention removes them with the transcript ────────────────────────────
+
+
+async def test_retention_removes_the_versions_with_the_transcript(engine):
+    from app.database import AsyncSessionLocal
+    from app.models.session import SchedulingMode, SessionStatus
+    from app.services.settings_service import TRANSCRIPT_RETENTION_RETAIN_MONTHS
+    from tests.test_retention import (
+        _age_the_transcript_bin,
+        _cleanup,
+        _enforce_retention_async,
+        _seed_campaign,
+    )
+
+    user = campaign = None
+    try:
+        async with AsyncSessionLocal() as db:
+            user, campaign = await _seed_campaign(
+                db,
+                transcript_retention_mode=TRANSCRIPT_RETENTION_RETAIN_MONTHS,
+                transcript_retention_months=6,
+            )
+            session = Session(
+                campaign_id=campaign.id,
+                title="Old Transcript With Versions",
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.completed,
+                created_by=user.id,
+                transcript="[00:00:01] Alice: the bard sang.",
+                transcript_updated_at=datetime.now(timezone.utc) - timedelta(days=400),
+            )
+            db.add(session)
+            await db.flush()
+            await transcript_versions.record(db, session, source="pipeline")
+            await db.commit()
+            session_id = session.id
+
+        await _enforce_retention_async()
+        await _age_the_transcript_bin(session_id, days=8)
+        await _enforce_retention_async()
+
+        async with AsyncSessionLocal() as db:
+            assert (await db.get(Session, session_id)).transcript is None
+            left = await db.scalar(
+                select(func.count())
+                .select_from(SessionTranscriptVersion)
+                .where(SessionTranscriptVersion.session_id == session_id)
+            )
+            assert left == 0
+    finally:
+        if campaign is not None:
+            await _cleanup(campaign.id, user.id)
+
+
+# ── 6. Export and import carry every version (Q286) ──────────────────────────
+
+
+async def test_export_and_import_carry_every_version_of_both_texts(
+    gm_client, db, campaign, ready_audio_session, gm_user
+):
+    for n in range(4):
+        await _write(db, ready_audio_session, f"transcript take {n}")
+    for n in range(3):
+        ready_audio_session.summary = f"summary take {n}"
+        summary_versions.record(db, ready_audio_session, source="pipeline")
+        await db.commit()
+    await db.refresh(ready_audio_session)
+
+    exported = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
+    assert exported.status_code == 200
+    import io
+    import json
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(exported.content)) as z:
+        data = json.loads(z.read("data.json"))
+    (row,) = [s for s in data["sessions"] if s["title"] == "Audio Ready Session"]
+    assert [v["text"] for v in row["transcript_versions"]] == [
+        f"transcript take {n}" for n in range(4)
+    ]
+    assert [v["text"] for v in row["summary_versions"]] == [
+        f"summary take {n}" for n in range(3)
+    ]
+
+    r = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", exported.content, "application/zip")},
+        )
+    )
+    assert r.status_code == 201, r.text
+    imported = await db.scalar(
+        select(Session).where(
+            Session.campaign_id == uuid.UUID(r.json()["id"]),
+            Session.title == "Audio Ready Session",
+        )
+    )
+    moved = await _versions(db, imported)
+    # Every version, oldest last, ending on the text showing: no extra
+    # ``import`` row, because the carried history already ends on it.
+    assert [v.text for v in moved] == [f"transcript take {n}" for n in (3, 2, 1, 0)]
+    assert {v.source for v in moved} == {"pipeline"}
+    summaries = await summary_versions.list_for_session(db, imported.id)
+    assert [v.text for v in summaries] == [f"summary take {n}" for n in (2, 1, 0)]
+
+
+async def test_an_import_keeps_the_last_five_transcript_versions(
+    gm_client, db, campaign, ready_audio_session
+):
+    """A file may carry more than five (one written by hand, or a future
+    limit); an import keeps the last five, and an ``import`` version for a
+    transcript they do not end on."""
+    import io
+    import json
+    import zipfile
+
+    exported = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(exported.content)) as src, zipfile.ZipFile(
+        buffer, "w"
+    ) as dst:
+        for item in src.infolist():
+            body = src.read(item.filename)
+            if item.filename == "data.json":
+                data = json.loads(body)
+                for s in data["sessions"]:
+                    if s["title"] == "Audio Ready Session":
+                        s["transcript_versions"] = [
+                            {
+                                "text": f"take {n}",
+                                "source": "pipeline",
+                                "created_at": f"2026-01-0{n + 1}T00:00:00+00:00",
+                            }
+                            for n in range(7)
+                        ]
+                body = json.dumps(data).encode()
+            dst.writestr(item, body)
+
+    r = import_answer(
+        await gm_client.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", buffer.getvalue(), "application/zip")},
+        )
+    )
+    assert r.status_code == 201, r.text
+    imported = await db.scalar(
+        select(Session).where(
+            Session.campaign_id == uuid.UUID(r.json()["id"]),
+            Session.title == "Audio Ready Session",
+        )
+    )
+    moved = await _versions(db, imported)
+    assert len(moved) == 5
+    # The text showing, then the newest four the file carried.
+    assert moved[0].source == "import"
+    assert moved[0].text == "Full transcript text."
+    assert [v.text for v in moved[1:]] == ["take 6", "take 5", "take 4", "take 3"]
+
+
+# ── 7. Process again ─────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def audio_dir(ready_audio_session, db):
+    path = Path(settings.audio_temp_dir) / str(ready_audio_session.id)
+    path.mkdir(parents=True, exist_ok=True)
+    ready_audio_session.audio_file_path = str(path)
+    return path
+
+
+def _reprocess(session):
+    return f"/api/sessions/{session.id}/audio/reprocess"
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_a_gm_processes_a_recording_again(
+    mock_task, gm_client, db, ready_audio_session, audio_dir
+):
+    queued = []
+    mock_task.delay = lambda *a, **kw: queued.append(a)
+    await db.flush()
+
+    state = await gm_client.get(_reprocess(ready_audio_session))
+    r = await gm_client.post(_reprocess(ready_audio_session))
+
+    assert state.json() == {"allowed": True, "reason": None, "estimate_minutes": None}
+    assert r.status_code == 202, r.text
+    (args,) = queued
+    assert args[0] == str(ready_audio_session.id)
+    assert args[-1] is True  # replace_existing
+    await db.refresh(ready_audio_session)
+    assert ready_audio_session.audio_processing_status == AudioProcessingStatus.processing
+    assert await db.scalar(
+        select(func.count())
+        .select_from(AuditLog)
+        .where(AuditLog.event == "session.audio.reprocess_queued")
+    )
+
+
+@pytest.mark.parametrize(
+    "change, reason",
+    [
+        (
+            {"content_approved_at": datetime.now(timezone.utc)},
+            reprocess_service.APPROVED,
+        ),
+        (
+            {"audio_processing_status": AudioProcessingStatus.processing},
+            reprocess_service.PROCESSING,
+        ),
+        (
+            {
+                "audio_processing_status": AudioProcessingStatus.trashed,
+                "audio_trashed_at": datetime.now(timezone.utc),
+            },
+            reprocess_service.IN_BIN,
+        ),
+        ({"audio_processing_status": AudioProcessingStatus.approved}, reprocess_service.DELETED),
+        ({"audio_file_path": None}, reprocess_service.NO_RECORDING),
+        (
+            {"transcript_trashed_at": datetime.now(timezone.utc)},
+            reprocess_service.TRANSCRIPT_IN_BIN,
+        ),
+    ],
+)
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_process_again_is_refused_and_says_why(
+    mock_task, gm_client, db, ready_audio_session, audio_dir, change, reason
+):
+    queued = []
+    mock_task.delay = lambda *a, **kw: queued.append(a)
+    for key, value in change.items():
+        setattr(ready_audio_session, key, value)
+    await db.flush()
+
+    state = await gm_client.get(_reprocess(ready_audio_session))
+    r = await gm_client.post(_reprocess(ready_audio_session))
+
+    assert state.json()["allowed"] is False
+    assert state.json()["reason"] == reason
+    assert r.status_code == 409
+    assert r.json() == {"detail": reason}
+    assert queued == []
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_missing_files_are_refused(mock_task, gm_client, db, ready_audio_session):
+    mock_task.delay = lambda *a, **kw: None
+    ready_audio_session.audio_file_path = str(
+        Path(settings.audio_temp_dir) / f"gone-{uuid.uuid4()}"
+    )
+    await db.flush()
+
+    r = await gm_client.post(_reprocess(ready_audio_session))
+
+    assert r.status_code == 409
+    assert r.json()["detail"] == reprocess_service.FILES_MISSING
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_a_player_cannot_process_again(
+    mock_task, player_client, db, campaign, ready_audio_session, player_user, audio_dir
+):
+    mock_task.delay = lambda *a, **kw: None
+    db.add(
+        CampaignMember(
+            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player
+        )
+    )
+    await db.flush()
+
+    assert (await player_client.get(_reprocess(ready_audio_session))).status_code == 403
+    assert (await player_client.post(_reprocess(ready_audio_session))).status_code == 403
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_an_admin_processes_again_by_the_same_rule(
+    mock_task, admin_client, db, ready_audio_session, audio_dir
+):
+    queued = []
+    mock_task.delay = lambda *a, **kw: queued.append(a)
+    url = f"/api/admin/sessions/{ready_audio_session.id}/audio/reprocess"
+    ready_audio_session.content_approved_at = datetime.now(timezone.utc)
+    await db.flush()
+    refused = await admin_client.post(url)
+    ready_audio_session.content_approved_at = None
+    await db.flush()
+    taken = await admin_client.post(url)
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == reprocess_service.APPROVED
+    assert taken.status_code == 202, taken.text
+    assert len(queued) == 1
+
+
+async def test_the_estimate_comes_from_the_recording_length(db, ready_audio_session):
+    ready_audio_session.recorded_seconds = 94 * 60
+    await db.flush()
+
+    # 94 minutes at 0.4 is 37.6, rounded up to five.
+    assert await reprocess_service.estimate_minutes(db, ready_audio_session) == 40
+
+
+async def test_the_retention_clock_does_not_restart(db, ready_audio_session):
+    """``audio_processed_at`` is write-once (#791); the pipeline only sets it
+    when it is empty, and Process again does not clear it."""
+    source = _function_source("app/services/reprocess_service.py", "start")
+    assert "audio_processed_at" not in source
+
+
+async def test_summary_versions_survive_untouched(db, ready_audio_session):
+    """The summary's history is not capped: only the transcript's is."""
+    for n in range(7):
+        ready_audio_session.summary = f"s {n}"
+        summary_versions.record(db, ready_audio_session, source="pipeline")
+        await db.commit()
+    count = await db.scalar(
+        select(func.count())
+        .select_from(SessionSummaryVersion)
+        .where(SessionSummaryVersion.session_id == ready_audio_session.id)
+    )
+    assert count == 7

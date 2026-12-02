@@ -885,9 +885,13 @@ def build_seam(monkeypatch, tmp_path) -> dict:
             return row
 
         async def execute(self, *a, **k):
-            return None
+            # A DELETE's answer (the transcript versions' prune, #1491).
+            return types.SimpleNamespace(rowcount=0)
 
         def add(self, obj):
+            pass
+
+        async def flush(self):
             pass
 
         async def commit(self):

@@ -159,7 +159,14 @@ export function DiscardQuestion({ open, count, busy, error, onKeep, onDiscard })
   );
 }
 
-export function PutBackQuestion({ open, title, busy, error, onKeep, onPutBack }) {
+const PUT_BACK_409 = {
+  summary:
+    "The summary changed, or is being rewritten, since this page read it. It has been read again — look at Versions, then try again.",
+  transcript:
+    "The transcript changed, or the recording is being processed, since this page read it. It has been read again — look at Versions, then try again.",
+};
+
+export function PutBackQuestion({ open, title, busy, error, onKeep, onPutBack, what = "summary" }) {
   return (
     <Modal
       open={open}
@@ -174,12 +181,12 @@ export function PutBackQuestion({ open, title, busy, error, onKeep, onPutBack })
         </>
       }
     >
-      <p>It replaces the summary you have now, which stays in Versions.</p>
+      <p>It replaces the {what} you have now, which stays in Versions.</p>
       {error && (
         <Failed title="It was not put back">
           {error.status === 409
-            ? "The summary changed, or is being rewritten, since this page read it. It has been read again — look at Versions, then try again."
-            : "Something went wrong on our side. The summary is as it was — try again."}
+            ? PUT_BACK_409[what]
+            : `Something went wrong on our side. The ${what} is as it was — try again.`}
         </Failed>
       )}
     </Modal>

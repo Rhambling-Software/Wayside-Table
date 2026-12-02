@@ -57,6 +57,10 @@ vi.mock("../../api/sessions.js", () => ({
   discardPendingCorrections: vi.fn(),
   fetchSummaryVersions: vi.fn(),
   putBackSummaryVersion: vi.fn(),
+  fetchTranscriptVersions: vi.fn(),
+  putBackTranscriptVersion: vi.fn(),
+  fetchProcessAgain: vi.fn(),
+  processAgain: vi.fn(),
   fetchSummaryRecomposeStatus: vi.fn(),
   recomposeSummary: vi.fn(),
   recomposeFromSaved: vi.fn(),
@@ -148,6 +152,14 @@ beforeEach(() => {
     ].filter((p) => p.name.toLowerCase().includes(String(q).toLowerCase())),
   }));
   sessionsApi.fetchSummaryVersions.mockResolvedValue(VERSIONS);
+  sessionsApi.fetchTranscriptVersions.mockResolvedValue([]);
+  sessionsApi.putBackTranscriptVersion.mockResolvedValue({ changed: true });
+  sessionsApi.fetchProcessAgain.mockResolvedValue({
+    allowed: false,
+    reason: "This session is approved. Withdraw the approval to process it again.",
+    estimate_minutes: null,
+  });
+  sessionsApi.processAgain.mockResolvedValue({ detail: "Audio processing re-queued." });
   sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue({ status: null, stale: false });
   sessionsApi.fetchSpeakerStats.mockResolvedValue(SPEAKERS);
   sessionsApi.approveSessionContent.mockResolvedValue({ detail: "Session content approved." });
@@ -720,6 +732,113 @@ describe("versions", () => {
 
     expect(await within(await dialog()).findByText("It was not put back")).toBeInTheDocument();
     await waitFor(() => expect(sessionsApi.fetchSession.mock.calls.length).toBeGreaterThan(reads));
+  });
+});
+
+/* ── Process again and the transcript's versions (#1491) ───────────────────── */
+
+const TRANSCRIPT_VERSIONS = [
+  {
+    id: "tv-2",
+    source: "pipeline",
+    created_at: "2026-09-10T15:00:00Z",
+    created_by: null,
+    restored_from_id: null,
+    showing: true,
+    preview: "[00:00:01] Dana: The passage is flooded.",
+  },
+  {
+    id: "tv-1",
+    source: "gm_edit",
+    created_at: "2026-09-09T20:00:00Z", // Wed 9 Sep, 3:00 PM CDT
+    created_by: { id: "u-dana", name: "Dana Whitlock" },
+    restored_from_id: null,
+    showing: false,
+    preview: "[00:00:01] Dana: The passage is dry.",
+  },
+];
+
+describe("process again", () => {
+  it("is not offered when the server says it cannot be", async () => {
+    renderReview();
+    const rec = await section("The recording");
+    await waitFor(() => expect(sessionsApi.fetchProcessAgain).toHaveBeenCalledWith("s-13"));
+    expect(within(rec).queryByRole("button", { name: "Process again…" })).not.toBeInTheDocument();
+  });
+
+  it("asks first, saying what is replaced, what is kept and how long it takes", async () => {
+    sessionsApi.fetchProcessAgain.mockResolvedValue({ allowed: true, reason: null, estimate_minutes: 40 });
+    renderReview();
+    const rec = await section("The recording");
+    await userEvent.click(await within(rec).findByRole("button", { name: "Process again…" }));
+
+    const ask = await dialog();
+    expect(within(ask).getByRole("heading", { name: "Process the recording again?" })).toBeInTheDocument();
+    expect(ask).toHaveTextContent(
+      "It makes a new transcript and summary from the recording. The current transcript and summary are kept as versions you can put back.",
+    );
+    expect(ask).toHaveTextContent("It takes about 40 minutes.");
+    await userEvent.click(within(ask).getByRole("button", { name: "Process again" }));
+
+    expect(sessionsApi.processAgain).toHaveBeenCalledWith("s-13");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("says roughly how long when there is no estimate", async () => {
+    sessionsApi.fetchProcessAgain.mockResolvedValue({ allowed: true, reason: null, estimate_minutes: null });
+    renderReview();
+    const rec = await section("The recording");
+    await userEvent.click(await within(rec).findByRole("button", { name: "Process again…" }));
+    expect(await dialog()).toHaveTextContent("It can take a while: about half as long as the recording.");
+  });
+
+  it("says why when it is refused", async () => {
+    sessionsApi.fetchProcessAgain.mockResolvedValue({ allowed: true, reason: null, estimate_minutes: 40 });
+    sessionsApi.processAgain.mockRejectedValue(
+      new ApiError("This recording is already being processed.", 409),
+    );
+    renderReview();
+    const rec = await section("The recording");
+    await userEvent.click(await within(rec).findByRole("button", { name: "Process again…" }));
+    await userEvent.click(within(await dialog()).getByRole("button", { name: "Process again" }));
+
+    const ask = await dialog();
+    expect(await within(ask).findByText("It did not start")).toBeInTheDocument();
+    expect(ask).toHaveTextContent("This recording is already being processed.");
+  });
+});
+
+describe("the transcript's versions", () => {
+  it("lists them beside the transcript, and puts one back after asking", async () => {
+    sessionsApi.fetchTranscriptVersions.mockResolvedValue(TRANSCRIPT_VERSIONS);
+    renderReview();
+    const rec = await section("The recording");
+    const fold = (await within(rec).findByText("Transcript versions")).closest("details");
+    expect(fold).toHaveTextContent("2 · any can be put back");
+    const rows = within(fold).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("From the recording");
+    expect(rows[0]).toHaveTextContent("Showing");
+    expect(rows[1]).toHaveTextContent("Your edit");
+
+    await userEvent.click(within(rows[1]).getByRole("button", { name: "Put this one back" }));
+    const ask = await dialog();
+    expect(within(ask).getByRole("heading", { name: "Put back your edit from Wednesday?" })).toBeInTheDocument();
+    expect(ask).toHaveTextContent("It replaces the transcript you have now, which stays in Versions.");
+    await userEvent.click(within(ask).getByRole("button", { name: "Put it back" }));
+
+    expect(sessionsApi.putBackTranscriptVersion).toHaveBeenCalledWith("s-13", "tv-1", "2026-09-10T15:00:00Z");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("names a version an erasure wrote", async () => {
+    sessionsApi.fetchTranscriptVersions.mockResolvedValue([
+      { ...TRANSCRIPT_VERSIONS[0], source: "erasure" },
+      TRANSCRIPT_VERSIONS[1],
+    ]);
+    renderReview();
+    const rec = await section("The recording");
+    const fold = (await within(rec).findByText("Transcript versions")).closest("details");
+    expect(within(fold).getAllByRole("listitem")[0]).toHaveTextContent("A member’s lines removed");
   });
 });
 

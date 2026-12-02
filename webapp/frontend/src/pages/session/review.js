@@ -208,13 +208,18 @@ export function versionWhat(v, me) {
       return who ? `Put back by ${who}` : "Put back";
     case "import":
       return "Imported";
+    case "erasure":
+      return "A member’s lines removed";
     default:
       return "From before versions were kept";
   }
 }
 
-/** A version named in a sentence: "Put back **your edit** from Sunday?" */
-export function versionName(v, me) {
+/**
+ * A version named in a sentence: "Put back **your edit** from Sunday?".
+ * `what` is the text it is a version of: "summary" or "transcript" (#1491).
+ */
+export function versionName(v, me, what = "summary") {
   const who = whose(v, me);
   switch (v.source) {
     case "pipeline":
@@ -224,17 +229,29 @@ export function versionName(v, me) {
     case "gm_edit":
       return who === "you" ? "your edit" : who ? `${who}’s edit` : "that edit";
     case "import":
-      return "the imported summary";
+      return `the imported ${what}`;
     case "put_back":
       return "that version";
+    case "erasure":
+      return "the version with a member’s lines removed";
     default:
-      return "the older summary";
+      return `the older ${what}`;
   }
 }
 
 /** "Put back your edit from Sunday?" */
-export const putBackTitle = (v, me, now = Date.now()) =>
-  `Put back ${versionName(v, me)} from ${whichDay(v.created_at, now)}?`;
+export const putBackTitle = (v, me, now = Date.now(), what = "summary") =>
+  `Put back ${versionName(v, me, what)} from ${whichDay(v.created_at, now)}?`;
+
+/**
+ * Process again's question (#1491): what it replaces, what it keeps, and
+ * about how long it takes. `minutes` is the server's estimate, or null.
+ */
+export function processAgainTakes(minutes) {
+  return minutes
+    ? `It takes about ${minutes} minutes.`
+    : "It can take a while: about half as long as the recording.";
+}
 
 /* ── API-025: who the recording heard ─────────────────────────────────────── */
 

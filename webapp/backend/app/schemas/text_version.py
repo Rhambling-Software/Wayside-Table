@@ -81,3 +81,37 @@ class SummaryPutBackResponse(BaseModel):
 
     updated_at: datetime
     """The session's concurrency token after the call, for the next write."""
+
+
+class TranscriptVersionListItem(TextVersionListItem):
+    """``GET /sessions/{id}/transcript-versions`` — one of the last five texts
+    of a session's transcript (#1491).
+
+    ``source`` is one of ``pipeline`` (a run of the recording: the first, a
+    retry or Process again), ``gm_edit``, ``put_back``, ``import``,
+    ``erasure`` (a member's lines removed), or ``legacy`` (the transcript as it
+    was when versions began to be kept)."""
+
+
+class TranscriptVersionResponse(TranscriptVersionListItem):
+    """``GET /sessions/{id}/transcript-versions/{version_id}`` — with the text."""
+
+    text: str
+
+
+class TranscriptPutBackRequest(BaseModel):
+    """``POST .../transcript-versions/{version_id}/put-back``. Required, as on
+    the summary's: a put-back replaces the whole transcript."""
+
+    expected_updated_at: datetime
+
+
+class TranscriptPutBackResponse(BaseModel):
+    changed: bool
+    """False when the version already read as the transcript does."""
+
+    version: TranscriptVersionListItem | None = None
+    """The new ``put_back`` version, now showing; null when nothing changed."""
+
+    updated_at: datetime
+    """The session's concurrency token after the call, for the next write."""

@@ -317,6 +317,41 @@ def _transcript_of(s: dict):
     return None if archive_bin.transcript_binned(s) else s.get("transcript")
 
 
+def _versions_in(s: dict, key: str) -> list[dict]:
+    """The versions of one text a session carries (Q286, #1491), oldest first:
+    each an object with its ``text``. Anything else is left unread, and a file
+    written before them has none."""
+    rows = s.get(key)
+    if not isinstance(rows, list):
+        return []
+    return [v for v in rows if isinstance(v, dict) and isinstance(v.get("text"), str)]
+
+
+def _summary_versions_of(s: dict) -> list[dict]:
+    return _versions_in(s, "summary_versions")
+
+
+def _transcript_versions_of(s: dict) -> list[dict]:
+    """The transcript versions an import keeps: the last five (Q285), and none
+    for a transcript the file says was in the bin (#680)."""
+    from app.models.session_transcript_version import KEEP_VERSIONS
+
+    if _transcript_of(s) is None:
+        return []
+    return _versions_in(s, "transcript_versions")[-KEEP_VERSIONS:]
+
+
+def _version_dates(versions: list[dict]) -> list[datetime | None]:
+    """Each version's own date, or None for all of them when any is missing,
+    unreadable or in the future: then the server's clock dates them in the
+    file's order, so the newest stays the newest."""
+    now = datetime.now(timezone.utc)
+    dates = [_parse_dt(v.get("created_at")) for v in versions]
+    if any(d is None or d > now for d in dates):
+        return [None] * len(versions)
+    return dates
+
+
 def _appearances_of(row: dict):
     """The sessions a page or an NPC appeared in, as the file has them."""
     return row.get("session_appearances", [])
@@ -769,6 +804,11 @@ async def import_campaign(
         counts.add("session_notes", _in(s, _notes_of))
         counts.add("attendance", _in(s, _attendance_of))
         counts.add("transcript_lines", import_bounds.lines(_transcript_of(s)))
+        counts.add("summary_versions", len(_summary_versions_of(s)))
+        counts.add(
+            "transcript_version_lines",
+            sum(import_bounds.lines(v["text"]) for v in _transcript_versions_of(s)),
+        )
     for n in npcs_data if isinstance(npcs_data, list) else []:
         counts.add("npc_appearances", _in(n, _appearances_of))
     if isinstance(wiki_data, dict):
@@ -1040,6 +1080,9 @@ async def import_campaign(
     session_by_key: dict[str, Session] = {}
     # A session's notes, as {audience: text}, written once the sessions exist.
     imported_notes: dict[uuid.UUID, dict[str, str]] = {}
+    # Each session made, with the file's row it was made from: its versions
+    # are written once the sessions are flushed.
+    session_rows: list[tuple[Session, dict]] = []
     for index, s in enumerate(sessions_data):
         key = str(_require(s, "key", "session"))
         status_str = s.get("status", "proposed")
@@ -1104,6 +1147,7 @@ async def import_campaign(
                     ) from exc
         db.add(session)
         session_by_key[key] = session
+        session_rows.append((session, s))
         for legacy_ref in (s.get("id"), s.get("session_id")):
             if legacy_ref is not None:
                 session_by_key[str(legacy_ref)] = session
@@ -1129,18 +1173,66 @@ async def import_campaign(
             )
         await written.more(2)
 
-    # ── Summary versions (IS-379) ───────────────────────────────────────────
-    # An imported summary starts the session's history, as an ``import``
-    # version, so the Versions list is never empty under a summary that is
-    # there. After the sessions are flushed, which the version rows point at.
+    # ── Summary and transcript versions (IS-379, Q286, #1491) ───────────────
+    # Every version the file carries, oldest first, with the source and date
+    # it had: a moved campaign has the history its GMs could put back. The
+    # authors were members and arrive as placeholders, which are not accounts,
+    # so a carried version has none. When the versions do not end on the text
+    # the session shows (or there are none, as in a file written before them),
+    # that text is recorded as an ``import`` version, so the newest version is
+    # always the one showing. Transcripts keep only their last five (Q285).
+    # After the sessions are flushed, which the version rows point at.
     await db.flush()
-    from app.models.session_summary_version import SOURCE_IMPORT
-    from app.services import summary_versions
+    from app.models.session_summary_version import (
+        SOURCE_IMPORT,
+        SUMMARY_VERSION_SOURCES,
+    )
+    from app.models.session_transcript_version import (
+        SOURCE_IMPORT as TRANSCRIPT_SOURCE_IMPORT,
+        TRANSCRIPT_VERSION_SOURCES,
+    )
+    from app.services import summary_versions, transcript_versions
 
-    for session in {id(s): s for s in session_by_key.values()}.values():
-        if session.summary is not None:
+    for session, row in session_rows:
+        carried = _summary_versions_of(row)
+        for version, at in zip(carried, _version_dates(carried)):
+            source = version.get("source")
+            summary_versions.record(
+                db,
+                session,
+                text=version["text"],
+                source=source if source in SUMMARY_VERSION_SOURCES else SOURCE_IMPORT,
+                created_at=at,
+            )
+        if session.summary is not None and (
+            not carried or carried[-1]["text"] != session.summary
+        ):
             summary_versions.record(
                 db, session, source=SOURCE_IMPORT, created_by_id=importing_user.id
+            )
+
+        if session.transcript is None:
+            continue
+        carried = _transcript_versions_of(row)
+        for version, at in zip(carried, _version_dates(carried)):
+            source = version.get("source")
+            await transcript_versions.record(
+                db,
+                session,
+                text=version["text"],
+                source=(
+                    source
+                    if source in TRANSCRIPT_VERSION_SOURCES
+                    else TRANSCRIPT_SOURCE_IMPORT
+                ),
+                created_at=at,
+            )
+        if not carried or carried[-1]["text"] != session.transcript:
+            await transcript_versions.record(
+                db,
+                session,
+                source=TRANSCRIPT_SOURCE_IMPORT,
+                created_by_id=importing_user.id,
             )
 
     # ── The line of the night (#1191) ───────────────────────────────────────

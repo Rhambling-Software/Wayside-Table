@@ -249,6 +249,17 @@ export const clearMyTranscriptFeedback = (sessionId) =>
 export const retryAudio = (sessionId) =>
   request(`/api/sessions/${sessionId}/audio/retry`, { method: "POST" });
 
+// Process again (#1491) — GM-only. Whether it is open, why not, and about how
+// long it takes: `{ allowed, reason, estimate_minutes }`. Uncached: it follows
+// the session's state.
+export const fetchProcessAgain = (sessionId) =>
+  request(`/api/sessions/${sessionId}/audio/reprocess`, { cache: false });
+
+// Run the recording through again. 409 carries the reason it was refused. The
+// transcript and summary showing now are kept as versions.
+export const processAgain = (sessionId) =>
+  request(`/api/sessions/${sessionId}/audio/reprocess`, { method: "POST" });
+
 // Take a transcript back out of the bin (#680) — the campaign's GMs. Answers
 // `{ returns_to_bin }`: true when the campaign still keeps transcripts for
 // less time than this one is old, so the nightly clean-up bins it again.
@@ -342,6 +353,22 @@ export const fetchSummaryVersions = (sessionId) =>
 // while a rewrite is running. `{ changed, version, updated_at }`.
 export const putBackSummaryVersion = (sessionId, versionId, expectedUpdatedAt) =>
   request(`/api/sessions/${sessionId}/summary-versions/${versionId}/put-back`, {
+    method: "POST",
+    body: JSON.stringify({ expected_updated_at: expectedUpdatedAt }),
+  });
+
+// The last five versions of the transcript, newest (showing) first (#1491) —
+// GM-only: `[{ id, source, created_at, created_by, restored_from_id, showing,
+// preview }]`. `source` is pipeline | gm_edit | put_back | import | erasure |
+// legacy. 409 while the transcript is in the bin.
+export const fetchTranscriptVersions = (sessionId) =>
+  request(`/api/sessions/${sessionId}/transcript-versions`, { cache: false });
+
+// Show an earlier transcript again, with the session's #403 token: 409 when
+// somebody changed the session since it was read, or while the recording is
+// being processed. `{ changed, version, updated_at }`.
+export const putBackTranscriptVersion = (sessionId, versionId, expectedUpdatedAt) =>
+  request(`/api/sessions/${sessionId}/transcript-versions/${versionId}/put-back`, {
     method: "POST",
     body: JSON.stringify({ expected_updated_at: expectedUpdatedAt }),
   });
