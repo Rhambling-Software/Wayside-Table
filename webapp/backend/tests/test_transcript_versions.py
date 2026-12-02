@@ -129,7 +129,10 @@ def _transcript_writes() -> set[tuple[str, str]]:
 
             def visit_Assign(self, node):
                 for target in node.targets:
-                    if isinstance(target, ast.Attribute) and target.attr == "transcript":
+                    if (
+                        isinstance(target, ast.Attribute)
+                        and target.attr == "transcript"
+                    ):
                         found.add((rel, ".".join(stack)))
                 self.generic_visit(node)
 
@@ -387,7 +390,9 @@ async def test_erasure_scrubs_the_members_words_from_every_stored_version(db):
         db, data["campaign"].id, data["member"].id, actor_id=data["gm"].id
     )
 
-    assert result["transcript_versions_scrubbed"] == 4
+    # The showing and older versions of the recorded session, and the clean
+    # session's older one; its showing version never had the member's lines.
+    assert result["transcript_versions_scrubbed"] == 3
     for s in (session, clean):
         for version in await _versions(db, s):
             for word in (secret, _CHAR_SPOKEN, _DISPLAY_SPOKEN):
@@ -596,7 +601,9 @@ async def test_a_gm_processes_a_recording_again(
     assert args[0] == str(ready_audio_session.id)
     assert args[-1] is True  # replace_existing
     await db.refresh(ready_audio_session)
-    assert ready_audio_session.audio_processing_status == AudioProcessingStatus.processing
+    assert (
+        ready_audio_session.audio_processing_status == AudioProcessingStatus.processing
+    )
     assert await db.scalar(
         select(func.count())
         .select_from(AuditLog)
@@ -622,7 +629,10 @@ async def test_a_gm_processes_a_recording_again(
             },
             reprocess_service.IN_BIN,
         ),
-        ({"audio_processing_status": AudioProcessingStatus.approved}, reprocess_service.DELETED),
+        (
+            {"audio_processing_status": AudioProcessingStatus.approved},
+            reprocess_service.DELETED,
+        ),
         ({"audio_file_path": None}, reprocess_service.NO_RECORDING),
         (
             {"transcript_trashed_at": datetime.now(timezone.utc)},
@@ -677,7 +687,9 @@ async def test_a_player_cannot_process_again(
     await db.flush()
 
     assert (await player_client.get(_reprocess(ready_audio_session))).status_code == 403
-    assert (await player_client.post(_reprocess(ready_audio_session))).status_code == 403
+    assert (
+        await player_client.post(_reprocess(ready_audio_session))
+    ).status_code == 403
 
 
 @patch("app.tasks.reminder_tasks.process_audio")
@@ -727,3 +739,189 @@ async def test_summary_versions_survive_untouched(db, ready_audio_session):
         .where(SessionSummaryVersion.session_id == ready_audio_session.id)
     )
     assert count == 7
+
+
+# ── 8. A re-run honours an erasure (#118, D94, #1491) ────────────────────────
+
+ERASED_WORDS = "zzqxerasedmemberspoke"
+
+
+@pytest.fixture
+def rerun(monkeypatch, tmp_path):
+    """``process_audio`` on the filter's seam with two tracks: Kira's (222)
+    and Bob's (333), Bob being a member whose words were erased but whose
+    track is still on disk (erasure had no Discord link to find it by, or it
+    was put back by hand). Records what was transcribed and what reached the
+    summariser."""
+    import json
+
+    from app.services import audio_service, speaker_service
+    from app.services.speaker_service import SpeakerIdentity
+    from tests.test_hallucination_filter import build_seam
+
+    seam = build_seam(monkeypatch, tmp_path)
+    session_dir = tmp_path / "session"
+    (session_dir / "333.wav").write_bytes(b"RIFF")
+    (session_dir / "speakers.json").write_text(
+        json.dumps({"222": "Kira", "333": "Bob"})
+    )
+    identities = [
+        SpeakerIdentity(
+            owner_id="222", label="Kira", role="player", display_name="ash"
+        ),
+        SpeakerIdentity(
+            owner_id="333",
+            label="Bob",
+            role="player",
+            display_name="bob",
+            character_name="Thoradin",
+        ),
+    ]
+
+    async def _identities(*a, **k):
+        return list(identities)
+
+    monkeypatch.setattr(speaker_service, "resolve_speakers", _identities)
+    monkeypatch.setattr(
+        speaker_service,
+        "format_legend",
+        lambda ids: ", ".join(f"{i.label} = {i.label}" for i in ids),
+    )
+    transcribed = []
+
+    async def _transcribe(tracks, *a, **k):
+        transcribed.extend(t.label for t in tracks)
+        return (
+            [
+                {
+                    "start": 1.0 + n * 5,
+                    "end": 4.0 + n * 5,
+                    "text": (
+                        f"{ERASED_WORDS} from the vault."
+                        if t.owner_id == "333"
+                        else "Then we ride at first light."
+                    ),
+                    "speaker": t.label,
+                    "track_owner_id": t.owner_id,
+                }
+                for n, t in enumerate(tracks)
+            ],
+            None,
+            None,
+        )
+
+    monkeypatch.setattr(audio_service, "transcribe_with_optional_vad", _transcribe)
+    summarised = []
+
+    async def _summarise(transcript, *a, **k):
+        summarised.append(repr((transcript, a, k)))
+        return "They rode at first light."
+
+    monkeypatch.setattr(audio_service, "summarise", _summarise)
+    seam["transcribed"] = transcribed
+    seam["summarised"] = summarised
+    return seam
+
+
+def _erased_note(**extra):
+    return {
+        "note": "Contributions from a former member were removed on 2026-11-30",
+        "member_user_id": str(uuid.uuid4()),
+        "erased_at": "2026-11-30T12:00:00+00:00",
+        **extra,
+    }
+
+
+def _assert_bob_is_nowhere(seam):
+    assert seam["transcribed"] == ["Kira"]
+    transcript = seam["session"].transcript
+    for word in (ERASED_WORDS, "Bob", "Thoradin"):
+        assert word not in transcript
+        assert all(word not in s for s in seam["summarised"]), word
+    assert "Kira" in transcript
+    # The erasure note stays.
+    assert len(seam["session"].erasure_notes) == 1
+
+
+def test_a_rerun_leaves_out_an_erased_members_track(rerun):
+    from app.tasks.reminder_tasks import process_audio
+
+    rerun["session"].erasure_notes = [_erased_note(discord_user_id="333")]
+    process_audio.run(rerun["session_id"], "/audio/session", "", "", 300, True)
+
+    _assert_bob_is_nowhere(rerun)
+    assert rerun["session"].audio_processing_status == AudioProcessingStatus.ready
+
+
+def test_a_rerun_finds_an_erased_member_by_name_without_a_discord_link(rerun):
+    from app.tasks.reminder_tasks import process_audio
+
+    rerun["session"].erasure_notes = [
+        _erased_note(discord_user_id=None, speaker_labels=["Thoradin"])
+    ]
+    process_audio.run(rerun["session_id"], "/audio/session", "", "", 300, True)
+
+    _assert_bob_is_nowhere(rerun)
+
+
+def test_a_session_with_no_erasure_transcribes_every_track(rerun):
+    from app.tasks.reminder_tasks import process_audio
+
+    rerun["session"].erasure_notes = None
+    process_audio.run(rerun["session_id"], "/audio/session", "", "", 300, True)
+
+    assert sorted(rerun["transcribed"]) == ["Bob", "Kira"]
+    assert ERASED_WORDS in rerun["session"].transcript
+
+
+@pytest.mark.parametrize("route", ["reprocess", "retry"])
+async def test_process_again_and_retry_honour_an_erasure(
+    route, rerun, monkeypatch, gm_client, db, ready_audio_session, audio_dir
+):
+    """Through the routes: what they queue, run on the seam, leaves the erased
+    member out."""
+    from app.tasks import reminder_tasks
+
+    real = reminder_tasks.process_audio
+    queued = []
+    monkeypatch.setattr(
+        reminder_tasks,
+        "process_audio",
+        type("Fake", (), {"delay": staticmethod(lambda *a: queued.append(a))}),
+    )
+    if route == "retry":
+        ready_audio_session.audio_processing_status = AudioProcessingStatus.failed
+    await db.flush()
+
+    r = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/audio/{route}")
+    assert r.status_code == 202, r.text
+
+    (args,) = queued
+    assert args[-1] is True  # replace_existing
+    rerun["session"].erasure_notes = [_erased_note(discord_user_id="333")]
+    real.run(rerun["session_id"], *args[1:])
+    _assert_bob_is_nowhere(rerun)
+
+
+async def test_an_erasure_note_keeps_what_a_rerun_needs_and_shows_none_of_it(
+    gm_client, db, gm_user
+):
+    from tests.test_member_erasure import _DISCORD_ID, _seed
+    from app.tasks.reminder_tasks import run_member_erasure
+
+    data = await _seed(db)
+    db.add(
+        CampaignMember(
+            campaign_id=data["campaign"].id, user_id=gm_user.id, role=MemberRole.gm
+        )
+    )
+    await db.flush()
+    await run_member_erasure(
+        db, data["campaign"].id, data["member"].id, actor_id=data["gm"].id
+    )
+    (note,) = data["session"].erasure_notes
+    assert note["discord_user_id"] == _DISCORD_ID
+    assert any("Thoradin" in label for label in note["speaker_labels"])
+
+    shown = (await gm_client.get(f"/api/sessions/{data['session'].id}")).json()
+    assert [set(n) for n in shown["erasure_notes"]] == [{"note", "erased_at"}]

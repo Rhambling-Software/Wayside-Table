@@ -418,8 +418,11 @@ async def build_session_response(
         # member were removed on ..."). The stored dict also carries the erased
         # member's id, which would undo that anonymity for anyone reading the
         # API directly. Nothing renders it, so it does not leave the server.
+        # Since #1491 a note also keeps the member's Discord id and names, for
+        # a later run of the recording to leave them out: an allow-list, so
+        # nothing but the anonymous words and the date leaves the server.
         erasure_notes=[
-            {k: v for k, v in note.items() if k != "member_user_id"}
+            {k: v for k, v in note.items() if k in ("note", "erased_at")}
             for note in (session.erasure_notes or [])
             if isinstance(note, dict)
         ],

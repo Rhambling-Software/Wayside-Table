@@ -3292,6 +3292,41 @@ def process_audio(
             # produce a correct transcript (#324).
             check_tracks_cover_session(tracks, duration_seconds)
 
+            # A member erased from this session (#118, D94) stays erased when
+            # the recording is run again (#1491): their track is not
+            # transcribed, and their names leave the legend, so nothing they
+            # said reaches the transcript, the summary, the events or the
+            # highlights. Erasure deletes the track when it knows the member's
+            # Discord account; this is the defence for when it did not, or for
+            # a track put back by hand. Their erasure note stays.
+            erased_owners, erased_labels = await _erased_speakers(db, session)
+            if erased_owners or erased_labels:
+                erased_tracks = [
+                    t
+                    for t in tracks
+                    if _is_erased(
+                        by_owner.get(t.owner_id), erased_owners, erased_labels
+                    )
+                ]
+                if erased_tracks:
+                    logger.info(
+                        "process_audio: leaving out %d erased member track(s) "
+                        "(session=%s)",
+                        len(erased_tracks),
+                        session_id_str,
+                    )
+                    gone = {t.owner_id for t in erased_tracks}
+                    tracks = [t for t in tracks if t.owner_id not in gone]
+                    speakers = narrow_speakers_to_captured(speakers, erased_tracks)
+                    identities = [i for i in identities if i.owner_id not in gone]
+                    by_owner = {i.owner_id: i for i in identities}
+                    speaker_legend = format_legend(identities)
+                if not tracks:
+                    raise RuntimeError(
+                        "Every track in this recording belongs to a member whose "
+                        "words were erased — there is nothing to transcribe."
+                    )
+
             # A track with no speech in it must not be transcribed (#348).
             # Whisper hallucinates phantom text on silence and attribution is
             # per track, so it would be published under that speaker's name.
@@ -5863,6 +5898,83 @@ def _apply_session_scrub(plan: _SessionScrubPlan) -> None:
         plan.session.transcript = plan.new_transcript
 
 
+async def _erased_speakers(db, session) -> tuple[set[str], set[str]]:
+    """Who was erased from *session*: their track owners and their names (#1491).
+
+    From the session's erasure notes (#118). A note written since #1491 carries
+    the member's Discord id and every name they spoke under, as they were at
+    the erase, so it holds after the member has left. An older note has only
+    their user id: the id is looked up, and their names are used only when no
+    verified Discord link names their track, less any another member of the
+    campaign shares (#407), so a name never leaves out someone else's track.
+    """
+    import uuid
+
+    from sqlalchemy import select as _select
+
+    from app.models.campaign import CampaignMember
+    from app.models.platform_link import PlatformLink, PlatformType
+    from app.models.user import User
+
+    owners: set[str] = set()
+    labels: set[str] = set()
+    # getattr: the pipeline's test seams drive it with a stand-in row.
+    for note in getattr(session, "erasure_notes", None) or []:
+        if not isinstance(note, dict):
+            continue
+        if note.get("discord_user_id"):
+            owners.add(str(note["discord_user_id"]))
+        if isinstance(note.get("speaker_labels"), list):
+            labels.update(str(x) for x in note["speaker_labels"] if x)
+        member_id = note.get("member_user_id")
+        if not member_id or "speaker_labels" in note:
+            continue
+        try:
+            member_uuid = uuid.UUID(str(member_id))
+        except ValueError:
+            continue
+        linked = (
+            await db.scalars(
+                _select(PlatformLink.platform_user_id).where(
+                    PlatformLink.user_id == member_uuid,
+                    PlatformLink.platform == PlatformType.discord,
+                    PlatformLink.verified_at.is_not(None),
+                )
+            )
+        ).all()
+        owners.update(str(x) for x in linked)
+        if linked:
+            continue
+        names: set[str] = set()
+        user = await db.get(User, member_uuid)
+        if user is not None and user.display_name:
+            names.add(user.display_name)
+        member = await db.scalar(
+            _select(CampaignMember).where(
+                CampaignMember.campaign_id == session.campaign_id,
+                CampaignMember.user_id == member_uuid,
+            )
+        )
+        if member is not None:
+            names.update(member.character_names)
+        labels |= names - await _ambiguous_labels(
+            db, session.campaign_id, member_uuid, names
+        )
+    return owners, labels
+
+
+def _is_erased(identity, owners: set[str], labels: set[str]) -> bool:
+    """Whether a track's speaker is an erased member: by the account that owns
+    the track, or by a name they were known under."""
+    if identity is None:
+        return False
+    if identity.owner_id in owners:
+        return True
+    names = {identity.label, identity.display_name, identity.character_name}
+    names.update(identity.characters or ())
+    return bool(labels & {n for n in names if n})
+
+
 def _scrub_transcript_for_labels(
     transcript: str | None, labels: set[str]
 ) -> tuple[str | None, bool]:
@@ -6145,6 +6257,15 @@ async def run_member_erasure(
             ),
             "member_user_id": str(member_user_id),
             "erased_at": erased_at.isoformat(),
+            # What a later run of the recording (Process again, a retry) needs
+            # to leave this member out, even after they have left the campaign
+            # and their names can no longer be looked up (#1491). Never sent
+            # to a browser: the session response passes on only the note.
+            "discord_user_id": plan.discord_user_id,
+            "speaker_labels": sorted(
+                plan.deletable_labels.union(*(s.owner_labels for s in plan.scrubs))
+                - ambiguous
+            ),
         }
         for session in sessions:
             if session.id in affected_ids:
@@ -6229,6 +6350,10 @@ class MemberErasurePlan:
     # The names whose quote highlights go: every name they are known or were
     # heard under, less the ones another member shares (#407).
     deletable_labels: set
+    # The member's verified Discord id, which names their audio track; None
+    # without a verified link. Kept on the erasure note so a later run of the
+    # recording can leave their track out (#1491).
+    discord_user_id: str | None = None
 
     @property
     def transcript_session_ids(self) -> set:
@@ -6343,6 +6468,7 @@ async def plan_member_erasure(db, campaign_id, member_user_id) -> MemberErasureP
         scrubs=scrubs,
         wavs=wavs,
         deletable_labels=seen_labels - ambiguous,
+        discord_user_id=discord_user_id,
     )
 
 
