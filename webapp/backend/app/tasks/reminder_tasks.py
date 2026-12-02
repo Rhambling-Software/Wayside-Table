@@ -3299,13 +3299,13 @@ def process_audio(
             # highlights. Erasure deletes the track when it knows the member's
             # Discord account; this is the defence for when it did not, or for
             # a track put back by hand. Their erasure note stays.
-            erased_owners, erased_labels = await _erased_speakers(db, session)
-            if erased_owners or erased_labels:
+            erased_owners, erased_hashes = await _erased_speakers(db, session)
+            if erased_owners or erased_hashes:
                 erased_tracks = [
                     t
                     for t in tracks
                     if _is_erased(
-                        by_owner.get(t.owner_id), erased_owners, erased_labels
+                        by_owner.get(t.owner_id), erased_owners, erased_hashes
                     )
                 ]
                 if erased_tracks:
@@ -5898,15 +5898,44 @@ def _apply_session_scrub(plan: _SessionScrubPlan) -> None:
         plan.session.transcript = plan.new_transcript
 
 
+#: The context the erasure name hash is keyed under (#1491).
+_ERASURE_NAME_CONTEXT = b"qb-erasure-name"
+
+
+def erasure_name_hash(name: str) -> str:
+    """A keyed hash of one name, for an erasure note to recognise it by (#1491).
+
+    A real person's name is never saved (#1377), least of all in the record of
+    their erasure, and a re-run only has to recognise a name, not read it. The
+    name is normalised (trimmed, inner whitespace collapsed, casefolded) and
+    HMAC-SHA256'd under a key derived from ``SECRET_KEY`` and a fixed context.
+    Rotating ``SECRET_KEY`` makes older hashes stop matching; notes then fall
+    back to the member's Discord id, which is kept as well. Handling a rotation
+    is out of scope.
+    """
+    import hashlib
+    import hmac
+
+    from app.config import settings
+
+    key = hmac.new(
+        settings.secret_key.encode(), _ERASURE_NAME_CONTEXT, hashlib.sha256
+    ).digest()
+    normal = " ".join(str(name).split()).casefold()
+    return hmac.new(key, normal.encode(), hashlib.sha256).hexdigest()
+
+
 async def _erased_speakers(db, session) -> tuple[set[str], set[str]]:
-    """Who was erased from *session*: their track owners and their names (#1491).
+    """Who was erased from *session*: their track owners, and the keyed hashes
+    of their names (#1491).
 
     From the session's erasure notes (#118). A note written since #1491 carries
-    the member's Discord id and every name they spoke under, as they were at
-    the erase, so it holds after the member has left. An older note has only
-    their user id: the id is looked up, and their names are used only when no
-    verified Discord link names their track, less any another member of the
-    campaign shares (#407), so a name never leaves out someone else's track.
+    the member's Discord id and the hashes of every name they spoke under, as
+    they were at the erase, so it holds after the member has left. An older
+    note has only their user id: the id is looked up, and their names are used
+    (hashed here, never stored) only when no verified Discord link names their
+    track, less any another member of the campaign shares (#407), so a name
+    never leaves out someone else's track.
     """
     import uuid
 
@@ -5917,18 +5946,18 @@ async def _erased_speakers(db, session) -> tuple[set[str], set[str]]:
     from app.models.user import User
 
     owners: set[str] = set()
-    labels: set[str] = set()
+    hashes: set[str] = set()
     # getattr: the pipeline's test seams drive it with a stand-in row.
     for note in getattr(session, "erasure_notes", None) or []:
         if not isinstance(note, dict):
             continue
         if note.get("discord_user_id"):
             owners.add(str(note["discord_user_id"]))
-        if isinstance(note.get("speaker_labels"), list):
-            labels.update(str(x) for x in note["speaker_labels"] if x)
+        if isinstance(note.get("speaker_name_hashes"), list):
+            hashes.update(str(x) for x in note["speaker_name_hashes"] if x)
         member_id = note.get("member_user_id")
         # A note written since #1491 already says all of it.
-        if not member_id or "speaker_labels" in note or "discord_user_id" in note:
+        if not member_id or "speaker_name_hashes" in note or "discord_user_id" in note:
             continue
         try:
             member_uuid = uuid.UUID(str(member_id))
@@ -5958,22 +5987,23 @@ async def _erased_speakers(db, session) -> tuple[set[str], set[str]]:
         )
         if member is not None:
             names.update(member.character_names)
-        labels |= names - await _ambiguous_labels(
-            db, session.campaign_id, member_uuid, names
-        )
-    return owners, labels
+        names -= await _ambiguous_labels(db, session.campaign_id, member_uuid, names)
+        hashes |= {erasure_name_hash(n) for n in names}
+    return owners, hashes
 
 
-def _is_erased(identity, owners: set[str], labels: set[str]) -> bool:
+def _is_erased(identity, owners: set[str], name_hashes: set[str]) -> bool:
     """Whether a track's speaker is an erased member: by the account that owns
-    the track, or by a name they were known under."""
+    the track, or by a name they were known under, compared by its keyed hash
+    (the speaker legend's label, and the display and character names from
+    ``speakers.json`` and the campaign)."""
     if identity is None:
         return False
     if identity.owner_id in owners:
         return True
     names = {identity.label, identity.display_name, identity.character_name}
     names.update(identity.characters or ())
-    return bool(labels & {n for n in names if n})
+    return bool(name_hashes & {erasure_name_hash(n) for n in names if n})
 
 
 def _scrub_transcript_for_labels(
@@ -6257,11 +6287,15 @@ async def run_member_erasure(
             "erased_at": erased_at.isoformat(),
             # What a later run of the recording (Process again, a retry) needs
             # to leave this member out, even after they have left the campaign
-            # and their names can no longer be looked up (#1491). Never sent
-            # to a browser: the session response passes on only the note.
+            # and their names can no longer be looked up (#1491): ids, and a
+            # keyed hash of each name, never the name (#1377). Never sent to a
+            # browser either: the session response passes on only the note.
             "discord_user_id": plan.discord_user_id,
-            "speaker_labels": sorted(
-                plan.deletable_labels.union(*(s.owner_labels for s in plan.scrubs))
+            "speaker_name_hashes": sorted(
+                erasure_name_hash(name)
+                for name in plan.deletable_labels.union(
+                    *(s.owner_labels for s in plan.scrubs)
+                )
                 - ambiguous
             ),
         }

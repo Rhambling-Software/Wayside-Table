@@ -854,10 +854,14 @@ def test_a_rerun_leaves_out_an_erased_members_track(rerun):
 
 
 def test_a_rerun_finds_an_erased_member_by_name_without_a_discord_link(rerun):
-    from app.tasks.reminder_tasks import process_audio
+    from app.tasks.reminder_tasks import erasure_name_hash, process_audio
 
     rerun["session"].erasure_notes = [
-        _erased_note(discord_user_id=None, speaker_labels=["Thoradin"])
+        # Recognised through the keyed hash; the note holds no name.
+        _erased_note(
+            discord_user_id=None,
+            speaker_name_hashes=[erasure_name_hash("  thoradin ")],
+        )
     ]
     process_audio.run(rerun["session_id"], "/audio/session", "", "", 300, True)
 
@@ -927,7 +931,18 @@ async def test_an_erasure_note_keeps_what_a_rerun_needs_and_shows_none_of_it(
     )
     (note,) = data["session"].erasure_notes
     assert note["discord_user_id"] == _DISCORD_ID
-    assert any("Thoradin" in label for label in note["speaker_labels"])
+    # No name is stored (#1377): each is a keyed hash. (A changed SECRET_KEY
+    # makes old hashes stop matching; that is out of scope.)
+    import json
+
+    from tests.test_member_erasure import _CHAR_WORD, _DISPLAY_WORD
+    from app.tasks.reminder_tasks import erasure_name_hash
+
+    stored = json.dumps(data["session"].erasure_notes)
+    for name in (f"Thoradin {_CHAR_WORD}", f"Bob {_DISPLAY_WORD}"):
+        assert name not in stored
+        assert _CHAR_WORD not in stored and _DISPLAY_WORD not in stored
+        assert erasure_name_hash(name) in note["speaker_name_hashes"]
 
     shown = (await gm_client.get(f"/api/sessions/{data['session'].id}")).json()
     assert [set(n) for n in shown["erasure_notes"]] == [{"note", "erased_at"}]
