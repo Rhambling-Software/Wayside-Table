@@ -1031,9 +1031,7 @@ class FoundrySession:
             charged_to = ready.world.paired_by_user_id
             # A module that can read the picture inside Foundry is asked for
             # it (#1494): a world behind a sign-in gives a fetch a login page.
-            modern = foundry_members.module_sends_portraits(
-                ready.world.module_version
-            )
+            modern = foundry_members.module_sends_portraits(ready.world.module_version)
             await db.commit()
         await self._queue_portraits(
             ident.campaign_id, charged_to, jobs, ask=ident if modern else None
