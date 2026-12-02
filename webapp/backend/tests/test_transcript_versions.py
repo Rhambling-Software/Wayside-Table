@@ -880,8 +880,11 @@ async def test_process_again_and_retry_honour_an_erasure(
 ):
     """Through the routes: what they queue, run on the seam, leaves the erased
     member out."""
+    from app.services import audio_service
     from app.tasks import reminder_tasks
 
+    # The seam's tracks are stand-in files with no length to read.
+    monkeypatch.setattr(audio_service, "derive_session_duration", lambda p: 300)
     real = reminder_tasks.process_audio
     queued = []
     monkeypatch.setattr(
@@ -899,7 +902,10 @@ async def test_process_again_and_retry_honour_an_erasure(
     (args,) = queued
     assert args[-1] is True  # replace_existing
     rerun["session"].erasure_notes = [_erased_note(discord_user_id="333")]
-    real.run(rerun["session_id"], *args[1:])
+    # The task runs its own event loop, so off this test's.
+    import asyncio
+
+    await asyncio.to_thread(real.run, rerun["session_id"], *args[1:])
     _assert_bob_is_nowhere(rerun)
 
 

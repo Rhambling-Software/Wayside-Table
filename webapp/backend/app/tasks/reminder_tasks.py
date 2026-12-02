@@ -5927,7 +5927,8 @@ async def _erased_speakers(db, session) -> tuple[set[str], set[str]]:
         if isinstance(note.get("speaker_labels"), list):
             labels.update(str(x) for x in note["speaker_labels"] if x)
         member_id = note.get("member_user_id")
-        if not member_id or "speaker_labels" in note:
+        # A note written since #1491 already says all of it.
+        if not member_id or "speaker_labels" in note or "discord_user_id" in note:
             continue
         try:
             member_uuid = uuid.UUID(str(member_id))
