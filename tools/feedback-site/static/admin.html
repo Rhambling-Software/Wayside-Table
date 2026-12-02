@@ -125,6 +125,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
   </section>
 </div>
 <script src="name-styles.js"></script>
+<script src="names-people.js"></script>
 <script src="fill-data.js"></script>
 <script>
 (function(){
@@ -256,6 +257,8 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
   // styles retired by the 3 Nov splits keep their tallies, listed last.
   var NM_STYLES = {}, NM_RETIRED = {};
   (window.QB_NAME_STYLES || []).forEach(function(s){ NM_STYLES[s.id] = s.label; });
+  // The people names round (#1376): a tab per style and reading, before the retired.
+  (window.QB_PEOPLE_ROUND || []).forEach(function(s){ NM_STYLES[s.id] = s.label; });
   (window.QB_NAME_RETIRED || []).forEach(function(s){ NM_STYLES[s.id] = s.label; NM_RETIRED[s.id] = true; });
   function renderNames(){
     // The names page (#1257): its own documents, never mixed into the rounds.

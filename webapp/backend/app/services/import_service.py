@@ -108,6 +108,7 @@ from app.models.campaign import (
     MemberRole,
 )
 from app.models.campaign_storyline import CampaignStoryline
+from app.names.pronouns import parse_mix, stored_mix
 from app.models.lore_entry import (
     ALIAS_KIND,
     FORMER_KIND,
@@ -975,6 +976,9 @@ async def import_campaign(
             if campaign_data.get("dnd5e_rules") in DND5E_RULES
             else "2024"
         ),
+        # The pronoun mix for generated people (#1376); an older file has no
+        # key, and a value this server can't read is the default.
+        pronoun_mix=stored_mix(parse_mix(campaign_data.get("pronoun_mix"))),
         description=campaign_data.get("description"),
         timezone=campaign_data.get("timezone"),
         reminder_offsets_minutes=campaign_data.get("reminder_offsets_minutes"),

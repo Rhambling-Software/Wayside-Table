@@ -125,7 +125,7 @@ def test_in_laws_and_family_names_actually_come_up():
                 c = E.build_company(
                     rng=rng, trade=t["id"], size=size, styles=STYLE_SETS[1], draw=draw
                 )
-                in_laws += sum(1 for p in c.people if p.relation in IN_LAWS)
+                in_laws += sum(1 for p in c.people if p.relation_key in IN_LAWS)
                 if any(w in c.name for w in ("& Kin", "& Family", "& Children")):
                     family_names += 1
     assert in_laws > 0
@@ -157,7 +157,7 @@ def test_in_laws_have_their_own_surname():
                     rng=rng, trade=t["id"], size=size, styles=STYLE_SETS[1], draw=draw
                 )
                 for p in c.people[1:]:
-                    if p.relation in IN_LAWS:
+                    if p.relation_key in IN_LAWS:
                         seen += 1
                         assert p.surname != c.people[0].surname
                         assert not p.blood

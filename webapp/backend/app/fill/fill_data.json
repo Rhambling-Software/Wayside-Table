@@ -1,5 +1,5 @@
 {
- "_source_sha256": "faa37a25771b4f14f9655e1e256d708196a976935e6faa069d810cda1dc91368",
+ "_source_sha256": "cbf17813982de410d6c31763ff5bdf573ee441504db1b38fb542b732aed314a0",
  "SIZES": [
   "small",
   "medium",
@@ -57,6 +57,31 @@
   {
    "label": "the owner's former ward",
    "young": false
+  },
+  {
+   "label": "the owner's spouse",
+   "young": false,
+   "inLaw": true
+  },
+  {
+   "label": "the owner's partner",
+   "young": false,
+   "inLaw": true
+  },
+  {
+   "label": "the owner's ward",
+   "young": true,
+   "inLaw": true
+  },
+  {
+   "label": "the owner's found family",
+   "young": false,
+   "inLaw": true
+  },
+  {
+   "label": "the owner's old guardian",
+   "young": false,
+   "inLaw": true
   }
  ],
  "TRADES": [
@@ -5636,7 +5661,7 @@
  "RUMOURS": [
   {
    "about": "company",
-   "text": "They say {company} has never once been audited, and that the last man who asked left town."
+   "text": "They say {company} has never once been audited, and that the last person who asked left town."
   },
   {
    "about": "company",

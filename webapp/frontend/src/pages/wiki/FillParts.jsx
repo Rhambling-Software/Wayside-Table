@@ -210,7 +210,11 @@ export function Bundle({ items, onKeep, onDrop, onAgain, onUse, onDiscard, busy 
           const title = b.page.title;
           return (
             <li key={b.rowId} className={b.dropped ? "is-dropped" : undefined}>
-              <span className="fill-bundle__name">{title}</span>
+              <span className="fill-bundle__name">
+                {title}
+                {/* A rolled person's pronouns (#1376), as their page will show them. */}
+                {b.page.pronouns && <span className="faint"> ({b.page.pronouns})</span>}
+              </span>
               <span className="fill-bundle__type">
                 {WORDS.rowType(ENTRY_TYPE_LABELS[b.page.entry_type] ?? b.page.entry_type, b.fact)}
               </span>

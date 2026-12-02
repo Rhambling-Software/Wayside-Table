@@ -195,7 +195,9 @@ def test_the_page_list_and_the_server_list_agree(client):
     offered, retired = _js_ids("QB_NAME_STYLES"), _js_ids("QB_NAME_RETIRED")
     assert len(offered) == len(set(offered))
     assert set(retired) == set(mod.RETIRED_NAME_STYLES)
-    assert set(offered) | set(retired) == set(mod.NAME_STYLES)
+    assert set(offered) | set(retired) | set(mod.PEOPLE_ROUND_STYLES) == set(
+        mod.NAME_STYLES
+    )
     assert not set(offered) & set(retired)
 
 
@@ -212,3 +214,57 @@ def test_the_style_list_is_served(client):
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("application/javascript")
     assert "QB_NAME_STYLES" in r.text
+
+
+# ── The people names round (#1376) ──────────────────────────────────────────
+
+
+def _people_round() -> tuple[list[dict], list[dict]]:
+    src = (Path(__file__).resolve().parent.parent / "static" / "names-people.js").read_text(encoding="utf-8")
+    names = json.loads(src.split("window.QB_PEOPLE_NAMES = ", 1)[1].split(";\n", 1)[0])
+    ids = json.loads(src.split("window.QB_PEOPLE_ROUND = ", 1)[1].split(";\n", 1)[0])
+    return names, ids
+
+
+def test_the_people_round_page_and_its_names_are_served(client):
+    r = client.get("/names-people")
+    assert r.status_code == 200
+    assert "Rate people's names" in r.text
+    assert 'src="names-people.js"' in r.text
+    js = client.get("/names-people.js")
+    assert js.status_code == 200
+    assert js.headers["content-type"].startswith("application/javascript")
+
+
+def test_every_id_the_people_round_offers_is_accepted():
+    import app as mod
+
+    names, ids = _people_round()
+    assert len(names) == 17
+    assert {s["id"] for s in names} == set(mod.PEOPLE_STYLES)
+    assert {i["id"] for i in ids} <= set(mod.PEOPLE_ROUND_STYLES)
+    for s in names:
+        assert s["names"], s["id"]
+        for reading, lst in s["names"].items():
+            assert reading in ("feminine", "masculine", "either")
+            assert len(lst) == len(set(lst)) >= 48, (s["id"], reading)
+
+
+def test_people_round_marks_save_beside_the_names_pages(client):
+    body = doc(
+        votes=[
+            {"style": "hearth", "name": "Aldric Ashford", "vote": "up"},
+            {"style": "hearth-feminine", "name": "Wilfled Cooper", "vote": "up"},
+            {"style": "north-either", "name": "Ingar Kolsbur", "vote": "down"},
+        ],
+        notes={"elf": "Too many l's", "north-people": "-sbur is hard to say"},
+    )
+    assert client.put(URL, json=body, headers=share()).status_code == 200
+    back = client.get(URL, headers=share()).json()
+    assert {v["style"] for v in back["votes"]} == {"hearth", "hearth-feminine", "north-either"}
+    assert back["notes"]["north-people"] == "-sbur is hard to say"
+
+
+def test_a_people_round_id_for_no_style_is_refused(client):
+    body = doc(votes=[{"style": "village-feminine", "name": "Ashby", "vote": "up"}])
+    assert client.put(URL, json=body, headers=share()).status_code == 422

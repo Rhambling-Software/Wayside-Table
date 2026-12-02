@@ -108,6 +108,20 @@ NAME_STYLES = (
     "town", "inn", "geo", "org", "ship",
 )
 RETIRED_NAME_STYLES = ("town", "inn", "geo", "org", "ship")
+# The people names round (#1376): names-people.html saves into the same names
+# document, a mark under "<style>-<reading>" and a note under "<style>-people",
+# for each of the 17 person styles. static/names-people.js lists the ids it
+# offers (tests/test_names.py checks they are all here).
+PEOPLE_STYLES = (
+    "hearth", "elf", "dwarf", "sun", "north", "halfling", "gnome", "orc", "goblin",
+    "kobold", "leshy", "catfolk", "ratfolk", "kitsune", "tengu", "dragonborn", "tiefling",
+)
+PEOPLE_ROUND_STYLES = tuple(
+    f"{s}-{part}"
+    for s in PEOPLE_STYLES
+    for part in ("feminine", "masculine", "either", "people")
+)
+NAME_STYLES = NAME_STYLES + PEOPLE_ROUND_STYLES
 # Every trade a companies mark or note may name: the 22 the owner chose (Q227) and
 # Magic & enchantments. static/fill-data.js holds the same ids with their recipes;
 # tests/test_companies.py checks the two agree.
@@ -459,6 +473,18 @@ async def gms() -> FileResponse:
 @app.api_route("/names", **PAGE)
 async def names_page() -> FileResponse:
     return _page("names")
+
+
+# The people names round (#1376): gendered names from Quest Board's own
+# generator, written into names-people.js by scripts/export_people_names.py.
+@app.api_route("/names-people", **PAGE)
+async def names_people_page() -> FileResponse:
+    return _page("names-people")
+
+
+@app.api_route("/names-people.js", **ASSET)
+async def names_people_js() -> FileResponse:
+    return _asset("names-people.js", media_type="application/javascript; charset=utf-8")
 
 
 # The companies rating page (#1328): rolls whole companies from the recipes in

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.fill import engine, policy
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry, LoreType
+from app.names.pronouns import PronounMix, parse_mix
 from app.schemas.fill import (
     MAX_NEW_PAGES,
     MAX_OFFERS,
@@ -69,6 +70,12 @@ def _entry_type(value: str) -> LoreType:
 async def _system(db: AsyncSession, campaign_id: uuid.UUID) -> str:
     campaign = await db.get(Campaign, campaign_id)
     return await wiki_facts.campaign_system(db, campaign)
+
+
+async def _mix(db: AsyncSession, campaign_id: uuid.UUID) -> PronounMix:
+    """The campaign's pronoun mix for a rolled person (#1376)."""
+    campaign = await db.get(Campaign, campaign_id)
+    return parse_mix(campaign.pronoun_mix if campaign is not None else None)
 
 
 async def _avoid(
@@ -139,6 +146,7 @@ async def roll(
     entry_type = _entry_type(data.entry_type)
     rng = rng or random.Random()
     system = await _system(db, campaign_id)
+    mix = await _mix(db, campaign_id)
     draw = engine.make_draw(
         rng, await _avoid(db, campaign_id, reader, [data.context.title or ""])
     )
@@ -154,6 +162,7 @@ async def roll(
                     context=data.filled,
                     keys=keys,
                     draw=draw,
+                    mix=mix,
                 )
             ]
         else:
@@ -165,6 +174,7 @@ async def roll(
                 known=data.known,
                 keys=keys,
                 draw=draw,
+                mix=mix,
             )
     except engine.FillError as exc:
         raise _bad(str(exc)) from None
@@ -229,6 +239,7 @@ async def roll_company(
             place=place,
             draw=draw,
             include_gm=reader.is_gm,
+            mix=await _mix(db, campaign_id),
         )
     except engine.FillError as exc:
         if str(exc) == "magic is switched off":
@@ -262,6 +273,19 @@ class _Draft:
     #: What a hand-made page takes besides text and facts (the editor's own
     #: new page only): audience, pronouns, timeline, caption, picture.
     extras: dict = field(default_factory=dict)
+
+
+def _new_page_extras(page: FillPageIn) -> dict:
+    """What a new page other than the editor's own takes besides its text and
+    facts: a person's pronouns (#1376), and nothing else."""
+    pronouns = " ".join((page.pronouns or "").split())
+    if pronouns and page.entry_type.strip() in _PRONOUN_TYPES:
+        return {"pronouns": pronouns}
+    return {}
+
+
+#: The page types that carry pronouns (the frontend's ``HAS_PRONOUNS``).
+_PRONOUN_TYPES = frozenset({"npc", "player_character", "deity"})
 
 
 def _facts_for(
@@ -427,7 +451,9 @@ async def save(
                 title=p.title.strip(),
                 body=p.body,
                 facts=_facts_for(p, key, ids, titles, linked, is_gm=is_gm),
-                extras=(extras or {}) if key is None else {},
+                # A new person page the roll made carries the pronouns it
+                # rolled (#1376); the editor's own page takes all its extras.
+                extras=(extras or {}) if key is None else _new_page_extras(p),
             )
         )
     existing_facts = (

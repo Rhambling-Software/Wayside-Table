@@ -653,8 +653,11 @@ _RUMOR_SYSTEM_PROMPT = (
     "transit. Mix truth values across the batch rather than making every "
     "rumor true. Keep each rumor to one or two sentences, written the way an "
     "NPC would actually say it. "
+    # #1376's data review: an identity is never gossip.
+    "Someone being transgender or nonbinary is never a rumor, a twist or a "
+    "joke. "
     "Return ONLY a JSON object shaped exactly like "
-    '{"rumors": [{"text": "...", "truth": "true|false|distorted"}]}. '
+    '{"rumors":[{"text": "...", "truth": "true|false|distorted"}]}. '
     "Do not include markdown, headings, or any keys other than these."
 )
 
@@ -1375,6 +1378,9 @@ _INSTANT_NPC_SYSTEM_PROMPT = (
     "(something they are hiding), and a voice cue (a one-line note on how to "
     "perform them at the table). Make them distinct from one another and "
     "consistent with the supplied campaign context. "
+    # #1376's data review: an identity is never the hidden thing.
+    "Being transgender or nonbinary is never an NPC's secret, a rumour, a "
+    "twist or a joke. "
     "Return ONLY a JSON object shaped exactly like "
     '{"npcs": [{"name": "...", "pronouns": "...", "occupation": "...", '
     '"want": "...", "secret": "...", "voice_cue": "..."}]}. '

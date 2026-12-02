@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from app.names.catalog import STYLE_ROWS
 from app.names.engine import MAKERS, Gen
 from app.names.filters import ok
+from app.names.readings import reading_of, wanted
 
 #: id → (label, kind, blurb), in the catalogue's order.
 STYLES: dict[str, tuple[str, str, str]] = {
@@ -31,6 +32,8 @@ def generate(
     rng: random.Random,
     exclude: Iterable[str] = (),
     place: str | None = None,
+    reading: str | None = None,
+    family: str | None = None,
 ) -> list[str]:
     """Up to *n* names of *style*.
 
@@ -40,12 +43,21 @@ def generate(
     :func:`name_key`. *place* is the place a pattern that names one (a guild's
     town, a house's seat, a company's region) should use; with none it makes
     its own. Returns fewer than *n* only if the style is truly exhausted.
+
+    *reading* (#1376) holds a person style's given names to how they
+    conventionally read: ``feminine``, ``masculine``, ``either`` or ``any``
+    (:mod:`app.names.readings`). *family* is the person's family word
+    (``she``, ``he`` or ``neutral``, from their pronouns,
+    :func:`app.names.pronouns.family_of`), for a name that carries one
+    (Northmarch's -sson, -sdottir, -sbur). With neither, a draw is exactly what
+    it was before.
     """
     if style not in MAKERS or style not in STYLES:
         raise ValueError(f"Unknown name style: {style}")
     kind = STYLES[style][1]
     make = MAKERS[style]
-    g = Gen(rng, place)
+    g = Gen(rng, place, family=family)
+    hold = wanted(style, reading)
     taken = {name_key(x) for x in exclude}
     supplied = g.supplied_place
     out: list[str] = []
@@ -60,6 +72,8 @@ def generate(
         # A place the GM supplied is theirs: it is not held to the filters.
         checked = name.replace(supplied, "") if supplied else name
         if not ok(checked, kind):
+            continue
+        if hold is not None and reading_of(style, name) != hold:
             continue
         key = name_key(name)
         if key in taken:

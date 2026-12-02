@@ -270,6 +270,14 @@ class Campaign(Base):
         default=dict,
         server_default=text("'{}'::jsonb"),
     )
+    # The mix generated people's pronouns are rolled from (#1376, D378): the
+    # weights for she/her, he/him, they/them and mixed sets, and the opt-in
+    # sets (neopronouns, sets the GM typed in five forms). NULL is the default
+    # mix (she/her 40, he/him 40, they 20, Q284 (b)); ``app.names.pronouns``
+    # reads it, and a row it cannot read rolls the default.
+    pronoun_mix: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text()), nullable=True
+    )
     # Quote board / session highlights (#116). Max quotes the extraction LLM may
     # keep per session, and whether the approved top quote is echoed to Discord.
     highlights_max_quotes: Mapped[int] = mapped_column(

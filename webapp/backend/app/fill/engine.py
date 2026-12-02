@@ -20,13 +20,24 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from app.fill import data as D
+from app.fill import kin as K
 from app.fill import policy
 from app.names import STYLES, generate, styles_for_kind
 from app.names.engine import Gen, possessive
 from app.names.filters import ok as name_ok
+from app.names.pronouns import (
+    DEFAULT_MIX,
+    PronounMix,
+    PronounSet,
+    family_of,
+    reading_for,
+)
+from app.names.pronouns import roll as roll_pronouns
 from app.services.wiki_facts import list_for
 
-Draw = Callable[[str], str]
+#: ``draw(style, reading=None, family=None)``: a name of *style*; *reading* and
+#: *family* (#1376) are passed only for a person whose pronouns were rolled.
+Draw = Callable[..., str]
 
 ROLE_LABEL = "Role"
 TRAIT_LABEL = "Trait"
@@ -58,8 +69,12 @@ def make_draw(rng: random.Random, exclude: Iterable[str] = ()) -> Draw:
     *exclude* (the campaign's page titles, so a roll doesn't clash at save)."""
     taken = list(exclude)
 
-    def draw(style: str) -> str:
-        names = generate(style, 1, rng=rng, exclude=taken)
+    def draw(
+        style: str, reading: str | None = None, family: str | None = None
+    ) -> str:
+        names = generate(
+            style, 1, rng=rng, exclude=taken, reading=reading, family=family
+        )
         if not names:
             raise FillError(f"could not draw a {style} name")
         return names[0]
@@ -179,6 +194,11 @@ class Person:
     style: str
     trait: str
     blood: bool = False
+    #: The rolled pronouns (#1376); the name, relation and title follow them.
+    pronouns: PronounSet | None = None
+    #: The recipe's neutral relation ("the owner's child"); ``relation`` is the
+    #: word written for this person ("the owner's daughter").
+    relation_key: str | None = None
 
 
 @dataclass
@@ -258,12 +278,16 @@ def build_company(
     styles: list[str] | None = None,
     draw: Draw | None = None,
     existing_place: tuple[str, str] | None = None,
+    mix: PronounMix = DEFAULT_MIX,
 ) -> Company:
     """One company, rolled (``fill-engine.js`` ``roll``).
 
     *existing_place* is ``(page id, title)`` of a settlement the client already
     has: it is where the company is, no place is made, and the trade's need for
     a river or the coast is not asked of it.
+
+    Every person's pronouns are rolled from *mix* first (#1376); their given
+    name usually follows them, and their relation and job title always do.
     """
     t = _choose_trade(trade, size, magic, rng)
     size = size or rng.choice(t["sizes"])
@@ -337,7 +361,10 @@ def build_company(
 
     # The people: the owner first, whose name the company may carry.
     owner_style = rng.choice(styles)
-    owner_name = draw(owner_style)
+    owner_pronouns = roll_pronouns(mix, rng)
+    owner_name = draw(
+        owner_style, reading_for(owner_pronouns, rng), family_of(owner_pronouns)
+    )
     o_given, o_surname = _split(owner_name)
     people: list[Person] = []
     givens = {o_given}
@@ -345,6 +372,7 @@ def build_company(
     max_kin = max(1, count // 2)
     kin = 0
     used_traits: set[str] = set()
+    partnered = False
 
     def unused(options: list[str]) -> str | None:
         for _ in range(24):
@@ -366,9 +394,12 @@ def build_company(
         return c
 
     for i, job in enumerate(jobs):
+        pronouns = owner_pronouns if i == 0 else roll_pronouns(mix, rng)
+        family = family_of(pronouns)
+        reading = reading_for(pronouns, rng)
         p = Person(
             job=job["id"],
-            title=_title_of(job, t["id"]),
+            title=K.title_word(_title_of(job, t["id"]), family),
             is_owner=i == 0,
             relation=None,
             name="",
@@ -376,6 +407,7 @@ def build_company(
             surname="",
             style="",
             trait="",
+            pronouns=pronouns,
         )
         if i == 0:
             p.name, p.given, p.surname, p.style = (
@@ -387,27 +419,34 @@ def build_company(
         else:
             kin_here = kin < max_kin and rng.random() < job["relativeChance"]
             pool = [
-                r for r in D.RELATIONS if bool(r["young"]) == bool(job.get("young"))
+                r
+                for r in D.RELATIONS
+                if bool(r["young"]) == bool(job.get("young"))
+                # One spouse or partner at most (#1376).
+                and not (r["label"] in K.ONE_OF and partnered)
             ]
             relation = rng.choice(pool) if kin_here else None
+            if relation and relation["label"] in K.ONE_OF:
+                partnered = True
             if relation and not relation.get("inLaw"):
                 # The owner's blood kin: a given name from the owner's style,
                 # the owner's surname.
                 for _ in range(60):
-                    k_given, _k = _split(draw(owner_style))
+                    k_given, _k = _split(draw(owner_style, reading, family))
                     if k_given in givens:
                         continue
                     p.given, p.surname = k_given, o_surname
                     p.name = f"{k_given} {o_surname}"
                     p.style = owner_style
                     break
-                p.relation = relation["label"]
+                p.relation_key = relation["label"]
+                p.relation = K.relation_word(relation["label"], family)
                 p.blood = True
                 kin += 1
             else:
                 for _ in range(200):
                     st = rng.choice(styles)
-                    n = draw(st)
+                    n = draw(st, reading, family)
                     s_given, s_surname = _split(n)
                     if s_given in givens or n in fulls or s_surname == o_surname:
                         continue
@@ -415,7 +454,8 @@ def build_company(
                     break
                 # An in-law married in: kin, but with a family name of their own.
                 if relation:
-                    p.relation = relation["label"]
+                    p.relation_key = relation["label"]
+                    p.relation = K.relation_word(relation["label"], family)
                     kin += 1
             if not p.name:
                 raise FillError(f"could not draw a name for {job['id']}")
@@ -454,10 +494,21 @@ def build_company(
     ]
     if not patterns:
         raise FillError(f"no name pattern fits a {t['id']}")
+    # "& Sons" and "& Daughters" (#1376, D346 reversed): a family name may name
+    # the owner's children who work there, by their pronouns. "& Sons" needs at
+    # least one son, "& Daughter" exactly one daughter.
+    children = [p for p in people if p.blood and p.relation_key == K.CHILD]
+    firm = K.firm_words(
+        sum(1 for p in children if family_of(p.pronouns) == "he"),
+        sum(1 for p in children if family_of(p.pronouns) == "she"),
+    )
     name = None
     chosen = None
     for _ in range(60):
         chosen = rng.choice(patterns)
+        if firm and _FAMILY_NAME.search(chosen["p"]) and rng.random() < 0.5:
+            chosen = dict(chosen)
+            chosen["p"] = _FAMILY_NAME.sub("& " + rng.choice(firm), chosen["p"])
         # A family name that starts with a particle (da Veldi, of the Grove)
         # reads badly at the front of a company's name.
         if "{surname}" in chosen["p"] and owner.surname[:1].islower():
@@ -571,15 +622,20 @@ class NewPage:
     title: str
     facts: list[Fact] = field(default_factory=list)
     body: str = ""
+    #: A rolled person's pronouns (#1376), as the page's Pronouns field.
+    pronouns: str | None = None
 
     def to_wire(self) -> dict:
-        return {
+        out = {
             "key": self.key,
             "entry_type": self.entry_type,
             "title": self.title,
             "body": self.body,
             "facts": [f.to_wire() for f in self.facts],
         }
+        if self.pronouns is not None:
+            out["pronouns"] = self.pronouns
+        return out
 
 
 @dataclass
@@ -699,6 +755,7 @@ def _new_page(
     key: str,
     draw: Draw,
     magic: bool | None = None,
+    mix: PronounMix = DEFAULT_MIX,
 ) -> NewPage:
     """A new page from the right generator, its own value facts rolled and its
     own links left empty (D328: one level deep)."""
@@ -731,6 +788,18 @@ def _new_page(
         if not options:
             raise FillError(f"nothing names a {entry_type}")
         style = rng.choice(options)
+    if entry_type == "npc":
+        # A new person: pronouns rolled from the campaign's mix, and a name
+        # that usually follows them (#1376).
+        pronouns = roll_pronouns(mix, rng)
+        title = draw(style, reading_for(pronouns, rng), family_of(pronouns))
+        return NewPage(
+            key=key,
+            entry_type=entry_type,
+            title=title,
+            facts=facts,
+            pronouns=pronouns.label,
+        )
     return NewPage(key=key, entry_type=entry_type, title=draw(style), facts=facts)
 
 
@@ -744,6 +813,7 @@ def roll_fact(
     keys: Keys | None = None,
     draw: Draw | None = None,
     magic: bool | None = None,
+    mix: PronounMix = DEFAULT_MIX,
 ) -> Rolled:
     """One suggested fact, rolled: a value from its table, or for a link fact a
     new page (``Rolled.new``). A free fact, a known value and a label the
@@ -764,6 +834,7 @@ def roll_fact(
             key=keys.next(),
             draw=draw or make_draw(rng),
             magic=magic,
+            mix=mix,
         )
         return Rolled(label, "page", new=page, target_types=targets)
     if label in D.FACT_VALUES.get(entry_type, {}):
@@ -799,6 +870,7 @@ def roll_page(
     keys: Keys | None = None,
     draw: Draw | None = None,
     magic: bool | None = None,
+    mix: PronounMix = DEFAULT_MIX,
 ) -> list[Rolled]:
     """Roll the rest: every suggested fact that is empty in *filled*, is not a
     known value (D320: never rolled over) and is a table or a link."""
@@ -826,6 +898,7 @@ def roll_page(
             keys=keys,
             draw=draw,
             magic=magic,
+            mix=mix,
         )
         if rolled.value is not None:
             context[label] = rolled.value
@@ -875,6 +948,7 @@ def roll_company(
     place: tuple[str, str] | None = None,
     draw: Draw | None = None,
     include_gm: bool = True,
+    mix: PronounMix = DEFAULT_MIX,
 ) -> CompanyDraft:
     """The company template: the business page and its people as new pages.
 
@@ -893,6 +967,7 @@ def roll_company(
         styles=styles,
         draw=draw,
         existing_place=place,
+        mix=mix,
     )
     keys = Keys("p")
     pages: list[NewPage] = []
@@ -920,6 +995,7 @@ def roll_company(
                 title=p.name,
                 facts=facts,
                 body="\n\n".join(gm_text.get(i, [])),
+                pronouns=p.pronouns.label if p.pronouns else None,
             )
         )
     facts = [

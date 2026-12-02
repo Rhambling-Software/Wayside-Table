@@ -150,6 +150,8 @@ export function saveBody({ rows, page, only = false }) {
         title: f.page.title,
         body: f.page.body ?? "",
         facts: (f.page.facts ?? []).map((x) => ({ label: x.label, value: x.value, ...(x.visibility ? { visibility: x.visibility } : {}) })),
+        // A rolled person's pronouns (#1376) go on their new page.
+        ...(f.page.pronouns ? { pronouns: f.page.pronouns } : {}),
       });
       facts.push({ label, page_key: key, visibility: visibilityOf(r) });
       continue;

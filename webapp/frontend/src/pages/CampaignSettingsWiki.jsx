@@ -2,7 +2,7 @@
  * Settings → Wiki (CAMP-14, lane 8 PR P3, #734; the drawing is
  * `lane2b.html:762-801`, and the templates `lane6c.html`'s `templateDoc`).
  *
- * Four things, each saved on its own:
+ * Five things, each saved on its own:
  * - **Who may edit** (IS-053, #593): four answers rather than a toggle,
  *   because "players suggest, I decide" is a different shape from more or
  *   less permission. Each says what it means for a player. The server
@@ -14,6 +14,8 @@
  *   per campaign, with Quest Board's own to go back to. GM blocks in it are
  *   checked like any page's, and a player starting a page gets it without
  *   them.
+ * - **Made-up people** (#1376): the pronoun mix Fill it in rolls from
+ *   (`PeopleMix.jsx`).
  * - **Reputation** (IS-088): the levels a group's standing with the party is
  *   counted in, best first, starting from Pathfinder's seven. "Back to
  *   Pathfinder's" clears the campaign's own rows rather than writing the
@@ -50,11 +52,12 @@ import {
   updateWikiSettings,
 } from "../api/campaigns.js";
 import { ENTRY_TYPES, ENTRY_TYPE_LABELS } from "../entryTypes.js";
+import PeopleMix from "./PeopleMix.jsx";
 import "./CampaignSettingsWiki.css";
 
 const SECTION = settingsSection("wiki");
 const LEAD =
-  "Who may edit the wiki, what a new page starts with, and the levels a group’s standing with the party is counted in.";
+  "Who may edit the wiki, what a new page starts with, the levels a group’s standing with the party is counted in, and the pronouns made-up people are given.";
 
 const EDIT_MODES = [
   { value: "gm_only", title: "Only the GMs", description: "Players read the wiki. Nobody but the GMs writes in it." },
@@ -421,7 +424,7 @@ function Reputation({ campaignId, initial, onDirty }) {
 
 /* ── The section ─────────────────────────────────────────────────────────── */
 
-function WikiSettings({ campaignId }) {
+function WikiSettings({ campaignId, campaign }) {
   const load = useAsync(() => Promise.all([fetchWikiSettings(campaignId), fetchWikiTemplates(campaignId)]));
   const { run } = load;
   useEffect(() => {
@@ -434,6 +437,7 @@ function WikiSettings({ campaignId }) {
   const [onMedia] = useState(() => mark("media"));
   const [onTpl] = useState(() => mark("tpl"));
   const [onRep] = useState(() => mark("rep"));
+  const [onMix] = useState(() => mark("mix"));
   useLeaveGuard(Object.values(dirty).some(Boolean), SECTION.label);
 
   if (load.status === "idle" || load.busy) return <Busy>Loading the wiki’s settings…</Busy>;
@@ -451,6 +455,7 @@ function WikiSettings({ campaignId }) {
       <WhoCanAdd campaignId={campaignId} initial={settings.media_add_mode ?? "editors"} onDirty={onMedia} />
       <Templates campaignId={campaignId} initial={templates} onDirty={onTpl} />
       <Reputation campaignId={campaignId} initial={settings} onDirty={onRep} />
+      {campaign && <PeopleMix campaignId={campaignId} initial={campaign.pronoun_mix} onDirty={onMix} />}
     </>
   );
 }
@@ -462,7 +467,7 @@ export default function CampaignSettingsWiki() {
   return (
     <SettingsSection campaignId={campaignId} section={SECTION} lead={LEAD} access={access}>
       <SectionBoundary>
-        <WikiSettings key={access.campaign?.id} campaignId={campaignId} />
+        <WikiSettings key={access.campaign?.id} campaignId={campaignId} campaign={access.campaign} />
       </SectionBoundary>
     </SettingsSection>
   );

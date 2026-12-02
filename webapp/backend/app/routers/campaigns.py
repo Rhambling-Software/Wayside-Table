@@ -9269,6 +9269,8 @@ async def build_campaign_export(
             # Which D&D 5e rules the game uses (D371). A file without the key
             # (an older export) imports as the 2024 rules.
             "dnd5e_rules": campaign.dnd5e_rules,
+            # The pronoun mix for generated people (#1376); null is the default.
+            "pronoun_mix": campaign.pronoun_mix,
             "description": campaign.description,
             "timezone": campaign.timezone,
             "reminder_offsets_minutes": campaign.reminder_offsets_minutes,

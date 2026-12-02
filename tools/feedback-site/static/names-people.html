@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board · people names</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#F3F5F8;--surface:#FFFFFF;--ink:#171C26;--ink-2:#525C6B;--line:#D6DBE3;
+  --accent:#2957A4;--accent-ink:#1E4382;--accent-soft:#E3EBF8;
+  --good:#2F7D4F;--poor:#A63D3D;--good-soft:#E1F1E8;--poor-soft:#F7E3E3;
+  --display:"Bricolage Grotesque","Atkinson Hyperlegible",system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#11141A;--surface:#181C24;--ink:#E6E9EF;--ink-2:#A0A9B7;--line:#2A3038;
+    --accent:#8DB1EA;--accent-ink:#B7CDF3;--accent-soft:#1D2A40;--good:#6CC08B;--poor:#E07A7A;
+    --good-soft:#183526;--poor-soft:#3d1c1c}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--body)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;line-height:1.15}
+h1{font-size:clamp(28px,4.5vw,40px);font-weight:700;letter-spacing:-.01em}
+h2{font-size:22px;font-weight:700;margin:0 0 10px}
+h3{font-size:13px;font-family:var(--mono);font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);margin:0 0 8px}
+p{margin:0 0 .8em;max-width:64ch;color:var(--ink-2)}
+.wrap{max-width:900px;margin:0 auto;padding:36px 22px 90px}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.dek{font-size:18px;max-width:60ch}
+.notice{background:var(--accent-soft);border:1px solid var(--line);border-radius:6px;padding:12px 16px;font-size:15px;margin:14px 0 0}
+.notice.bad{border-color:var(--poor)}
+.steps-h{font-size:18px;margin:18px 0 6px}
+.steps{margin:0 0 .8em;padding-left:1.4em;max-width:64ch;color:var(--ink-2)}
+.steps li{margin:0 0 4px}
+.take{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px 20px;margin-top:16px}
+input[type=text],textarea{width:100%;font:inherit;font-size:15.5px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 11px;margin-top:6px}
+textarea{min-height:90px;resize:vertical}
+label.ql{display:block;font-weight:700;color:var(--ink)}
+.hint{font-size:13.5px;color:var(--ink-2)}
+.rail{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.tab{font:inherit;font-size:14.5px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:16px;padding:6px 14px;cursor:pointer}
+.tab[aria-selected="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink);font-weight:700}
+.panel-head{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;justify-content:space-between}
+.stats{font-family:var(--mono);font-size:12px;color:var(--ink-2)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:8px;margin:12px 0}
+.name{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:6px 6px 6px 12px;min-width:0;background:var(--bg)}
+.name.up{background:var(--good-soft);border-color:var(--good)}
+.name.down{background:var(--poor-soft);border-color:var(--poor)}
+.name span{font-family:var(--display);font-size:19px;font-weight:500;flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.mark{border:1px solid transparent;background:transparent;border-radius:6px;width:40px;height:40px;cursor:pointer;font-size:17px;flex:none;padding:0}
+.mark:hover{border-color:var(--line)}
+.mark[aria-pressed="true"]{border-color:currentColor;background:var(--surface)}
+.mark.u[aria-pressed="true"]{color:var(--good)}
+.mark.d[aria-pressed="true"]{color:var(--poor)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cols>div{min-width:0}
+@media (max-width:680px){.cols{grid-template-columns:1fr}}
+.marks{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-family:var(--display);font-size:16px;border-radius:6px;padding:2px 8px;overflow-wrap:anywhere}
+.chip.up{background:var(--good-soft);color:var(--good)}
+.chip.down{background:var(--poor-soft);color:var(--poor);text-decoration:line-through}
+.none{margin:0;font-size:14.5px}
+.savebar{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:12px 18px 22px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:26px -22px -90px}
+.savebar .status{font-family:var(--mono);font-size:12.5px;color:var(--ink-2);flex:1;min-width:180px}
+.savebar .status.ok{color:var(--good)}
+.savebar .status.bad{color:var(--poor)}
+button.btn{font:inherit;font-size:15px;font-weight:700;padding:9px 16px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Rate people's names</h1>
+  <p>Quest Board will give the people it makes up pronouns as well as names. A name usually suits its person's pronouns, so the generator now knows whether a name reads feminine, masculine or either way. These are its names, sorted that way.</p>
+  <h2 class="steps-h">How to review</h2>
+  <ol class="steps">
+    <li>Enter your name below.</li>
+    <li>Pick a style.</li>
+    <li>Mark each name 👍 if it fits its column and is easy to say, or 👎 if it doesn’t. Skip any you are unsure of.</li>
+    <li>Press <b>Draw more</b> for a new set. Add a note if a column sounds off.</li>
+  </ol>
+  <p id="savenote" role="status">Checking whether ratings can be saved.</p>
+</header>
+
+<div class="take">
+  <label class="ql" for="rater">Your name</label>
+  <input type="text" id="rater" autocomplete="name" maxlength="120">
+</div>
+
+<div class="rail" role="tablist" aria-label="Style" id="rail"></div>
+
+<div class="take" role="tabpanel" id="panel">
+  <div class="panel-head">
+    <h2 id="style-name"></h2>
+  </div>
+  <p id="blurb"></p>
+  <div id="columns"></div>
+  <button class="btn" type="button" id="more">Draw more</button>
+</div>
+
+<div class="cols">
+  <div class="take">
+    <h3 id="marks-h">Your marks for this style</h3>
+    <div class="marks" id="marks" aria-labelledby="marks-h"></div>
+  </div>
+  <div class="take">
+    <h3 id="note-h">Notes on this style</h3>
+    <textarea id="note" aria-labelledby="note-h" maxlength="2000" placeholder="The feminine names sound too alike, -sbur is hard to say…"></textarea>
+  </div>
+</div>
+
+<div class="savebar">
+  <span class="status" id="status" role="status">Nothing to save yet</span>
+  <button class="btn secondary" type="button" id="copybtn" hidden>Copy my marks</button>
+  <button class="btn" type="button" id="savebtn">Save now</button>
+</div>
+</div>
+<script src="names-people.js"></script>
+<script>
+(function () {
+  /* The people round (#1376): names drawn ahead of time from Quest Board's own
+     generator (scripts/export_people_names.py), so what is rated is what
+     Quest Board makes. Marks save into the same document as the names page
+     (audience "names"), under ids like "hearth-feminine"; each page re-sends
+     the other's marks untouched. */
+  var STYLES = window.QB_PEOPLE_NAMES;
+  var SAID = { feminine: "Reads feminine", masculine: "Reads masculine", either: "Reads either way" };
+  var PER = 4;
+
+  var current = STYLES[0], used = {}, shown = {}, votes = {}, notes = {};
+  var $ = function (id) { return document.getElementById(id); };
+  function key(style, name) { return style + "\u0000" + name; }
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+
+  // A fresh handful from a column, none shown before this visit while any are left.
+  function draw(style, reading) {
+    var all = style.names[reading], k = style.id + "-" + reading;
+    var seen = used[k] || (used[k] = new Set());
+    var left = all.filter(function (n) { return !seen.has(n); });
+    if (left.length < PER) { seen.clear(); left = all.slice(); }
+    var out = [];
+    while (out.length < PER && left.length) {
+      var i = Math.floor(Math.random() * left.length);
+      out.push(left.splice(i, 1)[0]);
+    }
+    out.forEach(function (n) { seen.add(n); });
+    return out;
+  }
+  function drawAll(style) {
+    shown = {};
+    Object.keys(style.names).forEach(function (r) { shown[r] = draw(style, r); });
+  }
+
+  /* ── Saving: the share key, the rater's id and the API, as the names page ── */
+  var AUD = "names", MAX_VOTES = 3000;
+  var raterEl = $("rater"), statusEl = $("status"), copyBtn = $("copybtn"), noteBox = $("savenote");
+  var dirty = false, timer = null, saving = false, again = false;
+  var shareKey = (function () {
+    try {
+      var q = new URLSearchParams(location.search).get("k");
+      if (q) { localStorage.setItem("qb-feedback-key", q); history.replaceState(null, "", location.pathname + location.hash); return q; }
+      return localStorage.getItem("qb-feedback-key") || "";
+    } catch (e) { return ""; }
+  })();
+  // The same rater id as the names page, so both pages are one document.
+  var RID = (function () {
+    try {
+      var k = "qb-feedback-id-" + AUD;
+      var v = localStorage.getItem(k);
+      if (!v) { v = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem(k, v); }
+      return v;
+    } catch (e) { return "anon" + Math.random().toString(36).slice(2, 10); }
+  })();
+  var BASE = location.pathname.replace(/\/names-people\/?$/, "");
+  var URL_ONE = BASE + "/api/responses/" + AUD + "/" + RID;
+
+  function setStatus(t, cls) { statusEl.textContent = t; statusEl.className = "status" + (cls ? " " + cls : ""); }
+
+  function collect() {
+    var d = { audience: AUD, name: (raterEl.value || "").trim(), votes: [], notes: {}, updatedAt: new Date().toISOString(), version: 1 };
+    Object.keys(votes).forEach(function (k) { var v = votes[k]; d.votes.push({ style: v.style, name: v.name, vote: v.vote }); });
+    Object.keys(notes).forEach(function (k) { var t = (notes[k] || "").trim(); if (t) d.notes[k] = t; });
+    return d;
+  }
+
+  async function save(explicit) {
+    var d = collect();
+    if (!d.votes.length && !Object.keys(d.notes).length) { setStatus("Nothing to save yet"); return; }
+    if (!d.name) { setStatus("Not saved: add your name at the top so the marks can be saved.", "bad"); if (explicit) raterEl.focus(); return; }
+    if (!shareKey) { setStatus("Not saved: this link has no key, so your marks stay on this page only.", "bad"); copyBtn.hidden = false; return; }
+    if (d.votes.length > MAX_VOTES) { setStatus("Not saved: that is more marks than can be kept (" + MAX_VOTES + ").", "bad"); return; }
+    if (saving) { again = true; return; }
+    saving = true;
+    try {
+      var res = await fetch(URL_ONE, { method: "PUT", headers: { "Content-Type": "application/json", "X-Share-Key": shareKey }, body: JSON.stringify(d) });
+      if (!res.ok) {
+        var msg = "Not saved: the server said " + res.status;
+        if (res.status === 403) msg = "Not saved: the key on this link is not accepted. Ask Ryan for a fresh link.";
+        else if (res.status === 429) msg = "Not saved: too many saves in a minute. It will retry on your next change.";
+        else if (res.status === 422) msg = "Not saved: the server did not accept these marks.";
+        setStatus(msg, "bad"); copyBtn.hidden = false; return;
+      }
+      dirty = false;
+      var t = new Date();
+      setStatus("Saved " + t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " as " + d.name, "ok");
+    } catch (e) {
+      setStatus("Not saved: could not reach the server. Your marks are still here; they save again on your next change.", "bad");
+      copyBtn.hidden = false;
+    } finally {
+      saving = false;
+      if (again) { again = false; save(false); }
+    }
+  }
+  function scheduleSave() {
+    dirty = true;
+    if (!shareKey) { save(false); return; }
+    setStatus("Unsaved changes");
+    clearTimeout(timer); timer = setTimeout(function () { save(false); }, 1500);
+  }
+
+  /* ── Rendering ── */
+  function renderRail() {
+    var rail = $("rail"); rail.innerHTML = "";
+    STYLES.forEach(function (s) {
+      var b = el("button", "tab", s.label); b.type = "button"; b.id = "tab-" + s.id;
+      b.setAttribute("role", "tab"); b.setAttribute("aria-selected", s === current ? "true" : "false");
+      b.setAttribute("aria-controls", "panel");
+      b.onclick = function () { choose(s); };
+      rail.appendChild(b);
+    });
+    $("panel").setAttribute("aria-labelledby", "tab-" + current.id);
+  }
+
+  function renderColumns() {
+    var host = $("columns"); host.innerHTML = "";
+    Object.keys(current.names).forEach(function (reading) {
+      var style = current.id + "-" + reading;
+      host.appendChild(el("h3", null, SAID[reading]));
+      var g = el("div", "grid");
+      (shown[reading] || []).forEach(function (name) {
+        var v = (votes[key(style, name)] || {}).vote;
+        var row = el("div", "name" + (v ? " " + v : ""));
+        row.appendChild(el("span", null, name));
+        [["u", "up", "👍", "Sounds right"], ["d", "down", "👎", "Sounds wrong"]].forEach(function (m) {
+          var b = el("button", "mark " + m[0], m[2]); b.type = "button";
+          b.setAttribute("aria-label", m[3] + ": " + name + ", " + SAID[reading].toLowerCase());
+          b.setAttribute("aria-pressed", v === m[1] ? "true" : "false");
+          b.onclick = function () { mark(style, name, v === m[1] ? null : m[1]); };
+          row.appendChild(b);
+        });
+        g.appendChild(row);
+      });
+      host.appendChild(g);
+    });
+  }
+
+  function renderMarks() {
+    var box = $("marks"); box.innerHTML = "";
+    var prefix = current.id + "-";
+    var mine = Object.keys(votes).map(function (k) { return votes[k]; }).filter(function (v) { return v.style.indexOf(prefix) === 0; });
+    if (!mine.length) { box.appendChild(el("p", "none", "Nothing marked yet. Use 👍 or 👎 beside a name.")); return; }
+    mine.sort(function (a, b) { return a.vote === b.vote ? a.name.localeCompare(b.name) : a.vote === "up" ? -1 : 1; });
+    mine.forEach(function (v) { box.appendChild(el("span", "chip " + v.vote, v.name)); });
+  }
+
+  function choose(s) {
+    current = s;
+    $("style-name").textContent = s.label;
+    $("blurb").textContent = s.blurb;
+    drawAll(s);
+    $("note").value = notes[s.id + "-people"] || "";
+    renderRail(); renderColumns(); renderMarks();
+  }
+
+  function mark(style, name, vote) {
+    var k = key(style, name);
+    if (vote) votes[k] = { style: style, name: name, vote: vote }; else delete votes[k];
+    renderColumns(); renderMarks();
+    scheduleSave();
+  }
+
+  $("more").onclick = function () { drawAll(current); renderColumns(); };
+  $("note").addEventListener("input", function () { notes[current.id + "-people"] = $("note").value; scheduleSave(); });
+  raterEl.addEventListener("input", function () { scheduleSave(); });
+  $("savebtn").addEventListener("click", function () { clearTimeout(timer); save(true); });
+  copyBtn.addEventListener("click", function () {
+    var d = collect();
+    var lines = ["Quest Board people names — " + (d.name || "(no name)")];
+    (window.QB_PEOPLE_ROUND || []).forEach(function (s) {
+      var up = d.votes.filter(function (v) { return v.style === s.id && v.vote === "up"; }).map(function (v) { return v.name; });
+      var down = d.votes.filter(function (v) { return v.style === s.id && v.vote === "down"; }).map(function (v) { return v.name; });
+      if (up.length) lines.push(s.label + " sounds right: " + up.join(", "));
+      if (down.length) lines.push(s.label + " sounds wrong: " + down.join(", "));
+      if (d.notes[s.id]) lines.push(s.label + " note: " + d.notes[s.id]);
+    });
+    var text = lines.join("\n");
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { setStatus("Copied. Paste it to Ryan.", "ok"); }, function () { window.prompt("Copy this:", text); }); }
+    else { window.prompt("Copy this:", text); }
+  });
+  window.addEventListener("beforeunload", function (e) { if (dirty && shareKey) { e.preventDefault(); e.returnValue = ""; } });
+
+  choose(current);
+
+  if (!shareKey) {
+    noteBox.className = "notice bad";
+    noteBox.textContent = "This link has no key, so ratings will not be saved. Use \"Copy my marks\" to send them by hand.";
+    copyBtn.hidden = false;
+    setStatus("Not saved: no key on this link");
+  } else {
+    noteBox.textContent = "Ratings save automatically, with your marks on the names page. You can come back on this device to add more.";
+    (async function () {
+      try {
+        var res = await fetch(URL_ONE, { headers: { "X-Share-Key": shareKey } });
+        if (res.ok) {
+          var d = await res.json();
+          if (d.name && !raterEl.value) raterEl.value = d.name;
+          // Every mark and note kept, the names page's too: a save re-sends them.
+          (d.votes || []).forEach(function (v) { votes[key(v.style, v.name)] = { style: v.style, name: v.name, vote: v.vote }; });
+          Object.keys(d.notes || {}).forEach(function (k) { notes[k] = d.notes[k]; });
+          $("note").value = notes[current.id + "-people"] || "";
+          renderColumns(); renderMarks();
+          setStatus("Loaded your earlier marks. Changes save again.", "ok");
+        } else if (res.status === 403) {
+          noteBox.className = "notice bad";
+          noteBox.textContent = "This link's key is not accepted, so ratings will not be saved. Ask for a new link.";
+          setStatus("Not saved: key not accepted", "bad"); copyBtn.hidden = false;
+        } else { setStatus("Ready. Marks save once you have added your name."); }
+      } catch (e) { setStatus("Ready. Marks save once you have added your name."); }
+    })();
+  }
+})();
+</script>
+</body>
+</html>

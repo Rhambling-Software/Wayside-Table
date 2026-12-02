@@ -16,6 +16,8 @@ from app.fill import engine as E
 from app.names import STYLES
 from app.names.engine import MAKERS, Gen, possessive
 from app.names.filters import ok
+from app.names.pronouns import family_of
+from app.names.readings import reading_of, wanted
 
 #: Rolls per trade and size (the contract: 300 in CI, 2,000 locally).
 ROLLS = int(os.environ.get("QB_FILL_ROLLS", "300"))
@@ -26,7 +28,7 @@ _pools: dict[str, list[str]] = {}
 
 
 def pool_draw_for(rng: random.Random):
-    def draw(style: str) -> str:
+    def draw(style: str, reading: str | None = None, family: str | None = None) -> str:
         if style not in _pools:
             kind = STYLES[style][1]
             make, g = MAKERS[style], Gen(random.Random(style))
@@ -38,6 +40,13 @@ def pool_draw_for(rng: random.Random):
                 if n and ok(n, kind):
                     out.append(n)
             _pools[style] = out
+        # A rolled person's name follows the reading asked (#1376), as
+        # ``generate`` holds it.
+        hold = wanted(style, reading)
+        if hold is not None:
+            fits = [n for n in _pools[style] if reading_of(style, n) == hold]
+            if fits:
+                return rng.choice(fits)
         return rng.choice(_pools[style])
 
     return draw
@@ -97,7 +106,7 @@ def check_company(c: E.Company, trade: dict, size: str, tag: str) -> list[str]:
     # Blood relatives share the owner's surname; an in-law married in and
     # keeps their own; nobody else shares it.
     for p in c.people[1:]:
-        in_law = bool(p.relation and p.relation in IN_LAWS)
+        in_law = bool(p.relation and p.relation_key in IN_LAWS)
         if p.relation and not in_law and p.surname != owner.surname:
             fail(f"relative {p.name} does not share the owner's surname")
         if in_law and p.surname == owner.surname:
@@ -133,11 +142,27 @@ def check_company(c: E.Company, trade: dict, size: str, tag: str) -> list[str]:
         fail("the same line twice")
     if len(c.does) == 2 and E.nearly_same(c.does[0], c.does[1]):
         fail(f"two what-it-does lines say nearly the same: {' | '.join(c.does)}")
-    # No gendered family names (D346), and a family name only with a blood relative.
-    if re.search(r"& (Sons|Daughters?)\b", c.name):
-        fail(f"a gendered family name '{c.name}' (D346)")
-    if re.search(r"& (Kin|Family|Children)\b", c.name):
-        if not any(p.relation and p.relation not in IN_LAWS for p in c.people):
+    # "& Sons" and "& Daughters" only with a son or daughter of the owner's
+    # in the business, by their pronouns, and "& Daughter" with exactly one
+    # (#1376); a family name only with a blood relative.
+    children = [p for p in c.people if p.blood and p.relation_key == E.K.CHILD]
+    count = {
+        w: sum(1 for p in children if family_of(p.pronouns) == w) for w in ("he", "she")
+    }
+    for word, fam, exact in (
+        ("Sons", "he", False),
+        ("Son", "he", True),
+        ("Daughters", "she", False),
+        ("Daughter", "she", True),
+    ):
+        if re.search(rf"& {word}\b", c.name):
+            if count[fam] < 1 or (exact and count[fam] != 1):
+                fail(f"'{c.name}' without the kin it names")
+    for p in c.people:
+        if p.pronouns is None:
+            fail(f"{p.name} has no pronouns")
+    if re.search(r"& (Kin|Family|Children|Sons?|Daughters?)\b", c.name):
+        if not any(p.relation and p.relation_key not in IN_LAWS for p in c.people):
             fail(
                 f"'{c.name}' names the family but nobody in it is the owner's blood kin"
             )

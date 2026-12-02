@@ -94,6 +94,7 @@ import { useFill } from "./useFill.js";
 import { anyRollable, isRollable } from "../../wiki/fillData.js";
 import { applyCompany, settleTyped, withSavedFacts } from "../../wiki/fillRows.js";
 import { LinkSuggestions, OwnerManager, PagePicture, RelationshipManager, RowsEditor } from "./EditorParts.jsx";
+import PronounField from "../../components/PronounField.jsx";
 import { afterRowsChange, changeKindFacts, dismissedLabels, filledCount, withArticle } from "../../wiki/infobox.js";
 import "./Editor.css";
 
@@ -1124,7 +1125,7 @@ export default function Editor() {
             onChange={(e) => set({ title: e.target.value })}
           />
           {HAS_PRONOUNS.has(draft.entryType) && (
-            <Field label="Pronouns" value={draft.pronouns} onChange={(e) => set({ pronouns: e.target.value })} />
+            <PronounField value={draft.pronouns} onChange={(pronouns) => set({ pronouns })} />
           )}
           {isGm && (
             <div className="form__row ed-fields__aud">

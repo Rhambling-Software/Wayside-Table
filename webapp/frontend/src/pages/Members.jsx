@@ -118,6 +118,7 @@ import {
 // with tests of their own and one wording between the two pages is the point.
 import { describeExpiry, describeUses, inviteUrl } from "../components/InvitePanel.jsx";
 import { fetchFoundryActors, linkFoundryActor, linkFoundryUser, refreshFoundryActors } from "../api/foundry.js";
+import PronounField from "../components/PronounField.jsx";
 import "./Members.css";
 import { plainError } from "../utils/plainError.js";
 
@@ -651,11 +652,11 @@ function CharacterForm({ fields, setFields, entries, own, whose, existing, save,
             required
             onChange={(e) => setFields((p) => ({ ...p, name: e.target.value }))}
           />
-          <Field
+          <PronounField
             id={idFor("pron")}
             label="The character’s pronouns"
             value={fields.pronouns}
-            onChange={(e) => setFields((p) => ({ ...p, pronouns: e.target.value }))}
+            onChange={(pronouns) => setFields((p) => ({ ...p, pronouns }))}
           />
         </FormTwo>
         <Field

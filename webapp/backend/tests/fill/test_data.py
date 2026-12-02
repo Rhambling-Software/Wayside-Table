@@ -77,9 +77,16 @@ def test_no_company_name_pattern_is_a_gendered_family_name():
 
 def test_only_the_in_law_relation_is_marked_in_law():
     """Blood kin share the owner's surname; an in-law married in and keeps
-    their own."""
+    their own, as do the relationships beyond blood (#1376)."""
     flagged = [r["label"] for r in D.RELATIONS if r.get("inLaw")]
-    assert flagged == ["the owner's in-law"]
+    assert flagged == [
+        "the owner's in-law",
+        "the owner's spouse",
+        "the owner's partner",
+        "the owner's ward",
+        "the owner's found family",
+        "the owner's old guardian",
+    ]
     assert len(D.RELATIONS) > 1
 
 

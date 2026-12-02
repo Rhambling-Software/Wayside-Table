@@ -74,6 +74,7 @@ import { HAS_PRONOUNS } from "../../wiki/editorText.js";
 import { changed, lineDiff, withContext } from "../../wiki/lineDiff.js";
 import { WIKI } from "../../vocabulary.js";
 import { draftKind, draftWords, nothingToConvert, sureWord } from "./draftWords.js";
+import PronounField from "../../components/PronounField.jsx";
 import "./Draft.css";
 
 // The draft is the table's view: the server leaves GM-only blocks out of it
@@ -899,7 +900,11 @@ export default function Draft() {
         {kind !== "suggestion" && hasGmText(entry?.text) && <p className="muted">{GM_TEXT_KEPT}</p>}
         <Field label="Name" value={form.title} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} />
         {HAS_PRONOUNS.has(entryType) && (
-          <Field label="Pronouns" value={form.pronouns} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, pronouns: e.target.value }))} />
+          <PronounField
+            value={form.pronouns}
+            disabled={!editable}
+            onChange={(pronouns) => setForm((f) => ({ ...f, pronouns }))}
+          />
         )}
         <Textarea
           label="The text"

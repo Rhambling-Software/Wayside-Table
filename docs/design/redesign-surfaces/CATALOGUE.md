@@ -1998,12 +1998,13 @@ _Today:_ new (#593, #126)
 - **Opens:** nothing defined yet.
 - **Watch for:** the calendar-definition item is flagged speculative — most of what it would cover is already handled by #593's `world_date` field, so don't over-build it.
 
-**Planned** (3)
+**Planned** (4)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-053 | Campaign setting: wiki edit permissions — GM only / players edit own pages (default, today's behaviour) / players edit everything / players suggest edits for GM approval | GM/owner | #593 | four-option setting |
 | IS-516 | "Pictures and files" in Settings → Wiki: "Who can add pictures and files", two answers, each saying what it means: "Everyone who can edit" (the default) and "GMs only". Saved on its own; the server asks it on every upload and on bringing a picture in, and the editor hides what it would refuse (IS-517) (#1181) | GM/owner | #1181 | everyone who can edit; GMs only; saved; not saved |
+| IS-558 | "Made-up people" in Settings → Wiki: the mix Fill it in rolls a made-up person's pronouns from. Four weights with each one's share ("she/her", "he/him", "they/them, she/they and he/they", "The sets you switch on below"; the default 40, 40, 20, 0), the neopronoun sets to switch on (xe/xem, ze/hir, fae/faer, each shown in all five forms), "Sets of your own" entered once in five forms (They, Them, Their, Theirs, Themselves) with Add this set and Remove, Save, Cancel and "Back to the default" (#1376, D378) | GM | #1376, D378 | the default; changed; a neopronoun on; a set of your own; all weights 0 (refused: "At least one weight must be more than 0."); saved; on a phone |
 | IS-227 | Optional full calendar definition per campaign (months, weekdays, year epoch label) (speculative — most of #126 is already covered by #593's `world_date`) | GM | #126 | **built (#126):** Settings → Calendar, CAMP-21 · IS-497 to IS-504 |
 
 **Also shown or reached here** (2): IS-046 (WIKI-7), IS-088 (WIKI-3)
@@ -3828,6 +3829,8 @@ _Today:_ `/campaigns/:id/wiki/:entryId/draft` (WikiDraftReview)
 | IS-540 | The bundle before saving: "This will also make", each page with its type and the fact it is for, Keep or Drop (Drop empties that fact), the explanatory line, "Save, and make {n} page(s)", Discard | GM / player | `pages/wiki/FillParts.jsx` (`Bundle`), `Editor.jsx` | built in #1328 · one page (singular) · all dropped (plain Save) · a name clash on Save: "{title} is already a page." with Roll again or Use the one you have |
 | IS-541 | The company template on a new Business page: Size, Trade (with Surprise me; Magic only where the game system sells magic), Roll the company, Fill it in myself, and the result (name, "Business · Size · Trade", what it does, "Owner and staff" or "Owner, manager and key people", one line per person, Location "(one you have)" or "(new)"); saved through the same bundle | GM / player | `pages/wiki/FillCompany.jsx`, `Editor.jsx` | built in #1328 · small vs medium/large heading · place the campaign has vs a new one |
 | IS-542 | A player's Save under "players suggest": the bundle becomes proposals and the editor shows the app's own "Sent to the GM" answer, not an error | player | `pages/wiki/Editor.jsx` | built in #1328 |
+| IS-559 | A rolled person has pronouns: each person a company or a rolled link makes ("Owner", "Staff") carries pronouns from the campaign's mix, shown after their name in "This will also make" ("Wilfled Cooper (she/her)") and saved on their page; their name usually suits the pronouns, and their relation and job title follow them (the owner's daughter, son or child; wife, husband or spouse; Stable girl, Stable boy or Stable hand). "& Sons" and "& Daughters" appear only with such a child in the business (#1376, D377, D378) | GM, player where they may make pages | #1376 | she/her; he/him; they/them; a mixed set; a neopronoun; a firm "& Daughter" with one daughter; on a phone |
+| IS-560 | Pronouns entered with quick picks and "Another set": the Pronouns field stays free text, with she/her, he/him, they/them, she/they and he/they to fill it in, and "Another set, in all five forms" (They, Them, Their, Theirs, Themselves, then "Use this set"), which writes xe/xem/xyr/xyrs/xemself. On the wiki editor, a draft and a GM's character form on Members & characters (#1376, D379) | whoever edits the page or character | #1376, D379 | empty; a quick pick chosen; another set half filled (Use this set off); a set used; the field read-only (no picks) · also: CAMP-8 |
 
 **Also shown or reached here** (8): CA-101 (CAMP-9), IS-002 (WIKI-10), PR-101 (PREP-2), PR-121 (PREP-2), PR-141 (PREP-2), TB-058 (TABLE-5), WK-048 (WIKI-6), WK-053 (WIKI-3)
 

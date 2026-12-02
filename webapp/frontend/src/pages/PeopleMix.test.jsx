@@ -1,0 +1,79 @@
+/**
+ * Settings → Wiki → Made-up people (#1376): the pronoun mix, with the server
+ * stubbed.
+ */
+
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import PeopleMix from "./PeopleMix.jsx";
+
+const api = vi.hoisted(() => ({ updateCampaign: vi.fn() }));
+vi.mock("../api/campaigns.js", async (importOriginal) => ({ ...(await importOriginal()), ...api }));
+
+const DEFAULT = { weights: { she: 40, he: 40, they: 20, more: 0 }, neopronouns: [], custom: [] };
+
+beforeEach(() => vi.clearAllMocks());
+
+function renderMix(initial = DEFAULT) {
+  const onDirty = vi.fn();
+  render(<PeopleMix campaignId="c1" initial={initial} onDirty={onDirty} />);
+  return onDirty;
+}
+
+describe("Made-up people", () => {
+  it("shows the default mix as shares, and nothing to save", () => {
+    renderMix();
+    expect(screen.getByLabelText("she/her")).toHaveValue(40);
+    expect(screen.getByLabelText("they/them, she/they and he/they")).toHaveValue(20);
+    expect(screen.getAllByText("40%")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Back to the default" })).toBeDisabled();
+  });
+
+  it("saves a changed weight, a neopronoun and a set typed in five forms", async () => {
+    const sent = {
+      weights: { she: 40, he: 40, they: 20, more: 10 },
+      neopronouns: ["xe"],
+      custom: [["ey", "em", "eir", "eirs", "emself"]],
+    };
+    api.updateCampaign.mockResolvedValue({ pronoun_mix: sent });
+    renderMix();
+    const more = screen.getByLabelText("The sets you switch on below");
+    await userEvent.clear(more);
+    await userEvent.type(more, "10");
+    await userEvent.click(screen.getByRole("button", { name: "xe/xem/xyr/xyrs/xemself" }));
+    const add = screen.getByRole("button", { name: "Add this set" });
+    expect(add).toBeDisabled();
+    for (const [label, form] of [
+      ["They", "ey"],
+      ["Them", "em"],
+      ["Their", "eir"],
+      ["Theirs", "eirs"],
+      ["Themselves", "emself"],
+    ]) {
+      await userEvent.type(screen.getByLabelText(label), form);
+    }
+    await userEvent.click(add);
+    expect(screen.getByText("ey/em/eir/eirs/emself")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateCampaign).toHaveBeenCalledWith("c1", { pronoun_mix: sent }));
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+  });
+
+  it("goes back to the default by sending null", async () => {
+    api.updateCampaign.mockResolvedValue({ pronoun_mix: DEFAULT });
+    renderMix({ ...DEFAULT, neopronouns: ["fae"] });
+    await userEvent.click(screen.getByRole("button", { name: "Back to the default" }));
+    await waitFor(() => expect(api.updateCampaign).toHaveBeenCalledWith("c1", { pronoun_mix: null }));
+  });
+
+  it("says what the server refused", async () => {
+    api.updateCampaign.mockRejectedValue(new Error("At least one weight must be more than 0."));
+    renderMix();
+    for (const label of ["she/her", "he/him", "they/them, she/they and he/they"]) {
+      await userEvent.clear(screen.getByLabelText(label));
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("At least one weight must be more than 0.")).toBeInTheDocument();
+  });
+});

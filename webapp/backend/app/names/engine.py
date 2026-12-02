@@ -117,9 +117,18 @@ def elf_says(w: str, max_len: int) -> bool:
 class Gen:
     """One draw's helpers: the random source and the place slot."""
 
-    def __init__(self, rng: random.Random, place: str | None = None):
+    def __init__(
+        self,
+        rng: random.Random,
+        place: str | None = None,
+        *,
+        family: str | None = None,
+    ):
         self.rng = rng
         self._place = (place or "").strip() or None
+        #: The person's family word from their pronouns (#1376): ``she``,
+        #: ``he``, ``neutral``, or ``None`` for a name drawn without any.
+        self.family = family
 
     @property
     def supplied_place(self) -> str | None:
@@ -227,7 +236,17 @@ def make_north(g):
     parent = tidy(g.pick(NORTH.a) + g.pick(NORTH.b))
     if parent == given or len(parent) > 8 or re.search(r"[aeiou]{2}", parent, re.I):
         return None
-    return given + " " + parent + ("sson" if g.r() < 0.5 else "sdottir")
+    # The patronymic follows the person's pronouns (#1376): -sson, -sdottir,
+    # or -sbur ("child of") for anyone else. With none given, a coin.
+    if g.family == "he":
+        tail = "sson"
+    elif g.family == "she":
+        tail = "sdottir"
+    elif g.family == "neutral":
+        tail = "sbur"
+    else:
+        tail = "sson" if g.r() < 0.5 else "sdottir"
+    return given + " " + parent + tail
 
 
 def make_halfling(g):

@@ -336,7 +336,11 @@ def _bundle(got: dict) -> dict:
             "facts": got["facts"],
         },
         "pages": [
-            {k: p[k] for k in ("key", "entry_type", "title", "body", "facts")}
+            {
+                k: p[k]
+                for k in ("key", "entry_type", "title", "body", "facts", "pronouns")
+                if k in p
+            }
             for p in got["pages"]
         ],
     }

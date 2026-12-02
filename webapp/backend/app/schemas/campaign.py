@@ -250,6 +250,9 @@ class CampaignUpdate(BaseModel):
     # #1513: the optional sheet rules the GM turned on, ``{key: bool}``.
     # Absent leaves them alone; null is refused.
     sheet_options: dict[str, bool] | None = None
+    # #1376: the mix generated people's pronouns are rolled from. Null puts
+    # the default back. GM only, as every field of this body is.
+    pronoun_mix: dict | None = None
     audio_retention_mode: str | None = None
     audio_retention_days: int | None = Field(default=None, ge=1)
     transcript_retention_mode: str | None = None
@@ -305,6 +308,17 @@ class CampaignUpdate(BaseModel):
             if not SHEET_OPTION_KEY.fullmatch(key):
                 raise ValueError("That isn't an optional rule of this game.")
         return v
+
+    @field_validator("pronoun_mix")
+    @classmethod
+    def validate_pronoun_mix(cls, v: dict | None) -> dict | None:
+        # Stored as only what differs from the default: the default is NULL.
+        from app.names.pronouns import MixError, parse_mix, stored_mix
+
+        try:
+            return stored_mix(parse_mix(v, strict=True))
+        except MixError as exc:
+            raise ValueError(str(exc)) from None
 
     @field_validator("discord_webhook_url")
     @classmethod
@@ -640,6 +654,9 @@ class CampaignResponse(BaseModel):
     dnd5e_rules: str = "2024"
     # #1513: the optional sheet rules the GM turned on.
     sheet_options: dict[str, bool] = Field(default_factory=dict)
+    # #1376: the pronoun mix, always in full (the default when the column is
+    # NULL), so the settings form shows what a roll uses.
+    pronoun_mix: dict | None = None
     recap_in_reminder: bool = True
     # D123: how many minutes before a session's confirmed start a recording
     # may begin (Settings → Recording, retention & AI).

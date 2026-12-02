@@ -636,7 +636,13 @@ window.QB_FILL = (function () {
     { label: "the owner's godchild", young: true }, { label: "the owner's grandchild", young: true },
     { label: "the owner's cousin", young: false }, { label: "the owner's sibling", young: false },
     { label: "the owner's in-law", young: false, inLaw: true }, { label: "the owner's parent's cousin", young: false },
-    { label: "the owner's old friend's child", young: true }, { label: "the owner's former ward", young: false }
+    { label: "the owner's old friend's child", young: true }, { label: "the owner's former ward", young: false },
+    /* #1376: relationships beyond blood and binary. Each keeps a family name
+       of their own (inLaw), as an in-law does. Quest Board writes the
+       spouse as wife, husband or spouse by their own pronouns. */
+    { label: "the owner's spouse", young: false, inLaw: true }, { label: "the owner's partner", young: false, inLaw: true },
+    { label: "the owner's ward", young: true, inLaw: true }, { label: "the owner's found family", young: false, inLaw: true },
+    { label: "the owner's old guardian", young: false, inLaw: true }
   ];
 
   /* ── A trait for anyone, mixed with the job's own (never twice in one company) ── */
@@ -733,7 +739,7 @@ window.QB_FILL = (function () {
      {company} {owner} {person} {other} {place} {trade}. {person} and {other} are two different
      people from the staff list; {owner} is the owner. ── */
   var RUMOURS = [
-    { about: "company", text: "They say {company} has never once been audited, and that the last man who asked left town." },
+    { about: "company", text: "They say {company} has never once been audited, and that the last person who asked left town." },
     { about: "company", text: "People swear {company} waters its stock, though nobody has caught it." },
     { about: "company", text: "It is said the cellars under {company} go much further than the building above." },
     { about: "company", text: "Someone in {place} has been trying to buy {company} for a year and the offer goes up every month." },

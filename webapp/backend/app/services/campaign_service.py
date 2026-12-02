@@ -31,11 +31,18 @@ from app.schemas.campaign import (
     PrepSessionRef,
     RetentionCaps,
 )
+from app.names.pronouns import PronounMix, parse_mix
 from app.services import (
     campaign_character_service,
     game_system_service,
     settings_service,
 )
+
+
+def pronoun_mix_of(campaign: Campaign) -> PronounMix:
+    """The mix a campaign's generated people's pronouns are rolled from
+    (#1376): the default when the column is NULL or unreadable."""
+    return parse_mix(campaign.pronoun_mix)
 
 
 # ── Starting a campaign from something (#727, lane 1) ─────────────────────────
@@ -160,6 +167,8 @@ SETTINGS_COPIED_FROM_TEMPLATE: tuple[str, ...] = (
     "dnd5e_rules",
     # The optional sheet rules the GM turned on (#1513).
     "sheet_options",
+    # The pronoun mix for generated people (#1376).
+    "pronoun_mix",
 )
 
 #: The settings ``CampaignCreate`` declares. All ten are applied when the
@@ -308,6 +317,7 @@ async def to_campaign_response(
         advancement=campaign.advancement,
         dnd5e_rules=campaign.dnd5e_rules,
         sheet_options=dict(campaign.sheet_options or {}),
+        pronoun_mix=pronoun_mix_of(campaign).to_json(),
         # Was never copied, so every response said "detect automatically" and
         # the edit form lost a GM's choice on the next save (#419; caught while
         # moving the test of it onto this builder for #644).
