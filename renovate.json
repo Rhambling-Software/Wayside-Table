@@ -195,6 +195,13 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "Hold davey below 0.2 (#1492): 0.2.0 broke Discord voice receive through the pinned discord-ext-voice-recv fork, and a session recorded noise. Lift only with a real recording test.",
+      "matchPackageNames": [
+        "davey"
+      ],
+      "allowedVersions": "<0.2"
+    },
+    {
       "description": "Leave the pinned discord-ext-voice-recv fork alone — it tracks upstream PR #56 by commit, not a release.",
       "matchPackageNames": [
         "discord-ext-voice-recv"
