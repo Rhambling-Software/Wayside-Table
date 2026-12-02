@@ -63,7 +63,11 @@ def generate(
     out: list[str] = []
     firsts: set[str] = set()
     ends: set[str] = set()
-    for tries in range(1, _MAX_TRIES + 1):
+    # A held reading keeps only some draws, and its endings are few by design,
+    # so it gets more tries and its variety rule asks only for a new first
+    # letter (#1376). Without one, both are as they always were.
+    max_tries = _MAX_TRIES if hold is None else _MAX_TRIES * 5
+    for tries in range(1, max_tries + 1):
         if len(out) >= n:
             break
         name = make(g)
@@ -81,7 +85,9 @@ def generate(
         core = re.sub(r"^The ", "", name)
         first = core[:1].lower()
         end = core.split(" ")[0][-3:].lower()
-        if tries < _VARIETY_TRIES and (first in firsts or end in ends):
+        if tries < _VARIETY_TRIES and (
+            first in firsts or (hold is None and end in ends)
+        ):
             continue
         firsts.add(first)
         ends.add(end)
