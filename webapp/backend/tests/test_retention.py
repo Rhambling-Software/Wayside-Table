@@ -106,6 +106,12 @@ async def _cleanup(campaign_id, user_id):
         )
         await db.execute(sa_delete(Campaign).where(Campaign.id == campaign_id))
         await db.execute(sa_delete(User).where(User.id == user_id))
+        # The sweep commits its own audit entry, which names no campaign; left
+        # behind, it is counted by test_audit_log's whole-table count when that
+        # file runs after this one in the same process.
+        await db.execute(
+            sa_delete(AuditLog).where(AuditLog.event == "retention.enforced")
+        )
         await db.commit()
 
 
