@@ -113,6 +113,21 @@ def holding(kind: str, n: int) -> dict:
             ]
         case "transcript_lines":
             data["sessions"] = [{**session, "transcript": "\n".join(["x"] * n)}]
+        case "summary_versions":
+            data["sessions"] = [{**session, "summary_versions": [{"text": "s"}] * n}]
+        case "transcript_version_lines":
+            # Five versions (all an import reads) whose lines add up to n.
+            per, rest = divmod(n, 5)
+            data["sessions"] = [
+                {
+                    **session,
+                    "transcript": "x",
+                    "transcript_versions": [
+                        {"text": "\n".join(["x"] * (per + (1 if i < rest else 0)))}
+                        for i in range(5)
+                    ],
+                }
+            ]
         case "session_notes":
             data["sessions"] = [
                 {**session, "notes": [{"visibility": "table", "content": "n"}] * n}

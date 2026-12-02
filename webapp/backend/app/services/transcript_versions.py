@@ -40,12 +40,14 @@ from app.models.session_transcript_version import (
 from app.services import text_versions
 
 
-async def prune(db: AsyncSession, session_id: uuid.UUID) -> int:
-    """Delete every version of *session_id* older than the newest five.
+async def prune(
+    db: AsyncSession, session_id: uuid.UUID, keep_newest: int = KEEP_VERSIONS
+) -> None:
+    """Delete every version of *session_id* but the newest *keep_newest*.
 
-    Returns how many went. Flushes first so a row just added is counted.
+    A row added in this session is flushed first by the session's autoflush,
+    so it is counted.
     """
-    await db.flush()
     keep = (
         select(SessionTranscriptVersion.id)
         .where(SessionTranscriptVersion.session_id == session_id)
@@ -53,9 +55,9 @@ async def prune(db: AsyncSession, session_id: uuid.UUID) -> int:
             SessionTranscriptVersion.created_at.desc(),
             SessionTranscriptVersion.id.desc(),
         )
-        .limit(KEEP_VERSIONS)
+        .limit(keep_newest)
     )
-    result = await db.execute(
+    await db.execute(
         delete(SessionTranscriptVersion)
         .where(
             SessionTranscriptVersion.session_id == session_id,
@@ -63,7 +65,6 @@ async def prune(db: AsyncSession, session_id: uuid.UUID) -> int:
         )
         .execution_options(synchronize_session=False)
     )
-    return result.rowcount or 0
 
 
 async def record(
@@ -76,12 +77,16 @@ async def record(
     restored_from_id: uuid.UUID | None = None,
     created_at: datetime | None = None,
 ) -> SessionTranscriptVersion:
-    """Append the version *session* is about to show, then keep the newest five.
+    """Append the version *session* is about to show, keeping the newest five.
 
-    *text* defaults to ``session.transcript``, so a writer calls this straight
-    after assigning it. *created_at* is for an import carrying a version's own
-    date; everything else takes the server's clock.
+    The oldest beyond four go first, then the new row is added: no flush is
+    needed, so it is one statement and an add. *text* defaults to
+    ``session.transcript``, so a writer calls this straight after assigning
+    it. *created_at* is for an import carrying a version's own date (always
+    older than the ones it is added after); everything else takes the
+    server's clock.
     """
+    await prune(db, session.id, keep_newest=KEEP_VERSIONS - 1)
     columns = {"created_at": created_at} if created_at is not None else {}
     row = text_versions.record(
         db,
@@ -93,7 +98,6 @@ async def record(
         restored_from_id=restored_from_id,
         **columns,
     )
-    await prune(db, session.id)
     return row
 
 

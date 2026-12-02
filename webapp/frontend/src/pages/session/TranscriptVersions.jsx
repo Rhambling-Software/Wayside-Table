@@ -79,7 +79,7 @@ export default function TranscriptVersions({ read, session, me, processing, onPu
         <PutBackQuestion
           open
           what="transcript"
-          title={putBackTitle(asking, me, Date.now(), "transcript")}
+          title={putBackTitle(asking, me, undefined, "transcript")}
           busy={put.busy}
           error={put.failed ? put.error : null}
           onKeep={() => setAsking(null)}

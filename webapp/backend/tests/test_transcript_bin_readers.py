@@ -67,6 +67,26 @@ TRANSCRIPT_READS = {
     ),
     # ── Not a session's transcript ───────────────────────────────────────────
     ("routers/recording_tests.py", "_out"): "a recording test's own",
+    # ── Transcript versions (#1491) ──────────────────────────────────────────
+    ("services/transcript_versions.py", "record"): (
+        "the text a writer has just put there, recorded as a version"
+    ),
+    ("services/transcript_versions.py", "put_back"): (
+        "compared with the version put back; the router refuses a binned one"
+    ),
+    ("routers/session_review.py", "put_back_transcript_version"): (
+        "after _refuse_if_transcript_binned"
+    ),
+    ("services/session_service.py", "update_session_with_plan"): (
+        "the text before a GM's edit, compared only when the request sets one,"
+        " which is popped while the transcript is in the bin"
+    ),
+    ("services/import_service.py", "import_campaign"): (
+        "a session just built from the file, which never carries a binned one"
+    ),
+    ("tasks/reminder_tasks.py", "run_member_erasure"): (
+        "the erase, which reaches a binned transcript and its versions too"
+    ),
 }
 
 #: (module, function) → why ``TranscriptSegment`` may be used there, and what
