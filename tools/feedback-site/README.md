@@ -127,6 +127,26 @@ on the other pages.
   `/data/names-*.json`. They are deliberately **not** in the CSV export, whose
   columns are unchanged.
 
+## People names
+
+`/names-people` (#1376) is the rating round for gendered names: the names
+Quest Board's own generator makes for each of the 17 person styles, in three
+columns, "Reads feminine", "Reads masculine" and "Reads either way". Unlike
+`/names`, nothing is generated in the browser: `static/names-people.js` is
+written by `scripts/export_people_names.py` from `webapp/backend/app/names`
+(a backend test fails if it is stale), so what is rated is exactly what Quest
+Board makes. Each reading is drawn with its family word, so Northmarch shows
+-sdottir, -sson and -sbur.
+
+- **The link to send:** `https://<host>/names-people?k=<SHARE_KEY>`; under the
+  proxy, `https://questboard-dev.rhoving.com/feedback/names-people?k=<key>`.
+- **What it stores:** the same names document as `/names` (same rater id, same
+  route): a mark under `<style>-feminine`, `<style>-masculine` or
+  `<style>-either`, and a note under `<style>-people`. Each page loads and
+  re-sends the other's marks.
+- **How to read results:** the Name sampler tab of `/admin` has a tab per style
+  and reading ("Human: Hearthland · reads feminine").
+
 ## Companies
 
 `/companies` (#1328, slice 1 of "Fill it in") is a rating page for the company
