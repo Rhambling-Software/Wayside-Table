@@ -52,6 +52,30 @@ def set_character_portrait(
     )
 
 
+@celery_app.task(name="app.tasks.foundry_tasks.store_character_portrait")
+def store_character_portrait(
+    campaign_id: str, entry_id: str, document_id: str, data_b64: str, source_url: str
+) -> bool:
+    """A portrait the holder's module sent (#1494) becomes the linked
+    character's page picture when the page has none. The socket checked who
+    sent it and that it was asked for; the bytes are checked here as an upload
+    would be. Idempotent; never logs the address or the bytes."""
+    import base64
+    import uuid
+
+    from app.services import foundry_members
+
+    try:
+        data = base64.b64decode(data_b64, validate=True)
+    except ValueError:
+        return False
+    return asyncio.run(
+        foundry_members.store_portrait(
+            uuid.UUID(entry_id), uuid.UUID(campaign_id), document_id, data, source_url
+        )
+    )
+
+
 #: How long a sent-but-unfinished build command is waited for before the next
 #: automatic send is tried again, and how many times (#1464).
 AUTO_RETRY_SECONDS = 60

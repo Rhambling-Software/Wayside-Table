@@ -131,10 +131,19 @@ export function createMembers(deps) {
     while (list.length > 0 && bytes(JSON.stringify(frame(list))) > FRAME_BUDGET) {
       list = list.slice(0, -1);
     }
+    listed = new Set(list.map((r) => r.id));
     return frame(list);
   }
 
+  // The actors in the last snapshot sent: the only ones the server can have
+  // linked by it, so the only ones a portrait request may name (#1494).
+  let listed = new Set();
+
   return {
+    /** Whether this actor was in the last snapshot sent. */
+    listed(id) {
+      return listed.has(id);
+    },
     /** The event frame answering a `request` frame, or null if it is refused. */
     answer(request) {
       if (request?.name !== "actors") return null;

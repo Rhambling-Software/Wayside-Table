@@ -196,6 +196,87 @@ PORTRAIT_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".gif")
 #: A page is not tried again for this long after a snapshot asked for it.
 PORTRAIT_RETRY_SECONDS = 3600
 
+# ── A portrait the module sends (#1494) ──────────────────────────────────────
+# A world behind a sign-in serves its pictures only to a signed-in browser, so
+# the server's fetch gets a login page. From this module version the server
+# asks the holder's module instead, which reads the actor's picture inside
+# Foundry and sends the bytes back in one frame. Older modules keep the fetch.
+
+#: The first module that answers a ``portrait`` request.
+PORTRAIT_MODULE_MIN = "5.2.0-rc1"
+#: The largest picture the module sends, decoded: its base64 (60,000
+#: characters) and the envelope fit one 64 KB frame. The module downscales to
+#: fit rather than chunking, so the server keeps no reassembly state.
+PORTRAIT_MAX_BYTES = 45_000
+#: How long a request waits for the module's answer.
+PORTRAIT_ASK_SECONDS = 120
+#: What the module may say when it sends nothing; logged, never shown.
+PORTRAIT_UNAVAILABLE = frozenset(
+    {"not_linked", "no_image", "off_origin", "unreadable", "too_large", "bad_type"}
+)
+_PORTRAIT_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
+
+
+def module_sends_portraits(module_version: str | None) -> bool:
+    """Whether the holder's module answers a ``portrait`` request."""
+    from app.services.foundry_sheets import _version_key
+
+    return _version_key(module_version or "") >= _version_key(PORTRAIT_MODULE_MIN)
+
+
+def portrait_ask_key(campaign_id: uuid.UUID | str, document_id: str) -> str:
+    return f"qb:foundry:portrait-ask:{campaign_id}:{document_id}"
+
+
+def portrait_request_frame(document_id: str, token: str) -> dict:
+    return {
+        "type": "request",
+        "name": "portrait",
+        "actor": document_id,
+        "token": token,
+        "max_bytes": PORTRAIT_MAX_BYTES,
+    }
+
+
+def portrait_reply_ids(data: Any) -> tuple[str, str] | None:
+    """(actor id, token) of a ``portrait`` or ``portrait_unavailable`` event,
+    or None when either is missing or malformed."""
+    if not isinstance(data, dict):
+        return None
+    doc, token = data.get("actor"), data.get("token")
+    if not isinstance(doc, str) or not 0 < len(doc) <= ID_MAX:
+        return None
+    if not isinstance(token, str) or not _PORTRAIT_TOKEN_RE.match(token):
+        return None
+    return doc, token
+
+
+def read_portrait_bytes(data: Any) -> bytes | None:
+    """The picture in a ``portrait`` event: an allowed media type and base64
+    that decodes to at most ``PORTRAIT_MAX_BYTES``; None for anything else.
+    The bytes are only *claimed* to be a picture here: ``stage_picture``
+    decides, from their content."""
+    import base64
+    import binascii
+
+    if not isinstance(data, dict):
+        return None
+    kind, body = data.get("type"), data.get("data")
+    if kind not in image_service._ALLOWED_MIME_TYPES:
+        return None
+    # 4 base64 characters per 3 bytes: anything longer is over the cap.
+    if not isinstance(body, str) or not 0 < len(body) <= (
+        (PORTRAIT_MAX_BYTES + 2) // 3 * 4
+    ):
+        return None
+    try:
+        raw = base64.b64decode(body, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    if not 0 < len(raw) <= PORTRAIT_MAX_BYTES:
+        return None
+    return raw
+
 
 def socket_origin(raw: str | None) -> tuple[str, str] | None:
     """(``https://host[:port]``, ``host[:port]``) of the Origin the socket
@@ -251,10 +332,11 @@ async def portrait_jobs(
     actors: list[dict],
     world_origin: str | None,
     socket_origin_raw: str | None = None,
-) -> list[tuple[uuid.UUID, str, str]]:
-    """(wiki page id, url, host) for each linked character whose actor sent a
-    fetchable portrait and whose page has none. A page with a picture, however
-    it got it, is never in the list.
+) -> list[tuple[uuid.UUID, str, str, str]]:
+    """(wiki page id, url, host, actor id) for each linked character whose
+    actor sent a fetchable portrait and whose page has none. A page with a
+    picture, however it got it, is never in the list. The same list decides
+    which actors a module is asked to send (#1494).
 
     Fetched only from *world_origin*, the one a GM's pairing recorded; when the
     live socket reports a different origin nothing is fetched. Who may bring a
@@ -299,7 +381,7 @@ async def portrait_jobs(
         if source != "gm":
             if gm_only or _norm(override or name) not in owners:
                 continue
-        jobs.append((entry_id, url, host))
+        jobs.append((entry_id, url, host, doc_id))
     return jobs
 
 
@@ -358,6 +440,80 @@ async def set_portrait(
         # invisible (#1440). The reason names no secret; the URL is not logged.
         logger.warning("Foundry portrait refused: %s", str(err)[:160])
         return False
+    return await _claim_picture(
+        campaign_id, entry_id, staged, ext, version, url, added_by
+    )
+
+
+async def store_portrait(
+    entry_id: uuid.UUID,
+    campaign_id: uuid.UUID,
+    document_id: str,
+    data: bytes,
+    source_url: str,
+) -> bool:
+    """A portrait the holder's module sent (#1494) becomes the page's picture,
+    if the actor is still linked to that page in this campaign and the page
+    still has none. The bytes pass the same checks as an upload: allowed type,
+    size, decoded and re-encoded, metadata stripped (``stage_picture``).
+    *source_url* is the address the server built from the paired origin when
+    it asked, so the picture is marked as brought in from this world just as a
+    fetched one is (``foundry_sheets._from_foundry``)."""
+    from app.database import task_session
+
+    empty = (LoreEntry.image_url.is_(None)) | (LoreEntry.image_url == "")
+    async with task_session() as db:
+        found = await db.scalar(
+            select(LoreEntry.id)
+            .join(CampaignCharacter, CampaignCharacter.lore_entry_id == LoreEntry.id)
+            .where(
+                LoreEntry.id == entry_id,
+                LoreEntry.campaign_id == campaign_id,
+                LoreEntry.deleted_at.is_(None),
+                empty,
+                CampaignCharacter.campaign_id == campaign_id,
+                CampaignCharacter.foundry_document_id == document_id,
+            )
+        )
+        added_by = await db.scalar(
+            select(FoundryWorld.paired_by_user_id).where(
+                FoundryWorld.campaign_id == campaign_id
+            )
+        )
+    if found is None or len(data) > PORTRAIT_MAX_BYTES:
+        return False
+    try:
+        staged, ext, version = await image_service.run_off_loop(
+            image_service.stage_picture, data
+        )
+    except image_service.ImageError as err:
+        logger.warning("Foundry portrait refused: %s", str(err)[:160])
+        return False
+    return await _claim_picture(
+        campaign_id, entry_id, staged, ext, version, source_url, added_by
+    )
+
+
+async def _claim_picture(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    staged: Any,
+    ext: str,
+    version: str,
+    url: str,
+    added_by: uuid.UUID | None,
+) -> bool:
+    """Make a staged picture the page's, only while the page is live and still
+    has none. *url* is recorded as where it came from. Always consumes
+    *staged*."""
+    from app.database import task_session
+
+    empty = (LoreEntry.image_url.is_(None)) | (LoreEntry.image_url == "")
+    live = (
+        LoreEntry.id == entry_id,
+        LoreEntry.campaign_id == campaign_id,
+        LoreEntry.deleted_at.is_(None),
+    )
     now = datetime.now(timezone.utc)
     try:
         async with task_session() as db:

@@ -832,6 +832,10 @@ class FoundrySession:
                     await self._on_actors(ident, msg)
                 elif name == "play":
                     await self._on_play(ident, msg)
+                elif name == "portrait":
+                    await self._on_portrait(ident, msg)
+                elif name == "portrait_unavailable":
+                    await self._on_portrait_unavailable(ident, msg)
                 elif name in ("character_build", "character_play", "character_gone"):
                     await self._on_character(ident, name, msg)
                 else:
@@ -1025,22 +1029,35 @@ class FoundrySession:
                 db, ident.campaign_id, actors, ready.world.origin, self.origin
             )
             charged_to = ready.world.paired_by_user_id
+            # A module that can read the picture inside Foundry is asked for
+            # it (#1494): a world behind a sign-in gives a fetch a login page.
+            modern = foundry_members.module_sends_portraits(
+                ready.world.module_version
+            )
             await db.commit()
-        await self._queue_portraits(ident.campaign_id, charged_to, jobs)
+        await self._queue_portraits(
+            ident.campaign_id, charged_to, jobs, ask=ident if modern else None
+        )
         return len(actors), linked
 
     async def _queue_portraits(
-        self, campaign_id: uuid.UUID, user_id: uuid.UUID | None, jobs: list
+        self,
+        campaign_id: uuid.UUID,
+        user_id: uuid.UUID | None,
+        jobs: list,
+        *,
+        ask: _Ident | None = None,
     ) -> None:
         """Hand each portrait to the worker (#1428): the fetch is never made on
-        the socket. A page already tried lately is not asked again, and each
-        job is charged to the campaign's picture-fetch budget first; over it,
-        the rest are skipped. Failures are logged without the address."""
+        the socket. With *ask*, the holder's module is asked to send it instead
+        (#1494). A page already tried lately is not asked again, and each job
+        is charged to the campaign's picture-fetch budget first; over it, the
+        rest are skipped. Failures are logged without the address."""
         from app.enqueue import enqueue
         from app.services import media_limits
         from app.tasks.foundry_tasks import set_character_portrait
 
-        for entry_id, url, host in jobs:
+        for entry_id, url, host, document_id in jobs:
             try:
                 fresh = await self.redis.set(
                     f"qb:foundry:portrait:{entry_id}",
@@ -1056,6 +1073,9 @@ class FoundrySession:
                     except Exception:  # noqa: BLE001 - over budget or counter down
                         logger.info("Foundry portraits skipped: fetch budget")
                         return
+                    if ask is not None:
+                        await self._ask_portrait(ask, entry_id, document_id, url)
+                        continue
                     await enqueue(
                         set_character_portrait,
                         str(campaign_id),
@@ -1065,6 +1085,125 @@ class FoundrySession:
                     )
             except Exception:  # noqa: BLE001 - a portrait is never worth the socket
                 logger.warning("Foundry portrait could not be queued")
+
+    # -- a portrait the module sends (#1494) ------------------------------------
+
+    async def _ask_portrait(
+        self,
+        ident: _Ident,
+        entry_id: uuid.UUID,
+        document_id: str,
+        url: str,
+    ) -> None:
+        """Ask the holder's module for one actor's picture. The request is
+        remembered under a random token for ``PORTRAIT_ASK_SECONDS``: a
+        ``portrait`` event is accepted only as the answer to it, so a module
+        cannot push pictures nobody asked for."""
+        if not self.is_holder:
+            return
+        token = secrets.token_urlsafe(24)
+        await self.redis.set(
+            foundry_members.portrait_ask_key(ident.campaign_id, document_id),
+            json.dumps(
+                {
+                    "entry_id": str(entry_id),
+                    "url": url,
+                    "token": token,
+                    "token_id": str(ident.token_id),
+                }
+            ),
+            ex=foundry_members.PORTRAIT_ASK_SECONDS,
+        )
+        await self._send(foundry_members.portrait_request_frame(document_id, token))
+
+    async def _take_ask(self, ident: _Ident, data: Any) -> dict | None:
+        """The pending request a ``portrait`` or ``portrait_unavailable``
+        event answers, consumed; None unless it is this campaign's, asked of
+        this session's token, and the event carries its token."""
+        ids = foundry_members.portrait_reply_ids(data)
+        if ids is None:
+            return None
+        document_id, token = ids
+        key = foundry_members.portrait_ask_key(ident.campaign_id, document_id)
+        raw = await self.redis.get(key)
+        if raw is None:
+            return None
+        try:
+            ask = json.loads(raw)
+        except ValueError:
+            return None
+        if not isinstance(ask, dict) or not secrets.compare_digest(
+            str(ask.get("token", "")), token
+        ):
+            return None
+        if ask.get("token_id") != str(ident.token_id):
+            return None
+        # Consumed only once it matched: a wrong guess cannot cancel the ask.
+        await self.redis.delete(key)
+        ask["document_id"] = document_id
+        return ask
+
+    async def _on_portrait(self, ident: _Ident, msg: dict) -> None:
+        # Trusted only from the current holder, as the answer to its request.
+        if not self.is_holder:
+            logger.debug("Foundry portrait ignored: not the holder")
+            return
+        data = msg.get("data")
+        try:
+            ask = await self._take_ask(ident, data)
+            if ask is None:
+                logger.info("Foundry portrait refused: not asked for")
+                return
+            picture = foundry_members.read_portrait_bytes(data)
+            if picture is None:
+                logger.info("Foundry portrait refused: not a usable picture")
+                return
+            if not await self._shield(self._portrait_allowed(ident)):
+                logger.info("Foundry portrait refused: not authorised")
+                return
+            from app.enqueue import enqueue
+            from app.tasks.foundry_tasks import store_character_portrait
+
+            await enqueue(
+                store_character_portrait,
+                str(ident.campaign_id),
+                ask["entry_id"],
+                ask["document_id"],
+                data["data"],
+                ask["url"],
+            )
+        except Exception:  # noqa: BLE001 - a portrait is never worth the socket
+            logger.warning("Foundry portrait could not be stored")
+
+    async def _portrait_allowed(self, ident: _Ident) -> bool:
+        """The session's token still works and is for the paired world."""
+        async with self._db() as db:
+            tok = await self._authorised_token(db, ident)
+            if tok is None:
+                return False
+            world = await db.scalar(
+                select(FoundryWorld.id).where(
+                    FoundryWorld.campaign_id == ident.campaign_id
+                )
+            )
+            return world is not None and world == tok.world_id
+
+    async def _on_portrait_unavailable(self, ident: _Ident, msg: dict) -> None:
+        """The module sent no picture, and says why. The page is tried again
+        after ``PORTRAIT_RETRY_SECONDS``, as a failed fetch is."""
+        if not self.is_holder:
+            return
+        data = msg.get("data")
+        try:
+            if await self._take_ask(ident, data) is None:
+                return
+        except Exception:  # noqa: BLE001
+            return
+        reason = data.get("reason") if isinstance(data, dict) else None
+        logger.info(
+            "Foundry portrait not sent: %s",
+            reason if reason in foundry_members.PORTRAIT_UNAVAILABLE else "other",
+        )
 
     # -- character sheets (docs/design/foundry-sheets.md) ----------------------
 

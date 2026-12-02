@@ -4,6 +4,8 @@ The fetch goes through ``image_service.fetch_remote_image`` against a mock
 transport with DNS faked, so no test reaches the network.
 """
 
+import asyncio
+
 import httpx
 import pytest
 from sqlalchemy import select
@@ -551,3 +553,412 @@ async def test_not_an_image_is_refused(db, pf2e_campaign, gm_user, wire):
     wire["handler"] = ok(b"<html>no</html>")
     assert not await foundry_members.set_portrait(entry.id, pf2e_campaign.id, URL, HOST)
     assert not await fresh(db, entry)
+
+
+# ── A portrait the module sends (#1494) ──────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "version,asks",
+    [
+        ("5.2.0-rc1", True),
+        ("5.2.0-rc2", True),
+        ("5.2.0", True),
+        ("6.0.0", True),
+        ("5.1.1", False),
+        ("5.2.0-rc0", False),
+        ("4.8.0", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_only_a_new_enough_module_is_asked_for_the_picture(version, asks):
+    assert foundry_members.module_sends_portraits(version) is asks
+
+
+def b64(data: bytes) -> str:
+    import base64
+
+    return base64.b64encode(data).decode()
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        None,
+        "x",
+        {"type": "image/png"},
+        {"type": "image/svg+xml", "data": b64(b"<svg/>")},
+        {"type": "text/html", "data": b64(b"<html>")},
+        {"type": "image/png", "data": "not base64!"},
+        {"type": "image/png", "data": ""},
+        {"type": "image/png", "data": 5},
+        {
+            "type": "image/png",
+            "data": b64(b"x" * (foundry_members.PORTRAIT_MAX_BYTES + 1)),
+        },
+    ],
+)
+def test_a_sent_picture_must_be_allowed_base64_under_the_cap(data):
+    assert foundry_members.read_portrait_bytes(data) is None
+
+
+def test_a_sent_picture_at_the_cap_is_read():
+    raw = b"x" * foundry_members.PORTRAIT_MAX_BYTES
+    assert (
+        foundry_members.read_portrait_bytes({"type": "image/webp", "data": b64(raw)})
+        == raw
+    )
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        None,
+        {"actor": "A1"},
+        {"actor": "A1", "token": "short"},
+        {"actor": "A1", "token": "a" * 65},
+        {"actor": "", "token": "a" * 32},
+        {"actor": "x" * 65, "token": "a" * 32},
+        {"actor": 1, "token": "a" * 32},
+        {"actor": "A1", "token": "bad token with spaces!!"},
+    ],
+)
+def test_a_reply_without_a_usable_actor_and_token_is_nothing(data):
+    assert foundry_members.portrait_reply_ids(data) is None
+
+
+# The worker: the bytes become the page's picture.
+
+
+async def test_sent_bytes_become_the_picture_marked_as_from_foundry(
+    db, pf2e_campaign, gm_user, media_root, same_task_session
+):
+    from app.services import foundry_sheets
+
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
+    assert await foundry_members.store_portrait(
+        entry.id, pf2e_campaign.id, "A1", _png(), URL
+    )
+    row = (
+        await db.execute(
+            select(LoreEntry)
+            .where(LoreEntry.id == entry.id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    assert row.image_url.startswith(
+        f"/api/campaigns/{pf2e_campaign.id}/lore/{entry.id}/image"
+    )
+    assert row.image_source_url == URL
+    assert row.image_added_by_id == gm_user.id
+    assert image_service.get_entry_image_path(pf2e_campaign.id, entry.id) is not None
+    world = (
+        await db.execute(
+            select(FoundryWorld).where(FoundryWorld.campaign_id == pf2e_campaign.id)
+        )
+    ).scalar_one()
+    # Never sent back to Foundry as a Quest Board picture.
+    assert foundry_sheets._from_foundry(row, world)
+    assert staged_files(media_root) == []
+
+
+async def test_sent_bytes_are_re_encoded_without_their_metadata(
+    db, pf2e_campaign, gm_user, media_root, same_task_session
+):
+    import io
+
+    from PIL import Image
+
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
+    img = Image.new("RGB", (8, 8), (200, 10, 10))
+    exif = Image.Exif()
+    exif[0x010F] = "SECRET-CAMERA"
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif)
+    assert b"SECRET-CAMERA" in buf.getvalue()
+    assert await foundry_members.store_portrait(
+        entry.id, pf2e_campaign.id, "A1", buf.getvalue(), URL
+    )
+    path = image_service.get_entry_image_path(pf2e_campaign.id, entry.id)
+    assert b"SECRET-CAMERA" not in path.read_bytes()
+
+
+async def test_sent_bytes_for_an_unlinked_actor_are_refused(
+    db, pf2e_campaign, gm_user, media_root, same_task_session
+):
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
+    assert not await foundry_members.store_portrait(
+        entry.id, pf2e_campaign.id, "OTHER", _png(), URL
+    )
+    assert not await fresh(db, entry)
+
+
+async def test_sent_bytes_never_reach_another_campaigns_page(
+    db, pf2e_campaign, gm_user, media_root, same_task_session
+):
+    import uuid
+
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
+    assert not await foundry_members.store_portrait(
+        entry.id, uuid.uuid4(), "A1", _png(), URL
+    )
+    assert not await fresh(db, entry)
+
+
+async def test_sent_bytes_never_replace_a_picture(
+    db, pf2e_campaign, gm_user, media_root, same_task_session
+):
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user, image_url="/api/chosen")
+    assert not await foundry_members.store_portrait(
+        entry.id, pf2e_campaign.id, "A1", _png(), URL
+    )
+    assert await fresh(db, entry) == "/api/chosen"
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"<html>Sign in to Foundry</html>",
+        b"\x89PNG\r\n\x1a\n" + b"\x00" * 64,  # a PNG header and nothing behind it
+        b"x" * (foundry_members.PORTRAIT_MAX_BYTES + 1),
+    ],
+)
+async def test_bad_sent_bytes_are_refused(
+    db, pf2e_campaign, gm_user, media_root, same_task_session, data
+):
+    entry, _ = await linked_page(db, pf2e_campaign, gm_user)
+    assert not await foundry_members.store_portrait(
+        entry.id, pf2e_campaign.id, "A1", data, URL
+    )
+    assert not await fresh(db, entry)
+    assert staged_files(media_root) == []
+
+
+# The socket: asked for only from a new module, accepted only as the answer.
+
+
+@pytest.fixture
+def queued(monkeypatch):
+    calls = []
+
+    async def fake_enqueue(task, *args, **kwargs):
+        calls.append((task.name.rsplit(".", 1)[-1], args))
+
+    async def free(*a, **k):
+        return None
+
+    monkeypatch.setattr("app.enqueue.enqueue", fake_enqueue)
+    monkeypatch.setattr("app.services.media_limits.charge_fetch", free)
+    return calls
+
+
+async def pair_module(env, campaign, user, version, *, u=None):
+    code, _ = await foundry_link.create_pairing_code(env.redis, campaign.id, user.id)
+    ws = FakeSocket()
+    env.start(ws, origin=ORIGIN)
+    ws.feed({**pair_msg(code, u=u), "module_version": version})
+    await until(lambda: "paired" in ws.types())
+    return ws
+
+
+def portrait_asks(ws):
+    return [
+        m for m in ws.sent if m["type"] == "request" and m.get("name") == "portrait"
+    ]
+
+
+def actors_asked(ws):
+    return any(m.get("name") == "actors" for m in ws.sent)
+
+
+async def asked(env, campaign, user, version="5.2.0-rc1"):
+    """Pair a module at *version*, link a page, send a snapshot; returns the
+    socket and the page."""
+    ws = await pair_module(env, campaign, user, version)
+    await until(lambda: actors_asked(ws))
+    async with env.reading() as s:
+        entry, _ = await linked_page(s, campaign, user)
+    ws.feed(
+        {
+            "type": "event",
+            "name": "actors",
+            "data": {"actors": [sent_actor("A1", img="worlds/w/a.png")]},
+        }
+    )
+    return ws, entry
+
+
+def answer(frame, **over):
+    return {
+        "type": "event",
+        "name": "portrait",
+        "data": {
+            "actor": frame["actor"],
+            "token": frame["token"],
+            "type": "image/png",
+            "data": b64(_png()),
+            **over,
+        },
+    }
+
+
+async def test_a_new_module_is_asked_and_nothing_is_fetched(
+    env, pf2e_campaign, gm_user, queued
+):
+    ws, _ = await asked(env, pf2e_campaign, gm_user)
+    await until(lambda: portrait_asks(ws))
+    frame = portrait_asks(ws)[0]
+    assert frame["actor"] == "A1"
+    assert frame["max_bytes"] == foundry_members.PORTRAIT_MAX_BYTES
+    assert queued == []
+
+
+async def test_an_older_module_keeps_the_server_fetch(
+    env, pf2e_campaign, gm_user, queued
+):
+    ws, entry = await asked(env, pf2e_campaign, gm_user, version="5.1.1")
+    await until(lambda: queued)
+    assert queued == [
+        ("set_character_portrait", (str(pf2e_campaign.id), str(entry.id), URL, HOST))
+    ]
+    assert portrait_asks(ws) == []
+
+
+async def test_the_answer_from_the_holder_is_stored(
+    env, pf2e_campaign, gm_user, queued
+):
+    ws, entry = await asked(env, pf2e_campaign, gm_user)
+    await until(lambda: portrait_asks(ws))
+    ws.feed(answer(portrait_asks(ws)[0]))
+    await until(lambda: queued)
+    assert queued == [
+        (
+            "store_character_portrait",
+            (str(pf2e_campaign.id), str(entry.id), "A1", b64(_png()), URL),
+        )
+    ]
+    # One answer per request: the same frame again is nothing.
+    ws.feed(answer(portrait_asks(ws)[0]))
+    await asyncio.sleep(0.1)
+    assert len(queued) == 1
+    assert ws.closed is None
+
+
+async def test_a_wrong_token_is_refused_and_does_not_cancel_the_request(
+    env, pf2e_campaign, gm_user, queued
+):
+    ws, _ = await asked(env, pf2e_campaign, gm_user)
+    await until(lambda: portrait_asks(ws))
+    frame = portrait_asks(ws)[0]
+    ws.feed(answer({**frame, "token": "Z" * 32}))
+    await asyncio.sleep(0.1)
+    assert queued == []
+    ws.feed(answer(frame))
+    await until(lambda: queued)
+
+
+async def test_a_picture_nobody_asked_for_is_refused(
+    env, pf2e_campaign, gm_user, queued
+):
+    ws = await pair_module(env, pf2e_campaign, gm_user, "5.2.0-rc1")
+    await until(lambda: actors_asked(ws))
+    async with env.reading() as s:
+        await linked_page(s, pf2e_campaign, gm_user)
+    ws.feed(answer({"actor": "A1", "token": "a" * 32}))
+    await asyncio.sleep(0.1)
+    assert queued == []
+    assert ws.closed is None
+
+
+async def test_bad_bytes_in_the_answer_are_refused_on_the_socket(
+    env, pf2e_campaign, gm_user, queued
+):
+    ws, _ = await asked(env, pf2e_campaign, gm_user)
+    await until(lambda: portrait_asks(ws))
+    ws.feed(answer(portrait_asks(ws)[0], type="image/svg+xml"))
+    await asyncio.sleep(0.1)
+    assert queued == []
+    assert ws.closed is None
+
+
+async def test_a_non_holder_cannot_answer(
+    env, pf2e_campaign, gm_user, other_gm, queued
+):
+    ws, _ = await asked(env, pf2e_campaign, gm_user)
+    await until(lambda: portrait_asks(ws))
+    frame = portrait_asks(ws)[0]
+    ws2 = await pair_module(
+        env,
+        pf2e_campaign,
+        other_gm,
+        "5.2.0-rc1",
+        u={"id": "fu2", "name": "Other", "role": 4},
+    )
+    await until(lambda: "standby" in ws2.types())
+    ws2.feed(answer(frame))
+    await asyncio.sleep(0.1)
+    assert queued == []
+
+
+async def test_an_answer_is_scoped_to_its_campaign_and_token(
+    env, pf2e_campaign, gm_user, queued
+):
+    import json
+    import uuid
+
+    ws = await pair_module(env, pf2e_campaign, gm_user, "5.2.0-rc1")
+    await until(lambda: actors_asked(ws))
+    async with env.reading() as s:
+        entry, _ = await linked_page(s, pf2e_campaign, gm_user)
+    token = "b" * 32
+    ask = {"entry_id": str(entry.id), "url": URL, "token": token}
+    # Asked in another campaign: not this socket's to answer.
+    await env.redis.set(
+        foundry_members.portrait_ask_key(uuid.uuid4(), "A1"),
+        json.dumps({**ask, "token_id": "x"}),
+    )
+    # Asked in this campaign, but of another pairing's token.
+    await env.redis.set(
+        foundry_members.portrait_ask_key(pf2e_campaign.id, "A1"),
+        json.dumps({**ask, "token_id": str(uuid.uuid4())}),
+    )
+    ws.feed(answer({"actor": "A1", "token": token}))
+    await asyncio.sleep(0.1)
+    assert queued == []
+
+
+async def test_a_revoked_token_cannot_answer(env, pf2e_campaign, gm_user, queued):
+    from datetime import datetime, timezone
+
+    from app.models.foundry import FoundryToken
+
+    ws, _ = await asked(env, pf2e_campaign, gm_user)
+    await until(lambda: portrait_asks(ws))
+    async with env.reading() as s:
+        for tok in (await s.execute(select(FoundryToken))).scalars():
+            tok.revoked_at = datetime.now(timezone.utc)
+        await s.flush()
+    ws.feed(answer(portrait_asks(ws)[0]))
+    await asyncio.sleep(0.1)
+    assert queued == []
+
+
+async def test_unavailable_consumes_the_request_and_stores_nothing(
+    env, pf2e_campaign, gm_user, queued
+):
+    ws, _ = await asked(env, pf2e_campaign, gm_user)
+    await until(lambda: portrait_asks(ws))
+    frame = portrait_asks(ws)[0]
+    ws.feed(
+        {
+            "type": "event",
+            "name": "portrait_unavailable",
+            "data": {"actor": "A1", "token": frame["token"], "reason": "too_large"},
+        }
+    )
+    await asyncio.sleep(0.1)
+    ws.feed(answer(frame))
+    await asyncio.sleep(0.1)
+    assert queued == []
+    assert ws.closed is None

@@ -228,3 +228,49 @@ member_id, link_source}]`. `PUT .../foundry/users/{user_id}` is `require_gm`;
 **Ambiguous candidates (`foundry_users.erasure_member_user_ids`).** Records every member whose character a Foundry user owns, even when the link is ambiguous. It is used for one thing: counting the lines an erase withheld, and (with the actor) the ones spoken as the member's own character. It never links a user, attributes a line or grants reading, and a user linked to a different member is never a candidate. `member_foundry_user_ids` returns the users linked now (the enqueue-time snapshot); `ambiguous=True` the candidates. See the play record doc, "Erasure".
 
 **A member who leaves** has their Foundry users' member, link source, whisper access and candidacy cleared in the same transaction as the removal.
+
+## A portrait the module sends (#1494)
+
+A world behind a sign-in (a reverse proxy with SSO, Foundry's own access key)
+serves its pictures only to a signed-in browser, so the server's fetch of a
+portrait (#1428) gets a login page and stores nothing. From module
+`5.2.0-rc1` (`foundry_members.PORTRAIT_MODULE_MIN`, compared with the world's
+stored `module_version`) the server asks the holder's module instead. Older
+modules keep the fetch, unchanged.
+
+- **Who is asked about:** exactly the `portrait_jobs` list (the #1428 rules:
+  a GM link always; an automatic link only in a campaign that lets editors add
+  pictures and only when the player owns the actor; a page with no picture;
+  a path on the paired origin with a picture extension). The same retry key
+  and fetch budget apply.
+- **server → module (holder only):** `{"type": "request", "name": "portrait",
+  "actor": "<id>", "token": "<random>", "max_bytes": 45000}`. The request is
+  remembered in Redis DB 0 at `qb:foundry:portrait-ask:<campaign>:<actor>`
+  (page id, the server-built address, the token, the session's token id), TTL
+  120 s.
+- **module → server:** `{"type": "event", "name": "portrait", "data": {"actor",
+  "token", "type": "image/webp", "data": "<base64>"}}`, or
+  `{"type": "event", "name": "portrait_unavailable", "data": {"actor",
+  "token", "reason"}}` with `reason` one of `not_linked`, `no_image`,
+  `off_origin`, `unreadable`, `too_large`, `bad_type`.
+- **The module** answers only for an actor it listed in its last `actors`
+  snapshot, is watching, or that carries Quest Board's link flag; reads the
+  picture only from Foundry's own origin (signed in, same origin); sends PNG,
+  JPEG, WebP or GIF; and keeps the frame under the 64 KiB cap by **downscaling
+  and re-encoding to WebP**, never by chunking. A picture it cannot fit in
+  45,000 bytes is `too_large`. Chunking was rejected: reassembly would need
+  per-socket state on the server that a client could fill, for a picture the
+  server re-encodes anyway.
+- **Receiving:** only from the holder; only as the answer to a pending request
+  (the token compared in constant time, the session's own token id); only
+  while that token still works for the paired world. The base64 must decode to
+  at most 45,000 bytes of a declared allowed type. The worker
+  (`store_character_portrait`) then requires the actor still linked to that
+  page in that campaign and the page still without a picture, and passes the
+  bytes through `image_service.stage_picture` (sniffed type, pixel cap, decode
+  and re-encode, metadata stripped) and the same claim as a fetched portrait.
+- **Marking:** the page's `image_source_url` is the address the server built
+  from the paired origin, as for a fetch, so `foundry_sheets._from_foundry`
+  still recognises the picture as Foundry's and never sends it back.
+- **Never logged:** the address, the bytes or a name; only the outcome and
+  the module's reason.

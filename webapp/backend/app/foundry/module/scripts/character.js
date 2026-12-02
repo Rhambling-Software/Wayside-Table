@@ -287,6 +287,10 @@ export function createCharacters(deps) {
       clearTimeout(buildTimers.get(id));
       if (isHolder()) send({ type: "event", name: "character_gone", data: { id } });
     },
+    /** Whether the server asked for this actor to be watched (#1494). */
+    isWatched(id) {
+      return watched.has(id);
+    },
     /** This browser stopped being the holder, or the link ended. */
     reset() {
       clearAll();

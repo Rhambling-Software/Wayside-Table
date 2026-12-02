@@ -10,6 +10,7 @@ import { createLink, State } from "./link.js";
 import { createApplier, sceneEvent } from "./apply.js";
 import { createWhispers } from "./whispers.js";
 import { createMembers } from "./members.js";
+import { createPortraits, readPortraitInBrowser } from "./portrait.js";
 import { createCharacters } from "./character.js";
 import { createCharacterApplier, LOOKUP_PACKS, SUBCLASS_PACK } from "./sheets.js";
 import { LOOKUP_PACKS_5E } from "./sheets5e.js";
@@ -499,9 +500,23 @@ Hooks.once("ready", () => {
     log,
   });
 
+  // A linked character's portrait (#1494): read here, signed in and on
+  // Foundry's own origin, for a world whose pictures sit behind a sign-in.
+  const portraits = createPortraits({
+    getActor: (id) => game.actors.get(id) ?? null,
+    allowed: (id) =>
+      members.listed(id) || characters.isWatched(id) || Boolean(game.actors.get(id)?.flags?.["quest-board"]?.link),
+    origin: () => window.location.origin,
+    readPortrait: readPortraitInBrowser,
+    send: (frame) => link.send(frame),
+    isHolder: () => link?.isHolder === true,
+    log,
+  });
+
   function onRequest(frame) {
     if (characters.watch(frame)) return;
     if (play.request(frame)) return;
+    if (portraits.request(frame)) return;
     const reply = members.answer(frame);
     if (reply) link.send(reply);
   }
