@@ -22,6 +22,9 @@ class RecordingTestLive(BaseModel):
     elapsed_seconds: int = 0
     # ``{"speakers": [{name, seconds}], "silent": [name], "unlinked": n}``.
     heard: dict = {}
+    # The bot's check of the last minute (#1492 follow-up): most of what
+    # arrived couldn't be decoded. False from a bot that doesn't check.
+    audio_damaged: bool = False
 
 
 class RecordingTestOut(BaseModel):

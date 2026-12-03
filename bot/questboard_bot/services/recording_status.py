@@ -3,6 +3,7 @@
 import time
 from typing import Any
 
+from questboard_bot.utils import capture_health
 
 
 def unknown_speaker_label(user_id: int | str) -> str:
@@ -94,6 +95,8 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
             or unknown_speaker_label(member_id),
         })
 
+    audio_health = _audio_health(rec)
+
     test_id = getattr(rec, "test_id", None)
     if test_id is not None:
         # Test the bot (D124): ``test_id`` and **no** ``session_id``, so no
@@ -109,6 +112,7 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
             "speakers": speakers,
             "uncaptured_members": uncaptured_members,
             "announced_in": getattr(rec, "announced_in", None),
+            **audio_health,
         }
 
     return {
@@ -122,7 +126,31 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
         # be told — so a page opened after the fact still sees the warning,
         # not just the GM whose Start click got it.
         "announced_in": getattr(rec, "announced_in", None),
+        **audio_health,
     }
+
+
+def _audio_health(rec: Any) -> dict:
+    """``{"audio_health": {damaged, undecodable_ratio}}`` over the last minute,
+    or nothing when this recording cannot say (#1492 follow-up).
+
+    Additive on the wire: the backend passes the payload through, and a page
+    that does not know the key ignores it. Left out rather than reported
+    healthy when the sink or the tracker is missing, so an unknown never reads
+    as a clean bill.
+    """
+    live = getattr(rec, "live_health", None)
+    stats = getattr(getattr(rec, "sink", None), "packet_stats", None)
+    if not isinstance(live, capture_health.LiveHealth) or not callable(stats):
+        return {}
+    try:
+        receive = capture_health.receive_health(getattr(rec, "voice_client", None))
+        packet_stats = stats()
+        if not isinstance(packet_stats, dict):
+            return {}
+        return {"audio_health": live.check(packet_stats, receive)}
+    except Exception:  # noqa: BLE001 — the status tick must keep ticking
+        return {}
 
 
 def inactive_recording_status() -> dict:

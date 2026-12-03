@@ -59,6 +59,7 @@ from questboard_bot.services.recording_status import (
     unknown_speaker_label,
 )
 from questboard_bot import faces
+from questboard_bot.utils import capture_health
 from questboard_bot.services.redis_bus import publish_recording_status
 from questboard_bot.utils.audio import convert_to_whisper_wav, wrap_raw_as_wav
 from questboard_bot.utils.resample import Downsampler
@@ -85,6 +86,10 @@ HANDOFF_MARKER = ".handed-off"
 # then returns without marking anything. The sweep deleted all four an hour
 # later.
 RECORDING_MANIFEST = ".recording.json"
+#: The stop's verdict on whether the audio decoded (#1492 follow-up), beside
+#: the WAVs. Leading dot, like the manifest, so nothing globbing ``*.json``
+#: for speakers takes it for one.
+CAPTURE_HEALTH_FILE = ".capture-health.json"
 
 # Test the bot (D124, #824): a short recording attached to no session. Its
 # audio lives in {audio_temp}/tests/{test_id}/ — raw tracks and WAVs alike —
@@ -859,6 +864,15 @@ class PerUserPCMSink(voice_recv.AudioSink):
         """Dict of user_id → decoded speech bytes only, excluding silence."""
         return dict(self._speech_bytes)
 
+    def packet_stats(self) -> dict[int, list]:
+        """Dict of user_id → ``[packets, undecodable]`` (#1492 follow-up).
+
+        Packets are every one handed to the sink with audio in it, DTX
+        included; undecodable are those the Opus decoder refused. Copies, so
+        the caller can read them off the event loop's packet thread safely.
+        """
+        return {uid: [stats[0], stats[1]] for uid, stats in list(self._stats.items())}
+
 
 # ── /record start session picker ──────────────────────────────────────────────
 
@@ -1621,6 +1635,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         handed_off = False
         try:
             rec.sink.close(pad_to=float(duration_s))
+            health = _assess_capture(rec)
             speech = rec.sink.speech_bytes_written()
             silent_ids = {str(uid) for uid in (uncaptured_member_ids or [])}
             names: dict[str, str] = {}
@@ -1664,6 +1679,11 @@ class RecordingCog(commands.Cog, name="Recording"):
                     speakers=speakers,
                     silent=silent,
                     stopped_early=duration_s < (rec.test_seconds or 0) - 1,
+                    capture={
+                        "damaged": health["damaged"],
+                        "undecodable_ratio": health["undecodable_ratio"],
+                        "damaged_speakers": health["damaged_speakers"],
+                    },
                 )
                 handed_off = True
                 (test_dir / HANDOFF_MARKER).write_text(str(rec.test_id))
@@ -1864,6 +1884,10 @@ class RecordingCog(commands.Cog, name="Recording"):
             log.warning("Could not compute uncaptured members for guild %s: %s", guild_id, exc)
             uncaptured_member_ids = []
 
+        # The receive layer's counters live on the reader, which stopping
+        # tears down, so they are read first (#1492 follow-up).
+        rec.receive_at_stop = capture_health.receive_health(rec.voice_client)
+
         try:
             rec.voice_client.stop_listening()
         except Exception as exc:
@@ -1978,6 +2002,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         # are the same length and the duration invariant (#324) holds. Idempotent
         # — cleanup() normally closed them at stop, using the clock instead.
         rec.sink.close(pad_to=float(duration_s))
+        health = _assess_capture(rec)
 
         audio_files = rec.sink.audio_files
         # Tracks not yet accounted for. Entries leave as each one is converted
@@ -2135,6 +2160,10 @@ class RecordingCog(commands.Cog, name="Recording"):
             # ── Write speakers.json for backend attribution ───────────────────
             speakers_file = session_dir / "speakers.json"
             speakers_file.write_text(json.dumps(speakers, ensure_ascii=False))
+            # Beside the audio, for whoever looks into a bad transcript later:
+            # the counters say whether the audio was broken before Whisper
+            # ever saw it (#1492 follow-up). Counts and ids only, no names.
+            _write_capture_health(session_dir, health)
 
             log.info(
                 "Audio prepared: session=%s speakers=%d silent_dropped=%d "
@@ -2219,7 +2248,10 @@ class RecordingCog(commands.Cog, name="Recording"):
                 return
 
             await channel.send(
-                embed=faces.recording_saved(_label(rec), len(speakers), duration_s)
+                embed=faces.recording_saved(
+                    _label(rec), len(speakers), duration_s,
+                    damaged=_damaged_names(self.bot, rec, health),
+                )
             )
 
         except Exception as exc:
@@ -2266,6 +2298,59 @@ class RecordingCog(commands.Cog, name="Recording"):
                 _mark_conversion_incomplete(session_dir, speakers, duration_s)
 
 
+# ── Did the audio decode? (#1492 follow-up) ───────────────────────────────────
+
+
+def _assess_capture(rec: "_RecordingSession") -> dict:
+    """The stop's verdict on *rec*'s audio, logged once as CAPTURE_HEALTH.
+
+    Never raises: a diagnostic that broke the handoff would lose the very
+    recording it was meant to vouch for.
+    """
+    try:
+        stats = rec.sink.packet_stats()
+        health = capture_health.assess(stats, getattr(rec, "receive_at_stop", None))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Could not assess capture health: %s", exc)
+        return {
+            "packets": 0, "undecodable": 0, "undecodable_ratio": 0.0,
+            "damaged": False, "damaged_speakers": [], "speakers": {},
+        }
+    log_level = logging.WARNING if health["damaged"] else logging.INFO
+    log.log(
+        log_level,
+        "CAPTURE_HEALTH recording=%s packets=%d undecodable=%d ratio=%.3f "
+        "damaged=%s damaged_speakers=%s receive=%s",
+        rec.session_id or f"test:{rec.test_id}",
+        health["packets"], health["undecodable"], health["undecodable_ratio"],
+        health["damaged"], ",".join(health["damaged_speakers"]) or "-",
+        health.get("receive"),
+    )
+    return health
+
+
+def _write_capture_health(session_dir: Path, health: dict) -> None:
+    try:
+        (session_dir / CAPTURE_HEALTH_FILE).write_text(json.dumps(health))
+    except Exception as exc:  # noqa: BLE001 — best effort, like the log line
+        log.warning("Could not write %s: %s", CAPTURE_HEALTH_FILE, exc)
+
+
+def _damaged_names(bot, rec: "_RecordingSession", health: dict) -> list[str] | None:
+    """None when the audio was fine; else who it failed for, by name.
+
+    An empty list means the recording as a whole was damaged without any one
+    speaker standing out — what a failing receive layer looks like, since its
+    losses never reach a speaker's track.
+    """
+    if not health.get("damaged"):
+        return None
+    return [
+        _resolve_speaker_name(bot, rec.guild_id, uid)
+        for uid in health.get("damaged_speakers") or []
+    ]
+
+
 # ── Data class ─────────────────────────────────────────────────────────────────
 
 
@@ -2278,6 +2363,7 @@ class _RecordingSession:
         "voice_client", "sink", "text_channel", "audio_dir",
         "started_at", "started_utc", "auto_stop_handle", "announced_in",
         "test_id", "started_by", "test_seconds", "session_number",
+        "live_health", "receive_at_stop",
     )
 
     def __init__(
@@ -2329,6 +2415,11 @@ class _RecordingSession:
         # "Session 14" (D86), for every post about this recording (lane 10).
         # None from a backend that sent no number; the posts use the title.
         self.session_number = session_number
+        # Whether the audio is decoding (#1492 follow-up): the live check over
+        # the last minute, and the receive layer's counters read at the stop,
+        # before the reader is torn down.
+        self.live_health = capture_health.LiveHealth()
+        self.receive_at_stop: dict | None = None
 
 
 # ── The posts' pieces (lane 10) ───────────────────────────────────────────────

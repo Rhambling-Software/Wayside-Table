@@ -120,6 +120,10 @@ export function describe(live, sessionId, at = null, lost = false) {
     // before this only ever sent "channel" or "voice_chat" and an even older
     // one sends neither key at all, and both of those mean "no news either way".
     unannounced: isLive && live.announced_in === null,
+    // The bot's check of the last minute's audio (#1492): most of what
+    // arrived couldn't be decoded, so what is being saved isn't speech. Absent
+    // from an older bot, and absent means no news, not a clean bill.
+    garbled: isLive && live.audio_health?.damaged === true,
   };
 }
 

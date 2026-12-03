@@ -173,6 +173,31 @@ describe("the result", () => {
     expect(screen.getByText("Deleted when you close this.")).toBeInTheDocument();
   });
 
+  it("says when the test ran but the audio didn't decode (#1492)", async () => {
+    await reachResult({ ...DONE, heard: { speakers: [], silent: [], unlinked: 0, audio_damaged: true } });
+    expect(
+      await screen.findByRole("heading", { name: "The test ran, but the audio was garbled" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The audio isn’t coming through clearly")).toBeInTheDocument();
+  });
+
+  it("warns while it records when the audio isn't decoding (#1492)", async () => {
+    api.startRecordingTest.mockResolvedValue({ id: "t-4", keep: false, status: "recording", stages: {} });
+    api.fetchRecordingTest.mockResolvedValue({
+      id: "t-4",
+      keep: false,
+      status: "recording",
+      stages: {},
+      started_by_name: "Dana",
+      created_at: "2026-09-27T19:00:00Z",
+      live: { elapsed_seconds: 20, heard: {}, audio_damaged: true },
+    });
+    renderIt();
+    await userEvent.click(await screen.findByRole("button", { name: /Test the bot/ }));
+    expect(await screen.findByText("The audio isn’t coming through clearly")).toBeInTheDocument();
+    expect(screen.getByText(/Let the test finish/)).toBeInTheDocument();
+  });
+
   it("closing an unkept result deletes it", async () => {
     api.deleteRecordingTest.mockResolvedValue(undefined);
     await reachResult(DONE);

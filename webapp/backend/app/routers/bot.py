@@ -1719,6 +1719,9 @@ class RecordingTestHeard(BaseModel):
     speakers: list[dict] = Field(default_factory=list)
     # In the voice channel, never heard: ``{discord_user_id, name}``.
     silent: list[dict] = Field(default_factory=list)
+    # Whether the audio decoded (#1492 follow-up): ``{damaged,
+    # undecodable_ratio, damaged_speakers}``. Additive; an older bot omits it.
+    capture: dict | None = None
 
 
 class RecordingTestAudioRequest(BaseModel):
@@ -1790,6 +1793,7 @@ async def bot_recording_test_audio(
         silent=list(data.heard.silent),
         duration_seconds=data.duration_seconds,
         stopped_early=data.stopped_early,
+        capture=data.heard.capture,
     )
     await db.commit()
 

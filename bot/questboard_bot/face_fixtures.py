@@ -277,6 +277,14 @@ def specimens(
             linked=False,
         ),
         Specimen(
+            "saved-damaged", "#1492", "Handed over, but the audio didn't decode",
+            {**base},
+            lambda e: Post(
+                faces.recording_saved(label(e), 5, 3 * 3600 + 40 * 60, damaged=[GM])
+            ),
+            linked=False,
+        ),
+        Specimen(
             "limit", "EX-013", "Stopped at the limit",
             {**base},
             lambda e: Post(faces.limit_reached(label(e), 6)),

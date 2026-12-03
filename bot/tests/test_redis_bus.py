@@ -138,3 +138,28 @@ async def test_ensure_group_reraises_other_errors():
     redis.xgroup_create.side_effect = redis_exceptions.ResponseError("WRONGTYPE bad key")
     with pytest.raises(redis_exceptions.ResponseError):
         await _ensure_group(redis)
+
+
+# ── The consumer's read timeout (#1492 follow-up) ─────────────────────────────
+
+
+async def test_the_consumer_reads_longer_than_it_blocks():
+    """redis-py 8 defaults every client to a 5 s socket timeout, which also caps
+    a blocking XREADGROUP; the consumer's must outlast its own block or every
+    idle read times out and the bot sits in reconnect backoff."""
+    from unittest.mock import patch
+
+    from questboard_bot.services import redis_bus
+
+    bot = MagicMock()
+    bot.is_closed.side_effect = [False, False, True, True]
+    redis = _fake_redis()
+    redis.xreadgroup = AsyncMock(return_value=[])
+    redis.aclose = AsyncMock()
+
+    with patch.object(redis_bus.aioredis, "from_url", return_value=redis) as made:
+        await redis_bus.listen_for_bot_notifications(bot, "redis://redis:6379/0")
+
+    timeout = made.call_args.kwargs["socket_timeout"]
+    assert timeout is not None
+    assert timeout > redis_bus._BLOCK_MS / 1000

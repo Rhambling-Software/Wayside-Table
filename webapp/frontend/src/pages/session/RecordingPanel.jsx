@@ -177,6 +177,13 @@ export default function RecordingPanel({ session, onChanged, routed }) {
         </Banner>
       )}
 
+      {rec.garbled && (
+        <Banner kind="warn" title="The audio isn’t coming through clearly">
+          Most of the last minute couldn’t be decoded, so the transcript will be poor. Stop, then run Test the
+          bot before starting again.
+        </Banner>
+      )}
+
       {rec.lagging.length > 0 && (
         <Banner kind="warn" title={`${tracksOf(rec.lagging)} ${rec.lagging.length === 1 ? "is" : "are"} falling behind`}>
           About {behindBy(worst)} behind the others. The recording is still good; their lines may land late in

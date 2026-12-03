@@ -137,6 +137,12 @@ async def _test_or_404(
     return test
 
 
+def _audio_damaged(health) -> bool:
+    """The bot's live verdict on the audio (#1492 follow-up), strictly: only an
+    explicit ``damaged: true`` counts, so an older bot reads as no news."""
+    return isinstance(health, dict) and health.get("damaged") is True
+
+
 async def _out(
     db: AsyncSession,
     test: RecordingTest,
@@ -165,6 +171,7 @@ async def _out(
                     list(payload.get("speakers") or []),
                     list(payload.get("uncaptured_members") or []),
                 ),
+                audio_damaged=_audio_damaged(payload.get("audio_health")),
             )
         else:
             created = test.created_at

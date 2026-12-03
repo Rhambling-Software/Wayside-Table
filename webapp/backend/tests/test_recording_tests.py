@@ -456,6 +456,31 @@ async def test_while_it_records_the_page_hears_who_the_bot_hears(
     }
 
 
+async def test_while_it_records_the_page_hears_whether_the_audio_decodes(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """#1492 follow-up: the bot's live check passes through as one flag, and
+    only an explicit ``damaged: true`` sets it."""
+    await _bot_ready(db, campaign)
+    test = await _test(db, campaign, gm_user)
+    base = {"active": True, "test_id": str(test.id), "elapsed_seconds": 18}
+    url = f"/api/campaigns/{campaign.id}/recording-tests/{test.id}"
+
+    for health, expected in (
+        ({"damaged": True, "undecodable_ratio": 0.9}, True),
+        ({"damaged": False, "undecodable_ratio": 0.0}, False),
+        ({"damaged": "yes"}, False),
+        (None, False),
+    ):
+        live = dict(base)
+        if health is not None:
+            live["audio_health"] = health
+        with patch(CACHED, AsyncMock(return_value=live)):
+            resp = await gm_client.get(url)
+        assert resp.status_code == 200
+        assert resp.json()["live"]["audio_damaged"] is expected, health
+
+
 async def test_once_the_bot_stops_saying_so_it_reads_as_handing_over(
     gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
 ):
@@ -612,6 +637,59 @@ async def test_the_handoff_queues_the_run_and_stamps_the_stages(
     task, test_id = queued.await_args.args
     assert task.name == "app.tasks.reminder_tasks.process_recording_test"
     assert test_id == str(test.id)
+
+
+async def test_a_handoff_whose_audio_did_not_decode_is_flagged(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+    audio_root: Path,
+):
+    """#1492 follow-up: the bot's verdict rides on the handoff, and only the
+    flag is kept, never its per-speaker Discord ids."""
+    await _bot_ready(db, campaign)
+    await _member(db, campaign, gm_user, "d-dana", role=None)
+    test = await _test(db, campaign, gm_user)
+    folder = _handed_over(audio_root, test, {"d-dana": "Dana"})
+    body = _handoff_body(folder)
+    body["heard"]["capture"] = {
+        "damaged": True,
+        "undecodable_ratio": 0.41,
+        "damaged_speakers": ["d-dana"],
+    }
+
+    with patch("app.routers.bot.enqueue", AsyncMock()):
+        resp = await bot_client.post(
+            f"/api/bot/recording-tests/{test.id}/audio", json=body
+        )
+
+    assert resp.status_code == 202, resp.text
+    assert test.heard["audio_damaged"] is True
+    assert "d-dana" not in str(test.heard)
+
+
+async def test_a_clean_or_older_handoff_carries_no_flag(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+    audio_root: Path,
+):
+    await _bot_ready(db, campaign)
+    await _member(db, campaign, gm_user, "d-dana", role=None)
+    test = await _test(db, campaign, gm_user)
+    folder = _handed_over(audio_root, test, {"d-dana": "Dana"})
+    body = _handoff_body(folder)
+    body["heard"]["capture"] = {"damaged": False, "undecodable_ratio": 0.0}
+
+    with patch("app.routers.bot.enqueue", AsyncMock()):
+        resp = await bot_client.post(
+            f"/api/bot/recording-tests/{test.id}/audio", json=body
+        )
+
+    assert resp.status_code == 202, resp.text
+    assert "audio_damaged" not in test.heard
 
 
 async def test_the_handoff_takes_only_this_tests_folder(

@@ -1099,17 +1099,44 @@ def limit_reached(label: str, hours: int) -> discord.Embed:
     )
 
 
-def recording_saved(label: str, voices: int, duration_s) -> discord.Embed:
-    """EX-014: handed over — the one that matters, said plainly (D96)."""
+def recording_saved(
+    label: str, voices: int, duration_s, damaged: list[str] | None = None
+) -> discord.Embed:
+    """EX-014: handed over — the one that matters, said plainly (D96).
+
+    *damaged* is None when the audio decoded (#1492 follow-up). Otherwise the
+    post turns amber and says so while the table is still there: a list of the
+    people whose audio broke, or an empty list when it broke for the whole
+    recording rather than for anyone in particular.
+    """
     length = duration_phrase(duration_s)
     lead = voices_phrase(voices) + (f", {length}" if length else "")
+    fields = None
+    if damaged is not None:
+        fields = [("Check the audio", damaged_audio_sentence(damaged), True)]
     return face(
-        "good",
+        "good" if damaged is None else "warn",
         f"Recording saved{SEP}{label}",
         description=(
             f"{lead}. Quest Board has it, and the summary is posted here once the "
             "GM has approved it."
         ),
+        fields=fields,
+    )
+
+
+def damaged_audio_sentence(names: list[str]) -> str:
+    """Whose audio didn't come through, and what to do before next time."""
+    people = [plain_name(n) for n in names][:4]
+    if not people:
+        whose = "Much of this recording"
+    elif len(people) == 1:
+        whose = f"Much of {people[0]}'s audio"
+    else:
+        whose = f"Much of {', '.join(people[:-1])} and {people[-1]}'s audio"
+    return (
+        f"{whose} didn't come through clearly, so the transcript may be poor. "
+        "Run Test the bot before the next session."
     )
 
 

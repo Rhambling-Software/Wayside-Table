@@ -156,6 +156,27 @@ describe("while it records", () => {
     expect(screen.getByText("Tell the table it’s being recorded.")).toBeInTheDocument();
   });
 
+  it("warns when the audio isn't decoding (#1492)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({
+      ...LIVE,
+      audio_health: { damaged: true, undecodable_ratio: 0.4 },
+    });
+    renderPanel();
+    expect(await screen.findByText("The audio isn’t coming through clearly")).toBeInTheDocument();
+    expect(screen.getByText(/run Test the bot before starting again/)).toBeInTheDocument();
+  });
+
+  it("says nothing about the audio when it decodes or the bot doesn't check (#1492)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({
+      ...LIVE,
+      audio_health: { damaged: false, undecodable_ratio: 0 },
+    });
+    renderPanel();
+    await screen.findByText("Recording");
+    expect(screen.queryByText(/isn’t coming through clearly/)).not.toBeInTheDocument();
+    expect(describeLive(LIVE, "s-14").garbled).toBe(false);
+  });
+
   it("says nothing about the announcement when an older bot never mentioned it (D171)", async () => {
     renderPanel();
     await screen.findByText("Recording");

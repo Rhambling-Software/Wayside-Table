@@ -217,6 +217,11 @@ function TestRun({ campaignId, test, onClosed, isAdmin }) {
   const del = useAsync(() => deleteRecordingTest(campaignId, test.id));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const over = FINISHED_STATUSES.has(test.status);
+  // The bot's verdict on whether the audio decoded (#1492): live while it
+  // records, kept on `heard` once handed over. Only an explicit true counts.
+  const garbled = over
+    ? test.status === "done" && test.heard?.audio_damaged === true
+    : test.live?.audio_damaged === true;
 
   const close = useCallback(async () => {
     if (!test.keep) await deleteRecordingTest(campaignId, test.id);
@@ -227,7 +232,14 @@ function TestRun({ campaignId, test, onClosed, isAdmin }) {
     <Panel className="tbx">
       <div className="spread tbx__head">
         <h3>
-          <Icon name="record" /> {over ? (test.status === "done" ? "The test worked" : "The test stopped") : "Testing the bot"}
+          <Icon name="record" />{" "}
+          {over
+            ? test.status !== "done"
+              ? "The test stopped"
+              : garbled
+                ? "The test ran, but the audio was garbled"
+                : "The test worked"
+            : "Testing the bot"}
         </h3>
         <Chip kind={test.keep ? "on" : "default"}>{test.keep ? "Kept" : "Deleted when closed"}</Chip>
       </div>
@@ -243,6 +255,14 @@ function TestRun({ campaignId, test, onClosed, isAdmin }) {
       )}
 
       <Stages test={test} />
+
+      {garbled && (
+        <Banner kind="warn" title="The audio isn’t coming through clearly">
+          {over
+            ? "Much of what the bot received couldn’t be decoded, so a real session’s transcript would be poor. Try restarting the bot, then test again."
+            : "Most of the last minute couldn’t be decoded. Let the test finish; the result will say how bad it was."}
+        </Banner>
+      )}
 
       {!over && test.status === "recording" && (
         <div className="row-wrap">

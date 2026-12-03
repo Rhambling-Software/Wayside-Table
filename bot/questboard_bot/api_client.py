@@ -636,6 +636,7 @@ class QuestBoardClient:
         speakers: list[dict],
         silent: list[dict],
         stopped_early: bool = False,
+        capture: dict | None = None,
     ) -> dict:
         """Hand a Test the bot run's WAVs to the backend (D124, #824).
 
@@ -645,6 +646,9 @@ class QuestBoardClient:
         written, and *silent* ``{discord_user_id, name}`` for each person in the
         channel who was never heard. *stopped_early* says it was stopped
         before its time was up, so nobody having spoken yet is not a failure.
+        *capture* is whether the audio decoded (``damaged``,
+        ``undecodable_ratio``, ``damaged_speakers``; #1492 follow-up), sent as
+        ``heard.capture``: additive, and an older backend ignores it.
         Additive: a route of its own, so no
         contract bump. Raises :class:`QuestBoardApiError` on a refusal — 404
         when the GM has already closed the test.
@@ -656,7 +660,11 @@ class QuestBoardClient:
                 "guild_id": guild_id,
                 "duration_seconds": duration_seconds,
                 "stopped_early": bool(stopped_early),
-                "heard": {"speakers": list(speakers), "silent": list(silent)},
+                "heard": {
+                    "speakers": list(speakers),
+                    "silent": list(silent),
+                    **({"capture": dict(capture)} if capture is not None else {}),
+                },
             },
         )
         _raise_for_status(resp)

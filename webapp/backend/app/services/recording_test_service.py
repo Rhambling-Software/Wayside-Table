@@ -270,6 +270,7 @@ async def accept_handoff(
     silent: list[dict],
     duration_seconds: int,
     stopped_early: bool = False,
+    capture: dict | None = None,
     now: datetime | None = None,
 ) -> bool:
     """Take the bot's handoff: stamp the recording and the handoff, and say
@@ -279,6 +280,12 @@ async def accept_handoff(
     *silent* the people in the channel it never heard. With nobody to
     transcribe the run ends here: ``stopped`` when the GM stopped it early —
     nothing went wrong — and ``failed`` at recording otherwise.
+
+    *capture* is the bot's verdict on whether the audio decoded (#1492
+    follow-up). A damaged one is kept on ``heard`` as ``audio_damaged`` — the
+    flag only, never the bot's per-speaker ids — so the result can say the
+    test "worked" in the sense that every stage ran, and still warn that what
+    it heard was not speech. That is the failure Test the bot exists to catch.
     """
     now = now or datetime.now(timezone.utc)
     began = stage_started_at(test, TEST_RECORDING) or test.created_at
@@ -292,6 +299,8 @@ async def accept_handoff(
     handover = stage_started_at(test, TEST_HANDING_OVER) or ended
     stamp(test, TEST_HANDING_OVER, started=min(handover, ended), finished=now)
     test.heard = await describe_heard(db, test.campaign_id, speakers, silent)
+    if isinstance(capture, dict) and capture.get("damaged") is True:
+        test.heard = {**test.heard, "audio_damaged": True}
 
     if not speakers:
         stopped_early = bool(

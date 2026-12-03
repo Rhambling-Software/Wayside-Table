@@ -37,6 +37,16 @@ BOT_EVENTS_CONSUMER = "questboard-bot"
 # timeout we loop (checking bot.is_closed()) rather than block forever.
 _BLOCK_MS = 5000
 
+#: The consumer's read timeout: the block plus room for the reply (#1492
+#: follow-up). redis-py 8 gives every client a 5-second ``socket_timeout`` by
+#: default, where 5.x gave none, and a socket timeout also caps how long a
+#: blocking read may wait. With ``_BLOCK_MS`` at exactly 5 seconds every idle
+#: read raced the timeout, so from 5.1.0 the bot logged "Timeout reading from
+#: redis" and dropped into its reconnect backoff — up to 30 seconds in which
+#: no event (a recording start, a summary to post) was read. Kept finite so a
+#: Redis that hangs mid-reply is still noticed.
+_CONSUMER_SOCKET_TIMEOUT_S = _BLOCK_MS / 1000 + 10
+
 
 def recording_channel(guild_id: int | str) -> str:
     return f"recording:{guild_id}"
@@ -157,7 +167,11 @@ async def listen_for_bot_notifications(bot: Any, redis_url: str) -> None:
 
     retry_delay = 1.0
     while not bot.is_closed():
-        redis = aioredis.from_url(redis_url, decode_responses=True)
+        redis = aioredis.from_url(
+            redis_url,
+            decode_responses=True,
+            socket_timeout=_CONSUMER_SOCKET_TIMEOUT_S,
+        )
         try:
             await _ensure_group(redis)
             log.info(
