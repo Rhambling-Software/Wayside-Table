@@ -92,6 +92,7 @@ ROWS: dict[str, Row] = {
     "link_of": _helper("passes safe_url"),
     "duration_phrase": _helper("a number"),
     "voices_phrase": _helper("a number"),
+    "damaged_audio_sentence": _helper("names pass through plain_name; tested in test_capture_health"),
     "reminder_lead": _helper("fixed words"),
     "face": _helper("the shape; its link goes through safe_url, tested below"),
     "tone_of": _helper("reads a colour"),

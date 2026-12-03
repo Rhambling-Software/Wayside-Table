@@ -30,6 +30,7 @@ Nothing here touches audio or names. It is counters in, a small dict out.
 
 from __future__ import annotations
 
+import inspect
 import time
 from collections import deque
 from typing import Any, Callable
@@ -65,6 +66,10 @@ def receive_health(voice_client: Any) -> dict | None:
     try:
         counters = health()
     except Exception:  # noqa: BLE001 — a diagnostic must never break a recording
+        return None
+    if inspect.iscoroutine(counters):
+        # Not a reader we know: close it rather than leave it never awaited.
+        counters.close()
         return None
     return counters if isinstance(counters, dict) else None
 
