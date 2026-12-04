@@ -258,6 +258,18 @@ describe("You", () => {
     );
   });
 
+  it("says, before saving, that a new name replaces the old one everywhere (#1377)", async () => {
+    const user = userEvent.setup();
+    await open();
+    const section = document.getElementById("p-you");
+    expect(within(section).queryByText(/replaces the old one everywhere/)).not.toBeInTheDocument();
+    const name = within(section).getByLabelText("Display name");
+    await user.clear(name);
+    await user.type(name, "Dana W");
+    expect(within(section).getByText(/replaces the old one everywhere/)).toBeInTheDocument();
+    expect(within(section).getByText(/emails already sent keep the old name/)).toBeInTheDocument();
+  });
+
   it("says the server did not answer, and keeps what was typed", async () => {
     // SH-134, and deliberately not `SaveState`'s own failure wording: that one
     // promises the text is kept on this device, which this page does not do.

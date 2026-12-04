@@ -12,8 +12,15 @@ async def update_user(
     data: UserUpdate,
 ) -> User:
     """Apply only the provided profile fields to the user."""
+    old_name = user.effective_display_name
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(user, field, value)
+    new_name = user.effective_display_name
+    if new_name != old_name:
+        # Their old name must not outlive the change in their sessions (#1377).
+        from app.services import person_rename
+
+        await person_rename.rename_person(db, user, old_name, new_name)
     await db.commit()
     await db.refresh(user)
     return user

@@ -209,6 +209,14 @@ function YouSection({ user, refreshUser }) {
           value={form.display_name_override}
           onChange={set("display_name_override")}
         />
+        {/* #1377: a person's old name is never kept. Said before they save,
+            with the two copies Quest Board can't reach. */}
+        {form.display_name_override !== initial.display_name_override && (
+          <p className="form__hint" role="note">
+            Your new name replaces the old one everywhere in Quest Board, past transcripts and summaries
+            included. Posts the bot already made in Discord and emails already sent keep the old name.
+          </p>
+        )}
         <div className="stack-2">
           <Field
             label="Pronouns"

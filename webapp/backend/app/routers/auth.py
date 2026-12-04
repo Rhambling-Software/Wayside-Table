@@ -386,6 +386,7 @@ async def callback(
                 return _error_redirect(_DEAD_INVITE_SIGNUP_MESSAGE)
         else:
             # Existing user — refresh profile from provider
+            old_name = user.effective_display_name
             user.display_name = (
                 userinfo.get("name")
                 or userinfo.get("preferred_username")
@@ -396,6 +397,21 @@ async def callback(
             if userinfo.get("picture"):
                 user.avatar_url = userinfo["picture"]
             user.last_login_at = datetime.now(timezone.utc)
+            if user.effective_display_name != old_name:
+                # The provider renamed them: carry it into their past sessions
+                # (#1377). In a savepoint so a failure never blocks the login;
+                # the log line names no one.
+                from app.services import person_rename
+
+                try:
+                    async with db.begin_nested():
+                        await person_rename.rename_person(
+                            db, user, old_name, user.effective_display_name
+                        )
+                except Exception:
+                    logger.warning(
+                        "person_rename_failed", extra={"user_id": str(user.id)}
+                    )
 
         await db.commit()
         await db.refresh(user)
