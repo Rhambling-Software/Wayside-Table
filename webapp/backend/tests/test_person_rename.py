@@ -176,16 +176,21 @@ async def _all_text(db, session):
     return "\n".join(p for p in parts if p)
 
 
-async def test_rename_rewrites_every_store(db, tmp_path):
+async def test_rename_rewrites_every_store(db, tmp_path, monkeypatch):
+    # The audio folder must sit under the audio root, or the path guard skips it.
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "audio_temp_dir", str(tmp_path.parent))
     (tmp_path / "speakers.json").write_text(json.dumps({MINE: OLD, THEIRS: "Bob"}))
     person, session, run = await _seed(db, tmp_path)
+    session_id, run_id = session.id, run.id
 
     counts = await rename_person(db, person, OLD, NEW)
     await db.flush()
     db.expire_all()
 
     assert counts["segments"] == 2
-    session = await db.get(Session, session.id)
+    session = await db.get(Session, session_id)
     # Labels change; spoken words do not.
     assert session.transcript.splitlines() == [
         f"[00:00:01] {NEW}: I am {OLD} and Anne agrees",
@@ -215,7 +220,7 @@ async def test_rename_rewrites_every_store(db, tmp_path):
             )
         )
     ).startswith(NEW)
-    run = await db.get(SummarisationRun, run.id)
+    run = await db.get(SummarisationRun, run_id)
     assert run.speaker_legend[0]["label"] == NEW
     assert run.speaker_legend[0]["display_name"] == NEW
     assert run.speaker_legend[1]["label"] == "Bob"
@@ -462,6 +467,14 @@ async def _ambiguity_counts(db, prepare):
 async def test_prose_skipped_when_old_is_a_character_name(db):
     async def prepare(db, person, session, run):
         db.add(
+            CampaignMember(
+                campaign_id=session.campaign_id,
+                user_id=person.id,
+                role=MemberRole.player,
+            )
+        )
+        await db.flush()
+        db.add(
             CampaignCharacter(
                 campaign_id=session.campaign_id,
                 user_id=person.id,
@@ -546,24 +559,23 @@ async def test_highlights_facts_and_lore_cache(db):
         ]
     )
     await db.flush()
+    sid = session.id
     counts = await rename_person(db, person, OLD, NEW)
     db.expire_all()
     speakers = set(
         await db.scalars(
-            select(SessionHighlight.speaker).where(
-                SessionHighlight.session_id == session.id
-            )
+            select(SessionHighlight.speaker).where(SessionHighlight.session_id == sid)
         )
     )
     assert speakers == {NEW, "Bob"}
     fact = await db.scalar(
-        select(FactSuggestion).where(FactSuggestion.session_id == session.id)
+        select(FactSuggestion).where(FactSuggestion.session_id == sid)
     )
     assert fact.speaker == NEW
     assert fact.previous_row["speaker"] == NEW
     assert (
         await db.scalar(
-            select(LoreExtractCache).where(LoreExtractCache.session_id == session.id)
+            select(LoreExtractCache).where(LoreExtractCache.session_id == sid)
         )
         is None
     )
