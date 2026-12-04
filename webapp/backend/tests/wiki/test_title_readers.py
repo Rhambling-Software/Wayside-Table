@@ -185,9 +185,13 @@ PAGE_TITLES = {
         "a reveal's own title, as above, into the GM's export file (#830)",
     ),
     # Compared, matched or sorted; the result is never shown.
-    ("routers/search.py", "_wiki", "entry"): (
+    ("services/pronoun_context.py", "_former", "LoreEntry"): (
         1,
-        "compared with title_for's answer, to know the name is hidden",
+        "selected beside the table's title only to compare the two (#1377)",
+    ),
+    ("services/pronoun_context.py", "_former", "row"): (
+        1,
+        "compared with the table's title to leave out an unidentified item",
     ),
     ("services/lore_service.py", "list_lore_entries", "entry"): (
         1,
@@ -262,8 +266,9 @@ PAGE_TITLES = {
         "and a suggestion's draft is the GMs'",
     ),
     ("services/lore_service.py", "update_lore_entry", "entry"): (
-        4,
-        "the version snapshot, and the old title kept as an alias",
+        6,
+        "the version snapshot, and the old title kept as an alias or a former "
+        "name, matched exactly against the names already kept (#1377)",
     ),
     ("services/lore_service.py", "restore_lore_version", "version"): (
         1,
