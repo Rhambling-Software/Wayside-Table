@@ -10067,6 +10067,9 @@ async def list_name_styles(
 
 class NameDescribeRequest(NameStyleRef):
     name: str = Field(min_length=1, max_length=200)
+    # The pronouns the roll chose for this person (#1378), so the line is
+    # written with them.
+    pronouns: str | None = Field(default=None, max_length=120)
 
 
 @router.post("/{campaign_id}/names/describe")
@@ -10099,6 +10102,7 @@ async def describe_name(
             name=data.name.strip(),
             campaign_name=campaign.name if campaign is not None else "Quest Board",
             system=system_context,
+            pronouns=data.pronouns,
         )
     except Exception as exc:
         raise HTTPException(

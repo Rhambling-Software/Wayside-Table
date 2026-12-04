@@ -151,7 +151,7 @@ async def lore_context(
         # The page's own pronouns beside its name (#999). These are the GM's
         # tools and read each page as the GM does, so every page's are given,
         # like its text; a page with none set adds nothing.
-        pronouns = pronoun_context.clean(entry.pronouns)
+        pronouns = pronoun_context.pronoun_text(entry.pronouns)
         lines.append(
             f"- [{entry_type}] {entry.title}"
             + (f" ({pronouns})" if pronouns else "")
@@ -334,6 +334,18 @@ async def run_tool(
         return await tool.runner(db, campaign, params, llm_cfg)
 
     context_text = await build_context(db, tool, campaign, params)
+    # Whose pronouns the model is told (#1378): the campaign's characters and
+    # players, and the wiki's people the context or the GM's own words name.
+    # Table-wide pages only, as everywhere else; never the reason a run fails.
+    asked = " ".join(str(v) for v in params.values() if isinstance(v, str))
+    pronoun_notes = await pronoun_context.notes(
+        db,
+        getattr(campaign, "id", None),
+        world_text=f"{context_text}\n{asked}",
+        context=f"workbench tool={tool.tool_id}",
+    )
+    if pronoun_notes:
+        context_text = pronoun_notes.rstrip() + ("\n\n" + context_text).rstrip()
     system_prompt = (
         tool.system_prompt(params)
         if callable(tool.system_prompt)
@@ -1377,7 +1389,9 @@ _INSTANT_NPC_SYSTEM_PROMPT = (
     "pronouns, an occupation, a want (what they are after right now), a secret "
     "(something they are hiding), and a voice cue (a one-line note on how to "
     "perform them at the table). Make them distinct from one another and "
-    "consistent with the supplied campaign context. "
+    "consistent with the supplied campaign context. When the prompt gives "
+    "pronouns for the NPCs, use exactly those, in order, and write them in "
+    "the pronouns field as given. "
     # #1376's data review: an identity is never the hidden thing.
     "Being transgender or nonbinary is never an NPC's secret, a rumour, a "
     "twist or a joke. "
@@ -1396,6 +1410,25 @@ class InstantNpcParams(BaseModel):
     """
 
     count: int = Field(default=5, ge=1, le=10)
+
+
+async def _instant_npc_pronouns_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    """The pronouns the NPCs of this run are given, rolled from the campaign's
+    mix (#1378, D378), one per NPC, in order. The model never invents them."""
+    import random
+
+    from app.names.pronouns import parse_mix, roll
+
+    # campaign_service.pronoun_mix_of, without needing a whole campaign row.
+    mix = parse_mix(getattr(campaign, "pronoun_mix", None))
+    rng = random.Random()
+    count = params.get("count", 5)
+    rolled = [roll(mix, rng).label for _ in range(count)]
+    return "Pronouns for the NPCs, in order, one each:\n" + "\n".join(
+        f"{i}. {label}" for i, label in enumerate(rolled, 1)
+    )
 
 
 def _build_instant_npc_prompt(params: dict, context_text: str) -> str:
@@ -1911,7 +1944,7 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
         tool_id="instant_npc",
         input_model=InstantNpcParams,
         system_prompt=_INSTANT_NPC_SYSTEM_PROMPT,
-        context_builders=(campaign_context,),
+        context_builders=(campaign_context, _instant_npc_pronouns_context),
         build_prompt=_build_instant_npc_prompt,
         parse_output=_parse_instant_npc_output,
         # Small batch JSON — safe inline as the cold-pool fallback; the pool is

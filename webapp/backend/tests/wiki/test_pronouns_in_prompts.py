@@ -201,13 +201,27 @@ async def test_players_and_characters_are_listed_apart_each_with_their_own(db, w
     # Marcus is he/him and plays Wren Halloway, who is she/her (#653). Each
     # is under its own heading with its own pronouns, and the character's
     # line names its player without the player's pronouns beside it.
-    assert "- Marcus: he/him" in sections[PLAYERS_HEADING]
-    assert "- Wren Halloway: she/her (played by Marcus)" in sections[CHARACTERS_HEADING]
-    assert "- Priya: she/her" in sections[PLAYERS_HEADING]
-    assert "- Ossian Vale: he/him (played by Priya)" in sections[CHARACTERS_HEADING]
-    assert "- Dana: she/her (the GM)" in sections[PLAYERS_HEADING]
+    assert "- Marcus: he/him (he, him, his, his, himself)" in sections[PLAYERS_HEADING]
+    assert (
+        "- Wren Halloway: she/her (she, her, her, hers, herself) (played by Marcus)"
+        in sections[CHARACTERS_HEADING]
+    )
+    assert (
+        "- Priya: she/her (she, her, her, hers, herself)" in sections[PLAYERS_HEADING]
+    )
+    assert (
+        "- Ossian Vale: he/him (he, him, his, his, himself) (played by Priya)"
+        in sections[CHARACTERS_HEADING]
+    )
+    assert (
+        "- Dana: she/her (she, her, her, hers, herself) (the GM)"
+        in sections[PLAYERS_HEADING]
+    )
     # A character the player isn't playing now is still one the legend names.
-    assert "- Nix Tallow: they/them (played by Ines)" in sections[CHARACTERS_HEADING]
+    assert (
+        "- Nix Tallow: they/them (they, them, their, theirs, themselves) (played by Ines)"
+        in sections[CHARACTERS_HEADING]
+    )
     # No name is under the other kind's heading.
     assert not [line for line in sections[PLAYERS_HEADING] if "Wren" in line]
     assert not [line for line in sections[CHARACTERS_HEADING] if "- Marcus" in line]
@@ -242,7 +256,10 @@ async def test_the_wikis_people_are_those_the_table_reads_and_the_text_names(db,
     listed = _sections(block)[WORLD_HEADING]
 
     # Named in the transcript ("Captain Ilse"), on a page everyone reads.
-    assert "- Captain Ilse Varn: they/them" in listed
+    assert (
+        "- Captain Ilse Varn: they/them (they, them, their, theirs, themselves)"
+        in listed
+    )
     # Not named in it.
     assert "Hesper" not in block
     # Named, but the page is the GMs': a recap is read by players.
@@ -364,8 +381,11 @@ async def test_a_speaker_is_named_as_the_transcript_names_them(db, world):
     block = await _block(db, world, identities=identities)
     players = _sections(block)[PLAYERS_HEADING]
     # Tonight's speakers lead.
-    assert players[0] == "- nessie: they/them"
-    assert "- Nix Tallow: they/them (played by nessie)" in block
+    assert players[0] == "- nessie: they/them (they, them, their, theirs, themselves)"
+    assert (
+        "- Nix Tallow: they/them (they, them, their, theirs, themselves) (played by nessie)"
+        in block
+    )
     assert "guest" not in block
 
 
@@ -400,7 +420,7 @@ async def test_a_failed_read_costs_the_block_not_the_prompt(db, world, caplog):
     # The session still works, and no name reached the log.
     assert "Marcus" not in caplog.text
     assert "he/him" not in caplog.text
-    assert "- Marcus: he/him" in await _block(db, world)
+    assert "- Marcus: he/him (he, him, his, his, himself)" in await _block(db, world)
 
 
 async def test_the_log_line_counts_and_names_nobody(db, world, caplog):
@@ -448,9 +468,15 @@ BEAT = {
 
 def _assert_the_block(prompt: str) -> None:
     sections = _sections(prompt)
-    assert "- Marcus: he/him" in sections[PLAYERS_HEADING]
-    assert "- Wren Halloway: she/her (played by Marcus)" in sections[CHARACTERS_HEADING]
-    assert "- Captain Ilse Varn: they/them" in sections[WORLD_HEADING]
+    assert "- Marcus: he/him (he, him, his, his, himself)" in sections[PLAYERS_HEADING]
+    assert (
+        "- Wren Halloway: she/her (she, her, her, hers, herself) (played by Marcus)"
+        in sections[CHARACTERS_HEADING]
+    )
+    assert (
+        "- Captain Ilse Varn: they/them (they, them, their, theirs, themselves)"
+        in sections[WORLD_HEADING]
+    )
     assert "- The hooded stranger: it/its" in sections[WORLD_HEADING]
     assert INSTRUCTION in prompt
     assert "Tomás" not in prompt
@@ -620,7 +646,10 @@ async def test_a_recompose_reads_them_again_and_stores_none(db, world):
     header = compose.await_args.kwargs["header"]
     sections = _sections(header)
     assert "- Marcus: they/he" in sections[PLAYERS_HEADING]
-    assert "- Wren Halloway: she/her (played by Marcus)" in sections[CHARACTERS_HEADING]
+    assert (
+        "- Wren Halloway: she/her (she, her, her, hers, herself) (played by Marcus)"
+        in sections[CHARACTERS_HEADING]
+    )
     assert "- The hooded stranger: it/its" in sections[WORLD_HEADING]
     assert INSTRUCTION in header
 
@@ -644,14 +673,17 @@ async def test_the_single_pass_suggestions_prompt_is_told(db, world):
 
     prompt = prompts[0]
     sections = _sections(prompt)
-    assert "- Marcus: he/him" in sections[PLAYERS_HEADING]
-    assert "- Wren Halloway: she/her (played by Marcus)" in sections[CHARACTERS_HEADING]
+    assert "- Marcus: he/him (he, him, his, his, himself)" in sections[PLAYERS_HEADING]
+    assert (
+        "- Wren Halloway: she/her (she, her, her, hers, herself) (played by Marcus)"
+        in sections[CHARACTERS_HEADING]
+    )
     assert INSTRUCTION in prompt
     # The wiki's people carry theirs on their own entries, once.
     assert WORLD_HEADING not in sections
     assert (
         f"ID: {pages['ilse'].id}\nType: npc\nTitle: Captain Ilse Varn\n"
-        "Pronouns: they/them\nBody: " in prompt
+        "Pronouns: they/them (they, them, their, theirs, themselves)\nBody: " in prompt
     )
     assert "Title: The hooded stranger\nPronouns: it/its\n" in prompt
     assert "Vess the Betrayer" not in prompt
@@ -780,7 +812,7 @@ def test_the_match_task_gives_each_page_its_own_and_the_characters(
     # No transcript in this prompt, so no player is named to it.
     assert asked["players"] is False
     assert '"title": "Captain Ilse Varn"' in prompt
-    assert '"pronouns": "they/them"' in prompt
+    assert '"pronouns": "they/them (they, them, their, theirs, themselves)"' in prompt
     assert '"title": "The hooded stranger"' in prompt
     assert '"pronouns": "it/its"' in prompt
     assert "Vess the Betrayer" not in prompt
@@ -823,11 +855,17 @@ async def test_ask_is_told_the_characters_and_each_pages_own(db, world, bot_clie
     # and no player's.
     assert PLAYERS_HEADING not in sections
     assert "he/him" not in prompt.replace("Ossian Vale: he/him", "")
-    assert "- Wren Halloway: she/her (played by Marcus)" in sections[CHARACTERS_HEADING]
+    assert (
+        "- Wren Halloway: she/her (she, her, her, hers, herself) (played by Marcus)"
+        in sections[CHARACTERS_HEADING]
+    )
     assert INSTRUCTION in prompt
-    assert "[NPC] Captain Ilse Varn (they/them)\n" in prompt
+    assert (
+        "[NPC] Captain Ilse Varn (they/them (they, them, their, theirs, themselves))\n"
+        in prompt
+    )
     assert "[NPC] The hooded stranger (it/its)\n" in prompt
-    assert "[NPC] Hesper Coyle (she/her)\n" in prompt
+    assert "[NPC] Hesper Coyle (she/her (she, her, her, hers, herself))\n" in prompt
     assert "Vess the Betrayer" not in prompt
     # The GMs' page is not in /ask at all.
     assert "Varrick" not in prompt
@@ -862,7 +900,7 @@ async def test_the_draft_tools_are_told_the_pages_own(api, world, db):
     )
     db.add(proposal)
     await db.flush()
-    line = "Pronouns of Captain Ilse Varn: they/them."
+    line = "Pronouns of Captain Ilse Varn: they/them (they, them, their, theirs, themselves)."
     starts = (
         lambda: draft_service.start_rephrase_draft(
             db, page, directives=None, requested_by=None
@@ -906,7 +944,10 @@ async def test_a_direct_approval_merge_is_told_the_pages_own(api, world, db):
     prompts, model = _capture("Captain Ilse Varn runs the Amber Gull.")
     with patch.object(audio_service, "generate_structured_text", new=model):
         await lore_service.approve_lore_proposal(db, proposal, llm_cfg=FAKE_LLM)
-    assert "Pronouns of Captain Ilse Varn: they/them." in prompts[0]
+    assert (
+        "Pronouns of Captain Ilse Varn: they/them (they, them, their, theirs, themselves)."
+        in prompts[0]
+    )
 
 
 async def test_a_page_with_none_adds_nothing_to_a_draft_prompt(api, world, db):
@@ -958,7 +999,7 @@ async def test_the_one_line_page_summary_is_told(api, world, db, same_task_sessi
     ), patch.object(audio_service, "generate_structured_text", new=model):
         await reminder_tasks._generate_lore_entry_summary_async(created["id"])
     assert (
-        "Title: Captain Ilse Varn\n\nPronouns of Captain Ilse Varn: they/them. "
+        "Title: Captain Ilse Varn\n\nPronouns of Captain Ilse Varn: they/them (they, them, their, theirs, themselves). "
         in prompts[-1]
     )
 
@@ -966,7 +1007,10 @@ async def test_the_one_line_page_summary_is_told(api, world, db, same_task_sessi
 async def test_the_gms_prep_tools_read_each_pages_own(db, world):
     await _wiki_people(db, world)
     context = await generation_service.lore_context(db, world.campaign.id)
-    assert "- [npc] Captain Ilse Varn (they/them): " in context
+    assert (
+        "- [npc] Captain Ilse Varn (they/them (they, them, their, theirs, themselves)): "
+        in context
+    )
     # A GM's tool reads every page as the GM does, the GMs' own included.
-    assert "- [npc] Lord Varrick (he/him): " in context
+    assert "- [npc] Lord Varrick (he/him (he, him, his, his, himself)): " in context
     assert "- [npc] Amber Gull: " in context

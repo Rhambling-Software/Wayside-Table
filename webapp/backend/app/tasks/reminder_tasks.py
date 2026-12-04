@@ -8246,12 +8246,23 @@ async def _generate_session_title_suggestions_async(
     context = "\n\n".join(context_parts)
 
     try:
+        from app.services import pronoun_context
         from app.services.audio_service import generate_session_titles
 
+        # The characters', and the wiki's people the context names (#1378).
+        # No player is in this text, so none is listed. Never raises.
+        title_pronouns = await pronoun_context.notes(
+            db,
+            campaign.id,
+            players=False,
+            world_text=context,
+            context=f"title suggestions campaign={campaign.id}",
+        )
         suggestions = await generate_session_titles(
             context,
             llm_cfg,
             count=_SESSION_TITLE_SUGGESTION_COUNT,
+            pronoun_notes=title_pronouns,
         )
     except Exception as exc:
         # Return early without writing anything on failure — a transient

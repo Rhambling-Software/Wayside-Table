@@ -6387,6 +6387,7 @@ async def generate_session_titles(
     target: LLMConfig,
     *,
     count: int = 3,
+    pronoun_notes: str = "",
 ) -> list[dict]:
     """Generate candidate next-session titles with descriptions from *context*.
 
@@ -6400,6 +6401,9 @@ async def generate_session_titles(
     title (case-insensitive) and capped at ``count``. Accepts both
     plain-string and ``{title, description}`` items from the model.
 
+    *pronoun_notes* is ``pronoun_context.notes`` (#1378): who the context
+    names and the pronouns they gave, so a description does not misgender.
+
     Defensive by design: returns ``[]`` on any LLM call failure, malformed
     JSON, or empty result — never raises. Both the #23 background task and
     #191's future endpoint want graceful degradation rather than a crash.
@@ -6410,7 +6414,8 @@ async def generate_session_titles(
 
     prompt = (
         f"Campaign context:\n{context}\n\n"
-        f"Suggest {count} distinct next-session titles as JSON now."
+        + (pronoun_notes.strip() + "\n\n" if pronoun_notes.strip() else "")
+        + f"Suggest {count} distinct next-session titles as JSON now."
     )
 
     try:
@@ -6783,7 +6788,7 @@ async def answer_question(
         lore_lines = []
         for e in used_lore:
             body = truncate(e.get("body"), _ASK_LORE_BODY_CHARS)
-            pronouns = pronoun_context.clean(e.get("pronouns"))
+            pronouns = pronoun_context.pronoun_text(e.get("pronouns"))
             lore_lines.append(
                 f"[{e['type'].upper()}] {e['title']}"
                 + (f" ({pronouns})" if pronouns else "")

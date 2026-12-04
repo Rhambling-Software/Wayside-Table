@@ -46,6 +46,14 @@ from typing import Iterable, Mapping
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.names.pronouns import (
+    HE,
+    MAX_FORM_CHARS,
+    SHE,
+    THEY,
+    PronounSet,
+)
+
 log = logging.getLogger(__name__)
 
 #: Line caps. A table has a handful of players; forty is what the wiki
@@ -59,6 +67,9 @@ MAX_WORLD = 40
 #: and no longer than this.
 MAX_NAME_CHARS = 80
 MAX_PRONOUN_CHARS = 60
+#: A parsed five-form set is never cut: five forms of MAX_FORM_CHARS and four
+#: slashes (#1378).
+MAX_PARSED_PRONOUN_CHARS = 5 * MAX_FORM_CHARS + 4
 
 #: Pages read before the "is it named in the text" filter. A safety valve, not
 #: a ranking.
@@ -102,6 +113,63 @@ def clean(value: object, limit: int = MAX_PRONOUN_CHARS) -> str:
     if value is None:
         return ""
     return " ".join(str(value).split())[:limit].strip()
+
+
+#: The short labels a person types for a known set, lower-case with no spaces,
+#: and the sets each one means (more than one for a mixed label).
+_KNOWN_LABELS: dict[str, tuple[PronounSet, ...]] = {
+    "she/her": (SHE,),
+    "she/her/hers": (SHE,),
+    "he/him": (HE,),
+    "he/him/his": (HE,),
+    "they/them": (THEY,),
+    "they/them/theirs": (THEY,),
+    "she/they": (SHE, THEY),
+    "he/they": (HE, THEY),
+    "he/she": (HE, SHE),
+    "she/he": (SHE, HE),
+}
+_FORM_RE = re.compile(r"^[^\W\d_][\w'\u2019-]*$")
+
+
+def parse_pronouns(value: object) -> tuple[str, tuple[PronounSet, ...]] | None:
+    """``(label, sets)`` for a pronoun string that is a known short label or a
+    slash-separated set of five forms, or ``None`` for anything else ("any",
+    "ask me", ``he/him`` typed with a note). Case and spaces are ignored."""
+    text = "".join(str(value or "").split()).lower()
+    if not text:
+        return None
+    known = _KNOWN_LABELS.get(text)
+    if known is not None:
+        return text, known
+    parts = text.split("/")
+    if len(parts) == 5 and all(
+        len(p) <= MAX_FORM_CHARS and _FORM_RE.match(p) for p in parts
+    ):
+        return text, (PronounSet(*parts),)
+    return None
+
+
+def pronoun_text(value: object) -> str:
+    """A person's pronouns as a prompt writes them (#1378), or ``""``.
+
+    A set that parses is written with its five forms, so no model has to guess
+    one: ``they/them (they, them, their, theirs, themselves)``; a mixed set
+    says both are right: ``she/they (she or they, her or them, ...)``. Anything
+    else ("any", "ask me") is passed through cleaned and clipped, under the
+    block's instruction not to guess."""
+    parsed = parse_pronouns(value)
+    if parsed is None and isinstance(value, str) and value.rstrip().endswith(")"):
+        # Already written by this function (a prompt's own entry dict): write
+        # it again the same, never clipped to the unparsed limit.
+        parsed = parse_pronouns(value.split("(", 1)[0])
+    if parsed is None:
+        return clean(value)
+    label, sets = parsed
+    forms = [
+        " or ".join(dict.fromkeys(group)) for group in zip(*(s.forms for s in sets))
+    ]
+    return f"{label} ({', '.join(forms)})"
 
 
 @dataclass(frozen=True)
@@ -158,7 +226,7 @@ def of_page(title: str, pronouns: object) -> str:
     """One line for a prompt that is about a single page: its own pronouns,
     or ``""`` when it has none. *title* is the name the prompt already calls
     the page (``wiki_audience.table_title`` for an unidentified one)."""
-    given = clean(pronouns)
+    given = pronoun_text(pronouns)
     if not given:
         return ""
     return (
@@ -181,7 +249,7 @@ def page_pronouns(entry) -> str:
 
     if wiki_audience.page_audience(entry).kind != AUDIENCE_TABLE:
         return ""
-    return clean(getattr(entry, "pronouns", None))
+    return pronoun_text(getattr(entry, "pronouns", None))
 
 
 def page_field(entry) -> dict:
@@ -276,7 +344,7 @@ async def _world(
     candidates: list[tuple[str, str]] = []
     for row in rows:
         title = clean(row.name, MAX_NAME_CHARS)
-        pronouns = clean(row.pronouns)
+        pronouns = pronoun_text(row.pronouns)
         if not title or not pronouns:
             continue
         # A character's own page repeats the character's line.
@@ -374,7 +442,7 @@ async def load(
     if players:
         rows = []
         for person in roster.people.values():
-            pronouns, name = clean(person.pronouns), called(person.user_id)
+            pronouns, name = pronoun_text(person.pronouns), called(person.user_id)
             if pronouns and name:
                 rows.append(
                     (
@@ -399,7 +467,7 @@ async def load(
     if characters:
         rows = []
         for character in roster.characters.values():
-            pronouns = clean(character.pronouns)
+            pronouns = pronoun_text(character.pronouns)
             name = clean(character.name, MAX_NAME_CHARS)
             # A character belongs to a member; one whose member is gone is
             # gone with them (the foreign key cascades), so this is a guard.

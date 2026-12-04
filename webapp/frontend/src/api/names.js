@@ -29,8 +29,10 @@ export async function makeNameSet(campaignId, sessionId, { kind, style }) {
 }
 
 /** One line about a chosen name. Answers 409 when the campaign has no AI. */
-export const describeName = (campaignId, { kind, style, name }) =>
+export const describeName = (campaignId, { kind, style, name, pronouns }) =>
   request(`/api/campaigns/${campaignId}/names/describe`, {
     method: "POST",
-    body: JSON.stringify({ kind, style, name }),
+    // The pronouns the roll chose, when it chose some (#1378), so the line
+    // is written with them.
+    body: JSON.stringify(pronouns ? { kind, style, name, pronouns } : { kind, style, name }),
   });

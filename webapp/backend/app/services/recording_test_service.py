@@ -93,7 +93,8 @@ SUMMARY_EMPTY = "The summary came back empty."
 SUMMARY_SYSTEM_PROMPT = (
     "You summarise a short test recording made in a tabletop roleplaying "
     "group's voice channel. Write two or three plain sentences saying what "
-    "was said and by whom. Use only what the transcript says; invent nothing."
+    "was said and by whom. Use only what the transcript says; invent nothing. "
+    "If pronouns are given for people, use them."
 )
 
 
@@ -678,9 +679,22 @@ async def _run(db: AsyncSession, test: RecordingTest, progress: dict) -> None:
         # ── Summarising ──────────────────────────────────────────────────────
         if llm_cfg is None:
             raise _Failed(TEST_SUMMARISING, await not_set_up(db, campaign_id, "llm"))
+        # The pronouns of the people in this recording (#1378). Read now and
+        # kept nowhere; never raises. This summary is the GM's, and no player
+        # is shown a test.
+        from app.services import pronoun_context
+
+        pronoun_notes = await pronoun_context.notes(
+            db,
+            campaign_id,
+            world_text=transcript,
+            identities=identities,
+            context=context,
+        )
         prompt = (
             f"Campaign: {campaign.name if campaign is not None else 'Quest Board'}\n\n"
-            f"Transcript:\n{transcript}"
+            + pronoun_notes
+            + f"Transcript:\n{transcript}"
         )
         try:
             with meter_scope(meter):

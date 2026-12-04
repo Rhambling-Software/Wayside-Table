@@ -22,7 +22,8 @@ _DESCRIBE_SYSTEM_PROMPT = (
     "You write one short line of description for a name in a tabletop RPG "
     'campaign. Return only JSON shaped like {"description": "..."}. The line is '
     "a single sentence, concrete and usable at the table, and fits the kind of "
-    "thing named. Do not repeat the name at the start and do not add commentary."
+    "thing named. Do not repeat the name at the start and do not add commentary. "
+    "If pronouns are given, use them for the person and guess nothing else."
 )
 _DESCRIBE_SCHEMA = {
     "type": "object",
@@ -104,9 +105,21 @@ async def draw(
 
 
 async def describe(
-    *, llm_cfg, kind: str, style: str, name: str, campaign_name: str, system: str | None
+    *,
+    llm_cfg,
+    kind: str,
+    style: str,
+    name: str,
+    campaign_name: str,
+    system: str | None,
+    pronouns: str | None = None,
 ) -> str:
-    """One line about a name, written by the campaign's own model."""
+    """One line about a name, written by the campaign's own model.
+
+    *pronouns* are the ones the roll chose for the person (#1378); the line is
+    written with them, never guessed from the name."""
+    from app.services import pronoun_context
+
     from app.services.llm_service import extract_json_object, generate_structured_text
 
     label = STYLES[style][0] if style in STYLES else style
@@ -116,7 +129,8 @@ async def describe(
         f"Kind of thing: {kind.replace('_', ' ')}\n"
         f"Style of name: {label}\n"
         f"Name: {name}\n"
-        "Write the one line.",
+        + (pronoun_context.of_page(name, pronouns) + "\n" if pronouns else "")
+        + "Write the one line.",
         llm_cfg,
         system_prompt=_DESCRIBE_SYSTEM_PROMPT,
         max_tokens=None,

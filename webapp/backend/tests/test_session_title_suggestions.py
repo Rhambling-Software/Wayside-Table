@@ -360,3 +360,39 @@ async def test_llm_failure_leaves_prior_suggestions_and_timestamp_untouched(
     await db.refresh(campaign)
     assert campaign.next_session_title_suggestions == prior_suggestions
     assert campaign.next_session_title_suggestions_generated_at == prior_generated_at
+
+
+async def test_the_task_gives_the_titles_the_characters_pronouns_block(
+    campaign: Campaign, db: AsyncSession, same_task_session, monkeypatch
+):
+    """#1378: no player is in the context, so none is listed; the pages the
+    context names are looked up from that very text."""
+    from app.services import pronoun_context
+    from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
+
+    asked: dict = {}
+
+    async def _notes(_db, campaign_id, **kw):
+        asked.update(kw, campaign_id=campaign_id)
+        return "THE BLOCK\n\n"
+
+    seen: dict = {}
+
+    async def _titles(context, *args, **kwargs):
+        seen.update(kwargs, context=context)
+        return []
+
+    monkeypatch.setattr(pronoun_context, "notes", _notes)
+    with (
+        patch(
+            "app.services.settings_service.get_llm_config",
+            new=AsyncMock(return_value=_target("http://llm.local", model="m")),
+        ),
+        patch("app.services.audio_service.generate_session_titles", new=_titles),
+    ):
+        await _generate_session_title_suggestions_async(str(campaign.id))
+
+    assert seen["pronoun_notes"] == "THE BLOCK\n\n"
+    assert asked["players"] is False
+    assert asked["campaign_id"] == campaign.id
+    assert asked["world_text"] == seen["context"]

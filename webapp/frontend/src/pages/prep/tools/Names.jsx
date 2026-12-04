@@ -51,7 +51,7 @@ function Name({ opt, kind, style, campaignId, sessionId, canDescribe, onDescript
   const describe = async () => {
     set("line", "busy");
     try {
-      const r = await describeName(campaignId, { kind, style, name: opt.name });
+      const r = await describeName(campaignId, { kind, style, name: opt.name, pronouns: opt.pronouns });
       if (r?.description) onDescription(opt.name, r.description);
       set("line", null);
     } catch (e) {

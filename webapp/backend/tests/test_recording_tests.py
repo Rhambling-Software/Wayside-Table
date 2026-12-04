@@ -920,6 +920,29 @@ async def test_a_run_transcribes_deletes_the_audio_summarises_and_tells_nobody(
     assert llm.await_args.kwargs["json_mode"] is False
 
 
+async def test_the_summary_prompt_carries_the_speakers_pronouns(
+    db: AsyncSession, campaign: Campaign, gm_user: User, audio_root: Path
+):
+    """#1378: a test's summary is told the pronouns of who was heard."""
+    await _member(db, campaign, gm_user, "d-dana", role=None)
+    gm_user.pronouns = "they/them"
+    await db.flush()
+    test = await _test(db, campaign, gm_user, status="transcribing")
+    _handed_over(audio_root, test, {"d-dana": "Dana"})
+
+    _asr, llm, _notify, _bot_event = await _run(
+        db,
+        test,
+        transcribe={"return_value": _segments(("d-dana", "GM", "Testing, one, two."))},
+    )
+
+    assert test.status == "done", test.error
+    prompt = llm.await_args.args[0]
+    assert "Pronouns, for the people who have given theirs:" in prompt
+    assert "they/them (they, them, their, theirs, themselves)" in prompt
+    assert prompt.index("they/them (they") < prompt.index("Transcript:")
+
+
 async def test_a_failed_summary_keeps_the_transcript_and_says_who_can_fix_it(
     db: AsyncSession, campaign: Campaign, gm_user: User, audio_root: Path
 ):
