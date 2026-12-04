@@ -137,6 +137,38 @@ async def test_renaming_back_to_an_old_name_removes_that_row(
     assert await _aliases(db, entry) == []
 
 
+async def test_a_rename_never_turns_a_former_name_back_into_an_alias(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """Only the GM's route on the name itself publishes a former name."""
+    entry = await _page(db, campaign, gm_user)
+    await lore_service.update_lore_entry(
+        db, entry, {"title": "Wren Vale"}, rename_kind="former"
+    )
+    rows = await _aliases(db, entry)
+    rows[0].audience = {"kind": "party"}
+    await lore_service.update_lore_entry(db, entry, {"title": "Wren Halloway"})
+    await lore_service.update_lore_entry(
+        db, entry, {"title": "Wren Vale"}, rename_kind="alias"
+    )
+    rows = await _aliases(db, entry)
+    assert [(r.alias, r.kind) for r in rows] == [("Wren Halloway", FORMER_KIND)]
+
+
+async def test_a_title_with_wildcards_matches_only_itself(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    entry = await _page(db, campaign, gm_user, "Wren_Halloway")
+    await lore_service.update_lore_entry(
+        db, entry, {"title": "Wren Vale"}, rename_kind="former"
+    )
+    await lore_service.update_lore_entry(
+        db, entry, {"title": "Wren% Quill"}, rename_kind="alias"
+    )
+    kinds = {r.alias: r.kind for r in await _aliases(db, entry)}
+    assert kinds == {"Wren_Halloway": FORMER_KIND, "Wren Vale": ALIAS_KIND}
+
+
 async def test_a_second_rename_turns_an_old_alias_into_a_former_name(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):

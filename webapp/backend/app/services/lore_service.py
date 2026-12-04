@@ -1496,14 +1496,24 @@ async def update_lore_entry(
         and mode != "none"
         and wiki_links.key(old_title) != wiki_links.key(entry.title)
     ):
+        # Exact, case-insensitive: ``ilike`` would read a title's own "%" or
+        # "_" as wildcards and match some other name.
         alias_exists = await db.scalar(
             select(LoreEntryAlias).where(
                 LoreEntryAlias.lore_entry_id == entry.id,
-                LoreEntryAlias.alias.ilike(old_title),
+                func.lower(LoreEntryAlias.alias) == old_title.lower(),
             )
         )
-        if alias_exists is not None and alias_exists.kind != mode:
-            alias_exists.kind = mode
+        # A rename only ever hides a name, never publishes one: an alias can
+        # become a former name, but a former name stays one (and keeps its
+        # audience) whatever the rename asked. Only the GM's own route on the
+        # name itself turns a former name back into an alias.
+        if (
+            alias_exists is not None
+            and alias_exists.kind == ALIAS_KIND
+            and mode == FORMER_KIND
+        ):
+            alias_exists.kind = FORMER_KIND
             alias_exists.audience = None
         if alias_exists is None:
             session_rows = (
