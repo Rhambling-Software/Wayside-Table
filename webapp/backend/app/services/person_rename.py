@@ -185,6 +185,42 @@ async def _ambiguous_in_campaign(
     return any(a and a.casefold() == folded for a in aliases)
 
 
+async def _someone_elses_name(
+    db: AsyncSession, campaign_id: uuid.UUID, user_id: uuid.UUID, old: str
+) -> bool:
+    """Whether *old* is another member's name or character in the campaign.
+
+    The label fallback has no track to prove whose line is whose, so it must
+    not run where the old name could be someone else's: otherwise anyone could
+    take another member's name for a moment and then rename "themselves",
+    rewriting that member's lines in older sessions.
+    """
+    folded = old.casefold()
+    others = (
+        await db.scalars(
+            select(User)
+            .join(CampaignMember, CampaignMember.user_id == User.id)
+            .where(
+                CampaignMember.campaign_id == campaign_id,
+                CampaignMember.user_id != user_id,
+            )
+        )
+    ).all()
+    for other in others:
+        for name in (other.effective_display_name, other.display_name):
+            if name and name.casefold() == folded:
+                return True
+    characters = (
+        await db.scalars(
+            select(CampaignCharacter.name).where(
+                CampaignCharacter.campaign_id == campaign_id,
+                CampaignCharacter.user_id != user_id,
+            )
+        )
+    ).all()
+    return any(n and n.casefold() == folded for n in characters)
+
+
 async def rename_person(
     db: AsyncSession, user: User, old_name: str, new_name: str
 ) -> dict[str, int]:
@@ -252,7 +288,7 @@ async def rename_person(
     fallback: set[uuid.UUID] = set()
     candidates = (
         await db.execute(
-            select(Session.id, Session.transcript)
+            select(Session.id, Session.transcript, Session.campaign_id)
             .join(CampaignMember, CampaignMember.campaign_id == Session.campaign_id)
             .where(
                 CampaignMember.user_id == user.id,
@@ -270,8 +306,16 @@ async def rename_person(
                 )
             ).all()
         )
-        for sid, text in candidates:
+        refused: dict[uuid.UUID, bool] = {}
+        for sid, text, campaign_id in candidates:
             if sid in have_rows or sid in fallback:
+                continue
+            if campaign_id not in refused:
+                refused[campaign_id] = await _someone_elses_name(
+                    db, campaign_id, user.id, old
+                )
+            if refused[campaign_id]:
+                bump("fallback_refused_other_member")
                 continue
             for label in _transcript_labels(text, old):
                 renamed = rename_label(label, old, new)
@@ -399,8 +443,13 @@ async def rename_person(
         legend = []
         touched = False
         for row in run.speaker_legend:
+            # Only this person's own legend rows: by Discord id, or, in a
+            # fallback session, a row with no owner id at all — never a row
+            # that names someone else's account.
+            owner = row.get("owner_id") if isinstance(row, dict) else None
             if isinstance(row, dict) and (
-                str(row.get("owner_id")) in owner_ids or run.session_id in fallback
+                str(owner) in owner_ids
+                or (run.session_id in fallback and not owner)
             ):
                 row = dict(row)
                 for key in ("label", "display_name"):

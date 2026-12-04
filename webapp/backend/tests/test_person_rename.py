@@ -345,6 +345,45 @@ async def test_session_without_segment_rows_is_renamed_by_label(db):
     ]
 
 
+async def test_fallback_refuses_another_members_name(db):
+    """Taking someone else's name for a moment and renaming away from it must
+    not rewrite their lines in sessions with no track to prove whose is whose."""
+    person, session, _ = await _seed(db)
+    db.add(
+        CampaignMember(
+            campaign_id=session.campaign_id, user_id=person.id, role=MemberRole.player
+        )
+    )
+    bob = User(
+        oidc_sub=f"ren-bob-{uuid.uuid4()}",
+        oidc_issuer="http://test-issuer",
+        display_name="Bob Realname",
+        email=f"ren-bob-{uuid.uuid4()}@test.example",
+    )
+    db.add(bob)
+    await db.flush()
+    db.add(
+        CampaignMember(
+            campaign_id=session.campaign_id, user_id=bob.id, role=MemberRole.player
+        )
+    )
+    old_session = Session(
+        campaign_id=session.campaign_id,
+        title="Old",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=person.id,
+        transcript="[00:00:01] Bob Realname: my own words",
+    )
+    db.add(old_session)
+    await db.flush()
+
+    counts = await rename_person(db, person, "Bob Realname", NEW)
+    await db.refresh(old_session)
+    assert old_session.transcript == "[00:00:01] Bob Realname: my own words"
+    assert counts.get("fallback_refused_other_member", 0) >= 1
+
+
 async def test_label_another_track_also_carries_is_not_renamed(db):
     person, session, _ = await _seed(db)
     db.add(
