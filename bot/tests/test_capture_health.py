@@ -198,12 +198,28 @@ def test_a_speakers_first_packets_are_not_judged(tmp_path):
     garbage = MagicMock()
     garbage.opus = b"\xff" * 40
     garbage.packet.ssrc = 1
-    for _ in range(capture_health.SETTLE_PACKETS):
+    class _Refuses:
+        """No libopus on the CI runner: a decoder that refuses everything."""
+
+        def decode(self, data, fec=False):
+            # OpusError's own __init__ asks libopus for the message.
+            raise discord.opus.OpusError.__new__(discord.opus.OpusError)
+
+        @staticmethod
+        def packet_get_nb_frames(data):
+            return 1
+
+        @staticmethod
+        def packet_get_samples_per_frame(data):
+            return 960
+
+    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _Refuses):
+        for _ in range(capture_health.SETTLE_PACKETS):
+            sink.write(user, garbage)
+        assert sink._stats[7][1] > 0  # the decoder did refuse them
+        assert sink.packet_stats()[7] == [0, 0]
         sink.write(user, garbage)
-    assert sink._stats[7][1] > 0  # the decoder did refuse them
-    assert sink.packet_stats()[7] == [0, 0]
-    sink.write(user, garbage)
-    assert sink.packet_stats()[7][0] == 1
+        assert sink.packet_stats()[7] == [1, 1]
     sink.close()
 
 
