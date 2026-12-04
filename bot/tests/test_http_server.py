@@ -423,7 +423,7 @@ async def test_record_start_without_a_channel_passes_none(client, mock_bot, body
     assert body["started"] is True
     assert body["announced_in"] == "voice_chat"
     cog.start_from_api.assert_awaited_once_with(
-        uuid.UUID(session_id), 777666555444333222, None
+        uuid.UUID(session_id), 777666555444333222, None, started_by=None, chime_on=None
     )
 
 
@@ -460,7 +460,11 @@ async def test_record_start_passes_a_real_channel_through(client, mock_bot):
 
     assert resp.status == 200
     cog.start_from_api.assert_awaited_once_with(
-        uuid.UUID(session_id), 777666555444333222, 999888777666555444
+        uuid.UUID(session_id),
+        777666555444333222,
+        999888777666555444,
+        started_by=None,
+        chime_on=None,
     )
 
 

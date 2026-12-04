@@ -141,6 +141,7 @@ SETTINGS_COPIED_FROM_TEMPLATE: tuple[str, ...] = (
     "journal_entry_enabled",
     "narrative_style",
     "transcription_language",
+    "recording_chime",
     "players_can_add_loot",
     "highlights_max_quotes",
     "highlights_in_discord",
@@ -307,6 +308,7 @@ async def to_campaign_response(
         # the edit form lost a GM's choice on the next save (#419; caught while
         # moving the test of it onto this builder for #644).
         transcription_language=campaign.transcription_language,
+        recording_chime=campaign.recording_chime,
         recap_in_reminder=campaign.recap_in_reminder,
         recording_start_window_minutes=campaign.recording_start_window_minutes,
         audio_retention_mode=campaign.audio_retention_mode,

@@ -41,7 +41,7 @@ _BLOCK_MS = 5000
 #: follow-up). redis-py 8 gives every client a 5-second ``socket_timeout`` by
 #: default, where 5.x gave none, and a socket timeout also caps how long a
 #: blocking read may wait. With ``_BLOCK_MS`` at exactly 5 seconds every idle
-#: read raced the timeout, so from 5.1.0 the bot logged "Timeout reading from
+#: read raced the timeout, so from 5.0.0 the bot logged "Timeout reading from
 #: redis" and dropped into its reconnect backoff — up to 30 seconds in which
 #: no event (a recording start, a summary to post) was read. Kept finite so a
 #: Redis that hangs mid-reply is still noticed.

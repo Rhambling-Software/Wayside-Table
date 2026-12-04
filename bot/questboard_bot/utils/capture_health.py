@@ -36,9 +36,18 @@ from collections import deque
 from typing import Any, Callable
 
 #: At or above this share of undecodable packets the audio is called damaged.
-#: Healthy recordings measure near zero; the failure that prompted this was
-#: 0.4. A tenth leaves room for a bad join or a reconnect without crying wolf.
-DAMAGED_RATIO = 0.10
+#: The failure that prompted this was 0.4. A healthy prod test on 2026-12-04
+#: lost about 0.1, all at the join, so the bar is a fifth, and the join itself
+#: is left out (``SETTLE_PACKETS``, ``SETTLE_SECONDS``).
+DAMAGED_RATIO = 0.20
+
+#: Each speaker's first packets are not judged: about three seconds, while the
+#: stream's encryption keys settle.
+SETTLE_PACKETS = 150
+
+#: The receive layer's counters are not per speaker, so its settling is left
+#: out by taking a baseline this long after the first live check.
+SETTLE_SECONDS = 5.0
 
 #: Fewer packets than this (about ten seconds of one person talking, at 50 a
 #: second) is too little to judge: the first seconds after a join are when DAVE
@@ -81,6 +90,18 @@ def _int(value: Any) -> int:
         return 0
 
 
+def settled_receive(receive: dict | None, baseline: dict | None) -> dict | None:
+    """*receive* less the counts already there at *baseline*, never below 0."""
+    if receive is None or not baseline:
+        return receive
+    return {
+        key: max(0, _int(value) - _int(baseline.get(key)))
+        if key in ("decrypt_ok", "crypto_errors", "key_resyncs", "dave_failures")
+        else value
+        for key, value in receive.items()
+    }
+
+
 def totals(sink_stats: dict[int, list], receive: dict | None) -> tuple[int, int]:
     """``(packets, undecodable)`` across the whole recording so far."""
     packets = sum(_int(s[0]) for s in sink_stats.values())
@@ -98,7 +119,9 @@ def _ratio(packets: int, undecodable: int) -> float:
     return (undecodable / packets) if packets else 0.0
 
 
-def assess(sink_stats: dict[int, list], receive: dict | None) -> dict:
+def assess(
+    sink_stats: dict[int, list], receive: dict | None, baseline: dict | None = None
+) -> dict:
     """The verdict on a whole recording, at its stop.
 
     ``damaged`` when the recording overall, or any one speaker with enough
@@ -111,6 +134,7 @@ def assess(sink_stats: dict[int, list], receive: dict | None) -> dict:
     on the wire) to their own counts; ``damaged_speakers`` lists the ids that
     crossed the line on their own.
     """
+    receive = settled_receive(receive, baseline)
     packets, undecodable = totals(sink_stats, receive)
     ratio = _ratio(packets, undecodable)
     speakers: dict[str, dict] = {}
@@ -149,9 +173,22 @@ class LiveHealth:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._samples: deque[tuple[float, int, int]] = deque()
+        self._started: float | None = None
+        #: The receive counters once the join has settled; :func:`assess`
+        #: subtracts them at the stop.
+        self.receive_baseline: dict | None = None
 
     def check(self, sink_stats: dict[int, list], receive: dict | None) -> dict:
         now = self._clock()
+        if self._started is None:
+            self._started = now
+        if (
+            self.receive_baseline is None
+            and receive is not None
+            and now - self._started >= SETTLE_SECONDS
+        ):
+            self.receive_baseline = dict(receive)
+        receive = settled_receive(receive, self.receive_baseline)
         packets, undecodable = totals(sink_stats, receive)
         self._samples.append((now, packets, undecodable))
         while len(self._samples) > 1 and now - self._samples[0][0] > LIVE_WINDOW_SECONDS:

@@ -277,6 +277,18 @@ def specimens(
             linked=False,
         ),
         Specimen(
+            "keys-late", "#1502", "Not hearing the voice channel yet",
+            {**base},
+            lambda e: Post(faces.cannot_hear_yet(label(e))),
+            linked=False,
+        ),
+        Specimen(
+            "audio-trouble", "#1502", "The audio stopped decoding",
+            {**base},
+            lambda e: Post(faces.audio_trouble(label(e))),
+            linked=False,
+        ),
+        Specimen(
             "saved-damaged", "#1492", "Handed over, but the audio didn't decode",
             {**base},
             lambda e: Post(

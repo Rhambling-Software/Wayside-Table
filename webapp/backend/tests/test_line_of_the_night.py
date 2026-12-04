@@ -624,3 +624,53 @@ async def test_import_accepts_a_file_without_the_line_or_the_setting(
     assert resp.status_code == 201
     new = await db.get(Campaign, uuid.UUID(resp.json()["id"]))
     assert new.line_of_the_night_mode == "gm"
+
+
+# ── The bot's chime switch (#1502) ──────────────────────────────────────────────
+
+
+async def test_the_chime_is_on_by_default_a_gm_turns_it_off_a_player_cannot(
+    acting, campaign_with_player, gm_user, player_user
+):
+    campaign = campaign_with_player
+    assert campaign.recording_chime is True
+    r = await acting(player_user).patch(
+        f"/api/campaigns/{campaign.id}", json={"recording_chime": False}
+    )
+    assert r.status_code == 403
+    r = await acting(gm_user).patch(
+        f"/api/campaigns/{campaign.id}", json={"recording_chime": False}
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["recording_chime"] is False
+
+
+async def test_the_chime_travels_in_an_export_and_an_older_file_imports_as_on(
+    acting, db, campaign, gm_user
+):
+    campaign.recording_chime = False
+    await db.flush()
+    client = acting(gm_user)
+    resp = await client.get(f"/api/campaigns/{campaign.id}/export")
+    z = zipfile.ZipFile(io.BytesIO(resp.content))
+    data = json.loads(z.read("data.json"))
+    assert data["campaign"]["recording_chime"] is False
+
+    async def _import(payload: bytes) -> Campaign:
+        r = import_answer(
+            await client.post(
+                "/api/campaigns/import",
+                files={"file": ("export.zip", payload, "application/zip")},
+            )
+        )
+        assert r.status_code == 201
+        return await db.get(Campaign, uuid.UUID(r.json()["id"]))
+
+    assert (await _import(resp.content)).recording_chime is False
+
+    del data["campaign"]["recording_chime"]
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as zo:
+        for name in z.namelist():
+            zo.writestr(name, json.dumps(data) if name == "data.json" else z.read(name))
+    assert (await _import(out.getvalue())).recording_chime is True

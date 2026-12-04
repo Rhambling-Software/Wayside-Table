@@ -358,6 +358,31 @@ describe("Recording · starting a recording (IS-440, D123)", () => {
     expect(api.updateCampaign.mock.calls[0][1]).toMatchObject({ recording_start_window_minutes: 0 });
   });
 
+  it("shows the chime on by default, and on when an older backend says nothing", async () => {
+    renderPage();
+    await settled();
+    expect(screen.getByRole("switch", { name: "Play a chime in the voice channel" })).toBeChecked();
+  });
+
+  it("shows the chime off when the campaign says so", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ recording_chime: false }));
+    renderPage();
+    await settled();
+    expect(
+      screen.getByRole("switch", { name: "Play a chime in the voice channel" }),
+    ).not.toBeChecked();
+  });
+
+  it("saves the chime turned off", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await settled();
+    await user.click(screen.getByRole("switch", { name: "Play a chime in the voice channel" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
+    expect(api.updateCampaign.mock.calls[0][1]).toMatchObject({ recording_chime: false });
+  });
+
   it("refuses a window outside 0–1440 before anything is sent", async () => {
     const user = userEvent.setup();
     renderPage();

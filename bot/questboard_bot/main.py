@@ -430,12 +430,16 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
             # started_by: the GM's name for the announcement, from a backend
             # that sends it (lane 10); optional, internal HTTP only.
             started_by = str(body.get("started_by") or "").strip() or None
-            if started_by:
-                result = await recording_cog.start_from_api(
-                    session_id, guild_id, channel_id, started_by=started_by
-                )
-            else:
-                result = await recording_cog.start_from_api(session_id, guild_id, channel_id)
+            # chime: the campaign's chime setting (#1502), from a backend that
+            # sends it; absent, the cog reads it from the session's timeslots.
+            chime_raw = body.get("chime")
+            result = await recording_cog.start_from_api(
+                session_id,
+                guild_id,
+                channel_id,
+                started_by=started_by,
+                chime_on=None if chime_raw is None else chime_raw is not False,
+            )
             return web.json_response({"started": True, **result})
         except RuntimeError as exc:
             return web.json_response({"detail": str(exc)}, status=409)
@@ -515,6 +519,7 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
                 seconds=seconds,
                 campaign_name=str(body.get("campaign_name") or "Quest Board"),
                 started_by=str(body.get("started_by") or ""),
+                chime_on=body.get("chime") is not False,
             )
             return web.json_response({"started": True, **result})
         except RuntimeError as exc:

@@ -161,3 +161,25 @@ async def test_the_limit_is_capped_at_discords_autocomplete_maximum(
     )
 
     assert len(resp.json()) == 25
+
+
+# ── The chime switch (#1502) ─────────────────────────────────────────────────
+
+
+async def test_the_timeslots_response_carries_the_chime_switch(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    c = await _campaign(db, gm_user)
+    s = await _session(
+        db, c, gm_user, title="Tonight", status=SessionStatus.confirmed, offset_hours=3
+    )
+    assert c.recording_chime is True
+
+    resp = await bot_client.get(f"/api/bot/sessions/{s.id}/timeslots")
+    assert resp.status_code == 200
+    assert resp.json()["recording_chime"] is True
+
+    c.recording_chime = False
+    await db.flush()
+    resp = await bot_client.get(f"/api/bot/sessions/{s.id}/timeslots")
+    assert resp.json()["recording_chime"] is False

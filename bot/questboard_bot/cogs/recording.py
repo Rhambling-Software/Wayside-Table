@@ -59,7 +59,7 @@ from questboard_bot.services.recording_status import (
     unknown_speaker_label,
 )
 from questboard_bot import faces
-from questboard_bot.utils import capture_health
+from questboard_bot.utils import capture_health, chime
 from questboard_bot.services.redis_bus import publish_recording_status
 from questboard_bot.utils.audio import convert_to_whisper_wav, wrap_raw_as_wav
 from questboard_bot.utils.resample import Downsampler
@@ -605,6 +605,9 @@ class PerUserPCMSink(voice_recv.AudioSink):
         self._speech_bytes: dict[int, int] = {}
         # [total, errors, first_logged]
         self._stats: dict[int, list] = {}
+        # [packets, undecodable] after each speaker's first
+        # capture_health.SETTLE_PACKETS: what the health check reads (#1502).
+        self._settled: dict[int, list] = {}
         self._closed = False
 
     # ── AudioSink interface ────────────────────────────────────────────────
@@ -693,6 +696,7 @@ class PerUserPCMSink(voice_recv.AudioSink):
             self._resamplers[uid] = Downsampler()
             self._open_writer(uid)
             self._stats[uid] = [0, 0, False]  # total, errors, first_logged
+            self._settled[uid] = [0, 0]
             if ssrc is not None:
                 self._ssrc[uid] = ssrc
         elif ssrc is not None and self._ssrc.get(uid) != ssrc:
@@ -711,6 +715,9 @@ class PerUserPCMSink(voice_recv.AudioSink):
 
         stats = self._stats[uid]
         stats[0] += 1
+        settled = stats[0] > capture_health.SETTLE_PACKETS
+        if settled:
+            self._settled[uid][0] += 1
 
         # Place this packet on the session timeline before writing anything.
         self._fill_gap(uid)
@@ -748,6 +755,8 @@ class PerUserPCMSink(voice_recv.AudioSink):
         except discord.opus.OpusError:
             self._decoders[uid] = discord.opus.Decoder()
             stats[1] += 1
+            if settled:
+                self._settled[uid][1] += 1
             if stats[1] <= 3:
                 log.info(
                     "AUDIO_DIAG error_packet user=%s error_count=%d len=%d toc=0x%02x hex=%s",
@@ -868,10 +877,13 @@ class PerUserPCMSink(voice_recv.AudioSink):
         """Dict of user_id → ``[packets, undecodable]`` (#1492 follow-up).
 
         Packets are every one handed to the sink with audio in it, DTX
-        included; undecodable are those the Opus decoder refused. Copies, so
-        the caller can read them off the event loop's packet thread safely.
+        included; undecodable are those the Opus decoder refused. Each
+        speaker's first ``SETTLE_PACKETS`` are left out: a stream's first
+        moments fail while encryption keys settle, and on prod a healthy
+        30-second test lost 54 of 529 packets that way (2026-12-04). Copies,
+        so the caller can read them off the packet thread safely.
         """
-        return {uid: [stats[0], stats[1]] for uid, stats in list(self._stats.items())}
+        return {uid: list(counts) for uid, counts in list(self._settled.items())}
 
 
 # ── /record start session picker ──────────────────────────────────────────────
@@ -1151,6 +1163,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 )
                 timeslots = None
 
+            chime_on = bool(getattr(timeslots, "recording_chime", True))
             if timeslots is not None:
                 # This block assigned campaign_name and game_system and silently
                 # skipped the title, so every recording started from the slash
@@ -1276,9 +1289,11 @@ class RecordingCog(commands.Cog, name="Recording"):
                 announced_in=announced_in,
                 session_number=session_number,
             )
+            rec.chime = chime_on is not False
             self._active[guild.id] = rec
             await self._remember_active_recording(rec)
             self._start_status_publisher(guild.id)
+            self._watch_keys(rec)
             await self._update_presence()
 
             # Schedule the auto-stop.
@@ -1326,6 +1341,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         guild_id: int,
         text_channel_id: int | None,
         started_by: str | None = None,
+        chime_on: bool | None = None,
     ) -> dict:
         """Start a recording triggered by the webapp (no Discord interaction).
 
@@ -1337,7 +1353,9 @@ class RecordingCog(commands.Cog, name="Recording"):
         standing consent does not depend on the announcement landing.
 
         *started_by* is the GM's name, when the backend sent it, for "Dana has
-        started recording in …" (EX-010).
+        started recording in …" (EX-010). *chime_on* is the campaign's chime
+        setting (#1502); None from an older backend, which then reads it from
+        the session's timeslots, and on when those don't say.
 
         Returns a dict with the ``voice_channel`` name and ``announced_in``
         (``"channel"``, ``"voice_chat"``, or ``None`` when nobody could be
@@ -1386,6 +1404,8 @@ class RecordingCog(commands.Cog, name="Recording"):
                 campaign_name = timeslots.campaign_name or campaign_name
                 game_system = timeslots.game_system
                 session_number = _number_of(timeslots)
+                if chime_on is None:
+                    chime_on = bool(getattr(timeslots, "recording_chime", True))
             except Exception as exc:
                 log.warning("Could not fetch session metadata for %s: %s", session_id, exc)
 
@@ -1448,9 +1468,11 @@ class RecordingCog(commands.Cog, name="Recording"):
                 announced_in=announced_in,
                 session_number=session_number,
             )
+            rec.chime = chime_on is not False
             self._active[guild.id] = rec
             await self._remember_active_recording(rec)
             self._start_status_publisher(guild.id)
+            self._watch_keys(rec)
             await self._update_presence()
 
             max_seconds = self.bot.settings.max_recording_hours * 3600
@@ -1481,6 +1503,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         seconds: int,
         campaign_name: str,
         started_by: str,
+        chime_on: bool = True,
     ) -> dict:
         """Record a short test, attached to no session, for the backend.
 
@@ -1578,10 +1601,12 @@ class RecordingCog(commands.Cog, name="Recording"):
                 started_by=started_by,
                 test_seconds=seconds,
             )
+            rec.chime = chime_on is not False
             self._active[guild.id] = rec
             # Not persisted for a restart's explanation (#393): a test cut short
             # is the backend sweep's to mark failed, and its audio is not kept.
             self._start_status_publisher(guild.id)
+            self._watch_keys(rec)
             await self._update_presence()
 
             rec.auto_stop_handle = asyncio.get_event_loop().call_later(
@@ -1888,6 +1913,11 @@ class RecordingCog(commands.Cog, name="Recording"):
         # tears down, so they are read first (#1492 follow-up).
         rec.receive_at_stop = capture_health.receive_health(rec.voice_client)
 
+        # The falling chime, while the bot is still in the channel to play it
+        # (#1502). Only when the keys came: without them nobody would hear it.
+        if rec.chime and rec.keys_ok:
+            await chime.play(rec.voice_client, chime.stopped_pcm(), timeout=2.0)
+
         try:
             rec.voice_client.stop_listening()
         except Exception as exc:
@@ -1915,6 +1945,81 @@ class RecordingCog(commands.Cog, name="Recording"):
             self._process(rec, channel, duration_s, uncaptured_member_ids),
             name=f"process-{rec.session_id}",
         )
+
+    # ── The chimes (#1502) ────────────────────────────────────────────────────
+
+    #: How long between two trouble tones and posts for one recording.
+    TROUBLE_EVERY_SECONDS = 300.0
+
+    def _watch_keys(self, rec: "_RecordingSession") -> None:
+        asyncio.create_task(self._when_keys_arrive(rec), name=f"keys-{rec.guild_id}")
+
+    def _still_recording(self, rec: "_RecordingSession") -> bool:
+        try:
+            return self._active.get(int(rec.guild_id)) is rec
+        except (TypeError, ValueError):
+            return False
+
+    async def _when_keys_arrive(self, rec: "_RecordingSession") -> None:
+        """Chime once the bot can hear the channel; say so in text if it can't.
+
+        Holding the keys is what decides whether anything said is recorded:
+        on 2026-12-04 a prod test lost its first twenty seconds to keys that
+        had not arrived. Past ``KEYS_TIMEOUT_SECONDS`` the table is told in
+        text, which needs no voice keys to be seen, and the chime still comes
+        if the keys turn up later. Never raises; recording never waits on it.
+        """
+        try:
+            if await chime.wait_for_keys(rec.voice_client):
+                rec.keys_ok = True
+            else:
+                rec.keys_ok = False
+                log.warning(
+                    "CHIME keys_late recording=%s: no voice keys after %ss",
+                    rec.session_id or f"test:{rec.test_id}", chime.KEYS_TIMEOUT_SECONDS,
+                )
+                if self._still_recording(rec):
+                    await self._post_quietly(
+                        rec, faces.cannot_hear_yet(_label(rec))
+                    )
+                while self._still_recording(rec) and not chime.keys_ready(rec.voice_client):
+                    await asyncio.sleep(1.0)
+                if not self._still_recording(rec):
+                    return
+                rec.keys_ok = True
+                log.info("CHIME keys_arrived_late recording=%s", rec.session_id or f"test:{rec.test_id}")
+            if rec.chime and self._still_recording(rec):
+                await chime.play(rec.voice_client, chime.ready_pcm())
+        except Exception as exc:  # noqa: BLE001
+            log.info("The ready chime did not run: %s", exc)
+
+    def _sound_trouble(self, rec: "_RecordingSession") -> None:
+        """The low tone and a post, when the live check says the audio stopped
+        decoding — at most every ``TROUBLE_EVERY_SECONDS``."""
+        now = time.monotonic()
+        if rec.trouble_at is not None and now - rec.trouble_at < self.TROUBLE_EVERY_SECONDS:
+            return
+        rec.trouble_at = now
+        log.warning(
+            "CHIME trouble recording=%s: the last minute's audio is not decoding",
+            rec.session_id or f"test:{rec.test_id}",
+        )
+
+        async def _go() -> None:
+            await self._post_quietly(rec, faces.audio_trouble(_label(rec)))
+            if rec.chime:
+                await chime.play(rec.voice_client, chime.trouble_pcm())
+
+        asyncio.create_task(_go(), name=f"trouble-{rec.guild_id}")
+
+    async def _post_quietly(self, rec: "_RecordingSession", embed: discord.Embed) -> None:
+        channel = rec.text_channel
+        if channel is None:
+            return
+        try:
+            await channel.send(embed=embed)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Could not post about the recording's audio: %s", exc)
 
     # ── State that outlives the process (#393) ────────────────────────────────
 
@@ -1976,7 +2081,10 @@ class RecordingCog(commands.Cog, name="Recording"):
         try:
             while guild_id in self._active:
                 rec = self._active[guild_id]
-                await self._publish_status(guild_id, build_recording_status(self.bot, rec))
+                payload = build_recording_status(self.bot, rec)
+                await self._publish_status(guild_id, payload)
+                if (payload.get("audio_health") or {}).get("damaged") is True:
+                    self._sound_trouble(rec)
                 await asyncio.sleep(2)
         except asyncio.CancelledError:
             raise
@@ -2309,7 +2417,12 @@ def _assess_capture(rec: "_RecordingSession") -> dict:
     """
     try:
         stats = rec.sink.packet_stats()
-        health = capture_health.assess(stats, getattr(rec, "receive_at_stop", None))
+        live = getattr(rec, "live_health", None)
+        health = capture_health.assess(
+            stats,
+            getattr(rec, "receive_at_stop", None),
+            baseline=getattr(live, "receive_baseline", None),
+        )
     except Exception as exc:  # noqa: BLE001
         log.warning("Could not assess capture health: %s", exc)
         return {
@@ -2364,6 +2477,7 @@ class _RecordingSession:
         "started_at", "started_utc", "auto_stop_handle", "announced_in",
         "test_id", "started_by", "test_seconds", "session_number",
         "live_health", "receive_at_stop",
+        "chime", "keys_ok", "trouble_at",
     )
 
     def __init__(
@@ -2420,6 +2534,12 @@ class _RecordingSession:
         # before the reader is torn down.
         self.live_health = capture_health.LiveHealth()
         self.receive_at_stop: dict | None = None
+        # The chimes (#1502): whether this campaign wants them; whether the
+        # voice keys arrived (None while still waiting); and when the trouble
+        # tone and post last went, so they come at most every five minutes.
+        self.chime = True
+        self.keys_ok: bool | None = None
+        self.trouble_at: float | None = None
 
 
 # ── The posts' pieces (lane 10) ───────────────────────────────────────────────

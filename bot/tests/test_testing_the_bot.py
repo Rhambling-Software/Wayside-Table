@@ -582,6 +582,7 @@ async def test_record_test_starts_one(client, http_bot):
         seconds=30,
         campaign_name="The Amberwake Accord",
         started_by="Dana Whitlock",
+        chime_on=True,
     )
 
 

@@ -67,6 +67,8 @@ GOLDEN = {
     "test-finished": ("muted", f"Test finished · {C}", [], None),
     "saved": ("good", f"Recording saved · Session 14 · {T}", [], None),
     "saved-damaged": ("warn", f"Recording saved · Session 14 · {T}", ["Check the audio"], None),
+    "keys-late": ("warn", f"Not hearing the voice channel yet · Session 14 · {T}", [], None),
+    "audio-trouble": ("warn", f"The audio isn't coming through clearly · Session 14 · {T}", [], None),
     "limit": ("warn", f"Recording stopped · Session 14 · {T}", [], None),
     "nothing-recorded": ("muted", f"Nothing recorded · Session 14 · {T}", [], None),
     "not-sent-again": ("muted", f"Not sent again · Session 13 · {T}", [], None),

@@ -395,6 +395,7 @@ async def test_a_campaign_without_a_channel_sends_no_channel(
     assert resp.status_code == 200
     assert resp.json()["announced_in"] == "voice_chat"
     sent = bot.post.await_args.kwargs["json"]
+    assert sent["chime"] is True
     assert "channel_id" not in sent
     assert "0" not in sent.values()
 

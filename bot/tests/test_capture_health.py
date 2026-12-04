@@ -180,11 +180,49 @@ def test_live_window_stays_bounded():
 
 def test_sink_packet_stats_are_copies(tmp_path):
     sink = PerUserPCMSink(tmp_path, SESSION_UUID)
-    sink._stats[7] = [10, 2, True]
+    sink._settled[7] = [10, 2]
     stats = sink.packet_stats()
     assert stats == {7: [10, 2]}
     stats[7][0] = 999
-    assert sink._stats[7][0] == 10
+    assert sink._settled[7][0] == 10
+
+
+def test_a_speakers_first_packets_are_not_judged(tmp_path):
+    """The join's failures (54 of 529 on a healthy prod test, 2026-12-04)
+    land in each speaker's first packets, which the check leaves out."""
+    import discord
+
+    sink = PerUserPCMSink(tmp_path, SESSION_UUID)
+    user = MagicMock(spec=discord.Member)
+    user.id = 7
+    garbage = MagicMock()
+    garbage.opus = b"\xff" * 40
+    garbage.packet.ssrc = 1
+    for _ in range(capture_health.SETTLE_PACKETS):
+        sink.write(user, garbage)
+    assert sink._stats[7][1] > 0  # the decoder did refuse them
+    assert sink.packet_stats()[7] == [0, 0]
+    sink.write(user, garbage)
+    assert sink.packet_stats()[7][0] == 1
+    sink.close()
+
+
+def test_the_receive_layers_join_is_subtracted():
+    baseline = {"decrypt_ok": 100, "dave_failures": 900, "crypto_errors": 0}
+    later = {"decrypt_ok": 5_100, "dave_failures": 950, "crypto_errors": 0}
+    clean = assess({1: [5_000, 0]}, later, baseline=baseline)
+    assert clean["damaged"] is False
+    assert clean["receive"]["dave_failures"] == 50
+
+
+def test_live_check_takes_its_baseline_once_settled():
+    clock = _Clock()
+    live = LiveHealth(clock=clock)
+    live.check({}, {"dave_failures": 900})
+    assert live.receive_baseline is None
+    clock.now += capture_health.SETTLE_SECONDS
+    live.check({}, {"dave_failures": 950})
+    assert live.receive_baseline == {"dave_failures": 950}
 
 
 # ── The live payload ──────────────────────────────────────────────────────────
@@ -208,7 +246,7 @@ def _rec(tmp_path, sink, voice_client=None):
 
 def test_live_status_carries_audio_health(tmp_path):
     sink = PerUserPCMSink(tmp_path, SESSION_UUID)
-    sink._stats[1] = [2_000, 900, True]
+    sink._settled[1] = [2_000, 900]
     payload = build_recording_status(MagicMock(), _rec(tmp_path, sink))
     assert payload["audio_health"]["damaged"] is True
     json.dumps(payload)
@@ -319,3 +357,136 @@ async def test_test_handoff_carries_the_verdict(cog, bot, channel, tmp_path):
 
 def test_capture_health_file_is_hidden_from_speaker_globs():
     assert Path(CAPTURE_HEALTH_FILE).name.startswith(".")
+
+
+# ── The chimes (#1502) ────────────────────────────────────────────────────────
+
+
+def test_the_tones_are_whole_frames_and_quiet():
+    from questboard_bot.utils import chime
+
+    for pcm in (chime.ready_pcm(), chime.stopped_pcm(), chime.trouble_pcm()):
+        assert len(pcm) % 3_840 == 0
+        import numpy as np
+
+        samples = np.frombuffer(pcm, dtype="<i2")
+        assert 0 < np.abs(samples).max() <= 32767 * chime.GAIN * 1.3 + 1
+        assert samples[0] == 0 and samples[-1] == 0  # no click at either end
+    assert chime.ready_pcm() != chime.stopped_pcm()
+
+
+def test_keys_ready_reads_can_encrypt():
+    from types import SimpleNamespace
+
+    from questboard_bot.utils import chime
+
+    assert chime.keys_ready(SimpleNamespace(_connection=SimpleNamespace(can_encrypt=True)))
+    assert not chime.keys_ready(SimpleNamespace(_connection=SimpleNamespace(can_encrypt=False)))
+    assert not chime.keys_ready(SimpleNamespace())
+
+
+async def test_wait_for_keys_gives_up():
+    from types import SimpleNamespace
+
+    from questboard_bot.utils import chime
+
+    vc = SimpleNamespace(_connection=SimpleNamespace(can_encrypt=False))
+    assert await chime.wait_for_keys(vc, timeout=0.05, poll=0.01) is False
+    vc._connection.can_encrypt = True
+    assert await chime.wait_for_keys(vc, timeout=0.05, poll=0.01) is True
+
+
+async def test_play_never_raises_and_skips_when_busy():
+    from questboard_bot.utils import chime
+
+    vc = MagicMock()
+    vc.is_connected.return_value = True
+    vc.is_playing.return_value = True
+    assert await chime.play(vc, chime.ready_pcm()) is False
+    vc.is_playing.return_value = False
+    vc.play.side_effect = RuntimeError("no Speak permission")
+    assert await chime.play(vc, chime.ready_pcm()) is False
+
+
+async def test_play_waits_for_the_tone_to_finish():
+    from questboard_bot.utils import chime
+
+    vc = MagicMock()
+    vc.is_connected.return_value = True
+    vc.is_playing.return_value = False
+    vc.play.side_effect = lambda source, after: after(None)
+    assert await chime.play(vc, chime.ready_pcm()) is True
+
+
+def _keyed_rec(tmp_path, can_encrypt: bool):
+    from types import SimpleNamespace
+
+    vc = MagicMock()
+    vc._connection = SimpleNamespace(can_encrypt=can_encrypt)
+    rec = _rec(tmp_path, MagicMock(), voice_client=vc)
+    rec.text_channel = AsyncMock()
+    return rec
+
+
+async def test_ready_chime_plays_once_the_keys_come(cog, tmp_path):
+    rec = _keyed_rec(tmp_path, True)
+    cog._active[12345] = rec
+    with patch("questboard_bot.cogs.recording.chime.play", new_callable=AsyncMock) as played:
+        await cog._when_keys_arrive(rec)
+    assert rec.keys_ok is True
+    played.assert_awaited_once()
+    rec.text_channel.send.assert_not_awaited()
+
+
+async def test_no_chime_when_the_campaign_turned_it_off(cog, tmp_path):
+    rec = _keyed_rec(tmp_path, True)
+    rec.chime = False
+    cog._active[12345] = rec
+    with patch("questboard_bot.cogs.recording.chime.play", new_callable=AsyncMock) as played:
+        await cog._when_keys_arrive(rec)
+    assert rec.keys_ok is True
+    played.assert_not_awaited()
+
+
+async def test_late_keys_are_said_in_text_and_the_chime_still_comes(cog, tmp_path):
+    rec = _keyed_rec(tmp_path, False)
+    cog._active[12345] = rec
+
+    async def keys_arrive(seconds):
+        rec.voice_client._connection.can_encrypt = True
+
+    with patch("questboard_bot.cogs.recording.chime.wait_for_keys", AsyncMock(return_value=False)), \
+            patch("questboard_bot.cogs.recording.asyncio.sleep", side_effect=keys_arrive), \
+            patch("questboard_bot.cogs.recording.chime.play", new_callable=AsyncMock) as played:
+        await cog._when_keys_arrive(rec)
+
+    embed = rec.text_channel.send.await_args.kwargs["embed"]
+    assert embed.title.startswith("Not hearing the voice channel yet")
+    assert rec.keys_ok is True
+    played.assert_awaited_once()
+
+
+async def test_trouble_is_said_at_most_every_five_minutes(cog, tmp_path):
+    import asyncio
+
+    rec = _keyed_rec(tmp_path, True)
+    with patch("questboard_bot.cogs.recording.chime.play", new_callable=AsyncMock) as played:
+        cog._sound_trouble(rec)
+        cog._sound_trouble(rec)
+        for _ in range(5):
+            await asyncio.sleep(0)
+    assert rec.text_channel.send.await_count == 1
+    assert played.await_count == 1
+    embed = rec.text_channel.send.await_args.kwargs["embed"]
+    assert embed.title.startswith("The audio isn't coming through clearly")
+
+
+async def test_stop_plays_the_falling_chime_only_with_keys(cog, tmp_path):
+    rec = _keyed_rec(tmp_path, True)
+    rec.voice_client.disconnect = AsyncMock()
+    rec.keys_ok = True
+    cog._active[12345] = rec
+    with patch("questboard_bot.cogs.recording.chime.play", new_callable=AsyncMock) as played, \
+            patch.object(cog, "_process", new_callable=AsyncMock):
+        await cog._stop_recording(12345, MagicMock())
+    played.assert_awaited_once()

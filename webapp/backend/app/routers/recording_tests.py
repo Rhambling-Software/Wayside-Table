@@ -268,6 +268,7 @@ async def start_recording_test(
         "seconds": test.seconds,
         "campaign_name": campaign.name,
         "started_by": current_user.effective_display_name,
+        "chime": bool(campaign.recording_chime),
     }
     if campaign.notification_channel_id:
         request["channel_id"] = campaign.notification_channel_id

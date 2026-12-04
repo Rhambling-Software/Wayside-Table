@@ -9244,6 +9244,9 @@ async def build_campaign_export(
             # Who picks a session's line of the night (#1191): "gm" or "vote".
             # A file without the key (an older export) imports as "gm".
             "line_of_the_night_mode": campaign.line_of_the_night_mode,
+            # The bot's chimes (#1502). A file without the key (an older
+            # export) imports as on.
+            "recording_chime": campaign.recording_chime,
         },
         "members": [
             {

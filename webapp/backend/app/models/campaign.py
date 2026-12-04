@@ -270,6 +270,12 @@ class Campaign(Base):
     highlights_in_discord: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+    # Whether the bot plays soft chimes in the voice channel when a recording
+    # is ready, stops or runs into trouble (#1502). On by default. A cue for
+    # the table, never a consent gate.
+    recording_chime: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
     # Who picks the line of the night (#1191): "gm" or "vote". See
     # LINE_OF_THE_NIGHT_MODES.
     line_of_the_night_mode: Mapped[str] = mapped_column(

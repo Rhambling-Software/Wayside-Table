@@ -2710,6 +2710,8 @@ async def session_record_start(
     # and says so: ``announced_in`` comes back null and the GM is told to tell
     # the table (D171).
     payload = {"session_id": str(session_id), "guild_id": campaign.guild_id}
+    # Soft chimes in the voice channel (#1502); a cue, never a consent gate.
+    payload["chime"] = bool(campaign.recording_chime)
     if campaign.notification_channel_id:
         payload["channel_id"] = campaign.notification_channel_id
     # "Dana has started recording in …" (lane 10, EX-010). The bot's internal

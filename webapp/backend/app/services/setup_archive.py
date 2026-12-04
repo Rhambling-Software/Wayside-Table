@@ -284,6 +284,7 @@ async def read_settings(db: AsyncSession, raw: Any) -> dict:
         "journal_entry_enabled",
         "players_can_add_loot",
         "highlights_in_discord",
+        "recording_chime",
     ):
         keep(name, flag)
     keep("narrative_style", text(200))

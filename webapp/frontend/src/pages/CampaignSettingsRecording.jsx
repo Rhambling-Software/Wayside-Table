@@ -1166,6 +1166,8 @@ function seed(campaign) {
     quotes: campaign.highlights_max_quotes == null ? "" : String(campaign.highlights_max_quotes),
     quoteInDiscord: Boolean(campaign.highlights_in_discord),
     startWindow: String(campaign.recording_start_window_minutes ?? START_WINDOW_DEFAULT),
+    // On unless the campaign says otherwise; an older backend sends nothing (#1502).
+    chime: campaign.recording_chime !== false,
     audioMode: campaign.audio_retention_mode ?? "",
     audioDays: campaign.audio_retention_days == null ? "" : String(campaign.audio_retention_days),
     transcriptMode: campaign.transcript_retention_mode ?? "",
@@ -1262,6 +1264,12 @@ function StartWindow({ form, set, error, campaignId, campaign }) {
           onChange={(e) => set({ startWindow: e.target.value })}
           error={error}
           hint="Minutes before a session’s start time, here and from Discord. Up to 1440, a whole day; 0 means not before the start. A session being played can always record."
+        />
+        <Toggle
+          label="Play a chime in the voice channel"
+          hint="A soft chime when the bot is ready to record and when it stops, and a low tone if the audio stops coming through."
+          checked={form.chime}
+          onChange={(chime) => set({ chime })}
         />
       </div>
       {/* CAMP-13, D124, D149, D150: beside the window that made an early
@@ -1422,6 +1430,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
     highlights_max_quotes: form.quotes === "" ? 0 : Number(form.quotes),
     highlights_in_discord: form.quoteInDiscord,
     recording_start_window_minutes: Number(form.startWindow),
+    recording_chime: form.chime,
     ...retentionChanges(retentionProposal(start), retentionProposal(form)),
   });
   const windowError = startWindowError(form.startWindow);

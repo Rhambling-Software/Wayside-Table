@@ -1125,6 +1125,33 @@ def recording_saved(
     )
 
 
+def cannot_hear_yet(label: str) -> discord.Embed:
+    """#1502: thirty seconds in, the bot still has no voice keys, so nothing
+    said is being recorded yet. Text, because a bot without keys can't be
+    heard in voice either. The ready chime still plays if the keys come."""
+    return face(
+        "warn",
+        f"Not hearing the voice channel yet{SEP}{label}",
+        description=(
+            "I've joined, but Discord hasn't let me hear the channel yet, so "
+            "nothing said so far is being recorded. Wait for my chime before "
+            "you start; if it hasn't come in a minute, stop and start again."
+        ),
+    )
+
+
+def audio_trouble(label: str) -> discord.Embed:
+    """#1502: the live check says most of the last minute didn't decode."""
+    return face(
+        "warn",
+        f"The audio isn't coming through clearly{SEP}{label}",
+        description=(
+            "Most of the last minute couldn't be decoded, so the transcript "
+            "will be poor. Stop, then run Test the bot before starting again."
+        ),
+    )
+
+
 def damaged_audio_sentence(names: list[str]) -> str:
     """Whose audio didn't come through, and what to do before next time."""
     people = [plain_name(n) for n in names][:4]

@@ -197,6 +197,7 @@ async def test_a_gm_starts_a_test_and_the_bot_is_asked_for_thirty_seconds(
         "campaign_name": "The Amberwake Accord",
         "started_by": gm_user.effective_display_name,
         "channel_id": "channel-824",
+        "chime": True,
     }
     row = await db.get(RecordingTest, uuid.UUID(body["id"]))
     assert row is not None and row.campaign_id == campaign.id

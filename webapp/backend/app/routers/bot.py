@@ -568,6 +568,8 @@ class SessionTimeslotsResponse(BaseModel):
     # "Session 14" (D86) for the recording posts' titles (lane 10, EXT-2).
     # Additive: no contract bump.
     number: int | None = None
+    # The campaign's chime switch (#1502). Additive: no contract bump.
+    recording_chime: bool = True
 
 
 @router.get(
@@ -642,6 +644,7 @@ async def bot_session_timeslots(
         else None,
         slots=slot_details,
         number=session.number,
+        recording_chime=bool(campaign.recording_chime) if campaign else True,
     )
 
 

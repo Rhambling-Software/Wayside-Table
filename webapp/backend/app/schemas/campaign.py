@@ -233,6 +233,8 @@ class CampaignUpdate(BaseModel):
     attendance_autofill: AttendanceAutofillMode | None = None
     narrative_style: str | None = Field(default=None, max_length=200)
     transcription_language: str | None = Field(default=None, max_length=20)
+    # The bot's chimes in the voice channel (#1502). Absent leaves it alone.
+    recording_chime: bool | None = None
     recap_in_reminder: bool | None = None
     # D204 (IS-461): levels by XP from the ledger, or by milestone. Absent
     # leaves it alone; null is refused (the column has no "unset").
@@ -604,6 +606,7 @@ class CampaignResponse(BaseModel):
     players_can_add_loot: bool = False
     highlights_max_quotes: int = 5
     transcription_language: str | None = None
+    recording_chime: bool = True
     highlights_in_discord: bool = True
     line_of_the_night_mode: str = "gm"
     attendance_autofill: AttendanceAutofillMode = AttendanceAutofillMode.propose

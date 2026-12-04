@@ -216,6 +216,9 @@ class SessionTimeslotsResponse(BaseModel):
     # "Session 14" (D86), for the recording posts' titles (lane 10). Additive:
     # an older backend omits it and the posts fall back to the title.
     number: int | None = None
+    # The campaign's chime setting (#1502). Additive: on when a backend
+    # doesn't say.
+    recording_chime: bool = True
 
 
 class RsvpCounts(BaseModel):
