@@ -3,7 +3,9 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.name_text import has_control_char
 
 
 class UserResponse(BaseModel):
@@ -47,3 +49,12 @@ class UserUpdate(BaseModel):
     timezone: str | None = Field(default=None, max_length=100)
     recap_email_opt_in: bool | None = None
     calendar_invite_opt_in: bool | None = None
+
+    @field_validator("display_name_override")
+    @classmethod
+    def _tidy_display_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        if has_control_char(value):
+            raise ValueError("The name can't contain line breaks or control characters.")
+        return " ".join(value.split())

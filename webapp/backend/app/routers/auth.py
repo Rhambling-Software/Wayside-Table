@@ -36,6 +36,18 @@ from app.services import invite_service
 
 logger = logging.getLogger(__name__)
 
+
+def _provider_name(userinfo: dict, fallback: str) -> str:
+    """The provider's display name with control characters dropped and
+    whitespace collapsed (#1377), so a stored name is always one clean line."""
+    from app.name_text import clean_name
+
+    for key in ("name", "preferred_username"):
+        value = userinfo.get(key)
+        if isinstance(value, str) and clean_name(value):
+            return clean_name(value)
+    return fallback
+
 router = APIRouter()
 
 
@@ -358,11 +370,7 @@ async def callback(
                         id=uuid.uuid4(),
                         oidc_sub=sub,
                         oidc_issuer=issuer,
-                        display_name=(
-                            userinfo.get("name")
-                            or userinfo.get("preferred_username")
-                            or sub
-                        ),
+                        display_name=_provider_name(userinfo, sub),
                         email=userinfo.get("email"),
                         avatar_url=userinfo.get("picture"),
                         is_admin=(user_count == 0),
@@ -387,11 +395,7 @@ async def callback(
         else:
             # Existing user — refresh profile from provider
             old_name = user.effective_display_name
-            user.display_name = (
-                userinfo.get("name")
-                or userinfo.get("preferred_username")
-                or user.display_name
-            )
+            user.display_name = _provider_name(userinfo, user.display_name)
             if userinfo.get("email"):
                 user.email = userinfo["email"]
             if userinfo.get("picture"):

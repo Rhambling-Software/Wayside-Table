@@ -7,7 +7,12 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from app.models.audit_log import AuditLog
-from app.models.campaign import Campaign
+from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_character import CampaignCharacter
+from app.models.fact_suggestion import FactSuggestion
+from app.models.lore_entry import LoreEntry, LoreType
+from app.models.lore_extract_cache import LoreExtractCache
+from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_beat import SessionBeat, SummarisationRun
@@ -299,3 +304,233 @@ async def test_patch_me_unchanged_name_does_nothing(db, gm_client, gm_user):
         )
         is None
     )
+
+
+# ── Discovery, label safety, prose guard, more stores, hygiene ────────────────
+
+
+async def test_session_without_segment_rows_is_renamed_by_label(db):
+    person, session, _ = await _seed(db)
+    # A pre-#335 session in a campaign the person belongs to; no Discord link.
+    db.add(
+        CampaignMember(
+            campaign_id=session.campaign_id, user_id=person.id, role=MemberRole.player
+        )
+    )
+    old_session = Session(
+        campaign_id=session.campaign_id,
+        title="Old",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=person.id,
+        transcript=f"[00:00:01] {OLD}: hi\n[00:00:02] Bob: {OLD} said so",
+    )
+    db.add(old_session)
+    await db.flush()
+    await db.execute(
+        TranscriptSegment.__table__.delete().where(
+            TranscriptSegment.session_id == session.id
+        )
+    )
+    link = await db.scalar(select(PlatformLink).where(PlatformLink.user_id == person.id))
+    await db.delete(link)
+    await db.flush()
+
+    counts = await rename_person(db, person, OLD, NEW)
+    await db.refresh(old_session)
+    assert counts["transcripts"] >= 1
+    assert old_session.transcript.splitlines() == [
+        f"[00:00:01] {NEW}: hi",
+        f"[00:00:02] Bob: {OLD} said so",
+    ]
+
+
+async def test_label_another_track_also_carries_is_not_renamed(db):
+    person, session, _ = await _seed(db)
+    db.add(
+        TranscriptSegment(
+            session_id=session.id,
+            seq=9,
+            track_owner_id=THEIRS,
+            speaker_label=OLD,
+            start_seconds=9.0,
+            end_seconds=10.0,
+            text="x",
+        )
+    )
+    await db.flush()
+    before = session.transcript
+    counts = await rename_person(db, person, OLD, NEW)
+    await db.refresh(session)
+    assert counts == {}
+    assert session.transcript == before
+
+
+async def _ambiguity_counts(db, prepare):
+    person, session, run = await _seed(db)
+    await prepare(db, person, session, run)
+    await db.flush()
+    counts = await rename_person(db, person, OLD, NEW)
+    await db.refresh(session)
+    return counts, session
+
+
+async def test_prose_skipped_when_old_is_a_character_name(db):
+    async def prepare(db, person, session, run):
+        db.add(
+            CampaignCharacter(
+                campaign_id=session.campaign_id,
+                user_id=person.id,
+                name=OLD.upper(),
+                is_active=True,
+                position=0,
+            )
+        )
+
+    counts, session = await _ambiguity_counts(db, prepare)
+    assert counts["prose_skipped_ambiguous"] == 1
+    assert OLD in session.summary
+    assert session.transcript.startswith(f"[00:00:01] {NEW}:")
+
+
+async def test_prose_skipped_when_old_is_a_lore_page_title(db):
+    async def prepare(db, person, session, run):
+        db.add(
+            LoreEntry(
+                campaign_id=session.campaign_id,
+                entry_type=LoreType.npc,
+                title=OLD,
+                body="An NPC.",
+            )
+        )
+
+    counts, session = await _ambiguity_counts(db, prepare)
+    assert counts["prose_skipped_ambiguous"] == 1
+    assert OLD in session.summary
+
+
+async def test_prose_skipped_when_another_participant_is_called_that(db):
+    async def prepare(db, person, session, run):
+        run.speaker_legend = [
+            *run.speaker_legend[:1],
+            {"owner_id": THEIRS, "label": "Bob", "display_name": OLD.lower()},
+        ]
+
+    counts, session = await _ambiguity_counts(db, prepare)
+    assert counts["prose_skipped_ambiguous"] == 1
+    assert OLD in session.summary
+
+
+async def test_highlights_facts_and_lore_cache(db):
+    person, session, _ = await _seed(db)
+    page = LoreEntry(
+        campaign_id=session.campaign_id,
+        entry_type=LoreType.npc,
+        title="Captain Harrow",
+        body="x",
+    )
+    db.add(page)
+    await db.flush()
+    db.add_all(
+        [
+            SessionHighlight(
+                session_id=session.id,
+                campaign_id=session.campaign_id,
+                kind=HighlightKind.quote,
+                speaker=OLD,
+                text="a line",
+            ),
+            SessionHighlight(
+                session_id=session.id,
+                campaign_id=session.campaign_id,
+                kind=HighlightKind.quote,
+                speaker="Bob",
+                text="b line",
+            ),
+            FactSuggestion(
+                campaign_id=session.campaign_id,
+                lore_entry_id=page.id,
+                session_id=session.id,
+                label="Status",
+                value="Dead",
+                speaker=OLD,
+                at_seconds=1.0,
+                status="pending",
+                previous_row={"speaker": OLD, "value": "Alive"},
+            ),
+            LoreExtractCache(session_id=session.id, chunk_index=0, extracts=[]),
+        ]
+    )
+    await db.flush()
+    counts = await rename_person(db, person, OLD, NEW)
+    db.expire_all()
+    speakers = set(
+        await db.scalars(
+            select(SessionHighlight.speaker).where(
+                SessionHighlight.session_id == session.id
+            )
+        )
+    )
+    assert speakers == {NEW, "Bob"}
+    fact = await db.scalar(
+        select(FactSuggestion).where(FactSuggestion.session_id == session.id)
+    )
+    assert fact.speaker == NEW
+    assert fact.previous_row["speaker"] == NEW
+    assert (
+        await db.scalar(
+            select(LoreExtractCache).where(LoreExtractCache.session_id == session.id)
+        )
+        is None
+    )
+    assert counts["lore_extract_cache"] == 1
+
+
+async def test_control_character_in_new_name_is_refused(db):
+    person, session, _ = await _seed(db)
+    assert await rename_person(db, person, OLD, "Ash\nEvil") == {}
+
+
+async def test_newline_in_display_name_override_is_422(db, gm_client):
+    resp = await gm_client.patch("/api/me", json={"display_name_override": "A\nB"})
+    assert resp.status_code == 422
+    resp = await gm_client.patch("/api/me", json={"display_name_override": "A\tB"})
+    assert resp.status_code == 422
+
+
+async def test_display_name_override_whitespace_is_collapsed(db, gm_client):
+    resp = await gm_client.patch(
+        "/api/me", json={"display_name_override": "  Ann   Lee "}
+    )
+    assert resp.status_code == 200
+    assert resp.json()["display_name_override"] == "Ann Lee"
+
+
+def test_provider_name_is_sanitised():
+    from app.routers.auth import _provider_name
+
+    assert _provider_name({"name": "Ann\r\n  Lee\x00"}, "sub") == "Ann Lee"
+    assert _provider_name({"name": "\n"}, "sub") == "sub"
+
+
+async def test_failed_rename_changes_nothing_and_names_no_one(
+    db, gm_client, gm_user, monkeypatch
+):
+    from app.services import person_rename
+
+    async def boom(*_a, **_k):
+        raise RuntimeError(f"parameters: {OLD} {NEW}")
+
+    rolled_back = []
+
+    async def fake_rollback():
+        rolled_back.append(True)
+
+    monkeypatch.setattr(person_rename, "rename_person", boom)
+    monkeypatch.setattr(db, "rollback", fake_rollback)
+    resp = await gm_client.patch("/api/me", json={"display_name_override": "Robert"})
+    assert resp.status_code == 500
+    assert rolled_back
+    detail = resp.json()["detail"]
+    assert OLD not in detail and "Robert" not in detail
+    assert "nothing was changed" in detail

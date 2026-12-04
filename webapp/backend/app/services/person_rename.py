@@ -14,6 +14,14 @@ Three kinds of copy, three rules:
   whole word, case-sensitive.
 * **speakers.json** in a kept audio directory, where the value is the old name.
 
+A session is found by the person's track (verified Discord ids on their links,
+matched to ``transcript_segments.track_owner_id``), or, for a session with no
+segment rows (recorded before #335, or imported), by a transcript line label
+equal to the old name in a campaign they belong to. A label another track in the
+same session also carries is never renamed. Prose is rewritten only where a
+label was renamed (evidence they were recorded under the old name) and only
+when the old name cannot mean something else in that campaign.
+
 A person is found by their track: the verified Discord ids on their links, and
 the sessions whose transcript segments carry those ids as ``track_owner_id``.
 Messages already posted to Discord and emails already sent are not reachable
@@ -26,16 +34,24 @@ import json
 import re
 import uuid
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.campaign import CampaignMember
+from app.models.campaign_character import CampaignCharacter
+from app.models.fact_suggestion import FactSuggestion
+from app.models.lore_entry import LoreEntry, LoreEntryAlias
+from app.models.lore_extract_cache import LoreExtractCache
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import Session
 from app.models.session_beat import SessionBeat, SummarisationRun
+from app.models.session_highlight import SessionHighlight
+from app.models.session_pending_correction import SessionPendingCorrection
 from app.models.session_summary_version import SessionSummaryVersion
 from app.models.session_transcript_version import SessionTranscriptVersion
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
+from app.name_text import has_control_char
 
 #: The same line shape the pipeline writes and erasure parses.
 _LINE_RE = re.compile(r"^(\[\d{2}:\d{2}:\d{2}(?:-\d{2}:\d{2}:\d{2})?\]) (.*)$")
@@ -117,6 +133,58 @@ def _rename_audio_speakers(
         return False
 
 
+def _transcript_labels(text: str | None, old: str) -> set[str]:
+    """Labels at the head of transcript lines that are *old* or ``old (…)``."""
+    if not text or old not in text:
+        return set()
+    label_re = re.compile(re.escape(old) + r"(?: \([^()\n]*\))*(?=: )")
+    found: set[str] = set()
+    for line in text.split("\n"):
+        m = _LINE_RE.match(line)
+        if m:
+            lm = label_re.match(m.group(2))
+            if lm:
+                found.add(lm.group(0))
+    return found
+
+
+async def _ambiguous_in_campaign(
+    db: AsyncSession, campaign_id: uuid.UUID, old: str
+) -> bool:
+    """Whether *old* is also a character name, a live lore title or an alias."""
+    folded = old.casefold()
+    names = (
+        await db.scalars(
+            select(CampaignCharacter.name).where(
+                CampaignCharacter.campaign_id == campaign_id
+            )
+        )
+    ).all()
+    if any(n and n.casefold() == folded for n in names):
+        return True
+    titles = (
+        await db.execute(
+            select(LoreEntry.title, LoreEntry.player_title).where(
+                LoreEntry.campaign_id == campaign_id,
+                LoreEntry.deleted_at.is_(None),
+            )
+        )
+    ).all()
+    if any(t and t.casefold() == folded for row in titles for t in row):
+        return True
+    aliases = (
+        await db.scalars(
+            select(LoreEntryAlias.alias)
+            .join(LoreEntry, LoreEntry.id == LoreEntryAlias.lore_entry_id)
+            .where(
+                LoreEntry.campaign_id == campaign_id,
+                LoreEntry.deleted_at.is_(None),
+            )
+        )
+    ).all()
+    return any(a and a.casefold() == folded for a in aliases)
+
+
 async def rename_person(
     db: AsyncSession, user: User, old_name: str, new_name: str
 ) -> dict[str, int]:
@@ -127,8 +195,12 @@ async def rename_person(
     counts: dict[str, int] = {}
     old = (old_name or "").strip()
     new = (new_name or "").strip()
-    if not old or not new or old == new:
+    if not old or not new or old == new or has_control_char(new):
         return counts
+
+    def bump(key: str, n: int = 1) -> None:
+        if n:
+            counts[key] = counts.get(key, 0) + n
 
     owner_ids = {
         str(x)
@@ -142,34 +214,80 @@ async def rename_person(
             )
         ).all()
     }
-    if not owner_ids:
-        return counts
 
-    # (session, label) pairs their tracks carry.
-    pairs = (
+    # Sessions by their track, with the labels each speaker carried there.
+    label_maps: dict[uuid.UUID, dict[str, str]] = {}
+    other_labels: dict[uuid.UUID, set[str]] = {}
+    seg_sessions: set[uuid.UUID] = set()
+    if owner_ids:
+        mine = (
+            await db.execute(
+                select(TranscriptSegment.session_id, TranscriptSegment.speaker_label)
+                .where(TranscriptSegment.track_owner_id.in_(owner_ids))
+                .distinct()
+            )
+        ).all()
+        seg_sessions = {sid for sid, _ in mine}
+        if seg_sessions:
+            for sid, label in (
+                await db.execute(
+                    select(
+                        TranscriptSegment.session_id, TranscriptSegment.speaker_label
+                    )
+                    .where(
+                        TranscriptSegment.session_id.in_(seg_sessions),
+                        TranscriptSegment.track_owner_id.not_in(owner_ids),
+                    )
+                    .distinct()
+                )
+            ).all():
+                other_labels.setdefault(sid, set()).add(label)
+        for sid, label in mine:
+            renamed = rename_label(label, old, new)
+            # A label another track also carries is not provably theirs.
+            if renamed != label and label not in other_labels.get(sid, set()):
+                label_maps.setdefault(sid, {})[label] = renamed
+
+    # Sessions with no segment rows: the label fallback, in their campaigns.
+    fallback: set[uuid.UUID] = set()
+    candidates = (
         await db.execute(
-            select(TranscriptSegment.session_id, TranscriptSegment.speaker_label)
-            .where(TranscriptSegment.track_owner_id.in_(owner_ids))
-            .distinct()
+            select(Session.id, Session.transcript)
+            .join(CampaignMember, CampaignMember.campaign_id == Session.campaign_id)
+            .where(
+                CampaignMember.user_id == user.id,
+                Session.transcript.contains(old, autoescape=True),
+            )
         )
     ).all()
-    label_maps: dict[uuid.UUID, dict[str, str]] = {}
-    for session_id, label in pairs:
-        label_maps.setdefault(session_id, {})
-        renamed = rename_label(label, old, new)
-        if renamed != label:
-            label_maps[session_id][label] = renamed
+    if candidates:
+        have_rows = set(
+            (
+                await db.scalars(
+                    select(TranscriptSegment.session_id)
+                    .where(TranscriptSegment.session_id.in_([c[0] for c in candidates]))
+                    .distinct()
+                )
+            ).all()
+        )
+        for sid, text in candidates:
+            if sid in have_rows or sid in fallback:
+                continue
+            for label in _transcript_labels(text, old):
+                renamed = rename_label(label, old, new)
+                if renamed != label:
+                    label_maps.setdefault(sid, {})[label] = renamed
+                    fallback.add(sid)
+
+    label_maps = {sid: m for sid, m in label_maps.items() if m}
     if not label_maps:
         return counts
-
-    def bump(key: str, n: int = 1) -> None:
-        if n:
-            counts[key] = counts.get(key, 0) + n
-
     session_ids = list(label_maps)
 
     # Segments.
     for session_id, mapping in label_maps.items():
+        if session_id not in seg_sessions:
+            continue
         for label, renamed in mapping.items():
             result = await db.execute(
                 update(TranscriptSegment)
@@ -183,23 +301,19 @@ async def rename_person(
             )
             bump("segments", result.rowcount or 0)
 
-    # Session text: transcript (labels), summary (prose).
-    sessions = (
-        (await db.execute(select(Session).where(Session.id.in_(session_ids))))
+    sessions = {
+        s.id: s
+        for s in (
+            await db.execute(select(Session).where(Session.id.in_(session_ids)))
+        )
         .scalars()
         .all()
-    )
-    for session in sessions:
+    }
+    for session in sessions.values():
         new_transcript = rename_in_transcript(session.transcript, label_maps[session.id])
         if new_transcript != session.transcript:
             session.transcript = new_transcript
             bump("transcripts")
-        new_summary = rename_in_prose(session.summary, old, new)
-        if new_summary != session.summary:
-            session.summary = new_summary
-            bump("summaries")
-        if _rename_audio_speakers(session.audio_file_path, owner_ids, old, new):
-            bump("speakers_files")
 
     # Versions: no new version is recorded for a rename.
     for version in (
@@ -217,23 +331,55 @@ async def rename_person(
         if text != version.text:
             version.text = text or ""
             bump("transcript_versions")
-    for sversion in (
+
+    # Highlights and fact suggestions carry the speaker label.
+    for highlight in (
         (
             await db.execute(
-                select(SessionSummaryVersion).where(
-                    SessionSummaryVersion.session_id.in_(session_ids)
+                select(SessionHighlight).where(
+                    SessionHighlight.session_id.in_(session_ids)
                 )
             )
         )
         .scalars()
         .all()
     ):
-        text = rename_in_prose(sversion.text, old, new)
-        if text != sversion.text:
-            sversion.text = text or ""
-            bump("summary_versions")
+        renamed = label_maps[highlight.session_id].get(highlight.speaker or "")
+        if renamed:
+            highlight.speaker = renamed
+            bump("highlights")
+    for fact in (
+        (
+            await db.execute(
+                select(FactSuggestion).where(FactSuggestion.session_id.in_(session_ids))
+            )
+        )
+        .scalars()
+        .all()
+    ):
+        mapping = label_maps[fact.session_id]
+        touched = False
+        if fact.speaker in mapping:
+            fact.speaker = mapping[fact.speaker]
+            touched = True
+        previous = fact.previous_row
+        if isinstance(previous, dict) and previous.get("speaker") in mapping:
+            fact.previous_row = {**previous, "speaker": mapping[previous["speaker"]]}
+            touched = True
+        if touched:
+            bump("fact_suggestions")
 
-    # Summarisation runs: the legend (labels) and the summary they replaced.
+    # The lore extraction cache holds quotes with labels. It is only a cache:
+    # the pipeline clears a session's rows before every multi-pass extraction
+    # and refills them, so deleting it loses nothing that is not rebuilt.
+    result = await db.execute(
+        delete(LoreExtractCache)
+        .where(LoreExtractCache.session_id.in_(session_ids))
+        .execution_options(synchronize_session=False)
+    )
+    bump("lore_extract_cache", result.rowcount or 0)
+
+    # Summarisation runs: the legend labels, then (below) their prose.
     runs = (
         (
             await db.execute(
@@ -245,31 +391,118 @@ async def rename_person(
         .scalars()
         .all()
     )
-    run_ids = []
+    runs_by_session: dict[uuid.UUID, list[SummarisationRun]] = {}
     for run in runs:
-        run_ids.append(run.id)
-        if run.speaker_legend:
-            legend = []
-            touched = False
-            for row in run.speaker_legend:
-                if isinstance(row, dict) and str(row.get("owner_id")) in owner_ids:
-                    row = dict(row)
-                    for key in ("label", "display_name"):
-                        if isinstance(row.get(key), str):
-                            renamed = rename_label(row[key], old, new)
-                            if renamed != row[key]:
-                                row[key] = renamed
-                                touched = True
-                legend.append(row)
-            if touched:
-                run.speaker_legend = legend
-                bump("legend_rows")
+        runs_by_session.setdefault(run.session_id, []).append(run)
+        if not run.speaker_legend:
+            continue
+        legend = []
+        touched = False
+        for row in run.speaker_legend:
+            if isinstance(row, dict) and (
+                str(row.get("owner_id")) in owner_ids or run.session_id in fallback
+            ):
+                row = dict(row)
+                for key in ("label", "display_name"):
+                    if isinstance(row.get(key), str):
+                        renamed = rename_label(row[key], old, new)
+                        if renamed != row[key]:
+                            row[key] = renamed
+                            touched = True
+            legend.append(row)
+        if touched:
+            run.speaker_legend = legend
+            bump("legend_rows")
+
+    # Prose: only where a label was renamed, and only if the old name cannot
+    # mean something else in that campaign or session.
+    if len(old) >= 2:
+        campaign_ambiguous: dict[uuid.UUID, bool] = {}
+        folded = old.casefold()
+        for session in sessions.values():
+            if session.campaign_id not in campaign_ambiguous:
+                campaign_ambiguous[session.campaign_id] = await _ambiguous_in_campaign(
+                    db, session.campaign_id, old
+                )
+            ambiguous = campaign_ambiguous[session.campaign_id]
+            if not ambiguous:
+                # Another participant recorded under the same name.
+                others = set(other_labels.get(session.id, set()))
+                for run in runs_by_session.get(session.id, []):
+                    for row in run.speaker_legend or []:
+                        if isinstance(row, dict) and str(row.get("owner_id")) not in (
+                            owner_ids
+                        ):
+                            others.update(
+                                row[k]
+                                for k in ("label", "display_name")
+                                if isinstance(row.get(k), str)
+                            )
+                ambiguous = any(o.casefold() == folded for o in others)
+            if ambiguous:
+                bump("prose_skipped_ambiguous")
+                continue
+            await _rename_session_prose(
+                db, session, runs_by_session.get(session.id, []), old, new, bump
+            )
+
+    await db.flush()
+
+    # Files only after the rows are safely written.
+    for session in sessions.values():
+        if session.id in seg_sessions and _rename_audio_speakers(
+            session.audio_file_path, owner_ids, old, new
+        ):
+            bump("speakers_files")
+
+    # Counts and the user id only: never either name.
+    from app.services import audit_service
+
+    await audit_service.log_event(
+        db,
+        "user.rename_propagated",
+        "A person's name was updated in their past sessions",
+        actor_id=user.id,
+        context=dict(counts, sessions=len(session_ids)),
+        target_type="user",
+        target_id=str(user.id),
+    )
+    return counts
+
+
+async def _rename_session_prose(db, session, runs, old, new, bump) -> None:
+    new_summary = rename_in_prose(session.summary, old, new)
+    if new_summary != session.summary:
+        session.summary = new_summary
+        bump("summaries")
+    for sversion in (
+        (
+            await db.execute(
+                select(SessionSummaryVersion).where(
+                    SessionSummaryVersion.session_id == session.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    ):
+        text = rename_in_prose(sversion.text, old, new)
+        if text != sversion.text:
+            sversion.text = text or ""
+            bump("summary_versions")
+
+    for run in runs:
         prev = rename_in_prose(run.previous_summary, old, new)
         if prev != run.previous_summary:
             run.previous_summary = prev
             bump("run_summaries")
 
-    # Beats: prose, and actors by exact element.
+    def actors(values):
+        if values and old in values:
+            return [new if a == old else a for a in values]
+        return None
+
+    run_ids = [r.id for r in runs]
     if run_ids:
         for beat in (
             (await db.execute(select(SessionBeat).where(SessionBeat.run_id.in_(run_ids))))
@@ -285,29 +518,37 @@ async def rename_person(
             if original != beat.gm_original_summary:
                 beat.gm_original_summary = original
                 touched = True
-            if old in (beat.actors or []):
-                beat.actors = [new if a == old else a for a in beat.actors]
-                touched = True
-            if beat.gm_original_actors and old in beat.gm_original_actors:
-                beat.gm_original_actors = [
-                    new if a == old else a for a in beat.gm_original_actors
-                ]
+            for attr in ("actors", "gm_original_actors"):
+                renamed = actors(getattr(beat, attr))
+                if renamed is not None:
+                    setattr(beat, attr, renamed)
+                    touched = True
+            problems = [rename_in_prose(p, old, new) or "" for p in beat.problems or []]
+            if problems != list(beat.problems or []):
+                beat.problems = problems
                 touched = True
             if touched:
                 bump("beats")
 
-    await db.flush()
-
-    # Counts and the user id only: never either name.
-    from app.services import audit_service
-
-    await audit_service.log_event(
-        db,
-        "user.rename_propagated",
-        "A person's name was updated in their past sessions",
-        actor_id=user.id,
-        context=dict(counts, sessions=len(session_ids)),
-        target_type="user",
-        target_id=str(user.id),
-    )
-    return counts
+    for pending in (
+        (
+            await db.execute(
+                select(SessionPendingCorrection).where(
+                    SessionPendingCorrection.session_id == session.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    ):
+        touched = False
+        summary = rename_in_prose(pending.summary, old, new)
+        if summary != pending.summary:
+            pending.summary = summary
+            touched = True
+        renamed = actors(pending.actors)
+        if renamed is not None:
+            pending.actors = renamed
+            touched = True
+        if touched:
+            bump("pending_corrections")

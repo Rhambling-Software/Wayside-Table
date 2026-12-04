@@ -1,5 +1,6 @@
 """User profile business logic."""
 
+from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User
@@ -20,7 +21,19 @@ async def update_user(
         # Their old name must not outlive the change in their sessions (#1377).
         from app.services import person_rename
 
-        await person_rename.rename_person(db, user, old_name, new_name)
+        try:
+            await person_rename.rename_person(db, user, old_name, new_name)
+        except Exception:
+            # Nothing is logged or chained: a DBAPI error carries the statement
+            # parameters, which here are the person's names (#1377).
+            await db.rollback()
+            raise HTTPException(
+                status_code=500,
+                detail=(
+                    "Your name couldn't be changed everywhere, so nothing was "
+                    "changed. Try again."
+                ),
+            ) from None
     await db.commit()
     await db.refresh(user)
     return user
