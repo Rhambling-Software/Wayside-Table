@@ -533,6 +533,7 @@ NOT_A_PAGE = {
     ("routers/search.py", "_sessions", "Session"),
     ("routers/search.py", "_sessions", "session"),
     ("routers/session_review.py", "put_back_summary_version", "session"),
+    ("routers/session_review.py", "put_back_transcript_version", "session"),
     ("routers/sessions.py", "download_ics", "session"),
     ("routers/sessions.py", "recompose_summary", "session"),
     ("routers/sessions.py", "restore_previous_summary", "session"),

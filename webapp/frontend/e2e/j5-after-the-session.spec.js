@@ -684,7 +684,9 @@ function reviewReads(page, id) {
 async function reviewSettled(page) {
   await settled(page);
   await expect(page.getByText("Did not check out:")).toBeVisible();
-  await expect(page.locator("summary").filter({ hasText: "Versions" })).toBeVisible();
+  // The summary's fold, not "Transcript versions" (#1491), which starts with
+  // another word.
+  await expect(page.locator("summary").filter({ hasText: /^\W*Versions/ })).toBeVisible();
   await expect(page.locator("summary").filter({ hasText: "Who the recording heard" })).toBeVisible();
   await expect(page.getByText("Worked out from the recording")).toBeVisible();
 }
