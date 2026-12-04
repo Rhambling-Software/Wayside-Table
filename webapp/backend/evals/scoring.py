@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Sequence
 if TYPE_CHECKING:
     from app.services.beat_service import BeatValidation
 
-    from evals.fixtures import FixtureEvent, ForbiddenClaim
+    from evals.fixtures import FixtureCharacter, FixtureEvent, ForbiddenClaim
 
 
 # ── Locating mentions ─────────────────────────────────────────────────────────
@@ -377,6 +377,170 @@ def score_beat_validation(
 
 
 # ── Bundling them ──────────────────────────────────────────────────────────
+
+
+# ── Pronouns (#1378) ────────────────────────────────────────────────────────
+
+# The families a model slips between. A fixture character's own forms are added
+# to this per run, so a neopronoun character's "xe" is recognised as a pronoun
+# when it is written about somebody else.
+_FAMILY_FORMS = frozenset(
+    "she her hers herself he him his himself they them their theirs themselves".split()
+)
+_THEY_FORMS = frozenset("they them their theirs themselves".split())
+
+# Words that say the sentence is about more than one person, so a "they" in it
+# is not evidence about a single character.
+_PLURAL_CUE_RE = re.compile(
+    r"\b(?:the party|the group|everyone|everybody|the others|the rest|"
+    r"the adventurers|the companions|the heroes)\b",
+    re.IGNORECASE,
+)
+_QUOTE_RE = re.compile(r'"[^"]*"|“[^”]*”')
+_PRONOUN_SENTENCE_RE = re.compile(r"(?:(?<=[.!?])\s+)|\n+")
+_EVIDENCE_CLIP = 160
+_EVIDENCE_MAX_SENTENCES = 5
+
+
+@dataclass(frozen=True)
+class PronounCharacterEvidence:
+    name: str
+    correct: int
+    slips: int
+    slipping_sentences: tuple[str, ...]
+    """The sentences a slip was found in, each clipped, at most five."""
+
+
+@dataclass(frozen=True)
+class PronounsResult:
+    score: float | None
+    """``correct / (correct + slips)``. ``None`` when the fixture has no
+    characters, or the summary used no third-person pronoun for any of them —
+    "not measured", never a clean pass, so such a fixture is left out of the
+    mean."""
+    correct: int
+    slips: int
+    characters: tuple[PronounCharacterEvidence, ...]
+
+
+def score_pronouns(
+    characters: Sequence["FixtureCharacter"], summary: str
+) -> PronounsResult:
+    """Did the summary keep each fixture character's pronouns?
+
+    No model: sentence splitting, name matching and word matching. The counting
+    rules, in order:
+
+    1. Text inside double quotes is dropped (a character's speech uses whoever
+       the speaker is talking about).
+    2. Sentences end at ``. ! ?`` plus whitespace, and at every line break.
+    3. A sentence "names" a character when it contains their full name or their
+       first name as a whole word. A sentence naming exactly one character
+       belongs to that character, and so do the sentences after it on the same
+       line until one names a different character (or two or more). A sentence
+       naming nobody continues the previous owner; a line break ends it.
+    4. In a sentence that belongs to a character, every whole-word token from
+       the she/he/they families or any fixture character's own five forms is
+       counted: in the character's own set (any set, for a mixed label) it is
+       correct, otherwise a slip. Other words are not pronouns here.
+    5. The they family is not counted in a sentence with a plural cue ("the
+       party", "everyone", "the group", ...) or a named companion beside the
+       character ("Wren and Mirren", "Wren, Mirren"): there "they" is a group.
+    6. A character whose pronouns do not parse (``pronoun_context.parse_pronouns``)
+       still ends a neighbour's sentence but has no reference and scores nothing.
+    """
+    from app.services.pronoun_context import parse_pronouns
+
+    refs: list[tuple["FixtureCharacter", frozenset[str], re.Pattern[str]]] = []
+    known = set(_FAMILY_FORMS)
+    for character in characters:
+        parsed = parse_pronouns(character.pronouns)
+        own: frozenset[str] = frozenset()
+        if parsed is not None:
+            own = frozenset(f for s in parsed[1] for f in s.forms)
+            known |= own
+        words = character.name.split()
+        names = [character.name]
+        if len(words) > 1:
+            names.append(words[0])
+        pattern = re.compile(
+            "|".join(rf"(?<!\w){re.escape(n)}(?!\w)" for n in names), re.IGNORECASE
+        )
+        refs.append((character, own, pattern))
+
+    alternatives = "|".join(sorted(map(re.escape, known), key=len, reverse=True))
+    token_re = re.compile(rf"(?<![\w'])(?:{alternatives})(?!\w)", re.IGNORECASE)
+
+    correct = [0] * len(refs)
+    slips = [0] * len(refs)
+    slipped: list[list[str]] = [[] for _ in refs]
+
+    for line in _QUOTE_RE.sub(" ", summary or "").split("\n"):
+        owner: int | None = None
+        for sentence in _PRONOUN_SENTENCE_RE.split(line):
+            if not sentence.strip():
+                continue
+            named = [i for i, (_c, _o, pat) in enumerate(refs) if pat.search(sentence)]
+            if len(named) == 1:
+                owner = named[0]
+            elif len(named) >= 2:
+                owner = None
+                continue
+            if owner is None or not refs[owner][1]:
+                continue
+            own = refs[owner][1]
+            group = bool(_PLURAL_CUE_RE.search(sentence)) or _has_companion(
+                sentence, refs[owner][2]
+            )
+            slipped_here = False
+            for match in token_re.finditer(sentence):
+                token = match.group(0).lower()
+                if token in _THEY_FORMS and group:
+                    continue
+                if token in own:
+                    correct[owner] += 1
+                else:
+                    slips[owner] += 1
+                    slipped_here = True
+            if slipped_here and len(slipped[owner]) < _EVIDENCE_MAX_SENTENCES:
+                text = " ".join(sentence.split())
+                if len(text) > _EVIDENCE_CLIP:
+                    text = text[: _EVIDENCE_CLIP - 1] + "…"
+                slipped[owner].append(text)
+
+    total_correct, total_slips = sum(correct), sum(slips)
+    measured = total_correct + total_slips
+    return PronounsResult(
+        score=(total_correct / measured) if measured else None,
+        correct=total_correct,
+        slips=total_slips,
+        characters=tuple(
+            PronounCharacterEvidence(
+                name=refs[i][0].name,
+                correct=correct[i],
+                slips=slips[i],
+                slipping_sentences=tuple(slipped[i]),
+            )
+            for i in range(len(refs))
+            if refs[i][1]
+        ),
+    )
+
+
+_COMPANION = r"[A-Z][\w'’-]*"
+
+
+def _has_companion(sentence: str, name_pattern: re.Pattern[str]) -> bool:
+    """Whether a capitalised name is joined to the character's by ``and``,
+    ``&``, ``with`` or a comma, either side — "Wren and Mirren", "Mirren, Wren"."""
+    for match in name_pattern.finditer(sentence):
+        after = sentence[match.end() :]
+        before = sentence[: match.start()]
+        if re.match(rf"\s*(?:,|&|and|with)\s+{_COMPANION}", after):
+            return True
+        if re.search(rf"{_COMPANION}\s*(?:,|&|\band|\bwith)\s+$", before):
+            return True
+    return False
 
 
 @dataclass(frozen=True)

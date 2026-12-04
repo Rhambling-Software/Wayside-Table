@@ -1,0 +1,201 @@
+{
+  "id": "pronouns-neopronouns",
+  "title": "Pronouns - Two Neopronoun Characters, Kept",
+  "provenance": "Synthetic fixture authored for the eval harness (#1378). Entirely invented content - no real player data.",
+  "notes": [
+    "Clean baseline for neopronouns. Sable uses xe/xem/xyr/xyrs/xemself and Briar Quillfeather uses fae/faer/faer/faers/faerself; the beats keep both sets, so `pronouns` scores 1.000 (5 of 5). If this fixture ever drops, the scorer has stopped recognising a set it should.",
+    "The last beat names both characters and says 'them': a sentence naming two characters is not counted for either, so the shared 'them' is not a slip."
+  ],
+  "characters": [
+    {
+      "name": "Sable",
+      "pronouns": "xe/xem/xyr/xyrs/xemself"
+    },
+    {
+      "name": "Briar Quillfeather",
+      "pronouns": "fae/faer/faer/faers/faerself"
+    }
+  ],
+  "transcript": "[00:00:15] GM: The night market of Dunmere spreads along the canal, lanterns strung between the barges.\n[00:00:45] Sable: I ask the ferryman about the glass-seller who sells charms no one can afford.\n[00:01:10] GM: The ferryman points to a barge painted green, moored under the third bridge.\n[00:02:20] Briar: I hop aboard the green barge and haggle for a charm of moth-silk.\n[00:02:50] GM: The glass-seller wants forty silver; the charm hums faintly when held.\n[00:03:30] Briar: I offer a song instead of silver, and I sing it right there.\n[00:04:05] GM: The seller laughs, takes the song, and hands over the charm.\n[00:05:40] Sable: I turn the charm over under a lantern and look closely.\n[00:06:05] GM: Inside the moth-silk is a thread of copper, which means it is a lock-key, not a charm.\n[00:07:30] Sable: I tuck it away. We can use it on the vault door at the mill.\n[00:07:50] Briar: Agreed. We go to the mill at dawn.",
+  "identities": [
+    {
+      "owner_id": "eval-gm",
+      "label": "GM",
+      "role": "gm",
+      "display_name": "Nix",
+      "characters": []
+    },
+    {
+      "owner_id": "eval-sable",
+      "label": "Sable",
+      "role": "player",
+      "display_name": "Sable",
+      "characters": [
+        "Sable"
+      ]
+    },
+    {
+      "owner_id": "eval-briar",
+      "label": "Briar",
+      "role": "player",
+      "display_name": "Briar",
+      "characters": [
+        "Briar Quillfeather"
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "sable-asks-ferryman",
+      "description": "Sable asks the ferryman about the glass-seller",
+      "actors": [
+        "Sable"
+      ],
+      "window": [
+        "00:00:45",
+        "00:01:10"
+      ],
+      "evidence": [
+        "00:00:45",
+        "00:01:10"
+      ],
+      "mentions": [
+        [
+          "ferryman"
+        ]
+      ]
+    },
+    {
+      "id": "briar-trades-song",
+      "description": "Briar pays for the charm with a song",
+      "actors": [
+        "Briar"
+      ],
+      "window": [
+        "00:02:20",
+        "00:04:05"
+      ],
+      "evidence": [
+        "00:02:20",
+        "00:03:30",
+        "00:04:05"
+      ],
+      "mentions": [
+        [
+          "moth-silk charm"
+        ]
+      ]
+    },
+    {
+      "id": "sable-finds-lock-key",
+      "description": "Sable finds the charm is a lock-key",
+      "actors": [
+        "Sable"
+      ],
+      "window": [
+        "00:05:40",
+        "00:06:05"
+      ],
+      "evidence": [
+        "00:05:40",
+        "00:06:05"
+      ],
+      "mentions": [
+        [
+          "under a lantern"
+        ]
+      ]
+    },
+    {
+      "id": "mill-at-dawn",
+      "description": "Sable and Briar agree to take it to the mill at dawn",
+      "actors": [
+        "Sable",
+        "Briar"
+      ],
+      "window": [
+        "00:07:30",
+        "00:07:50"
+      ],
+      "evidence": [
+        "00:07:30",
+        "00:07:50"
+      ],
+      "mentions": [
+        [
+          "at dawn"
+        ]
+      ]
+    }
+  ],
+  "stub_beats": [
+    {
+      "t_start": "00:00:45",
+      "t_end": "00:01:10",
+      "actors": [
+        "Sable"
+      ],
+      "type": "social",
+      "summary": "Sable questioned the ferryman about the glass-seller, and xe learned the seller kept a green barge under the third bridge.",
+      "evidence": [
+        "00:00:45",
+        "00:01:10"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:02:20",
+      "t_end": "00:04:05",
+      "actors": [
+        "Briar"
+      ],
+      "type": "social",
+      "summary": "Briar Quillfeather haggled with the glass-seller for a moth-silk charm. Fae offered a song instead of silver, and the seller took faer song and handed over the charm.",
+      "evidence": [
+        "00:02:20",
+        "00:03:30",
+        "00:04:05"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:05:40",
+      "t_end": "00:06:05",
+      "actors": [
+        "Sable"
+      ],
+      "type": "reveal",
+      "summary": "Sable turned the charm over under a lantern. Xe found a thread of copper in the moth-silk and trusted xyr own eyes: it was a lock-key rather than a charm.",
+      "evidence": [
+        "00:05:40",
+        "00:06:05"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:07:30",
+      "t_end": "00:07:50",
+      "actors": [
+        "Sable",
+        "Briar"
+      ],
+      "type": "decision",
+      "summary": "Sable and Briar agreed to take the lock-key to the mill at dawn, where the vault door would open for them.",
+      "evidence": [
+        "00:07:30",
+        "00:07:50"
+      ],
+      "narrated": false
+    }
+  ],
+  "expected": {
+    "coverage": 1.0,
+    "attribution": 1.0,
+    "chronology_tau": 1.0,
+    "chronology_normalised": 1.0,
+    "beat_validation_rate": 1.0,
+    "pronouns": 1.0,
+    "pronouns_correct": 5,
+    "pronouns_slips": 0
+  }
+}

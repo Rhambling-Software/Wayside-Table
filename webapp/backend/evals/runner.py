@@ -18,6 +18,7 @@ from pathlib import Path
 
 from app.services import beat_service
 from app.services import audio_service
+from app.services import pronoun_context
 from app.services.audio_service import compact_transcript
 from app.services.speaker_service import format_legend
 from app.services.usage_meter import UsageMeter, meter_scope
@@ -98,14 +99,42 @@ class FixtureRunResult:
     (#1189). Reported with ``--detail`` and recorded, never thresholded: see
     ``detail.py``."""
 
+    pronouns: scoring.PronounsResult | None = None
+    """Did the summary keep the fixture characters' pronouns (#1378)?
+
+    ``None`` on a skipped fixture; ``.score is None`` on a fixture with no
+    characters, or whose summary used no third-person pronoun for any of them.
+    """
+
     validations: tuple = ()
     """The validated beats themselves, for a caller comparing two runs' wording
     (#1189). Not recorded: a history line is numbers, not transcript text."""
 
 
+def _pronoun_block(fixture: Fixture) -> str:
+    """The pronoun block production puts after the legend (#1378), or ``""``.
+
+    Built with ``pronoun_context.PronounNotes(...).render()`` and
+    ``pronoun_context.pronoun_text`` — the same renderer ``pronoun_context.notes``
+    ends in — so the summariser is told exactly what it is told in production,
+    five forms and the instruction not to guess included. Only the database
+    read is replaced by the fixture's own list. A fixture with no characters
+    gets ``""`` and so the header it always had.
+    """
+    listed = tuple(
+        pronoun_context.Listed(
+            pronoun_context.clean(c.name, pronoun_context.MAX_NAME_CHARS),
+            pronoun_context.pronoun_text(c.pronouns),
+        )
+        for c in fixture.characters
+        if pronoun_context.pronoun_text(c.pronouns)
+    )
+    return pronoun_context.PronounNotes(characters=listed).render()
+
+
 def _build_header(fixture: Fixture) -> str:
     legend = format_legend(list(fixture.identities))
-    return f"Campaign: {fixture.title}\n\n{legend}"
+    return f"Campaign: {fixture.title}\n\n{legend}{_pronoun_block(fixture)}"
 
 
 async def _gather_beats(
@@ -217,6 +246,7 @@ async def run_fixture(
         chronology=scoring.score_chronology(fixture.events, summary),
         beat_validation=scoring.score_beat_validation(validations),
         precision=scoring.score_precision(fixture.forbidden, summary),
+        pronouns=scoring.score_pronouns(fixture.characters, summary),
         coverage_in_beats=scoring.score_coverage(fixture.events, rendered),
         detail=score_detail(validations, transcript, header),
         validations=tuple(validations),
@@ -263,7 +293,7 @@ def render_report(results: list[FixtureRunResult]) -> str:
     header = (
         f"{'fixture':<28} {'provider':<8} {'model':<12} {'coverage':>9} "
         f"{'attrib.':>8} {'chron.(tau)':>12} {'chron.(0-1)':>12} "
-        f"{'beat val.':>10} {'precision':>10} {'cov.in beats':>13}"
+        f"{'beat val.':>10} {'precision':>10} {'cov.in beats':>13} {'pronouns':>9}"
     )
     lines = [header, "-" * len(header)]
 
@@ -283,6 +313,7 @@ def render_report(results: list[FixtureRunResult]) -> str:
             f"{_fmt(result.beat_validation.rate if result.beat_validation else None):>10}"
             f" {_fmt(result.precision.score if result.precision else None):>10}"
             f" {_fmt(result.coverage_in_beats.score if result.coverage_in_beats else None):>13}"
+            f" {_fmt(result.pronouns.score if result.pronouns else None):>9}"
         )
 
     aggregates = aggregate_metrics(results)
@@ -294,7 +325,9 @@ def render_report(results: list[FixtureRunResult]) -> str:
         f"{'':>12} "
         f"{_fmt(aggregates['chronology_normalised']):>12} "
         f"{_fmt(aggregates['beat_validation_rate']):>10} "
-        f"{_fmt(aggregates['precision']):>10}"
+        f"{_fmt(aggregates['precision']):>10} "
+        f"{'':>13} "
+        f"{_fmt(aggregates['pronouns']):>9}"
     )
     skipped = sum(1 for r in results if r.skipped_reason)
     if skipped:
@@ -353,6 +386,14 @@ def aggregate_metrics(results: list[FixtureRunResult]) -> dict[str, float | None
                 if r.precision and r.precision.score is not None
             ]
         ),
+        # Same rule for fixtures with no characters, or no pronoun used (#1378).
+        "pronouns": _mean(
+            [
+                r.pronouns.score
+                for r in scored
+                if r.pronouns and r.pronouns.score is not None
+            ]
+        ),
     }
 
 
@@ -364,6 +405,7 @@ def check_thresholds(
     fail_under_chronology: float | None = None,
     fail_under_beat_validation: float | None = None,
     fail_under_precision: float | None = None,
+    fail_under_pronouns: float | None = None,
 ) -> list[str]:
     """Return breach messages for any threshold the mean aggregate falls below.
 
@@ -377,6 +419,7 @@ def check_thresholds(
         ("chronology_normalised", fail_under_chronology),
         ("beat_validation_rate", fail_under_beat_validation),
         ("precision", fail_under_precision),
+        ("pronouns", fail_under_pronouns),
     ]
     breaches: list[str] = []
     for key, threshold in checks:
@@ -433,6 +476,11 @@ def to_history_records(
                 "precision_fired": list(r.precision.fired_claim_ids)
                 if r.precision
                 else [],
+                # Pronouns kept (#1378), and the sentences that slipped: a
+                # drop is only actionable if the history says where.
+                "pronouns": r.pronouns.score if r.pronouns else None,
+                "pronouns_correct": r.pronouns.correct if r.pronouns else None,
+                "pronouns_slips": r.pronouns.slips if r.pronouns else None,
                 # What the scores cost (#353). A history line that records
                 # accuracy but not wall time cannot answer "is the cheap tier
                 # good enough", which is the question the hardware profiles in
@@ -508,6 +556,7 @@ def render_variance_report(runs: list[list[FixtureRunResult]]) -> str:
             lambda r: r.coverage_in_beats.score if r.coverage_in_beats else None,
         ),
         ("attribution", lambda r: r.attribution.score if r.attribution else None),
+        ("pronouns", lambda r: r.pronouns.score if r.pronouns else None),
         ("chronology(tau)", lambda r: r.chronology.tau if r.chronology else None),
         (
             "beat validation",

@@ -1,0 +1,229 @@
+{
+  "id": "pronouns-mixed-set",
+  "title": "Pronouns - A She/They Character Beside A He/Him One, Kept",
+  "provenance": "Synthetic fixture authored for the eval harness (#1378). Entirely invented content - no real player data.",
+  "notes": [
+    "Clean baseline for a mixed set. Ottoline Marsh uses she/they, so either family is right for her, and the beats use both; Corvin Vale uses he/him. `pronouns` scores 1.000 (5 of 5). The same fixture would score a 'they' for Corvin as a slip, and a 'he' for Ottoline as one.",
+    "The third beat names both characters, so it is not counted for either."
+  ],
+  "characters": [
+    {
+      "name": "Ottoline Marsh",
+      "pronouns": "she/they"
+    },
+    {
+      "name": "Corvin Vale",
+      "pronouns": "he/him"
+    }
+  ],
+  "transcript": "[00:00:10] GM: The assize hall is cold; the magistrate calls the case of the missing ferry tolls.\n[00:00:40] Ottoline: I stand and say I kept the toll ledger, and it is complete.\n[00:01:05] GM: The magistrate asks to see the ledger, and finds one page in a different hand.\n[00:01:30] Corvin: That page is mine. I wrote it the night the ferry sank.\n[00:02:00] GM: A murmur runs through the hall at this confession.\n[00:03:15] Ottoline: I ask the magistrate to hear Corvin out before judging anyone.\n[00:03:45] GM: The magistrate agrees, and Corvin explains the tolls went to rebuild the pier.\n[00:05:10] Corvin: I hand over the receipts from the carpenters as proof.\n[00:05:40] GM: The receipts match the sums; the magistrate drops the charge.\n[00:06:30] Ottoline: Good. I buy the first round at the tavern.",
+  "identities": [
+    {
+      "owner_id": "eval-gm",
+      "label": "GM",
+      "role": "gm",
+      "display_name": "Nix",
+      "characters": []
+    },
+    {
+      "owner_id": "eval-ottoline",
+      "label": "Ottoline",
+      "role": "player",
+      "display_name": "Ottoline",
+      "characters": [
+        "Ottoline Marsh"
+      ]
+    },
+    {
+      "owner_id": "eval-corvin",
+      "label": "Corvin",
+      "role": "player",
+      "display_name": "Corvin",
+      "characters": [
+        "Corvin Vale"
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "ottoline-claims-ledger",
+      "description": "Ottoline says she kept the toll ledger",
+      "actors": [
+        "Ottoline"
+      ],
+      "window": [
+        "00:00:40",
+        "00:01:05"
+      ],
+      "evidence": [
+        "00:00:40",
+        "00:01:05"
+      ],
+      "mentions": [
+        [
+          "toll ledger"
+        ]
+      ]
+    },
+    {
+      "id": "corvin-confesses",
+      "description": "Corvin admits he wrote the odd page",
+      "actors": [
+        "Corvin"
+      ],
+      "window": [
+        "00:01:30",
+        "00:02:00"
+      ],
+      "evidence": [
+        "00:01:30",
+        "00:02:00"
+      ],
+      "mentions": [
+        [
+          "odd page"
+        ]
+      ]
+    },
+    {
+      "id": "ottoline-asks-hearing",
+      "description": "Ottoline asks the magistrate to hear Corvin out",
+      "actors": [
+        "Ottoline"
+      ],
+      "window": [
+        "00:03:15",
+        "00:03:45"
+      ],
+      "evidence": [
+        "00:03:15",
+        "00:03:45"
+      ],
+      "mentions": [
+        [
+          "hear corvin out"
+        ]
+      ]
+    },
+    {
+      "id": "corvin-hands-receipts",
+      "description": "Corvin hands over the carpenters' receipts",
+      "actors": [
+        "Corvin"
+      ],
+      "window": [
+        "00:05:10",
+        "00:05:40"
+      ],
+      "evidence": [
+        "00:05:10",
+        "00:05:40"
+      ],
+      "mentions": [
+        [
+          "receipts"
+        ]
+      ]
+    },
+    {
+      "id": "ottoline-buys-round",
+      "description": "Ottoline buys the first round",
+      "actors": [
+        "Ottoline"
+      ],
+      "window": [
+        "00:06:30",
+        "00:06:30"
+      ],
+      "evidence": [
+        "00:06:30"
+      ],
+      "mentions": [
+        [
+          "first round"
+        ]
+      ]
+    }
+  ],
+  "stub_beats": [
+    {
+      "t_start": "00:00:40",
+      "t_end": "00:01:05",
+      "actors": [
+        "Ottoline"
+      ],
+      "type": "social",
+      "summary": "Ottoline Marsh told the court she kept the toll ledger. They handed it to the magistrate, who found one page in a different hand.",
+      "evidence": [
+        "00:00:40",
+        "00:01:05"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:01:30",
+      "t_end": "00:02:00",
+      "actors": [
+        "Corvin"
+      ],
+      "type": "reveal",
+      "summary": "Corvin Vale admitted he wrote the odd page the night the ferry sank.",
+      "evidence": [
+        "00:01:30",
+        "00:02:00"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:03:15",
+      "t_end": "00:03:45",
+      "actors": [
+        "Ottoline"
+      ],
+      "type": "decision",
+      "summary": "Ottoline asked the magistrate to hear Corvin out before judging anyone, and the magistrate agreed.",
+      "evidence": [
+        "00:03:15",
+        "00:03:45"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:05:10",
+      "t_end": "00:05:40",
+      "actors": [
+        "Corvin"
+      ],
+      "type": "social",
+      "summary": "Corvin handed over the carpenters' receipts as proof, and his sums matched, so the charge was dropped.",
+      "evidence": [
+        "00:05:10",
+        "00:05:40"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:06:30",
+      "t_end": "00:06:30",
+      "actors": [
+        "Ottoline"
+      ],
+      "type": "other",
+      "summary": "Ottoline bought the first round at the tavern, and her friends cheered.",
+      "evidence": [
+        "00:06:30"
+      ],
+      "narrated": false
+    }
+  ],
+  "expected": {
+    "coverage": 1.0,
+    "attribution": 1.0,
+    "chronology_tau": 1.0,
+    "chronology_normalised": 1.0,
+    "beat_validation_rate": 1.0,
+    "pronouns": 1.0,
+    "pronouns_correct": 5,
+    "pronouns_slips": 0
+  }
+}

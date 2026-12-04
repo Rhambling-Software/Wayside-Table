@@ -71,6 +71,21 @@ class ForbiddenClaim:
 
 
 @dataclass(frozen=True)
+class FixtureCharacter:
+    """A character whose pronouns the summary must keep (#1378).
+
+    ``pronouns`` is written as a person would type it into a page's Pronouns
+    field: a known label (``they/them``, ``she/they``) or five forms
+    (``xe/xem/xyr/xyrs/xemself``). The harness hands it to the summariser
+    through ``pronoun_context``, the same renderer production uses, and
+    ``scoring.score_pronouns`` reads it back as the reference.
+    """
+
+    name: str
+    pronouns: str
+
+
+@dataclass(frozen=True)
 class Fixture:
     id: str
     title: str
@@ -94,6 +109,10 @@ class Fixture:
     """CI-asserted scores for a synthetic fixture. ``None`` for fixtures (like
     the private one) that are not meant to be checked against a fixed number."""
     path: Path
+    characters: tuple[FixtureCharacter, ...] = ()
+    """Characters with pronouns (#1378). Empty for a fixture that has none, in
+    which case the prompt carries no pronoun block and ``pronouns`` is not
+    measured."""
 
     @property
     def has_stub_beats(self) -> bool:
@@ -154,6 +173,12 @@ def _build_forbidden(raw: dict) -> ForbiddenClaim:
     )
 
 
+def _build_character(raw: dict) -> FixtureCharacter:
+    return FixtureCharacter(
+        name=str(raw["name"]), pronouns=str(raw.get("pronouns") or "")
+    )
+
+
 def load_fixture(path: Path) -> Fixture:
     """Load one fixture JSON file, resolving any sibling transcript/summary files."""
     raw = json.loads(path.read_text(encoding="utf-8"))
@@ -189,6 +214,7 @@ def load_fixture(path: Path) -> Fixture:
         stub_beats=stub_beats,
         expected=raw.get("expected"),
         path=path,
+        characters=tuple(_build_character(c) for c in raw.get("characters") or []),
     )
 
 

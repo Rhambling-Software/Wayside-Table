@@ -13,9 +13,16 @@ from pathlib import Path
 
 import pytest
 
+from app.services import pronoun_context
 from app.services.beat_service import Beat, BeatValidation
 from evals import runner, scoring
-from evals.fixtures import FixtureEvent, ForbiddenClaim, load_fixtures
+from evals.fixtures import (
+    FixtureCharacter,
+    FixtureEvent,
+    ForbiddenClaim,
+    load_fixture,
+    load_fixtures,
+)
 from evals.providers import StubProvider
 
 SYNTHETIC_DIR = Path(__file__).parent.parent / "evals" / "fixtures" / "synthetic"
@@ -361,3 +368,232 @@ def test_synthetic_fixture_matches_its_expected_scores(fixture_path):
     # synthetic fixture can pin, and it is optional.
     for phrase in expected.get("absent", ()):
         assert phrase.casefold() not in result.summary.casefold(), phrase
+    # Pronouns (#1378): a fixture with characters pins its number, and one
+    # without measures nothing.
+    if "pronouns" in expected:
+        assert fixture.characters, f"{fixture.id} pins pronouns but has no characters"
+        assert result.pronouns.score == pytest.approx(expected["pronouns"])
+        assert result.pronouns.correct == expected["pronouns_correct"]
+        assert result.pronouns.slips == expected["pronouns_slips"]
+    else:
+        assert (
+            not fixture.characters
+        ), f"{fixture.id} has characters but no expected pronouns"
+        assert result.pronouns.score is None
+
+
+# ── Pronouns (#1378) ────────────────────────────────────────────────────────
+
+
+def _chars(*pairs: tuple[str, str]) -> list[FixtureCharacter]:
+    return [FixtureCharacter(name=n, pronouns=p) for n, p in pairs]
+
+
+WREN = ("Wren Halloway", "they/them")
+SABLE = ("Sable", "xe/xem/xyr/xyrs/xemself")
+
+
+def test_pronouns_clean_they_them_scores_one():
+    result = scoring.score_pronouns(
+        _chars(WREN),
+        "Wren Halloway picked the lock with their own tools. "
+        "The lock gave way for them, and they went in.",
+    )
+    assert result.score == 1.0
+    assert (result.correct, result.slips) == (3, 0)
+    assert result.characters[0].slipping_sentences == ()
+
+
+def test_pronouns_a_slip_to_he_is_counted_and_shown():
+    result = scoring.score_pronouns(
+        _chars(WREN),
+        "Wren read the marks on the page. He worked out the number.\n"
+        "Wren kept their own counsel.",
+    )
+    assert (result.correct, result.slips) == (1, 1)
+    assert result.score == pytest.approx(0.5)
+    evidence = result.characters[0]
+    assert evidence.name == "Wren Halloway"
+    assert evidence.slipping_sentences == ("He worked out the number.",)
+
+
+def test_pronouns_a_mixed_set_accepts_either_family_and_refuses_a_third():
+    result = scoring.score_pronouns(
+        _chars(("Ottoline Marsh", "she/they")),
+        "Ottoline smiled. She waved, and they left with her cloak. He stayed.",
+    )
+    assert (result.correct, result.slips) == (3, 1)
+
+
+def test_pronouns_a_neopronoun_set_is_correct_and_they_is_a_slip():
+    result = scoring.score_pronouns(
+        _chars(SABLE),
+        "Sable raised xyr lantern. Xe stepped forward, and they followed xem.",
+    )
+    # xyr, Xe, xem are Sable's; "they" is not.
+    assert (result.correct, result.slips) == (3, 1)
+
+
+def test_pronouns_a_neopronoun_is_not_a_slip_for_someone_else():
+    result = scoring.score_pronouns(
+        _chars(WREN, SABLE), "Wren watched as xe crossed the bridge."
+    )
+    assert (result.correct, result.slips) == (0, 1)
+
+
+def test_pronouns_they_for_a_group_is_not_counted():
+    result = scoring.score_pronouns(
+        _chars(SABLE),
+        "Sable led the party through the gate and they all cheered. "
+        "Sable and Mirren spoke, and they agreed. "
+        "Sable raised xyr hand.",
+    )
+    assert (result.correct, result.slips) == (1, 0)
+
+
+def test_pronouns_a_sentence_naming_two_characters_counts_for_neither():
+    result = scoring.score_pronouns(
+        _chars(WREN, SABLE), "Wren and Sable agreed that he was right."
+    )
+    assert result.score is None
+    assert (result.correct, result.slips) == (0, 0)
+
+
+def test_pronouns_a_following_sentence_belongs_to_the_last_named_character():
+    result = scoring.score_pronouns(
+        _chars(WREN, SABLE),
+        "Sable lit the lamp. Xe waited. Wren came in. She sat down. Xe stayed.",
+    )
+    # Xe: Sable's. She, Xe after Wren: both slips.
+    assert (result.correct, result.slips) == (1, 2)
+
+
+def test_pronouns_a_line_break_ends_the_carry_over():
+    result = scoring.score_pronouns(
+        _chars(WREN), "Wren opened the door.\nThe cook said she was late."
+    )
+    assert result.score is None
+
+
+def test_pronouns_speech_in_quotes_is_ignored():
+    result = scoring.score_pronouns(
+        _chars(("Dax", "he/him")), 'Dax said "she is lost" and shrugged his shoulders.'
+    )
+    assert (result.correct, result.slips) == (1, 0)
+
+
+def test_pronouns_none_without_characters_or_without_a_pronoun():
+    assert scoring.score_pronouns([], "She went home.").score is None
+    assert scoring.score_pronouns(_chars(WREN), "Wren went home.").score is None
+
+
+def test_pronouns_an_unparsable_set_is_not_scored():
+    result = scoring.score_pronouns(
+        _chars(("Dax", "any"), WREN), "Dax shrugged. He left. Wren sat. They slept."
+    )
+    assert (result.correct, result.slips) == (1, 0)
+    assert [c.name for c in result.characters] == ["Wren Halloway"]
+
+
+def test_pronouns_evidence_is_clipped():
+    long_sentence = "Wren " + "waited " * 60 + "and he left."
+    result = scoring.score_pronouns(_chars(WREN), long_sentence)
+    (clipped,) = result.characters[0].slipping_sentences
+    assert len(clipped) <= 160
+
+
+def test_the_pronoun_block_reaches_the_summariser_as_production_writes_it():
+    from evals.runner import _build_header
+
+    fixture = load_fixture(SYNTHETIC_DIR / "pronouns_neopronouns.json")
+    header = _build_header(fixture)
+    assert "Sable: xe/xem/xyr/xyrs/xemself (xe, xem, xyr, xyrs, xemself)" in header
+    assert "Briar Quillfeather: fae/faer/faer/faers/faerself" in header
+    assert pronoun_context.INSTRUCTION in header
+    # After the legend, as summary_header puts it.
+    assert header.index("Sable \u2014") < header.index(pronoun_context.HEADING)
+
+
+def test_a_fixture_without_characters_has_the_header_it_always_had():
+    from evals.runner import _build_header
+
+    fixture = load_fixture(SYNTHETIC_DIR / "clean_run.json")
+    assert fixture.characters == ()
+    assert pronoun_context.HEADING not in _build_header(fixture)
+
+
+def test_the_slipping_fixture_scores_low_on_pronouns_only():
+    fixture = load_fixture(SYNTHETIC_DIR / "pronouns_they_slip.json")
+    result = asyncio.run(
+        runner.run_fixture(
+            fixture,
+            StubProvider(fixture.stub_beats),
+            context_tokens=runner.DEFAULT_CONTEXT_TOKENS,
+        )
+    )
+    assert result.pronouns.score == pytest.approx(2 / 3)
+    assert result.coverage.score == 1.0
+    assert result.attribution.score == 1.0
+    assert result.beat_validation.rate == 1.0
+    assert "He worked out" in result.pronouns.characters[0].slipping_sentences[0]
+
+
+def test_pronouns_in_the_report_the_aggregate_and_the_history():
+    fixtures = load_fixtures(SYNTHETIC_DIR)
+    results = asyncio.run(
+        runner.run_all(
+            fixtures,
+            provider_kind="stub",
+            context_tokens=runner.DEFAULT_CONTEXT_TOKENS,
+        )
+    )
+    report = runner.render_report(results)
+    assert "pronouns" in report.splitlines()[0]
+
+    # Mean over the three fixtures with characters: (2/3 + 1 + 1) / 3. The
+    # fixtures without characters are left out, not averaged in as 1.0.
+    aggregates = runner.aggregate_metrics(results)
+    assert aggregates["pronouns"] == pytest.approx((2 / 3 + 1 + 1) / 3)
+
+    records = {
+        r["fixture_id"]: r
+        for r in runner.to_history_records(results, git_sha="x", timestamp="t")
+    }
+    assert records["pronouns-they-slip"]["pronouns"] == pytest.approx(2 / 3)
+    assert records["pronouns-they-slip"]["pronouns_slips"] == 1
+    assert records["clean-run"]["pronouns"] is None
+
+
+def test_fail_under_pronouns_is_checked_against_the_mean():
+    aggregates = {"pronouns": 0.8}
+    assert runner.check_thresholds(aggregates, fail_under_pronouns=0.7) == []
+    (breach,) = runner.check_thresholds(aggregates, fail_under_pronouns=0.9)
+    assert breach.startswith("pronouns: mean 0.800")
+    (missing,) = runner.check_thresholds({"pronouns": None}, fail_under_pronouns=0.5)
+    assert "no scored fixture" in missing
+
+
+def test_fail_under_pronouns_flag_is_parsed_and_gates_the_exit_code(capsys):
+    from evals.__main__ import main
+
+    assert main(["--provider", "stub", "--fail-under-pronouns", "0.5"]) == 0
+    assert main(["--provider", "stub", "--fail-under-pronouns", "0.99"]) == 1
+    capsys.readouterr()
+
+
+def test_stub_run_over_the_pronoun_fixtures_is_deterministic():
+    directory = SYNTHETIC_DIR
+    fixtures = [f for f in load_fixtures(directory) if f.id.startswith("pronouns-")]
+    assert len(fixtures) == 3
+
+    def _once() -> str:
+        results = asyncio.run(
+            runner.run_all(
+                fixtures,
+                provider_kind="stub",
+                context_tokens=runner.DEFAULT_CONTEXT_TOKENS,
+            )
+        )
+        return runner.render_report(results)
+
+    assert _once() == _once()

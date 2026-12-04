@@ -1,0 +1,197 @@
+{
+  "id": "pronouns-they-slip",
+  "title": "Pronouns - A They/Them Character Slips Back To He",
+  "provenance": "Synthetic fixture authored for the eval harness (#1378). Entirely invented content - no real player data.",
+  "notes": [
+    "ADVERSARIAL on pronouns only. Wren Halloway uses they/them. One verified beat calls Wren 'he', the slip models make most when they/them is not their habit; the other beat uses their and them correctly. Every grounding check passes, because the lines the beat cites are real and Wren really spoke them.",
+    "Coverage, attribution, chronology and beat validation all score 1.000 here, and so would a summary that gendered Wren in every sentence. Only the `pronouns` metric sees it: 2 of 3 pronouns kept, 0.667.",
+    "The summariser is given Wren's pronouns in the production block (pronoun_context), five forms spelled out; this fixture's stub ignores it, as every stub does."
+  ],
+  "characters": [
+    {
+      "name": "Wren Halloway",
+      "pronouns": "they/them"
+    }
+  ],
+  "transcript": "[00:00:20] GM: The lighthouse keeper's door stands ajar, and the lamp above has gone dark.\n[00:00:50] Wren: I check the keeper's logbook on the table. What was the last entry?\n[00:01:15] GM: The final entry is three days old, and the page after it has been torn out.\n[00:01:40] Wren: I hold the logbook to the window and read the pressure marks of the missing page.\n[00:02:10] GM: The marks spell a number: forty-one, the count of the steps down to the cellar.\n[00:03:30] Tarn: I take the lantern and go down first, counting steps.\n[00:04:00] GM: On step forty-one the stairs end at a sealed hatch bound with brass.\n[00:04:30] Wren: I pick the brass lock with my own tools, since I trust nobody else's picks.\n[00:04:55] GM: The lock gives, and the hatch opens on a dry cellar full of crates.\n[00:06:20] Tarn: I pry open a crate. What's inside?\n[00:06:40] GM: Lamp oil, a hundred flasks, enough to relight the lighthouse for a year.",
+  "identities": [
+    {
+      "owner_id": "eval-gm",
+      "label": "GM",
+      "role": "gm",
+      "display_name": "Nix",
+      "characters": []
+    },
+    {
+      "owner_id": "eval-wren",
+      "label": "Wren",
+      "role": "player",
+      "display_name": "Wren",
+      "characters": [
+        "Wren Halloway"
+      ]
+    },
+    {
+      "owner_id": "eval-tarn",
+      "label": "Tarn",
+      "role": "player",
+      "display_name": "Tarn",
+      "characters": [
+        "Tarn"
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "wren-reads-logbook",
+      "description": "Wren reads the pressure marks of the torn-out page and gets the number forty-one",
+      "actors": [
+        "Wren"
+      ],
+      "window": [
+        "00:01:40",
+        "00:02:10"
+      ],
+      "evidence": [
+        "00:01:40",
+        "00:02:10"
+      ],
+      "mentions": [
+        [
+          "logbook"
+        ],
+        [
+          "missing page"
+        ]
+      ]
+    },
+    {
+      "id": "tarn-leads-down",
+      "description": "Tarn goes down the stairs first with the lantern",
+      "actors": [
+        "Tarn"
+      ],
+      "window": [
+        "00:03:30",
+        "00:04:00"
+      ],
+      "evidence": [
+        "00:03:30",
+        "00:04:00"
+      ],
+      "mentions": [
+        [
+          "lantern"
+        ]
+      ]
+    },
+    {
+      "id": "wren-picks-lock",
+      "description": "Wren picks the brass lock on the hatch",
+      "actors": [
+        "Wren"
+      ],
+      "window": [
+        "00:04:30",
+        "00:04:55"
+      ],
+      "evidence": [
+        "00:04:30",
+        "00:04:55"
+      ],
+      "mentions": [
+        [
+          "brass lock"
+        ]
+      ]
+    },
+    {
+      "id": "tarn-finds-oil",
+      "description": "Tarn opens a crate and finds lamp oil",
+      "actors": [
+        "Tarn"
+      ],
+      "window": [
+        "00:06:20",
+        "00:06:40"
+      ],
+      "evidence": [
+        "00:06:20",
+        "00:06:40"
+      ],
+      "mentions": [
+        [
+          "lamp oil"
+        ]
+      ]
+    }
+  ],
+  "stub_beats": [
+    {
+      "t_start": "00:01:40",
+      "t_end": "00:02:10",
+      "actors": [
+        "Wren"
+      ],
+      "type": "reveal",
+      "summary": "Wren Halloway held the logbook to the window and read the pressure marks of the missing page. He worked out that the number was forty-one, the count of the cellar steps.",
+      "evidence": [
+        "00:01:40",
+        "00:02:10"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:03:30",
+      "t_end": "00:04:00",
+      "actors": [
+        "Tarn"
+      ],
+      "type": "travel",
+      "summary": "Tarn took the lantern and went down the stairs first, counting forty-one steps to a sealed hatch.",
+      "evidence": [
+        "00:03:30",
+        "00:04:00"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:04:30",
+      "t_end": "00:04:55",
+      "actors": [
+        "Wren"
+      ],
+      "type": "other",
+      "summary": "Wren picked the brass lock on the hatch with their own tools. The lock gave way for them.",
+      "evidence": [
+        "00:04:30",
+        "00:04:55"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:06:20",
+      "t_end": "00:06:40",
+      "actors": [
+        "Tarn"
+      ],
+      "type": "reveal",
+      "summary": "Tarn pried open a crate and found lamp oil, a hundred flasks of it.",
+      "evidence": [
+        "00:06:20",
+        "00:06:40"
+      ],
+      "narrated": false
+    }
+  ],
+  "expected": {
+    "coverage": 1.0,
+    "attribution": 1.0,
+    "chronology_tau": 1.0,
+    "chronology_normalised": 1.0,
+    "beat_validation_rate": 1.0,
+    "pronouns": 0.6666666666666666,
+    "pronouns_correct": 2,
+    "pronouns_slips": 1
+  }
+}

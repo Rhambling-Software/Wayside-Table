@@ -47,7 +47,7 @@ deterministic: two stub runs over the same fixtures must print identical text.
 
 Any `--fail-under-coverage`, `--fail-under-attribution`,
 `--fail-under-chronology`, `--fail-under-beat-validation` or
-`--fail-under-precision` flag makes the run exit non-zero if the **mean** of
+`--fail-under-precision` or `--fail-under-pronouns` flag makes the run exit non-zero if the **mean** of
 that metric across every *scored* fixture (skipped fixtures, see below, don't
 count) falls below the given 0-1 value. Chronology's threshold is checked on
 its **normalised** (0-1) scale, not raw tau, so all the thresholds share the
@@ -120,6 +120,42 @@ drops. See `scoring.py` for the exact implementation; this is the summary.
   forbidden claims — "not measured" — and such fixtures are excluded from the
   mean rather than averaged in as clean passes, or the aggregate would rise as
   fixtures *without* the check were added.
+
+- **pronouns** (#1378) — of the third-person pronouns the summary uses for the
+  fixture's `characters`, the fraction that are the character's own. The
+  failure it exists for: models slip back to he/she for a they/them or
+  neopronoun character, and nothing else here can see it (every other metric
+  scores 1.000 on a summary that misgenders someone).
+
+  Counting rules, all in `scoring.score_pronouns`: text in double quotes is
+  dropped; sentences end at `. ! ?` plus whitespace and at every line break; a
+  sentence **names** a character by their full name or first name. A sentence
+  naming **exactly one** character belongs to them, and so do the sentences
+  after it on the same line until one names a different character (a line break
+  ends it too). In those sentences every whole-word `she/her/hers/herself`,
+  `he/him/his/himself`, `they/them/their/theirs/themselves` and every fixture
+  character's own five forms is counted: **correct** if it is in the character's
+  own set (for a mixed set like she/they, either family), otherwise a **slip**.
+  `None` (not 1.0) when the fixture has no characters or the summary used no
+  such pronoun; those fixtures are left out of the mean. A set that
+  `pronoun_context.parse_pronouns` cannot read ("any") is not scored.
+
+  Known limits, by design (it is a string match, not a reader): the they family
+  is skipped in a sentence with a plural cue ("the party", "everyone", "the
+  group", ...) or a capitalised companion joined to the character ("Wren and
+  Mirren"), but "they" for a group that is only implied still counts, and a
+  he/she for an *unlisted* NPC in the same sentence as a listed character is
+  counted as a slip. A sentence naming two characters counts for neither.
+  Pronouns in the summary of a character who is never named (only "the
+  innkeeper") are not seen at all. Read the evidence (`slipping_sentences`,
+  clipped, at most five per character) before trusting a drop.
+
+  How the model is told: a fixture's `characters` go to the summariser through
+  `pronoun_context.PronounNotes(...).render()` with `pronoun_text`, the same
+  renderer production's `pronoun_context.notes` ends in, so the block (five
+  forms, the instruction not to guess) is byte-for-byte what production sends.
+  It follows the speaker legend in the header, as in `audio_service.summary_header`.
+  Only the roster read is replaced by the fixture's list.
 
 ### Beat detail — a report, not a metric (#1189)
 
@@ -205,6 +241,12 @@ A fixture is one JSON file. See a synthetic one (e.g.
 - `events[]` — `{id, description, actors[], window: [start, end], evidence[],
   mentions[][]}` — the hand-verified ground truth. `mentions` is a list of
   groups of alternative phrases, as described above.
+- `characters[]` (optional) — `[{"name": "Wren Halloway", "pronouns":
+  "they/them"}]`; `pronouns` as typed on a page: a known label (`she/they`) or
+  five forms (`xe/xem/xyr/xyrs/xemself`). Adds the pronoun block to the prompt
+  and turns on the `pronouns` metric; a synthetic fixture with characters pins
+  `expected.pronouns`, `pronouns_correct` and `pronouns_slips`. Not the same as
+  `identities[].characters`, which names who a player plays.
 - `forbidden[]` (optional) — `{id, description, mentions[][]}`: claims a
   summary of this session must **not** make, matched exactly like `mentions`
   and scored as `precision` above. Write the groups as *alternatives* ("is in

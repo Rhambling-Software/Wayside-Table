@@ -127,6 +127,16 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
             "claims count toward the mean."
         ),
     )
+    parser.add_argument(
+        "--fail-under-pronouns",
+        type=float,
+        default=None,
+        help=(
+            "Mean pronouns (#1378): the share of third-person pronouns for "
+            "fixture characters that were the character's own. Only fixtures "
+            "with characters, and a pronoun to score, count toward the mean."
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -212,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
         fail_under_chronology=args.fail_under_chronology,
         fail_under_beat_validation=args.fail_under_beat_validation,
         fail_under_precision=args.fail_under_precision,
+        fail_under_pronouns=args.fail_under_pronouns,
     )
     if breaches:
         print("\nThreshold breach(es):", file=sys.stderr)
