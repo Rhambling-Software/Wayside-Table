@@ -53,6 +53,11 @@ TRANSCRIPT_READS = {
     ("tasks/reminder_tasks.py", "_warn_before_audio_deletion_async"): (
         "a column in a WHERE: binned transcripts that still have text"
     ),
+    # ── A person's rename must reach a binned transcript too (#1377) ─────────
+    ("services/person_rename.py", "rename_person"): (
+        "a writer: a real person's old name is rewritten in the stored words, "
+        "in the bin or out of it, and never served from here"
+    ),
     # ── A member erase must reach a binned transcript ────────────────────────
     ("tasks/reminder_tasks.py", "_plan_session_scrub"): (
         "the erase: the stored words, in the bin or out of it"
