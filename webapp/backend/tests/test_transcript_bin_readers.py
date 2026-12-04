@@ -97,6 +97,10 @@ TRANSCRIPT_READS = {
 #: (module, function) → why ``TranscriptSegment`` may be used there, and what
 #: keeps a binned transcript's rows from being read through it.
 SEGMENT_USES = {
+    # A person's rename relabels their own rows, binned or not (#1377).
+    ("services/person_rename.py", "rename_person"): (
+        "a writer: relabels the person's own segment rows, never serves them"
+    ),
     ("tasks/reminder_tasks.py", "_enforce_retention_async"): (
         "deletes a destroyed transcript's rows"
     ),

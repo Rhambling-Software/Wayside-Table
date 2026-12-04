@@ -106,6 +106,9 @@ WRITERS = {
     ("app/tasks/reminder_tasks.py", "_apply_session_scrub"): "erasure",
     # A recording test's transcript, not a session's (D150).
     ("app/services/recording_test_service.py", "_run"): "not a session",
+    # A person's rename relabels every version in place and records none:
+    # a new version would be one more copy of the old name (#1377).
+    ("app/services/person_rename.py", "rename_person"): "renames in place",
 }
 
 #: Writers that set fields from a request rather than by name; each must

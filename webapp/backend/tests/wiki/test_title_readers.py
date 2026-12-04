@@ -185,6 +185,10 @@ PAGE_TITLES = {
         "a reveal's own title, as above, into the GM's export file (#830)",
     ),
     # Compared, matched or sorted; the result is never shown.
+    ("services/person_rename.py", "_ambiguous_in_campaign", "LoreEntry"): (
+        1,
+        "compared with a person's old name, to refuse an ambiguous rename (#1377)",
+    ),
     ("services/pronoun_context.py", "_former", "LoreEntry"): (
         1,
         "selected beside the table's title only to compare the two (#1377)",
