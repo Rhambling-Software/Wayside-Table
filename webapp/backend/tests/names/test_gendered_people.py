@@ -215,17 +215,21 @@ def test_relation_words_follow_pronouns():
     assert K.relation_word("the owner's spouse", "he") == "the owner's husband"
     assert K.relation_word("the owner's spouse", "neutral") == "the owner's spouse"
     assert K.relation_word("the owner's partner", "she") == "the owner's partner"
+    assert K.relation_word("the owner's in-law", "neutral") == "the owner's sibling-in-law"
+    assert K.relation_word("the owner's in-law", "she") == "the owner's sister-in-law"
 
 
 def test_titles_follow_pronouns():
     assert K.title_word("Stable boy", "she") == "Stable girl"
     assert K.title_word("Stable boy", "he") == "Stable boy"
-    assert K.title_word("Stable boy", "neutral") == "Stable hand"
+    assert K.title_word("Stable boy", "neutral") == "Stable person"
     assert K.title_word("Miller's boy", "neutral") == "Miller's apprentice"
     assert K.title_word("Insurer's man", "she") == "Insurer's woman"
     assert K.title_word("Insurer's man", "neutral") == "Insurer's agent"
     assert K.title_word("Lord marshal", "neutral") == "Marshal"
-    assert K.title_word("Call boy", "she") == "Call runner"
+    assert K.title_word("Call boy", "she") == "Call person"
+    assert K.title_word("Delivery boy", "neutral") == "Delivery person"
+    assert K.title_word("Potboy", "neutral") == "Pot washer"
     assert K.title_word("Master brewer", "she") == "Master brewer"
 
 

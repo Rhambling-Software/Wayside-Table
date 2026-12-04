@@ -5,7 +5,7 @@
  */
 
 /** The quick picks: the common sets, written as their usual short labels. */
-export const QUICK_PRONOUNS = ["she/her", "he/him", "they/them", "she/they", "he/they"];
+export const QUICK_PRONOUNS = ["she/her", "he/him", "they/them", "she/they", "he/they", "he/she"];
 
 /** The five forms, in order, with "they" as the example of each. */
 export const FIVE_FORMS = [
