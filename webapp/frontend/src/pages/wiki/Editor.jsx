@@ -235,7 +235,7 @@ const RENAME_CHOICES = [
   [
     "former",
     "A name change",
-    (old) => `“${old}” becomes a former name. Only GMs see it until you say who knows.`,
+    (old) => `“${old}” becomes a former name. Only GMs see it until a GM says who knows.`,
   ],
   ["none", "Drop the old name", null],
 ];
