@@ -493,6 +493,9 @@ class LoreEntryAlias(Base):
         ),
     )
 
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
     lore_entry_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("lore_entries.id", ondelete="CASCADE"),
