@@ -215,7 +215,9 @@ def test_relation_words_follow_pronouns():
     assert K.relation_word("the owner's spouse", "he") == "the owner's husband"
     assert K.relation_word("the owner's spouse", "neutral") == "the owner's spouse"
     assert K.relation_word("the owner's partner", "she") == "the owner's partner"
-    assert K.relation_word("the owner's in-law", "neutral") == "the owner's sibling-in-law"
+    assert (
+        K.relation_word("the owner's in-law", "neutral") == "the owner's sibling-in-law"
+    )
     assert K.relation_word("the owner's in-law", "she") == "the owner's sister-in-law"
 
 
