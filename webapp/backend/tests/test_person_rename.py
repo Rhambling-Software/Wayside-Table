@@ -12,6 +12,7 @@ from app.models.campaign_character import CampaignCharacter
 from app.models.fact_suggestion import FactSuggestion
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.lore_extract_cache import LoreExtractCache
+from app.models.session_attendance import SessionAttendance
 from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import SchedulingMode, Session, SessionStatus
@@ -327,6 +328,9 @@ async def test_session_without_segment_rows_is_renamed_by_label(db):
     )
     db.add(old_session)
     await db.flush()
+    # The fallback's evidence that the person was there.
+    db.add(SessionAttendance(session_id=old_session.id, user_id=person.id, attended=True))
+    await db.flush()
     await db.execute(
         TranscriptSegment.__table__.delete().where(
             TranscriptSegment.session_id == session.id
@@ -377,11 +381,37 @@ async def test_fallback_refuses_another_members_name(db):
     )
     db.add(old_session)
     await db.flush()
+    # The fallback's evidence that the person was there.
+    db.add(SessionAttendance(session_id=old_session.id, user_id=person.id, attended=True))
+    await db.flush()
 
     counts = await rename_person(db, person, "Bob Realname", NEW)
     await db.refresh(old_session)
     assert old_session.transcript == "[00:00:01] Bob Realname: my own words"
     assert counts.get("fallback_refused_other_member", 0) >= 1
+
+
+async def test_fallback_needs_evidence_the_person_was_there(db):
+    person, session, _ = await _seed(db)
+    db.add(
+        CampaignMember(
+            campaign_id=session.campaign_id, user_id=person.id, role=MemberRole.player
+        )
+    )
+    old_session = Session(
+        campaign_id=session.campaign_id,
+        title="Old",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=person.id,
+        transcript=f"[00:00:01] {OLD}: hi",
+    )
+    db.add(old_session)
+    await db.commit()
+    counts = await rename_person(db, person, OLD, NEW)
+    await db.refresh(old_session)
+    assert old_session.transcript == f"[00:00:01] {OLD}: hi"
+    assert counts.get("fallback_refused_no_evidence", 0) >= 1
 
 
 async def test_label_another_track_also_carries_is_not_renamed(db):

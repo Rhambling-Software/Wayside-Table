@@ -42,6 +42,7 @@ from app.models.campaign_character import CampaignCharacter
 from app.models.fact_suggestion import FactSuggestion
 from app.models.lore_entry import LoreEntry, LoreEntryAlias
 from app.models.lore_extract_cache import LoreExtractCache
+from app.models.session_attendance import SessionAttendance
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import Session
 from app.models.session_beat import SessionBeat, SummarisationRun
@@ -306,9 +307,41 @@ async def rename_person(
                 )
             ).all()
         )
+        # The fallback fails closed: with no track to prove whose line is
+        # whose, it needs positive evidence the person was there — a
+        # recorded attendance — and refuses where the old name could be
+        # someone else's, or where it carries brackets that could be read as
+        # another label's suffix. It renames only the bare old name, or the
+        # old name with one of the person's own characters in brackets.
+        attended = set(
+            (
+                await db.scalars(
+                    select(SessionAttendance.session_id).where(
+                        SessionAttendance.user_id == user.id,
+                        SessionAttendance.attended.is_(True),
+                        SessionAttendance.session_id.in_([c[0] for c in candidates]),
+                    )
+                )
+            ).all()
+        )
+        own_characters = {
+            n
+            for n in (
+                await db.scalars(
+                    select(CampaignCharacter.name).where(
+                        CampaignCharacter.user_id == user.id
+                    )
+                )
+            ).all()
+            if n
+        }
+        allowed_labels = {old} | {f"{old} ({c})" for c in own_characters}
         refused: dict[uuid.UUID, bool] = {}
         for sid, text, campaign_id in candidates:
             if sid in have_rows or sid in fallback:
+                continue
+            if "(" in old or ")" in old or sid not in attended:
+                bump("fallback_refused_no_evidence")
                 continue
             if campaign_id not in refused:
                 refused[campaign_id] = await _someone_elses_name(
@@ -317,7 +350,7 @@ async def rename_person(
             if refused[campaign_id]:
                 bump("fallback_refused_other_member")
                 continue
-            for label in _transcript_labels(text, old):
+            for label in _transcript_labels(text, old) & allowed_labels:
                 renamed = rename_label(label, old, new)
                 if renamed != label:
                     label_maps.setdefault(sid, {})[label] = renamed
