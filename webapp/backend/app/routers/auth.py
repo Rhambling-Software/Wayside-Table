@@ -48,6 +48,7 @@ def _provider_name(userinfo: dict, fallback: str) -> str:
             return clean_name(value)
     return fallback
 
+
 router = APIRouter()
 
 

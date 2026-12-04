@@ -383,14 +383,14 @@ async def rename_person(
 
     sessions = {
         s.id: s
-        for s in (
-            await db.execute(select(Session).where(Session.id.in_(session_ids)))
-        )
+        for s in (await db.execute(select(Session).where(Session.id.in_(session_ids))))
         .scalars()
         .all()
     }
     for session in sessions.values():
-        new_transcript = rename_in_transcript(session.transcript, label_maps[session.id])
+        new_transcript = rename_in_transcript(
+            session.transcript, label_maps[session.id]
+        )
         if new_transcript != session.transcript:
             session.transcript = new_transcript
             bump("transcripts")
@@ -484,8 +484,7 @@ async def rename_person(
             # that names someone else's account.
             owner = row.get("owner_id") if isinstance(row, dict) else None
             if isinstance(row, dict) and (
-                str(owner) in owner_ids
-                or (run.session_id in fallback and not owner)
+                str(owner) in owner_ids or (run.session_id in fallback and not owner)
             ):
                 row = dict(row)
                 for key in ("label", "display_name"):
@@ -590,7 +589,11 @@ async def _rename_session_prose(db, session, runs, old, new, bump) -> None:
     run_ids = [r.id for r in runs]
     if run_ids:
         for beat in (
-            (await db.execute(select(SessionBeat).where(SessionBeat.run_id.in_(run_ids))))
+            (
+                await db.execute(
+                    select(SessionBeat).where(SessionBeat.run_id.in_(run_ids))
+                )
+            )
             .scalars()
             .all()
         ):

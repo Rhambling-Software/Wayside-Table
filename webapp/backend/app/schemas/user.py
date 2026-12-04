@@ -56,5 +56,7 @@ class UserUpdate(BaseModel):
         if value is None:
             return value
         if has_control_char(value):
-            raise ValueError("The name can't contain line breaks or control characters.")
+            raise ValueError(
+                "The name can't contain line breaks or control characters."
+            )
         return " ".join(value.split())

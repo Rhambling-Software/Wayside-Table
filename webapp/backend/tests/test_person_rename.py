@@ -118,12 +118,19 @@ async def _seed(db, tmp_path=None):
             session_id=session.id, text=transcript, source="pipeline"
         )
     )
-    db.add(SessionSummaryVersion(session_id=session.id, text=summary, source="pipeline"))
+    db.add(
+        SessionSummaryVersion(session_id=session.id, text=summary, source="pipeline")
+    )
     run = SummarisationRun(
         session_id=session.id,
         speaker_legend=[
             {"owner_id": MINE, "label": OLD, "display_name": OLD, "role": "player"},
-            {"owner_id": THEIRS, "label": "Bob", "display_name": "Bob", "role": "player"},
+            {
+                "owner_id": THEIRS,
+                "label": "Bob",
+                "display_name": "Bob",
+                "role": "player",
+            },
         ],
     )
     db.add(run)
@@ -148,7 +155,9 @@ async def _all_text(db, session):
     for model in (SessionTranscriptVersion, SessionSummaryVersion):
         parts += [
             v.text
-            for v in (await db.scalars(select(model).where(model.session_id == session.id)))
+            for v in (
+                await db.scalars(select(model).where(model.session_id == session.id))
+            )
         ]
     parts += [
         s.speaker_label
@@ -329,14 +338,18 @@ async def test_session_without_segment_rows_is_renamed_by_label(db):
     db.add(old_session)
     await db.flush()
     # The fallback's evidence that the person was there.
-    db.add(SessionAttendance(session_id=old_session.id, user_id=person.id, attended=True))
+    db.add(
+        SessionAttendance(session_id=old_session.id, user_id=person.id, attended=True)
+    )
     await db.flush()
     await db.execute(
         TranscriptSegment.__table__.delete().where(
             TranscriptSegment.session_id == session.id
         )
     )
-    link = await db.scalar(select(PlatformLink).where(PlatformLink.user_id == person.id))
+    link = await db.scalar(
+        select(PlatformLink).where(PlatformLink.user_id == person.id)
+    )
     await db.delete(link)
     await db.flush()
 
@@ -382,7 +395,9 @@ async def test_fallback_refuses_another_members_name(db):
     db.add(old_session)
     await db.flush()
     # The fallback's evidence that the person was there.
-    db.add(SessionAttendance(session_id=old_session.id, user_id=person.id, attended=True))
+    db.add(
+        SessionAttendance(session_id=old_session.id, user_id=person.id, attended=True)
+    )
     await db.flush()
 
     counts = await rename_person(db, person, "Bob Realname", NEW)
