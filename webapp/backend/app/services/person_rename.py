@@ -324,18 +324,18 @@ async def rename_person(
                 )
             ).all()
         )
-        own_characters = {
-            n
-            for n in (
-                await db.scalars(
-                    select(CampaignCharacter.name).where(
-                        CampaignCharacter.user_id == user.id
-                    )
+        # This person's own characters, per campaign: a bracketed label is
+        # theirs only with a character of theirs in that same campaign.
+        own_characters: dict[uuid.UUID, set[str]] = {}
+        for campaign_id_, name in (
+            await db.execute(
+                select(CampaignCharacter.campaign_id, CampaignCharacter.name).where(
+                    CampaignCharacter.user_id == user.id
                 )
-            ).all()
-            if n
-        }
-        allowed_labels = {old} | {f"{old} ({c})" for c in own_characters}
+            )
+        ).all():
+            if name:
+                own_characters.setdefault(campaign_id_, set()).add(name)
         refused: dict[uuid.UUID, bool] = {}
         for sid, text, campaign_id in candidates:
             if sid in have_rows or sid in fallback:
@@ -350,6 +350,9 @@ async def rename_person(
             if refused[campaign_id]:
                 bump("fallback_refused_other_member")
                 continue
+            allowed_labels = {old} | {
+                f"{old} ({c})" for c in own_characters.get(campaign_id, set())
+            }
             for label in _transcript_labels(text, old) & allowed_labels:
                 renamed = rename_label(label, old, new)
                 if renamed != label:
