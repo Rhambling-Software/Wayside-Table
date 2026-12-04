@@ -1133,9 +1133,9 @@ def cannot_hear_yet(label: str) -> discord.Embed:
         "warn",
         f"Not hearing the voice channel yet{SEP}{label}",
         description=(
-            "I've joined, but Discord hasn't let me hear the channel yet, so "
+            "I've joined, but I'm having trouble hearing the channel, so "
             "nothing said so far is being recorded. Wait for my chime before "
-            "you start; if it hasn't come in a minute, stop and start again."
+            "you start; if it hasn't played within a minute, stop and start again."
         ),
     )
 
