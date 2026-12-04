@@ -78,7 +78,6 @@ async def _former(
     return row
 
 
-
 def _as(db: AsyncSession, user: User, client: AsyncClient) -> AsyncClient:
     """One client, signed in as *user* from here on. Two client fixtures in one
     test would share the last one's sign-in, so the switch is explicit."""
@@ -87,6 +86,7 @@ def _as(db: AsyncSession, user: User, client: AsyncClient) -> AsyncClient:
 
     app.dependency_overrides.update(_build_overrides(db, auth_user=user))
     return client
+
 
 def _url(campaign: Campaign, entry: LoreEntry) -> str:
     entry_id = sa_inspect(entry).identity[0]
@@ -222,7 +222,6 @@ async def test_the_patch_route_takes_rename_kind(
 
 async def test_a_former_name_is_shown_to_a_gm_and_not_to_a_player(
     gm_client: AsyncClient,
-    
     db: AsyncSession,
     campaign_with_player: Campaign,
     gm_user: User,
@@ -234,19 +233,22 @@ async def test_a_former_name_is_shown_to_a_gm_and_not_to_a_player(
     await db.flush()
     await db.commit()
 
-    gm = (await _as(db, gm_user, gm_client).get(_url(campaign_with_player, entry))).json()["entry"]
+    gm = (
+        await _as(db, gm_user, gm_client).get(_url(campaign_with_player, entry))
+    ).json()["entry"]
     assert [f["name"] for f in gm["former_names"]] == ["Wren Halloway"]
     assert "audience" in gm["former_names"][0]
     assert [a["alias"] for a in gm["aliases"]] == ["The Ferryman"]
 
-    player = (await _as(db, player_user, gm_client).get(_url(campaign_with_player, entry))).json()["entry"]
+    player = (
+        await _as(db, player_user, gm_client).get(_url(campaign_with_player, entry))
+    ).json()["entry"]
     assert player["former_names"] == []
     assert [a["alias"] for a in player["aliases"]] == ["The Ferryman"]
 
 
 async def test_a_widened_audience_shows_the_name_to_that_player(
     gm_client: AsyncClient,
-    
     db: AsyncSession,
     campaign_with_player: Campaign,
     gm_user: User,
@@ -264,7 +266,9 @@ async def test_a_widened_audience_shows_the_name_to_that_player(
     assert resp.status_code == 200, resp.text
     assert resp.json()["audience"]["kind"] == "chosen"
 
-    player = (await _as(db, player_user, gm_client).get(_url(campaign_with_player, entry))).json()["entry"]
+    player = (
+        await _as(db, player_user, gm_client).get(_url(campaign_with_player, entry))
+    ).json()["entry"]
     assert [f["name"] for f in player["former_names"]] == ["Wren Halloway"]
     # The audience itself is for GMs.
     assert "audience" not in player["former_names"][0]
@@ -275,13 +279,14 @@ async def test_a_widened_audience_shows_the_name_to_that_player(
         json={"audience": None},
     )
     assert resp.status_code == 200
-    player = (await _as(db, player_user, gm_client).get(_url(campaign_with_player, entry))).json()["entry"]
+    player = (
+        await _as(db, player_user, gm_client).get(_url(campaign_with_player, entry))
+    ).json()["entry"]
     assert player["former_names"] == []
 
 
 async def test_the_alias_routes_are_the_gms_and_scoped_to_the_page(
     gm_client: AsyncClient,
-    
     db: AsyncSession,
     campaign_with_player: Campaign,
     gm_user: User,
@@ -294,23 +299,37 @@ async def test_the_alias_routes_are_the_gms_and_scoped_to_the_page(
     base = _url(campaign_with_player, entry)
 
     assert (
-        await _as(db, player_user, gm_client).patch(f"{base}/aliases/{row.id}", json={"audience": None})
+        await _as(db, player_user, gm_client).patch(
+            f"{base}/aliases/{row.id}", json={"audience": None}
+        )
     ).status_code == 403
-    assert (await _as(db, player_user, gm_client).delete(f"{base}/aliases/{row.id}")).status_code == 403
+    assert (
+        await _as(db, player_user, gm_client).delete(f"{base}/aliases/{row.id}")
+    ).status_code == 403
 
     wrong = _url(campaign_with_player, other)
     assert (
-        await _as(db, gm_user, gm_client).patch(f"{wrong}/aliases/{row.id}", json={"audience": None})
+        await _as(db, gm_user, gm_client).patch(
+            f"{wrong}/aliases/{row.id}", json={"audience": None}
+        )
     ).status_code == 404
-    assert (await _as(db, gm_user, gm_client).delete(f"{wrong}/aliases/{row.id}")).status_code == 404
+    assert (
+        await _as(db, gm_user, gm_client).delete(f"{wrong}/aliases/{row.id}")
+    ).status_code == 404
     missing = uuid.uuid4()
-    assert (await _as(db, gm_user, gm_client).delete(f"{base}/aliases/{missing}")).status_code == 404
+    assert (
+        await _as(db, gm_user, gm_client).delete(f"{base}/aliases/{missing}")
+    ).status_code == 404
 
     # An alias can be made a former name, and dropped.
-    resp = await _as(db, gm_user, gm_client).patch(f"{base}/aliases/{row.id}", json={"kind": "alias"})
+    resp = await _as(db, gm_user, gm_client).patch(
+        f"{base}/aliases/{row.id}", json={"kind": "alias"}
+    )
     assert resp.status_code == 200
     assert resp.json()["kind"] == "alias" and resp.json()["audience"] is None
-    assert (await _as(db, gm_user, gm_client).delete(f"{base}/aliases/{row.id}")).status_code == 204
+    assert (
+        await _as(db, gm_user, gm_client).delete(f"{base}/aliases/{row.id}")
+    ).status_code == 204
     assert await _aliases(db, entry) == []
 
 
@@ -333,7 +352,6 @@ async def test_a_former_name_is_never_linked(
 
 async def test_the_wiki_list_finds_a_former_name_for_a_gm_only(
     gm_client: AsyncClient,
-    
     db: AsyncSession,
     campaign_with_player: Campaign,
     gm_user: User,
@@ -345,25 +363,30 @@ async def test_the_wiki_list_finds_a_former_name_for_a_gm_only(
     url = f"/api/campaigns/{campaign_with_player.id}/lore"
 
     found = (
-        await _as(db, gm_user, gm_client).get(url, params={"search": "Halloway of the Reach"})
+        await _as(db, gm_user, gm_client).get(
+            url, params={"search": "Halloway of the Reach"}
+        )
     ).json()
     assert [e["id"] for e in found] == [str(entry.id)]
     found = (
-        await _as(db, player_user, gm_client).get(url, params={"search": "Halloway of the Reach"})
+        await _as(db, player_user, gm_client).get(
+            url, params={"search": "Halloway of the Reach"}
+        )
     ).json()
     assert found == []
 
     row.audience = {"kind": "chosen", "people": [{"user_id": str(player_user.id)}]}
     await db.commit()
     found = (
-        await _as(db, player_user, gm_client).get(url, params={"search": "Halloway of the Reach"})
+        await _as(db, player_user, gm_client).get(
+            url, params={"search": "Halloway of the Reach"}
+        )
     ).json()
     assert [e["id"] for e in found] == [str(entry.id)]
 
 
 async def test_campaign_search_finds_a_former_name_for_a_gm_only(
     gm_client: AsyncClient,
-    
     db: AsyncSession,
     campaign_with_player: Campaign,
     gm_user: User,
