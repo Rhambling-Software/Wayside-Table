@@ -392,7 +392,6 @@ async def _wiki(
         # An unidentified item is found, and named, by what the party calls it
         # (lane 8 PR 3, IS-122): never by its true name or its aliases.
         title = wiki_audience.title_for(entry, viewer)
-        hidden_name = title != entry.title
         # What everyone could match by: a former name is not one (#1377);
         # ``list_lore_entries`` already matched it for who may read it.
         public_alias_text = " ".join(

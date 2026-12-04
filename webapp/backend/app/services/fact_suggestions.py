@@ -581,9 +581,7 @@ async def _candidates(
     for p in pages:
         if p.id not in linked_ids:
             continue
-        pattern = mention_pattern(
-            [p.title or "", *_other_names(p)]
-        )
+        pattern = mention_pattern([p.title or "", *_other_names(p)])
         if pattern is not None and any(pattern.search(t) for t in texts):
             linked.append(p)
     linked.sort(key=lambda p: (p.title or "").casefold())
@@ -591,9 +589,7 @@ async def _candidates(
     for p in pages:
         if p.id in linked_ids:
             continue
-        names = discovery_names(
-            [p.title or "", *_other_names(p)]
-        )
+        names = discovery_names([p.title or "", *_other_names(p)])
         pattern = mention_pattern(names, MIN_MENTION_NAME)
         if pattern is None:
             continue
