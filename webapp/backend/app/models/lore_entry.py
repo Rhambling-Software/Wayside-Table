@@ -471,14 +471,28 @@ class LoreEntryOwner(Base):
     lore_entry: Mapped["LoreEntry"] = relationship(back_populates="owners")
 
 
+ALIAS_KIND = "alias"
+FORMER_KIND = "former"
+
+
 class LoreEntryAlias(Base):
-    """A previous or alternate name for a lore entry, optionally bounded by sessions."""
+    """A previous or alternate name for a lore entry, optionally bounded by sessions.
+
+    ``kind`` is ``alias`` (another name for the same thing: linked, searched,
+    offered) or ``former`` (#1377: a name the thing was called before, which
+    matters to the story but is controlled). A former name with no
+    ``audience`` is the GMs' only; it is never rewritten in text, never
+    autolinked and never offered. ``audience`` is the same wire shape a page
+    fact's audience uses (``wiki_audience.item_audience``).
+    """
 
     __tablename__ = "lore_entry_aliases"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('alias', 'former')", name="ck_lore_entry_aliases_kind"
+        ),
     )
+
     lore_entry_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("lore_entries.id", ondelete="CASCADE"),
@@ -486,6 +500,10 @@ class LoreEntryAlias(Base):
         index=True,
     )
     alias: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(
+        Text, nullable=False, default=ALIAS_KIND, server_default=ALIAS_KIND
+    )
+    audience: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     start_session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="SET NULL"),

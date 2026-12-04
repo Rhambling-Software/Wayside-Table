@@ -293,6 +293,10 @@ class LoreEntryUpdate(BaseModel):
     # use it, where the writer may edit them (IS-037).
     rewrite_links: bool = False
     name_clash: NameClashChoice | None = None
+    # What a rename does with the old name (#1377): ``alias`` (another name
+    # for the same thing; the default), ``former`` (a name change: kept, the
+    # GMs' only until they widen it) or ``none`` (dropped). A GM's choice.
+    rename_kind: Literal["alias", "former", "none"] | None = None
 
 
 class LoreEntryResponse(BaseModel):
@@ -337,6 +341,10 @@ class LoreEntryResponse(BaseModel):
     proposed_by_bot: bool = False
     bot_proposed_at: datetime | None = None
     aliases: list[dict] = Field(default_factory=list)
+    # Names the page used to have (#1377): ``[{id, name, start_session_id,
+    # end_session_id, audience?}]``, only those this reader may see; the
+    # ``audience`` (``null`` is the GMs' only) is sent to GMs alone.
+    former_names: list[dict] = Field(default_factory=list)
     viewer_owner_role: str | None = None
     can_edit: bool = False
     can_edit_relationships: bool = False
@@ -1201,8 +1209,24 @@ def _lore_response(
                 "end_session_id": alias.end_session_id,
             }
             for alias in getattr(entry, "aliases", [])
+            # A former name is listed apart (``former_names``): the editor's
+            # autolink suggestions read only these (#1377).
+            if alias.kind == "alias"
             # An unidentified item's other names are the GMs' (IS-122).
-            if is_gm or not wiki_audience.is_unidentified(entry)
+            and (is_gm or not wiki_audience.is_unidentified(entry))
+        ],
+        former_names=[
+            {
+                "id": alias.id,
+                "name": alias.alias,
+                "start_session_id": alias.start_session_id,
+                "end_session_id": alias.end_session_id,
+                # What the GMs chose; ``null`` is the GMs' only.
+                **({"audience": alias.audience} if is_gm else {}),
+            }
+            for alias in wiki_audience.visible_aliases(reader.viewer, entry)
+            if alias.kind == "former"
+            and (is_gm or not wiki_audience.is_unidentified(entry))
         ],
         viewer_owner_role=owner_role,
         can_edit=right == wiki_edit.EDIT,
@@ -6463,6 +6487,11 @@ async def update_lore_entry(
     section = updates.pop("section", None)
     rewrite_links = bool(updates.pop("rewrite_links", False))
     updates.pop("name_clash", None)
+    # Whoever may rename the page chooses what the old name becomes (#1377):
+    # a player renaming their own character after a transition needs "a name
+    # change" as much as a GM does, and an old name kept as a plain alias would
+    # stay public. A former name starts GM-only either way.
+    rename_kind = updates.pop("rename_kind", None)
     if updates.get("image_url") is not None and not (
         image_service.is_own_picture_url(updates["image_url"])
         or image_service.is_legacy_url(updates["image_url"])
@@ -6666,7 +6695,7 @@ async def update_lore_entry(
             await db.commit()
     if updates:
         entry = await lore_service.update_lore_entry(
-            db, entry, updates, editor_id=current_user.id
+            db, entry, updates, editor_id=current_user.id, rename_kind=rename_kind
         )
     if other is not None and other_title:
         # D72: the other page carries its kind too; its bare name is an
@@ -9053,6 +9082,8 @@ async def build_campaign_export(
             lore_aliases.setdefault(alias.lore_entry_id, []).append(
                 {
                     "alias": alias.alias,
+                    "kind": alias.kind,
+                    "audience": alias.audience,
                     "start_session_key": session_key.get(alias.start_session_id)
                     if alias.start_session_id
                     else None,
@@ -9833,7 +9864,10 @@ async def build_campaign_export(
             ]
             if entry.pronouns:
                 lines.append(f"**Pronouns:** {entry.pronouns}")
-            aliases = lore_aliases.get(entry.id, [])
+            # A former name is not an "Also known as" (#1377).
+            aliases = [
+                a for a in lore_aliases.get(entry.id, []) if a["kind"] == "alias"
+            ]
             if aliases:
                 lines.append(
                     f"**Also known as:** {', '.join(alias['alias'] for alias in aliases)}"
@@ -10698,6 +10732,98 @@ async def list_item_page_custody(
         db, campaign_id, current_user.id, lore_entry_id=entry_id
     )
     return [CustodyOut.model_validate(r) for r in rows]
+
+
+class LoreAliasUpdate(BaseModel):
+    """Change one of a page's other names (#1377). ``audience`` is who may
+    read a former name (``null``: the GMs only); leave it out to keep it.
+    ``kind`` turns an alias into a former name or back."""
+
+    audience: AudienceIn | None = None
+    kind: Literal["alias", "former"] | None = None
+
+
+async def _alias_or_404(
+    db: AsyncSession, campaign_id: uuid.UUID, entry_id: uuid.UUID, alias_id: uuid.UUID
+):
+    from app.models.lore_entry import LoreEntryAlias
+
+    alias = await db.scalar(
+        sel(LoreEntryAlias)
+        .join(LoreEntry, LoreEntry.id == LoreEntryAlias.lore_entry_id)
+        .where(
+            LoreEntryAlias.id == alias_id,
+            LoreEntryAlias.lore_entry_id == entry_id,
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.deleted_at.is_(None),
+        )
+    )
+    if alias is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Name not found"
+        )
+    return alias
+
+
+@router.patch("/{campaign_id}/lore/{entry_id}/aliases/{alias_id}")
+async def update_lore_alias(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    alias_id: uuid.UUID,
+    data: LoreAliasUpdate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Who may read a former name, or whether a name is a former one (#1377).
+    GM only. A former name nobody has widened is the GMs' only."""
+    alias = await _alias_or_404(db, campaign_id, entry_id, alias_id)
+    if data.kind is not None:
+        alias.kind = data.kind
+    if "audience" in data.model_fields_set:
+        stored = None
+        if data.audience is not None:
+            reader = await _page_reader(db, campaign_id, current_user.id)
+            try:
+                stored = wiki_audience.item_audience_from_request(
+                    {"audience": data.audience.model_dump()},
+                    reader.roster,
+                    reader.viewer,
+                )
+            except AudienceError as exc:
+                raise _audience_error(exc) from None
+        alias.audience = stored
+    if alias.kind != "former":
+        # Only a former name has an audience: an alias is the page's.
+        alias.audience = None
+    await db.commit()
+    await db.refresh(alias)
+    return {
+        "id": alias.id,
+        "name": alias.alias,
+        "kind": alias.kind,
+        "audience": alias.audience,
+        "start_session_id": alias.start_session_id,
+        "end_session_id": alias.end_session_id,
+    }
+
+
+@router.delete(
+    "/{campaign_id}/lore/{entry_id}/aliases/{alias_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_lore_alias(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    alias_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """Drop one of a page's other names, an alias or a former name (#1377).
+    GM only."""
+    alias = await _alias_or_404(db, campaign_id, entry_id, alias_id)
+    await db.delete(alias)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 class LoreIdentityIn(BaseModel):

@@ -7,7 +7,7 @@
  * server answers `?as_user=`.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HOSTILE, expectInert } from "../../wiki/inert.js";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
@@ -21,6 +21,8 @@ const api = vi.hoisted(() => ({
   fetchLoreEntryCustody: vi.fn(),
   undeleteLoreEntry: vi.fn(),
   fetchCampaigns: vi.fn(),
+  updateLoreAlias: vi.fn(),
+  deleteLoreAlias: vi.fn(),
 }));
 const sheetsApi = vi.hoisted(() => ({ createSheet: vi.fn() }));
 const sessionsApi = vi.hoisted(() => ({ fetchSessions: vi.fn() }));
@@ -434,5 +436,41 @@ describe("Article — Send to Foundry (#9, D343)", () => {
     await screen.findByText("Odile surveys the coast.");
     expect(screen.queryByRole("button", { name: /to Foundry/ })).not.toBeInTheDocument();
     expect(foundryApi.fetchFoundry).not.toHaveBeenCalled();
+  });
+});
+
+describe("Article — Formerly (#1377)", () => {
+  const FORMER = [{ id: "a1", name: "Odile Vance", start_session_id: null, end_session_id: null }];
+
+  it("shows a player the former names the server sent, and no controls", async () => {
+    setup({ role: PLAYER_ROLE, text: PLAYER_TEXT, entry: { former_names: FORMER } });
+    expect(await screen.findByRole("heading", { name: "Formerly" })).toBeInTheDocument();
+    expect(screen.getByText("Odile Vance")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Forget this name" })).not.toBeInTheDocument();
+  });
+
+  it("has no Formerly row when there are none", async () => {
+    setup({ role: PLAYER_ROLE, text: PLAYER_TEXT, entry: { former_names: [] } });
+    await screen.findByText("Odile surveys the coast.");
+    expect(screen.queryByRole("heading", { name: "Formerly" })).not.toBeInTheDocument();
+  });
+
+  it("tells a GM who knows, and saves a change of audience", async () => {
+    api.updateLoreAlias.mockResolvedValue({});
+    setup({ entry: { former_names: [{ ...FORMER[0], audience: null }] } });
+    await userEvent.click(await screen.findByRole("button", { name: /Who knows “Odile Vance”/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /The party/ }));
+    await waitFor(() => expect(api.updateLoreAlias).toHaveBeenCalledWith("campaign-1", "entry-1", "a1", { audience: { kind: "party" } }));
+  });
+
+  it("forgets a name only after asking", async () => {
+    api.deleteLoreAlias.mockResolvedValue(null);
+    setup({ entry: { former_names: [{ ...FORMER[0], audience: null }] } });
+    await userEvent.click(await screen.findByRole("button", { name: "Forget this name" }));
+    expect(api.deleteLoreAlias).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog", { name: /Forget “Odile Vance”/ });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Forget this name" }));
+    await waitFor(() => expect(api.deleteLoreAlias).toHaveBeenCalledWith("campaign-1", "entry-1", "a1"));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Formerly" })).not.toBeInTheDocument());
   });
 });

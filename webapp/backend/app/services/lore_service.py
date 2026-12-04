@@ -7,13 +7,15 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.enqueue import enqueue, off_loop
 from app.models.campaign import Campaign
 from app.models.lore_entry import (
+    ALIAS_KIND,
+    FORMER_KIND,
     LoreEntry,
     LoreEntryAlias,
     LoreEntryOwner,
@@ -728,7 +730,12 @@ async def list_lore_entries(
         aliases = (
             []
             if title != entry.title
-            else [alias.alias for alias in getattr(entry, "aliases", [])]
+            else [
+                alias.alias
+                for alias in getattr(entry, "aliases", [])
+                # A former name is found only by who may read it (#1377).
+                if wiki_audience.alias_visible(reader, alias, entry)
+            ]
         )
         haystack_parts = [
             title,
@@ -1366,6 +1373,7 @@ async def update_lore_entry(
     editor_id: uuid.UUID | None = None,
     *,
     keep_old_title: bool = True,
+    rename_kind: str | None = None,
     made: dict | None = None,
     commit: bool = True,
 ) -> LoreEntry:
@@ -1388,6 +1396,12 @@ async def update_lore_entry(
     name as another name, so links to it still work (IS-036) — unless
     *keep_old_title* is off (D72's renaming of the other page, whose bare
     name is "an alias of neither").
+
+    *rename_kind* (#1377) is what a rename does with the old name: ``alias``
+    (another name for the same thing), ``former`` (a name change: kept, but
+    the GMs' only until they widen who may see it) or ``none``. Without it
+    *keep_old_title* decides: on is ``alias``, off is ``none``. For any kind,
+    a name the page now has stops being one of its other names.
     """
     from app.models.lore_entry_version import LoreEntryVersion
 
@@ -1465,9 +1479,21 @@ async def update_lore_entry(
     for key, value in updates.items():
         setattr(entry, key, value)
     renamed = "title" in updates and entry.title != old_title
+    mode = rename_kind or (ALIAS_KIND if keep_old_title else "none")
+    if mode not in (ALIAS_KIND, FORMER_KIND, "none"):
+        raise ValueError(f"Unknown rename_kind {mode!r}")
+    if renamed and wiki_links.key(old_title) != wiki_links.key(entry.title):
+        # The current name is not also an old one (renaming back to a name
+        # the page used to have).
+        await db.execute(
+            delete(LoreEntryAlias).where(
+                LoreEntryAlias.lore_entry_id == entry.id,
+                func.lower(LoreEntryAlias.alias) == entry.title.lower(),
+            )
+        )
     if (
         renamed
-        and keep_old_title
+        and mode != "none"
         and wiki_links.key(old_title) != wiki_links.key(entry.title)
     ):
         alias_exists = await db.scalar(
@@ -1476,6 +1502,9 @@ async def update_lore_entry(
                 LoreEntryAlias.alias.ilike(old_title),
             )
         )
+        if alias_exists is not None and alias_exists.kind != mode:
+            alias_exists.kind = mode
+            alias_exists.audience = None
         if alias_exists is None:
             session_rows = (
                 (
@@ -1498,6 +1527,8 @@ async def update_lore_entry(
                 LoreEntryAlias(
                     lore_entry_id=entry.id,
                     alias=old_title,
+                    kind=mode,
+                    audience=None,
                     start_session_id=session_rows[0] if session_rows else None,
                     end_session_id=session_rows[-1] if session_rows else None,
                 )

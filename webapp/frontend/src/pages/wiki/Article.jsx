@@ -74,6 +74,8 @@ import { ENTRY_TYPE_LABELS } from "../../entryTypes.js";
 import { OPEN_THE_SHEET, WIKI, sessionLabel } from "../../vocabulary.js";
 import { ArticleMore, DeletedBanner } from "./ArticleMore.jsx";
 import SendToFoundry from "../../components/SendToFoundry.jsx";
+import { FormerNames } from "./FormerNames.jsx";
+import { rosterFromMembers } from "../discussions/talk.js";
 import { ArticleHandout } from "./ArticleHandout.jsx";
 import "./Article.css";
 
@@ -395,7 +397,7 @@ function Infobox({ campaignId, entry, typeLabel, isGm, links }) {
   );
 }
 
-function Margin({ campaignId, entry, isGm, links, typeLabel }) {
+function Margin({ campaignId, entry, isGm, links, typeLabel, roster }) {
   // The article's own answer for this reader (`links`), as the pages they may
   // open: a fact's name that is wanted, shared or hidden is its plain words.
   const factLinks = (links ?? [])
@@ -422,6 +424,13 @@ function Margin({ campaignId, entry, isGm, links, typeLabel }) {
           <p>{entry.aliases.map((a) => a.alias).join(", ")}</p>
         </div>
       )}
+      <FormerNames
+        campaignId={campaignId}
+        entryId={entry.id}
+        names={entry.former_names}
+        isGm={isGm}
+        roster={roster}
+      />
       <OnTheMap campaignId={campaignId} entryId={entry.id} />
     </aside>
   );
@@ -666,7 +675,14 @@ export default function Article() {
           <MentionedIn campaignId={campaignId} mentionedIn={mentioned_in} />
           <Timeline campaignId={campaignId} events={entry.timeline_events} />
         </div>
-        <Margin campaignId={campaignId} entry={entry} isGm={isGm} links={links} typeLabel={typeLabel} />
+        <Margin
+          campaignId={campaignId}
+          entry={entry}
+          isGm={isGm}
+          links={links}
+          typeLabel={typeLabel}
+          roster={rosterFromMembers(members, me?.id ?? null)}
+        />
       </div>
     </Doc>
   );

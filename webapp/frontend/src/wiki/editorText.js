@@ -374,7 +374,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  *
  * Returns null when nothing has changed.
  */
-export function savePayload({ entry, draft, isGm, section = null, rewriteLinks = false }) {
+export function savePayload({ entry, draft, isGm, section = null, rewriteLinks = false, renameKind = "alias" }) {
   const base = { base_version_id: entry.version_id };
   if (section != null) {
     if (draft.text === section.text) return null;
@@ -386,6 +386,10 @@ export function savePayload({ entry, draft, isGm, section = null, rewriteLinks =
   if (title !== entry.title) {
     out.title = title;
     if (rewriteLinks) out.rewrite_links = true;
+    // #1377: what the old name becomes. keep_old_title is still sent for a
+    // backend that does not know rename_kind yet.
+    out.rename_kind = renameKind;
+    out.keep_old_title = renameKind !== "none";
   }
   const pronouns = draft.pronouns.trim() || null;
   if (pronouns !== (entry.pronouns || null)) out.pronouns = pronouns;

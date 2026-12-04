@@ -313,13 +313,14 @@ async def _people(
     )
     aliases: dict[uuid.UUID, list[str]] = {}
     if entry_ids:
+        viewer = roster.viewer(user.id)
         alias_rows = await db.execute(
-            select(LoreEntryAlias.lore_entry_id, LoreEntryAlias.alias).where(
-                LoreEntryAlias.lore_entry_id.in_(entry_ids)
-            )
+            select(LoreEntryAlias).where(LoreEntryAlias.lore_entry_id.in_(entry_ids))
         )
-        for entry_id, alias in alias_rows:
-            aliases.setdefault(entry_id, []).append(alias)
+        for row in alias_rows.scalars():
+            # A former name is found only by who may read it (#1377).
+            if wiki_audience.alias_visible(viewer, row, None):
+                aliases.setdefault(row.lore_entry_id, []).append(row.alias)
 
     items: list[SearchItem] = []
     # Every name each hit goes by, for the ranking: its title is the one
@@ -392,8 +393,10 @@ async def _wiki(
         # (lane 8 PR 3, IS-122): never by its true name or its aliases.
         title = wiki_audience.title_for(entry, viewer)
         hidden_name = title != entry.title
-        alias_text = (
-            "" if hidden_name else " ".join(alias.alias for alias in entry.aliases)
+        # What everyone could match by: a former name is not one (#1377);
+        # ``list_lore_entries`` already matched it for who may read it.
+        public_alias_text = " ".join(
+            alias.alias for alias in entry.aliases if alias.kind == "alias"
         )
         readable = wiki_text.strip_markers(wiki_audience.render(entry, viewer, roster))
         # What everyone at the table could have matched: a GM's hit anywhere
@@ -402,7 +405,7 @@ async def _wiki(
             q,
             wiki_audience.table_title(entry),
             wiki_audience.table_text(entry),
-            "" if wiki_audience.is_unidentified(entry) else alias_text,
+            "" if wiki_audience.is_unidentified(entry) else public_alias_text,
         )
         # A page found by its own name says how its text starts, not its
         # name a second time (#1020). ``readable`` is the text rendered for

@@ -309,6 +309,35 @@ describe("Editor — names (D72), suggestions (IS-054) and who may edit (WK-092)
     });
   });
 
+  it("asks what happens to the old name only once the name has changed, and sends the choice", async () => {
+    api.updateLoreEntry.mockResolvedValue({ ...ENTRY, title: "Odile Vance", text: GM_COPY, version_id: "v2" });
+    setup({ who: "gm" });
+    await source();
+    expect(screen.queryByRole("group", { name: /What happens to/ })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: /Name/ }), { target: { value: "Odile Vance" } });
+    const group = screen.getByRole("group", { name: /What happens to “Odile Marsh”/ });
+    expect(within(group).getByRole("radio", { name: /Another name for the same thing/ })).toBeChecked();
+    await userEvent.click(within(group).getByRole("radio", { name: /A name change/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateLoreEntry).toHaveBeenCalled());
+    expect(api.updateLoreEntry.mock.calls[0][2]).toMatchObject({
+      title: "Odile Vance",
+      rename_kind: "former",
+      keep_old_title: true,
+    });
+  });
+
+  it("sends the plain alias by default, and none when the old name is dropped", async () => {
+    api.updateLoreEntry.mockResolvedValue({ ...ENTRY, title: "Odile Vance", text: GM_COPY, version_id: "v2" });
+    setup({ who: "gm" });
+    await source();
+    fireEvent.change(screen.getByRole("textbox", { name: /Name/ }), { target: { value: "Odile Vance" } });
+    await userEvent.click(screen.getByRole("radio", { name: /Drop the old name/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateLoreEntry).toHaveBeenCalled());
+    expect(api.updateLoreEntry.mock.calls[0][2]).toMatchObject({ rename_kind: "none", keep_old_title: false });
+  });
+
   it("where players suggest, her save goes to the GM and the page is as it was", async () => {
     api.updateLoreEntry.mockResolvedValue({ detail: "Sent", suggested: true });
     setup({ who: "player", entry: { can_edit: false, edit_as: "suggest" } });

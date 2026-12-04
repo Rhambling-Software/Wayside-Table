@@ -170,6 +170,20 @@ describe("savePayload — what one Save sends", () => {
       base_version_id: "v1",
       title: "Surveyor Odile Marsh",
       rewrite_links: true,
+      rename_kind: "alias",
+      keep_old_title: true,
+    });
+  });
+
+  it("sends what the old name becomes, and keep_old_title to match", () => {
+    const draft = { ...draftFrom(entry), title: "Surveyor Odile Marsh" };
+    expect(savePayload({ entry, draft, isGm: true, renameKind: "former" })).toMatchObject({
+      rename_kind: "former",
+      keep_old_title: true,
+    });
+    expect(savePayload({ entry, draft, isGm: true, renameKind: "none" })).toMatchObject({
+      rename_kind: "none",
+      keep_old_title: false,
     });
   });
 

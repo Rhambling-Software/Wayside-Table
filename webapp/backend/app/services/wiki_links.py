@@ -426,6 +426,8 @@ async def load_names(db: AsyncSession, campaign_id: uuid.UUID) -> NameIndex:
                     LoreEntry.campaign_id == campaign_id,
                     LoreEntry.deleted_at.is_(None),
                     LoreEntry.proposed_by_bot.is_(False),
+                    # A former name is never linked (#1377).
+                    LoreEntryAlias.kind == "alias",
                 )
             )
         ).all():

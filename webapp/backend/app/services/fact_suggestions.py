@@ -36,7 +36,7 @@ from app.models.fact_suggestion import (
     USED,
     FactSuggestion,
 )
-from app.models.lore_entry import LoreEntry, LoreSessionAppearance
+from app.models.lore_entry import ALIAS_KIND, LoreEntry, LoreSessionAppearance
 from app.models.session import Session
 from app.models.session_beat import SummarisationRun
 from app.models.transcript_segment import TranscriptSegment
@@ -533,6 +533,12 @@ async def _newest_run(db: AsyncSession, session_id: uuid.UUID):
     )
 
 
+def _other_names(page: LoreEntry) -> list[str]:
+    """A page's other names: not its former names, which are never offered to
+    the model or to a reader (#1377)."""
+    return [a.alias for a in page.aliases if a.alias and a.kind == ALIAS_KIND]
+
+
 async def _candidates(
     db: AsyncSession, session: Session, segments: list[TranscriptSegment]
 ) -> tuple[list[LoreEntry], int]:
@@ -576,7 +582,7 @@ async def _candidates(
         if p.id not in linked_ids:
             continue
         pattern = mention_pattern(
-            [p.title or "", *[a.alias for a in p.aliases if a.alias]]
+            [p.title or "", *_other_names(p)]
         )
         if pattern is not None and any(pattern.search(t) for t in texts):
             linked.append(p)
@@ -586,7 +592,7 @@ async def _candidates(
         if p.id in linked_ids:
             continue
         names = discovery_names(
-            [p.title or "", *[a.alias for a in p.aliases if a.alias]]
+            [p.title or "", *_other_names(p)]
         )
         pattern = mention_pattern(names, MIN_MENTION_NAME)
         if pattern is None:
@@ -642,7 +648,7 @@ async def suggest_for_session(
     counts["skipped_cap"] = skipped_cap
     for entry in entries:
         etype = wiki_facts.type_value(entry.entry_type)
-        aliases = [a.alias for a in entry.aliases if a.alias]
+        aliases = _other_names(entry)
         excerpts = excerpts_for(
             segments, mention_pattern([entry.title or "", *aliases])
         )

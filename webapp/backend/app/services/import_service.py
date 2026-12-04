@@ -100,6 +100,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import null, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.audience import AUDIENCE_KINDS
 from app.models.campaign import (
     LINE_OF_THE_NIGHT_MODES,
     Campaign,
@@ -108,6 +109,8 @@ from app.models.campaign import (
 )
 from app.models.campaign_storyline import CampaignStoryline
 from app.models.lore_entry import (
+    ALIAS_KIND,
+    FORMER_KIND,
     LoreAttachment,
     LoreEntry,
     LoreEntryAlias,
@@ -355,6 +358,14 @@ def _version_dates(versions: list[dict]) -> list[datetime | None]:
 def _appearances_of(row: dict):
     """The sessions a page or an NPC appeared in, as the file has them."""
     return row.get("session_appearances", [])
+
+
+def _alias_audience(wire: object) -> dict | None:
+    """A former name's audience as an export carried it, or ``None`` (the GMs'
+    only) for none or anything that isn't an audience."""
+    if isinstance(wire, dict) and wire.get("kind") in AUDIENCE_KINDS:
+        return wire
+    return None
 
 
 def _aliases_of(e: dict):
@@ -1638,6 +1649,11 @@ async def import_campaign(
                 LoreEntryAlias(
                     lore_entry_id=entry.id,
                     alias=str(alias_text),
+                    # An old export has neither: a plain alias (#1377).
+                    kind=(
+                        FORMER_KIND if alias.get("kind") == FORMER_KIND else ALIAS_KIND
+                    ),
+                    audience=_alias_audience(alias.get("audience")),
                     start_session_id=start_session.id if start_session else None,
                     end_session_id=end_session.id if end_session else None,
                 )

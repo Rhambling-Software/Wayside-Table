@@ -229,6 +229,17 @@ function SaveLine({ state, at, dirty, detail, onRetry }) {
 
 /* ── The page ────────────────────────────────────────────────────────────── */
 
+/** What a rename can make of the old name (#1377), the first being the default. */
+const RENAME_CHOICES = [
+  ["alias", "Another name for the same thing", (old) => `“${old}” still finds and links to this page.`],
+  [
+    "former",
+    "A name change",
+    (old) => `“${old}” becomes a former name. Only GMs see it until you say who knows.`,
+  ],
+  ["none", "Drop the old name", null],
+];
+
 export default function Editor() {
   const { id: campaignId, entryId } = useParams();
   const [search] = useSearchParams();
@@ -273,6 +284,8 @@ export default function Editor() {
   const [notice, setNotice] = useState(null);
   const [restore, setRestore] = useState(null);
   const [rewriteLinks, setRewriteLinks] = useState(true);
+  // #1377: what the old name becomes on a rename.
+  const [renameKind, setRenameKind] = useState("alias");
   const [upload, setUpload] = useState(null);
   // "Who can add pictures and files" (#1181). Read on its own so a player who
   // may not add one is not offered the controls the server would refuse.
@@ -392,8 +405,8 @@ export default function Editor() {
 
   const payload = useMemo(() => {
     if (!draft || isNew || !entry) return null;
-    return savePayload({ entry, draft, isGm, section, rewriteLinks });
-  }, [draft, isNew, entry, isGm, section, rewriteLinks]);
+    return savePayload({ entry, draft, isGm, section, rewriteLinks, renameKind });
+  }, [draft, isNew, entry, isGm, section, rewriteLinks, renameKind]);
 
   const newDirty =
     isNew &&
@@ -612,7 +625,7 @@ export default function Editor() {
         setSaveDetail("every fact needs a name and a value, and every event a line saying what happened");
         return;
       }
-      const body = savePayload({ entry: base, draft: current, isGm, section: sec, rewriteLinks });
+      const body = savePayload({ entry: base, draft: current, isGm, section: sec, rewriteLinks, renameKind });
       if (!body) return;
       if (over.nameClash) body.name_clash = over.nameClash;
       setSaveState("saving");
@@ -679,7 +692,7 @@ export default function Editor() {
         setSaveDetail(err?.status && err.status < 500 ? err.message : null);
       }
     },
-    [entry, section, isGm, rewriteLinks, campaignId, entryId, key],
+    [entry, section, isGm, rewriteLinks, renameKind, campaignId, entryId, key],
   );
 
   // A page that also makes pages (#1328): the rolled facts and the new pages
@@ -1134,10 +1147,30 @@ export default function Editor() {
             </p>
           )}
           {!isNew && draft.title.trim() !== entry.title && draft.title.trim() && (
-            <label className="ed-fields__wide ed-rename">
-              <input type="checkbox" checked={rewriteLinks} onChange={(e) => setRewriteLinks(e.target.checked)} /> Also
-              change it on the pages that link here. “{entry.title}” stays as another name, so every link still works.
-            </label>
+            <>
+              <fieldset className="ed-fields__wide ed-renamekind">
+                <legend>What happens to “{entry.title}”</legend>
+                {RENAME_CHOICES.map(([value, label, hint]) => (
+                  <label key={value} className="ed-renamekind__opt">
+                    <input
+                      type="radio"
+                      name="ed-rename-kind"
+                      value={value}
+                      checked={renameKind === value}
+                      onChange={() => setRenameKind(value)}
+                    />
+                    <span>
+                      {label}
+                      {hint && <span className="faint ed-renamekind__hint">{hint(entry.title)}</span>}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+              <label className="ed-fields__wide ed-rename">
+                <input type="checkbox" checked={rewriteLinks} onChange={(e) => setRewriteLinks(e.target.checked)} /> Also
+                change it on the pages that link here.
+              </label>
+            </>
           )}
         </div>
       )}

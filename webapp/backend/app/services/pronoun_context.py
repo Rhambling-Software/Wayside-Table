@@ -68,6 +68,10 @@ HEADING = "Pronouns, for the people who have given theirs:"
 PLAYERS_HEADING = "Players (the real people at the table):"
 CHARACTERS_HEADING = "Characters (who the players play in the story):"
 WORLD_HEADING = "People in the world:"
+#: Names a page used to go by (#1377). A former name may be the GMs' only, but
+#: the model still has to know it: the transcript says it, and the summary
+#: must write the current name.
+FORMER_HEADING = "Former names:"
 
 #: Said once, with the list. A player's and their character's pronouns often
 #: differ, and nobody is to be guessed at: the name, or singular they.
@@ -121,25 +125,32 @@ class PronounNotes:
     players: tuple[Listed, ...] = ()
     characters: tuple[Listed, ...] = ()
     world: tuple[Listed, ...] = ()
+    #: One line each: a page's current name was once another (#1377).
+    former: tuple[str, ...] = ()
 
     def __bool__(self) -> bool:
-        return bool(self.players or self.characters or self.world)
+        return bool(self.players or self.characters or self.world or self.former)
 
     def render(self) -> str:
         """The block as a model reads it, ending in a blank line; ``""`` when
         nobody has given any."""
         if not self:
             return ""
-        parts = [HEADING]
-        for heading, people in (
-            (PLAYERS_HEADING, self.players),
-            (CHARACTERS_HEADING, self.characters),
-            (WORLD_HEADING, self.world),
-        ):
-            if people:
-                parts.append(heading)
-                parts.extend(person.line() for person in people)
-        parts.append(INSTRUCTION)
+        parts: list[str] = []
+        if self.players or self.characters or self.world:
+            parts.append(HEADING)
+            for heading, people in (
+                (PLAYERS_HEADING, self.players),
+                (CHARACTERS_HEADING, self.characters),
+                (WORLD_HEADING, self.world),
+            ):
+                if people:
+                    parts.append(heading)
+                    parts.extend(person.line() for person in people)
+            parts.append(INSTRUCTION)
+        if self.former:
+            parts.append(FORMER_HEADING)
+            parts.extend(self.former)
         return "\n".join(parts) + "\n\n"
 
 
@@ -275,6 +286,62 @@ async def _world(
     return named_in(text, candidates)
 
 
+def _said(text: str, name: str) -> bool:
+    """Whether *name* is in *text* as a whole word or phrase, any case."""
+    return bool(
+        re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, flags=re.IGNORECASE)
+    )
+
+
+async def _former(
+    db: AsyncSession, campaign_id: uuid.UUID, text: str | None
+) -> list[str]:
+    """A line for each page on the table that was renamed (#1377), when the
+    text names the page or its former name.
+
+    Whoever may read a former name, the model is told it: the summary then
+    writes the current name. Only pages the whole table reads are looked at,
+    and an unidentified item is left out (its title here would be the true
+    one). The line is for the model; nothing here is shown to a reader.
+    """
+    from app.models.lore_entry import FORMER_KIND, LoreEntry, LoreEntryAlias
+    from app.services import wiki_audience
+
+    if not (text or "").strip():
+        return []
+    name = wiki_audience.sql_table_title().label("name")
+    rows = await db.execute(
+        select(LoreEntry.id, name, LoreEntry.title, LoreEntryAlias.alias)
+        .join(LoreEntryAlias, LoreEntryAlias.lore_entry_id == LoreEntry.id)
+        .where(
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.proposed_by_bot.is_(False),
+            LoreEntry.deleted_at.is_(None),
+            wiki_audience.sql_table_pages(),
+            LoreEntryAlias.kind == FORMER_KIND,
+        )
+        .order_by(name, LoreEntryAlias.alias, LoreEntryAlias.id)
+        .limit(_WORLD_FETCH_LIMIT)
+    )
+    lines: list[str] = []
+    for row in rows:
+        if row.name != row.title:
+            continue
+        title = clean(row.name, MAX_NAME_CHARS)
+        former = clean(row.alias, MAX_NAME_CHARS)
+        if not title or not former:
+            continue
+        if not (_said(text or "", title) or _said(text or "", former)):
+            continue
+        line = (
+            f"- {title} was formerly called {former}: write {title}, "
+            "except inside a direct quote."
+        )
+        if line not in lines:
+            lines.append(line)
+    return lines[:MAX_WORLD]
+
+
 async def load(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -360,6 +427,7 @@ async def load(
         players=tuple(listed_players),
         characters=tuple(listed_characters),
         world=tuple(world),
+        former=tuple(await _former(db, campaign_id, world_text)),
     )
 
 
@@ -404,10 +472,12 @@ async def notes(
         return ""
     # Counts only. Who is at a table is not for a log file.
     log.info(
-        "Pronouns in the prompt%s: %d player(s), %d character(s), %d from the wiki",
+        "Pronouns in the prompt%s: %d player(s), %d character(s), %d from the wiki, "
+        "%d former name(s)",
         f" ({context})" if context else "",
         len(found.players),
         len(found.characters),
         len(found.world),
+        len(found.former),
     )
     return found.render()

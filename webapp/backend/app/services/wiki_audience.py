@@ -39,6 +39,7 @@ from app.models.audience import (
     AUDIENCE_TABLE,
 )
 from app.models.lore_entry import (
+    FORMER_KIND,
     LoreEntry,
     LoreEntryAudiencePerson,
     LoreEntryOwnerRole,
@@ -327,6 +328,34 @@ def legacy_visibility(item: dict) -> str:
 
 def item_visible(viewer: Viewer, item: dict, entry: LoreEntry) -> bool:
     return viewer.can_see(item_audience(item, entry))
+
+
+# ── Other names (#1377) ──────────────────────────────────────────────────────
+
+
+def alias_audience(alias, entry: LoreEntry) -> Audience:
+    """Who may read one of a page's other names. An ``alias`` is the page's
+    own audience's to read (the page is already gated); a ``former`` name is
+    the GMs' only unless it was given an audience."""
+    if getattr(alias, "kind", "alias") != FORMER_KIND:
+        return TABLE
+    wire = getattr(alias, "audience", None)
+    if not isinstance(wire, dict):
+        return Audience(AUDIENCE_GM)
+    return item_audience({"audience": wire}, entry)
+
+
+def alias_visible(viewer: Viewer, alias, entry: LoreEntry) -> bool:
+    return viewer.can_see(alias_audience(alias, entry))
+
+
+def visible_aliases(viewer: Viewer, entry: LoreEntry) -> list:
+    """The other names (aliases and former names) *viewer* may read."""
+    return [
+        a
+        for a in (entry.__dict__.get("aliases") or [])
+        if alias_visible(viewer, a, entry)
+    ]
 
 
 def visible_items(

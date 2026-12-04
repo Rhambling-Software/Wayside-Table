@@ -408,7 +408,9 @@ async def _unlinked_mentions(
     for alias in (
         await db.execute(
             select(LoreEntryAlias.lore_entry_id, LoreEntryAlias.alias).where(
-                LoreEntryAlias.lore_entry_id.in_([p.id for p in pages])
+                LoreEntryAlias.lore_entry_id.in_([p.id for p in pages]),
+                # A former name is never offered as a link (#1377).
+                LoreEntryAlias.kind == "alias",
             )
         )
     ).all():
@@ -632,7 +634,8 @@ async def link_mention(
         (
             await db.execute(
                 select(LoreEntryAlias.alias).where(
-                    LoreEntryAlias.lore_entry_id == target.id
+                    LoreEntryAlias.lore_entry_id == target.id,
+                    LoreEntryAlias.kind == "alias",
                 )
             )
         )

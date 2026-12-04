@@ -506,7 +506,9 @@ def _cleanse_page(page: dict, chosen: set[str], words) -> None:
     # Learned in, appearances: gone. Aliases keep their words, not their span.
     page["session_appearances"] = []
     page["aliases"] = [
-        {**a, "start_session_key": None, "end_session_key": None}
+        # A former name's audience named the old campaign's people (#1377):
+        # it starts again as the GMs' only.
+        {**a, "start_session_key": None, "end_session_key": None, "audience": None}
         for a in page.get("aliases") or []
         if isinstance(a, dict)
     ]

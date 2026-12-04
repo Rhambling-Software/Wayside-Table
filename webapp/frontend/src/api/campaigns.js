@@ -464,6 +464,17 @@ export const updateLoreEntry = (campaignId, entryId, data) =>
     body: JSON.stringify(data),
   });
 
+/** A former name's audience (#1377, GM): `body` is `{audience}`. */
+export const updateLoreAlias = (campaignId, entryId, aliasId, body) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/aliases/${aliasId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+
+/** Forget a former name (#1377, GM); answers 204. */
+export const deleteLoreAlias = (campaignId, entryId, aliasId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/aliases/${aliasId}`, { method: "DELETE" });
+
 /** A type's suggested facts for the editor (#1279); known values only with `entryId`. */
 export const fetchSuggestedFacts = (campaignId, type, entryId, { signal } = {}) => {
   const params = new URLSearchParams({ type });
