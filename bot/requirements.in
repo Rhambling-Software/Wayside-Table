@@ -3,11 +3,12 @@
 
 discord.py>=2.6.0
 PyNaCl>=1.6.2
-# Held below 0.2 (#1492): davey 0.2.0 broke voice receive. Session 18 of A Merry Band
-# of Thieves (2026-12-02) recorded noise: about 40% of packets failed to decode through
-# the pinned discord-ext-voice-recv fork. 0.1.6 recorded fine through 5.0.x. Lift
-# only after a real recording (or Test the bot) passes on the new version.
-davey>=0.1.4,<0.2
+# Pinned exactly (#1492, owner 2026-12-07): davey 0.2.0 broke voice receive, and
+# session 18 of A Merry Band of Thieves (2026-12-02) recorded noise (about 40% of
+# packets failed to decode through the pinned discord-ext-voice-recv fork). 0.1.6 is
+# the version known to record; any other, 0.1.7 included, moves only after a real
+# recording (or Test the bot) passes on it.
+davey==0.1.6
 httpx>=0.27.0
 pydantic-settings>=2.3.0
 aiohttp>=3.10.0
