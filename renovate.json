@@ -195,11 +195,11 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "Hold davey below 0.2 (#1492): 0.2.0 broke Discord voice receive through the pinned discord-ext-voice-recv fork, and a session recorded noise. Lift only with a real recording test.",
+      "description": "Hold davey at exactly 0.1.6 (#1492, owner 2026-12-07): 0.2.0 broke Discord voice receive through the pinned discord-ext-voice-recv fork and a session recorded noise, and no other version has passed a real recording. Move only with a Test the bot on prod.",
       "matchPackageNames": [
         "davey"
       ],
-      "allowedVersions": "<0.2"
+      "allowedVersions": "==0.1.6"
     },
     {
       "description": "Leave the pinned discord-ext-voice-recv fork alone: it is the rdphillips7 fork pinned by commit (#1497); move it deliberately, with a Test the bot on prod.",
