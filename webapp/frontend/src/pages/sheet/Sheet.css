@@ -1408,3 +1408,31 @@
   vertical-align: 0.1em;
   color: var(--ink-soft);
 }
+/* A box group whose title the paper sheet prints over its boxes ("Coins"). */
+.charsheet .csg--boxes.csg--titled > .csg__t {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+}
+/* Paper stacks (#1513): each column of boxes stacks on its own; a lone box in
+   its band (the banner's boxes) fills the band's height, as on the sheet. */
+.charsheet .cs__bands {
+  display: grid;
+  gap: var(--sp-3);
+}
+.charsheet .cs__paper--stacks {
+  align-items: start;
+}
+.charsheet .cs__paper--stacks > .cs__stack > .csg {
+  height: auto;
+}
+.charsheet .cs__paper--stacks > .cs__stack--one {
+  align-self: stretch;
+}
+.charsheet .cs__paper--stacks > .cs__stack--one > .csg:only-child {
+  height: 100%;
+}

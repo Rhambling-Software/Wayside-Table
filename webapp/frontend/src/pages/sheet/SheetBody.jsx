@@ -272,7 +272,9 @@ function fieldItems(ctx, path) {
       return [{ t: "inline", key: path, node: <RankLine model={model} path={path} ed={ed} /> }];
     case "richtext": {
       const text = model.sheet.prose?.[spec.wiki_section];
-      return text ? [{ t: "inline", key: path, prose: true, node: <Prose label={spec.label} text={text} /> }] : [];
+      // On a paper page a box's title already names its one piece of prose.
+      const label = ctx.paper && ctx.groupTitle && ctx.groupSingle ? null : spec.label;
+      return text ? [{ t: "inline", key: path, prose: true, node: <Prose label={label} text={text} /> }] : [];
     }
     case "rows":
       if (ed) return [{ t: "inline", key: path, node: <RowsEditor model={model} path={path} ed={ed} /> }];
@@ -511,8 +513,25 @@ export function pageHasGroups(model, page, hot = null) {
   return page.groups.some((g, i) => renderGroup(ctx, g, i).length > 0);
 }
 
+/**
+ * A box group's title is drawn when the paper sheet prints one over its boxes
+ * ("Coins", "Spellcasting"), and left to a screen reader when the boxes name
+ * themselves: the banner, a strip across the page, or a title that is just
+ * its first box's label ("Armor Class").
+ */
+function boxTitleShown(ctx, group, gi) {
+  if (!ctx.paper || !group.title || gi === 0) return false;
+  const columns = ctx.paperColumns ?? 12;
+  if (!group.area || (group.area.span ?? 1) >= columns) return false;
+  const first = (group.blocks ?? []).find((b) => b.field);
+  if (!first) return true;
+  const path = ctx.model.expand(first.field)[0];
+  const label = String(first.label ?? ctx.model.spec(path)?.label ?? "").toLowerCase();
+  return !(label && group.title.toLowerCase().includes(label));
+}
+
 export function renderGroup(outer, group, gi) {
-  const ctx = { ...outer, groupTitle: group.title };
+  const ctx = { ...outer, groupTitle: group.title, groupSingle: (group.blocks ?? []).length === 1 };
   const { model } = ctx;
   const { atoms, nothingLeft } = shownAtoms(model, group);
   // Every field of this group was withheld from this reader: no card, no
@@ -578,6 +597,7 @@ export function renderGroup(outer, group, gi) {
           ctx.sheetLayout && (group.span ?? 1) > 1 && "csg--strip",
           style === "compact" && "csg--compact",
           (style === "box" || style === "boxes") && "csg--boxes",
+          (style === "box" || style === "boxes") && boxTitleShown(ctx, group, gi) && "csg--titled",
         )}
       >
         <h2 className="csg__t">
@@ -813,13 +833,67 @@ export function paperCell(group, columns) {
   return style;
 }
 
+/**
+ * A paper page whose groups give no `row` is drawn as the paper sheet is: each
+ * column of boxes stacks on its own, so a tall box in one column never pushes
+ * the next column's boxes apart (#1513). Groups go, in definition order, into
+ * bands; within a band, groups with the same `col` and `span` stack, and a
+ * group whose columns overlap another stack's (or that spans the page) starts
+ * a new band. The DOM is band by band, stack by stack, which is the order a
+ * phone reads them in.
+ */
+export function paperBands(placed, columns) {
+  if (placed.some((p) => p.group.area?.row != null)) return null;
+  const bands = [];
+  let band = null;
+  for (const p of placed) {
+    const a = p.group.area;
+    const col = a ? Math.min(a.col, columns) : 1;
+    const span = a ? Math.min(a.span ?? 1, columns - col + 1) : columns;
+    const full = span >= columns;
+    let stack = band && !band.full && !full ? band.stacks.find((st) => st.col === col && st.span === span) : null;
+    if (!stack) {
+      const clash = band && (band.full || full || band.stacks.some((st) => col < st.col + st.span && st.col < col + span));
+      if (!band || clash) {
+        band = { full, stacks: [] };
+        bands.push(band);
+      }
+      stack = { col, span, items: [] };
+      band.stacks.push(stack);
+    }
+    stack.items.push(p);
+  }
+  return bands;
+}
+
 function PaperGrid({ page, placed }) {
   const columns = page.columns ?? 12;
+  const grid = { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` };
+  const bands = paperBands(placed, columns);
+  if (!bands) {
+    return (
+      <div className="cs__paper" data-columns={columns} style={grid}>
+        {placed.map((p) => (
+          <div key={`p-${p.gi}`} className="cs__cell" style={paperCell(p.group, columns)}>
+            {p.cards}
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
-    <div className="cs__paper" data-columns={columns} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-      {placed.map((p) => (
-        <div key={`p-${p.gi}`} className="cs__cell" style={paperCell(p.group, columns)}>
-          {p.cards}
+    <div className="cs__bands">
+      {bands.map((band) => (
+        <div key={`b-${band.stacks[0].items[0].gi}`} className="cs__paper cs__paper--stacks" data-columns={columns} style={grid}>
+          {band.stacks.map((st) => (
+            <div
+              key={`s-${st.items[0].gi}`}
+              className={cx("cs__cell", "cs__stack", st.items.length === 1 && "cs__stack--one")}
+              style={{ gridColumn: `${st.col} / span ${st.span}` }}
+            >
+              {st.items.flatMap((p) => p.cards)}
+            </div>
+          ))}
         </div>
       ))}
     </div>

@@ -768,7 +768,7 @@ export function Prose({ label, text }) {
   if (!text) return null;
   return (
     <div className="cs__prose">
-      <b>{label}.</b>
+      {label && <b>{label}.</b>}
       <WikiText text={text} resolveLink={() => null} />
     </div>
   );

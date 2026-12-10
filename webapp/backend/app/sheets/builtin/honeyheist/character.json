@@ -117,7 +117,7 @@
         "layout": "paper",
         "groups": [
           {
-            "title": "Character", "style": "boxes", "area": {"col": 1, "span": 8, "row": 1},
+            "title": "Character", "style": "boxes", "area": {"col": 1, "span": 8},
             "blocks": [
               {"field": "name"},
               {"field": "descriptor"},
@@ -128,7 +128,7 @@
             ]
           },
           {
-            "title": "Bear and Criminal", "style": "boxes", "area": {"col": 9, "span": 4, "row": 1},
+            "title": "Bear and Criminal", "style": "boxes", "area": {"col": 9, "span": 4},
             "blocks": [
               {"field": "bear"},
               {"field": "criminal"},
@@ -136,7 +136,7 @@
             ]
           },
           {
-            "title": "Notes", "area": {"col": 1, "span": 12, "row": 2},
+            "title": "Notes", "area": {"col": 1, "span": 12},
             "blocks": [
               {"field": "notes"}
             ]

@@ -1282,7 +1282,7 @@
         "layout": "paper",
         "groups": [
           {
-            "title": "Character", "style": "boxes", "area": {"col": 1, "span": 10, "row": 1},
+            "title": "Character", "style": "boxes", "area": {"col": 1, "span": 10},
             "blocks": [
               {"field": "name"},
               {"field": "ancestry"},
@@ -1299,21 +1299,21 @@
             ]
           },
           {
-            "title": "Hero Points", "area": {"col": 11, "span": 2, "row": 1},
+            "title": "Hero Points", "area": {"col": 11, "span": 2},
             "blocks": [
               {"field": "hero"},
               {"text": "1 Hero Point at the start of each session; spend all to avoid death."}
             ]
           },
           {
-            "title": "Attribute Modifiers", "style": "boxes", "area": {"col": 1, "span": 12, "row": 2},
+            "title": "Attribute Modifiers", "style": "boxes", "area": {"col": 1, "span": 12},
             "blocks": [
               {"field": "abilities.*.mod", "layout": "row"},
               {"text": "A modifier each; boosts above +4 are partial."}
             ]
           },
           {
-            "title": "Armor Class", "style": "compact", "area": {"col": 1, "span": 3, "row": 3},
+            "title": "Armor Class", "style": "compact", "area": {"col": 1, "span": 3},
             "blocks": [
               {"field": "ac", "label": "AC"},
               {"field": "armor.proficiency"},
@@ -1323,13 +1323,13 @@
             ]
           },
           {
-            "title": "Saving Throws", "style": "compact", "area": {"col": 4, "span": 3, "row": 3},
+            "title": "Saving Throws", "style": "compact", "area": {"col": 4, "span": 3},
             "blocks": [
               {"field": "saves.*.total", "layout": "row"}
             ]
           },
           {
-            "title": "Hit Points", "area": {"col": 7, "span": 6, "row": 3},
+            "title": "Hit Points", "area": {"col": 7, "span": 6},
             "blocks": [
               {"field": "hp"},
               {"field": "dying"},
@@ -1339,52 +1339,52 @@
             ]
           },
           {
-            "title": "Skills", "style": "compact", "area": {"col": 1, "span": 4, "row": 4, "rows": 4},
+            "title": "Skills", "style": "compact", "area": {"col": 1, "span": 4},
             "blocks": [
               {"field": "skills.*.total", "layout": "row"},
               {"field": "lore_list"}
             ]
           },
           {
-            "title": "Perception", "style": "compact", "area": {"col": 5, "span": 3, "row": 4},
+            "title": "Perception", "style": "compact", "area": {"col": 5, "span": 8},
             "blocks": [
               {"field": "perception.total"},
               {"field": "senses"}
             ]
           },
           {
-            "title": "Class DC", "style": "compact", "area": {"col": 8, "span": 3, "row": 4},
+            "title": "Class DC", "style": "compact", "area": {"col": 5, "span": 8},
             "blocks": [
               {"field": "class.key_attribute"},
               {"field": "class_dc.total"}
             ]
           },
           {
-            "title": "Speed", "style": "compact", "area": {"col": 11, "span": 2, "row": 4},
+            "title": "Speed", "style": "compact", "area": {"col": 5, "span": 8},
             "blocks": [
               {"field": "speed.total"}
             ]
           },
           {
-            "title": "Strikes", "area": {"col": 5, "span": 8, "row": 5},
+            "title": "Strikes", "area": {"col": 5, "span": 8},
             "blocks": [
               {"field": "strikes"}
             ]
           },
           {
-            "title": "Weapon & Armor Proficiencies", "area": {"col": 5, "span": 4, "row": 6},
+            "title": "Weapon & Armor Proficiencies", "area": {"col": 5, "span": 8},
             "blocks": [
               {"field": "proficiency.*.rank", "layout": "row"}
             ]
           },
           {
-            "title": "Armor worn", "area": {"col": 9, "span": 4, "row": 6},
+            "title": "Armor worn", "area": {"col": 5, "span": 8},
             "blocks": [
               {"field": "armor.worn"}
             ]
           },
           {
-            "title": "Languages", "style": "compact", "area": {"col": 5, "span": 8, "row": 7},
+            "title": "Languages", "style": "compact", "area": {"col": 5, "span": 8},
             "blocks": [
               {"field": "languages"}
             ]
@@ -1397,19 +1397,19 @@
         "layout": "paper",
         "groups": [
           {
-            "title": "Feats", "area": {"col": 1, "span": 4, "row": 1, "rows": 2},
+            "title": "Feats", "area": {"col": 1, "span": 4},
             "blocks": [
               {"field": "feats"}
             ]
           },
           {
-            "title": "Class Features", "area": {"col": 5, "span": 4, "row": 1, "rows": 2},
+            "title": "Class Features", "area": {"col": 5, "span": 4},
             "blocks": [
               {"field": "class_features"}
             ]
           },
           {
-            "title": "Inventory", "area": {"col": 9, "span": 4, "row": 1},
+            "title": "Inventory", "area": {"col": 9, "span": 4},
             "blocks": [
               {"field": "inventory"},
               {"field": "bulk.total"},
@@ -1420,12 +1420,12 @@
             ]
           },
           {
-            "title": "Wealth", "style": "boxes", "area": {"col": 9, "span": 4, "row": 2},
+            "title": "Wealth", "style": "boxes", "area": {"col": 9, "span": 4},
             "blocks": [
-              {"field": "wealth.pp"},
-              {"field": "wealth.gp"},
+              {"field": "wealth.cp"},
               {"field": "wealth.sp"},
-              {"field": "wealth.cp"}
+              {"field": "wealth.gp"},
+              {"field": "wealth.pp"}
             ]
           }
         ]
@@ -1482,7 +1482,7 @@
         "layout": "paper",
         "groups": [
           {
-            "title": "Spellcasting", "style": "boxes", "area": {"col": 1, "span": 12, "row": 1},
+            "title": "Spellcasting", "style": "boxes", "area": {"col": 1, "span": 12},
             "blocks": [
               {"field": "spellcasting.tradition"},
               {"field": "spellcasting.type"},
@@ -1492,26 +1492,26 @@
             ]
           },
           {
-            "title": "Spell Slots", "area": {"col": 1, "span": 4, "row": 2, "rows": 2},
+            "title": "Spell Slots", "area": {"col": 1, "span": 4},
             "blocks": [
               {"field": "slots.*.left", "layout": "row"}
             ]
           },
           {
-            "title": "Cantrips", "area": {"col": 5, "span": 8, "row": 2},
+            "title": "Cantrips", "area": {"col": 5, "span": 8},
             "blocks": [
               {"field": "spellcasting.cantrip_rank"},
               {"field": "cantrips"}
             ]
           },
           {
-            "title": "Spells", "area": {"col": 5, "span": 8, "row": 3},
+            "title": "Spells", "area": {"col": 5, "span": 8},
             "blocks": [
               {"field": "spells"}
             ]
           },
           {
-            "title": "Focus Spells", "area": {"col": 1, "span": 12, "row": 4},
+            "title": "Focus Spells", "area": {"col": 1, "span": 12},
             "blocks": [
               {"field": "focus"},
               {"field": "focus_spells"}
