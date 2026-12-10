@@ -2071,6 +2071,36 @@
           "default": null,
           "title": "When"
         },
+        "layout": {
+          "anyOf": [
+            {
+              "enum": [
+                "flow",
+                "sheet"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Layout"
+        },
+        "columns": {
+          "anyOf": [
+            {
+              "maximum": 3,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Columns"
+        },
         "groups": {
           "items": {
             "$ref": "#/$defs/SheetGroup"
@@ -2805,6 +2835,34 @@
           ],
           "default": null,
           "title": "Audience Group"
+        },
+        "column": {
+          "anyOf": [
+            {
+              "maximum": 3,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column"
+        },
+        "span": {
+          "anyOf": [
+            {
+              "maximum": 3,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Span"
         },
         "blocks": {
           "items": {

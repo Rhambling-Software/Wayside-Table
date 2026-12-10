@@ -274,6 +274,7 @@ def validate(
     _check_fields(check, definition)
     _check_other_expressions(check, model)
     _check_references(check, model, definition)
+    _check_sheet_layout(check, model)
     _check_warnings(check, model)
     _check_migrations(check, model, previous)
 
@@ -375,6 +376,39 @@ def _check_other_expressions(check: _Checker, model: Definition) -> None:
                             f"no cost for {', '.join(missing)}",
                             f"{where}.cost",
                         )
+
+
+def _check_sheet_layout(check: _Checker, model: Definition) -> None:
+    """Column placement (#1513): ``column`` and ``span`` mean something only on
+    a ``layout: "sheet"`` page, and a group must fit inside the page's columns."""
+    for i, page in enumerate(model.views.sheet):
+        where = f"views.sheet[{i}]"
+        is_sheet = page.layout == "sheet"
+        if page.columns is not None and not is_sheet:
+            check.report.error(
+                "layout",
+                "columns is only for a page whose layout is 'sheet'",
+                f"{where}.columns",
+            )
+        columns = page.columns or 3
+        for j, group in enumerate(page.groups):
+            at = f"{where}.groups[{j}]"
+            for key in ("column", "span"):
+                if getattr(group, key) is not None and not is_sheet:
+                    check.report.error(
+                        "layout",
+                        f"{key} is only for a group on a page whose layout is 'sheet'",
+                        f"{at}.{key}",
+                    )
+            if is_sheet:
+                column, span = group.column or 1, group.span or 1
+                if column + span - 1 > columns:
+                    check.report.error(
+                        "layout",
+                        f"column {column} with span {span} runs past the page's "
+                        f"{columns} columns",
+                        at,
+                    )
 
 
 def _check_references(check: _Checker, model: Definition, definition: Mapping) -> None:

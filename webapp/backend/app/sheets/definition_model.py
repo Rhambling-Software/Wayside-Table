@@ -505,6 +505,11 @@ class SheetGroup(_Strict):
     title: str | None = None
     columns: int | None = Field(default=None, ge=1, le=4)
     audience_group: bool | None = None
+    #: Placement on a ``layout: "sheet"`` page (#1513): the first of the
+    #: page's columns this group sits in (default 1) and how many it spans
+    #: (default 1). Neither means anything on a flow page.
+    column: int | None = Field(default=None, ge=1, le=3)
+    span: int | None = Field(default=None, ge=1, le=3)
     blocks: list[SheetBlock] = Field(default_factory=list)
 
 
@@ -512,6 +517,11 @@ class Page(_Strict):
     page: str
     id: str | None = None
     when: ExprText | None = None
+    #: "flow" (the default) lets the groups wrap as they fit; "sheet" lays
+    #: them out in ``columns`` columns, like the system's printed sheet (#1513).
+    layout: Literal["flow", "sheet"] | None = None
+    #: The columns of a "sheet" page (default 3).
+    columns: int | None = Field(default=None, ge=1, le=3)
     groups: list[SheetGroup] = Field(default_factory=list)
 
 

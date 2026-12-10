@@ -289,7 +289,7 @@ condition's resolved entry. `target` glob (`*` = one segment) matched against ea
 the class entry's `fields.levels[n]` is **merged** into `levels[n]` (class features and class-specific
 choices live on the class entry, where Foundry's class items already carry them).
 
-**Views.sheet**: `[{ "page": "Statistics", "id": "stats", "when"?: expr, "groups": [{ "title", "columns"?, "audience_group"?: bool, "blocks": [{ "field": path|glob, "layout"?: "row" } | { "text": "…" }] }] }]`.
+**Views.sheet**: `[{ "page": "Statistics", "id": "stats", "when"?: expr, "layout"?: "flow"|"sheet", "columns"?: 1..3 (a "sheet" page; default 3), "groups": [{ "title", "columns"?, "column"?: 1..3, "span"?: 1..3 (a "sheet" page; column + span - 1 <= the page's columns), "audience_group"?: bool, "blocks": [{ "field": path|glob, "layout"?: "row" } | { "text": "…" }] }] }]`.
 **Views.block** (Fantasy Statblocks vocabulary): items of `type` `heading|traits|inline|property|table|saves|list|text|rule`,
 each with `field`/`fields`, `label`, `conditioned` (absent when empty), `group` (a `reveal` id — ties the line to Show the table).
 D208: views carry **no product explanations**; `hint` renders only in creation/level-up/dialogs.

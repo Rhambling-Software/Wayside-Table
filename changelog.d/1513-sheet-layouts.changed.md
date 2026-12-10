@@ -1,0 +1,1 @@
+- **[webapp] Character sheets are laid out like the official ones (#1513).** A D&D 5e sheet now follows the 2024 character sheet: the abilities with their saves and skills down the left, attacks and features in the middle, and spells, equipment, coins and attunement on a second page. Sheet pages can place their groups in columns, and everything stacks into one column on a phone.

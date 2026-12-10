@@ -537,7 +537,16 @@ export function renderGroup(outer, group, gi) {
       ) : null;
     const hasProse = inline.some((it) => it.prose);
     out.push(
-      <div key={`g-${gi}`} className={cx("csg", gm && "csg--gm", wide && "csg--wide", inline.some((it) => it.actions) && "csg--actions")}>
+      <div
+        key={`g-${gi}`}
+        className={cx(
+          "csg",
+          gm && "csg--gm",
+          wide && "csg--wide",
+          inline.some((it) => it.actions) && "csg--actions",
+          ctx.sheetLayout && (group.span ?? 1) > 1 && "csg--strip",
+        )}
+      >
         <h2 className="csg__t">
           {group.title}
           {foot.hint && <span className="rem">{foot.hint}</span>}
@@ -545,7 +554,7 @@ export function renderGroup(outer, group, gi) {
         </h2>
         {picker}
         {inline.map((it) => (
-          <div key={it.key} className="csg__item">
+          <div key={it.key} className={cx("csg__item", it.wide && "csg__item--wide")}>
             {it.node}
           </div>
         ))}
@@ -562,6 +571,40 @@ export function renderGroup(outer, group, gi) {
             </Link>
           </div>
         )}
+      </div>,
+    );
+  }
+  // A sheet-layout page keeps every box in its place, like the paper sheet it
+  // follows (#1513): a group with nothing in it yet still draws, empty, so the
+  // layout doesn't shift from one character to the next.
+  const headerOnly = group.blocks.every((b) => b.field && HEADER_FIELDS.has(b.field));
+  // Only a box this reader may see something in: fields withheld from them,
+  // or absent from this sheet, draw no empty box either.
+  const globRe = (f) => new RegExp(`^${f.replace(/\./g, "\\.").replace(/\*/g, "[^.]+")}(\\..*)?$`);
+  const readable = group.blocks.some((b) => {
+    if (!b.field) return false;
+    const re = globRe(b.field);
+    for (const path of model.specs.keys()) {
+      if (re.test(path) && !model.absent.has(path) && !model.withheld.has(path)) return true;
+    }
+    return false;
+  });
+  // Nor where something was withheld from them: an empty box would say there
+  // is nothing there when there is something they may not see.
+  const withheldHere = group.blocks.some((b) => {
+    if (!b.field) return false;
+    const re = globRe(b.field);
+    for (const path of model.withheld) if (re.test(path) || path.startsWith(`${b.field.split(".*")[0]}.`) || path === b.field.split(".")[0]) return true;
+    return false;
+  });
+  if (!out.length && !cards.length && ctx.sheetLayout && !ctx.ed && !headerOnly && readable && !withheldHere) {
+    out.push(
+      <div
+        key={`g-${gi}`}
+        className={cx("csg", "csg--empty", (group.span ?? 1) > 1 && "csg--strip")}
+      >
+        <h2 className="csg__t">{group.title}</h2>
+        <p className="faint">None yet</p>
       </div>,
     );
   }
@@ -659,9 +702,75 @@ function identityPaths(model) {
   return out;
 }
 
+/**
+ * A "sheet" page's groups, placed like the system's printed sheet (#1513).
+ *
+ * Reading order is definition order, and so is the DOM: a run of one-column
+ * groups is a band of `columns` stacks (a group goes to the stack of its
+ * `column`; groups of a stack keep definition order, so an author lists one
+ * column's groups together), and a group that spans more than one column is a
+ * band of its own, across the page, where it was defined. Nothing depends on
+ * where a group is drawn: on a phone every band is one column, in the same
+ * order.
+ */
+export function sheetBands(page, placed) {
+  const columns = page.columns ?? 3;
+  const bands = [];
+  for (const { gi, group, cards } of placed) {
+    const column = Math.min(group.column ?? 1, columns);
+    const span = Math.min(group.span ?? 1, columns - column + 1);
+    const last = bands[bands.length - 1];
+    if (span > 1) {
+      bands.push({ kind: "span", key: `b-${gi}`, column, span, cards });
+    } else if (last?.kind === "cols") {
+      last.cols[column] = [...(last.cols[column] ?? []), ...cards];
+    } else {
+      bands.push({ kind: "cols", key: `b-${gi}`, cols: { [column]: cards } });
+    }
+  }
+  return { columns, bands };
+}
+
+function SheetColumns({ page, placed }) {
+  const { columns, bands } = sheetBands(page, placed);
+  return (
+    <div className="cs__sheet" data-columns={columns}>
+      {bands.map((band) => (
+        <div key={band.key} className="cs__band" style={{ "--cs-cols": columns }}>
+          {band.kind === "span" ? (
+            <div
+              className="cs__col cs__col--span"
+              data-column={band.column}
+              data-span={band.span}
+              style={{ gridColumn: `${band.column} / span ${band.span}` }}
+            >
+              {band.cards}
+            </div>
+          ) : (
+            Object.keys(band.cols)
+              .map(Number)
+              .sort((a, b) => a - b)
+              .map((n) => (
+                <div key={n} className="cs__col" data-column={n} data-span={1} style={{ gridColumn: String(n) }}>
+                  {band.cols[n]}
+                </div>
+              ))
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function SheetPageBody({ model, page, me, pageEditUrl, playedBy = null, headed = false, ed = null, hot = null, identity = false }) {
-  const ctx = pageContext(model, page, { me, pageEditUrl, playedBy, ed, hot });
-  const cards = page.groups.flatMap((g, i) => renderGroup(ctx, g, i));
+  // Being edited, a page keeps the flow layout: the editor's inputs want the
+  // room the cards give them, and the printed sheet has no editing mode.
+  const sheetLayout = page.layout === "sheet" && !ed;
+  const ctx = { ...pageContext(model, page, { me, pageEditUrl, playedBy, ed, hot }), sheetLayout };
+  const placed = sheetLayout
+    ? page.groups.map((group, gi) => ({ gi, group, cards: renderGroup(ctx, group, gi) })).filter((p) => p.cards.length)
+    : [];
+  const cards = sheetLayout ? placed.flatMap((p) => p.cards) : page.groups.flatMap((g, i) => renderGroup(ctx, g, i));
   // What the header names is typed in a card of its own, on the first page.
   if (ed && identity) {
     const paths = identityPaths(model);
@@ -681,7 +790,13 @@ export function SheetPageBody({ model, page, me, pageEditUrl, playedBy = null, h
   return (
     <section className="cs__page" aria-label={page.page}>
       {headed && <h2 className="cs__pagehead">{page.page}</h2>}
-      {cards.length ? <div className="cs__grid">{cards}</div> : <p className="muted">Nothing on this page yet.</p>}
+      {!cards.length ? (
+        <p className="muted">Nothing on this page yet.</p>
+      ) : sheetLayout ? (
+        <SheetColumns page={page} placed={placed} />
+      ) : (
+        <div className="cs__grid">{cards}</div>
+      )}
     </section>
   );
 }

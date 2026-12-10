@@ -295,7 +295,8 @@ async def test_a_gm_starts_a_5e_character_for_a_player_by_the_standard_array(
     # Marcus still plays Wren: a second character is not made active by this.
     assert character.is_active is False
     page = await db.get(LoreEntry, character.lore_entry_id)
-    assert page.body == "## Notes\n"
+    # The prose sections the 5e sheet reads, in the order its pages show them.
+    assert page.body == "## Appearance\n\n## Backstory\n\n## Notes\n"
 
 
 async def test_finishing_a_character_named_for_another_s_alias_is_refused(

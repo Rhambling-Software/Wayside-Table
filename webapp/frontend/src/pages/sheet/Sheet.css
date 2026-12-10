@@ -36,6 +36,43 @@
   gap: var(--sp-3);
   align-items: start;
 }
+/* A "sheet" page (#1513): bands, each a grid of the page's columns. A column
+   is a stack of cards; a group that spans columns is a band of its own. */
+.charsheet .cs__sheet {
+  display: grid;
+  gap: var(--sp-3);
+}
+.charsheet .cs__band {
+  display: grid;
+  grid-template-columns: repeat(var(--cs-cols, 3), minmax(0, 1fr));
+  gap: var(--sp-3);
+  align-items: start;
+}
+.charsheet .cs__col {
+  display: grid;
+  gap: var(--sp-3);
+  align-content: start;
+  min-width: 0;
+}
+/* A group across the page lays its items out in a row, as the printed strip. */
+.charsheet .csg--strip {
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  align-items: start;
+}
+.charsheet .csg--strip > .csg__t,
+.charsheet .csg--strip > .cs__audrow,
+.charsheet .csg--strip > .row-wrap,
+.charsheet .csg--strip > .csg__item--wide {
+  grid-column: 1 / -1;
+}
+@container app (max-width: 640px) {
+  .charsheet .cs__band {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .charsheet .cs__band > .cs__col {
+    grid-column: 1 !important;
+  }
+}
 .charsheet .cs__page {
   display: grid;
   gap: var(--sp-3);

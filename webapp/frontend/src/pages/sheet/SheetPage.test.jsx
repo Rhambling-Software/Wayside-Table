@@ -104,7 +104,7 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
 
   it("draws the three saves with their rank and a bonus each", async () => {
     open();
-    const defenses = await cardOf("Defenses");
+    const defenses = await cardOf("Saving throws");
     for (const [save, bonus, rank] of [
       ["Fortitude", "+12", /expert/i],
       ["Reflex", "+16", /master/i],
@@ -129,7 +129,7 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
     expect(screen.getByRole("img", { name: "Dying, 0 of 4" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Wounded, 0 of 3" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Hero Points, 2 of 3" })).toBeInTheDocument();
-    expect(card("Hit points")).toHaveTextContent("Ancestry 8");
+    expect(card("Defenses")).toHaveTextContent("Ancestry 8");
   });
 
   it("gives perception and the class DC their figures, and the skills and lores a list", async () => {
@@ -177,7 +177,8 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
   it("puts the derivation behind a real button, for a phone (IS-404)", async () => {
     open();
     await screen.findByRole("heading", { name: "Defenses" });
-    const buttons = within(card("Defenses")).getAllByRole("button", { name: /how it.s worked out/i });
+    await screen.findByRole("heading", { name: "Saving throws" });
+    const buttons = screen.getAllByRole("button", { name: /how it.s worked out/i });
     expect(buttons.length).toBeGreaterThanOrEqual(4);
     expect(buttons[0]).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(buttons[0]);
@@ -224,7 +225,9 @@ describe("Ossian Vale, the pages", () => {
     expect(row("Dagger")).toHaveTextContent("L");
     expect(row("Arrows")).toHaveTextContent("50");
     expect(card("Inventory")).toHaveTextContent("Bulk 4.9 · encumbered at 5, max 10");
-    expect(card("Inventory")).toHaveTextContent("Wealth 34 gp, 12 sp · invested 1 of 10");
+    expect(card("Inventory")).toHaveTextContent("invested 1 of 10");
+    expect(card("Currency")).toHaveTextContent("34");
+    expect(card("Currency")).toHaveTextContent("12");
   });
 
   it("marks a row whose pack has gone, with where it came from (IS-411)", async () => {
@@ -500,26 +503,39 @@ describe("Tam Ridley, D&D 5e", () => {
 
   it("names them from the entries the sheet holds", async () => {
     open();
-    await screen.findByRole("group", { name: "Strength" });
+    await cardOf("Strength");
     expect(screen.getByRole("heading", { level: 1, name: "Tam Ridley" })).toBeInTheDocument();
     expect(
       await screen.findByText("Fighter (Champion) · Human · Soldier · Level 3, 900/2,700 XP · Medium · Neutral Good · played by Tomás"),
     ).toBeInTheDocument();
   });
 
-  it("draws six abilities as a score, a modifier and a save, with the proficient ones marked", async () => {
+  it("draws each ability in a card of its own: score, modifier and save, with its skills", async () => {
     open();
-    const str = await screen.findByRole("group", { name: "Strength" });
+    const str = await cardOf("Strength");
     expect(str).toHaveTextContent("+3");
     expect(str).toHaveTextContent("16");
-    expect(str).toHaveTextContent("save +5");
-    expect(str).toHaveTextContent(/proficient/i);
-    const dex = screen.getByRole("group", { name: "Dexterity" });
-    expect(dex).toHaveTextContent("save +1");
-    expect(dex).not.toHaveTextContent("proficient");
-    const cha = screen.getByRole("group", { name: "Charisma" });
+    expect(str).toHaveTextContent("+5");
+    expect(str).toHaveTextContent(/saving throw proficiency/i);
+    expect(str).toHaveTextContent("Athletics");
+    const dex = card("Dexterity");
+    expect(dex).toHaveTextContent("+1");
+    expect(dex).not.toHaveTextContent(/saving throw proficiency/i);
+    expect(dex).toHaveTextContent("Stealth");
+    const cha = card("Charisma");
     expect(cha).toHaveTextContent("−1");
     expect(cha).toHaveTextContent("8");
+  });
+
+  it("lays page one out in columns: the strip across the top, the six abilities down the left", async () => {
+    open();
+    await cardOf("Strength");
+    expect(card("Combat").closest(".cs__col")).toHaveAttribute("data-span", "3");
+    for (const name of ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]) {
+      expect(card(name).closest(".cs__col")).toHaveAttribute("data-column", "1");
+    }
+    expect(card("Weapons & damage cantrips").closest(".cs__col")).toHaveAttribute("data-column", "2");
+    expect(card("Feats").closest(".cs__col")).toHaveAttribute("data-column", "3");
   });
 
   it("draws armor class, hit points, hit dice and death saves", async () => {
@@ -532,7 +548,8 @@ describe("Tam Ridley, D&D 5e", () => {
     expect(within(combat).getByRole("group", { name: "Hit Point Dice" })).toHaveTextContent("2");
     expect(within(combat).getByRole("group", { name: "Hit Point Dice" })).toHaveTextContent("/ 3");
     expect(within(combat).getByLabelText("Death save successes, 0 of 3")).toBeInTheDocument();
-    expect(within(combat).getByText("Proficiency Bonus", { exact: false, selector: ".stat > span" }).closest(".stat")).toHaveTextContent("+2");
+    const basics = card("Proficiency & movement");
+    expect(within(basics).getByText("Proficiency Bonus", { exact: false, selector: ".stat > span" }).closest(".stat")).toHaveTextContent("+2");
   });
 
   it("says each term's figure once, not in the label and again beside it", async () => {
@@ -541,38 +558,43 @@ describe("Tam Ridley, D&D 5e", () => {
     const ac = within(combat).getByText("Armor Class").closest(".stat");
     expect(ac).toHaveTextContent("Chain mail 16 + Shield 2");
     expect(ac.textContent).not.toMatch(/16\s*16|2\s*2\b/);
-    const init = within(combat).getByText("Initiative").closest(".stat");
+    const init = within(card("Proficiency & movement")).getByText("Initiative").closest(".stat");
     expect(init).toHaveTextContent("Dex 1");
     expect(init.textContent).not.toMatch(/Dex 1\s*1/);
   });
 
-  it("draws skills with a proficiency mark and the passive score", async () => {
+  it("draws each skill under its ability, and the passive score in the strip", async () => {
     open();
-    const skills = await cardOf("Skills");
-    const athletics = within(skills).getByText("Athletics", { selector: ".n" }).closest("li");
-    expect(athletics).toHaveTextContent("+5");
-    expect(athletics).toHaveTextContent("proficient");
-    expect(skills).toHaveTextContent("Passive Perception: 11");
+    const str = await cardOf("Strength");
+    expect(str).toHaveTextContent(/Athletics\D*\+5/);
+    expect(card("Wisdom")).toHaveTextContent("Perception");
+    expect(card("Proficiency & movement")).toHaveTextContent(/Passive Perception\D*11/);
   });
 
-  it("offers Statistics, Inventory & features and Notes & actions, and no Spells page for a fighter", async () => {
+  it("offers Statistics, Spells & details and Notes & actions", async () => {
     open();
     const nav = await screen.findByRole("navigation", { name: "Pages of the sheet" });
     expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual([
       "Statistics",
-      "Inventory & features",
+      "Spells & details",
       "Notes & actions",
     ]);
   });
 
-  it("draws the inventory and the weapons on the next page", async () => {
-    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=inventory");
+  it("draws the weapons on the first page, and the inventory on the second", async () => {
+    open();
     const attacks = await screen.findByRole("table", { name: "Weapon attacks" });
     expect(within(attacks).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Name", "Attack", "Damage"]);
     expect(within(attacks).getByText("Longsword").closest("tr")).toHaveTextContent("+5");
     expect(within(attacks).getByText("Longsword").closest("tr")).toHaveTextContent("1d8+3 Slashing");
     expect(within(attacks).getByText("Longsword").closest("tr").textContent).not.toMatch(/Str 3\s*3|Prof 2\s*2/);
-    expect(card("Inventory")).toBeInTheDocument();
+  });
+
+  it("draws the inventory, coins and attunement on the second page", async () => {
+    open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
+    expect(await cardOf("Equipment")).toBeInTheDocument();
+    expect(card("Coins")).toBeInTheDocument();
+    expect(card("Magic item attunement")).toHaveTextContent(/Attuned items\D*0/);
   });
 
   it("puts the licence notice at the foot, with the game's reminders (IS-434)", async () => {

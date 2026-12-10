@@ -410,6 +410,81 @@ def test_derivation_notes_are_expressions():
     assert sorted(_codes(validate(d))) == ["not_a_rank", "unknown_path"]
 
 
+# ── Sheet-page column layout (#1513) ─────────────────────────────────────────
+
+
+def _layout_definition(page: dict) -> dict:
+    return _definition(
+        {"name": {"type": "str"}},
+        views={"sheet": [{"page": "P", **page}]},
+    )
+
+
+def _group(**kw) -> dict:
+    return {"title": "G", "blocks": [{"field": "name"}], **kw}
+
+
+def test_a_sheet_page_accepts_column_and_span_inside_its_columns():
+    d = _layout_definition(
+        {
+            "layout": "sheet",
+            "groups": [
+                _group(column=1, span=3),
+                _group(column=2),
+                _group(column=2, span=2),
+                _group(column=3),
+                _group(),
+            ],
+        }
+    )
+    assert _codes(validate(d)) == []
+    two = _layout_definition(
+        {"layout": "sheet", "columns": 2, "groups": [_group(column=2, span=1)]}
+    )
+    assert _codes(validate(two)) == []
+
+
+@pytest.mark.parametrize(
+    "page, where",
+    [
+        (
+            {"layout": "sheet", "groups": [_group(column=3, span=2)]},
+            "views.sheet[0].groups[0]",
+        ),
+        (
+            {"layout": "sheet", "columns": 2, "groups": [_group(column=3)]},
+            "views.sheet[0].groups[0]",
+        ),
+        (
+            {"layout": "sheet", "columns": 2, "groups": [_group(span=3)]},
+            "views.sheet[0].groups[0]",
+        ),
+        ({"groups": [_group(column=2)]}, "views.sheet[0].groups[0].column"),
+        (
+            {"layout": "flow", "groups": [_group(span=2)]},
+            "views.sheet[0].groups[0].span",
+        ),
+        ({"columns": 2, "groups": [_group()]}, "views.sheet[0].columns"),
+    ],
+)
+def test_a_group_that_does_not_fit_or_a_flow_page_with_columns_is_an_error(page, where):
+    err = _only_error(validate(_layout_definition(page)))
+    assert (err.code, err.where) == ("layout", where)
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        {"layout": "grid", "groups": []},
+        {"layout": "sheet", "columns": 4, "groups": []},
+        {"layout": "sheet", "groups": [_group(column=0)]},
+        {"layout": "sheet", "groups": [_group(span=4)]},
+    ],
+)
+def test_layout_values_outside_the_model_are_schema_errors(page):
+    assert validate(_layout_definition(page)).errors
+
+
 # ── 7. References ────────────────────────────────────────────────────────────
 
 

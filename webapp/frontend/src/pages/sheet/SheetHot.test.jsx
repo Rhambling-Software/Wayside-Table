@@ -224,7 +224,8 @@ describe("conditions", () => {
     sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet));
     open();
     const card = (await screen.findByRole("heading", { name: "Conditions" })).closest(".csg");
-    expect(card).toHaveTextContent("Hit points");
+    // Beside the hit points: in Defenses, with the pool (#1513 moved them there).
+    expect(card).toHaveTextContent("Hit Points");
     expect(within(card).getByText("Frightened 1")).toBeInTheDocument();
     expect(within(card).getByText("Off-guard")).toBeInTheDocument();
     await userEvent.click(within(card).getByRole("button", { name: "Frightened: raise to 2" }));
