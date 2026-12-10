@@ -537,7 +537,12 @@ class SheetGroup(_Strict):
     #: Temp and Max), "ability" (a modifier in a circle with its score in a
     #: tab, then rows with proficiency circles), "ruled" (text on ruled
     #: lines), "toggle" (one bool drawn as a box to tick) and "checks" (a
-    #: tags field with fixed choices, each a diamond with its name).
+    #: tags field with fixed choices, each a diamond with its name), "stats"
+    #: (a value on a line, then figures in boxes beside their labels: the
+    #: 2024 spellcasting block), "slots" (spell slots by level, a total and a
+    #: diamond per slot, filled when spent), "spells" (cantrips and spells in
+    #: one table by level, with concentration, ritual and material) and
+    #: "attune" (a line per attunement slot, a diamond and the attuned item).
     style: (
         Literal[
             "default",
@@ -552,6 +557,10 @@ class SheetGroup(_Strict):
             "ruled",
             "toggle",
             "checks",
+            "stats",
+            "slots",
+            "spells",
+            "attune",
         ]
         | None
     ) = None

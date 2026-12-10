@@ -466,7 +466,20 @@ def _check_page_layout(check: _Checker, page: Any, where: str) -> None:
 
 #: The printed sheet's own shapes (#1513): drawn only on a paper page.
 PAPER_ONLY_STYLES = frozenset(
-    {"banner", "oval", "shield", "pool", "ability", "ruled", "toggle", "checks"}
+    {
+        "banner",
+        "oval",
+        "shield",
+        "pool",
+        "ability",
+        "ruled",
+        "toggle",
+        "checks",
+        "stats",
+        "slots",
+        "spells",
+        "attune",
+    }
 )
 
 

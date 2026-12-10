@@ -881,19 +881,19 @@
             ]
           },
           {
-            "title": "Hit Points", "style": "pool", "area": {"col": 8, "span": 3},
+            "title": "Hit Points", "style": "pool", "area": {"col": 8, "span": 2},
             "blocks": [
               {"field": "hp"}
             ]
           },
           {
-            "title": "Hit Dice", "style": "pool", "area": {"col": 11},
+            "title": "Hit Dice", "style": "pool", "area": {"col": 10},
             "blocks": [
               {"field": "hit_dice", "label": "Hit Dice"}
             ]
           },
           {
-            "title": "Death Saves", "style": "pool", "area": {"col": 12},
+            "title": "Death Saves", "style": "pool", "area": {"col": 11, "span": 2},
             "blocks": [
               {"field": "death_saves.successes", "label": "Successes"},
               {"field": "death_saves.failures", "label": "Failures"}
@@ -1051,7 +1051,7 @@
         "layout": "paper",
         "groups": [
           {
-            "title": "Spellcasting", "style": "boxes", "area": {"col": 1, "span": 3},
+            "title": "Spellcasting", "style": "stats", "area": {"col": 1, "span": 3},
             "blocks": [
               {"field": "spellcasting.ability", "label": "Spellcasting Ability"},
               {"field": "spellcasting.mod", "label": "Spellcasting Modifier"},
@@ -1060,11 +1060,10 @@
             ]
           },
           {
-            "title": "Spell Slots", "area": {"col": 4, "span": 5},
+            "title": "Spell Slots", "style": "slots", "area": {"col": 4, "span": 5},
             "blocks": [
               {"field": "spell_slots.*"},
-              {"field": "pact_slots"},
-              {"field": "pact_slot_level"}
+              {"field": "pact_slots"}
             ]
           },
           {
@@ -1074,7 +1073,7 @@
             ]
           },
           {
-            "title": "Cantrips & Prepared Spells", "area": {"col": 1, "span": 8},
+            "title": "Cantrips & Prepared Spells", "style": "spells", "area": {"col": 1, "span": 8},
             "blocks": [
               {"field": "cantrips"},
               {"field": "spells"}
@@ -1098,8 +1097,13 @@
             "blocks": [
               {"field": "inventory"},
               {"field": "carrying.weight"},
-              {"field": "carrying.capacity"},
-              {"field": "attunement.count", "label": "Magic Item Attunement"},
+              {"field": "carrying.capacity"}
+            ]
+          },
+          {
+            "title": "Magic Item Attunement", "style": "attune", "area": {"col": 9, "span": 4},
+            "blocks": [
+              {"field": "attunement.count"},
               {"field": "attunement.max"}
             ]
           },

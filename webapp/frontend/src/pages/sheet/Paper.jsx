@@ -22,13 +22,26 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Track, cx } from "../../ui/index.js";
 import { markOfBool, markOfRank, profPathOf, termsText } from "./Compact.jsx";
-import { figure, words } from "./Fields.jsx";
+import { fieldOf, figure, spellRank, words } from "./Fields.jsx";
 import { rowName } from "./model.js";
 
-export const PAPER_STYLES = new Set(["banner", "oval", "shield", "pool", "ability", "ruled", "toggle", "checks"]);
+export const PAPER_STYLES = new Set([
+  "banner",
+  "oval",
+  "shield",
+  "pool",
+  "ability",
+  "ruled",
+  "toggle",
+  "checks",
+  "stats",
+  "slots",
+  "spells",
+  "attune",
+]);
 
 /** Styles that print no title of their own: the boxes name themselves. */
-const UNTITLED = new Set(["banner", "oval", "toggle"]);
+const UNTITLED = new Set(["banner", "oval", "toggle", "shield"]);
 
 export const paperTitled = (style) => !UNTITLED.has(style);
 
@@ -291,7 +304,7 @@ function Pool({ model, items, hot, linked }) {
             <div>
               <span className="pp-ln">
                 {max ?? "—"}
-                {path === "hit_dice" && typeof die === "string" ? ` ${die}` : ""}
+                {path === "hit_dice" && typeof die === "string" && /^d\d+$/.test(die) ? ` ${die}` : ""}
               </span>
               <span className="pp-lb">Max</span>
             </div>
@@ -402,7 +415,7 @@ function Checks({ model, items }) {
         const spec = model.spec(it.path);
         const raw = model.value(it.path);
         const have = new Set(Array.isArray(raw) ? raw.map(String) : []);
-        if (!Array.isArray(spec?.choices)) {
+        if (!Array.isArray(spec?.choices) || spec.choices.length > 6) {
           return (
             <div key={it.path} className="pp-checkrow">
               <span className="pp-lb">{labelOf(model, it)}</span>
@@ -434,6 +447,172 @@ export function PaperTrack({ model, path, hot }) {
     <span className="pp-track">
       <Track value={value} size={spec.size} label={spec.label} onChange={hot ? (n) => hot.apply([{ path, op: "set", value: n }]) : undefined} />
     </span>
+  );
+}
+
+/** The 2024 spellcasting block: the ability on a line, then each figure boxed beside its label. */
+function Stats({ model, items }) {
+  const [first, ...rest] = items;
+  const firstSpec = first ? model.spec(first.path) : null;
+  const lead = first && typeof model.value(first.path) !== "number" && firstSpec?.type !== "computed";
+  const rows = lead ? rest : items;
+  return (
+    <div className="pp-stats">
+      {lead && (
+        <div className="pp-stats__lead">
+          <span className="pp-ln">{textOf(model, first.path) || "\u00a0"}</span>
+          <span className="pp-lb">{labelOf(model, first)}</span>
+        </div>
+      )}
+      {rows.map((it) => (
+        <div key={it.path} className="pp-stats__row">
+          <span className="pp-stats__v">{textOf(model, it.path) || "\u2014"}</span>
+          <span className="pp-stats__l">{labelOf(model, it)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const ORDINAL = (n) => `Level ${n}`;
+
+/**
+ * Spell slots as the sheet prints them: each level's total, and a diamond per
+ * slot, filled once it is spent. At the table a diamond spends or regains one.
+ */
+function Slots({ model, items, hot }) {
+  const pools = items.filter((it) => model.spec(it.path)?.type === "resource");
+  const rows = pools.map((it) => {
+    const spec = model.spec(it.path);
+    const max = model.value(`${it.path}.max`) ?? spec.max ?? 0;
+    const raw = model.resources[it.path];
+    const current = raw && typeof raw === "object" ? (raw.current ?? raw.value ?? max) : (raw ?? max);
+    const m = /\.(\d+)$/.exec(it.path);
+    const label = it.label ?? (m ? ORDINAL(m[1]) : spec.label);
+    return { path: it.path, label, max: typeof max === "number" ? max : 0, spent: typeof max === "number" && typeof current === "number" ? max - current : 0 };
+  });
+  const per = Math.ceil(rows.length / 3) || 1;
+  const cols = [rows.slice(0, per), rows.slice(per, per * 2), rows.slice(per * 2)].filter((c) => c.length);
+  return (
+    <div className="pp-slots">
+      {cols.map((col, ci) => (
+        <div key={ci} className="pp-slots__col">
+          <div className="pp-slots__h">
+            <span />
+            <span>Total</span>
+            <span>Expended</span>
+          </div>
+          {col.map((r) => (
+            <div key={r.path} className="pp-slots__row">
+              <span className="pp-lb">{r.label}</span>
+              <span className="pp-sv">{r.max || ""}</span>
+              <span className="pp-slots__dias">
+                {Array.from({ length: r.max }, (_, i) => {
+                  const on = i < r.spent;
+                  if (!hot) return <span key={i} className={cx("pp-dia", on && "pp-dia--on")} role="img" aria-label={on ? "spent" : "unspent"} />;
+                  // Pressing the next unspent slot spends it; pressing the last spent one gives it back.
+                  const next = on ? i : i + 1;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      className={cx("pp-dia", on && "pp-dia--on")}
+                      aria-pressed={on}
+                      aria-label={`${r.label} slot ${i + 1}`}
+                      disabled={hot.busy}
+                      onClick={() => hot.apply([{ path: r.path, op: "set", value: r.max - next }])}
+                    />
+                  );
+                })}
+              </span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const yes = (v) => v === true || v === "true" || v === "yes";
+const hasMaterial = (row) => {
+  const c = fieldOf(row, "components");
+  if (Array.isArray(c)) return c.some((x) => String(x).toUpperCase().startsWith("M"));
+  return typeof c === "string" && /\bM\b/i.test(c);
+};
+
+/** Cantrips and spells in one table by level, as the 2024 sheet has them. */
+function Spells({ model, items }) {
+  const rows = [];
+  for (const it of items) {
+    if (model.spec(it.path)?.type !== "entries") continue;
+    for (const r of model.entriesOf(it.path)) {
+      const lvl = spellRank(r) ?? (it.path === "cantrips" ? 0 : null);
+      rows.push({ r, lvl, key: `${it.path}-${r.id ?? rowName(r)}` });
+    }
+  }
+  rows.sort((a, b) => (a.lvl ?? 99) - (b.lvl ?? 99) || rowName(a.r).localeCompare(rowName(b.r)));
+  if (!rows.length) return <p className="faint">None yet</p>;
+  return (
+    <table className="pp-spells">
+      <thead>
+        <tr>
+          <th scope="col">Level</th>
+          <th scope="col">Name</th>
+          <th scope="col">Casting Time</th>
+          <th scope="col">Range</th>
+          <th scope="col">Concentration, Ritual &amp; Required Material</th>
+          <th scope="col">Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(({ r, lvl, key }) => {
+          const c = yes(fieldOf(r, "concentration"));
+          const ri = yes(fieldOf(r, "ritual"));
+          const m = hasMaterial(r);
+          return (
+            <tr key={key}>
+              <td>{lvl ?? ""}</td>
+              <th scope="row">{rowName(r)}</th>
+              <td>{fieldOf(r, "casting_time") ?? ""}</td>
+              <td>{fieldOf(r, "range") ?? ""}</td>
+              <td className="pp-spells__crm">
+                {[
+                  ["C", c, "Concentration"],
+                  ["R", ri, "Ritual"],
+                  ["M", m, "Material"],
+                ].map(([l, on, name]) => (
+                  <span key={l} className="pp-check">
+                    <span className={cx("pp-dia", on && "pp-dia--on")} role="img" aria-label={`${name}: ${on ? "yes" : "no"}`} />
+                    {l}
+                  </span>
+                ))}
+              </td>
+              <td>{r.fields?.notes ?? ""}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** Magic item attunement: a line per slot, a diamond and the item attuned in it. */
+function Attune({ model }) {
+  const max = model.value("attunement.max");
+  const n = typeof max === "number" && max > 0 ? max : 3;
+  const attuned = model.entriesOf("inventory").filter((r) => r.fields?.attuned === true);
+  return (
+    <div className="pp-attune">
+      {Array.from({ length: n }, (_, i) => {
+        const r = attuned[i];
+        return (
+          <div key={i} className="pp-attune__line">
+            <span className={cx("pp-dia", r && "pp-dia--on")} role="img" aria-label={r ? "attuned" : "free"} />
+            <span>{r ? rowName(r) : ""}</span>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -475,6 +654,14 @@ export function paperBody(ctx, group, atoms, style) {
       return <Toggle model={model} items={items} />;
     case "checks":
       return <Checks model={model} items={items} />;
+    case "stats":
+      return <Stats model={model} items={items} />;
+    case "slots":
+      return <Slots model={model} items={items} hot={ctx.linked ? null : ctx.hot} />;
+    case "spells":
+      return <Spells model={model} items={items} />;
+    case "attune":
+      return <Attune model={model} />;
     default:
       return null;
   }

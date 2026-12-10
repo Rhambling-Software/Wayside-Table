@@ -1639,9 +1639,12 @@
   display: flex;
   flex-direction: column;
 }
-.charsheet .pp-track .track__box {
-  transform: rotate(45deg) scale(0.8);
+.charsheet .pp-track .track {
+  flex-wrap: nowrap;
+}
+.charsheet .pp-track .track__box i {
   border-radius: 2px;
+  transform: rotate(45deg) scale(0.85);
 }
 
 /* ability: modifier circle with the score in a tab, then the rows */
@@ -1808,4 +1811,138 @@
   font-size: var(--step--1);
   color: var(--ink-faint);
   text-align: center;
+}
+
+/* One look for every box title on a paper page, shaped or not (#1513). */
+.charsheet .cs__paper .csg__t {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: var(--step--1);
+  text-align: center;
+}
+/* A row's label stays on its line in a narrow ability card. */
+.charsheet .pp-row__n {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Five coins in one row of a narrow box. */
+.charsheet .cs__paper .bx {
+  flex: 1 1 3.4rem;
+  min-width: 3.2rem;
+}
+
+/* stats: the 2024 spellcasting block */
+.charsheet .pp-stats {
+  display: flex;
+  flex-direction: column;
+}
+.charsheet .pp-stats__lead {
+  padding-bottom: var(--sp-2);
+}
+.charsheet .pp-stats__row {
+  display: flex;
+  align-items: stretch;
+  border-top: 1px solid var(--ink-soft);
+  min-height: 2.6rem;
+}
+.charsheet .pp-stats__v {
+  width: 3.4rem;
+  flex: none;
+  border-right: 1px solid var(--ink-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 800 var(--step-1) / 1 var(--sans);
+}
+.charsheet .pp-stats__l {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--sp-2);
+  font-size: var(--step--1);
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* slots: spell slots by level */
+.charsheet .pp-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+.charsheet .pp-slots__col {
+  flex: 1 1 10rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.charsheet .pp-slots__h,
+.charsheet .pp-slots__row {
+  display: grid;
+  grid-template-columns: 4.2rem 2.2rem 1fr;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.charsheet .pp-slots__h {
+  font-size: var(--step--2, 0.7rem);
+  color: var(--ink-soft);
+  text-decoration: underline;
+}
+.charsheet .pp-slots__row .pp-lb {
+  margin: 0;
+}
+.charsheet .pp-slots__dias {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+/* spells: one table by level */
+.charsheet .pp-spells {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+}
+.charsheet .pp-spells th,
+.charsheet .pp-spells td {
+  text-align: left;
+  padding: 0.35rem 0.4rem;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: middle;
+}
+.charsheet .pp-spells thead th {
+  font-size: var(--step--2, 0.7rem);
+  font-weight: 400;
+  color: var(--ink-soft);
+  text-decoration: underline;
+}
+.charsheet .pp-spells tbody th {
+  font-weight: 600;
+}
+.charsheet .pp-spells__crm {
+  white-space: nowrap;
+  font-size: var(--step--2, 0.7rem);
+  color: var(--ink-soft);
+}
+@container app (max-width: 640px) {
+  .charsheet .pp-spells thead {
+    display: none;
+  }
+  .charsheet .pp-spells tr {
+    display: grid;
+    grid-template-columns: 2rem 1fr;
+  }
+  .charsheet .pp-spells td:nth-child(n + 3) {
+    grid-column: 2;
+  }
+}
+
+/* attune: a line per attunement slot */
+.charsheet .pp-attune__line {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  border-bottom: 1px solid var(--ink-soft);
+  min-height: 1.6rem;
 }
