@@ -9,7 +9,7 @@
       "id": "unstated",
       "name": "No licence stated",
       "url": "https://gshowitt.itch.io/honey-heist",
-      "notice": "Honey Heist by Grant Howitt (https://gshowitt.itch.io/honey-heist). Quest Board ships none of its text: this sheet holds only your own entries, and the labels and reminders are written for Quest Board."
+      "notice": "Honey Heist by Grant Howitt, free from the designer at https://gshowitt.itch.io/honey-heist. This sheet uses the game's own terms, with credit to its designer; Quest Board ships none of its rules."
     }
   },
   "tables": {
@@ -55,7 +55,7 @@
     },
     "knack": {
       "type": "computed",
-      "label": "Bear knack",
+      "label": "Bear skill",
       "expr": "lookup(\"knacks\", @kind)"
     },
     "role": {
