@@ -774,3 +774,32 @@ async def test_the_picker_narrows_in_the_search_not_on_one_page_of_it(api, world
         ancestry_id=ids["ancestry/dwarf"],
     )
     assert mine == {"Dwarven Lore", "Rock Runner"}
+
+
+def test_a_2014_character_page_has_the_2014_sheet_sections_and_a_2024_one_does_not():
+    """The page's empty prose headings follow the campaign's rules edition: the
+    2014 sheet's Ideals or Treasure are no heading on a 2024 character (#1513)."""
+    from types import SimpleNamespace
+
+    from app.services import sheet_definitions_service
+    from app.services.sheet_creation import _page_body
+
+    definition = next(
+        f.definition
+        for f in sheet_definitions_service.builtin_files()
+        if f.system_key == "dnd5e" and f.entity_kind == "character"
+    )
+
+    def body(rules):
+        ctx = SimpleNamespace(
+            definition=definition,
+            fields=definition["fields"],
+            campaign=SimpleNamespace(dnd5e_rules=rules),
+        )
+        return _page_body(ctx)
+
+    assert body("2024") == "## Appearance\n\n## Backstory\n\n## Notes\n"
+    old = body("2014")
+    for section in ("Personality traits", "Ideals", "Bonds", "Flaws", "Treasure"):
+        assert f"## {section}\n" in old
+    assert old.index("## Personality traits") < old.index("## Notes")

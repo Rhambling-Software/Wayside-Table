@@ -102,15 +102,16 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
 
   it("shows armor class once, with what it is made of beneath", async () => {
     open();
-    await screen.findByRole("heading", { name: "Defenses" });
-    const ac = within(card("Defenses")).getByText("Armor Class").closest(".stat");
-    expect(ac.textContent.match(/23/g)).toHaveLength(1);
-    expect(ac).toHaveTextContent("10 + Dex 4 + Prof 8 (Trained, light) + Item 1");
+    // The Player Core sheet's Armor Class box: the figure once, its terms behind it.
+    const ac = crow(await cardOf("Armor Class"), "AC");
+    expect(ac.querySelector(".cmp__v").textContent.match(/23/g)).toHaveLength(1);
+    const said = await terms(ac);
+    for (const t of ["Dex 4", "Prof 8", "Item 1"]) expect(said).toContain(t);
   });
 
   it("draws the three saves with their rank and a bonus each", async () => {
     open();
-    const defenses = await cardOf("Saving throws");
+    const defenses = await cardOf("Saving Throws");
     for (const [save, bonus, rank] of [
       ["Fortitude", "+12", /expert/i],
       ["Reflex", "+16", /master/i],
@@ -135,7 +136,7 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
     expect(screen.getByRole("img", { name: "Dying, 0 of 4" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Wounded, 0 of 3" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Hero Points, 2 of 3" })).toBeInTheDocument();
-    expect(card("Defenses")).toHaveTextContent("Ancestry 8");
+    expect(card("Hit Points")).toHaveTextContent("Ancestry 8");
   });
 
   it("gives perception and the class DC their figures, and the skills and lores a list", async () => {
@@ -172,7 +173,7 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
 
   it("has no roll buttons anywhere (D85)", async () => {
     open();
-    await screen.findByRole("heading", { name: "Defenses" });
+    await screen.findByRole("heading", { name: "Hit Points" });
     for (const b of screen.queryAllByRole("button")) {
       // −/+ on a pool, Cast and Rest… are the hot half's (PR 11): they spend and
       // give back, and never roll.
@@ -182,8 +183,8 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
 
   it("puts the derivation behind a real button, for a phone (IS-404)", async () => {
     open();
-    await screen.findByRole("heading", { name: "Defenses" });
-    await screen.findByRole("heading", { name: "Saving throws" });
+    await screen.findByRole("heading", { name: "Hit Points" });
+    await screen.findByRole("heading", { name: "Saving Throws" });
     const buttons = screen.getAllByRole("button", { name: /how it.s worked out/i });
     expect(buttons.length).toBeGreaterThanOrEqual(4);
     expect(buttons[0]).toHaveAttribute("aria-expanded", "false");
@@ -199,7 +200,7 @@ describe("Ossian Vale, the pages", () => {
     open();
     const nav = await screen.findByRole("navigation", { name: "Pages of the sheet" });
     const links = within(nav).getAllByRole("link");
-    expect(links.map((l) => l.textContent)).toEqual(["Statistics", "Abilities & inventory", "Notes & actions"]);
+    expect(links.map((l) => l.textContent)).toEqual(["Character", "Feats & inventory", "Notes & actions"]);
     expect(links[0]).toHaveAttribute("aria-current", "page");
     expect(links[1]).not.toHaveAttribute("aria-current");
     // Underlined tabs, as an article's Read · Talk · History (D293), not step pills.
@@ -210,7 +211,7 @@ describe("Ossian Vale, the pages", () => {
 
   it("falls back to the first page for a page that is not there", async () => {
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
-    expect(await screen.findByRole("heading", { name: "Defenses" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hit Points" })).toBeInTheDocument();
   });
 
   it("Abilities & inventory: feats by level, class features, the inventory with bulk and where each thing is (IS-410)", async () => {
@@ -232,8 +233,8 @@ describe("Ossian Vale, the pages", () => {
     expect(row("Arrows")).toHaveTextContent("50");
     expect(card("Inventory")).toHaveTextContent("Bulk 4.9 · encumbered at 5, max 10");
     expect(card("Inventory")).toHaveTextContent("invested 1 of 10");
-    expect(card("Currency")).toHaveTextContent("34");
-    expect(card("Currency")).toHaveTextContent("12");
+    expect(card("Wealth")).toHaveTextContent("34");
+    expect(card("Wealth")).toHaveTextContent("12");
   });
 
   it("marks a row whose pack has gone, with where it came from (IS-411)", async () => {
@@ -358,7 +359,7 @@ describe("a sheet with fields withheld from its reader", () => {
     serve({ with: projected(["abilities", "skills", "lore_list", "hero"]) });
     open();
     await screen.findByRole("group", { name: "Hit Points" });
-    expect(headings()).not.toContain("Attributes");
+    expect(headings()).not.toContain("Attribute Modifiers");
     expect(headings()).not.toContain("Skills");
     expect(screen.queryByText(/A modifier each/)).toBeNull();
     expect(screen.queryByText(/1 Hero Point at the start/)).toBeNull();
@@ -387,7 +388,7 @@ describe("a sheet with fields withheld from its reader", () => {
     serve({ with: ossian() });
     open();
     await screen.findByRole("group", { name: "Hit Points" });
-    expect(headings()).toContain("Attributes");
+    expect(headings()).toContain("Attribute Modifiers");
     expect(headings()).toContain("Skills");
     expect(screen.getAllByText(/Hero Points/).length).toBeGreaterThan(0);
   });
@@ -407,7 +408,7 @@ describe("a sheet that is not the reader's to edit (IS-408)", () => {
   it("draws what the reader may see, with no banner about whose it is (D295)", async () => {
     serve({ with: ossian({ access: MEMBER }), entry: { can_edit: false } });
     open();
-    expect(await screen.findByRole("heading", { name: "Defenses" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hit Points" })).toBeInTheDocument();
     expect(screen.queryByText(/You can read what the party sees/)).toBeNull();
     expect(screen.queryByText("Priya’s sheet")).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
@@ -426,7 +427,7 @@ describe("a sheet that is not the reader's to edit (IS-408)", () => {
   it("says nothing of the kind to a reader who may edit it", async () => {
     serve({ with: ossian() });
     open();
-    await screen.findByRole("heading", { name: "Defenses" });
+    await screen.findByRole("heading", { name: "Hit Points" });
     expect(screen.queryByText(/You can read what the party sees/)).toBeNull();
   });
 });
@@ -468,7 +469,7 @@ describe("Wren Halloway, Spells (IS-412, read)", () => {
     for (const name of ["Electric Arc", "Guidance", "Stabilize"]) expect(within(cantrips).getByText(name)).toBeInTheDocument();
     expect(cantrips).toHaveTextContent("Cantrip rank: 3");
     expect(cantrips).not.toHaveTextContent("prepared");
-    const focus = screen.getByRole("heading", { name: "Focus" }).closest(".csg");
+    const focus = screen.getByRole("heading", { name: "Focus Spells" }).closest(".csg");
     expect(within(focus).getByRole("group", { name: "Focus Points" })).toHaveTextContent("1");
     expect(within(focus).getByRole("group", { name: "Focus Points" })).toHaveTextContent("/ 2");
     expect(focus).toHaveTextContent("Tempest Surge");
@@ -479,7 +480,7 @@ describe("Wren Halloway, Spells (IS-412, read)", () => {
     const casting = await cardOf("Spellcasting");
     expect(casting).toHaveTextContent("primal");
     expect(casting).toHaveTextContent("prepared");
-    expect(within(casting).getByText("Spell DC", { exact: false, selector: ".stat > span" })).toBeInTheDocument();
+    expect(within(casting).getByRole("group", { name: /Spell DC/i })).toBeInTheDocument();
   });
 });
 
@@ -489,10 +490,10 @@ describe("a condition on the sheet", () => {
   it("shows the status penalty among the terms of the figure it changes", async () => {
     serve({ with: buildSheet("pf2e", "ossian-vale-frightened-off-guard") });
     open();
-    const reflex = crow(await cardOf("Saving throws"), "Reflex");
+    const reflex = crow(await cardOf("Saving Throws"), "Reflex");
     expect(await terms(reflex)).toMatch(/Frightened/);
-    const ac = within(card("Defenses")).getByText("Armor Class").closest(".stat");
-    expect(ac).toHaveTextContent(/circumstance|Off-guard/i);
+    const ac = crow(card("Armor Class"), "AC");
+    expect(await terms(ac)).toMatch(/circumstance|Off-guard/i);
   });
 });
 
@@ -534,39 +535,44 @@ describe("Tam Ridley, D&D 5e", () => {
     expect(cha).toHaveTextContent("8");
   });
 
-  it("lays page one out in columns: the strip across the top, the six abilities down the left", async () => {
+  it("lays page one out like the 2024 sheet: the strip across the top, the abilities in two columns down the left", async () => {
     open();
     await cardOf("Strength");
-    expect(card("Combat").closest(".cs__col")).toHaveAttribute("data-span", "3");
-    for (const name of ["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]) {
-      expect(card(name).closest(".cs__col")).toHaveAttribute("data-column", "1");
-    }
-    expect(card("Weapons & damage cantrips").closest(".cs__col")).toHaveAttribute("data-column", "2");
-    expect(card("Feats").closest(".cs__col")).toHaveAttribute("data-column", "3");
+    const cell = (name) => card(name).closest(".cs__cell").style.gridColumn;
+    expect(cell("Proficiency, initiative & movement")).toBe("1 / span 12");
+    for (const name of ["Strength", "Dexterity", "Constitution"]) expect(cell(name)).toBe("1 / span 2");
+    for (const name of ["Intelligence", "Wisdom", "Charisma"]) expect(cell(name)).toBe("3 / span 2");
+    expect(cell("Weapons & Damage Cantrips")).toBe("5 / span 8");
+    expect(cell("Feats")).toBe("9 / span 4");
   });
 
   it("draws armor class, hit points, hit dice and death saves", async () => {
     open();
-    const combat = await cardOf("Combat");
-    expect(within(combat).getByText("Armor Class").closest(".stat")).toHaveTextContent("18");
-    const hp = within(combat).getByRole("group", { name: "Hit Points" });
+    expect(within(await cardOf("Armor Class")).getByRole("group", { name: "Armor Class" })).toHaveTextContent("18");
+    const hp = within(card("Hit Points")).getByRole("group", { name: "Hit Points" });
     expect(hp).toHaveTextContent("24");
     expect(hp).toHaveTextContent("/ 31");
-    expect(within(combat).getByRole("group", { name: "Hit Point Dice" })).toHaveTextContent("2");
-    expect(within(combat).getByRole("group", { name: "Hit Point Dice" })).toHaveTextContent("/ 3");
-    expect(within(combat).getByLabelText("Death save successes, 0 of 3")).toBeInTheDocument();
-    const basics = card("Proficiency & movement");
-    expect(crow(basics, "Proficiency Bonus")).toHaveTextContent("+2");
+    const dice = card("Hit Dice & Death Saves");
+    expect(within(dice).getByRole("group", { name: "Hit Point Dice" })).toHaveTextContent("2");
+    expect(within(dice).getByRole("group", { name: "Hit Point Dice" })).toHaveTextContent("/ 3");
+    expect(within(dice).getByLabelText("Death save successes, 0 of 3")).toBeInTheDocument();
+    const basics = card("Proficiency, initiative & movement");
+    expect(within(basics).getByRole("group", { name: "Proficiency Bonus" })).toHaveTextContent("+2");
   });
 
   it("says each term's figure once, not in the label and again beside it", async () => {
     open();
-    const combat = await cardOf("Combat");
-    const ac = within(combat).getByText("Armor Class").closest(".stat");
-    expect(ac).toHaveTextContent("Chain mail 16 + Shield 2");
-    expect(ac.textContent).not.toMatch(/16\s*16|2\s*2\b/);
-    const init = crow(card("Proficiency & movement"), "Initiative");
-    const said = await terms(init);
+    // A paper box: the figure, and what it is made of behind it.
+    const box = async (scope, name) => {
+      const group = within(scope).getByRole("group", { name });
+      await userEvent.click(within(group).getByRole("button", { name: /how it.s worked out/i }));
+      return group.querySelector(".bx__terms")?.textContent ?? "";
+    };
+    const ac = await box(await cardOf("Armor Class"), "Armor Class");
+    expect(ac).toContain("Chain mail 16");
+    expect(ac).toContain("Shield 2");
+    expect(ac).not.toMatch(/16\s*16|2\s*2\b/);
+    const said = await box(card("Proficiency, initiative & movement"), "Initiative");
     expect(said).toContain("Dex 1");
     expect(said).not.toMatch(/Dex 1\s*1/);
   });
@@ -576,17 +582,13 @@ describe("Tam Ridley, D&D 5e", () => {
     const str = await cardOf("Strength");
     expect(str).toHaveTextContent(/Athletics\D*\+5/);
     expect(card("Wisdom")).toHaveTextContent("Perception");
-    expect(card("Proficiency & movement")).toHaveTextContent(/Passive Perception\D*11/);
+    expect(within(card("Proficiency, initiative & movement")).getByRole("group", { name: "Passive Perception" })).toHaveTextContent("11");
   });
 
-  it("offers Statistics, Spells & details and Notes & actions", async () => {
+  it("offers Character, Spells & gear and Notes", async () => {
     open();
     const nav = await screen.findByRole("navigation", { name: "Pages of the sheet" });
-    expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual([
-      "Statistics",
-      "Spells & details",
-      "Notes & actions",
-    ]);
+    expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Character", "Spells & gear", "Notes"]);
   });
 
   it("draws the weapons on the first page, and the inventory on the second", async () => {
@@ -602,7 +604,7 @@ describe("Tam Ridley, D&D 5e", () => {
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
     expect(await cardOf("Equipment")).toBeInTheDocument();
     expect(card("Coins")).toBeInTheDocument();
-    expect(card("Magic item attunement")).toHaveTextContent(/Attuned items\D*0/);
+    expect(card("Magic Item Attunement")).toHaveTextContent(/Attuned items\D*0/);
   });
 
   it("puts the licence notice at the foot, with the game's reminders (IS-434)", async () => {
@@ -627,7 +629,7 @@ describe("Tam Ridley, D&D 5e", () => {
 
   it("has no roll buttons (D85)", async () => {
     open();
-    await screen.findByRole("heading", { name: "Combat" });
+    await screen.findByRole("heading", { name: "Hit Points" });
     for (const b of screen.queryAllByRole("button")) {
       expect(b.textContent + (b.getAttribute("aria-label") ?? "")).not.toMatch(/\broll/i);
     }
@@ -677,7 +679,7 @@ describe("declaring its place to the frame", () => {
       </CampaignProvider>,
     );
     await waitFor(() =>
-      expect(screen.getByTestId("place")).toHaveTextContent("People|Ossian Vale|abilities|Statistics,Abilities & inventory,Notes & actions"),
+      expect(screen.getByTestId("place")).toHaveTextContent("People|Ossian Vale|abilities|Character,Feats & inventory,Notes & actions"),
     );
   });
 });
@@ -717,7 +719,7 @@ describe("loading, would not load", () => {
     serve({ with: ossian() });
     open();
     expect(screen.getByText("Loading the sheet…")).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "Defenses" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hit Points" })).toBeInTheDocument();
     expect(screen.queryByText("Loading the sheet…")).toBeNull();
   });
 
@@ -729,7 +731,7 @@ describe("loading, would not load", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Ossian Vale" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the page" })).toHaveAttribute("href", "/campaigns/campaign-1/wiki/entry-1");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("heading", { name: "Defenses" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hit Points" })).toBeInTheDocument();
     expect(screen.queryByText("The sheet would not load")).toBeNull();
   });
 
@@ -740,7 +742,7 @@ describe("loading, would not load", () => {
     open();
     expect(await screen.findByText("The sheet would not load")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("heading", { name: "Defenses" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hit Points" })).toBeInTheDocument();
   });
 
   it("says a page that is not shared is not shared, and names nothing of it", async () => {
@@ -884,12 +886,12 @@ describe("More: the exports", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Print the sheet" }));
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     expect(document.body).toHaveClass("printing-sheet");
-    for (const page of ["Statistics", "Abilities & inventory", "Notes & actions"]) {
-      expect(screen.getByRole("heading", { level: 2, name: page })).toBeInTheDocument();
-    }
+    // Each page under its own heading (a page and its banner box can share a name, "Character").
+    const pageHeads = () => [...document.querySelectorAll("h2.cs__pagehead")].map((h) => h.textContent.trim());
+    expect(pageHeads()).toEqual(["Character", "Feats & inventory", "Notes & actions"]);
     window.dispatchEvent(new Event("afterprint"));
     await waitFor(() => expect(document.body).not.toHaveClass("printing-sheet"));
-    expect(screen.queryByRole("heading", { level: 2, name: "Abilities & inventory" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 2, name: "Feats & inventory" })).toBeNull();
   });
 });
 
@@ -938,7 +940,7 @@ describe("the page's own frame", () => {
   it("does not carry `sheet`, the phone Contents' bottom-sheet class, and is not laid over the chrome", async () => {
     serve({ with: ossian() });
     const { container } = open();
-    await screen.findByRole("heading", { name: "Defenses" });
+    await screen.findByRole("heading", { name: "Hit Points" });
     const root = container.querySelector(".doc");
     expect(root).not.toHaveClass("sheet");
     expect(root).toHaveClass("charsheet");
@@ -948,7 +950,7 @@ describe("the page's own frame", () => {
   it("labels the page 'The wiki · People · Ossian Vale · Sheet', and puts the actions on the bar under the title", async () => {
     serve({ with: ossian() });
     const { container } = open();
-    await screen.findByRole("heading", { name: "Defenses" });
+    await screen.findByRole("heading", { name: "Hit Points" });
     const h1 = screen.getByRole("heading", { level: 1, name: "Ossian Vale" });
     expect(container.querySelector(".doc > .label")).toHaveTextContent("The wiki · People · Ossian Vale · Sheet");
     // The title's row has the name; the bar under it has the save line and the actions.
@@ -1099,7 +1101,11 @@ describe("the Export menu and the tables", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Print the sheet" }));
     await waitFor(() => expect(print).toHaveBeenCalled());
     expect(document.body).toHaveClass("printing-sheet");
-    expect(screen.getAllByRole("heading", { level: 2, name: /^(Statistics|Abilities & inventory|Notes & actions)$/ })).toHaveLength(3);
+    expect([...document.querySelectorAll("h2.cs__pagehead")].map((h) => h.textContent.trim())).toEqual([
+      "Character",
+      "Feats & inventory",
+      "Notes & actions",
+    ]);
     window.dispatchEvent(new Event("afterprint"));
     await waitFor(() => expect(document.body).not.toHaveClass("printing-sheet"));
   });

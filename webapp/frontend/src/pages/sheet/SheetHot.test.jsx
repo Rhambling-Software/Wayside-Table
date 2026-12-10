@@ -224,7 +224,7 @@ describe("conditions", () => {
     sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet));
     open();
     const card = (await screen.findByRole("heading", { name: "Conditions" })).closest(".csg");
-    // Beside the hit points: in Defenses, with the pool (#1513 moved them there).
+    // Beside the hit points: in their box, with the pool (#1513).
     expect(card).toHaveTextContent("Hit Points");
     expect(within(card).getByText("Frightened 1")).toBeInTheDocument();
     expect(within(card).getByText("Off-guard")).toBeInTheDocument();
@@ -375,14 +375,14 @@ describe("Wren's spells at the table", () => {
     sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet));
     sheets.takeSheetRest.mockResolvedValue({ ...hotAnswer(sheet, { focus: { current: 2 } }), rest: "refocus", changes: [] });
     open(spellsUrl);
-    const focus = (await screen.findByRole("heading", { name: "Focus" })).closest(".csg");
+    const focus = (await screen.findByRole("heading", { name: "Focus Spells" })).closest(".csg");
     await userEvent.click(within(focus).getByRole("button", { name: "Cast Tempest Surge" }));
     expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [{ path: "focus", op: "add", value: -1 }]);
     const cantrips = screen.getByRole("heading", { name: /^Cantrips/ }).closest(".csg");
     expect(within(cantrips).queryByRole("button", { name: /^Cast/ })).toBeNull();
     await userEvent.click(within(focus).getByRole("button", { name: "Refocus" }));
     expect(sheets.takeSheetRest).toHaveBeenCalledWith("campaign-1", sheet.id, { rest: "refocus" });
-    await waitFor(() => expect(within(screen.getByRole("heading", { name: "Focus" }).closest(".csg")).getByRole("group", { name: "Focus Points" })).toHaveTextContent("2"));
+    await waitFor(() => expect(within(screen.getByRole("heading", { name: "Focus Spells" }).closest(".csg")).getByRole("group", { name: "Focus Points" })).toHaveTextContent("2"));
   });
 });
 
@@ -550,7 +550,7 @@ describe("Rest…", () => {
   it("is not offered to a reader who may not change the sheet", async () => {
     serve(buildSheet("pf2e", "ossian-vale-level-6", { changes: { access: { ...OWNER, role: "member", can_edit: false, can_rest: false } } }));
     open();
-    await screen.findByRole("heading", { name: "Defenses" });
+    await screen.findByRole("heading", { name: "Hit Points" });
     expect(screen.queryByRole("button", { name: "Rest…" })).toBeNull();
   });
 });
@@ -685,17 +685,20 @@ describe("targets and the hit points' pips", () => {
     expect(sheet).toMatch(/\.cs__pips \.track__box--btn \{ min-width: 1\.5rem; min-height: 1\.5rem;/);
   });
 
-  it("draws hero points, dying and wounded on one row of pips", async () => {
+  it("draws dying and wounded on one row of pips, and hero points in their own box", async () => {
     serve(ossian());
     open();
+    // As the Player Core sheet has them: hero points top right, dying and
+    // wounded beside the hit points.
     const hero = await screen.findByRole("group", { name: "Hero Points, 2 of 3" });
-    const row = hero.closest(".cs__pipsrow");
+    expect(hero.closest(".csg").querySelector(".csg__t").childNodes[0].textContent.trim()).toBe("Hero Points");
+    const dying = screen.getByRole("group", { name: "Dying, 0 of 4" });
+    const row = dying.closest(".cs__pipsrow");
     expect(row).not.toBeNull();
-    expect(within(row).getByRole("group", { name: "Dying, 0 of 4" })).toBeInTheDocument();
     expect(within(row).getByRole("group", { name: "Wounded, 0 of 3" })).toBeInTheDocument();
-    // Hero points first, as drawn; each label with its own pips.
+    // Each label with its own pips.
     const names = [...row.querySelectorAll(".cs__pipsunit")].map((u) => u.querySelector(".rem").textContent);
-    expect(names).toEqual(["Hero Points", "Dying", "Wounded"]);
+    expect(names).toEqual(["Dying", "Wounded"]);
   });
 
   it("lets each unit and its lock chip wrap, so nothing is wider than the card", () => {

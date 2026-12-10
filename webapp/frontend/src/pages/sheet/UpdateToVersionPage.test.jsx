@@ -68,6 +68,10 @@ const open = () =>
 
 beforeEach(() => vi.clearAllMocks());
 
+// The notice waits on the sheet, its definition, the campaign and the preview;
+// on a busy runner the paper page takes longer than the default second to draw.
+const WAIT = { timeout: 5000 };
+
 it("offers the GM the update on an older sheet, and applies it on the version the sheet is at", async () => {
   const built = older();
   serve(built);
@@ -79,7 +83,7 @@ it("offers the GM the update on an older sheet, and applies it on the version th
   });
   const user = userEvent.setup();
   open();
-  expect(await screen.findByText(/Saved against version 1 of the Pathfinder 2e sheet/)).toBeInTheDocument();
+  expect(await screen.findByText(/Saved against version 1 of the Pathfinder 2e sheet/, {}, WAIT)).toBeInTheDocument();
   expect(sheets.previewSheetUpgrade).toHaveBeenCalledWith("campaign-1", built.sheet.id, 2);
   await user.click(screen.getByRole("button", { name: "Update to version 2" }));
   const dialog = await screen.findByRole("dialog");

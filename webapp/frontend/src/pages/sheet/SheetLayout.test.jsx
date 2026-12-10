@@ -97,8 +97,14 @@ describe("a compact group on a sheet page", () => {
     draw(page([strength]));
     const card = cardOf("Strength");
     const rows = within(card).getAllByRole("listitem");
-    // Score, modifier, save, Athletics: the two proficiency fields are not rows of their own.
-    expect(rows).toHaveLength(4);
+    // Save and Athletics: the two proficiency fields are not rows of their own,
+    // and the score and modifier are one tile at the top, named once by the
+    // card ("Strength"), not two rows repeating the ability's name (#1513).
+    expect(rows).toHaveLength(2);
+    expect(card.querySelectorAll(".bx")).toHaveLength(1);
+    const tile = card.querySelector(".bx");
+    expect(tile).toHaveAccessibleName("Strength");
+    expect(tile.querySelector(".bx__oval")).not.toBeNull();
     expect(within(card).queryByText(/proficiency/i, { selector: ".cmp__n" })).toBeNull();
     const save = rows.find((r) => /saving throw/i.test(r.textContent));
     expect(within(save).getByRole("img", { name: /proficient/i })).toBeInTheDocument();

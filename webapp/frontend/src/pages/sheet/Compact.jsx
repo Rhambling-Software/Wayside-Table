@@ -178,8 +178,12 @@ function headTile(items) {
 function BoxList({ rows, style }) {
   const tiles = [];
   const used = new Set();
+  const keys = new Set(rows.map((r) => r.key));
   for (const r of rows) {
     if (used.has(r.key)) continue;
+    // A score whose modifier is here rides in the modifier's oval, wherever
+    // the group lists it (score first or modifier first).
+    if (r.key.endsWith(".score") && keys.has(`${r.key.slice(0, -6)}.mod`)) continue;
     used.add(r.key);
     let score = null;
     if (r.key.endsWith(".mod")) {

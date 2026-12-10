@@ -835,16 +835,35 @@ def _page_body(ctx: S.Ctx) -> str:
     """The prose sections the sheet reads from the page (D81), empty and
     named."""
     seen: list[str] = []
+    views = ctx.definition.get("views") or {}
+    editions = views.get("sheet_editions") or {}
+    rules = getattr(ctx.campaign, "dnd5e_rules", None)
+    pages = editions.get(str(rules)) if rules is not None else None
+    if not pages:
+        pages = views.get("sheet") or []
+
+    def named(page_list) -> list[str]:
+        return [
+            str(block.get("field"))
+            for page in page_list or []
+            for group in page.get("groups") or []
+            for block in group.get("blocks") or []
+            if isinstance(block, Mapping) and block.get("field")
+        ]
+
     # In the order the sheet shows them: a stored definition's maps have
     # lost their order (JSONB), its views' lists have not.
-    shown = [
-        ctx.fields.get(str(block.get("field"))) or {}
-        for page in (ctx.definition.get("views") or {}).get("sheet") or []
-        for group in page.get("groups") or []
-        for block in group.get("blocks") or []
-        if isinstance(block, Mapping) and block.get("field")
-    ]
-    for spec in [*shown, *ctx.fields.values()]:
+    mine = named(pages)
+    # A field only another rules edition's sheet shows (the 2014 sheet's
+    # Ideals, in a 2024 campaign) gets no empty heading on this page (#1513).
+    elsewhere = {
+        f
+        for other in [views.get("sheet") or [], *editions.values()]
+        for f in named(other)
+    } - set(mine)
+    shown = [ctx.fields.get(f) or {} for f in mine]
+    rest = [spec for path, spec in ctx.fields.items() if path not in elsewhere]
+    for spec in [*shown, *rest]:
         section = spec.get("wiki_section")
         if spec.get("type") == "richtext" and section and section not in seen:
             seen.append(str(section))

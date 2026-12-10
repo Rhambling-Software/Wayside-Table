@@ -135,7 +135,7 @@ describe("who is offered Edit", () => {
   it("offers nothing to a reader who may not, and says whose it is (IS-426)", async () => {
     serve({ with: ossian({ access: MEMBER }) });
     open();
-    await screen.findByRole("heading", { name: "Defenses" });
+    await screen.findByRole("heading", { name: "Hit Points" });
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.queryByRole("menuitem", { name: "Versions" })).toBeNull();
@@ -153,8 +153,8 @@ describe("who is offered Edit", () => {
     // Ranks are pips a person can press.
     expect(screen.getByRole("group", { name: "Fortitude proficiency: Expert" })).toBeInTheDocument();
     // What is worked out stays text: there is no input for armor class.
-    const defenses = (await screen.findByRole("heading", { name: "Defenses" })).closest(".csg");
-    expect(within(defenses).getByText("Armor Class")).toBeInTheDocument();
+    const defenses = (await screen.findByRole("heading", { name: "Armor Class" })).closest(".csg");
+    expect(within(defenses).getAllByText("Armor Class").find((e) => e.closest(".stat"))).toBeInTheDocument();
     expect(within(defenses).queryByRole("spinbutton", { name: /armor class/i })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Done editing" }));
     expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
@@ -189,8 +189,8 @@ describe("autosave (D40)", () => {
   it("works a derived value out as it is typed, then takes the server's (armor class rises with the level)", async () => {
     serve({ with: ossian() });
     await edit();
-    const defenses = (await screen.findByRole("heading", { name: "Defenses" })).closest(".csg");
-    const ac = () => within(defenses).getByText("Armor Class").closest(".stat");
+    const defenses = (await screen.findByRole("heading", { name: "Armor Class" })).closest(".csg");
+    const ac = () => within(defenses).getAllByText("Armor Class").find((e) => e.closest(".stat")).closest(".stat");
     expect(ac()).toHaveTextContent("23");
     type(level(), 7);
     // Before any save: the JS evaluator's answer, and the header agrees with it.
@@ -571,7 +571,7 @@ describe("Make a sheet", () => {
     open();
     await userEvent.click(await screen.findByRole("button", { name: "Make a sheet" }));
     expect(sheets.createSheet).toHaveBeenCalledWith("campaign-1", "entry-1", {});
-    expect(await screen.findByRole("heading", { name: "Defenses" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Hit Points" })).toBeInTheDocument();
   });
 });
 
