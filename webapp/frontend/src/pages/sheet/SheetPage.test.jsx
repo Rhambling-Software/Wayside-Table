@@ -615,8 +615,10 @@ describe("Tam Ridley, D&D 5e", () => {
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
     expect(await cardOf("Equipment")).toBeInTheDocument();
     expect(card("Coins")).toBeInTheDocument();
-    // Attunement sits at the foot of Equipment, as on the 2024 sheet.
-    expect(card("Equipment")).toHaveTextContent(/Attuned items\D*0/);
+    // Attunement: a line per slot (three), a diamond each, none attuned yet.
+    const attune = card("Magic Item Attunement");
+    expect(attune.querySelectorAll(".pp-attune__line")).toHaveLength(3);
+    expect(within(attune).getAllByRole("img", { name: "free" })).toHaveLength(3);
   });
 
   it("puts the licence notice at the foot, with the game's reminders (IS-434)", async () => {
@@ -656,11 +658,20 @@ describe("a 5e caster's spells, by level", () => {
       members: [],
     });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
-    const level1 = await cardOf("Level 1");
-    expect(level1).toHaveTextContent("2 of 4 slots left");
-    expect(screen.getByRole("heading", { level: 2, name: /^Level 3/ }).closest(".csg")).toHaveTextContent("2 of 2 slots left");
-    expect(screen.getByText("Cure Wounds")).toBeInTheDocument();
-    expect(screen.getByText("Sacred Flame")).toBeInTheDocument();
+    // Spell Slots as the 2024 sheet prints them: a total and a diamond per
+    // slot, filled when spent.
+    const slots = await cardOf("Spell Slots");
+    const row = (n) => within(slots).getByText(`Level ${n}`).closest(".pp-slots__row");
+    expect(row(1)).toHaveTextContent("4");
+    expect(row(1).querySelectorAll(".pp-dia")).toHaveLength(4);
+    expect(row(1).querySelectorAll(".pp-dia--on")).toHaveLength(2);
+    expect(row(3).querySelectorAll(".pp-dia")).toHaveLength(2);
+    expect(row(3).querySelectorAll(".pp-dia--on")).toHaveLength(0);
+    // One table of cantrips and spells, by level: cantrips are level 0.
+    const table = card("Cantrips & Prepared Spells");
+    const flame = within(table).getByRole("rowheader", { name: "Sacred Flame" }).closest("tr");
+    expect(flame.querySelector("td")).toHaveTextContent("0");
+    expect(within(table).getByRole("rowheader", { name: "Cure Wounds" })).toBeInTheDocument();
   });
 });
 
