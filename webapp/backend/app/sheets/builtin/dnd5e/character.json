@@ -1032,7 +1032,7 @@
         "layout": "paper",
         "groups": [
           {
-            "title": "Spellcasting", "style": "boxes", "area": {"col": 1, "span": 6},
+            "title": "Spellcasting", "style": "boxes", "area": {"col": 1, "span": 8},
             "blocks": [
               {"field": "spellcasting.ability", "label": "Spellcasting Ability"},
               {"field": "spellcasting.mod", "label": "Spellcasting Modifier"},
@@ -1041,7 +1041,7 @@
             ]
           },
           {
-            "title": "Spell Slots", "area": {"col": 7, "span": 6},
+            "title": "Spell Slots", "area": {"col": 9, "span": 4},
             "blocks": [
               {"field": "spell_slots.*"},
               {"field": "pact_slots"},
