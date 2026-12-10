@@ -1585,6 +1585,18 @@
           "minimum": 1,
           "title": "Rows",
           "type": "integer"
+        },
+        "break": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Break"
         }
       },
       "required": [
@@ -2873,6 +2885,42 @@
           ],
           "default": null,
           "title": "Source Not"
+        },
+        "keep": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Keep"
+        },
+        "drop": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Drop"
         }
       },
       "title": "SheetBlock",
