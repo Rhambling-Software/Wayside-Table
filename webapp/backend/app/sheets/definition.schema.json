@@ -2144,6 +2144,22 @@
           "default": null,
           "title": "Columns"
         },
+        "captions": {
+          "anyOf": [
+            {
+              "enum": [
+                "top",
+                "foot"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Captions"
+        },
         "groups": {
           "items": {
             "$ref": "#/$defs/SheetGroup"
@@ -2833,6 +2849,30 @@
           ],
           "default": null,
           "title": "Label"
+        },
+        "source_of": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Of"
+        },
+        "source_not": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Not"
         }
       },
       "title": "SheetBlock",
@@ -2926,7 +2966,15 @@
                 "default",
                 "compact",
                 "box",
-                "boxes"
+                "boxes",
+                "banner",
+                "oval",
+                "shield",
+                "pool",
+                "ability",
+                "ruled",
+                "toggle",
+                "checks"
               ],
               "type": "string"
             },
@@ -3179,6 +3227,16 @@
         "$ref": "#/$defs/Rest"
       },
       "title": "Rests",
+      "type": "object"
+    },
+    "hot_rows": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": "Hot Rows",
       "type": "object"
     },
     "actions": {
