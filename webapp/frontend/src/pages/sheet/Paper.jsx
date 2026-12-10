@@ -19,7 +19,7 @@
  * changed at the table is changed through `hot`, exactly as elsewhere.
  */
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Track, cx } from "../../ui/index.js";
 import { figure, words } from "./Fields.jsx";
 import { rowName } from "./model.js";
@@ -137,6 +137,11 @@ function CurrentInput({ path, value, max, hot, label }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const id = useId();
+  const input = useRef(null);
+  // The number becomes its input when pressed: the caret goes there at once.
+  useEffect(() => {
+    if (editing) input.current?.focus();
+  }, [editing]);
   if (!hot) return <span className="pp-huge">{value ?? "—"}</span>;
   if (!editing) {
     return (
@@ -174,7 +179,7 @@ function CurrentInput({ path, value, max, hot, label }) {
         min={0}
         max={typeof max === "number" ? max : undefined}
         value={draft}
-        autoFocus
+        ref={input}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {

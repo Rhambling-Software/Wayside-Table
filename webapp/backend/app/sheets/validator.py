@@ -475,7 +475,9 @@ def _check_references(check: _Checker, model: Definition, definition: Mapping) -
         spec = (definition.get("fields") or {}).get(path)
         if not isinstance(spec, Mapping) or spec.get("type") not in ("rows", "entries"):
             check.report.error(
-                "hot_rows", f"'{path}' is not a list of this definition", f"hot_rows.{path}"
+                "hot_rows",
+                f"'{path}' is not a list of this definition",
+                f"hot_rows.{path}",
             )
             continue
         cols = row_columns(definition, spec)
