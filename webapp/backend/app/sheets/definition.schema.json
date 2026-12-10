@@ -2978,7 +2978,8 @@
                 "stats",
                 "slots",
                 "spells",
-                "attune"
+                "attune",
+                "levels"
               ],
               "type": "string"
             },
