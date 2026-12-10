@@ -1454,10 +1454,10 @@
   font-size: var(--step--1);
   text-align: center;
 }
-.charsheet .pp--foot {
-  flex-direction: column-reverse;
-}
+/* The 2014 sheet names each box along its foot: the title goes last, after
+   the body and any "Edit on the page" link. */
 .charsheet .pp--foot > .pp__t {
+  order: 99;
   margin-top: auto;
 }
 .charsheet .pp-lb {
@@ -1823,14 +1823,17 @@
 /* A row's label stays on its line in a narrow ability card. */
 .charsheet .pp-row__n {
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
 }
 /* Five coins in one row of a narrow box. */
 .charsheet .cs__paper .bx {
-  flex: 1 1 3.4rem;
-  min-width: 3.2rem;
+  flex: 1 1 3rem;
+  /* a tile is never narrower than its longest word ("Perception") */
+  min-width: min-content;
+}
+.charsheet .cs__paper .bx__l {
+  overflow-wrap: normal;
+  hyphens: manual;
 }
 
 /* stats: the 2024 spellcasting block */
@@ -1868,12 +1871,11 @@
 
 /* slots: spell slots by level */
 .charsheet .pp-slots {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
   gap: var(--sp-3);
 }
 .charsheet .pp-slots__col {
-  flex: 1 1 10rem;
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
@@ -2012,4 +2014,48 @@
   min-height: 1.6rem;
   border-bottom: 1px solid var(--rule);
   font-size: var(--step--1);
+}
+
+/* A pressable diamond: the diamond drawn inside a 24px target (WCAG 2.5.8). */
+.charsheet button.pp-dia {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  transform: none;
+  border: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.charsheet button.pp-dia::after {
+  content: "";
+  width: 0.8rem;
+  height: 0.8rem;
+  transform: rotate(45deg);
+  border: 1.5px solid var(--ink-soft);
+  box-sizing: border-box;
+}
+.charsheet button.pp-dia.pp-dia--on::after {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+/* A box's hint beside its title (Bulk) reads as words, not as the title. */
+.charsheet .cs__paper .csg__t .rem {
+  display: block;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  text-align: center;
+}
+/* Titles of narrow boxes may break between words, never past the box. */
+.charsheet .cs__paper .csg__t {
+  overflow-wrap: break-word;
+  letter-spacing: 0.03em;
+}
+/* The Level/XP oval keeps its shape on a phone. */
+.charsheet .pp--oval {
+  max-width: 11rem;
+  width: 100%;
+  margin-inline: auto;
 }

@@ -75,6 +75,14 @@ export function textOf(model, path) {
   return words(spec, raw) ?? "";
 }
 
+/** "martial_light, simple" → "Martial light, simple": a code read as words. */
+const prettyTags = (text) =>
+  String(text ?? "")
+    .split(", ")
+    .map((t) => t.replace(/_/g, " "))
+    .map((t, i) => (i === 0 ? t.charAt(0).toUpperCase() + t.slice(1) : t))
+    .join(", ");
+
 const labelOf = (model, item) => item.label ?? model.spec(item.path)?.label ?? "";
 
 /** A figure, with what it is made of behind it when the server says (IS-404). */
@@ -358,7 +366,7 @@ function Ability({ model, items }) {
             const prof = profOf(model, it.path);
             const save = it.path.endsWith(".save");
             return (
-              <li key={it.path} className={cx("pp-row", save && i === 0 && "pp-row--save")}>
+              <li key={it.path} className={cx("pp-row", save && i === 0 && (mod || score) && "pp-row--save")}>
                 <span
                   className={cx("pp-ring", prof && prof.level >= 1 && "pp-ring--on", prof && prof.level >= 2 && "pp-ring--two")}
                   role="img"
@@ -426,11 +434,11 @@ function Checks({ model, items }) {
         const spec = model.spec(it.path);
         const raw = model.value(it.path);
         const have = new Set(Array.isArray(raw) ? raw.map(String) : []);
-        if (!Array.isArray(spec?.choices) || spec.choices.length > 6) {
+        if (!Array.isArray(spec?.choices) || spec.choices.length > 6 || !spec.choices.every((c) => /^[a-z]+$/i.test(String(c)))) {
           return (
             <div key={it.path} className="pp-checkrow">
               <span className="pp-lb">{labelOf(model, it)}</span>
-              <span className="pp-checkrow__v">{textOf(model, it.path) || "—"}</span>
+              <span className="pp-checkrow__v">{prettyTags(textOf(model, it.path)) || "—"}</span>
             </div>
           );
         }
@@ -485,7 +493,8 @@ function Stats({ model, items }) {
   );
 }
 
-const ORDINAL = (n) => `Level ${n}`;
+/** "Level 3" on a D&D sheet; "Rank 3" for a Pathfinder slot (`slots.3.left`). */
+const ORDINAL = (n, path) => (path.startsWith("slots.") ? `Rank ${n}` : `Level ${n}`);
 
 /**
  * Spell slots as the sheet prints them: each level's total, and a diamond per
@@ -498,12 +507,13 @@ function Slots({ model, items, hot }) {
     const max = model.value(`${it.path}.max`) ?? spec.max ?? 0;
     const raw = model.resources[it.path];
     const current = raw && typeof raw === "object" ? (raw.current ?? raw.value ?? max) : (raw ?? max);
-    const m = /\.(\d+)$/.exec(it.path);
-    const label = it.label ?? (m ? ORDINAL(m[1]) : spec.label);
+    const m = /\.(\d+)(?:\.left)?$/.exec(it.path);
+    const label = it.label ?? (m ? ORDINAL(m[1], it.path) : spec.label);
     return { path: it.path, label, max: typeof max === "number" ? max : 0, spent: typeof max === "number" && typeof current === "number" ? max - current : 0 };
   });
-  const per = Math.ceil(rows.length / 3) || 1;
-  const cols = [rows.slice(0, per), rows.slice(per, per * 2), rows.slice(per * 2)].filter((c) => c.length);
+  const used = rows.filter((r) => r.max > 0 || /\.\d+(?:\.left)?$/.test(r.path));
+  const per = Math.ceil(used.length / 3) || 1;
+  const cols = [used.slice(0, per), used.slice(per, per * 2), used.slice(per * 2)].filter((c) => c.length);
   return (
     <div className="pp-slots">
       {cols.map((col, ci) => (
@@ -701,7 +711,8 @@ function Levels({ model, items, hot }) {
       </div>
     );
   };
-  const shown = [...byLevel.keys()].filter((l) => l === 0 || byLevel.get(l).length || slots.get(l)?.max);
+  // Every level, 0 to 9, as the paper sheet prints them, filled or not.
+  const shown = [...byLevel.keys()];
   const cols = [shown.filter((l) => l <= 2), shown.filter((l) => l >= 3 && l <= 5), shown.filter((l) => l >= 6)].filter((c) => c.length);
   return (
     <div className="pp-levels">
