@@ -1794,3 +1794,18 @@
   display: inline-flex;
   align-items: center;
 }
+.charsheet .pp-fig--btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0.1rem 0.3rem;
+  cursor: pointer;
+  border-radius: var(--r-1, 0.25rem);
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+.charsheet .pp-terms {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+  text-align: center;
+}

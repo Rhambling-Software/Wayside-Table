@@ -28,7 +28,7 @@ function Mark({ mark }) {
   return <ProfDot name={mark.name} level={mark.value} />;
 }
 
-function markOfRank(model, path) {
+export function markOfRank(model, path) {
   const rank = model.rankOf(path);
   if (!rank) return null;
   if (rank.scale.length > 3) return { long: true, value: rank.value, scale: rank.scale };
@@ -36,13 +36,13 @@ function markOfRank(model, path) {
   return { value: at, name: at === 0 ? "Not proficient" : capital(rank.scale[at]) };
 }
 
-function markOfBool(model, path) {
+export function markOfBool(model, path) {
   const on = model.value(path) === true;
   return { value: on ? 1 : 0, name: on ? "Proficient" : "Not proficient" };
 }
 
 /** The proficiency field that belongs to a total: its rank sibling, or `<ability>.save_prof` for `<ability>.save`. */
-function profPathOf(model, path) {
+export function profPathOf(model, path) {
   const rank = model.rankSibling(path);
   if (rank) return rank;
   if (path.endsWith(".save")) {
@@ -52,7 +52,7 @@ function profPathOf(model, path) {
   return null;
 }
 
-function termsText(model, path) {
+export function termsText(model, path) {
   const d = derivationProps(model.derivation(path));
   if (!d) return { text: "", override: undefined };
   const parts = [...d.terms, ...d.modifiers].map((t) => {

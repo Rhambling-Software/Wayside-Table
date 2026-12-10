@@ -21,6 +21,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Track, cx } from "../../ui/index.js";
+import { markOfBool, markOfRank, profPathOf, termsText } from "./Compact.jsx";
 import { figure, words } from "./Fields.jsx";
 import { rowName } from "./model.js";
 
@@ -61,6 +62,29 @@ export function textOf(model, path) {
 
 const labelOf = (model, item) => item.label ?? model.spec(item.path)?.label ?? "";
 
+/** A figure, with what it is made of behind it when the server says (IS-404). */
+function Figure({ model, path, label, className }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const value = textOf(model, path) || "\u2014";
+  const { text, override } = termsText(model, path);
+  if (!text && !override) return <span className={className}>{value}</span>;
+  return (
+    <>
+      <button type="button" className={cx(className, "pp-fig--btn")} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        {value}
+        <span className="sr-only"> {label}, how it&rsquo;s worked out</span>
+      </button>
+      {open && (
+        <span className="pp-terms" id={id}>
+          {text}
+          {override ? <span className="cmp__override"> {override}</span> : null}
+        </span>
+      )}
+    </>
+  );
+}
+
 /* ── The shapes ───────────────────────────────────────────────────────────── */
 
 function Banner({ model, items, columns }) {
@@ -92,7 +116,8 @@ function Oval({ model, items }) {
 /** The inventory rows that are shields, for the Shield toggle under Armor Class. */
 function shieldRows(model) {
   return model.entriesOf("inventory").filter((r) => {
-    const armor = r?.entry?.armor ?? r?.ref?.armor ?? null;
+    // The item's content: `entry.fields.armor` (an SRD shield's category is "shield").
+    const armor = r?.entry?.fields?.armor ?? r?.entry?.armor ?? null;
     return armor?.category === "shield";
   });
 }
@@ -110,7 +135,7 @@ function Shield({ model, items, title, hot }) {
     <div className="pp-shield">
       <div className="pp-shield__frame">
         <span className="pp-shield__t">{title}</span>
-        <span className="pp-big">{main ? textOf(model, main.path) || "—" : "—"}</span>
+        {main ? <Figure model={model} path={main.path} label={labelOf(model, main)} className="pp-big" /> : <span className="pp-big">—</span>}
       </div>
       {(shield || bonusItem) && (
         <div className="pp-shield__toggle">
@@ -277,17 +302,13 @@ function Pool({ model, items, hot, linked }) {
   );
 }
 
-/** The proficiency a row's figure carries: its `<x>.prof` or `<x>.save_prof` sibling. */
+/** The proficiency a row's figure carries, named as everywhere else on the sheet. */
 function profOf(model, path) {
-  const base = path.replace(/\.(total|save)$/, "");
-  const cand = path.endsWith(".save") ? `${base}.save_prof` : `${base}.prof`;
-  const spec = model.spec(cand);
-  if (!spec || model.absent.has(cand) || model.withheld.has(cand)) return null;
-  const raw = model.value(cand);
-  if (spec.type === "bool") return { level: raw ? 1 : 0, name: raw ? "proficient" : "not proficient" };
-  const rank = typeof raw === "string" ? raw : "none";
-  const level = { none: 0, half: 0, proficient: 1, trained: 1, expertise: 2, expert: 2, master: 3, legendary: 4 }[rank] ?? 0;
-  return { level, name: rank };
+  const prof = profPathOf(model, path);
+  if (!prof || model.absent.has(prof) || model.withheld.has(prof)) return null;
+  const mark = model.spec(prof)?.type === "bool" ? markOfBool(model, prof) : markOfRank(model, prof);
+  if (!mark) return null;
+  return { level: mark.value, name: mark.name ?? (mark.value ? "Proficient" : "Not proficient") };
 }
 
 const isProfPath = (p) => /\.(prof|save_prof)$/.test(p);
@@ -318,7 +339,7 @@ function Ability({ model, items }) {
                 <span
                   className={cx("pp-ring", prof && prof.level >= 1 && "pp-ring--on", prof && prof.level >= 2 && "pp-ring--two")}
                   role="img"
-                  aria-label={prof ? prof.name : "not proficient"}
+                  aria-label={prof ? prof.name : "Not proficient"}
                 />
                 <span className="pp-sv">{textOf(model, it.path) || "—"}</span>
                 <span className="pp-row__n">{labelOf(model, it)}</span>
@@ -365,7 +386,7 @@ function Toggle({ model, items }) {
           <div key={it.path} className="pp-toggle">
             <span className="pp-toggle__t">{labelOf(model, it)}</span>
             <span className="pp-toggle__ring">
-              <span className={cx("pp-toggle__box", on && "pp-toggle__box--on")} role="img" aria-label={on ? "yes" : "no"} />
+              <span className={cx("pp-toggle__box", on && "pp-toggle__box--on")} role="img" aria-label={on ? "Yes" : "No"} />
             </span>
           </div>
         );
@@ -394,7 +415,7 @@ function Checks({ model, items }) {
             <span className="pp-lb">{labelOf(model, it)}</span>
             {spec.choices.map((c) => (
               <span key={c} className="pp-check">
-                <span className={cx("pp-dia", have.has(String(c)) && "pp-dia--on")} role="img" aria-label={have.has(String(c)) ? "yes" : "no"} />
+                <span className={cx("pp-dia", have.has(String(c)) && "pp-dia--on")} role="img" aria-label={have.has(String(c)) ? "Trained" : "Not trained"} />
                 {spec.choiceLabels?.[c] ?? String(c).charAt(0).toUpperCase() + String(c).slice(1)}
               </span>
             ))}

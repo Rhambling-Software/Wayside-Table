@@ -569,9 +569,10 @@ function paperCard(ctx, group, gi, atoms, style, foot) {
   const titled = paperTitled(style) && group.title;
   const footText = foot.foot || foot.encumbered;
   return [
-    <section
+    <div
       key={`g-${gi}`}
       className={cx("csg", "pp", `pp--${style}`, gm && "csg--gm", ctx.captions === "foot" && "pp--foot")}
+      role="group"
       aria-label={group.title || undefined}
     >
       <h2 className={cx("csg__t", "pp__t", !titled && "sr-only")}>
@@ -585,7 +586,7 @@ function paperCard(ctx, group, gi, atoms, style, foot) {
           {foot.encumbered && <Chip kind="warn">Encumbered</Chip>}
         </div>
       )}
-    </section>,
+    </div>,
   ];
 }
 
