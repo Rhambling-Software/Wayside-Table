@@ -1034,8 +1034,8 @@
           {
             "title": "Spellcasting", "style": "boxes", "area": {"col": 1, "span": 6},
             "blocks": [
-              {"field": "spellcasting.ability", "label": "Ability"},
-              {"field": "spellcasting.mod", "label": "Modifier"},
+              {"field": "spellcasting.ability", "label": "Spellcasting Ability"},
+              {"field": "spellcasting.mod", "label": "Spellcasting Modifier"},
               {"field": "spellcasting.save_dc", "label": "Spell Save DC"},
               {"field": "spellcasting.attack", "label": "Spell Attack Bonus"}
             ]
@@ -1305,13 +1305,18 @@
               ]
             },
             {
-              "title": "Equipment", "area": {"col": 6, "span": 3},
+              "title": "Coins", "style": "boxes", "area": {"col": 6, "span": 3},
               "blocks": [
                 {"field": "coins.cp", "label": "CP"},
                 {"field": "coins.sp", "label": "SP"},
                 {"field": "coins.ep", "label": "EP"},
                 {"field": "coins.gp", "label": "GP"},
-                {"field": "coins.pp", "label": "PP"},
+                {"field": "coins.pp", "label": "PP"}
+              ]
+            },
+            {
+              "title": "Equipment", "area": {"col": 6, "span": 3},
+              "blocks": [
                 {"field": "inventory"},
                 {"field": "carrying.weight"},
                 {"field": "carrying.capacity"}

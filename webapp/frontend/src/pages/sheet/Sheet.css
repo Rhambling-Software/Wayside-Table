@@ -1351,6 +1351,10 @@
 .charsheet .bx__l {
   font-size: var(--step--2, 0.75rem);
   letter-spacing: 0.04em;
+  /* A long label ("Spellcasting Modifier") breaks inside its box, never past it. */
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  hyphens: auto;
   text-transform: uppercase;
   color: var(--ink-soft);
 }
