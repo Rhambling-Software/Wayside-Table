@@ -1478,6 +1478,7 @@
       {
         "page": "Spells",
         "id": "spells",
+        "when": "@spellcasting.tradition or @focus.max_points > 0",
         "layout": "paper",
         "groups": [
           {

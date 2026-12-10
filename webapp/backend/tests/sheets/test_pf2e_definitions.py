@@ -231,8 +231,8 @@ def test_the_sheet_has_the_four_drawn_pages():
     character = load_builtin("pf2e/character")
     pages = character["views"]["sheet"]
     assert [p["page"] for p in pages] == [
-        "Statistics",
-        "Abilities & inventory",
+        "Character",
+        "Feats & inventory",
         "Notes & actions",
         "Spells",
     ]

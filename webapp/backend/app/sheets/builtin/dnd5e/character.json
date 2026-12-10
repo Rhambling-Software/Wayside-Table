@@ -558,6 +558,18 @@
     "attunement.max": {"type": "computed", "label": "Attuned at most", "expr": "3"},
     "appearance": {"type": "richtext", "label": "Appearance", "wiki_section": "Appearance"},
     "backstory": {"type": "richtext", "label": "Backstory & personality", "wiki_section": "Backstory"},
+    "personality_traits": {"type": "richtext", "label": "Personality traits", "wiki_section": "Personality traits"},
+    "ideals": {"type": "richtext", "label": "Ideals", "wiki_section": "Ideals"},
+    "bonds": {"type": "richtext", "label": "Bonds", "wiki_section": "Bonds"},
+    "flaws": {"type": "richtext", "label": "Flaws", "wiki_section": "Flaws"},
+    "allies": {"type": "richtext", "label": "Allies & organizations", "wiki_section": "Allies & organizations"},
+    "treasure": {"type": "richtext", "label": "Treasure", "wiki_section": "Treasure"},
+    "age": {"type": "str", "label": "Age", "max_length": 60},
+    "height": {"type": "str", "label": "Height", "max_length": 60},
+    "weight": {"type": "str", "label": "Weight", "max_length": 60},
+    "eyes": {"type": "str", "label": "Eyes", "max_length": 60},
+    "skin": {"type": "str", "label": "Skin", "max_length": 60},
+    "hair": {"type": "str", "label": "Hair", "max_length": 60},
     "notes": {"type": "richtext", "label": "Notes", "wiki_section": "Notes"}
   },
   "entries": {
