@@ -49,8 +49,9 @@ import { firstName } from "../discussions/talk.js";
 import { GroupAudience, GroupLock, RowsEditor, SourceField, isEditable } from "./EditFields.jsx";
 import { EntriesEditor } from "./EntriesEditor.jsx";
 import { compactItems } from "./Compact.jsx";
+import { PAPER_STYLES, paperBody, paperTitled } from "./Paper.jsx";
 import { Conditions, SpellList, focusPool, slotPool } from "./Hot.jsx";
-import { grouped, isSignedSpec, plain, viewPages } from "./model.js";
+import { grouped, isSignedSpec, plain, rowName, viewPages } from "./model.js";
 import { hotColumns } from "./hot.js";
 
 /** What the header says, so the page body does not say it twice. */
@@ -97,7 +98,7 @@ function atomsOf(model, block) {
       },
     ];
   }
-  return [{ t: "field", path: block.field, ...(block.label ? { label: block.label } : {}) }];
+  return [{ t: "field", path: block.field, ...(block.label ? { label: block.label } : {}), ...(block.layout ? { layout: block.layout } : {}) }];
 }
 
 const isFoot = (a) => (a.t === "field" ? FOOT.test(a.path) : a.t === "glob" && FOOT_GLOBS.has(a.prefix));
@@ -262,7 +263,9 @@ function fieldItems(ctx, path) {
           t: "inline",
           key: path,
           pips: isDotPool(model, path),
-          node: <ResourceLine model={model} path={path} hot={ctx.hot} bare={bare} />,
+          // A character linked to Foundry takes its pools from Foundry: no
+          // table controls here (owner, 2026-12-10, #1513).
+          node: <ResourceLine model={model} path={path} hot={ctx.linked ? null : ctx.hot} bare={bare} />,
         },
       ];
     }
@@ -278,7 +281,11 @@ function fieldItems(ctx, path) {
     }
     case "rows":
       if (ed) return [{ t: "inline", key: path, node: <RowsEditor model={model} path={path} ed={ed} /> }];
-      return Array.isArray(raw) && raw.length ? [{ t: "inline", key: path, node: <RowsTable model={model} path={path} /> }] : [];
+    {
+      const keep = ctx.rowKeep?.[path];
+      const shown = Array.isArray(raw) ? (keep ? raw.filter(keep) : raw) : [];
+      return shown.length ? [{ t: "inline", key: path, node: <RowsTable model={model} path={path} rows={keep ? shown : undefined} /> }] : [];
+    }
     case "derived_rows":
       if (!Array.isArray(raw) || !raw.length) return [];
       if (path === "armor.worn") return [{ t: "inline", key: path, node: <ArmorLine model={model} path={path} /> }];
@@ -530,8 +537,60 @@ function boxTitleShown(ctx, group, gi) {
   return !(label && group.title.toLowerCase().includes(label));
 }
 
+/**
+ * A block's `source_of` / `source_not` (#1513): `{list path: row => keep}`,
+ * the rows of a `rows` list whose `source` names (or does not name) what
+ * another field holds, so Species Traits and Class Features split one list.
+ */
+function rowKeepOf(model, group) {
+  const out = {};
+  for (const b of group.blocks ?? []) {
+    if (!b.field || !(b.source_of || b.source_not)) continue;
+    const ref = b.source_of ?? b.source_not;
+    const spec = model.spec(ref);
+    const names = new Set(
+      (spec?.type === "entries" ? model.entriesOf(ref).map(rowName) : [model.value(ref)])
+        .filter((n) => typeof n === "string" && n)
+        .map((n) => n.toLowerCase()),
+    );
+    const names_ = (row) => names.has(String(row?.source ?? "").trim().toLowerCase());
+    out[b.field] = b.source_of ? names_ : (row) => !names_(row);
+  }
+  return out;
+}
+
+/** A group drawn in one of the printed sheet's shapes (Paper.jsx), in its box. */
+function paperCard(ctx, group, gi, atoms, style, foot) {
+  const body = paperBody(ctx, group, atoms, style);
+  const groupKey = `view:${ctx.pageId}:${gi}`;
+  const { said, kind } = audienceOf(ctx, group, groupKey);
+  const gm = kind !== null && NARROW.has(kind);
+  const pill = group.audience_group ? <GroupPill ctx={ctx} said={said} kind={kind} /> : null;
+  const titled = paperTitled(style) && group.title;
+  const footText = foot.foot || foot.encumbered;
+  return [
+    <section
+      key={`g-${gi}`}
+      className={cx("csg", "pp", `pp--${style}`, gm && "csg--gm", ctx.captions === "foot" && "pp--foot")}
+      aria-label={group.title || undefined}
+    >
+      <h2 className={cx("csg__t", "pp__t", !titled && "sr-only")}>
+        {group.title}
+        {pill && <span className="row-wrap">{pill}</span>}
+      </h2>
+      <div className="pp__body">{body}</div>
+      {footText && (
+        <div className="row-wrap">
+          {foot.foot && <span className="rem">{foot.foot}</span>}
+          {foot.encumbered && <Chip kind="warn">Encumbered</Chip>}
+        </div>
+      )}
+    </section>,
+  ];
+}
+
 export function renderGroup(outer, group, gi) {
-  const ctx = { ...outer, groupTitle: group.title, groupSingle: (group.blocks ?? []).length === 1 };
+  const ctx = { ...outer, groupTitle: group.title, groupSingle: (group.blocks ?? []).length === 1, rowKeep: rowKeepOf(outer.model, group) };
   const { model } = ctx;
   const { atoms, nothingLeft } = shownAtoms(model, group);
   // Every field of this group was withheld from this reader: no card, no
@@ -548,6 +607,7 @@ export function renderGroup(outer, group, gi) {
   const rest = atoms.filter((a) => !footy(a));
   // `compact: true` is the older spelling of `style: "compact"`.
   const style = ctx.sheetLayout && !ctx.ed ? (group.style ?? (group.compact ? "compact" : "default")) : "default";
+  if (ctx.paper && PAPER_STYLES.has(style)) return paperCard(ctx, group, gi, rest, style, foot);
   const compact = style !== "default";
   // A paper page's banner writes the name, class and level in its own boxes,
   // as the printed sheet does; other pages leave them to the header.
@@ -900,12 +960,12 @@ function PaperGrid({ page, placed }) {
   );
 }
 
-export function SheetPageBody({ model, page, me, pageEditUrl, playedBy = null, headed = false, ed = null, hot = null, identity = false }) {
+export function SheetPageBody({ model, page, me, pageEditUrl, playedBy = null, headed = false, ed = null, hot = null, identity = false, linked = false }) {
   // Being edited, a page keeps the flow layout: the editor's inputs want the
   // room the cards give them, and the printed sheet has no editing mode.
   const paper = page.layout === "paper" && !ed;
   const sheetLayout = (page.layout === "sheet" || page.layout === "paper") && !ed;
-  const ctx = { ...pageContext(model, page, { me, pageEditUrl, playedBy, ed, hot }), sheetLayout, paper };
+  const ctx = { ...pageContext(model, page, { me, pageEditUrl, playedBy, ed, hot }), sheetLayout, paper, linked, captions: page.captions ?? "top" };
   const placed = sheetLayout
     ? page.groups.map((group, gi) => ({ gi, group, cards: renderGroup(ctx, group, gi) })).filter((p) => p.cards.length)
     : [];

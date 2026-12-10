@@ -493,6 +493,12 @@ class SheetBlock(_Strict):
     text: str | None = None
     layout: Literal["row", "column"] | None = None
     label: str | None = None
+    #: A ``rows`` list with a ``source`` column, split by where each row came
+    #: from (#1513): ``source_of`` keeps the rows whose source names what the
+    #: field it names holds (Species Traits: ``"species"``), ``source_not``
+    #: the rows whose source does not (Class Features: ``"species"``).
+    source_of: str | None = None
+    source_not: str | None = None
 
     @model_validator(mode="after")
     def _one_of(self) -> SheetBlock:
@@ -522,8 +528,33 @@ class SheetGroup(_Strict):
     compact: bool | None = None
     #: How a group is drawn on a sheet or paper page: "default", "compact"
     #: (``compact: true`` is an alias), "box" (one figure as a paper sheet's
-    #: stat box) or "boxes" (a row of such boxes, one per field).
-    style: Literal["default", "compact", "box", "boxes"] | None = None
+    #: stat box) or "boxes" (a row of such boxes, one per field). On a paper
+    #: page also the printed sheet's own shapes (#1513): "banner" (each value
+    #: on a line, its label under it; ``columns`` across, a block with
+    #: ``layout: "row"`` the full width), "oval" (values stacked in a rounded
+    #: frame, Level over XP), "shield" (the first figure in a shield, a bool
+    #: or equipped-shield toggle beneath), "pool" (a resource as Current,
+    #: Temp and Max), "ability" (a modifier in a circle with its score in a
+    #: tab, then rows with proficiency circles), "ruled" (text on ruled
+    #: lines), "toggle" (one bool drawn as a box to tick) and "checks" (a
+    #: tags field with fixed choices, each a diamond with its name).
+    style: (
+        Literal[
+            "default",
+            "compact",
+            "box",
+            "boxes",
+            "banner",
+            "oval",
+            "shield",
+            "pool",
+            "ability",
+            "ruled",
+            "toggle",
+            "checks",
+        ]
+        | None
+    ) = None
     #: Placement on a ``layout: "paper"`` page: grid column (1-12), how many
     #: columns it spans, and optionally the grid row and how many rows it takes.
     area: GroupArea | None = None
@@ -542,6 +573,9 @@ class Page(_Strict):
     #: The columns of a "sheet" page (default 3, at most 3) or a "paper" page
     #: (default 12, at most 12).
     columns: int | None = Field(default=None, ge=1, le=12)
+    #: Where a paper page names its boxes: "top" (the default) or "foot", the
+    #: 2014 D&D sheet's way of printing each box's name along its bottom edge.
+    captions: Literal["top", "foot"] | None = None
     groups: list[SheetGroup] = Field(default_factory=list)
 
 
@@ -688,6 +722,10 @@ class Definition(_Strict):
     advancement: Advancement | None = None
     levels: dict[str, Level] = Field(default_factory=dict)
     rests: dict[str, Rest] = Field(default_factory=dict)
+    #: ``{list path: [column]}``: columns of a list changed at the table, row
+    #: by row with no version, beside the ones a rest resets (#1513: a
+    #: shield's ``equipped``, which the Armor Class box's Shield toggles).
+    hot_rows: dict[str, list[str]] = Field(default_factory=dict)
     actions: dict[str, list[Action]] = Field(default_factory=dict)
     views: Views = Field(default_factory=Views)
     reveal: list[Reveal] = Field(default_factory=list)

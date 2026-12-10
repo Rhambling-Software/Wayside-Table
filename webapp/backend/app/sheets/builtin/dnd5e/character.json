@@ -183,6 +183,7 @@
   "fields": {
     "name": {"type": "str", "label": "Name", "max_length": 200, "required": true},
     "level": {"type": "int", "label": "Level", "min": 1, "max": 20, "default": 1, "required": true},
+    "subclass": {"type": "computed", "label": "Subclass", "expr": "first(@entries.class[*].fields.subclass)"},
     "class": {"type": "entries", "label": "Class", "kinds": ["class"]},
     "species": {"type": "entries", "label": "Species", "kinds": ["ancestry"]},
     "background": {"type": "entries", "label": "Background", "kinds": ["background"]},
@@ -795,6 +796,7 @@
       ]
     }
   },
+  "hot_rows": {"inventory": ["equipped"]},
   "actions": {
     "basic": [
       {"name": "Attack", "cost": "action", "text": "Attack with a weapon or an Unarmed Strike."},
@@ -855,49 +857,56 @@
         "layout": "paper",
         "groups": [
           {
-            "title": "Character", "style": "boxes", "area": {"col": 1, "span": 5},
+            "title": "Character", "style": "banner", "area": {"col": 1, "span": 4}, "columns": 2,
             "blocks": [
-              {"field": "name"},
+              {"field": "name", "label": "Character Name", "layout": "row"},
               {"field": "background"},
               {"field": "class"},
               {"field": "species"},
-              {"field": "level"},
+              {"field": "subclass", "label": "Subclass"}
+            ]
+          },
+          {
+            "title": "Level & XP", "style": "oval", "area": {"col": 5},
+            "blocks": [
+              {"field": "level", "label": "Level"},
               {"field": "xp.current", "label": "XP"}
             ]
           },
           {
-            "title": "Armor Class", "style": "boxes", "area": {"col": 6, "span": 2},
+            "title": "Armor Class", "style": "shield", "area": {"col": 6, "span": 2},
             "blocks": [
               {"field": "ac", "label": "Armor Class"},
               {"field": "ac.shield", "label": "Shield"}
             ]
           },
           {
-            "title": "Hit Points", "area": {"col": 8, "span": 3},
+            "title": "Hit Points", "style": "pool", "area": {"col": 8, "span": 3},
             "blocks": [
               {"field": "hp"}
             ]
           },
           {
-            "title": "Hit Dice & Death Saves", "area": {"col": 11, "span": 2},
+            "title": "Hit Dice", "style": "pool", "area": {"col": 11},
             "blocks": [
-              {"field": "hit_dice"},
-              {"field": "death_saves.successes"},
-              {"field": "death_saves.failures"}
+              {"field": "hit_dice", "label": "Hit Dice"}
             ]
           },
           {
-            "title": "Proficiency, initiative & movement", "style": "boxes", "area": {"col": 1, "span": 12},
+            "title": "Death Saves", "style": "pool", "area": {"col": 12},
             "blocks": [
-              {"field": "proficiency_bonus", "label": "Proficiency Bonus"},
-              {"field": "initiative", "label": "Initiative"},
-              {"field": "speed", "label": "Speed"},
-              {"field": "size", "label": "Size"},
-              {"field": "passive_perception", "label": "Passive Perception"}
+              {"field": "death_saves.successes", "label": "Successes"},
+              {"field": "death_saves.failures", "label": "Failures"}
             ]
           },
           {
-            "title": "Strength", "style": "compact", "area": {"col": 1, "span": 3},
+            "title": "Proficiency Bonus", "style": "box", "area": {"col": 1, "span": 2},
+            "blocks": [
+              {"field": "proficiency_bonus", "label": "Proficiency Bonus"}
+            ]
+          },
+          {
+            "title": "Strength", "style": "ability", "area": {"col": 1, "span": 2},
             "blocks": [
               {"field": "abilities.str.mod", "label": "Modifier"},
               {"field": "abilities.str.score", "label": "Score"},
@@ -908,7 +917,7 @@
             ]
           },
           {
-            "title": "Dexterity", "style": "compact", "area": {"col": 1, "span": 3},
+            "title": "Dexterity", "style": "ability", "area": {"col": 1, "span": 2},
             "blocks": [
               {"field": "abilities.dex.mod", "label": "Modifier"},
               {"field": "abilities.dex.score", "label": "Score"},
@@ -923,7 +932,7 @@
             ]
           },
           {
-            "title": "Constitution", "style": "compact", "area": {"col": 1, "span": 3},
+            "title": "Constitution", "style": "ability", "area": {"col": 1, "span": 2},
             "blocks": [
               {"field": "abilities.con.mod", "label": "Modifier"},
               {"field": "abilities.con.score", "label": "Score"},
@@ -932,13 +941,13 @@
             ]
           },
           {
-            "title": "Heroic Inspiration", "style": "compact", "area": {"col": 1, "span": 3},
+            "title": "Heroic Inspiration", "style": "toggle", "area": {"col": 1, "span": 2},
             "blocks": [
               {"field": "heroic_inspiration", "label": "Heroic Inspiration"}
             ]
           },
           {
-            "title": "Intelligence", "style": "compact", "area": {"col": 4, "span": 3},
+            "title": "Intelligence", "style": "ability", "area": {"col": 3, "span": 2},
             "blocks": [
               {"field": "abilities.int.mod", "label": "Modifier"},
               {"field": "abilities.int.score", "label": "Score"},
@@ -957,7 +966,7 @@
             ]
           },
           {
-            "title": "Wisdom", "style": "compact", "area": {"col": 4, "span": 3},
+            "title": "Wisdom", "style": "ability", "area": {"col": 3, "span": 2},
             "blocks": [
               {"field": "abilities.wis.mod", "label": "Modifier"},
               {"field": "abilities.wis.score", "label": "Score"},
@@ -976,7 +985,7 @@
             ]
           },
           {
-            "title": "Charisma", "style": "compact", "area": {"col": 4, "span": 3},
+            "title": "Charisma", "style": "ability", "area": {"col": 3, "span": 2},
             "blocks": [
               {"field": "abilities.cha.mod", "label": "Modifier"},
               {"field": "abilities.cha.score", "label": "Score"},
@@ -993,7 +1002,29 @@
             ]
           },
           {
-            "title": "Equipment Training & Proficiencies", "style": "compact", "area": {"col": 4, "span": 3},
+            "title": "Initiative, Speed, Size & Passive Perception", "style": "boxes", "area": {"col": 5, "span": 8},
+            "blocks": [
+              {"field": "initiative", "label": "Initiative"},
+              {"field": "speed", "label": "Speed"},
+              {"field": "size", "label": "Size"},
+              {"field": "passive_perception", "label": "Passive Perception"}
+            ]
+          },
+          {
+            "title": "Weapons & Damage Cantrips", "area": {"col": 5, "span": 8},
+            "blocks": [
+              {"field": "attacks"}
+            ]
+          },
+          {
+            "title": "Class Features", "area": {"col": 5, "span": 8}, "columns": 2,
+            "blocks": [
+              {"field": "features", "source_not": "species"},
+              {"field": "limited_uses"}
+            ]
+          },
+          {
+            "title": "Equipment Training & Proficiencies", "style": "checks", "area": {"col": 1, "span": 4},
             "blocks": [
               {"field": "armor_training", "label": "Armor Training"},
               {"field": "weapon_training", "label": "Weapons"},
@@ -1001,27 +1032,15 @@
             ]
           },
           {
-            "title": "Weapons & Damage Cantrips", "area": {"col": 7, "span": 6},
+            "title": "Species Traits", "area": {"col": 5, "span": 4},
             "blocks": [
-              {"field": "attacks"}
+              {"field": "features", "source_of": "species"}
             ]
           },
           {
-            "title": "Class Features", "area": {"col": 7, "span": 6},
-            "blocks": [
-              {"field": "features"}
-            ]
-          },
-          {
-            "title": "Feats", "area": {"col": 7, "span": 6},
+            "title": "Feats", "area": {"col": 9, "span": 4},
             "blocks": [
               {"field": "feats"}
-            ]
-          },
-          {
-            "title": "Limited uses", "area": {"col": 7, "span": 6},
-            "blocks": [
-              {"field": "limited_uses"}
             ]
           }
         ]
@@ -1032,7 +1051,7 @@
         "layout": "paper",
         "groups": [
           {
-            "title": "Spellcasting", "style": "boxes", "area": {"col": 1, "span": 8},
+            "title": "Spellcasting", "style": "boxes", "area": {"col": 1, "span": 3},
             "blocks": [
               {"field": "spellcasting.ability", "label": "Spellcasting Ability"},
               {"field": "spellcasting.mod", "label": "Spellcasting Modifier"},
@@ -1041,7 +1060,7 @@
             ]
           },
           {
-            "title": "Spell Slots", "area": {"col": 9, "span": 4},
+            "title": "Spell Slots", "area": {"col": 4, "span": 5},
             "blocks": [
               {"field": "spell_slots.*"},
               {"field": "pact_slots"},
@@ -1049,53 +1068,38 @@
             ]
           },
           {
-            "title": "Cantrips", "area": {"col": 1, "span": 8},
-            "blocks": [
-              {"field": "cantrips"}
-            ]
-          },
-          {
-            "title": "Prepared Spells", "area": {"col": 1, "span": 8},
-            "blocks": [
-              {"field": "spells"}
-            ]
-          },
-          {
-            "title": "Equipment", "area": {"col": 1, "span": 8},
-            "blocks": [
-              {"field": "inventory"},
-              {"field": "carrying.weight"},
-              {"field": "carrying.capacity"}
-            ]
-          },
-          {
-            "title": "Appearance", "area": {"col": 9, "span": 4},
+            "title": "Appearance", "style": "ruled", "area": {"col": 9, "span": 4},
             "blocks": [
               {"field": "appearance"}
             ]
           },
           {
-            "title": "Backstory & Personality", "area": {"col": 9, "span": 4},
+            "title": "Cantrips & Prepared Spells", "area": {"col": 1, "span": 8},
             "blocks": [
-              {"field": "backstory"}
+              {"field": "cantrips"},
+              {"field": "spells"}
             ]
           },
           {
-            "title": "Alignment", "style": "compact", "area": {"col": 9, "span": 4},
+            "title": "Backstory & Personality", "style": "ruled", "area": {"col": 9, "span": 4},
             "blocks": [
-              {"field": "alignment"}
+              {"field": "backstory"},
+              {"field": "alignment", "label": "Alignment"}
             ]
           },
           {
-            "title": "Languages", "style": "compact", "area": {"col": 9, "span": 4},
+            "title": "Languages", "style": "ruled", "area": {"col": 9, "span": 4},
             "blocks": [
               {"field": "languages"}
             ]
           },
           {
-            "title": "Magic Item Attunement", "style": "compact", "area": {"col": 9, "span": 4},
+            "title": "Equipment", "area": {"col": 9, "span": 4},
             "blocks": [
-              {"field": "attunement.count"},
+              {"field": "inventory"},
+              {"field": "carrying.weight"},
+              {"field": "carrying.capacity"},
+              {"field": "attunement.count", "label": "Magic Item Attunement"},
               {"field": "attunement.max"}
             ]
           },

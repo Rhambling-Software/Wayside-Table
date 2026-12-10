@@ -1439,3 +1439,358 @@
 .charsheet .cs__paper--stacks > .cs__stack--one > .csg:only-child {
   height: 100%;
 }
+
+/* ── The printed sheet's shapes on a paper page (#1513, Paper.jsx) ──────────
+   Shapes and places from the official sheets, colours and type Quest Board's
+   own: no artwork, no borrowed palette. */
+.charsheet .pp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.charsheet .pp__t {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: var(--step--1);
+  text-align: center;
+}
+.charsheet .pp--foot {
+  flex-direction: column-reverse;
+}
+.charsheet .pp--foot > .pp__t {
+  margin-top: auto;
+}
+.charsheet .pp-lb {
+  display: block;
+  font-size: var(--step--2, 0.7rem);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  margin-top: 0.15rem;
+}
+.charsheet .pp-ln {
+  display: flex;
+  align-items: flex-end;
+  min-height: 1.5rem;
+  border-bottom: 1px solid var(--ink-soft);
+  font-weight: 700;
+  color: var(--ink);
+  padding: 0 0.15rem 0.1rem;
+  overflow-wrap: anywhere;
+}
+.charsheet .pp-lnin {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  padding: 0;
+}
+.charsheet .pp-big {
+  font: 800 var(--step-2) / 1.1 var(--sans);
+  color: var(--ink);
+}
+.charsheet .pp-mid {
+  font-weight: 700;
+  color: var(--ink);
+}
+.charsheet .pp-huge,
+.charsheet .pp-huge--btn {
+  font: 800 var(--step-3, 2rem) / 1 var(--sans);
+  color: var(--ink);
+}
+.charsheet .pp-huge--btn {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0.1rem 0.3rem;
+  border-radius: var(--r-1, 0.25rem);
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+  min-height: var(--touch, 2.75rem);
+}
+.charsheet .pp-hugein input {
+  width: 5ch;
+  font: 800 var(--step-2) / 1 var(--sans);
+}
+
+/* banner: value on a line, label under it */
+.charsheet .pp-banner {
+  display: grid;
+  gap: var(--sp-2) var(--sp-4);
+}
+.charsheet .pp-cell--row {
+  grid-column: 1 / -1;
+}
+.charsheet .pp-cell--row .pp-ln {
+  font-size: var(--step-1);
+}
+
+/* oval: Level over XP */
+.charsheet .pp--oval {
+  border-radius: 999px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.charsheet .pp-oval {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.charsheet .pp-ovcell--rule {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--sp-1);
+  min-width: 4rem;
+}
+
+/* shield: Armor Class in a shield, the Shield toggle beneath */
+.charsheet .pp--shield {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  align-items: center;
+}
+.charsheet .pp-shield {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.charsheet .pp-shield__frame {
+  width: 6.5rem;
+  min-height: 7rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  padding-top: var(--sp-2);
+  background: var(--paper);
+  border: 1.5px solid var(--ink-soft);
+  border-radius: 0.5rem 0.5rem 50% 50% / 0.5rem 0.5rem 40% 40%;
+  box-sizing: border-box;
+}
+.charsheet .pp-shield__t {
+  font-size: var(--step--2, 0.7rem);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: center;
+  max-width: 5rem;
+}
+.charsheet .pp-shield__toggle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.charsheet .pp-dia {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  transform: rotate(45deg);
+  border: 1.5px solid var(--ink-soft);
+  background: transparent;
+  box-sizing: border-box;
+  padding: 0;
+  margin: 0.25rem;
+}
+.charsheet button.pp-dia {
+  cursor: pointer;
+  /* the target is the diamond and a margin of air around it (WCAG 2.5.8) */
+  outline-offset: 4px;
+}
+.charsheet .pp-dia--on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* pool: Current large, Temp and Max beside it; Spent and Max */
+.charsheet .pp-pools {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.charsheet .pp-pool {
+  display: flex;
+  gap: var(--sp-3);
+}
+.charsheet .pp-pool__cur {
+  flex: 1.2;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  border-right: 1px solid var(--rule);
+  padding-right: var(--sp-2);
+}
+.charsheet .pp-pool__side {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.charsheet .pp-pool--spent {
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.charsheet .pp-trackrow {
+  display: flex;
+  flex-direction: column;
+}
+.charsheet .pp-track .track__box {
+  transform: rotate(45deg) scale(0.8);
+  border-radius: 2px;
+}
+
+/* ability: modifier circle with the score in a tab, then the rows */
+.charsheet .pp-ms {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  align-items: center;
+}
+.charsheet .pp-ms__mod {
+  width: 3.6rem;
+  height: 3.6rem;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-soft);
+  background: var(--paper);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 800 var(--step-2) / 1 var(--sans);
+  position: relative;
+  z-index: 1;
+}
+.charsheet .pp-ms__score {
+  min-width: 2.6rem;
+  height: 2rem;
+  margin-left: -0.5rem;
+  padding-left: 0.6rem;
+  border: 1px solid var(--ink-soft);
+  border-left: 0;
+  border-radius: 0 0.4rem 0.4rem 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  box-sizing: border-box;
+}
+.charsheet .pp-ms__l {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  gap: 1.4rem;
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+.charsheet .pp-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.charsheet .pp-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: var(--step--1);
+  padding: 0.15rem 0;
+}
+.charsheet .pp-row--save {
+  font-weight: 700;
+  border-top: 1px solid var(--ink-soft);
+  border-bottom: 1px solid var(--ink-soft);
+  padding: 0.3rem 0;
+  margin: 0.15rem 0;
+}
+.charsheet .pp-ring {
+  width: 0.7rem;
+  height: 0.7rem;
+  flex: none;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-soft);
+  box-sizing: border-box;
+}
+.charsheet .pp-ring--on {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.charsheet .pp-ring--two {
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink);
+}
+.charsheet .pp-sv {
+  min-width: 1.8rem;
+  border-bottom: 1px solid var(--ink-soft);
+  text-align: center;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* ruled: text on ruled lines */
+.charsheet .pp-ruled {
+  background: repeating-linear-gradient(transparent 0 1.45rem, var(--rule) 1.45rem 1.5rem);
+  line-height: 1.5rem;
+  min-height: 3rem;
+}
+.charsheet .pp-ruled__p {
+  margin: 0;
+}
+
+/* toggle: a box to tick */
+.charsheet .pp-toggle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.charsheet .pp-toggle__t {
+  font-size: var(--step--1);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-align: center;
+}
+.charsheet .pp-toggle__ring {
+  width: 2.8rem;
+  height: 2.8rem;
+  border-radius: 50%;
+  border: 1px solid var(--ink-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.charsheet .pp-toggle__box {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--ink);
+  box-sizing: border-box;
+}
+.charsheet .pp-toggle__box--on {
+  background: var(--ink);
+}
+
+/* checks: a choice each, as a diamond */
+.charsheet .pp-checkrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: var(--sp-1);
+  font-size: var(--step--1);
+}
+.charsheet .pp-checkrow .pp-lb {
+  width: 5.5rem;
+  margin: 0;
+}
+.charsheet .pp-check {
+  display: inline-flex;
+  align-items: center;
+}

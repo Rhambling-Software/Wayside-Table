@@ -25,6 +25,10 @@ export function hotColumns(definition) {
       if (op?.op === "rows" && op.path && op.column) (out[op.path] ??= new Set()).add(op.column);
     }
   }
+  // Columns the definition names as changed at the table (#1513: a shield's `equipped`).
+  for (const [path, columns] of Object.entries(definition?.hot_rows ?? {})) {
+    if (Array.isArray(columns)) for (const c of columns) (out[path] ??= new Set()).add(c);
+  }
   return out;
 }
 

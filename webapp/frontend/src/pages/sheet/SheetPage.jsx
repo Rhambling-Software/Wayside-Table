@@ -972,6 +972,7 @@ export default function SheetPage() {
                 ed={ed}
                 hot={hot}
                 identity={current.id === pages[0]?.id}
+                linked={foundry.state?.linked_actor === true}
               />
             )}
 

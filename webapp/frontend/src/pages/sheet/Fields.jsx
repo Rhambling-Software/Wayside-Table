@@ -129,7 +129,6 @@ export function ResourceLine({ model, path, hot = null, bare = false }) {
   // Never spent: a resource starts full (the server's own default).
   const current = scalarOf(raw, "current", "value") ?? max;
   const temp = raw && typeof raw === "object" && "temp" in raw ? raw.temp : undefined;
-  const d = derivationProps(model.derivation(`${path}.max`));
   const locked = lockedFor(hot, path);
   // A small pool with nothing to work out and no rest of its own is a row of
   // dots (Hero Points); anything else is a number to read.
@@ -173,7 +172,7 @@ export function ResourceLine({ model, path, hot = null, bare = false }) {
         {hot && !locked && <QuickRest model={model} path={path} hot={hot} current={current} max={max} />}
         {locked && <LockedChip />}
       </div>
-      {d && d.terms.length > 0 && <Derivation bare total={max} terms={d.terms} modifiers={d.modifiers} />}
+      {/* No "how it's worked out" line under a pool (owner, 2026-12-10, #1513). */}
     </div>
   );
 }
@@ -346,9 +345,10 @@ const sameKeys = (spec, want) => {
   return want.every((k) => have.includes(k)) && have.length <= want.length + 1;
 };
 
-export function RowsTable({ model, path }) {
+export function RowsTable({ model, path, rows: only = undefined }) {
   const spec = model.spec(path);
-  const rows = model.value(path);
+  // `rows`: a block's own share of the list (Species Traits of the features).
+  const rows = only ?? model.value(path);
   if (!Array.isArray(rows) || !rows.length) return null;
   const label = spec.label;
 

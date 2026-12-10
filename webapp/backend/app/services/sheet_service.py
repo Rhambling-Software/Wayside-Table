@@ -974,6 +974,10 @@ def hot_columns(
         for op in (rest or {}).get("ops") or []:
             if op.get("op") == "rows" and op.get("path") and op.get("column"):
                 out.setdefault(str(op["path"]), set()).add(str(op["column"]))
+    # Columns the definition names as changed at the table (#1513).
+    for path, columns in (definition.get("hot_rows") or {}).items():
+        if isinstance(columns, list):
+            out.setdefault(str(path), set()).update(str(c) for c in columns)
     # A column Foundry's pull keeps (a consumable's count): at-the-table state
     # for a linked character, written with no version (D369).
     foundry = (definition.get("imports") or {}).get("foundry")

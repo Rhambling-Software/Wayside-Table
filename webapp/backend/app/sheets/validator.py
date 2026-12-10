@@ -450,9 +450,42 @@ def _check_page_layout(check: _Checker, page: Any, where: str) -> None:
                 f"style '{group.style}' is only for a sheet or paper page",
                 f"{at}.style",
             )
+        if group.style in PAPER_ONLY_STYLES and not is_paper:
+            check.report.error(
+                "layout",
+                f"style '{group.style}' is only for a paper page",
+                f"{at}.style",
+            )
+    if page.captions is not None and not is_paper:
+        check.report.error(
+            "layout",
+            "captions is only for a page whose layout is 'paper'",
+            f"{where}.captions",
+        )
+
+
+#: The printed sheet's own shapes (#1513): drawn only on a paper page.
+PAPER_ONLY_STYLES = frozenset(
+    {"banner", "oval", "shield", "pool", "ability", "ruled", "toggle", "checks"}
+)
 
 
 def _check_references(check: _Checker, model: Definition, definition: Mapping) -> None:
+    for path, columns in model.hot_rows.items():
+        spec = (definition.get("fields") or {}).get(path)
+        if not isinstance(spec, Mapping) or spec.get("type") not in ("rows", "entries"):
+            check.report.error(
+                "hot_rows", f"'{path}' is not a list of this definition", f"hot_rows.{path}"
+            )
+            continue
+        cols = row_columns(definition, spec)
+        for column in columns:
+            if column not in cols:
+                check.report.error(
+                    "hot_rows",
+                    f"'{column}' is not a column of '{path}'",
+                    f"hot_rows.{path}",
+                )
     generators = set(model.generators)
     for gkey in model.generators:
         check.ref(gkey, f"generators.{gkey}")
