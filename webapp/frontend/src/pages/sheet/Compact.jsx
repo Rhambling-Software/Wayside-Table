@@ -80,7 +80,7 @@ export function compactItems(ctx, atoms, skip, fallback) {
   const items = [];
   let rows = [];
   const flush = () => {
-    if (rows.length) items.push({ t: "inline", key: `cmp-${rows[0].key}`, node: <CompactList model={model} rows={rows} /> });
+    if (rows.length) items.push({ t: "inline", key: `cmp-${rows[0].key}`, node: <CompactList rows={rows} /> });
     rows = [];
   };
   const rowOf = (p) => {
@@ -107,6 +107,7 @@ export function compactItems(ctx, atoms, skip, fallback) {
       label: spec.label,
       mark,
       head,
+      penalty: (Array.isArray(spec.selectors) ? spec.selectors : []).includes("armor_check"),
       value: text ?? "\u2014",
       terms: termsText(model, p),
     };
@@ -138,7 +139,7 @@ export function compactItems(ctx, atoms, skip, fallback) {
   return items;
 }
 
-function CompactList({ model, rows }) {
+function CompactList({ rows }) {
   const marked = rows.some((r) => r.mark);
   return (
     <ul className={cx("cmp", marked && "cmp--marked")}>
@@ -160,7 +161,17 @@ function CompactRow({ row }) {
       <span className="cmp__mark">
         <Mark mark={row.mark} />
       </span>
-      <span className="cmp__n">{row.label}</span>
+      <span className="cmp__n">
+        {row.label}
+        {row.penalty && (
+          <>
+            {" "}
+            <span role="img" aria-label="armor check penalty applies" title="armor check penalty applies">
+              a
+            </span>
+          </>
+        )}
+      </span>
       {row.value !== null && row.value !== undefined && (
         canOpen ? (
           <button type="button" className="cmp__v cmp__v--btn" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>

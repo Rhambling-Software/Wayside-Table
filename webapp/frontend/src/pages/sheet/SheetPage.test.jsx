@@ -72,6 +72,12 @@ const card = (title) => {
   if (!heading) throw new Error(`no card called ${title}`);
   return heading.closest(".csg");
 };
+/** A compact row by its label, and its terms read by pressing the value. */
+const crow = (scope, label) => within(scope).getByText(label, { exact: false, selector: ".cmp__n" }).closest("li");
+const terms = async (row) => {
+  await userEvent.click(within(row).getByRole("button", { name: /how it.s worked out/i }));
+  return row.querySelector(".cmp__terms")?.textContent ?? "";
+};
 const cardOf = async (title) => {
   await screen.findByRole("heading", { level: 2, name: new RegExp(`^${title}`) });
   return card(title);
@@ -110,7 +116,7 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
       ["Reflex", "+16", /master/i],
       ["Will", "+12", /expert/i],
     ]) {
-      const stat = within(defenses).getByText(save, { exact: false }).closest(".stat");
+      const stat = crow(defenses, save);
       expect(stat).toHaveTextContent(bonus);
       expect(stat).toHaveTextContent(rank);
     }
@@ -134,18 +140,18 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
 
   it("gives perception and the class DC their figures, and the skills and lores a list", async () => {
     open();
-    const perception = (await screen.findByText("Perception", { exact: false, selector: ".stat > span" })).closest(".stat");
+    const perception = crow(await cardOf("Perception"), "Perception");
     expect(perception).toHaveTextContent("+12");
-    expect(screen.getByText("Class DC", { exact: false, selector: ".stat > span" }).closest(".stat")).toHaveTextContent("22");
+    expect(crow(card("Class DC"), "Class DC")).toHaveTextContent("22");
     const skills = card("Skills");
-    const row = (name) => within(skills).getByText(name, { exact: false, selector: ".n" }).closest("li");
+    const row = (name) => within(skills).getByText(name, { exact: false, selector: ".cmp__n" }).closest("li");
     expect(row("Acrobatics")).toHaveTextContent("+16");
     expect(row("Acrobatics")).toHaveTextContent(/master/i);
     expect(row("Arcana")).toHaveTextContent("+1");
     expect(row("Sailing Lore")).toHaveTextContent("+9");
     // The armor-check penalty is marked where it applies, and named.
     expect(within(row("Acrobatics")).getByRole("img", { name: "armor check penalty applies" })).toBeInTheDocument();
-    expect(within(row("Arcana")).queryByRole("img")).toBeNull();
+    expect(within(row("Arcana")).queryByRole("img", { name: "armor check penalty applies" })).toBeNull();
   });
 
   it("lists the strikes from the inventory, with the arithmetic and where each came from", async () => {
@@ -483,8 +489,8 @@ describe("a condition on the sheet", () => {
   it("shows the status penalty among the terms of the figure it changes", async () => {
     serve({ with: buildSheet("pf2e", "ossian-vale-frightened-off-guard") });
     open();
-    const reflex = (await screen.findByText("Reflex", { exact: false, selector: ".stat > span" })).closest(".stat");
-    expect(reflex).toHaveTextContent(/Frightened/);
+    const reflex = crow(await cardOf("Saving throws"), "Reflex");
+    expect(await terms(reflex)).toMatch(/Frightened/);
     const ac = within(card("Defenses")).getByText("Armor Class").closest(".stat");
     expect(ac).toHaveTextContent(/circumstance|Off-guard/i);
   });
@@ -516,11 +522,12 @@ describe("Tam Ridley, D&D 5e", () => {
     expect(str).toHaveTextContent("+3");
     expect(str).toHaveTextContent("16");
     expect(str).toHaveTextContent("+5");
-    expect(str).toHaveTextContent(/saving throw proficiency/i);
+    // The proficiency is the dot on the save's own row, not a row of its own.
+    expect(within(crow(str, "saving throw")).getByRole("img", { name: "Proficient" })).toBeInTheDocument();
     expect(str).toHaveTextContent("Athletics");
     const dex = card("Dexterity");
     expect(dex).toHaveTextContent("+1");
-    expect(dex).not.toHaveTextContent(/saving throw proficiency/i);
+    expect(within(crow(dex, "saving throw")).getByRole("img", { name: "Not proficient" })).toBeInTheDocument();
     expect(dex).toHaveTextContent("Stealth");
     const cha = card("Charisma");
     expect(cha).toHaveTextContent("−1");
@@ -549,7 +556,7 @@ describe("Tam Ridley, D&D 5e", () => {
     expect(within(combat).getByRole("group", { name: "Hit Point Dice" })).toHaveTextContent("/ 3");
     expect(within(combat).getByLabelText("Death save successes, 0 of 3")).toBeInTheDocument();
     const basics = card("Proficiency & movement");
-    expect(within(basics).getByText("Proficiency Bonus", { exact: false, selector: ".stat > span" }).closest(".stat")).toHaveTextContent("+2");
+    expect(crow(basics, "Proficiency Bonus")).toHaveTextContent("+2");
   });
 
   it("says each term's figure once, not in the label and again beside it", async () => {
@@ -558,9 +565,10 @@ describe("Tam Ridley, D&D 5e", () => {
     const ac = within(combat).getByText("Armor Class").closest(".stat");
     expect(ac).toHaveTextContent("Chain mail 16 + Shield 2");
     expect(ac.textContent).not.toMatch(/16\s*16|2\s*2\b/);
-    const init = within(card("Proficiency & movement")).getByText("Initiative").closest(".stat");
-    expect(init).toHaveTextContent("Dex 1");
-    expect(init.textContent).not.toMatch(/Dex 1\s*1/);
+    const init = crow(card("Proficiency & movement"), "Initiative");
+    const said = await terms(init);
+    expect(said).toContain("Dex 1");
+    expect(said).not.toMatch(/Dex 1\s*1/);
   });
 
   it("draws each skill under its ability, and the passive score in the strip", async () => {
