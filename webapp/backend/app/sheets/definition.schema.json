@@ -2974,7 +2974,11 @@
                 "ability",
                 "ruled",
                 "toggle",
-                "checks"
+                "checks",
+                "stats",
+                "slots",
+                "spells",
+                "attune"
               ],
               "type": "string"
             },
