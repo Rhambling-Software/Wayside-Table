@@ -7,7 +7,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { SheetPageBody, sheetBands } from "./SheetBody.jsx";
+import { SheetPageBody, paperBands, sheetBands } from "./SheetBody.jsx";
 import { makeModel } from "./model.js";
 import { buildSheet, loadDefinition } from "./sheetFixtures.js";
 
@@ -228,5 +228,23 @@ describe("stat boxes on a paper page (#1513)", () => {
     expect(container.querySelector(".cmp")).not.toBeNull();
     const flow = draw({ page: "Flow", id: "f", groups: [{ title: "Flow", style: "box", blocks: blocks("speed") }] });
     expect(flow.container.querySelector(".bx")).toBeNull();
+  });
+});
+
+describe("a paper page with no rows stacks each column on its own (#1513)", () => {
+  const at = (gi, col, span) => ({ gi, group: { area: col ? { col, span } : undefined } });
+  const shape = (bands) => bands.map((b) => b.stacks.map((s) => `${s.col}/${s.span}:${s.items.map((p) => p.gi).join(",")}`));
+
+  it("stacks groups of the same column, and puts a band across the page between", () => {
+    const bands = paperBands([at(0, 1, 5), at(1, 6, 7), at(2), at(3, 1, 3), at(4, 1, 3), at(5, 4, 3), at(6, 7, 6), at(7, 1, 3)], 12);
+    expect(shape(bands)).toEqual([["1/5:0", "6/7:1"], ["1/12:2"], ["1/3:3,4,7", "4/3:5", "7/6:6"]]);
+  });
+
+  it("starts a new band when a group's columns overlap another stack's", () => {
+    expect(shape(paperBands([at(0, 1, 4), at(1, 1, 6)], 12))).toEqual([["1/4:0"], ["1/6:1"]]);
+  });
+
+  it("leaves a page that places its groups by row to the plain grid", () => {
+    expect(paperBands([{ gi: 0, group: { area: { col: 1, span: 4, row: 1 } } }], 12)).toBeNull();
   });
 });

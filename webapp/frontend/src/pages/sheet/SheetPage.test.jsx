@@ -543,7 +543,7 @@ describe("Tam Ridley, D&D 5e", () => {
     for (const name of ["Strength", "Dexterity", "Constitution"]) expect(cell(name)).toBe("1 / span 3");
     for (const name of ["Intelligence", "Wisdom", "Charisma"]) expect(cell(name)).toBe("4 / span 3");
     expect(cell("Weapons & Damage Cantrips")).toBe("7 / span 6");
-    expect(cell("Feats")).toBe("10 / span 3");
+    expect(cell("Feats")).toBe("7 / span 6");
   });
 
   it("draws armor class, hit points, hit dice and death saves", async () => {
