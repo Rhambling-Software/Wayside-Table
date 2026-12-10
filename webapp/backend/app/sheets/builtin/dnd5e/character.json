@@ -862,8 +862,7 @@
               {"field": "class"},
               {"field": "species"},
               {"field": "level"},
-              {"field": "xp.current"},
-              {"field": "xp.next"}
+              {"field": "xp.current", "label": "XP"}
             ]
           },
           {
@@ -898,7 +897,7 @@
             ]
           },
           {
-            "title": "Strength", "style": "compact", "area": {"col": 1, "span": 2, "row": 3},
+            "title": "Strength", "style": "compact", "area": {"col": 1, "span": 3, "row": 3},
             "blocks": [
               {"field": "abilities.str.mod", "label": "Modifier"},
               {"field": "abilities.str.score", "label": "Score"},
@@ -909,7 +908,7 @@
             ]
           },
           {
-            "title": "Dexterity", "style": "compact", "area": {"col": 1, "span": 2, "row": 4},
+            "title": "Dexterity", "style": "compact", "area": {"col": 1, "span": 3, "row": 4},
             "blocks": [
               {"field": "abilities.dex.mod", "label": "Modifier"},
               {"field": "abilities.dex.score", "label": "Score"},
@@ -924,7 +923,7 @@
             ]
           },
           {
-            "title": "Constitution", "style": "compact", "area": {"col": 1, "span": 2, "row": 5},
+            "title": "Constitution", "style": "compact", "area": {"col": 1, "span": 3, "row": 5},
             "blocks": [
               {"field": "abilities.con.mod", "label": "Modifier"},
               {"field": "abilities.con.score", "label": "Score"},
@@ -933,13 +932,7 @@
             ]
           },
           {
-            "title": "Heroic Inspiration", "style": "compact", "area": {"col": 1, "span": 2, "row": 6},
-            "blocks": [
-              {"field": "heroic_inspiration", "label": "Heroic Inspiration"}
-            ]
-          },
-          {
-            "title": "Intelligence", "style": "compact", "area": {"col": 3, "span": 2, "row": 3},
+            "title": "Intelligence", "style": "compact", "area": {"col": 4, "span": 3, "row": 3},
             "blocks": [
               {"field": "abilities.int.mod", "label": "Modifier"},
               {"field": "abilities.int.score", "label": "Score"},
@@ -958,7 +951,7 @@
             ]
           },
           {
-            "title": "Wisdom", "style": "compact", "area": {"col": 3, "span": 2, "row": 4},
+            "title": "Wisdom", "style": "compact", "area": {"col": 4, "span": 3, "row": 4},
             "blocks": [
               {"field": "abilities.wis.mod", "label": "Modifier"},
               {"field": "abilities.wis.score", "label": "Score"},
@@ -977,7 +970,7 @@
             ]
           },
           {
-            "title": "Charisma", "style": "compact", "area": {"col": 3, "span": 2, "row": 5},
+            "title": "Charisma", "style": "compact", "area": {"col": 4, "span": 3, "row": 5},
             "blocks": [
               {"field": "abilities.cha.mod", "label": "Modifier"},
               {"field": "abilities.cha.score", "label": "Score"},
@@ -994,7 +987,13 @@
             ]
           },
           {
-            "title": "Equipment Training & Proficiencies", "area": {"col": 1, "span": 4, "row": 7},
+            "title": "Heroic Inspiration", "style": "compact", "area": {"col": 1, "span": 3, "row": 6},
+            "blocks": [
+              {"field": "heroic_inspiration", "label": "Heroic Inspiration"}
+            ]
+          },
+          {
+            "title": "Equipment Training & Proficiencies", "style": "compact", "area": {"col": 4, "span": 3, "row": 6},
             "blocks": [
               {"field": "armor_training", "label": "Armor Training"},
               {"field": "weapon_training", "label": "Weapons"},
@@ -1002,25 +1001,25 @@
             ]
           },
           {
-            "title": "Weapons & Damage Cantrips", "area": {"col": 5, "span": 8, "row": 3},
+            "title": "Weapons & Damage Cantrips", "area": {"col": 7, "span": 6, "row": 3},
             "blocks": [
               {"field": "attacks"}
             ]
           },
           {
-            "title": "Class Features", "area": {"col": 5, "span": 4, "row": 4, "rows": 4},
+            "title": "Class Features", "area": {"col": 7, "span": 3, "row": 4, "rows": 3},
             "blocks": [
               {"field": "features"}
             ]
           },
           {
-            "title": "Feats", "area": {"col": 9, "span": 4, "row": 4, "rows": 2},
+            "title": "Feats", "area": {"col": 10, "span": 3, "row": 4},
             "blocks": [
               {"field": "feats"}
             ]
           },
           {
-            "title": "Limited uses", "area": {"col": 9, "span": 4, "row": 6, "rows": 2},
+            "title": "Limited uses", "area": {"col": 10, "span": 3, "row": 5, "rows": 2},
             "blocks": [
               {"field": "limited_uses"}
             ]
@@ -1074,13 +1073,13 @@
             ]
           },
           {
-            "title": "Alignment", "area": {"col": 9, "span": 4, "row": 4},
+            "title": "Alignment", "style": "compact", "area": {"col": 9, "span": 4, "row": 4},
             "blocks": [
               {"field": "alignment"}
             ]
           },
           {
-            "title": "Languages", "area": {"col": 9, "span": 4, "row": 5},
+            "title": "Languages", "style": "compact", "area": {"col": 9, "span": 4, "row": 5},
             "blocks": [
               {"field": "languages"}
             ]
@@ -1265,7 +1264,7 @@
               ]
             },
             {
-              "title": "Other Proficiencies & Languages", "area": {"col": 1, "span": 4, "row": 9},
+              "title": "Other Proficiencies & Languages", "style": "compact", "area": {"col": 1, "span": 4, "row": 9},
               "blocks": [
                 {"field": "armor_training", "label": "Armor"},
                 {"field": "weapon_training", "label": "Weapons"},

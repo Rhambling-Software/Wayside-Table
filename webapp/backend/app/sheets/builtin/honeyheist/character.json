@@ -117,7 +117,7 @@
         "layout": "paper",
         "groups": [
           {
-            "title": "Character", "area": {"col": 1, "span": 8, "row": 1},
+            "title": "Character", "style": "boxes", "area": {"col": 1, "span": 8, "row": 1},
             "blocks": [
               {"field": "name"},
               {"field": "descriptor"},

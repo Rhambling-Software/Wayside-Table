@@ -518,11 +518,15 @@ export function renderGroup(outer, group, gi) {
   // Every field of this group was withheld from this reader: no card, no
   // reminder line that belonged to it.
   if (nothingLeft) return [];
+  // A paper "boxes" group of coins (5e Coins, PF2e Wealth) draws each coin in
+  // its own box, as the sheet does, rather than as the foot's "Wealth" line.
+  const boxed = ctx.paper && group.style === "boxes";
+  const footy = (a) => !boxed && isFoot(a);
   const footPrefixes = ctx.sheetLayout
-    ? new Set(atoms.filter(isFoot).map((a) => (a.t === "field" ? a.path.split(".")[0] : a.prefix)))
+    ? new Set(atoms.filter(footy).map((a) => (a.t === "field" ? a.path.split(".")[0] : a.prefix)))
     : null;
-  const foot = atoms.some(isFoot) ? footOf(model, footPrefixes) : { hint: null, foot: "", encumbered: false };
-  const rest = atoms.filter((a) => !isFoot(a));
+  const foot = atoms.some(footy) ? footOf(model, footPrefixes) : { hint: null, foot: "", encumbered: false };
+  const rest = atoms.filter((a) => !footy(a));
   // `compact: true` is the older spelling of `style: "compact"`.
   const style = ctx.sheetLayout && !ctx.ed ? (group.style ?? (group.compact ? "compact" : "default")) : "default";
   const compact = style !== "default";

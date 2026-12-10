@@ -147,6 +147,14 @@ export function compactItems(ctx, atoms, skip, fallback, style = "compact", titl
     }
   });
   flush();
+  // A box holding one figure named like the box ("Languages" in Languages)
+  // says the name once, in its title.
+  if (title && items.length === 1) {
+    const only = items[0].node?.props?.rows;
+    if (only?.length === 1 && String(only[0].label ?? "").trim().toLowerCase() === String(title).trim().toLowerCase()) {
+      if (style === "compact") only[0].named = true;
+    }
+  }
   if (style === "compact" && both) return headTile(items);
   return items;
 }
@@ -208,8 +216,11 @@ function Box({ row, score }) {
   const override = row.terms?.override;
   const canOpen = Boolean(terms || override);
   const value = row.value ?? "\u2014";
+  // A word or a name ("Wren Test", "Medium") is written smaller than a figure,
+  // and its box is wider, as on the paper banner.
+  const texty = !/^[+\-\u2212]?\d/.test(String(value)) && value !== "\u2014";
   return (
-    <div className="bx" role="group" aria-label={row.label}>
+    <div className={cx("bx", texty && "bx--text")} role="group" aria-label={row.label}>
       {canOpen ? (
         <button type="button" className="bx__v bx__v--btn" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
           {value}
@@ -262,12 +273,12 @@ function CompactRow({ row }) {
       <span className="cmp__mark">
         <Mark mark={row.mark} />
       </span>
-      <span className="cmp__n">
+      <span className={cx("cmp__n", row.named && "sr-only")}>
         {row.label}
         {row.penalty && (
           <>
             {" "}
-            <span role="img" aria-label="armor check penalty applies" title="armor check penalty applies">
+            <span className="cmp__acp" role="img" aria-label="armor check penalty applies" title="armor check penalty applies">
               a
             </span>
           </>

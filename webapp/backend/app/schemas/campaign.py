@@ -510,6 +510,9 @@ class CampaignSummary(BaseModel):
     # In the summary as well as the detail response (#727): the dashboard's
     # campaign card wants to say what this is without a second request.
     is_one_shot: bool = False
+    # Which D&D 5e rules the campaign plays (D371): a character sheet reads it
+    # from this list to draw the 2014 or the 2024 paper sheet (#1513).
+    dnd5e_rules: str = "2024"
     created_at: datetime
     my_role: MemberRole
     # Relative to the caller, as on the detail response (#644, D93). The owner

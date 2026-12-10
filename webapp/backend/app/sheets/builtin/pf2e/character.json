@@ -1346,14 +1346,14 @@
             ]
           },
           {
-            "title": "Perception", "style": "compact", "area": {"col": 5, "span": 4, "row": 4},
+            "title": "Perception", "style": "compact", "area": {"col": 5, "span": 3, "row": 4},
             "blocks": [
               {"field": "perception.total"},
               {"field": "senses"}
             ]
           },
           {
-            "title": "Class DC", "style": "compact", "area": {"col": 9, "span": 2, "row": 4},
+            "title": "Class DC", "style": "compact", "area": {"col": 8, "span": 3, "row": 4},
             "blocks": [
               {"field": "class.key_attribute"},
               {"field": "class_dc.total"}
@@ -1384,7 +1384,7 @@
             ]
           },
           {
-            "title": "Languages", "area": {"col": 5, "span": 8, "row": 7},
+            "title": "Languages", "style": "compact", "area": {"col": 5, "span": 8, "row": 7},
             "blocks": [
               {"field": "languages"}
             ]

@@ -56,6 +56,10 @@ async def test_the_gm_sets_the_rules_and_a_bad_value_is_refused(
     resp = await gm_client.patch(url, json={"dnd5e_rules": "2014"})
     assert resp.status_code == 200, resp.text
     assert resp.json()["dnd5e_rules"] == "2014"
+    # The campaign list says so too: a character sheet reads the rules there
+    # to draw the 2014 paper sheet (#1513).
+    listed = (await gm_client.get("/api/campaigns")).json()
+    assert next(c for c in listed if c["id"] == str(dnd5e_campaign.id))["dnd5e_rules"] == "2014"
 
     for bad in ("1983", None):
         resp = await gm_client.patch(url, json={"dnd5e_rules": bad})
