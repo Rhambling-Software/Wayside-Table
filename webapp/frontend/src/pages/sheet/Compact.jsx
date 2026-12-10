@@ -1,0 +1,185 @@
+/**
+ * A compact group on a "sheet" page (#1513): one tight row per figure, the
+ * label on the left and the value on the right, as on the printed sheet. A
+ * skill's (or save's) proficiency is the dot at the start of its own row, not
+ * a row of its own. Where a figure has a derivation, the value is a button
+ * that opens it beneath the row.
+ */
+
+import { useId, useState } from "react";
+import { RankPips, cx } from "../../ui/index.js";
+import { figure, words } from "./Fields.jsx";
+import { derivationProps, signed } from "./model.js";
+
+const NOT_ROW = new Set(["resource", "track", "richtext", "rows", "derived_rows", "entries"]);
+
+const capital = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+/** A dot, filled when proficient (ringed for a second step), named for a screen reader. */
+function ProfDot({ name, level }) {
+  return <span className={cx("cmp__dot", level > 0 && "on", level > 1 && "x2")} role="img" aria-label={name} />;
+}
+
+/** The mark that starts a row: a dot for a short scale or a yes/no, the pips for a long scale. */
+function Mark({ mark }) {
+  if (!mark) return null;
+  if (mark.long) return <RankPips value={mark.value} scale={mark.scale} />;
+  return <ProfDot name={mark.name} level={mark.value} />;
+}
+
+function markOfRank(model, path) {
+  const rank = model.rankOf(path);
+  if (!rank) return null;
+  if (rank.scale.length > 3) return { long: true, value: rank.value, scale: rank.scale };
+  const at = Math.min(rank.value, rank.scale.length - 1);
+  return { value: at, name: at === 0 ? "Not proficient" : capital(rank.scale[at]) };
+}
+
+function markOfBool(model, path) {
+  const on = model.value(path) === true;
+  return { value: on ? 1 : 0, name: on ? "Proficient" : "Not proficient" };
+}
+
+/** The proficiency field that belongs to a total: its rank sibling, or `<ability>.save_prof` for `<ability>.save`. */
+function profPathOf(model, path) {
+  const rank = model.rankSibling(path);
+  if (rank) return rank;
+  if (path.endsWith(".save")) {
+    const p = `${path}_prof`;
+    if (model.spec(p)?.type === "bool") return p;
+  }
+  return null;
+}
+
+function termsText(model, path) {
+  const d = derivationProps(model.derivation(path));
+  if (!d) return { text: "", override: undefined };
+  const parts = [...d.terms, ...d.modifiers].map((t) => {
+    const label = String(t.label ?? "").trim();
+    const value = typeof t.value === "number" && t.value < 0 ? `−${Math.abs(t.value)}` : String(t.value);
+    return label && label !== value ? `${label} ${value}` : value;
+  });
+  return { text: parts.join(" + "), override: d.override };
+}
+
+/**
+ * The rows of a compact group, from the atoms it holds. Returns the list of
+ * items the group draws: runs of rows are one list, and anything that is not a
+ * figure (a table, a pool) is left to `fallback`.
+ */
+export function compactItems(ctx, atoms, skip, fallback) {
+  const { model } = ctx;
+  const paths = atoms.flatMap((a) => (a.t === "field" ? [a.path] : a.t === "glob" ? a.paths : []));
+  const inGroup = new Set(paths);
+  const hidden = new Set();
+  for (const p of paths) {
+    const prof = profPathOf(model, p);
+    if (prof && inGroup.has(prof)) hidden.add(prof);
+  }
+  const both = paths.some((p) => p.endsWith(".score")) && paths.some((p) => p.endsWith(".mod"));
+  const items = [];
+  let rows = [];
+  const flush = () => {
+    if (rows.length) items.push({ t: "inline", key: `cmp-${rows[0].key}`, node: <CompactList model={model} rows={rows} /> });
+    rows = [];
+  };
+  const rowOf = (p) => {
+    const spec = model.spec(p);
+    if (!spec || model.absent.has(p) || skip.has(p) || hidden.has(p)) return null;
+    if (NOT_ROW.has(spec.type)) return undefined;
+    const raw = model.value(p);
+    const head = both && (p.endsWith(".score") || p.endsWith(".mod"));
+    if (spec.type === "rank") {
+      const mark = markOfRank(model, p);
+      return mark ? { key: p, label: spec.label, mark, value: null } : null;
+    }
+    if (spec.type === "bool") return { key: p, label: spec.label, mark: markOfBool(model, p), value: null };
+    if (spec.type === "computed" && (raw === undefined || raw === null || typeof raw === "object")) return null;
+    const prof = profPathOf(model, p);
+    let mark = null;
+    if (prof && !model.absent.has(prof) && !model.withheld.has(prof)) {
+      mark = model.spec(prof).type === "bool" ? markOfBool(model, prof) : markOfRank(model, prof);
+    }
+    const text =
+      typeof raw === "number" ? `${figure(p, spec, raw)}${spec.unit ? ` ${spec.unit}` : ""}` : words(spec, raw);
+    return {
+      key: p,
+      label: spec.label,
+      mark,
+      head,
+      value: text ?? "\u2014",
+      terms: termsText(model, p),
+    };
+  };
+  atoms.forEach((a, i) => {
+    if (a.t === "text") {
+      flush();
+      items.push(...fallback(a, i));
+      return;
+    }
+    const ps = a.t === "field" ? [a.path] : a.paths;
+    for (const p of ps) {
+      const spec = model.spec(p);
+      if (spec?.type === "derived_rows" && Array.isArray(model.value(p)) && spec.columns && Object.keys(spec.columns).length === 2 && "name" in spec.columns && "value" in spec.columns) {
+        for (const [n, r] of model.value(p).entries()) {
+          rows.push({ key: `${p}-${n}`, label: r.name, mark: null, value: typeof r.value === "number" ? signed(r.value) : String(r.value ?? "—") });
+        }
+        continue;
+      }
+      const row = rowOf(p);
+      if (row === null) continue;
+      if (row === undefined) {
+        flush();
+        items.push(...fallback({ t: "field", path: p }, i));
+      } else rows.push(row);
+    }
+  });
+  flush();
+  return items;
+}
+
+function CompactList({ model, rows }) {
+  const marked = rows.some((r) => r.mark);
+  return (
+    <ul className={cx("cmp", marked && "cmp--marked")}>
+      {rows.map((r) => (
+        <CompactRow key={r.key} row={r} />
+      ))}
+    </ul>
+  );
+}
+
+function CompactRow({ row }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const terms = row.terms?.text ?? "";
+  const override = row.terms?.override;
+  const canOpen = Boolean(terms || override);
+  return (
+    <li className={cx("cmp__row", row.head && "cmp__row--head")}>
+      <span className="cmp__mark">
+        <Mark mark={row.mark} />
+      </span>
+      <span className="cmp__n">{row.label}</span>
+      {row.value !== null && row.value !== undefined && (
+        canOpen ? (
+          <button type="button" className="cmp__v cmp__v--btn" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+            {row.value}
+            <span className="sr-only">
+              {" "}
+              {row.label}, how it&rsquo;s worked out
+            </span>
+          </button>
+        ) : (
+          <span className="cmp__v">{row.value}</span>
+        )
+      )}
+      {canOpen && open && (
+        <span className="cmp__terms" id={id}>
+          {terms}
+          {override ? <span className="cmp__override"> {override}</span> : null}
+        </span>
+      )}
+    </li>
+  );
+}

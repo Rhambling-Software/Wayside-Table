@@ -2864,6 +2864,18 @@
           "default": null,
           "title": "Span"
         },
+        "compact": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Compact"
+        },
         "blocks": {
           "items": {
             "$ref": "#/$defs/SheetBlock"

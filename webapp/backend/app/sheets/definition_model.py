@@ -510,6 +510,9 @@ class SheetGroup(_Strict):
     #: (default 1). Neither means anything on a flow page.
     column: int | None = Field(default=None, ge=1, le=3)
     span: int | None = Field(default=None, ge=1, le=3)
+    #: A group of figures drawn as tight rows (label left, value right, the
+    #: proficiency a dot at the row's start) on a sheet page (#1513).
+    compact: bool | None = None
     blocks: list[SheetBlock] = Field(default_factory=list)
 
 

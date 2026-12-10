@@ -209,7 +209,8 @@
 }
 /* Skill and save ranks are the pips; the word is for a screen reader. */
 .charsheet .skl .rank__word,
-.charsheet .stat .rank__word {
+.charsheet .stat .rank__word,
+.charsheet .cmp .rank__word {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1187,4 +1188,88 @@
 .cs-foundry__diff {
   margin: 0;
   padding-inline-start: 1.25rem;
+}
+
+/* A compact group on a sheet page (#1513): a tight row per figure, label left, value right. */
+.charsheet .csg--compact {
+  gap: var(--sp-1);
+}
+.charsheet .cmp {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  font-size: var(--step--1);
+}
+.charsheet .cmp__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--sp-2);
+  padding: 0.2rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.charsheet .cmp__row:last-child {
+  border-bottom: 0;
+}
+.charsheet .cmp__mark {
+  display: none;
+  flex: none;
+  min-width: 0.75rem;
+  align-self: center;
+}
+.charsheet .cmp--marked .cmp__mark {
+  display: inline-flex;
+}
+.charsheet .cmp__n {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--ink-soft);
+}
+.charsheet .cmp__v {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.charsheet .cmp__v--btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0.15rem 0.25rem;
+  margin: -0.15rem -0.25rem;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+  border-radius: var(--r-1, 0.25rem);
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+.charsheet .cmp__row--head .cmp__n,
+.charsheet .cmp__row--head .cmp__v {
+  color: var(--ink);
+  font: 700 var(--step-0) / 1.2 var(--serif);
+}
+.charsheet .cmp__terms {
+  flex-basis: 100%;
+  color: var(--ink-faint);
+  font-size: var(--step--1);
+}
+.charsheet .cmp__dot {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  box-sizing: border-box;
+  border: 1.5px solid var(--ink-soft);
+  border-radius: 50%;
+  background: transparent;
+}
+.charsheet .cmp__dot.on {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.charsheet .cmp__dot.x2 {
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink);
+  margin: 0 0.2rem 0 0.1rem;
 }

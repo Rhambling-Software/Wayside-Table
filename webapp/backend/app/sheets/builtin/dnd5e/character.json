@@ -868,7 +868,7 @@
             ]
           },
           {
-            "title": "Proficiency & movement", "span": 3,
+            "title": "Proficiency & movement", "span": 3, "compact": true,
             "blocks": [
               {"field": "proficiency_bonus"},
               {"field": "initiative"},
@@ -877,7 +877,7 @@
             ]
           },
           {
-            "title": "Strength", "column": 1,
+            "title": "Strength", "column": 1, "compact": true,
             "blocks": [
               {"field": "abilities.str.score"},
               {"field": "abilities.str.mod"},
@@ -888,7 +888,7 @@
             ]
           },
           {
-            "title": "Dexterity", "column": 1,
+            "title": "Dexterity", "column": 1, "compact": true,
             "blocks": [
               {"field": "abilities.dex.score"},
               {"field": "abilities.dex.mod"},
@@ -903,7 +903,7 @@
             ]
           },
           {
-            "title": "Constitution", "column": 1,
+            "title": "Constitution", "column": 1, "compact": true,
             "blocks": [
               {"field": "abilities.con.score"},
               {"field": "abilities.con.mod"},
@@ -912,7 +912,7 @@
             ]
           },
           {
-            "title": "Intelligence", "column": 1,
+            "title": "Intelligence", "column": 1, "compact": true,
             "blocks": [
               {"field": "abilities.int.score"},
               {"field": "abilities.int.mod"},
@@ -931,7 +931,7 @@
             ]
           },
           {
-            "title": "Wisdom", "column": 1,
+            "title": "Wisdom", "column": 1, "compact": true,
             "blocks": [
               {"field": "abilities.wis.score"},
               {"field": "abilities.wis.mod"},
@@ -950,7 +950,7 @@
             ]
           },
           {
-            "title": "Charisma", "column": 1,
+            "title": "Charisma", "column": 1, "compact": true,
             "blocks": [
               {"field": "abilities.cha.score"},
               {"field": "abilities.cha.mod"},

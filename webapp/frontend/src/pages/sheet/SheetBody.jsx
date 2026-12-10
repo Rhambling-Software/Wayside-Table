@@ -48,6 +48,7 @@ import {
 import { firstName } from "../discussions/talk.js";
 import { GroupAudience, GroupLock, RowsEditor, SourceField, isEditable } from "./EditFields.jsx";
 import { EntriesEditor } from "./EntriesEditor.jsx";
+import { compactItems } from "./Compact.jsx";
 import { Conditions, SpellList, focusPool, slotPool } from "./Hot.jsx";
 import { grouped, isSignedSpec, plain } from "./model.js";
 import { hotColumns } from "./hot.js";
@@ -131,24 +132,27 @@ function buildRuns(model, atoms) {
 
 /* ── The line under an inventory: Bulk, wealth, invested ──────────────────── */
 
-function footOf(model) {
+function footOf(model, only = null) {
   const v = (p) => model.value(p);
   const num = (n) => typeof n === "number";
+  // On a sheet page each group says only what its own fields are (the
+  // Inventory its bulk, the Currency its wealth); `only` is those prefixes.
+  const has = (...names) => !only || names.some((n) => only.has(n));
   let hint = null;
-  if (num(v("bulk.total")) && num(v("bulk.encumbered_at")) && num(v("bulk.max"))) {
+  if (has("bulk", "carrying") && num(v("bulk.total")) && num(v("bulk.encumbered_at")) && num(v("bulk.max"))) {
     hint = `Bulk ${plain(v("bulk.total"))} · encumbered at ${plain(v("bulk.encumbered_at"))}, max ${plain(v("bulk.max"))}`;
-  } else if (num(v("carrying.weight")) && num(v("carrying.capacity"))) {
+  } else if (has("bulk", "carrying") && num(v("carrying.weight")) && num(v("carrying.capacity"))) {
     hint = `Carrying ${plain(v("carrying.weight"))} of ${plain(v("carrying.capacity"))}`;
   }
   const parts = [];
   const coins = ["pp", "gp", "ep", "sp", "cp"]
     .map((d) => [d, v(`wealth.${d}`) ?? v(`coins.${d}`)])
-    .filter(([, n]) => num(n) && n > 0);
+    .filter(([, n]) => has("wealth", "coins") && num(n) && n > 0);
   if (coins.length) parts.push(`Wealth ${coins.map(([d, n]) => `${grouped(n)} ${d}`).join(", ")}`);
-  if (num(v("invested.count")) && num(v("invested.max"))) {
+  if (has("invested") && num(v("invested.count")) && num(v("invested.max"))) {
     parts.push(`invested ${v("invested.count")} of ${v("invested.max")}`);
   }
-  const encumbered = v("bulk.encumbered") === true;
+  const encumbered = has("bulk") && v("bulk.encumbered") === true;
   return { hint, foot: parts.join(" · "), encumbered };
 }
 
@@ -283,7 +287,14 @@ function fieldItems(ctx, path) {
       return raw === true ? [{ t: "inline", key: path, node: <Chip>{spec.label}</Chip> }] : [];
     default: {
       const text = words(spec, raw);
-      if (text === null) return [];
+      if (text === null) {
+        // A blank box on the paper sheet: the label with a dash. Lists have no box, so no dash.
+        const scalar = !Array.isArray(raw) && spec.type !== "tags";
+        if (ctx.sheetLayout && !ed && scalar) {
+          return [{ t: "line", key: path, style: TEXTY.has(spec.type) ? "text" : "rem", label: spec.label, text: "\u2014" }];
+        }
+        return [];
+      }
       const unit = typeof raw === "number" && !spec.unit ? unitOf(model, path) : null;
       return [{ t: "line", key: path, style: TEXTY.has(spec.type) ? "text" : "rem", label: spec.label, text: unit ? `${text} ${unit}` : text }];
     }
@@ -507,9 +518,17 @@ export function renderGroup(outer, group, gi) {
   // Every field of this group was withheld from this reader: no card, no
   // reminder line that belonged to it.
   if (nothingLeft) return [];
-  const foot = atoms.some(isFoot) ? footOf(model) : { hint: null, foot: "", encumbered: false };
+  const footPrefixes = ctx.sheetLayout
+    ? new Set(atoms.filter(isFoot).map((a) => (a.t === "field" ? a.path.split(".")[0] : a.prefix)))
+    : null;
+  const foot = atoms.some(isFoot) ? footOf(model, footPrefixes) : { hint: null, foot: "", encumbered: false };
   const rest = atoms.filter((a) => !isFoot(a));
-  const items = pipRows(paragraphs(buildRuns(model, rest).flatMap((run, i) => runItems(ctx, run, i)), group.title));
+  const compact = Boolean(ctx.sheetLayout && !ctx.ed && group.compact);
+  const skip = new Set(HEADER_FIELDS);
+  const drawn = compact
+    ? compactItems(ctx, rest, skip, (atom, i) => buildRuns(model, [atom]).flatMap((run) => runItems(ctx, run, i)))
+    : buildRuns(model, rest).flatMap((run, i) => runItems(ctx, run, i));
+  const items = pipRows(paragraphs(drawn, group.title));
   // Conditions sit with the hit points (the drawing's phone still): the group
   // that holds the sheet's first pool.
   if (ctx.primary && atoms.some((a) => a.t === "field" && a.path === ctx.primary)) {
@@ -545,6 +564,7 @@ export function renderGroup(outer, group, gi) {
           wide && "csg--wide",
           inline.some((it) => it.actions) && "csg--actions",
           ctx.sheetLayout && (group.span ?? 1) > 1 && "csg--strip",
+          compact && "csg--compact",
         )}
       >
         <h2 className="csg__t">

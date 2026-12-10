@@ -411,6 +411,12 @@
       "expr": "if(@armor.category == \"heavy\", @proficiency.heavy.rank, if(@armor.category == \"medium\", @proficiency.medium.rank, if(@armor.category == \"light\", @proficiency.light.rank, @proficiency.unarmored.rank)))",
       "group": "defenses"
     },
+    "armor.proficiency": {
+      "type": "computed",
+      "label": "Armor proficiency",
+      "expr": "rank_name(@armor.rank, \"pf2e\")",
+      "group": "defenses"
+    },
     "armor.item": {
       "type": "computed",
       "label": "Armor item bonus",
@@ -1277,13 +1283,13 @@
         "columns": 3,
         "groups": [
           {"title": "Character", "span": 3, "blocks": [{"field": "name"}, {"field": "ancestry"}, {"field": "heritage"}, {"field": "background"}, {"field": "class"}, {"field": "class.subclass"}, {"field": "level"}, {"field": "xp.current"}, {"field": "xp.next"}, {"field": "size"}, {"field": "traits"}, {"field": "deity"}]},
-          {"title": "Defenses", "span": 3, "blocks": [{"field": "ac"}, {"field": "armor.rank"}, {"field": "shield.hardness"}, {"field": "shield.hp"}, {"field": "shield.bt"}, {"field": "hp"}, {"field": "dying"}, {"field": "wounded"}, {"field": "hero"}, {"text": "1 Hero Point at the start of each session; spend all to avoid death."}, {"field": "resistances"}, {"field": "weaknesses"}]},
-          {"title": "Attributes", "column": 1, "blocks": [{"field": "abilities.*.mod", "layout": "row"}, {"text": "A modifier each; boosts above +4 are partial."}]},
-          {"title": "Saving throws", "column": 1, "blocks": [{"field": "saves.*.total", "layout": "row"}]},
-          {"title": "Perception", "column": 1, "blocks": [{"field": "perception.total"}, {"field": "senses"}]},
-          {"title": "Class DC", "column": 1, "blocks": [{"field": "class.key_attribute"}, {"field": "class_dc.total"}]},
-          {"title": "Speed", "column": 1, "blocks": [{"field": "speed.total"}]},
-          {"title": "Skills", "column": 2, "blocks": [{"field": "skills.*.total", "layout": "row"}, {"field": "lore_list"}]},
+          {"title": "Defenses", "span": 3, "blocks": [{"field": "ac"}, {"field": "armor.proficiency"}, {"field": "shield.hardness"}, {"field": "shield.hp"}, {"field": "shield.bt"}, {"field": "hp"}, {"field": "dying"}, {"field": "wounded"}, {"field": "hero"}, {"text": "1 Hero Point at the start of each session; spend all to avoid death."}, {"field": "resistances"}, {"field": "weaknesses"}]},
+          {"title": "Attributes", "column": 1, "compact": true, "blocks": [{"field": "abilities.*.mod", "layout": "row"}, {"text": "A modifier each; boosts above +4 are partial."}]},
+          {"title": "Saving throws", "column": 1, "compact": true, "blocks": [{"field": "saves.*.total", "layout": "row"}]},
+          {"title": "Perception", "column": 1, "compact": true, "blocks": [{"field": "perception.total"}, {"field": "senses"}]},
+          {"title": "Class DC", "column": 1, "compact": true, "blocks": [{"field": "class.key_attribute"}, {"field": "class_dc.total"}]},
+          {"title": "Speed", "column": 1, "compact": true, "blocks": [{"field": "speed.total"}]},
+          {"title": "Skills", "column": 2, "compact": true, "blocks": [{"field": "skills.*.total", "layout": "row"}, {"field": "lore_list"}]},
           {"title": "Strikes", "column": 3, "blocks": [{"field": "strikes"}]},
           {"title": "Armor worn", "column": 3, "blocks": [{"field": "armor.worn"}]},
           {"title": "Weapon & armor proficiencies", "column": 3, "blocks": [{"field": "proficiency.*.rank", "layout": "row"}]},
@@ -1296,10 +1302,10 @@
         "layout": "sheet",
         "columns": 3,
         "groups": [
-          {"title": "Feats", "span": 3, "blocks": [{"field": "feats"}]},
-          {"title": "Class features", "span": 3, "blocks": [{"field": "class_features"}]},
-          {"title": "Inventory", "span": 3, "blocks": [{"field": "inventory"}, {"field": "bulk.total"}, {"field": "bulk.encumbered_at"}, {"field": "bulk.max"}, {"field": "invested.count"}, {"field": "invested.max"}]},
-          {"title": "Currency", "span": 3, "blocks": [{"field": "wealth.pp"}, {"field": "wealth.gp"}, {"field": "wealth.sp"}, {"field": "wealth.cp"}]}
+          {"title": "Feats", "column": 1, "blocks": [{"field": "feats"}]},
+          {"title": "Class features", "column": 2, "blocks": [{"field": "class_features"}]},
+          {"title": "Inventory", "column": 3, "blocks": [{"field": "inventory"}, {"field": "bulk.total"}, {"field": "bulk.encumbered_at"}, {"field": "bulk.max"}, {"field": "invested.count"}, {"field": "invested.max"}]},
+          {"title": "Currency", "column": 3, "blocks": [{"field": "wealth.pp"}, {"field": "wealth.gp"}, {"field": "wealth.sp"}, {"field": "wealth.cp"}]}
         ]
       },
       {
