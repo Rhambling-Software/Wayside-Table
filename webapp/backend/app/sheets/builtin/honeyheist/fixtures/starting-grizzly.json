@@ -1,0 +1,24 @@
+{
+  "name": "Honey Heist: a new character starts at 3 and 3",
+  "description": "Both stats start at 3, the knack follows the kind, and no 'taken over' note shows.",
+  "definition": "honeyheist/character",
+  "data": {
+    "name": "Boris Pawlowski",
+    "descriptor": "Washed-up",
+    "kind": "Grizzly",
+    "role": "Muscle",
+    "hat": "A flat cap"
+  },
+  "expect": {
+    "values": {
+      "name": "Boris Pawlowski",
+      "knack": "Terrify",
+      "bear": 3,
+      "criminal": 3,
+      "stat_total": 6
+    },
+    "absent": [
+      "tipping"
+    ]
+  }
+}

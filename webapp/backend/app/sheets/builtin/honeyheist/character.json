@@ -1,0 +1,184 @@
+{
+  "sheet": {
+    "id": "honeyheist-character",
+    "system": "honeyheist",
+    "entity_kind": "character",
+    "version": 1,
+    "name": "Honey Heist character",
+    "licence": {
+      "id": "unstated",
+      "name": "No licence stated",
+      "url": "https://gshowitt.itch.io/honey-heist",
+      "notice": "Honey Heist by Grant Howitt (https://gshowitt.itch.io/honey-heist). Quest Board ships none of its text: this sheet holds only your own entries, and the labels and reminders are written for Quest Board."
+    }
+  },
+  "tables": {
+    "knacks": {
+      "Grizzly": "Terrify",
+      "Polar": "Swim",
+      "Panda": "Eat anything that looks even a little like bamboo",
+      "Black": "Climb",
+      "Sun": "Sense honey",
+      "Honey badger": "Cause chaos"
+    }
+  },
+  "fields": {
+    "name": {
+      "type": "str",
+      "label": "Name",
+      "max_length": 200,
+      "required": true
+    },
+    "descriptor": {
+      "type": "enum",
+      "label": "Descriptor",
+      "choices": [
+        "Rookie",
+        "Washed-up",
+        "Retired",
+        "Unhinged",
+        "Slick",
+        "Incompetent"
+      ]
+    },
+    "kind": {
+      "type": "enum",
+      "label": "Kind of bear",
+      "choices": [
+        "Grizzly",
+        "Polar",
+        "Panda",
+        "Black",
+        "Sun",
+        "Honey badger"
+      ]
+    },
+    "knack": {
+      "type": "computed",
+      "label": "Bear knack",
+      "expr": "lookup(\"knacks\", @kind)"
+    },
+    "role": {
+      "type": "enum",
+      "label": "Role in the heist",
+      "choices": [
+        "Muscle",
+        "Brains",
+        "Driver",
+        "Hacker",
+        "Face",
+        "Thief"
+      ]
+    },
+    "hat": {
+      "type": "str",
+      "label": "Hat",
+      "max_length": 200
+    },
+    "bear": {
+      "type": "int",
+      "label": "Bear",
+      "min": 0,
+      "max": 6,
+      "default": 3,
+      "hint": "Bear and Criminal always add up to 6. Move a point from one to the other."
+    },
+    "criminal": {
+      "type": "computed",
+      "label": "Criminal",
+      "expr": "6 - @bear",
+      "derivation": [
+        "Total",
+        "Bear"
+      ]
+    },
+    "stat_total": {
+      "type": "computed",
+      "label": "Bear and Criminal together",
+      "expr": "@bear + @criminal"
+    },
+    "tipping": {
+      "type": "computed",
+      "label": "Which side has won",
+      "when": "@bear == 6 or @bear == 0",
+      "expr": "if(@bear == 6, \"Bear is at 6: your bear has fully taken over.\", \"Criminal is at 6: the criminal has fully taken over.\")"
+    },
+    "notes": {
+      "type": "richtext",
+      "label": "Notes",
+      "wiki_section": "Notes"
+    }
+  },
+  "views": {
+    "sheet": [
+      {
+        "page": "Sheet",
+        "id": "sheet",
+        "groups": [
+          {
+            "title": "Character",
+            "blocks": [
+              {
+                "field": "name"
+              },
+              {
+                "field": "descriptor"
+              },
+              {
+                "field": "kind"
+              },
+              {
+                "field": "knack"
+              },
+              {
+                "field": "role"
+              },
+              {
+                "field": "hat"
+              }
+            ]
+          },
+          {
+            "title": "Bear and Criminal",
+            "columns": 2,
+            "blocks": [
+              {
+                "field": "bear"
+              },
+              {
+                "field": "criminal"
+              },
+              {
+                "field": "tipping"
+              }
+            ]
+          },
+          {
+            "title": "Notes",
+            "blocks": [
+              {
+                "field": "notes"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "reminders": [
+    {
+      "title": "Bear and Criminal",
+      "text": "Each runs from 0 to 6 and the two always add up to 6. A point gained on one side is a point lost on the other."
+    },
+    {
+      "title": "At 6",
+      "text": "When either reaches 6, that side has fully taken over and this character's heist ends one way or the other."
+    }
+  ],
+  "imports": {
+    "generic": {
+      "name": "name",
+      "notes": "notes"
+    }
+  }
+}

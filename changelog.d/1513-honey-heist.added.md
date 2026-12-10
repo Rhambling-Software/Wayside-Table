@@ -1,0 +1,1 @@
+- **[webapp] Honey Heist is a supported system (#1513).** A campaign can now be set to Honey Heist, and its characters get a sheet with the descriptor, kind of bear, role, hat, and the Bear and Criminal stats that always add up to 6. Quest Board ships none of the game's text, only the sheet, and credits Grant Howitt with a link to the game's page.

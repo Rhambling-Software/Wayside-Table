@@ -1,0 +1,22 @@
+{
+  "name": "Honey Heist: Bear at 6",
+  "description": "Criminal follows as 0, the total stays 6, and the note says the bear has taken over.",
+  "definition": "honeyheist/character",
+  "data": {
+    "name": "Pip",
+    "descriptor": "Unhinged",
+    "kind": "Panda",
+    "role": "Face",
+    "hat": "A bowler hat",
+    "bear": 6
+  },
+  "expect": {
+    "values": {
+      "knack": "Eat anything that looks even a little like bamboo",
+      "bear": 6,
+      "criminal": 0,
+      "stat_total": 6,
+      "tipping": "Bear is at 6: your bear has fully taken over."
+    }
+  }
+}

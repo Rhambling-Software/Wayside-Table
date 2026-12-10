@@ -38,6 +38,8 @@ _STATS_VISIBILITIES = {"public", "gm", "player_private"}
 DND5E_SYSTEM_ID = uuid.UUID("5e5e5e5e-5e5e-5e5e-5e5e-5e5e5e5e5e5e")
 PF2E_SYSTEM_ID = uuid.UUID("2e2e2e2e-2e2e-2e2e-2e2e-2e2e2e2e2e2e")
 GENERIC_SYSTEM_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
+# Added by the e1513a1b2c3d migration (#1513); keep in sync with it.
+HONEYHEIST_SYSTEM_ID = uuid.UUID("b3a2b3a2-1513-4b3a-8b3a-b3a2b3a21513")
 
 BUILTIN_SYSTEMS: dict[str, dict] = {
     "dnd5e": {
@@ -98,6 +100,23 @@ BUILTIN_SYSTEMS: dict[str, dict] = {
         "publisher": None,
         "aliases": [],
         "prompt_hint": None,
+        "foundry_system_id": None,
+        "is_builtin": True,
+        "is_active": True,
+    },
+    "honeyheist": {
+        "id": HONEYHEIST_SYSTEM_ID,
+        "key": "honeyheist",
+        "name": "Honey Heist",
+        "short_name": "Honey Heist",
+        "publisher": "Grant Howitt",
+        "aliases": ["honey heist", "honeyheist"],
+        "prompt_hint": (
+            "Honey Heist is a short comedy game in which the players are bears "
+            "pulling off a heist. Each character is a kind of bear with a "
+            "descriptor, a role in the heist and a hat, and has two stats, Bear "
+            "and Criminal, that always add up to 6."
+        ),
         "foundry_system_id": None,
         "is_builtin": True,
         "is_active": True,

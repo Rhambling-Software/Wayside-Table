@@ -1,0 +1,21 @@
+{
+  "name": "Honey Heist: Criminal at 6",
+  "description": "Bear at 0 puts Criminal at 6, and the note says so.",
+  "definition": "honeyheist/character",
+  "data": {
+    "name": "Clover",
+    "descriptor": "Slick",
+    "kind": "Honey badger",
+    "role": "Thief",
+    "bear": 0
+  },
+  "expect": {
+    "values": {
+      "knack": "Cause chaos",
+      "bear": 0,
+      "criminal": 6,
+      "stat_total": 6,
+      "tipping": "Criminal is at 6: the criminal has fully taken over."
+    }
+  }
+}

@@ -15,7 +15,7 @@ async def test_list_game_systems_returns_builtins(gm_client: AsyncClient):
     assert resp.status_code == 200
     data = resp.json()
     keys = {item["key"] for item in data}
-    assert keys == {"dnd5e", "pf2e", "generic"}
+    assert keys == {"dnd5e", "pf2e", "generic", "honeyheist"}
 
 
 async def test_list_game_systems_shape(gm_client: AsyncClient):
@@ -58,7 +58,7 @@ async def test_list_game_systems_only_returns_active(gm_client: AsyncClient, db)
     assert resp.status_code == 200
     keys = {item["key"] for item in resp.json()}
     assert "generic" not in keys
-    assert keys == {"dnd5e", "pf2e"}
+    assert keys == {"dnd5e", "pf2e", "honeyheist"}
 
 
 async def test_ensure_builtin_systems_is_idempotent(db):

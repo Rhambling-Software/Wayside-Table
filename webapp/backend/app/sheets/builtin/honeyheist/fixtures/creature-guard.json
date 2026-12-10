@@ -1,0 +1,15 @@
+{
+  "name": "Honey Heist: a guard",
+  "description": "A non-player character is a name and a few words.",
+  "definition": "honeyheist/creature",
+  "data": {
+    "name": "Night guard",
+    "concept": "Bored, holding a thermos"
+  },
+  "expect": {
+    "values": {
+      "name": "Night guard",
+      "concept": "Bored, holding a thermos"
+    }
+  }
+}

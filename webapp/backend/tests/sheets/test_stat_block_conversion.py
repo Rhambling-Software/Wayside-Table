@@ -279,8 +279,11 @@ def test_the_frozen_maps_are_the_definitions_and_cover_every_old_key():
             if f["type"] != "int"
         }
         assert MIG.LEGACY_TEXT_KEYS[key] == text_keys
+    # The migration's frozen copy names the systems it knew; a later system
+    # (Honey Heist, #1513) is added by its own migration, not this one.
     assert MIG.BUILTIN_SYSTEMS == {
-        k: str(v["id"]) for k, v in game_system_service.BUILTIN_SYSTEMS.items()
+        k: str(game_system_service.BUILTIN_SYSTEMS[k]["id"])
+        for k in MIG.BUILTIN_SYSTEMS
     }
     assert MIG.AUDIENCE_OF == legacy.AUDIENCE_OF
 

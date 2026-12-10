@@ -1,0 +1,101 @@
+{
+  "sheet": {
+    "id": "honeyheist-creature",
+    "system": "honeyheist",
+    "entity_kind": "creature",
+    "version": 1,
+    "name": "Honey Heist non-player character",
+    "licence": {
+      "id": "unstated",
+      "name": "No licence stated",
+      "url": "https://gshowitt.itch.io/honey-heist",
+      "notice": "Honey Heist by Grant Howitt (https://gshowitt.itch.io/honey-heist). Quest Board ships none of its text: this sheet holds only your own entries, and the labels and reminders are written for Quest Board."
+    }
+  },
+  "fields": {
+    "name": {
+      "type": "str",
+      "label": "Name",
+      "max_length": 200,
+      "required": true,
+      "audience": "gm"
+    },
+    "concept": {
+      "type": "text",
+      "label": "What they are like",
+      "max_length": 2000,
+      "audience": "gm"
+    },
+    "notes": {
+      "type": "richtext",
+      "label": "Notes",
+      "wiki_section": "Notes",
+      "audience": "gm"
+    }
+  },
+  "views": {
+    "sheet": [
+      {
+        "page": "Sheet",
+        "id": "sheet",
+        "groups": [
+          {
+            "title": "Non-player character",
+            "blocks": [
+              {
+                "field": "name"
+              },
+              {
+                "field": "concept"
+              }
+            ]
+          },
+          {
+            "title": "Notes",
+            "blocks": [
+              {
+                "field": "notes"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "block": [
+      {
+        "type": "heading",
+        "field": "name",
+        "group": "identity"
+      },
+      {
+        "type": "text",
+        "field": "concept",
+        "conditioned": true,
+        "group": "identity"
+      }
+    ]
+  },
+  "reveal": [
+    {
+      "id": "identity",
+      "label": "Name and what they are like",
+      "fields": [
+        "name",
+        "concept"
+      ]
+    }
+  ],
+  "reminders": [
+    {
+      "title": "No numbers",
+      "text": "A non-player character here has no stats of its own: describe them and let the table decide."
+    }
+  ],
+  "imports": {
+    "generic": {
+      "name": "name",
+      "concept": "concept",
+      "notes": "notes"
+    }
+  }
+}
