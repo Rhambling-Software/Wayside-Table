@@ -66,3 +66,27 @@ export function useCampaignSystemKey(campaignId) {
 
   return found.id === campaignId ? found.key : null;
 }
+
+/**
+ * useCampaignRules — the campaign's D&D 5e rules edition ("2014" or "2024"), or
+ * null until known or when the campaign is not a 5e game. A sheet picks its
+ * `views.sheet_editions[rules]` pages by it (#1513).
+ */
+export function useCampaignRules(campaignId) {
+  const [found, setFound] = useState({ id: null, rules: null });
+
+  useEffect(() => {
+    if (!campaignId) return undefined;
+    const ctrl = new AbortController();
+    fetchCampaigns({ signal: ctrl.signal })
+      .then((list) => {
+        const mine = (Array.isArray(list) ? list : []).find((c) => c.id === campaignId);
+        const rules = mine?.game_system_ref?.key === "dnd5e" ? (mine.dnd5e_rules ?? "2024") : null;
+        setFound({ id: campaignId, rules: rules == null ? null : String(rules) });
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [campaignId]);
+
+  return found.id === campaignId ? found.rules : null;
+}

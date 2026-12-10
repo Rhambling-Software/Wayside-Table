@@ -152,3 +152,75 @@ describe("the line under an inventory", () => {
     expect(cardOf("Equipment").textContent).not.toMatch(/Wealth/);
   });
 });
+
+describe("a paper page (#1513)", () => {
+  const page = (groups, extra = {}) => ({ page: "Paper", id: "pp", layout: "paper", groups, ...extra });
+  const cellOf = (title) => cardOf(title).closest(".cs__cell");
+
+  it("is one grid of twelve columns with each group at its area, in definition order", () => {
+    const { container } = draw(
+      page([
+        group("Wide", "speed", { area: { col: 1, span: 12 } }),
+        group("Placed", "initiative", { area: { col: 3, span: 4, row: 2, rows: 3 } }),
+        group("Flowing", "proficiency_bonus", { area: { col: 7, span: 2, rows: 2 } }),
+        group("Loose", "passive_perception"),
+      ]),
+    );
+    const grid = container.querySelector(".cs__paper");
+    expect(grid).toHaveAttribute("data-columns", "12");
+    expect(grid.style.gridTemplateColumns).toBe("repeat(12, minmax(0, 1fr))");
+    expect(cellOf("Wide").style.gridColumn).toBe("1 / span 12");
+    expect(cellOf("Wide").style.gridRow).toBe("");
+    expect(cellOf("Placed").style.gridColumn).toBe("3 / span 4");
+    expect(cellOf("Placed").style.gridRow).toBe("2 / span 3");
+    expect(cellOf("Flowing").style.gridRow).toBe("span 2");
+    expect(cellOf("Loose").style.gridColumn).toBe("1 / -1");
+    const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(["Wide", "Placed", "Flowing", "Loose"].map((t) => titles.findIndex((x) => x.startsWith(t)))).toEqual([0, 1, 2, 3]);
+  });
+
+  it("honours the page's own column count", () => {
+    const { container } = draw(page([group("Half", "speed", { area: { col: 4, span: 3 } })], { columns: 6 }));
+    expect(container.querySelector(".cs__paper").style.gridTemplateColumns).toBe("repeat(6, minmax(0, 1fr))");
+  });
+});
+
+describe("stat boxes on a paper page (#1513)", () => {
+  const blocks = (...fields) => fields.map((field) => ({ field }));
+  const paper = (groups) => ({ page: "Paper", id: "bx", layout: "paper", groups });
+
+  it("draws a box as a tile named for its label, the derivation behind the value", async () => {
+    draw(paper([{ title: "Initiative", style: "box", area: { col: 1, span: 2 }, blocks: blocks("initiative") }]));
+    const tile = screen.getByRole("group", { name: "Initiative" });
+    expect(tile.querySelector(".bx__v")).not.toBeNull();
+    expect(within(tile).queryByText(/Dex/)).toBeNull();
+    const open = within(tile).queryByRole("button", { name: /Initiative.*how it.s worked out/i });
+    if (open) {
+      expect(open).toHaveAttribute("aria-expanded", "false");
+      await userEvent.click(open);
+      expect(open).toHaveAttribute("aria-expanded", "true");
+    }
+  });
+
+  it("draws boxes as one tile per field", () => {
+    draw(paper([{ title: "Strip", style: "boxes", area: { col: 1, span: 12 }, blocks: blocks("proficiency_bonus", "initiative", "speed") }]));
+    for (const name of ["Proficiency Bonus", "Initiative", "Speed"]) {
+      expect(screen.getByRole("group", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("draws an ability as one tile: the modifier big, the score in an oval", () => {
+    const { container } = draw(
+      paper([{ title: "Strength", style: "box", area: { col: 1, span: 2 }, blocks: blocks("abilities.str.mod", "abilities.str.score") }]),
+    );
+    expect(container.querySelectorAll(".bx")).toHaveLength(1);
+    expect(container.querySelector(".bx__oval")).not.toBeNull();
+  });
+
+  it("keeps the older compact flag working, and draws no box on a flow page", () => {
+    const { container } = draw({ page: "Sheet", id: "s", layout: "sheet", groups: [group("Old", "speed", { compact: true })] });
+    expect(container.querySelector(".cmp")).not.toBeNull();
+    const flow = draw({ page: "Flow", id: "f", groups: [{ title: "Flow", style: "box", blocks: blocks("speed") }] });
+    expect(flow.container.querySelector(".bx")).toBeNull();
+  });
+});

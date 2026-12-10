@@ -1551,6 +1551,48 @@
       "title": "Generator",
       "type": "object"
     },
+    "GroupArea": {
+      "additionalProperties": false,
+      "properties": {
+        "col": {
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Col",
+          "type": "integer"
+        },
+        "span": {
+          "default": 1,
+          "maximum": 12,
+          "minimum": 1,
+          "title": "Span",
+          "type": "integer"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row"
+        },
+        "rows": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Rows",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "col"
+      ],
+      "title": "GroupArea",
+      "type": "object"
+    },
     "HpGenerator": {
       "additionalProperties": false,
       "properties": {
@@ -2076,7 +2118,8 @@
             {
               "enum": [
                 "flow",
-                "sheet"
+                "sheet",
+                "paper"
               ],
               "type": "string"
             },
@@ -2090,7 +2133,7 @@
         "columns": {
           "anyOf": [
             {
-              "maximum": 3,
+              "maximum": 12,
               "minimum": 1,
               "type": "integer"
             },
@@ -2876,6 +2919,35 @@
           "default": null,
           "title": "Compact"
         },
+        "style": {
+          "anyOf": [
+            {
+              "enum": [
+                "default",
+                "compact",
+                "box",
+                "boxes"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Style"
+        },
+        "area": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupArea"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "blocks": {
           "items": {
             "$ref": "#/$defs/SheetBlock"
@@ -2998,6 +3070,16 @@
           },
           "title": "Sheet",
           "type": "array"
+        },
+        "sheet_editions": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/Page"
+            },
+            "type": "array"
+          },
+          "title": "Sheet Editions",
+          "type": "object"
         },
         "block": {
           "items": {

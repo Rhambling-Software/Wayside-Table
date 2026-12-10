@@ -107,7 +107,7 @@ function globTest(glob) {
 /** One row's own name: what it was called, else what it is in the content. */
 export const rowName = (row) => row?.name ?? row?.entry?.name ?? row?.ref?.name ?? "—";
 
-export function makeModel(sheet, definition) {
+export function makeModel(sheet, definition, rules = null) {
   const cd = compileDefinition(definition, { digest: sheet?.definition?.digest ?? null });
   const specs = new Map();
   for (const [path, f] of cd.fields) specs.set(path, f.spec);
@@ -124,6 +124,8 @@ export function makeModel(sheet, definition) {
   const model = {
     sheet,
     definition,
+    /** The campaign's D&D 5e rules ("2014" | "2024"), or null: picks the edition's view pages. */
+    rules,
     specs,
     absent,
     withheld,
@@ -175,12 +177,23 @@ export function makeModel(sheet, definition) {
 }
 
 /**
+ * The definition's sheet view for a rules edition: `views.sheet_editions[rules]`
+ * when the definition has one, else `views.sheet`. Every reader of the view
+ * pages goes through here, so an edition's pages are the only pages there are.
+ */
+export function viewPages(definition, rules = null) {
+  const views = definition?.views ?? {};
+  const edition = rules == null ? null : views.sheet_editions?.[String(rules)];
+  return Array.isArray(edition) ? edition : (views.sheet ?? []);
+}
+
+/**
  * The pages of the sheet this reader has: a page whose `when` is false is not
  * there (the Spells page for a fighter). A `when` that cannot be evaluated
  * here leaves the page in: showing a page is never the wrong failure.
  */
 export function visiblePages(model) {
-  const pages = model.definition?.views?.sheet ?? [];
+  const pages = viewPages(model.definition, model.rules);
   const context = {
     data: { ...(model.sheet.data ?? {}), ...(model.sheet.values ?? {}) },
     tables: model.definition?.tables ?? {},

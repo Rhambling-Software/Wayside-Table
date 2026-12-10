@@ -73,6 +73,32 @@
     grid-column: 1 !important;
   }
 }
+/* A "paper" page (#1513): one grid, each group in its own cell; one column on a phone. */
+.charsheet .cs__paper {
+  display: grid;
+  gap: var(--sp-3);
+  grid-auto-flow: row dense;
+  align-items: stretch;
+}
+.charsheet .cs__cell {
+  display: grid;
+  gap: var(--sp-3);
+  align-content: start;
+  min-width: 0;
+}
+.charsheet .cs__cell > .csg {
+  height: 100%;
+  box-sizing: border-box;
+}
+@container app (max-width: 640px) {
+  .charsheet .cs__paper {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .charsheet .cs__paper > .cs__cell {
+    grid-column: 1 !important;
+    grid-row: auto !important;
+  }
+}
 .charsheet .cs__page {
   display: grid;
   gap: var(--sp-3);
@@ -1272,4 +1298,81 @@
 .charsheet .cmp__dot.x2 {
   box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink);
   margin: 0 0.2rem 0 0.1rem;
+}
+
+/* Stat boxes on a sheet or paper page (#1513): the value big, the label small under it. */
+.charsheet .csg--boxes {
+  gap: var(--sp-2);
+}
+.charsheet .bxs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.charsheet .bxs--one {
+  justify-content: center;
+}
+.charsheet .bx {
+  flex: 1 1 5rem;
+  min-width: 4.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: var(--sp-2) var(--sp-1);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-1, 0.25rem);
+  text-align: center;
+}
+.charsheet .bx__v {
+  font: 700 var(--step-2) / 1.1 var(--serif);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.charsheet .bx__v--btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0.1rem 0.4rem;
+  cursor: pointer;
+  border-radius: var(--r-1, 0.25rem);
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+.charsheet .bx__oval {
+  min-width: 2.5rem;
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--ink-soft);
+  border-radius: 999px;
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+.charsheet .bx__l {
+  font-size: var(--step--2, 0.75rem);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.charsheet .bx__terms {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+/* The rules footer: closed until opened (#1513). */
+.charsheet .cs__rules > summary {
+  cursor: pointer;
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+/* A box draws its own label; the group's title stays for a screen reader. */
+.charsheet .csg--boxes > .csg__t {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

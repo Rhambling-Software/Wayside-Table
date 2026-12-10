@@ -67,7 +67,7 @@ function termsText(model, path) {
  * items the group draws: runs of rows are one list, and anything that is not a
  * figure (a table, a pool) is left to `fallback`.
  */
-export function compactItems(ctx, atoms, skip, fallback) {
+export function compactItems(ctx, atoms, skip, fallback, style = "compact") {
   const { model } = ctx;
   const paths = atoms.flatMap((a) => (a.t === "field" ? [a.path] : a.t === "glob" ? a.paths : []));
   const inGroup = new Set(paths);
@@ -80,7 +80,10 @@ export function compactItems(ctx, atoms, skip, fallback) {
   const items = [];
   let rows = [];
   const flush = () => {
-    if (rows.length) items.push({ t: "inline", key: `cmp-${rows[0].key}`, node: <CompactList rows={rows} /> });
+    if (rows.length) {
+      const node = style === "box" || style === "boxes" ? <BoxList rows={rows} style={style} /> : <CompactList rows={rows} />;
+      items.push({ t: "inline", key: `cmp-${rows[0].key}`, node, wide: style === "boxes" });
+    }
     rows = [];
   };
   const rowOf = (p) => {
@@ -137,6 +140,73 @@ export function compactItems(ctx, atoms, skip, fallback) {
   });
   flush();
   return items;
+}
+
+/**
+ * Tiles drawn like a paper sheet's stat boxes (#1513): the value large, the
+ * label small under it, a hairline border. A `<x>.mod` and `<x>.score` pair is
+ * one tile: the modifier big and the score small in an oval beneath. The
+ * derivation stays behind the value, as in the compact rows.
+ */
+function BoxList({ rows, style }) {
+  const tiles = [];
+  const used = new Set();
+  for (const r of rows) {
+    if (used.has(r.key)) continue;
+    used.add(r.key);
+    let score = null;
+    if (r.key.endsWith(".mod")) {
+      score = rows.find((o) => o.key === `${r.key.slice(0, -4)}.score`) ?? null;
+      if (score) used.add(score.key);
+    }
+    tiles.push({ row: r, score });
+  }
+  return (
+    <div className={cx("bxs", style === "box" && "bxs--one")}>
+      {tiles.map((t) => (
+        <Box key={t.row.key} row={t.row} score={t.score} />
+      ))}
+    </div>
+  );
+}
+
+function Box({ row, score }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const terms = row.terms?.text ?? "";
+  const override = row.terms?.override;
+  const canOpen = Boolean(terms || override);
+  const value = row.value ?? "\u2014";
+  return (
+    <div className="bx" role="group" aria-label={row.label}>
+      {canOpen ? (
+        <button type="button" className="bx__v bx__v--btn" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+          {value}
+          <span className="sr-only">
+            {" "}
+            {row.label}, how it&rsquo;s worked out
+          </span>
+        </button>
+      ) : (
+        <span className="bx__v">{value}</span>
+      )}
+      {score && (
+        <span className="bx__oval">
+          {score.value ?? "\u2014"}
+          <span className="sr-only"> {score.label}</span>
+        </span>
+      )}
+      <span className="bx__l" aria-hidden="true">
+        {row.label}
+      </span>
+      {canOpen && open && (
+        <span className="bx__terms" id={id}>
+          {terms}
+          {override ? <span className="cmp__override"> {override}</span> : null}
+        </span>
+      )}
+    </div>
+  );
 }
 
 function CompactList({ rows }) {

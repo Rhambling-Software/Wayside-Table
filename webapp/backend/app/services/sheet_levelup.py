@@ -1586,7 +1586,12 @@ def _shown_paths(ctx: S.Ctx) -> list[tuple[str, str | None, str]]:
     row), a resource is read at its max."""
     out: list[tuple[str, str | None, str]] = []
     seen: set[str] = set()
-    for page in (ctx.definition.get("views") or {}).get("sheet") or []:
+    views = ctx.definition.get("views") or {}
+    pages = [
+        *(views.get("sheet") or []),
+        *(p for ps in (views.get("sheet_editions") or {}).values() for p in ps or []),
+    ]
+    for page in pages:
         for group in page.get("groups") or []:
             title = str(group.get("title") or "")
             for block in group.get("blocks") or []:

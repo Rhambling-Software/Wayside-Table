@@ -485,6 +485,111 @@ def test_layout_values_outside_the_model_are_schema_errors(page):
     assert validate(_layout_definition(page)).errors
 
 
+# ── Paper pages, group styles and rules editions (#1513) ──────────────────────
+
+
+def test_a_paper_page_accepts_areas_inside_its_twelve_columns():
+    d = _layout_definition(
+        {
+            "layout": "paper",
+            "groups": [
+                _group(area={"col": 1, "span": 12}),
+                _group(area={"col": 4, "span": 3, "row": 2, "rows": 3}),
+                _group(area={"col": 12}, style="box"),
+                _group(style="boxes"),
+            ],
+        }
+    )
+    assert _codes(validate(d)) == []
+    narrow = _layout_definition(
+        {"layout": "paper", "columns": 6, "groups": [_group(area={"col": 5, "span": 2})]}
+    )
+    assert _codes(validate(narrow)) == []
+
+
+@pytest.mark.parametrize(
+    "page, where",
+    [
+        (
+            {"layout": "paper", "groups": [_group(area={"col": 11, "span": 3})]},
+            "views.sheet[0].groups[0].area",
+        ),
+        (
+            {
+                "layout": "paper",
+                "columns": 6,
+                "groups": [_group(area={"col": 5, "span": 3})],
+            },
+            "views.sheet[0].groups[0].area",
+        ),
+        (
+            {"layout": "sheet", "groups": [_group(area={"col": 1})]},
+            "views.sheet[0].groups[0].area",
+        ),
+        ({"groups": [_group(area={"col": 1})]}, "views.sheet[0].groups[0].area"),
+        (
+            {"layout": "paper", "groups": [_group(column=2)]},
+            "views.sheet[0].groups[0].column",
+        ),
+        ({"layout": "sheet", "columns": 4, "groups": []}, "views.sheet[0].columns"),
+        (
+            {"groups": [_group(style="box")]},
+            "views.sheet[0].groups[0].style",
+        ),
+    ],
+)
+def test_paper_placement_errors(page, where):
+    err = _only_error(validate(_layout_definition(page)))
+    assert (err.code, err.where) == ("layout", where)
+
+
+@pytest.mark.parametrize(
+    "group",
+    [
+        _group(area={"col": 0}),
+        _group(area={"col": 13}),
+        _group(area={"col": 1, "span": 0}),
+        _group(area={"col": 1, "row": 0}),
+        _group(area={"col": 1, "rows": 0}),
+        _group(area={"col": 1, "extra": 1}),
+        _group(style="fancy"),
+    ],
+)
+def test_paper_values_outside_the_model_are_schema_errors(group):
+    page = {"layout": "paper", "groups": [group]}
+    assert validate(_layout_definition(page)).errors
+
+
+def test_sheet_editions_are_validated_like_the_sheet_view():
+    def d(editions):
+        return _definition(
+            {"name": {"type": "str"}},
+            views={"sheet": [], "sheet_editions": editions},
+        )
+
+    good = d({"2014": [{"page": "P", "layout": "paper", "groups": [_group()]}]})
+    assert _codes(validate(good)) == []
+    bad = d(
+        {
+            "2024": [
+                {
+                    "page": "P",
+                    "layout": "paper",
+                    "groups": [_group(area={"col": 12, "span": 2})],
+                }
+            ]
+        }
+    )
+    err = _only_error(validate(bad))
+    assert (err.code, err.where) == (
+        "layout",
+        "views.sheet_editions.2024[0].groups[0].area",
+    )
+    unknown = d({"2014": [{"page": "P", "groups": [{"blocks": [{"field": "nope"}]}]}]})
+    err = _only_error(validate(unknown))
+    assert err.where == "views.sheet_editions.2014[0].groups[0].blocks[0].field"
+
+
 # ── 7. References ────────────────────────────────────────────────────────────
 
 

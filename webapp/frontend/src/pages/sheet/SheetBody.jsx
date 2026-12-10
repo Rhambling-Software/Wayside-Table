@@ -50,7 +50,7 @@ import { GroupAudience, GroupLock, RowsEditor, SourceField, isEditable } from ".
 import { EntriesEditor } from "./EntriesEditor.jsx";
 import { compactItems } from "./Compact.jsx";
 import { Conditions, SpellList, focusPool, slotPool } from "./Hot.jsx";
-import { grouped, isSignedSpec, plain } from "./model.js";
+import { grouped, isSignedSpec, plain, viewPages } from "./model.js";
 import { hotColumns } from "./hot.js";
 
 /** What the header says, so the page body does not say it twice. */
@@ -523,10 +523,12 @@ export function renderGroup(outer, group, gi) {
     : null;
   const foot = atoms.some(isFoot) ? footOf(model, footPrefixes) : { hint: null, foot: "", encumbered: false };
   const rest = atoms.filter((a) => !isFoot(a));
-  const compact = Boolean(ctx.sheetLayout && !ctx.ed && group.compact);
+  // `compact: true` is the older spelling of `style: "compact"`.
+  const style = ctx.sheetLayout && !ctx.ed ? (group.style ?? (group.compact ? "compact" : "default")) : "default";
+  const compact = style !== "default";
   const skip = new Set(HEADER_FIELDS);
   const drawn = compact
-    ? compactItems(ctx, rest, skip, (atom, i) => buildRuns(model, [atom]).flatMap((run) => runItems(ctx, run, i)))
+    ? compactItems(ctx, rest, skip, (atom, i) => buildRuns(model, [atom]).flatMap((run) => runItems(ctx, run, i)), style)
     : buildRuns(model, rest).flatMap((run, i) => runItems(ctx, run, i));
   const items = pipRows(paragraphs(drawn, group.title));
   // Conditions sit with the hit points (the drawing's phone still): the group
@@ -564,7 +566,8 @@ export function renderGroup(outer, group, gi) {
           wide && "csg--wide",
           inline.some((it) => it.actions) && "csg--actions",
           ctx.sheetLayout && (group.span ?? 1) > 1 && "csg--strip",
-          compact && "csg--compact",
+          style === "compact" && "csg--compact",
+          (style === "box" || style === "boxes") && "csg--boxes",
         )}
       >
         <h2 className="csg__t">
@@ -654,7 +657,7 @@ function primaryPool(model) {
 }
 
 export function pageContext(model, page, { me, pageEditUrl, playedBy, ed = null, hot = null }) {
-  const pageIndex = (model.definition?.views?.sheet ?? []).indexOf(page);
+  const pageIndex = viewPages(model.definition, model.rules).indexOf(page);
   const pageId = page.id ?? String(pageIndex);
   const slotRanks = () => {
     const found = [];
@@ -711,7 +714,7 @@ export function pageContext(model, page, { me, pageEditUrl, playedBy, ed = null,
  */
 function identityPaths(model) {
   const shown = new Set();
-  for (const page of model.definition?.views?.sheet ?? []) {
+  for (const page of viewPages(model.definition, model.rules)) {
     for (const g of page.groups ?? []) for (const b of g.blocks ?? []) if (b.field) for (const p of model.expand(b.field)) shown.add(p);
   }
   const out = [];
@@ -782,10 +785,42 @@ function SheetColumns({ page, placed }) {
   );
 }
 
+/**
+ * A "paper" page (#1513): one CSS grid of `columns` (default 12), each group a
+ * cell at its `area`. The DOM is definition order, which is the reading order;
+ * a group with no `area` takes the full width. On a phone the grid is one
+ * column in that same order (Sheet.css).
+ */
+export function paperCell(group, columns) {
+  const a = group.area;
+  if (!a) return { gridColumn: "1 / -1" };
+  const col = Math.min(a.col, columns);
+  const span = Math.min(a.span ?? 1, columns - col + 1);
+  const rows = a.rows ?? 1;
+  const style = { gridColumn: `${col} / span ${span}` };
+  if (a.row != null) style.gridRow = `${a.row} / span ${rows}`;
+  else if (rows > 1) style.gridRow = `span ${rows}`;
+  return style;
+}
+
+function PaperGrid({ page, placed }) {
+  const columns = page.columns ?? 12;
+  return (
+    <div className="cs__paper" data-columns={columns} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+      {placed.map((p) => (
+        <div key={`p-${p.gi}`} className="cs__cell" style={paperCell(p.group, columns)}>
+          {p.cards}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function SheetPageBody({ model, page, me, pageEditUrl, playedBy = null, headed = false, ed = null, hot = null, identity = false }) {
   // Being edited, a page keeps the flow layout: the editor's inputs want the
   // room the cards give them, and the printed sheet has no editing mode.
-  const sheetLayout = page.layout === "sheet" && !ed;
+  const paper = page.layout === "paper" && !ed;
+  const sheetLayout = (page.layout === "sheet" || page.layout === "paper") && !ed;
   const ctx = { ...pageContext(model, page, { me, pageEditUrl, playedBy, ed, hot }), sheetLayout };
   const placed = sheetLayout
     ? page.groups.map((group, gi) => ({ gi, group, cards: renderGroup(ctx, group, gi) })).filter((p) => p.cards.length)
@@ -812,6 +847,8 @@ export function SheetPageBody({ model, page, me, pageEditUrl, playedBy = null, h
       {headed && <h2 className="cs__pagehead">{page.page}</h2>}
       {!cards.length ? (
         <p className="muted">Nothing on this page yet.</p>
+      ) : paper ? (
+        <PaperGrid page={page} placed={placed} />
       ) : sheetLayout ? (
         <SheetColumns page={page} placed={placed} />
       ) : (

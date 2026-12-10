@@ -23,13 +23,17 @@ export function specMatches(spec, path) {
 export function groupSpecs(definition) {
   const out = [];
   for (const r of definition?.reveal ?? []) if (r?.id) out.push([String(r.id), (r.fields ?? []).map(String)]);
-  (definition?.views?.sheet ?? []).forEach((page, p) => {
-    const pageId = page.id ?? String(p);
-    (page.groups ?? []).forEach((group, g) => {
-      if (!group.audience_group) return;
-      out.push([`view:${pageId}:${g}`, (group.blocks ?? []).filter((b) => b.field).map((b) => String(b.field))]);
+  // Every rules edition's pages too: a lock holds whichever edition is drawn.
+  const views = definition?.views ?? {};
+  for (const pages of [views.sheet ?? [], ...Object.values(views.sheet_editions ?? {})]) {
+    (pages ?? []).forEach((page, p) => {
+      const pageId = page.id ?? String(p);
+      (page.groups ?? []).forEach((group, g) => {
+        if (!group.audience_group) return;
+        out.push([`view:${pageId}:${g}`, (group.blocks ?? []).filter((b) => b.field).map((b) => String(b.field))]);
+      });
     });
-  });
+  }
   return out;
 }
 

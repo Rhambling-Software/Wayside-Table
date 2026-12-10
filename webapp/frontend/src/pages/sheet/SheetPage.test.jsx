@@ -607,10 +607,22 @@ describe("Tam Ridley, D&D 5e", () => {
 
   it("puts the licence notice at the foot, with the game's reminders (IS-434)", async () => {
     open();
-    const reminders = await screen.findByRole("region", { name: "Reminders" });
+    // The reminders sit in a closed <details>; the attribution stays outside it.
+    const reminders = await screen.findByRole("region", { name: "Reminders", hidden: true });
     expect(reminders).toHaveTextContent("Proficiency Bonus.");
     expect(reminders).toHaveTextContent("+2 at levels 1–4");
     expect(screen.getByText(/System Reference Document 5\.2\.1/)).toBeInTheDocument();
+  });
+
+  it("keeps the rules footer closed until it is opened, the attribution outside it", async () => {
+    open();
+    const summary = await screen.findByText("Rules on this sheet");
+    const details = summary.closest("details");
+    expect(details).not.toHaveAttribute("open");
+    expect(details).toContainElement(screen.getByRole("region", { name: "Reminders", hidden: true }));
+    expect(details).not.toContainElement(screen.getByText(/System Reference Document 5\.2\.1/));
+    await userEvent.click(summary);
+    expect(details).toHaveAttribute("open");
   });
 
   it("has no roll buttons (D85)", async () => {
@@ -1296,5 +1308,37 @@ describe("a sheet saved for another game", () => {
     await screen.findByRole("heading", { level: 1 });
     await waitFor(() => expect(sheets.fetchSheetConvertOffer).toHaveBeenCalled());
     expect(screen.queryByText(/This sheet is for/)).toBeNull();
+  });
+});
+
+describe("a 5e sheet's rules edition (#1513)", () => {
+  const withEditions = () => {
+    const fixture = tam();
+    const definition = structuredClone(fixture.definition);
+    definition.views.sheet = [{ page: "Plain", id: "plain", groups: [{ title: "Plain card", blocks: [{ field: "speed" }] }] }];
+    definition.views.sheet_editions = {
+      2014: [{ page: "Old", id: "old", groups: [{ title: "Edition 2014 card", blocks: [{ field: "speed" }] }] }],
+    };
+    return { ...fixture, definition };
+  };
+  const campaigns = (rules) =>
+    api.fetchCampaigns.mockResolvedValue([
+      { id: "campaign-1", my_role: "player", game_system_ref: { key: "dnd5e" }, ...(rules ? { dnd5e_rules: rules } : {}) },
+    ]);
+
+  it("draws the 2014 pages when the campaign plays the 2014 rules", async () => {
+    serve({ with: withEditions() });
+    campaigns("2014");
+    open();
+    expect(await screen.findByRole("heading", { name: "Edition 2014 card" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Plain card" })).toBeNull();
+  });
+
+  it("falls back to the sheet view for an edition the definition has no pages for", async () => {
+    serve({ with: withEditions() });
+    campaigns("2024");
+    open();
+    expect(await screen.findByRole("heading", { name: "Plain card" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Edition 2014 card" })).toBeNull();
   });
 });

@@ -173,18 +173,31 @@ def group_specs(definition: Mapping[str, Any]) -> list[tuple[str, list[str]]]:
     for r in definition.get("reveal") or []:
         if isinstance(r, Mapping) and r.get("id"):
             out.append((str(r["id"]), [str(f) for f in r.get("fields") or []]))
-    for p, page in enumerate((definition.get("views") or {}).get("sheet") or []):
-        if not isinstance(page, Mapping):
-            continue
-        page_id = page.get("id") or str(p)
-        for g, group in enumerate(page.get("groups") or []):
-            if isinstance(group, Mapping) and group.get("audience_group"):
-                specs = [
-                    str(b["field"])
-                    for b in group.get("blocks") or []
-                    if isinstance(b, Mapping) and b.get("field")
-                ]
-                out.append((f"view:{page_id}:{g}", specs))
+    views = definition.get("views") or {}
+    seen: set[str] = set()
+    # ``sheet`` first, then each rules edition's pages (a group id is taken once).
+    for pages in (
+        views.get("sheet") or [],
+        *(views.get("sheet_editions") or {}).values(),
+    ):
+        for p, page in enumerate(pages or []):
+            if not isinstance(page, Mapping):
+                continue
+            page_id = page.get("id") or str(p)
+            for g, group in enumerate(page.get("groups") or []):
+                gid = f"view:{page_id}:{g}"
+                if (
+                    isinstance(group, Mapping)
+                    and group.get("audience_group")
+                    and gid not in seen
+                ):
+                    seen.add(gid)
+                    specs = [
+                        str(b["field"])
+                        for b in group.get("blocks") or []
+                        if isinstance(b, Mapping) and b.get("field")
+                    ]
+                    out.append((gid, specs))
     return out
 
 

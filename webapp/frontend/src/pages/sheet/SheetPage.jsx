@@ -43,7 +43,7 @@ import {
   useAsync,
 } from "../../ui/index.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
-import { useCampaignSystemKey, useIsGm } from "../../hooks/useCampaignRole.js";
+import { useCampaignRules, useCampaignSystemKey, useIsGm } from "../../hooks/useCampaignRole.js";
 import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
 import { fetchLoreEntry, fetchMembers } from "../../api/campaigns.js";
 import {
@@ -336,16 +336,22 @@ function Foot({ definition, notices }) {
   const reminders = definition?.reminders ?? [];
   const texts = (notices ?? []).map((n) => n.text).filter(Boolean);
   if (!reminders.length && !texts.length) return null;
+  // The rules are there to look up, not to read every time: closed until
+  // opened. The licence notice stays outside it, always visible (CC BY 4.0
+  // attribution has to be present and reachable).
   return (
     <footer className="cs__foot">
       {reminders.length > 0 && (
-        <section aria-label="Reminders" className="cs__rems">
-          {reminders.map((r) => (
-            <p key={r.title} className="rem">
-              <b>{r.title}.</b> {r.text}
-            </p>
-          ))}
-        </section>
+        <details className="cs__rules">
+          <summary>Rules on this sheet</summary>
+          <section aria-label="Reminders" className="cs__rems">
+            {reminders.map((r) => (
+              <p key={r.title} className="rem">
+                <b>{r.title}.</b> {r.text}
+              </p>
+            ))}
+          </section>
+        </details>
       )}
       {texts.map((t) => (
         <p key={t} className="rem">
@@ -365,6 +371,8 @@ export default function SheetPage() {
   const { gm: isGm } = useIsGm(campaignId);
   // Pathbuilder builds are Pathfinder 2e's: a page with no sheet yet offers it only there.
   const campaignSystem = useCampaignSystemKey(campaignId);
+  // D&D 5e: the campaign's rules pick the 2014 or the 2024 sheet (#1513).
+  const rules = useCampaignRules(campaignId);
 
   const entryLoad = useAsync(() => fetchLoreEntry(campaignId, entryId));
   const { run: runEntry } = entryLoad;
@@ -467,8 +475,8 @@ export default function SheetPage() {
   if (seeing && save !== "conflict") setSeeing(false);
 
   const model = useMemo(
-    () => (editor.live && definition ? makeModel(editor.live, definition) : null),
-    [editor.live, definition],
+    () => (editor.live && definition ? makeModel(editor.live, definition, rules) : null),
+    [editor.live, definition, rules],
   );
   // A reader who is not sent some fields is not offered a page with nothing left on it.
   const pages = useMemo(() => {

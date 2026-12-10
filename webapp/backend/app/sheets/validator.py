@@ -334,10 +334,18 @@ def _check_fields(check: _Checker, definition: Mapping) -> None:
                 )
 
 
+def _view_pages(model: Definition):
+    """Every sheet view's pages with their path: ``sheet`` and each edition."""
+    yield "views.sheet", model.views.sheet
+    for edition, pages in model.views.sheet_editions.items():
+        yield f"views.sheet_editions.{edition}", pages
+
+
 def _check_other_expressions(check: _Checker, model: Definition) -> None:
-    for i, page in enumerate(model.views.sheet):
-        if page.when is not None:
-            check.expr(page.when, f"views.sheet[{i}].when")
+    for prefix, pages in _view_pages(model):
+        for i, page in enumerate(pages):
+            if page.when is not None:
+                check.expr(page.when, f"{prefix}[{i}].when")
     for n, level in model.levels.items():
         if isinstance(level.hp, (str, int, float)):
             check.expr(level.hp, f"levels.{n}.hp")
@@ -379,36 +387,69 @@ def _check_other_expressions(check: _Checker, model: Definition) -> None:
 
 
 def _check_sheet_layout(check: _Checker, model: Definition) -> None:
-    """Column placement (#1513): ``column`` and ``span`` mean something only on
-    a ``layout: "sheet"`` page, and a group must fit inside the page's columns."""
-    for i, page in enumerate(model.views.sheet):
-        where = f"views.sheet[{i}]"
-        is_sheet = page.layout == "sheet"
-        if page.columns is not None and not is_sheet:
+    """Placement (#1513): ``column`` and ``span`` mean something only on a
+    ``layout: "sheet"`` page, ``area`` only on a ``layout: "paper"`` page, and a
+    group must fit inside the page's columns."""
+    for prefix, pages in _view_pages(model):
+        for i, page in enumerate(pages):
+            _check_page_layout(check, page, f"{prefix}[{i}]")
+
+
+def _check_page_layout(check: _Checker, page: Any, where: str) -> None:
+    is_sheet = page.layout == "sheet"
+    is_paper = page.layout == "paper"
+    if page.columns is not None and not (is_sheet or is_paper):
+        check.report.error(
+            "layout",
+            "columns is only for a page whose layout is 'sheet' or 'paper'",
+            f"{where}.columns",
+        )
+    if is_sheet and page.columns is not None and page.columns > 3:
+        check.report.error(
+            "layout",
+            "a 'sheet' page has at most 3 columns (use 'paper' for more)",
+            f"{where}.columns",
+        )
+    columns = page.columns or (12 if is_paper else 3)
+    for j, group in enumerate(page.groups):
+        at = f"{where}.groups[{j}]"
+        for key in ("column", "span"):
+            if getattr(group, key) is not None and not is_sheet:
+                check.report.error(
+                    "layout",
+                    f"{key} is only for a group on a page whose layout is 'sheet'",
+                    f"{at}.{key}",
+                )
+        if group.area is not None and not is_paper:
             check.report.error(
                 "layout",
-                "columns is only for a page whose layout is 'sheet'",
-                f"{where}.columns",
+                "area is only for a group on a page whose layout is 'paper'",
+                f"{at}.area",
             )
-        columns = page.columns or 3
-        for j, group in enumerate(page.groups):
-            at = f"{where}.groups[{j}]"
-            for key in ("column", "span"):
-                if getattr(group, key) is not None and not is_sheet:
-                    check.report.error(
-                        "layout",
-                        f"{key} is only for a group on a page whose layout is 'sheet'",
-                        f"{at}.{key}",
-                    )
-            if is_sheet:
-                column, span = group.column or 1, group.span or 1
-                if column + span - 1 > columns:
-                    check.report.error(
-                        "layout",
-                        f"column {column} with span {span} runs past the page's "
-                        f"{columns} columns",
-                        at,
-                    )
+        if is_sheet:
+            column, span = group.column or 1, group.span or 1
+            if column + span - 1 > columns:
+                check.report.error(
+                    "layout",
+                    f"column {column} with span {span} runs past the page's "
+                    f"{columns} columns",
+                    at,
+                )
+        if is_paper and group.area is not None:
+            area = group.area
+            if area.col + area.span - 1 > columns:
+                check.report.error(
+                    "layout",
+                    f"col {area.col} with span {area.span} runs past the page's "
+                    f"{columns} columns",
+                    f"{at}.area",
+                )
+        if group.style in ("box", "boxes") and not (is_sheet or is_paper):
+            check.report.error(
+                "layout",
+                f"style '{group.style}' is only for a sheet or paper page",
+                f"{at}.style",
+            )
 
 
 def _check_references(check: _Checker, model: Definition, definition: Mapping) -> None:
@@ -441,13 +482,15 @@ def _check_references(check: _Checker, model: Definition, definition: Mapping) -
         for i, op in enumerate(adv.on_level):
             check.ref(op.path, f"advancement.on_level[{i}].path")
     reveal_ids = {r.id for r in model.reveal}
-    for i, page in enumerate(model.views.sheet):
-        for j, group in enumerate(page.groups):
-            for k, block in enumerate(group.blocks):
-                if block.field is not None:
-                    check.ref(
-                        block.field, f"views.sheet[{i}].groups[{j}].blocks[{k}].field"
-                    )
+    for prefix, pages in _view_pages(model):
+        for i, page in enumerate(pages):
+            for j, group in enumerate(page.groups):
+                for k, block in enumerate(group.blocks):
+                    if block.field is not None:
+                        check.ref(
+                            block.field,
+                            f"{prefix}[{i}].groups[{j}].blocks[{k}].field",
+                        )
     for i, item in enumerate(model.views.block):
         if item.field is not None:
             check.ref(item.field, f"views.block[{i}].field")

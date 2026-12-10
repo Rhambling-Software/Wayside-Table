@@ -501,6 +501,13 @@ class SheetBlock(_Strict):
         return self
 
 
+class GroupArea(_Strict):
+    col: int = Field(ge=1, le=12)
+    span: int = Field(default=1, ge=1, le=12)
+    row: int | None = Field(default=None, ge=1)
+    rows: int = Field(default=1, ge=1)
+
+
 class SheetGroup(_Strict):
     title: str | None = None
     columns: int | None = Field(default=None, ge=1, le=4)
@@ -513,6 +520,13 @@ class SheetGroup(_Strict):
     #: A group of figures drawn as tight rows (label left, value right, the
     #: proficiency a dot at the row's start) on a sheet page (#1513).
     compact: bool | None = None
+    #: How a group is drawn on a sheet or paper page: "default", "compact"
+    #: (``compact: true`` is an alias), "box" (one figure as a paper sheet's
+    #: stat box) or "boxes" (a row of such boxes, one per field).
+    style: Literal["default", "compact", "box", "boxes"] | None = None
+    #: Placement on a ``layout: "paper"`` page: grid column (1-12), how many
+    #: columns it spans, and optionally the grid row and how many rows it takes.
+    area: GroupArea | None = None
     blocks: list[SheetBlock] = Field(default_factory=list)
 
 
@@ -522,9 +536,12 @@ class Page(_Strict):
     when: ExprText | None = None
     #: "flow" (the default) lets the groups wrap as they fit; "sheet" lays
     #: them out in ``columns`` columns, like the system's printed sheet (#1513).
-    layout: Literal["flow", "sheet"] | None = None
-    #: The columns of a "sheet" page (default 3).
-    columns: int | None = Field(default=None, ge=1, le=3)
+    #: "paper" places groups on an explicit grid (``area``) of ``columns``
+    #: columns (1-12, default 12), like the system's paper sheet.
+    layout: Literal["flow", "sheet", "paper"] | None = None
+    #: The columns of a "sheet" page (default 3, at most 3) or a "paper" page
+    #: (default 12, at most 12).
+    columns: int | None = Field(default=None, ge=1, le=12)
     groups: list[SheetGroup] = Field(default_factory=list)
 
 
@@ -550,6 +567,10 @@ class BlockItem(_Strict):
 
 class Views(_Strict):
     sheet: list[Page] = Field(default_factory=list)
+    #: Per-rules-edition replacements for ``sheet`` (D&D 5e: "2014", "2024").
+    #: The frontend uses ``sheet_editions[campaign.dnd5e_rules]`` when present,
+    #: else ``sheet``. Each edition's pages are validated like ``sheet``.
+    sheet_editions: dict[str, list[Page]] = Field(default_factory=dict)
     block: list[BlockItem] = Field(default_factory=list)
 
 

@@ -254,7 +254,7 @@ committed file is stale.
   "levels": { "<n>": Level, … },
   "rests":  { "long": { "label": "Long rest", "hint"?: "8 hours", "ops": [ ResourceOp, … ] }, "session": { "ops": [ … ] } },
   "actions": { "basic": [ { "name": "Stride", "cost": "one", "text": "…" } ] },   // D209, plus entries' own
-  "views": { "sheet": [ Page, … ], "block": [ BlockItem, … ] },
+  "views": { "sheet": [ Page, … ], "sheet_editions"?: { "<edition>": [ Page, … ] }, "block": [ BlockItem, … ] },
   "reveal": [ { "id": "identity", "label": "Name, level and traits", "fields": ["name","level","rarity","size","traits"] },
               { "id": "strikes_names", "label": "Strikes: names only", "fields": ["strikes[*].name"] } ],
   "reminders": [ { "title": "Proficiency", "text": "Untrained +0 · Trained 2 + level · …" } ],
@@ -290,6 +290,12 @@ the class entry's `fields.levels[n]` is **merged** into `levels[n]` (class featu
 choices live on the class entry, where Foundry's class items already carry them).
 
 **Views.sheet**: `[{ "page": "Statistics", "id": "stats", "when"?: expr, "layout"?: "flow"|"sheet", "columns"?: 1..3 (a "sheet" page; default 3), "groups": [{ "title", "columns"?, "column"?: 1..3, "span"?: 1..3 (a "sheet" page; column + span - 1 <= the page's columns), "audience_group"?: bool, "blocks": [{ "field": path|glob, "layout"?: "row" } | { "text": "…" }] }] }]`.
+
+**Paper pages, group styles, rules editions (#1513).** Owner's direction: a character sheet is laid out as the system's own paper sheet, without its artwork, so a player moving from pen and paper is not confused.
+- A page's `layout` may be `"paper"`: one CSS grid of `columns` (1..12, default **12**; a `"sheet"` page stays 1..3). A group on a paper page sets `"area": { "col": 1..12, "span"?: 1..12 (default 1), "row"?: int >= 1, "rows"?: int >= 1 (default 1) }`. Without `row` groups flow in definition order (`grid-auto-flow: row dense`); a group with no `area` takes the full width. Validator: `area` only on a paper page; `col + span - 1 <= columns`; `column`/`span` stay valid only on a `"sheet"` page. The DOM is definition order (authors list groups in reading order) and on a phone the grid is one column in that order. Edit mode keeps the flow layout.
+- A group's `style` (sheet and paper pages): `"default" | "compact" | "box" | "boxes"`; `compact: true` is an alias of `style: "compact"`. `box` draws the group's figure as a paper stat box (value large, label small under it, hairline border, derivation behind the value as in compact rows); a group holding exactly `X.mod` and `X.score` is one tile, the modifier big and the score in a small oval. `boxes` is a wrapping row of such tiles, one per field. Each tile is a `group` named by its label; the group's `title` stays for screen readers.
+- `views.sheet_editions` maps a rules edition to a replacement page list. For D&D 5e the frontend uses `sheet_editions[campaign.dnd5e_rules]` ("2014" or "2024") when present, else `sheet`. Each edition's pages are validated exactly like `sheet` (error paths read `views.sheet_editions.<edition>[i]…`); server-side readers that enumerate view fields (audience groups, level-up "what changed") consider every edition.
+- The rules footer (reminders) is a `<details>` closed by default ("Rules on this sheet"); the licence notice stays visible outside it.
 **Views.block** (Fantasy Statblocks vocabulary): items of `type` `heading|traits|inline|property|table|saves|list|text|rule`,
 each with `field`/`fields`, `label`, `conditioned` (absent when empty), `group` (a `reveal` id — ties the line to Show the table).
 D208: views carry **no product explanations**; `hint` renders only in creation/level-up/dialogs.
