@@ -553,19 +553,20 @@ const FROM = {
   "actions_from.items": (r) => `Inventory${typeof r.qty === "number" ? `, ${r.qty} left` : ""}`,
 };
 
-export function ActionsTable({ model, paths }) {
+export function ActionsTable({ model, paths, keep = {}, label = "Actions" }) {
   const rows = paths.flatMap((path) => {
     const list = model.value(path);
     if (!Array.isArray(list)) return [];
     const from = FROM[path] ?? (() => "");
-    return list.map((r) => ({ ...r, from: from(r) }));
+    // `keep`: a block's own share of the list (Free Actions and Reactions).
+    return list.filter((r) => !keep[path] || keep[path](r)).map((r) => ({ ...r, from: from(r) }));
   });
   if (!rows.length) return null;
   return (
     // A table that scrolls sideways is a region a keyboard can reach and scroll (axe: scrollable-region-focusable).
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-    <div className="scroll-x" tabIndex={0} role="region" aria-label="Actions">
-      <table className="tbl cs__tbl" aria-label="Actions">
+    <div className="scroll-x" tabIndex={0} role="region" aria-label={label}>
+      <table className="tbl cs__tbl" aria-label={label}>
         <thead>
           <tr>
             <th scope="col">Action</th>
@@ -617,7 +618,7 @@ export function BasicActions({ actions }) {
 
 export const fieldOf = (row, key) => (row.fields && key in row.fields ? row.fields[key] : row.entry?.fields?.[key]);
 
-export function InventoryTable({ model, rows, kind }) {
+export function InventoryTable({ model, rows, kind, label = null }) {
   const rowSpec = model.definition?.entries?.[kind]?.row ?? {};
   const keys = Object.keys(rowSpec);
   const enums = keys.filter((k) => rowSpec[k].type === "enum");
@@ -629,8 +630,8 @@ export function InventoryTable({ model, rows, kind }) {
   return (
     // A table that scrolls sideways is a region a keyboard can reach and scroll (axe: scrollable-region-focusable).
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-    <div className="scroll-x" tabIndex={0} role="region" aria-label={model.label(rows[0]?.field ?? "inventory")}>
-      <table className="tbl cs__tbl" aria-label={model.label(rows[0]?.field ?? "inventory")}>
+    <div className="scroll-x" tabIndex={0} role="region" aria-label={label ?? model.label(rows[0]?.field ?? "inventory")}>
+      <table className="tbl cs__tbl" aria-label={label ?? model.label(rows[0]?.field ?? "inventory")}>
         <thead>
           <tr>
             <th scope="col">Item</th>

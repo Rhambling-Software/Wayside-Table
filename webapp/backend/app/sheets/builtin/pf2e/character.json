@@ -1475,7 +1475,7 @@
           {
             "title": "Worn Items", "area": {"col": 9, "span": 4},
             "blocks": [
-              {"field": "inventory", "drop": {"where": ["held"], "category": ["consumable", "treasure"]}}
+              {"field": "inventory", "keep": {"where": ["worn", "stowed", "dropped"]}, "drop": {"category": ["consumable", "treasure"]}}
             ]
           },
           {
@@ -1511,7 +1511,7 @@
         "layout": "paper",
         "groups": [
           {
-            "title": "Origin and Appearance", "style": "banner", "area": {"col": 1, "span": 12}, "columns": 4,
+            "title": "Origin", "style": "banner", "area": {"col": 1, "span": 12}, "columns": 4,
             "blocks": [
               {"field": "origin.ethnicity", "label": "Ethnicity"},
               {"field": "origin.nationality", "label": "Nationality"},
@@ -1519,21 +1519,14 @@
               {"field": "origin.age", "label": "Age"},
               {"field": "origin.gender_pronouns", "label": "Gender & Pronouns"},
               {"field": "origin.height", "label": "Height"},
-              {"field": "origin.weight", "label": "Weight"},
-              {"field": "appearance", "label": "Appearance", "layout": "row"},
-              {"field": "backstory", "label": "Backstory", "layout": "row"}
+              {"field": "origin.weight", "label": "Weight"}
             ]
           },
           {
-            "title": "Personality", "style": "ruled", "area": {"col": 1, "span": 12},
+            "title": "Appearance and Backstory", "style": "ruled", "area": {"col": 1, "span": 12},
             "blocks": [
-              {"field": "personality.attitude", "label": "Attitude"},
-              {"field": "deity", "label": "Deity or Philosophy"},
-              {"field": "personality.edicts", "label": "Edicts"},
-              {"field": "personality.anathema", "label": "Anathema"},
-              {"field": "personality.likes", "label": "Likes"},
-              {"field": "personality.dislikes", "label": "Dislikes"},
-              {"field": "personality.catchphrases", "label": "Catchphrases"}
+              {"field": "appearance"},
+              {"field": "backstory"}
             ]
           },
           {
@@ -1548,6 +1541,18 @@
             "title": "Notes", "style": "ruled", "area": {"col": 1, "span": 6}, "audience_group": true,
             "blocks": [
               {"field": "notes.private", "label": "Notes"}
+            ]
+          },
+          {
+            "title": "Personality", "style": "ruled", "area": {"col": 1, "span": 12},
+            "blocks": [
+              {"field": "personality.attitude", "label": "Attitude"},
+              {"field": "deity", "label": "Deity or Philosophy"},
+              {"field": "personality.edicts", "label": "Edicts"},
+              {"field": "personality.anathema", "label": "Anathema"},
+              {"field": "personality.likes", "label": "Likes"},
+              {"field": "personality.dislikes", "label": "Dislikes"},
+              {"field": "personality.catchphrases", "label": "Catchphrases"}
             ]
           },
           {

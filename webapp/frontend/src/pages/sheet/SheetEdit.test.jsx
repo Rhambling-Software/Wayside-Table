@@ -412,7 +412,7 @@ describe("who sees a group (IS-407, L5)", () => {
   it("offers the choices, not GMs only on a character, and saves the pick under the group's key", async () => {
     serve({ with: ossian() });
     await edit("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
-    const pill = await screen.findByRole("button", { name: /^Who can see Private notes: / });
+    const pill = await screen.findByRole("button", { name: /^Who can see Notes: / });
     await userEvent.click(pill);
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByRole("radio", { name: /^Everyone at the table/ })).toBeInTheDocument();
@@ -438,9 +438,9 @@ describe("who sees a group (IS-407, L5)", () => {
       });
     });
     await edit("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
-    await userEvent.click(await screen.findByRole("button", { name: /^Who can see Private notes: / }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Who can see Notes: / }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("radio", { name: /^The party/ }));
-    const group = screen.getByRole("button", { name: /^Who can see Private notes: / }).closest(".csg");
+    const group = screen.getByRole("button", { name: /^Who can see Notes: / }).closest(".csg");
     expect(await within(group).findByText("Can't be hidden from the character's player.", undefined, WAIT)).toBeInTheDocument();
   });
 });

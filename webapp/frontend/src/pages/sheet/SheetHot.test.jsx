@@ -107,32 +107,39 @@ beforeEach(() => {
 
 /* ── Hit points and tracks (IS-414, "Ossian's HP from his phone") ─────────── */
 
+/** Press Current, type a number and press Enter: the paper sheet's way (no ± buttons, owner 2026-12-10). */
+async function setCurrent(hp, n) {
+  await userEvent.click(within(hp).getByRole("button", { name: /Hit Points, change/ }));
+  const input = within(hp).getByRole("spinbutton", { name: "Hit Points" });
+  fireEvent.change(input, { target: { value: String(n) } });
+  fireEvent.keyDown(input, { key: "Enter" });
+}
+
 describe("hit points at the table", () => {
-  it("−5 / −1 / +1 / +5 change the hit points at once, and the page shows the server's answer", async () => {
+  it("Current is retyped at once, and the page shows the server's answer; no step buttons", async () => {
     const sheet = serve(ossian());
     sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { hp: { current: 46, temp: 0 } }));
     open();
     const hp = await screen.findByRole("group", { name: "Hit Points" });
     expect(hp).toHaveTextContent("51");
-    await userEvent.click(within(hp).getByRole("button", { name: "−5 Hit Points" }));
-    expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [{ path: "hp", op: "add", value: -5 }]);
+    await setCurrent(hp, 46);
+    expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [{ path: "hp", op: "set", value: 46 }]);
     await waitFor(() => expect(screen.getByRole("group", { name: "Hit Points" })).toHaveTextContent("46"));
     // A hot write is not a save: nothing is patched, no version moves.
     expect(sheets.patchSheet).not.toHaveBeenCalled();
-    expect(within(hp).getByRole("button", { name: "−1 Hit Points" })).toBeInTheDocument();
-    expect(within(hp).getByRole("button", { name: "+1 Hit Points" })).toBeInTheDocument();
-    expect(within(hp).getByRole("button", { name: "+5 Hit Points" })).toBeInTheDocument();
+    for (const name of ["−5 Hit Points", "−1 Hit Points", "+1 Hit Points", "+5 Hit Points", "Full HP"]) {
+      expect(within(hp).queryByRole("button", { name })).toBeNull();
+    }
   });
 
-  it("Full HP sets the hit points to the maximum, and is not there at the maximum", async () => {
+  it("a Current above the maximum is the maximum", async () => {
     const sheet = serve(ossian());
     sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { hp: { current: 68, temp: 0 } }));
     open();
     const hp = await screen.findByRole("group", { name: "Hit Points" });
-    await userEvent.click(within(hp).getByRole("button", { name: "Full HP" }));
+    await setCurrent(hp, 999);
     expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [{ path: "hp", op: "set", value: 68 }]);
     await waitFor(() => expect(screen.getByRole("group", { name: "Hit Points" })).toHaveTextContent("68"));
-    expect(within(screen.getByRole("group", { name: "Hit Points" })).queryByRole("button", { name: "Full HP" })).toBeNull();
   });
 
   it("sets the temporary hit points when the number is left", async () => {
@@ -161,7 +168,7 @@ describe("hit points at the table", () => {
     sheets.postSheetResources.mockRejectedValue(Object.assign(new Error("You can't edit this sheet."), { status: 403 }));
     open();
     const hp = await screen.findByRole("group", { name: "Hit Points" });
-    await userEvent.click(within(hp).getByRole("button", { name: "−1 Hit Points" }));
+    await setCurrent(hp, 50);
     expect(await screen.findByText("You can't edit this sheet.")).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Hit Points" })).toHaveTextContent("51");
   });
@@ -174,7 +181,7 @@ describe("a pool the GM locked", () => {
     sheets.fetchSheetResources.mockResolvedValueOnce(hotAnswer(sheet));
     open();
     const hp = await screen.findByRole("group", { name: "Hit Points" });
-    await userEvent.click(within(hp).getByRole("button", { name: "−1 Hit Points" }));
+    await setCurrent(hp, 50);
     expect(await screen.findByText(/That part of the sheet is the GM.s to change/)).toBeInTheDocument();
     await waitFor(() => expect(sheets.fetchSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, { sinceRev: -1 }));
     expect(screen.getByRole("group", { name: "Hit Points" })).toHaveTextContent("51");
@@ -182,14 +189,14 @@ describe("a pool the GM locked", () => {
 });
 
 describe("what the GM locked, as the page loads", () => {
-  it("draws a locked pool's −5 / −1 / +, temp and pips as locked, with the fields' chip, and nothing is sent", async () => {
+  it("draws a locked pool's Current, temp and pips as locked, with the fields' chip, and nothing is sent", async () => {
     serve(ossian({ locked_paths: ["hp", "hero"] }));
     open();
     const hp = await screen.findByRole("group", { name: "Hit Points" });
-    for (const name of ["−5 Hit Points", "−1 Hit Points", "+1 Hit Points", "+5 Hit Points", "Full HP"]) {
-      expect(within(hp).getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
-    }
-    await userEvent.click(within(hp).getByRole("button", { name: "−1 Hit Points" }));
+    const current = within(hp).getByRole("button", { name: /Hit Points, change/ });
+    expect(current).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(current);
+    expect(within(hp).queryByRole("spinbutton", { name: "Hit Points" })).toBeNull();
     expect(screen.getByRole("spinbutton", { name: "Temporary hit points" })).toHaveAttribute("readonly");
     const hero = screen.getByRole("button", { name: "Hero Points, box 3 of 3" });
     expect(hero).toHaveAttribute("aria-disabled", "true");
@@ -212,7 +219,7 @@ describe("what the GM locked, as the page loads", () => {
     open();
     const gm = (await screen.findByRole("heading", { name: "Conditions" })).closest(".csg");
     expect(within(gm).getByRole("button", { name: "Frightened: raise to 2" })).toBeInTheDocument();
-    expect(within(gm).getByRole("button", { name: "−5 Hit Points" })).not.toHaveAttribute("aria-disabled");
+    expect(within(gm).getByRole("button", { name: /Hit Points, change/ })).not.toHaveAttribute("aria-disabled");
   });
 });
 
@@ -666,7 +673,9 @@ describe("a row's own fields, edited", () => {
     serve(ossian());
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
     await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
-    const inventory = await screen.findByRole("group", { name: "Inventory" });
+    // Being edited, the inventory split across boxes is one editor, in the first of them.
+    expect(await screen.findAllByRole("group", { name: "Inventory" })).toHaveLength(1);
+    const inventory = screen.getByRole("group", { name: "Inventory" });
     const shortbow = within(inventory).getByText("Shortbow").closest("li");
     expect(shortbow).toHaveTextContent("no longer in the loaded content");
     expect(shortbow).toHaveTextContent(/Pathfinder Player Core, removed 14 Sep/);

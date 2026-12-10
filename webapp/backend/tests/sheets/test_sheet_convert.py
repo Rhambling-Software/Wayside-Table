@@ -360,6 +360,8 @@ async def test_the_model_is_asked_with_the_old_sheet_the_new_fields_and_a_schema
         "spells",
         "cantrips",
         "focus_spells",
+        "innate_spells",
+        "rituals",
     }
     assert schema["additionalProperties"] is False
 

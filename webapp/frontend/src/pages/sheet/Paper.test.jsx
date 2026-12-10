@@ -91,7 +91,8 @@ describe("pool", () => {
 
   it("offers nothing to change for a character linked to Foundry", () => {
     draw(groups, { hot: hotStub(), linked: true });
-    const hp = box("Hit Points");
+    // The pool itself: Foundry's figures, nothing to press (conditions beside it are the table's).
+    const hp = box("Hit Points").querySelector(".pp-pools");
     expect(within(hp).queryByRole("button")).toBeNull();
     expect(within(hp).queryByRole("spinbutton")).toBeNull();
     expect(hp.querySelector(".pp-pool__cur")).toHaveTextContent("24");

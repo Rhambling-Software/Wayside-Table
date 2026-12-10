@@ -102,10 +102,12 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
 
   it("shows armor class once, with what it is made of beneath", async () => {
     open();
-    // The Player Core sheet's Armor Class box: the figure once, its terms behind it.
-    const ac = crow(await cardOf("Armor Class"), "AC");
-    expect(ac.querySelector(".cmp__v").textContent.match(/23/g)).toHaveLength(1);
-    const said = await terms(ac);
+    // The Player Core sheet's Armor Class: the figure once in its shield, its terms behind it.
+    const box = await cardOf("Armor Class");
+    const fig = within(box).getByRole("button", { name: /Armor Class, how it.s worked out/ });
+    expect(fig.textContent.match(/23/g)).toHaveLength(1);
+    await userEvent.click(fig);
+    const said = box.querySelector(".pp-terms").textContent;
     for (const t of ["Dex 4", "Prof 8", "Item 1"]) expect(said).toContain(t);
   });
 
@@ -128,9 +130,10 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
     serve({ with: ossian({ access: MEMBER }) });
     open();
     const hp = await screen.findByRole("group", { name: "Hit Points" });
-    expect(hp).toHaveTextContent("51");
-    expect(hp).toHaveTextContent("/ 68");
-    expect(hp).toHaveTextContent("temp 0");
+    // Current, Temp and Max, as the paper sheet prints them.
+    expect(hp.querySelector(".pp-pool__cur")).toHaveTextContent("51");
+    expect(hp.querySelector(".pp-pool__side")).toHaveTextContent(/0\s*Temp/);
+    expect(hp.querySelector(".pp-pool__side")).toHaveTextContent(/68\s*Max/);
     // No −/+ here: the sheet is read (the player's and the GM's have them, PR 11).
     expect(within(hp).queryByRole("button")).toBeNull();
     expect(screen.getByRole("img", { name: "Dying, 0 of 4" })).toBeInTheDocument();
@@ -142,7 +145,7 @@ describe("Ossian Vale, Statistics (IS-400, IS-404, IS-405)", () => {
 
   it("gives perception and the class DC their figures, and the skills and lores a list", async () => {
     open();
-    const perception = crow(await cardOf("Perception"), "Perception");
+    const perception = within(await cardOf("Perception, Speed & Languages")).getByRole("group", { name: "Perception" });
     expect(perception).toHaveTextContent("+12");
     expect(crow(card("Class DC"), "Class DC")).toHaveTextContent("22");
     const skills = card("Skills");
@@ -226,22 +229,27 @@ describe("Ossian Vale, the pages", () => {
     expect(level(6)).toHaveTextContent("Wall Jump skill");
     expect(screen.getByText(/Class features: Sneak Attack 2d6, Surprise Attack, Deny Advantage, Weapon Tricks/)).toBeInTheDocument();
 
-    const inventory = screen.getByRole("table", { name: "Inventory" });
-    const row = (name) => within(inventory).getByText(name).closest("tr");
-    expect(row("Leather armor")).toHaveTextContent("worn · invested");
-    expect(row("Dagger")).toHaveTextContent("held");
-    expect(row("Dagger")).toHaveTextContent("L");
-    expect(row("Arrows")).toHaveTextContent("50");
-    expect(card("Inventory")).toHaveTextContent("Bulk 4.9 · encumbered at 5, max 10");
-    expect(card("Inventory")).toHaveTextContent("invested 1 of 10");
+    // The inventory split as the Player Core sheet splits it: held, worn.
+    const held = screen.getByRole("table", { name: "Held Items" });
+    const worn = screen.getByRole("table", { name: "Worn Items" });
+    expect(within(worn).getByText("Leather armor").closest("tr")).toHaveTextContent("worn · invested");
+    const dagger = within(held).getByText("Dagger").closest("tr");
+    expect(dagger).toHaveTextContent("held");
+    expect(dagger).toHaveTextContent("L");
+    // Each thing is in one box only.
+    expect(screen.getAllByText("Arrows")).toHaveLength(1);
+    expect(screen.getByText("Arrows").closest("tr")).toHaveTextContent("50");
+    expect(card("Bulk")).toHaveTextContent("Bulk 4.9 · encumbered at 5, max 10");
+    expect(card("Bulk")).toHaveTextContent("invested 1 of 10");
     expect(card("Wealth")).toHaveTextContent("34");
     expect(card("Wealth")).toHaveTextContent("12");
   });
 
   it("marks a row whose pack has gone, with where it came from (IS-411)", async () => {
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
-    const inventory = await screen.findByRole("table", { name: "Inventory" });
-    const shortbow = within(inventory).getByText("Shortbow").closest("tr");
+    await screen.findByRole("table", { name: "Held Items" });
+    const shortbow = screen.getByText("Shortbow").closest("tr");
+    const inventory = shortbow.closest("table");
     expect(shortbow).toHaveClass("gone");
     expect(shortbow).toHaveTextContent("no longer in the loaded content");
     expect(shortbow).toHaveTextContent("Pathfinder Player Core, removed 14 Sep");
@@ -255,7 +263,7 @@ describe("Ossian Vale, the pages", () => {
       with: ossian({ prose: { Appearance: "Salt-cracked hands.", Backstory: "Signed onto the Amberwake at fourteen." } }),
     });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
-    const from = await cardOf("From the page");
+    const from = await cardOf("Appearance and Backstory");
     expect(from).toHaveTextContent("Appearance.");
     expect(from).toHaveTextContent("Salt-cracked hands.");
     expect(from).toHaveTextContent("Backstory.");
@@ -267,10 +275,15 @@ describe("Ossian Vale, the pages", () => {
 
   it("Notes & actions: the character's own actions, with their cost and their full text, and no buttons (D209, IS-459)", async () => {
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
-    const actions = await screen.findByRole("table", { name: "Actions" });
-    const row = (name) => within(actions).getByText(name).closest("tr");
+    // Split as the Player Core sheet splits them: activities, then free actions and reactions.
+    const actions = await screen.findByRole("table", { name: "Actions and Activities" });
+    const free = screen.getByRole("table", { name: "Free Actions and Reactions" });
+    const row = (name) => screen.getByText(name, { selector: "td, th, td *, th *" }).closest("tr");
+    expect(free).toContainElement(row("Nimble Dodge"));
     expect(within(row("Nimble Dodge")).getByRole("img", { name: "reaction" })).toBeInTheDocument();
+    expect(actions).toContainElement(row("Quick Draw"));
     expect(within(row("Quick Draw")).getByRole("img", { name: "one action" })).toBeInTheDocument();
+    expect(free).toContainElement(row("Wall Jump"));
     expect(within(row("Wall Jump")).getByRole("img", { name: "free action" })).toBeInTheDocument();
     expect(row("Nimble Dodge")).toHaveTextContent(
       "You gain a +2 circumstance bonus to AC against that attack, as long as you are not encumbered and wear light armor or none.",
@@ -278,7 +291,7 @@ describe("Ossian Vale, the pages", () => {
     expect(row("Nimble Dodge")).toHaveTextContent("Rogue feat, level 1");
     expect(row("Quick Jump")).toHaveTextContent("Skill feat, level 4");
     expect(row("Healing potion (minor)")).toHaveTextContent("Inventory, 2 left");
-    for (const b of within(card("Actions")).queryAllByRole("button")) {
+    for (const b of [...within(card("Actions and Activities")).queryAllByRole("button"), ...within(card("Free Actions and Reactions")).queryAllByRole("button")]) {
       expect(b.textContent).not.toMatch(/roll|use|cast/i);
     }
   });
@@ -308,11 +321,11 @@ describe("groups narrower than the table (IS-407)", () => {
       }),
     });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
-    const priv = await cardOf("Private notes");
+    const priv = await cardOf("Notes");
     expect(priv).toHaveClass("csg--gm");
     expect(priv).toHaveTextContent("Who can see it: Just you and the GM");
     expect(priv).toHaveTextContent("Owes the Survey Office 30 gp.");
-    const party = screen.getByRole("heading", { name: /Campaign notes/ }).closest(".csg");
+    const party = screen.getByRole("heading", { name: /Campaign Notes/ }).closest(".csg");
     expect(party).not.toHaveClass("csg--gm");
     expect(party).toHaveTextContent("Who can see it: The party");
   });
@@ -478,10 +491,10 @@ describe("Wren Halloway, Spells (IS-412, read)", () => {
 
   it("names the tradition and the spell DC and attack", async () => {
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
-    const casting = await cardOf("Spellcasting");
+    const casting = await cardOf("Magical Tradition");
     expect(casting).toHaveTextContent("primal");
     expect(casting).toHaveTextContent("prepared");
-    expect(within(casting).getByRole("group", { name: /Spell DC/i })).toBeInTheDocument();
+    expect(within(card("Spell Statistics")).getByRole("group", { name: /Spell DC/i })).toBeInTheDocument();
   });
 });
 
@@ -493,8 +506,9 @@ describe("a condition on the sheet", () => {
     open();
     const reflex = crow(await cardOf("Saving Throws"), "Reflex");
     expect(await terms(reflex)).toMatch(/Frightened/);
-    const ac = crow(card("Armor Class"), "AC");
-    expect(await terms(ac)).toMatch(/circumstance|Off-guard/i);
+    const box = card("Armor Class");
+    await userEvent.click(within(box).getByRole("button", { name: /Armor Class, how it.s worked out/ }));
+    expect(box.querySelector(".pp-terms").textContent).toMatch(/circumstance|Off-guard/i);
   });
 });
 
@@ -559,7 +573,7 @@ describe("Tam Ridley, D&D 5e", () => {
     const hp = card("Hit Points");
     expect(hp.querySelector(".pp-pool__cur")).toHaveTextContent("24");
     // Temp is a box to type in for this reader (the sheet's owner); Max is the server's.
-    expect(within(hp).getByLabelText("Hit Points temporary")).toHaveValue(0);
+    expect(within(hp).getByLabelText("Temporary hit points")).toHaveValue(0);
     expect(hp.querySelector(".pp-pool__side")).toHaveTextContent(/Temp\s*31\s*Max/);
     // Spent and Max: two of three dice left is one spent.
     const dice = card("Hit Dice").querySelectorAll(".pp-ln");
@@ -1015,10 +1029,10 @@ describe("a private group's pill", () => {
   it("says 'Just you and the GM' to its owner, and says the label once", async () => {
     serve({ with: mine("owner") });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
-    const priv = await cardOf("Private notes");
+    const priv = await cardOf("Notes");
     expect(priv).toHaveClass("csg--gm");
     expect(priv).toHaveTextContent("Who can see it: Just you and the GM");
-    expect(priv.textContent.match(/Private notes/g)).toHaveLength(1);
+    expect(priv.textContent.match(/Notes/g)).toHaveLength(1);
     expect(priv).toHaveTextContent("Owes the Survey Office 30 gp.");
   });
 
@@ -1028,7 +1042,7 @@ describe("a private group's pill", () => {
     ];
     serve({ with: mine("gm"), members });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
-    const priv = await cardOf("Private notes");
+    const priv = await cardOf("Notes");
     expect(priv).toHaveTextContent("Who can see it: Just Priya and the GM");
     expect(priv).not.toHaveTextContent("Raghunathan");
   });
@@ -1042,7 +1056,7 @@ describe("a private group's pill", () => {
     };
     serve({ with: { ...mine("gm"), sheet: { ...mine("gm").sheet, visibility: { "*": said } } } });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
-    const priv = await cardOf("Private notes");
+    const priv = await cardOf("Notes");
     expect(priv).toHaveTextContent("Who can see it: Tomás and the GM");
     expect(priv).not.toHaveTextContent("Rivera");
   });
@@ -1050,7 +1064,7 @@ describe("a private group's pill", () => {
   it("says 'Just Priya and the GM' to the GM, never naming a GM", async () => {
     serve({ with: mine("gm") });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
-    const priv = await cardOf("Private notes");
+    const priv = await cardOf("Notes");
     expect(priv).toHaveTextContent("Just Priya and the GM");
     expect(priv).not.toHaveTextContent(/Dana/);
   });
@@ -1065,9 +1079,15 @@ describe("Actions with none of the character's own", () => {
       }),
     });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
-    const actions = await cardOf("Actions");
-    expect(within(actions).queryByRole("table", { name: "Actions" })).toBeNull();
+    const actions = await cardOf("Actions and Activities");
+    expect(within(actions).queryByRole("table", { name: "Actions and Activities" })).toBeNull();
     expect(within(actions).getByText("Basic actions", { selector: "summary" })).toBeInTheDocument();
+    // The free actions and reactions have none, and no fold of their own: an
+    // empty box, as any empty list on a paper page, with no table in it.
+    const free = card("Free Actions and Reactions");
+    expect(free).toHaveTextContent("None yet");
+    expect(within(free).queryByRole("table")).toBeNull();
+    expect(within(free).queryByText("Basic actions")).toBeNull();
   });
 });
 
@@ -1083,7 +1103,7 @@ describe("the Export menu and the tables", () => {
 
   it("makes each table that scrolls sideways a focusable, named region", async () => {
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
-    const region = await screen.findByRole("region", { name: "Inventory" });
+    const region = await screen.findByRole("region", { name: "Held Items" });
     expect(region).toHaveAttribute("tabindex", "0");
     expect(region).toHaveClass("scroll-x");
   });

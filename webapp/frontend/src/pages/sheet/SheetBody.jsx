@@ -175,12 +175,16 @@ function entriesItems(ctx, path, spec) {
   const keep = ctx.rowKeep?.[path];
   const rows = keep ? model.entriesOf(path).filter(keep) : model.entriesOf(path);
   // Being edited: each row's own fields, Remove, and Add from the loaded content.
-  if (ctx.ed) return [{ t: "inline", key: path, wide: true, node: <EntriesEditor model={model} path={path} ed={ctx.ed} /> }];
+  if (ctx.ed) {
+    if (ctx.firstGroupOf?.[path] !== undefined && ctx.firstGroupOf[path] !== ctx.gi) return [];
+    return [{ t: "inline", key: path, wide: true, node: <EntriesEditor model={model} path={path} ed={ctx.ed} /> }];
+  }
   if (!rows.length) return [];
   const kinds = spec.kinds ?? [];
   if (kinds.includes("spell")) return spellItems(ctx, path, spec, rows);
   if (kinds.includes("item")) {
-    return [{ t: "inline", key: path, node: <InventoryTable model={model} rows={rows} kind="item" /> }];
+    // A share of the inventory (Held Items, Consumables) is named by its box.
+    return [{ t: "inline", key: path, node: <InventoryTable model={model} rows={rows} kind="item" label={keep ? ctx.groupTitle : null} /> }];
   }
   if (kinds.includes("feat")) {
     if (rows.every((r) => fieldOf(r, "slot") === "feature")) {
@@ -281,7 +285,10 @@ function fieldItems(ctx, path) {
       return text ? [{ t: "inline", key: path, prose: true, node: <Prose label={label} text={text} /> }] : [];
     }
     case "rows":
-      if (ed) return [{ t: "inline", key: path, node: <RowsEditor model={model} path={path} ed={ed} /> }];
+      if (ed) {
+        if (ctx.firstGroupOf?.[path] !== undefined && ctx.firstGroupOf[path] !== ctx.gi) return [];
+        return [{ t: "inline", key: path, node: <RowsEditor model={model} path={path} ed={ed} /> }];
+      }
     {
       const keep = ctx.rowKeep?.[path];
       const shown = Array.isArray(raw) ? (keep ? raw.filter(keep) : raw) : [];
@@ -348,7 +355,14 @@ function runItems(ctx, run, index) {
   if (run.t === "globrun") return globItems(ctx, run);
   if (run.t === "actions") {
     const { model } = ctx;
-    const basic = model.definition?.actions?.basic ?? [];
+    const part = run.paths.some((p) => ctx.rowKeep?.[p]?.keepOnly);
+    const basic = part ? [] : (model.definition?.actions?.basic ?? []);
+    const keep = Object.fromEntries(run.paths.filter((p) => ctx.rowKeep?.[p]).map((p) => [p, ctx.rowKeep[p]]));
+    const own = run.paths.some((p) => {
+      const list = model.value(p);
+      return Array.isArray(list) && list.some((r) => !keep[p] || keep[p](r));
+    });
+    if (!own && !basic.length) return [];
     return [
       {
         t: "inline",
@@ -357,7 +371,7 @@ function runItems(ctx, run, index) {
         actions: true,
         node: (
           <>
-            <ActionsTable model={model} paths={run.paths} />
+            <ActionsTable model={model} paths={run.paths} keep={keep} label={ctx.groupTitle || "Actions"} />
             {basic.length > 0 && (
               <Fold summary="Basic actions">
                 <BasicActions actions={basic} />
@@ -570,7 +584,11 @@ function rowKeepOf(model, group) {
     };
     const hit = (row, rule) => Object.entries(rule).every(([k, vals]) => vals.map(String).includes(col(row, k)));
     const prev = out[b.field];
-    out[b.field] = (row) => (!prev || prev(row)) && (!b.keep || hit(row, b.keep)) && (!b.drop || !hit(row, b.drop));
+    const fn = (row) => (!prev || prev(row)) && (!b.keep || hit(row, b.keep)) && (!b.drop || !hit(row, b.drop));
+    // A block that keeps only some rows (Free Actions and Reactions) is a part
+    // of the list, not the list: the basic actions stay with the rest.
+    fn.keepOnly = Boolean(b.keep);
+    out[b.field] = fn;
   }
   return out;
 }
@@ -597,6 +615,13 @@ function paperCard(ctx, group, gi, atoms, style, foot) {
       </h2>
       <div className="pp__body">{body}</div>
       {ctx.primary && atoms.some((a) => a.t === "field" && a.path === ctx.primary) && <Conditions model={ctx.model} hot={ctx.hot} />}
+      {ctx.pageEditUrl && atoms.some((a) => a.t === "field" && ctx.model.spec(a.path)?.type === "richtext") && (
+        <div className="row-wrap">
+          <Link className="btn btn--ghost btn--sm" to={ctx.pageEditUrl}>
+            Edit on the page
+          </Link>
+        </div>
+      )}
       {footText && (
         <div className="row-wrap">
           {foot.foot && <span className="rem">{foot.foot}</span>}
@@ -608,7 +633,7 @@ function paperCard(ctx, group, gi, atoms, style, foot) {
 }
 
 export function renderGroup(outer, group, gi) {
-  const ctx = { ...outer, groupTitle: group.title, groupSingle: (group.blocks ?? []).length === 1, rowKeep: rowKeepOf(outer.model, group) };
+  const ctx = { ...outer, gi, groupTitle: group.title, groupSingle: (group.blocks ?? []).length === 1, rowKeep: rowKeepOf(outer.model, group) };
   const { model } = ctx;
   const { atoms, nothingLeft } = shownAtoms(model, group);
   // Every field of this group was withheld from this reader: no card, no
@@ -800,7 +825,14 @@ export function pageContext(model, page, { me, pageEditUrl, playedBy, ed = null,
       );
     }),
   );
+  // The first group on the page that names each field: being edited, a list
+  // split across boxes (Held Items, Consumables…) is one editor, there (#1513).
+  const firstGroupOf = {};
+  (page.groups ?? []).forEach((g, gi) => {
+    for (const b of g.blocks ?? []) if (b.field && !(b.field in firstGroupOf)) firstGroupOf[b.field] = gi;
+  });
   return {
+    firstGroupOf,
     model,
     me,
     pageEditUrl,

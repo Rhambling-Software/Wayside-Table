@@ -22,6 +22,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Track, cx } from "../../ui/index.js";
 import { markOfBool, markOfRank, profPathOf, termsText } from "./Compact.jsx";
+import { LockedChip } from "./EditFields.jsx";
 import { fieldOf, figure, spellRank, words } from "./Fields.jsx";
 import { rowName } from "./model.js";
 
@@ -173,7 +174,7 @@ function Shield({ model, items, title, hot }) {
 }
 
 /** Current, as a number a reader at the table may retype (no ± buttons). */
-function CurrentInput({ path, value, max, hot, label }) {
+function CurrentInput({ path, value, max, hot, label, locked = false }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const id = useId();
@@ -189,7 +190,10 @@ function CurrentInput({ path, value, max, hot, label }) {
         type="button"
         className="pp-huge pp-huge--btn"
         disabled={hot.busy}
+        aria-disabled={locked || undefined}
         onClick={() => {
+          // The GM's lock: the figure is drawn as it is, and nothing is sent.
+          if (locked) return;
           setDraft(String(value ?? ""));
           setEditing(true);
         }}
@@ -231,13 +235,13 @@ function CurrentInput({ path, value, max, hot, label }) {
   );
 }
 
-function TempInput({ path, temp, hot, label }) {
+function TempInput({ path, temp, hot, label, locked = false }) {
   const id = useId();
   if (!hot) return <span className="pp-ln">{temp ?? 0}</span>;
   return (
     <span className="pp-ln">
       <label htmlFor={id} className="sr-only">
-        {label} temporary
+        Temporary {String(label).toLowerCase()}
       </label>
       <input
         id={id}
@@ -248,7 +252,9 @@ function TempInput({ path, temp, hot, label }) {
         defaultValue={temp ?? 0}
         key={temp ?? 0}
         disabled={hot.busy}
+        readOnly={locked}
         onBlur={(e) => {
+          if (locked) return;
           const n = Number.parseInt(e.target.value, 10);
           if (Number.isFinite(n) && n !== (temp ?? 0)) hot.apply([{ path, op: "set", part: "temp", value: Math.max(0, n) }]);
         }}
@@ -275,16 +281,18 @@ function Pool({ model, items, hot, linked }) {
         const temp = raw && typeof raw === "object" && "temp" in raw ? raw.temp : undefined;
         const h = linked ? null : hot;
         const label = spec.label;
+        const locked = Boolean(h?.isLocked?.(path));
         if (path === "hp" || temp !== undefined) {
           return (
             <div key={path} className="pp-pool">
               <div className="pp-pool__cur">
-                <CurrentInput path={path} value={current} max={max} hot={h} label={label} />
+                <CurrentInput path={path} value={current} max={max} hot={h} label={label} locked={locked} />
                 <span className="pp-lb">Current</span>
+                {locked && <LockedChip />}
               </div>
               <div className="pp-pool__side">
                 <div>
-                  <TempInput path={path} temp={temp} hot={h} label={label} />
+                  <TempInput path={path} temp={temp} hot={h} label={label} locked={locked} />
                   <span className="pp-lb">Temp</span>
                 </div>
                 <div>
@@ -376,6 +384,7 @@ function Ruled({ model, items }) {
           const text = model.sheet.prose?.[spec.wiki_section];
           return text ? (
             <p key={it.path} className="pp-ruled__p">
+              {items.length > 1 ? <b>{labelOf(model, it)}. </b> : null}
               {text}
             </p>
           ) : null;
@@ -383,7 +392,7 @@ function Ruled({ model, items }) {
         const t = textOf(model, it.path);
         return t ? (
           <p key={it.path} className="pp-ruled__p">
-            {it.label || items.length > 1 ? <b>{labelOf(model, it)}: </b> : null}
+            {items.length > 1 ? <b>{labelOf(model, it)}: </b> : null}
             {t}
           </p>
         ) : null;
