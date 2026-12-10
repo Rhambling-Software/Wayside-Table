@@ -540,10 +540,10 @@ describe("Tam Ridley, D&D 5e", () => {
     await cardOf("Strength");
     const cell = (name) => card(name).closest(".cs__cell").style.gridColumn;
     expect(cell("Proficiency, initiative & movement")).toBe("1 / span 12");
-    for (const name of ["Strength", "Dexterity", "Constitution"]) expect(cell(name)).toBe("1 / span 2");
-    for (const name of ["Intelligence", "Wisdom", "Charisma"]) expect(cell(name)).toBe("3 / span 2");
-    expect(cell("Weapons & Damage Cantrips")).toBe("5 / span 8");
-    expect(cell("Feats")).toBe("9 / span 4");
+    for (const name of ["Strength", "Dexterity", "Constitution"]) expect(cell(name)).toBe("1 / span 3");
+    for (const name of ["Intelligence", "Wisdom", "Charisma"]) expect(cell(name)).toBe("4 / span 3");
+    expect(cell("Weapons & Damage Cantrips")).toBe("7 / span 6");
+    expect(cell("Feats")).toBe("10 / span 3");
   });
 
   it("draws armor class, hit points, hit dice and death saves", async () => {
