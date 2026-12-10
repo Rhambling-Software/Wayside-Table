@@ -479,6 +479,7 @@ PAPER_ONLY_STYLES = frozenset(
         "slots",
         "spells",
         "attune",
+        "levels",
     }
 )
 

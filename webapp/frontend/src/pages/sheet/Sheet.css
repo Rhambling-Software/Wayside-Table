@@ -1946,3 +1946,70 @@
   border-bottom: 1px solid var(--ink-soft);
   min-height: 1.6rem;
 }
+
+/* levels: the 2014 spell page */
+.charsheet .pp-levels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--sp-3);
+  align-items: start;
+}
+.charsheet .pp-levels__col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.charsheet .pp-lvl__head {
+  display: flex;
+  align-items: stretch;
+  min-height: 2.4rem;
+  border: 1.5px solid var(--ink-soft);
+  border-radius: var(--r-1, 0.35rem);
+  overflow: hidden;
+}
+.charsheet .pp-lvl__n {
+  width: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 800 var(--step-1) / 1 var(--sans);
+  border-right: 1.5px solid var(--ink-soft);
+}
+.charsheet .pp-lvl__cantrips {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--step--1);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.charsheet .pp-lvl__total {
+  width: 3.4rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  border-right: 1px solid var(--rule);
+}
+.charsheet .pp-lvl__exp {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 0 var(--sp-2);
+}
+.charsheet .pp-lvl__list {
+  list-style: none;
+  margin: var(--sp-1) 0 0;
+  padding: 0;
+}
+.charsheet .pp-lvl__list li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: 1.6rem;
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--step--1);
+}

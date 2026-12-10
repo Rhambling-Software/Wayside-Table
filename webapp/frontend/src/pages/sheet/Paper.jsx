@@ -38,6 +38,7 @@ export const PAPER_STYLES = new Set([
   "slots",
   "spells",
   "attune",
+  "levels",
 ]);
 
 /** Styles that print no title of their own: the boxes name themselves. */
@@ -100,12 +101,13 @@ function Figure({ model, path, label, className }) {
 
 /* ── The shapes ───────────────────────────────────────────────────────────── */
 
-function Banner({ model, items, columns }) {
+function Banner({ model, items, columns, playedBy = null }) {
   return (
     <div className="pp-banner" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
       {items.map((it) => (
         <div key={it.path} className={cx("pp-cell", it.layout === "row" && "pp-cell--row")}>
-          <span className="pp-ln">{textOf(model, it.path) || " "}</span>
+          {/* Player Name: the sheet's own, else who plays the character here. */}
+          <span className="pp-ln">{textOf(model, it.path) || (it.path === "player_name" ? playedBy : "") || "\u00a0"}</span>
           <span className="pp-lb">{labelOf(model, it)}</span>
         </div>
       ))}
@@ -617,6 +619,93 @@ function Attune({ model }) {
 }
 
 /**
+ * The 2014 spell page: a block per level (0 for cantrips, then 1 to 9), each
+ * with its slots' total and a diamond per slot spent, and its spells with
+ * their prepared circle. Levels run down three columns, as on the sheet.
+ */
+function Levels({ model, items, hot }) {
+  const byLevel = new Map(Array.from({ length: 10 }, (_, i) => [i, []]));
+  const slots = new Map();
+  for (const it of items) {
+    const spec = model.spec(it.path);
+    if (spec?.type === "entries") {
+      for (const r of model.entriesOf(it.path)) {
+        const lvl = it.path === "cantrips" ? 0 : (spellRank(r) ?? 1);
+        if (byLevel.has(lvl)) byLevel.get(lvl).push(r);
+      }
+    } else if (spec?.type === "resource") {
+      const m = /\.(\d+)$/.exec(it.path);
+      if (!m) continue;
+      const max = model.value(`${it.path}.max`) ?? spec.max ?? 0;
+      const raw = model.resources[it.path];
+      const current = raw && typeof raw === "object" ? (raw.current ?? raw.value ?? max) : (raw ?? max);
+      slots.set(Number(m[1]), { path: it.path, max: typeof max === "number" ? max : 0, spent: typeof max === "number" && typeof current === "number" ? max - current : 0 });
+    }
+  }
+  const block = (lvl) => {
+    const spells = byLevel.get(lvl);
+    const slot = slots.get(lvl);
+    return (
+      <div key={lvl} className="pp-lvl">
+        <div className="pp-lvl__head">
+          <span className="pp-lvl__n">{lvl}</span>
+          {lvl === 0 ? (
+            <span className="pp-lvl__cantrips">Cantrips</span>
+          ) : (
+            <>
+              <span className="pp-lvl__total" aria-label={`Level ${lvl} slots total`}>
+                {slot?.max || ""}
+              </span>
+              <span className="pp-lvl__exp">
+                {Array.from({ length: slot?.max ?? 0 }, (_, i) => {
+                  const on = i < slot.spent;
+                  if (!hot) return <span key={i} className={cx("pp-dia", on && "pp-dia--on")} role="img" aria-label={on ? "spent" : "unspent"} />;
+                  const next = on ? i : i + 1;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      className={cx("pp-dia", on && "pp-dia--on")}
+                      aria-pressed={on}
+                      aria-label={`Level ${lvl} slot ${i + 1}`}
+                      disabled={hot.busy}
+                      onClick={() => hot.apply([{ path: slot.path, op: "set", value: slot.max - next }])}
+                    />
+                  );
+                })}
+              </span>
+            </>
+          )}
+        </div>
+        <ul className="pp-lvl__list">
+          {spells.map((r) => {
+            const prepared = r.fields?.prepared === true;
+            return (
+              <li key={r.id ?? rowName(r)}>
+                {lvl > 0 && <span className={cx("pp-ring", prepared && "pp-ring--on")} role="img" aria-label={prepared ? "prepared" : "not prepared"} />}
+                {rowName(r)}
+              </li>
+            );
+          })}
+          <li className="pp-lvl__blank" aria-hidden="true" />
+        </ul>
+      </div>
+    );
+  };
+  const shown = [...byLevel.keys()].filter((l) => l === 0 || byLevel.get(l).length || slots.get(l)?.max);
+  const cols = [shown.filter((l) => l <= 2), shown.filter((l) => l >= 3 && l <= 5), shown.filter((l) => l >= 6)].filter((c) => c.length);
+  return (
+    <div className="pp-levels">
+      {cols.map((c, i) => (
+        <div key={i} className="pp-levels__col">
+          {c.map(block)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
  * The body of a paper-styled group: the shape, or null when the group's style
  * is not one of these. `ctx` is the page's; `atoms` the group's as the reader
  * may see them.
@@ -626,7 +715,7 @@ export function paperBody(ctx, group, atoms, style) {
   const items = itemsOf(model, atoms);
   switch (style) {
     case "banner":
-      return <Banner model={model} items={items} columns={group.columns ?? 2} />;
+      return <Banner model={model} items={items} columns={group.columns ?? 2} playedBy={ctx.playedBy ?? null} />;
     case "oval":
       return <Oval model={model} items={items} />;
     case "shield":
@@ -662,6 +751,8 @@ export function paperBody(ctx, group, atoms, style) {
       return <Spells model={model} items={items} />;
     case "attune":
       return <Attune model={model} />;
+    case "levels":
+      return <Levels model={model} items={items} hot={ctx.linked ? null : ctx.hot} />;
     default:
       return null;
   }

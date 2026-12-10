@@ -542,7 +542,9 @@ class SheetGroup(_Strict):
     #: 2024 spellcasting block), "slots" (spell slots by level, a total and a
     #: diamond per slot, filled when spent), "spells" (cantrips and spells in
     #: one table by level, with concentration, ritual and material) and
-    #: "attune" (a line per attunement slot, a diamond and the attuned item).
+    #: "attune" (a line per attunement slot, a diamond and the attuned item)
+    #: and "levels" (the 2014 spell page: a block per spell level, its slots'
+    #: total and expended, and each spell with its prepared circle).
     style: (
         Literal[
             "default",
@@ -561,6 +563,7 @@ class SheetGroup(_Strict):
             "slots",
             "spells",
             "attune",
+            "levels",
         ]
         | None
     ) = None
