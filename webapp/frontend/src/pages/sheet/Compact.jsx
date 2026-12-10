@@ -9,7 +9,8 @@
 import { useId, useState } from "react";
 import { RankPips, cx } from "../../ui/index.js";
 import { figure, words } from "./Fields.jsx";
-import { derivationProps, signed } from "./model.js";
+import { derivationProps, rowName, signed } from "./model.js";
+import { HEADER_FIELDS } from "./SheetBody.jsx";
 
 const NOT_ROW = new Set(["resource", "track", "richtext", "rows", "derived_rows", "entries"]);
 
@@ -67,7 +68,7 @@ function termsText(model, path) {
  * items the group draws: runs of rows are one list, and anything that is not a
  * figure (a table, a pool) is left to `fallback`.
  */
-export function compactItems(ctx, atoms, skip, fallback, style = "compact") {
+export function compactItems(ctx, atoms, skip, fallback, style = "compact", title = null) {
   const { model } = ctx;
   const paths = atoms.flatMap((a) => (a.t === "field" ? [a.path] : a.t === "glob" ? a.paths : []));
   const inGroup = new Set(paths);
@@ -86,17 +87,24 @@ export function compactItems(ctx, atoms, skip, fallback, style = "compact") {
     }
     rows = [];
   };
-  const rowOf = (p) => {
+  const rowOf = (p, labelled) => {
     const spec = model.spec(p);
     if (!spec || model.absent.has(p) || skip.has(p) || hidden.has(p)) return null;
+    if (spec.type === "entries" && HEADER_FIELDS.has(p)) {
+      // A banner's class or species is a name on a line, not a list.
+      const names = model.entriesOf(p).map(rowName).join(", ");
+      return { key: p, label: labelled ?? spec.label, mark: null, value: names || "\u2014" };
+    }
     if (NOT_ROW.has(spec.type)) return undefined;
     const raw = model.value(p);
     const head = both && (p.endsWith(".score") || p.endsWith(".mod"));
+    // An ability's modifier tile is named once, by its card ("Strength").
+    const label = labelled ?? (head && p.endsWith(".mod") && title ? title : spec.label);
     if (spec.type === "rank") {
       const mark = markOfRank(model, p);
-      return mark ? { key: p, label: spec.label, mark, value: null } : null;
+      return mark ? { key: p, label, mark, value: null } : null;
     }
-    if (spec.type === "bool") return { key: p, label: spec.label, mark: markOfBool(model, p), value: null };
+    if (spec.type === "bool") return { key: p, label, mark: markOfBool(model, p), value: null };
     if (spec.type === "computed" && (raw === undefined || raw === null || typeof raw === "object")) return null;
     const prof = profPathOf(model, p);
     let mark = null;
@@ -107,7 +115,7 @@ export function compactItems(ctx, atoms, skip, fallback, style = "compact") {
       typeof raw === "number" ? `${figure(p, spec, raw)}${spec.unit ? ` ${spec.unit}` : ""}` : words(spec, raw);
     return {
       key: p,
-      label: spec.label,
+      label,
       mark,
       head,
       penalty: (Array.isArray(spec.selectors) ? spec.selectors : []).includes("armor_check"),
@@ -130,7 +138,7 @@ export function compactItems(ctx, atoms, skip, fallback, style = "compact") {
         }
         continue;
       }
-      const row = rowOf(p);
+      const row = rowOf(p, a.t === "field" ? a.label : undefined);
       if (row === null) continue;
       if (row === undefined) {
         flush();
@@ -139,7 +147,26 @@ export function compactItems(ctx, atoms, skip, fallback, style = "compact") {
     }
   });
   flush();
+  if (style === "compact" && both) return headTile(items);
   return items;
+}
+
+/**
+ * A compact ability card (#1513): its modifier and score are one paper tile
+ * at the top, named once by the card's title, the way both 5e sheets draw an
+ * ability, instead of two rows repeating the ability's name.
+ */
+function headTile(items) {
+  return items.flatMap((it) => {
+    const rows = it.node?.type === CompactList ? it.node.props.rows : null;
+    if (!rows) return [it];
+    const head = rows.filter((r) => r.head);
+    if (!head.some((r) => r.key.endsWith(".mod"))) return [it];
+    const rest = rows.filter((r) => !r.head);
+    const out = [{ t: "inline", key: `${it.key}-head`, node: <BoxList rows={head} style="box" /> }];
+    if (rest.length) out.push({ ...it, node: <CompactList rows={rest} /> });
+    return out;
+  });
 }
 
 /**

@@ -51,8 +51,12 @@ def test_fixture(path):
 def test_the_credit_and_link_are_on_the_licence(kind):
     lic = load_builtin(f"honeyheist/{kind}")["sheet"]["licence"]
     assert lic["url"] == URL
-    assert "Honey Heist by Grant Howitt" in lic["notice"] and URL in lic["notice"]
-    assert "none of its text" in lic["notice"]
+    # The owner's wording, matching the Foundry implementation (#1513).
+    assert lic["notice"] == (
+        "Honey Heist is a one-page RPG created by Grant Howitt, "
+        "available for free on Itch.io: https://gshowitt.itch.io/honey-heist."
+    )
+    assert URL in lic["notice"]
 
 
 def test_every_knack_follows_its_kind():

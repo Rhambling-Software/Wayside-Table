@@ -174,8 +174,11 @@ def group_specs(definition: Mapping[str, Any]) -> list[tuple[str, list[str]]]:
         if isinstance(r, Mapping) and r.get("id"):
             out.append((str(r["id"]), [str(f) for f in r.get("fields") or []]))
     views = definition.get("views") or {}
-    seen: set[str] = set()
-    # ``sheet`` first, then each rules edition's pages (a group id is taken once).
+    # ``sheet`` first, then each rules edition's pages. The same id can name
+    # different groups in different editions (page id and position), so an id
+    # covers the union of their fields: a GM's audience on it can then only
+    # ever hide more, never let an edition's fields slip out from under it.
+    merged: dict[str, list[str]] = {}
     for pages in (
         views.get("sheet") or [],
         *(views.get("sheet_editions") or {}).values(),
@@ -185,19 +188,15 @@ def group_specs(definition: Mapping[str, Any]) -> list[tuple[str, list[str]]]:
                 continue
             page_id = page.get("id") or str(p)
             for g, group in enumerate(page.get("groups") or []):
-                gid = f"view:{page_id}:{g}"
-                if (
-                    isinstance(group, Mapping)
-                    and group.get("audience_group")
-                    and gid not in seen
-                ):
-                    seen.add(gid)
-                    specs = [
-                        str(b["field"])
-                        for b in group.get("blocks") or []
-                        if isinstance(b, Mapping) and b.get("field")
-                    ]
-                    out.append((gid, specs))
+                if not (isinstance(group, Mapping) and group.get("audience_group")):
+                    continue
+                specs = merged.setdefault(f"view:{page_id}:{g}", [])
+                for b in group.get("blocks") or []:
+                    if isinstance(b, Mapping) and b.get("field"):
+                        field = str(b["field"])
+                        if field not in specs:
+                            specs.append(field)
+    out.extend(merged.items())
     return out
 
 

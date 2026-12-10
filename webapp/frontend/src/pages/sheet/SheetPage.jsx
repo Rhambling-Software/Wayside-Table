@@ -122,6 +122,9 @@ export function identityLine(model, playedBy, { xp = true } = {}) {
     withNote(pick("class"), subclass),
     withNote(pick("ancestry") ?? pick("species"), pick("heritage")),
     pick("background"),
+    // Honey Heist: "Washed-up Grizzly · Muscle", the bear the game rolls up.
+    [pick("descriptor"), pick("kind")].filter(Boolean).join(" ") || null,
+    pick("role"),
   ];
   const level = model.value("level");
   if (typeof level === "number") {
@@ -475,7 +478,10 @@ export default function SheetPage() {
   if (seeing && save !== "conflict") setSeeing(false);
 
   const model = useMemo(
-    () => (editor.live && definition ? makeModel(editor.live, definition, rules) : null),
+    () =>
+      editor.live && definition && !(definition.views?.sheet_editions && rules === undefined)
+        ? makeModel(editor.live, definition, rules ?? null)
+        : null,
     [editor.live, definition, rules],
   );
   // A reader who is not sent some fields is not offered a page with nothing left on it.

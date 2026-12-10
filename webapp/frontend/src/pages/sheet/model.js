@@ -111,6 +111,14 @@ export function makeModel(sheet, definition, rules = null) {
   const cd = compileDefinition(definition, { digest: sheet?.definition?.digest ?? null });
   const specs = new Map();
   for (const [path, f] of cd.fields) specs.set(path, f.spec);
+  // An enum whose choices are a repeated group's keys ("str", "wis") reads as
+  // that group's names ("Strength", "Wisdom"), as the paper sheet writes it.
+  const named = Object.values(definition?.repeat ?? {}).map((r) => r?.labels).filter((l) => l && typeof l === "object");
+  for (const [path, spec] of specs) {
+    if (spec?.type !== "enum" || !Array.isArray(spec.choices) || !spec.choices.length) continue;
+    const labels = named.find((l) => spec.choices.every((c) => typeof l[c] === "string"));
+    if (labels) specs.set(path, { ...spec, choiceLabels: labels });
+  }
   const absent = new Set(sheet.absent ?? []);
   // The paths the server did not send this reader (their audience excludes
   // them). Not the same as empty: a withheld field is not drawn, and no default

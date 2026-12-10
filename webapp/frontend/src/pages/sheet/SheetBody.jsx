@@ -97,7 +97,7 @@ function atomsOf(model, block) {
       },
     ];
   }
-  return [{ t: "field", path: block.field }];
+  return [{ t: "field", path: block.field, ...(block.label ? { label: block.label } : {}) }];
 }
 
 const isFoot = (a) => (a.t === "field" ? FOOT.test(a.path) : a.t === "glob" && FOOT_GLOBS.has(a.prefix));
@@ -241,7 +241,7 @@ function spellItems(ctx, path, spec, rows) {
 function fieldItems(ctx, path) {
   const { model } = ctx;
   const spec = model.spec(path);
-  if (!spec || model.absent.has(path) || HEADER_FIELDS.has(path)) return [];
+  if (!spec || model.absent.has(path) || (HEADER_FIELDS.has(path) && !ctx.paper)) return [];
   const { ed } = ctx;
   const raw = model.value(path);
   // Being edited, a source field is an input, empty or not; what it works out stays text.
@@ -526,10 +526,16 @@ export function renderGroup(outer, group, gi) {
   // `compact: true` is the older spelling of `style: "compact"`.
   const style = ctx.sheetLayout && !ctx.ed ? (group.style ?? (group.compact ? "compact" : "default")) : "default";
   const compact = style !== "default";
-  const skip = new Set(HEADER_FIELDS);
-  const drawn = compact
-    ? compactItems(ctx, rest, skip, (atom, i) => buildRuns(model, [atom]).flatMap((run) => runItems(ctx, run, i)), style)
+  // A paper page's banner writes the name, class and level in its own boxes,
+  // as the printed sheet does; other pages leave them to the header.
+  const skip = ctx.paper ? new Set() : new Set(HEADER_FIELDS);
+  let drawn = compact
+    ? compactItems(ctx, rest, skip, (atom, i) => buildRuns(model, [atom]).flatMap((run) => runItems(ctx, run, i)), style, group.title)
     : buildRuns(model, rest).flatMap((run, i) => runItems(ctx, run, i));
+  // A paper box with nothing filled in yet still shows its lines, each with a
+  // dash, the way a blank printed sheet does ("Ancestry —"), rather than
+  // "None yet" over a box that has named places to write in.
+  if (!drawn.length && ctx.sheetLayout && !ctx.ed) drawn = compactItems(ctx, rest, skip, () => [], "compact", group.title);
   const items = pipRows(paragraphs(drawn, group.title));
   // Conditions sit with the hit points (the drawing's phone still): the group
   // that holds the sheet's first pool.
@@ -600,7 +606,7 @@ export function renderGroup(outer, group, gi) {
   // A sheet-layout page keeps every box in its place, like the paper sheet it
   // follows (#1513): a group with nothing in it yet still draws, empty, so the
   // layout doesn't shift from one character to the next.
-  const headerOnly = group.blocks.every((b) => b.field && HEADER_FIELDS.has(b.field));
+  const headerOnly = !ctx.paper && group.blocks.every((b) => b.field && HEADER_FIELDS.has(b.field));
   // Only a box this reader may see something in: fields withheld from them,
   // or absent from this sheet, draw no empty box either.
   const globRe = (f) => new RegExp(`^${f.replace(/\./g, "\\.").replace(/\*/g, "[^.]+")}(\\..*)?$`);
@@ -821,7 +827,7 @@ export function SheetPageBody({ model, page, me, pageEditUrl, playedBy = null, h
   // room the cards give them, and the printed sheet has no editing mode.
   const paper = page.layout === "paper" && !ed;
   const sheetLayout = (page.layout === "sheet" || page.layout === "paper") && !ed;
-  const ctx = { ...pageContext(model, page, { me, pageEditUrl, playedBy, ed, hot }), sheetLayout };
+  const ctx = { ...pageContext(model, page, { me, pageEditUrl, playedBy, ed, hot }), sheetLayout, paper };
   const placed = sheetLayout
     ? page.groups.map((group, gi) => ({ gi, group, cards: renderGroup(ctx, group, gi) })).filter((p) => p.cards.length)
     : [];

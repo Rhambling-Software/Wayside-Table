@@ -838,211 +838,243 @@
   "views": {
     "sheet": [
       {
-        "page": "Statistics",
+        "page": "Character",
         "id": "stats",
-        "layout": "sheet",
+        "layout": "paper",
         "groups": [
           {
-            "title": "Character", "span": 3,
+            "title": "Character", "style": "boxes", "area": {"col": 1, "span": 5, "row": 1},
             "blocks": [
               {"field": "name"},
+              {"field": "background"},
               {"field": "class"},
               {"field": "species"},
-              {"field": "background"},
               {"field": "level"},
               {"field": "xp.current"},
-              {"field": "xp.next"},
-              {"field": "alignment"},
-              {"field": "size"}
+              {"field": "xp.next"}
             ]
           },
           {
-            "title": "Combat", "span": 3,
+            "title": "Armor Class", "style": "boxes", "area": {"col": 6, "span": 2, "row": 1},
             "blocks": [
-              {"field": "ac"},
-              {"field": "ac.shield"},
-              {"field": "hp"},
+              {"field": "ac", "label": "Armor Class"},
+              {"field": "ac.shield", "label": "Shield"}
+            ]
+          },
+          {
+            "title": "Hit Points", "area": {"col": 8, "span": 3, "row": 1},
+            "blocks": [
+              {"field": "hp"}
+            ]
+          },
+          {
+            "title": "Hit Dice & Death Saves", "area": {"col": 11, "span": 2, "row": 1},
+            "blocks": [
               {"field": "hit_dice"},
               {"field": "death_saves.successes"},
               {"field": "death_saves.failures"}
             ]
           },
           {
-            "title": "Proficiency & movement", "span": 3, "compact": true,
+            "title": "Proficiency, initiative & movement", "style": "boxes", "area": {"col": 1, "span": 12, "row": 2},
             "blocks": [
-              {"field": "proficiency_bonus"},
-              {"field": "initiative"},
-              {"field": "speed"},
-              {"field": "passive_perception"}
+              {"field": "proficiency_bonus", "label": "Proficiency Bonus"},
+              {"field": "initiative", "label": "Initiative"},
+              {"field": "speed", "label": "Speed"},
+              {"field": "size", "label": "Size"},
+              {"field": "passive_perception", "label": "Passive Perception"}
             ]
           },
           {
-            "title": "Strength", "column": 1, "compact": true,
+            "title": "Strength", "style": "compact", "area": {"col": 1, "span": 2, "row": 3},
             "blocks": [
-              {"field": "abilities.str.score"},
-              {"field": "abilities.str.mod"},
-              {"field": "abilities.str.save"},
+              {"field": "abilities.str.mod", "label": "Modifier"},
+              {"field": "abilities.str.score", "label": "Score"},
+              {"field": "abilities.str.save", "label": "Saving Throw"},
               {"field": "abilities.str.save_prof"},
-              {"field": "skills.athletics.total"},
+              {"field": "skills.athletics.total", "label": "Athletics"},
               {"field": "skills.athletics.prof"}
             ]
           },
           {
-            "title": "Dexterity", "column": 1, "compact": true,
+            "title": "Dexterity", "style": "compact", "area": {"col": 1, "span": 2, "row": 4},
             "blocks": [
-              {"field": "abilities.dex.score"},
-              {"field": "abilities.dex.mod"},
-              {"field": "abilities.dex.save"},
+              {"field": "abilities.dex.mod", "label": "Modifier"},
+              {"field": "abilities.dex.score", "label": "Score"},
+              {"field": "abilities.dex.save", "label": "Saving Throw"},
               {"field": "abilities.dex.save_prof"},
-              {"field": "skills.acrobatics.total"},
+              {"field": "skills.acrobatics.total", "label": "Acrobatics"},
               {"field": "skills.acrobatics.prof"},
-              {"field": "skills.sleight_of_hand.total"},
+              {"field": "skills.sleight_of_hand.total", "label": "Sleight of Hand"},
               {"field": "skills.sleight_of_hand.prof"},
-              {"field": "skills.stealth.total"},
+              {"field": "skills.stealth.total", "label": "Stealth"},
               {"field": "skills.stealth.prof"}
             ]
           },
           {
-            "title": "Constitution", "column": 1, "compact": true,
+            "title": "Constitution", "style": "compact", "area": {"col": 1, "span": 2, "row": 5},
             "blocks": [
-              {"field": "abilities.con.score"},
-              {"field": "abilities.con.mod"},
-              {"field": "abilities.con.save"},
+              {"field": "abilities.con.mod", "label": "Modifier"},
+              {"field": "abilities.con.score", "label": "Score"},
+              {"field": "abilities.con.save", "label": "Saving Throw"},
               {"field": "abilities.con.save_prof"}
             ]
           },
           {
-            "title": "Intelligence", "column": 1, "compact": true,
+            "title": "Heroic Inspiration", "style": "compact", "area": {"col": 1, "span": 2, "row": 6},
             "blocks": [
-              {"field": "abilities.int.score"},
-              {"field": "abilities.int.mod"},
-              {"field": "abilities.int.save"},
+              {"field": "heroic_inspiration", "label": "Heroic Inspiration"}
+            ]
+          },
+          {
+            "title": "Intelligence", "style": "compact", "area": {"col": 3, "span": 2, "row": 3},
+            "blocks": [
+              {"field": "abilities.int.mod", "label": "Modifier"},
+              {"field": "abilities.int.score", "label": "Score"},
+              {"field": "abilities.int.save", "label": "Saving Throw"},
               {"field": "abilities.int.save_prof"},
-              {"field": "skills.arcana.total"},
+              {"field": "skills.arcana.total", "label": "Arcana"},
               {"field": "skills.arcana.prof"},
-              {"field": "skills.history.total"},
+              {"field": "skills.history.total", "label": "History"},
               {"field": "skills.history.prof"},
-              {"field": "skills.investigation.total"},
+              {"field": "skills.investigation.total", "label": "Investigation"},
               {"field": "skills.investigation.prof"},
-              {"field": "skills.nature.total"},
+              {"field": "skills.nature.total", "label": "Nature"},
               {"field": "skills.nature.prof"},
-              {"field": "skills.religion.total"},
+              {"field": "skills.religion.total", "label": "Religion"},
               {"field": "skills.religion.prof"}
             ]
           },
           {
-            "title": "Wisdom", "column": 1, "compact": true,
+            "title": "Wisdom", "style": "compact", "area": {"col": 3, "span": 2, "row": 4},
             "blocks": [
-              {"field": "abilities.wis.score"},
-              {"field": "abilities.wis.mod"},
-              {"field": "abilities.wis.save"},
+              {"field": "abilities.wis.mod", "label": "Modifier"},
+              {"field": "abilities.wis.score", "label": "Score"},
+              {"field": "abilities.wis.save", "label": "Saving Throw"},
               {"field": "abilities.wis.save_prof"},
-              {"field": "skills.animal_handling.total"},
+              {"field": "skills.animal_handling.total", "label": "Animal Handling"},
               {"field": "skills.animal_handling.prof"},
-              {"field": "skills.insight.total"},
+              {"field": "skills.insight.total", "label": "Insight"},
               {"field": "skills.insight.prof"},
-              {"field": "skills.medicine.total"},
+              {"field": "skills.medicine.total", "label": "Medicine"},
               {"field": "skills.medicine.prof"},
-              {"field": "skills.perception.total"},
+              {"field": "skills.perception.total", "label": "Perception"},
               {"field": "skills.perception.prof"},
-              {"field": "skills.survival.total"},
+              {"field": "skills.survival.total", "label": "Survival"},
               {"field": "skills.survival.prof"}
             ]
           },
           {
-            "title": "Charisma", "column": 1, "compact": true,
+            "title": "Charisma", "style": "compact", "area": {"col": 3, "span": 2, "row": 5},
             "blocks": [
-              {"field": "abilities.cha.score"},
-              {"field": "abilities.cha.mod"},
-              {"field": "abilities.cha.save"},
+              {"field": "abilities.cha.mod", "label": "Modifier"},
+              {"field": "abilities.cha.score", "label": "Score"},
+              {"field": "abilities.cha.save", "label": "Saving Throw"},
               {"field": "abilities.cha.save_prof"},
-              {"field": "skills.deception.total"},
+              {"field": "skills.deception.total", "label": "Deception"},
               {"field": "skills.deception.prof"},
-              {"field": "skills.intimidation.total"},
+              {"field": "skills.intimidation.total", "label": "Intimidation"},
               {"field": "skills.intimidation.prof"},
-              {"field": "skills.performance.total"},
+              {"field": "skills.performance.total", "label": "Performance"},
               {"field": "skills.performance.prof"},
-              {"field": "skills.persuasion.total"},
+              {"field": "skills.persuasion.total", "label": "Persuasion"},
               {"field": "skills.persuasion.prof"}
             ]
           },
           {
-            "title": "Heroic Inspiration", "column": 1,
+            "title": "Equipment Training & Proficiencies", "area": {"col": 1, "span": 4, "row": 7},
             "blocks": [
-              {"field": "heroic_inspiration"}
+              {"field": "armor_training", "label": "Armor Training"},
+              {"field": "weapon_training", "label": "Weapons"},
+              {"field": "tool_proficiencies", "label": "Tools"}
             ]
           },
           {
-            "title": "Equipment training & proficiencies", "column": 1,
-            "blocks": [
-              {"field": "armor_training"},
-              {"field": "weapon_training"},
-              {"field": "tool_proficiencies"}
-            ]
-          },
-          {
-            "title": "Weapons & damage cantrips", "column": 2,
+            "title": "Weapons & Damage Cantrips", "area": {"col": 5, "span": 8, "row": 3},
             "blocks": [
               {"field": "attacks"}
             ]
           },
           {
-            "title": "Class & species features", "column": 2,
+            "title": "Class Features", "area": {"col": 5, "span": 4, "row": 4, "rows": 4},
             "blocks": [
               {"field": "features"}
             ]
           },
           {
-            "title": "Limited uses", "column": 2,
+            "title": "Feats", "area": {"col": 9, "span": 4, "row": 4, "rows": 2},
             "blocks": [
-              {"field": "limited_uses"}
+              {"field": "feats"}
             ]
           },
           {
-            "title": "Feats", "column": 3,
+            "title": "Limited uses", "area": {"col": 9, "span": 4, "row": 6, "rows": 2},
             "blocks": [
-              {"field": "feats"}
+              {"field": "limited_uses"}
             ]
           }
         ]
       },
       {
-        "page": "Spells & details",
+        "page": "Spells & gear",
         "id": "spells",
-        "layout": "sheet",
+        "layout": "paper",
         "groups": [
           {
-            "title": "Spellcasting", "span": 3,
+            "title": "Spellcasting", "style": "boxes", "area": {"col": 1, "span": 6, "row": 1},
             "blocks": [
-              {"field": "spellcasting.ability"},
-              {"field": "spellcasting.mod"},
-              {"field": "spellcasting.save_dc"},
-              {"field": "spellcasting.attack"},
-              {"field": "spellcasting.progression"}
+              {"field": "spellcasting.ability", "label": "Spellcasting Ability"},
+              {"field": "spellcasting.mod", "label": "Spellcasting Modifier"},
+              {"field": "spellcasting.save_dc", "label": "Spell Save DC"},
+              {"field": "spellcasting.attack", "label": "Spell Attack Bonus"}
             ]
           },
           {
-            "title": "Spell slots", "span": 3,
+            "title": "Spell Slots", "area": {"col": 7, "span": 6, "row": 1},
             "blocks": [
-              {"field": "spell_slots.*", "layout": "row"},
+              {"field": "spell_slots.*"},
               {"field": "pact_slots"},
               {"field": "pact_slot_level"}
             ]
           },
           {
-            "title": "Cantrips", "column": 1,
+            "title": "Cantrips", "area": {"col": 1, "span": 8, "row": 2},
             "blocks": [
               {"field": "cantrips"}
             ]
           },
           {
-            "title": "Spells", "column": 1,
+            "title": "Prepared Spells", "area": {"col": 1, "span": 8, "row": 3, "rows": 2},
             "blocks": [
               {"field": "spells"}
             ]
           },
           {
-            "title": "Equipment", "column": 2,
+            "title": "Appearance", "area": {"col": 9, "span": 4, "row": 2},
+            "blocks": [
+              {"field": "appearance"}
+            ]
+          },
+          {
+            "title": "Backstory & Personality", "area": {"col": 9, "span": 4, "row": 3},
+            "blocks": [
+              {"field": "backstory"}
+            ]
+          },
+          {
+            "title": "Alignment", "area": {"col": 9, "span": 4, "row": 4},
+            "blocks": [
+              {"field": "alignment"}
+            ]
+          },
+          {
+            "title": "Languages", "area": {"col": 9, "span": 4, "row": 5},
+            "blocks": [
+              {"field": "languages"}
+            ]
+          },
+          {
+            "title": "Equipment", "area": {"col": 1, "span": 8, "row": 5, "rows": 2},
             "blocks": [
               {"field": "inventory"},
               {"field": "carrying.weight"},
@@ -1050,48 +1082,360 @@
             ]
           },
           {
-            "title": "Coins", "column": 2,
-            "blocks": [
-              {"field": "coins.*", "layout": "row"}
-            ]
-          },
-          {
-            "title": "Magic item attunement", "column": 3,
+            "title": "Magic Item Attunement", "style": "compact", "area": {"col": 9, "span": 4, "row": 6},
             "blocks": [
               {"field": "attunement.count"},
               {"field": "attunement.max"}
             ]
           },
           {
-            "title": "Alignment & languages", "column": 3,
+            "title": "Coins", "style": "boxes", "area": {"col": 9, "span": 4, "row": 7},
             "blocks": [
-              {"field": "alignment"},
-              {"field": "languages"}
-            ]
-          },
-          {
-            "title": "Appearance", "column": 3,
-            "blocks": [
-              {"field": "appearance"}
-            ]
-          },
-          {
-            "title": "Backstory & personality", "column": 3,
-            "blocks": [
-              {"field": "backstory"}
+              {"field": "coins.*"}
             ]
           }
         ]
       },
       {
-        "page": "Notes & actions",
+        "page": "Notes",
         "id": "notes",
         "groups": [
-          {"title": "Notes", "blocks": [{"field": "notes"}]},
-          {"title": "Hit points by level", "blocks": [{"field": "hp_levels"}]}
+          {
+            "title": "Notes",
+            "blocks": [
+              {"field": "notes"}
+            ]
+          },
+          {
+            "title": "Hit points by level",
+            "blocks": [
+              {"field": "hp_levels"}
+            ]
+          }
         ]
       }
     ],
+    "sheet_editions": {
+      "2014": [
+        {
+          "page": "Character",
+          "id": "stats",
+          "layout": "paper",
+          "groups": [
+            {
+              "title": "Character", "style": "boxes", "area": {"col": 1, "span": 12, "row": 1},
+              "blocks": [
+                {"field": "name"},
+                {"field": "class", "label": "Class"},
+                {"field": "level"},
+                {"field": "background"},
+                {"field": "species", "label": "Race"},
+                {"field": "alignment"},
+                {"field": "xp.current", "label": "Experience Points"}
+              ]
+            },
+            {
+              "title": "Strength", "style": "box", "area": {"col": 1, "span": 2, "row": 2},
+              "blocks": [
+                {"field": "abilities.str.mod"},
+                {"field": "abilities.str.score"}
+              ]
+            },
+            {
+              "title": "Dexterity", "style": "box", "area": {"col": 1, "span": 2, "row": 3},
+              "blocks": [
+                {"field": "abilities.dex.mod"},
+                {"field": "abilities.dex.score"}
+              ]
+            },
+            {
+              "title": "Constitution", "style": "box", "area": {"col": 1, "span": 2, "row": 4},
+              "blocks": [
+                {"field": "abilities.con.mod"},
+                {"field": "abilities.con.score"}
+              ]
+            },
+            {
+              "title": "Intelligence", "style": "box", "area": {"col": 1, "span": 2, "row": 5},
+              "blocks": [
+                {"field": "abilities.int.mod"},
+                {"field": "abilities.int.score"}
+              ]
+            },
+            {
+              "title": "Wisdom", "style": "box", "area": {"col": 1, "span": 2, "row": 6},
+              "blocks": [
+                {"field": "abilities.wis.mod"},
+                {"field": "abilities.wis.score"}
+              ]
+            },
+            {
+              "title": "Charisma", "style": "box", "area": {"col": 1, "span": 2, "row": 7},
+              "blocks": [
+                {"field": "abilities.cha.mod"},
+                {"field": "abilities.cha.score"}
+              ]
+            },
+            {
+              "title": "Inspiration", "style": "compact", "area": {"col": 3, "span": 2, "row": 2},
+              "blocks": [
+                {"field": "heroic_inspiration", "label": "Inspiration"}
+              ]
+            },
+            {
+              "title": "Proficiency Bonus", "style": "box", "area": {"col": 3, "span": 2, "row": 3},
+              "blocks": [
+                {"field": "proficiency_bonus", "label": "Proficiency Bonus"}
+              ]
+            },
+            {
+              "title": "Saving Throws", "style": "compact", "area": {"col": 3, "span": 2, "row": 4},
+              "blocks": [
+                {"field": "abilities.str.save", "label": "Strength"},
+                {"field": "abilities.str.save_prof"},
+                {"field": "abilities.dex.save", "label": "Dexterity"},
+                {"field": "abilities.dex.save_prof"},
+                {"field": "abilities.con.save", "label": "Constitution"},
+                {"field": "abilities.con.save_prof"},
+                {"field": "abilities.int.save", "label": "Intelligence"},
+                {"field": "abilities.int.save_prof"},
+                {"field": "abilities.wis.save", "label": "Wisdom"},
+                {"field": "abilities.wis.save_prof"},
+                {"field": "abilities.cha.save", "label": "Charisma"},
+                {"field": "abilities.cha.save_prof"}
+              ]
+            },
+            {
+              "title": "Skills", "style": "compact", "area": {"col": 3, "span": 2, "row": 5, "rows": 3},
+              "blocks": [
+                {"field": "skills.acrobatics.total", "label": "Acrobatics (Dex)"},
+                {"field": "skills.acrobatics.prof"},
+                {"field": "skills.animal_handling.total", "label": "Animal Handling (Wis)"},
+                {"field": "skills.animal_handling.prof"},
+                {"field": "skills.arcana.total", "label": "Arcana (Int)"},
+                {"field": "skills.arcana.prof"},
+                {"field": "skills.athletics.total", "label": "Athletics (Str)"},
+                {"field": "skills.athletics.prof"},
+                {"field": "skills.deception.total", "label": "Deception (Cha)"},
+                {"field": "skills.deception.prof"},
+                {"field": "skills.history.total", "label": "History (Int)"},
+                {"field": "skills.history.prof"},
+                {"field": "skills.insight.total", "label": "Insight (Wis)"},
+                {"field": "skills.insight.prof"},
+                {"field": "skills.intimidation.total", "label": "Intimidation (Cha)"},
+                {"field": "skills.intimidation.prof"},
+                {"field": "skills.investigation.total", "label": "Investigation (Int)"},
+                {"field": "skills.investigation.prof"},
+                {"field": "skills.medicine.total", "label": "Medicine (Wis)"},
+                {"field": "skills.medicine.prof"},
+                {"field": "skills.nature.total", "label": "Nature (Int)"},
+                {"field": "skills.nature.prof"},
+                {"field": "skills.perception.total", "label": "Perception (Wis)"},
+                {"field": "skills.perception.prof"},
+                {"field": "skills.performance.total", "label": "Performance (Cha)"},
+                {"field": "skills.performance.prof"},
+                {"field": "skills.persuasion.total", "label": "Persuasion (Cha)"},
+                {"field": "skills.persuasion.prof"},
+                {"field": "skills.religion.total", "label": "Religion (Int)"},
+                {"field": "skills.religion.prof"},
+                {"field": "skills.sleight_of_hand.total", "label": "Sleight of Hand (Dex)"},
+                {"field": "skills.sleight_of_hand.prof"},
+                {"field": "skills.stealth.total", "label": "Stealth (Dex)"},
+                {"field": "skills.stealth.prof"},
+                {"field": "skills.survival.total", "label": "Survival (Wis)"},
+                {"field": "skills.survival.prof"}
+              ]
+            },
+            {
+              "title": "Passive Wisdom (Perception)", "style": "box", "area": {"col": 1, "span": 4, "row": 8},
+              "blocks": [
+                {"field": "passive_perception", "label": "Passive Wisdom (Perception)"}
+              ]
+            },
+            {
+              "title": "Other Proficiencies & Languages", "area": {"col": 1, "span": 4, "row": 9},
+              "blocks": [
+                {"field": "armor_training", "label": "Armor"},
+                {"field": "weapon_training", "label": "Weapons"},
+                {"field": "tool_proficiencies", "label": "Tools"},
+                {"field": "languages", "label": "Languages"}
+              ]
+            },
+            {
+              "title": "Armor Class, Initiative & Speed", "style": "boxes", "area": {"col": 5, "span": 4, "row": 2},
+              "blocks": [
+                {"field": "ac", "label": "Armor Class"},
+                {"field": "initiative", "label": "Initiative"},
+                {"field": "speed", "label": "Speed"}
+              ]
+            },
+            {
+              "title": "Hit Points", "area": {"col": 5, "span": 4, "row": 3},
+              "blocks": [
+                {"field": "hp"}
+              ]
+            },
+            {
+              "title": "Hit Dice & Death Saves", "area": {"col": 5, "span": 4, "row": 4},
+              "blocks": [
+                {"field": "hit_dice"},
+                {"field": "death_saves.successes"},
+                {"field": "death_saves.failures"}
+              ]
+            },
+            {
+              "title": "Attacks & Spellcasting", "area": {"col": 5, "span": 4, "row": 5, "rows": 2},
+              "blocks": [
+                {"field": "attacks"}
+              ]
+            },
+            {
+              "title": "Equipment", "area": {"col": 5, "span": 4, "row": 7, "rows": 3},
+              "blocks": [
+                {"field": "coins.*"},
+                {"field": "inventory"},
+                {"field": "carrying.weight"},
+                {"field": "carrying.capacity"}
+              ]
+            },
+            {
+              "title": "Personality Traits", "area": {"col": 9, "span": 4, "row": 2},
+              "blocks": [
+                {"field": "personality_traits"}
+              ]
+            },
+            {
+              "title": "Ideals", "area": {"col": 9, "span": 4, "row": 3},
+              "blocks": [
+                {"field": "ideals"}
+              ]
+            },
+            {
+              "title": "Bonds", "area": {"col": 9, "span": 4, "row": 4},
+              "blocks": [
+                {"field": "bonds"}
+              ]
+            },
+            {
+              "title": "Flaws", "area": {"col": 9, "span": 4, "row": 5},
+              "blocks": [
+                {"field": "flaws"}
+              ]
+            },
+            {
+              "title": "Features & Traits", "area": {"col": 9, "span": 4, "row": 6, "rows": 4},
+              "blocks": [
+                {"field": "features"},
+                {"field": "limited_uses"}
+              ]
+            }
+          ]
+        },
+        {
+          "page": "Details",
+          "id": "details",
+          "layout": "paper",
+          "groups": [
+            {
+              "title": "Details", "style": "boxes", "area": {"col": 1, "span": 12, "row": 1},
+              "blocks": [
+                {"field": "age", "label": "Age"},
+                {"field": "height", "label": "Height"},
+                {"field": "weight", "label": "Weight"},
+                {"field": "eyes", "label": "Eyes"},
+                {"field": "skin", "label": "Skin"},
+                {"field": "hair", "label": "Hair"}
+              ]
+            },
+            {
+              "title": "Character Appearance", "area": {"col": 1, "span": 4, "row": 2},
+              "blocks": [
+                {"field": "appearance"}
+              ]
+            },
+            {
+              "title": "Allies & Organizations", "area": {"col": 5, "span": 8, "row": 2},
+              "blocks": [
+                {"field": "allies"}
+              ]
+            },
+            {
+              "title": "Character Backstory", "area": {"col": 1, "span": 4, "row": 3, "rows": 2},
+              "blocks": [
+                {"field": "backstory"}
+              ]
+            },
+            {
+              "title": "Additional Features & Traits", "area": {"col": 5, "span": 8, "row": 3},
+              "blocks": [
+                {"field": "feats"}
+              ]
+            },
+            {
+              "title": "Treasure", "area": {"col": 5, "span": 8, "row": 4},
+              "blocks": [
+                {"field": "treasure"},
+                {"field": "attunement.count"},
+                {"field": "attunement.max"}
+              ]
+            }
+          ]
+        },
+        {
+          "page": "Spells",
+          "id": "spells",
+          "layout": "paper",
+          "groups": [
+            {
+              "title": "Spellcasting", "style": "boxes", "area": {"col": 1, "span": 12, "row": 1},
+              "blocks": [
+                {"field": "spellcasting.ability", "label": "Spellcasting Ability"},
+                {"field": "spellcasting.save_dc", "label": "Spell Save DC"},
+                {"field": "spellcasting.attack", "label": "Spell Attack Bonus"}
+              ]
+            },
+            {
+              "title": "Spell Slots", "area": {"col": 1, "span": 4, "row": 2, "rows": 2},
+              "blocks": [
+                {"field": "spell_slots.*"},
+                {"field": "pact_slots"},
+                {"field": "pact_slot_level"}
+              ]
+            },
+            {
+              "title": "Cantrips", "area": {"col": 5, "span": 8, "row": 2},
+              "blocks": [
+                {"field": "cantrips"}
+              ]
+            },
+            {
+              "title": "Spells Known & Prepared", "area": {"col": 5, "span": 8, "row": 3},
+              "blocks": [
+                {"field": "spells"}
+              ]
+            }
+          ]
+        },
+        {
+          "page": "Notes",
+          "id": "notes",
+          "groups": [
+            {
+              "title": "Notes",
+              "blocks": [
+                {"field": "notes"}
+              ]
+            },
+            {
+              "title": "Hit points by level",
+              "blocks": [
+                {"field": "hp_levels"}
+              ]
+            }
+          ]
+        }
+      ]
+    },
     "block": [
       {"type": "heading", "field": "name", "fields": ["level"], "group": "identity"},
       {"type": "inline", "fields": ["class", "species", "background"], "group": "identity"},

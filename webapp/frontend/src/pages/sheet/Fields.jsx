@@ -38,7 +38,7 @@ export function words(spec, raw) {
   if (Array.isArray(raw)) return raw.length ? raw.map((v) => (typeof v === "object" ? rowName(v) : String(v))).join(", ") : null;
   if (typeof raw === "object") return null;
   if (typeof raw === "number") return `${plain(raw)}${spec?.unit ? ` ${spec.unit}` : ""}`;
-  return String(raw);
+  return spec?.choiceLabels?.[raw] ?? String(raw);
 }
 
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });

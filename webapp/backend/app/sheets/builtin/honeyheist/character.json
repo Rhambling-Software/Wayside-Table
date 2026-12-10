@@ -114,51 +114,31 @@
       {
         "page": "Sheet",
         "id": "sheet",
+        "layout": "paper",
         "groups": [
           {
-            "title": "Character",
+            "title": "Character", "area": {"col": 1, "span": 8, "row": 1},
             "blocks": [
-              {
-                "field": "name"
-              },
-              {
-                "field": "descriptor"
-              },
-              {
-                "field": "kind"
-              },
-              {
-                "field": "knack"
-              },
-              {
-                "field": "role"
-              },
-              {
-                "field": "hat"
-              }
+              {"field": "name"},
+              {"field": "descriptor"},
+              {"field": "kind"},
+              {"field": "knack"},
+              {"field": "role"},
+              {"field": "hat"}
             ]
           },
           {
-            "title": "Bear and Criminal",
-            "columns": 2,
+            "title": "Bear and Criminal", "style": "boxes", "area": {"col": 9, "span": 4, "row": 1},
             "blocks": [
-              {
-                "field": "bear"
-              },
-              {
-                "field": "criminal"
-              },
-              {
-                "field": "tipping"
-              }
+              {"field": "bear"},
+              {"field": "criminal"},
+              {"field": "tipping"}
             ]
           },
           {
-            "title": "Notes",
+            "title": "Notes", "area": {"col": 1, "span": 12, "row": 2},
             "blocks": [
-              {
-                "field": "notes"
-              }
+              {"field": "notes"}
             ]
           }
         ]

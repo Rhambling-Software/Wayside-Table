@@ -930,3 +930,35 @@ def test_an_action_cost_is_drawn_as_the_glyph_the_sheet_uses():
         assert cells_text(cells) == f"Whisper {glyph} Odile turns."
     # A cost the glyphs do not cover is left as it is.
     assert row_cells({"name": "A", "cost": "varies"}, cols)["cost"] == "varies"
+
+
+def test_a_group_id_shared_by_two_editions_covers_both_editions_fields():
+    """The same ``view:<page>:<n>`` id can name a different group in each
+    rules edition. A GM's audience on it must reach every edition's fields,
+    not only the first one seen (#1513)."""
+    from app.services.sheet_projection import group_specs
+
+    definition = {
+        "views": {
+            "sheet": [
+                {
+                    "id": "stats",
+                    "groups": [
+                        {"audience_group": True, "blocks": [{"field": "a"}, {"field": "b"}]}
+                    ],
+                }
+            ],
+            "sheet_editions": {
+                "2014": [
+                    {
+                        "id": "stats",
+                        "groups": [
+                            {"audience_group": True, "blocks": [{"field": "b"}, {"field": "c"}]}
+                        ],
+                    }
+                ]
+            },
+        }
+    }
+    specs = dict(group_specs(definition))
+    assert specs["view:stats:0"] == ["a", "b", "c"]

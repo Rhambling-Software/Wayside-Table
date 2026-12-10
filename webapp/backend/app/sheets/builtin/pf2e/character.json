@@ -1277,60 +1277,245 @@
   "views": {
     "sheet": [
       {
-        "page": "Statistics",
+        "page": "Character",
         "id": "stats",
-        "layout": "sheet",
-        "columns": 3,
+        "layout": "paper",
         "groups": [
-          {"title": "Character", "span": 3, "blocks": [{"field": "name"}, {"field": "ancestry"}, {"field": "heritage"}, {"field": "background"}, {"field": "class"}, {"field": "class.subclass"}, {"field": "level"}, {"field": "xp.current"}, {"field": "xp.next"}, {"field": "size"}, {"field": "traits"}, {"field": "deity"}]},
-          {"title": "Defenses", "span": 3, "blocks": [{"field": "ac"}, {"field": "armor.proficiency"}, {"field": "shield.hardness"}, {"field": "shield.hp"}, {"field": "shield.bt"}, {"field": "hp"}, {"field": "dying"}, {"field": "wounded"}, {"field": "hero"}, {"text": "1 Hero Point at the start of each session; spend all to avoid death."}, {"field": "resistances"}, {"field": "weaknesses"}]},
-          {"title": "Attributes", "column": 1, "compact": true, "blocks": [{"field": "abilities.*.mod", "layout": "row"}, {"text": "A modifier each; boosts above +4 are partial."}]},
-          {"title": "Saving throws", "column": 1, "compact": true, "blocks": [{"field": "saves.*.total", "layout": "row"}]},
-          {"title": "Perception", "column": 1, "compact": true, "blocks": [{"field": "perception.total"}, {"field": "senses"}]},
-          {"title": "Class DC", "column": 1, "compact": true, "blocks": [{"field": "class.key_attribute"}, {"field": "class_dc.total"}]},
-          {"title": "Speed", "column": 1, "compact": true, "blocks": [{"field": "speed.total"}]},
-          {"title": "Skills", "column": 2, "compact": true, "blocks": [{"field": "skills.*.total", "layout": "row"}, {"field": "lore_list"}]},
-          {"title": "Strikes", "column": 3, "blocks": [{"field": "strikes"}]},
-          {"title": "Armor worn", "column": 3, "blocks": [{"field": "armor.worn"}]},
-          {"title": "Weapon & armor proficiencies", "column": 3, "blocks": [{"field": "proficiency.*.rank", "layout": "row"}]},
-          {"title": "Languages", "column": 3, "blocks": [{"field": "languages"}]}
+          {
+            "title": "Character", "style": "boxes", "area": {"col": 1, "span": 10, "row": 1},
+            "blocks": [
+              {"field": "name"},
+              {"field": "ancestry"},
+              {"field": "heritage"},
+              {"field": "background"},
+              {"field": "class"},
+              {"field": "class.subclass"},
+              {"field": "level"},
+              {"field": "xp.current"},
+              {"field": "xp.next"},
+              {"field": "size"},
+              {"field": "traits"},
+              {"field": "deity"}
+            ]
+          },
+          {
+            "title": "Hero Points", "area": {"col": 11, "span": 2, "row": 1},
+            "blocks": [
+              {"field": "hero"},
+              {"text": "1 Hero Point at the start of each session; spend all to avoid death."}
+            ]
+          },
+          {
+            "title": "Attribute Modifiers", "style": "boxes", "area": {"col": 1, "span": 12, "row": 2},
+            "blocks": [
+              {"field": "abilities.*.mod", "layout": "row"},
+              {"text": "A modifier each; boosts above +4 are partial."}
+            ]
+          },
+          {
+            "title": "Armor Class", "style": "compact", "area": {"col": 1, "span": 3, "row": 3},
+            "blocks": [
+              {"field": "ac", "label": "AC"},
+              {"field": "armor.proficiency"},
+              {"field": "shield.hardness"},
+              {"field": "shield.hp"},
+              {"field": "shield.bt"}
+            ]
+          },
+          {
+            "title": "Saving Throws", "style": "compact", "area": {"col": 4, "span": 3, "row": 3},
+            "blocks": [
+              {"field": "saves.*.total", "layout": "row"}
+            ]
+          },
+          {
+            "title": "Hit Points", "area": {"col": 7, "span": 6, "row": 3},
+            "blocks": [
+              {"field": "hp"},
+              {"field": "dying"},
+              {"field": "wounded"},
+              {"field": "resistances"},
+              {"field": "weaknesses"}
+            ]
+          },
+          {
+            "title": "Skills", "style": "compact", "area": {"col": 1, "span": 4, "row": 4, "rows": 4},
+            "blocks": [
+              {"field": "skills.*.total", "layout": "row"},
+              {"field": "lore_list"}
+            ]
+          },
+          {
+            "title": "Perception", "style": "compact", "area": {"col": 5, "span": 4, "row": 4},
+            "blocks": [
+              {"field": "perception.total"},
+              {"field": "senses"}
+            ]
+          },
+          {
+            "title": "Class DC", "style": "compact", "area": {"col": 9, "span": 2, "row": 4},
+            "blocks": [
+              {"field": "class.key_attribute"},
+              {"field": "class_dc.total"}
+            ]
+          },
+          {
+            "title": "Speed", "style": "compact", "area": {"col": 11, "span": 2, "row": 4},
+            "blocks": [
+              {"field": "speed.total"}
+            ]
+          },
+          {
+            "title": "Strikes", "area": {"col": 5, "span": 8, "row": 5},
+            "blocks": [
+              {"field": "strikes"}
+            ]
+          },
+          {
+            "title": "Weapon & Armor Proficiencies", "area": {"col": 5, "span": 4, "row": 6},
+            "blocks": [
+              {"field": "proficiency.*.rank", "layout": "row"}
+            ]
+          },
+          {
+            "title": "Armor worn", "area": {"col": 9, "span": 4, "row": 6},
+            "blocks": [
+              {"field": "armor.worn"}
+            ]
+          },
+          {
+            "title": "Languages", "area": {"col": 5, "span": 8, "row": 7},
+            "blocks": [
+              {"field": "languages"}
+            ]
+          }
         ]
       },
       {
-        "page": "Abilities & inventory",
+        "page": "Feats & inventory",
         "id": "abilities",
-        "layout": "sheet",
-        "columns": 3,
+        "layout": "paper",
         "groups": [
-          {"title": "Feats", "column": 1, "blocks": [{"field": "feats"}]},
-          {"title": "Class features", "column": 2, "blocks": [{"field": "class_features"}]},
-          {"title": "Inventory", "column": 3, "blocks": [{"field": "inventory"}, {"field": "bulk.total"}, {"field": "bulk.encumbered_at"}, {"field": "bulk.max"}, {"field": "invested.count"}, {"field": "invested.max"}]},
-          {"title": "Currency", "column": 3, "blocks": [{"field": "wealth.pp"}, {"field": "wealth.gp"}, {"field": "wealth.sp"}, {"field": "wealth.cp"}]}
+          {
+            "title": "Feats", "area": {"col": 1, "span": 4, "row": 1, "rows": 2},
+            "blocks": [
+              {"field": "feats"}
+            ]
+          },
+          {
+            "title": "Class Features", "area": {"col": 5, "span": 4, "row": 1, "rows": 2},
+            "blocks": [
+              {"field": "class_features"}
+            ]
+          },
+          {
+            "title": "Inventory", "area": {"col": 9, "span": 4, "row": 1},
+            "blocks": [
+              {"field": "inventory"},
+              {"field": "bulk.total"},
+              {"field": "bulk.encumbered_at"},
+              {"field": "bulk.max"},
+              {"field": "invested.count"},
+              {"field": "invested.max"}
+            ]
+          },
+          {
+            "title": "Wealth", "style": "boxes", "area": {"col": 9, "span": 4, "row": 2},
+            "blocks": [
+              {"field": "wealth.pp"},
+              {"field": "wealth.gp"},
+              {"field": "wealth.sp"},
+              {"field": "wealth.cp"}
+            ]
+          }
         ]
       },
       {
         "page": "Notes & actions",
         "id": "notes",
         "groups": [
-          {"title": "From the page", "blocks": [{"field": "appearance"}, {"field": "backstory"}]},
-          {"title": "Personality", "blocks": [{"field": "personality.edicts"}, {"field": "personality.anathema"}, {"field": "personality.likes"}, {"field": "personality.dislikes"}, {"field": "personality.catchphrases"}]},
-          {"title": "Campaign notes", "audience_group": true, "blocks": [{"field": "campaign.allies"}, {"field": "campaign.enemies"}, {"field": "campaign.organizations"}]},
-          {"title": "Private notes", "audience_group": true, "blocks": [{"field": "notes.private"}]},
-          {"title": "Actions", "blocks": [{"field": "actions_from.feats"}, {"field": "actions_from.features"}, {"field": "actions_from.items"}]}
+          {
+            "title": "From the page",
+            "blocks": [
+              {"field": "appearance"},
+              {"field": "backstory"}
+            ]
+          },
+          {
+            "title": "Personality",
+            "blocks": [
+              {"field": "personality.edicts"},
+              {"field": "personality.anathema"},
+              {"field": "personality.likes"},
+              {"field": "personality.dislikes"},
+              {"field": "personality.catchphrases"}
+            ]
+          },
+          {
+            "title": "Campaign notes", "audience_group": true,
+            "blocks": [
+              {"field": "campaign.allies"},
+              {"field": "campaign.enemies"},
+              {"field": "campaign.organizations"}
+            ]
+          },
+          {
+            "title": "Private notes", "audience_group": true,
+            "blocks": [
+              {"field": "notes.private"}
+            ]
+          },
+          {
+            "title": "Actions",
+            "blocks": [
+              {"field": "actions_from.feats"},
+              {"field": "actions_from.features"},
+              {"field": "actions_from.items"}
+            ]
+          }
         ]
       },
       {
         "page": "Spells",
         "id": "spells",
-        "when": "@spellcasting.tradition or @focus.max_points > 0",
-        "layout": "sheet",
-        "columns": 3,
+        "layout": "paper",
         "groups": [
-          {"title": "Spellcasting", "blocks": [{"field": "spellcasting.tradition"}, {"field": "spellcasting.type"}, {"field": "spellcasting.attribute"}, {"field": "spellcasting.dc"}, {"field": "spellcasting.attack"}], "span": 3},
-          {"title": "Slots", "blocks": [{"field": "slots.*.left", "layout": "row"}], "span": 3},
-          {"title": "Cantrips", "blocks": [{"field": "spellcasting.cantrip_rank"}, {"field": "cantrips"}], "column": 1},
-          {"title": "Spells", "blocks": [{"field": "spells"}], "column": 2},
-          {"title": "Focus", "blocks": [{"field": "focus"}, {"field": "focus_spells"}], "column": 3}
+          {
+            "title": "Spellcasting", "style": "boxes", "area": {"col": 1, "span": 12, "row": 1},
+            "blocks": [
+              {"field": "spellcasting.tradition"},
+              {"field": "spellcasting.type"},
+              {"field": "spellcasting.attribute"},
+              {"field": "spellcasting.dc"},
+              {"field": "spellcasting.attack"}
+            ]
+          },
+          {
+            "title": "Spell Slots", "area": {"col": 1, "span": 4, "row": 2, "rows": 2},
+            "blocks": [
+              {"field": "slots.*.left", "layout": "row"}
+            ]
+          },
+          {
+            "title": "Cantrips", "area": {"col": 5, "span": 8, "row": 2},
+            "blocks": [
+              {"field": "spellcasting.cantrip_rank"},
+              {"field": "cantrips"}
+            ]
+          },
+          {
+            "title": "Spells", "area": {"col": 5, "span": 8, "row": 3},
+            "blocks": [
+              {"field": "spells"}
+            ]
+          },
+          {
+            "title": "Focus Spells", "area": {"col": 1, "span": 12, "row": 4},
+            "blocks": [
+              {"field": "focus"},
+              {"field": "focus_spells"}
+            ]
+          }
         ]
       }
     ],

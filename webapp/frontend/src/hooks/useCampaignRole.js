@@ -68,8 +68,9 @@ export function useCampaignSystemKey(campaignId) {
 }
 
 /**
- * useCampaignRules — the campaign's D&D 5e rules edition ("2014" or "2024"), or
- * null until known or when the campaign is not a 5e game. A sheet picks its
+ * useCampaignRules — the campaign's D&D 5e rules edition ("2014" or "2024"),
+ * null when the campaign is not a 5e game (or could not be read), and
+ * undefined while it is still being read. A sheet picks its
  * `views.sheet_editions[rules]` pages by it (#1513).
  */
 export function useCampaignRules(campaignId) {
@@ -84,9 +85,15 @@ export function useCampaignRules(campaignId) {
         const rules = mine?.game_system_ref?.key === "dnd5e" ? (mine.dnd5e_rules ?? "2024") : null;
         setFound({ id: campaignId, rules: rules == null ? null : String(rules) });
       })
-      .catch(() => {});
+      .catch((e) => {
+        // Not knowing is not waiting: fall back to the default sheet.
+        if (e?.name !== "AbortError") setFound({ id: campaignId, rules: null });
+      });
     return () => ctrl.abort();
   }, [campaignId]);
 
-  return found.id === campaignId ? found.rules : null;
+  // `undefined` while the campaign is still being read, so a sheet with rules
+  // editions can wait rather than draw the 2024 sheet and then swap to 2014.
+  if (!campaignId) return null;
+  return found.id === campaignId ? found.rules : undefined;
 }
