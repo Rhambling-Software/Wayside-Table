@@ -502,7 +502,11 @@ def test_a_paper_page_accepts_areas_inside_its_twelve_columns():
     )
     assert _codes(validate(d)) == []
     narrow = _layout_definition(
-        {"layout": "paper", "columns": 6, "groups": [_group(area={"col": 5, "span": 2})]}
+        {
+            "layout": "paper",
+            "columns": 6,
+            "groups": [_group(area={"col": 5, "span": 2})],
+        }
     )
     assert _codes(validate(narrow)) == []
 

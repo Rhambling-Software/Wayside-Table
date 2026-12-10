@@ -944,7 +944,10 @@ def test_a_group_id_shared_by_two_editions_covers_both_editions_fields():
                 {
                     "id": "stats",
                     "groups": [
-                        {"audience_group": True, "blocks": [{"field": "a"}, {"field": "b"}]}
+                        {
+                            "audience_group": True,
+                            "blocks": [{"field": "a"}, {"field": "b"}],
+                        }
                     ],
                 }
             ],
@@ -953,7 +956,10 @@ def test_a_group_id_shared_by_two_editions_covers_both_editions_fields():
                     {
                         "id": "stats",
                         "groups": [
-                            {"audience_group": True, "blocks": [{"field": "b"}, {"field": "c"}]}
+                            {
+                                "audience_group": True,
+                                "blocks": [{"field": "b"}, {"field": "c"}],
+                            }
                         ],
                     }
                 ]
