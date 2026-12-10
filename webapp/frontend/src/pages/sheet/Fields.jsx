@@ -477,9 +477,10 @@ function fromOf(model, row) {
   return found?.gone ? goneText(found.gone) : (found?.ref?.pack_name ?? "");
 }
 
-export function DerivedTable({ model, path, withFrom = false }) {
+export function DerivedTable({ model, path, withFrom = false, rows: only = undefined }) {
   const spec = model.spec(path);
-  const rows = model.value(path);
+  // `rows`: a block's own share of the list (Free Actions and Reactions).
+  const rows = only ?? model.value(path);
   if (!Array.isArray(rows) || !rows.length) return null;
   const columns = Object.entries(spec.columns ?? {}).filter(([k]) => !HIDDEN_COLUMNS.has(k));
   const from = withFrom ? rows.map((r) => fromOf(model, r)) : [];

@@ -172,7 +172,8 @@ function isStat(model, path, spec) {
 
 function entriesItems(ctx, path, spec) {
   const { model } = ctx;
-  const rows = model.entriesOf(path);
+  const keep = ctx.rowKeep?.[path];
+  const rows = keep ? model.entriesOf(path).filter(keep) : model.entriesOf(path);
   // Being edited: each row's own fields, Remove, and Add from the loaded content.
   if (ctx.ed) return [{ t: "inline", key: path, wide: true, node: <EntriesEditor model={model} path={path} ed={ctx.ed} /> }];
   if (!rows.length) return [];
@@ -289,7 +290,12 @@ function fieldItems(ctx, path) {
     case "derived_rows":
       if (!Array.isArray(raw) || !raw.length) return [];
       if (path === "armor.worn") return [{ t: "inline", key: path, node: <ArmorLine model={model} path={path} /> }];
-      return [{ t: "inline", key: path, wide: true, node: <DerivedTable model={model} path={path} withFrom={path === "strikes"} /> }];
+    {
+      const keep = ctx.rowKeep?.[path];
+      const shown = keep ? raw.filter(keep) : raw;
+      if (!shown.length) return [];
+      return [{ t: "inline", key: path, wide: true, node: <DerivedTable model={model} path={path} withFrom={path === "strikes"} rows={keep ? shown : undefined} /> }];
+    }
     case "entries":
       return entriesItems(ctx, path, spec);
     case "bool":
@@ -556,6 +562,16 @@ function rowKeepOf(model, group) {
     const names_ = (row) => names.has(String(row?.source ?? "").trim().toLowerCase());
     out[b.field] = b.source_of ? names_ : (row) => !names_(row);
   }
+  for (const b of group.blocks ?? []) {
+    if (!b.field || !(b.keep || b.drop)) continue;
+    const col = (row, k) => {
+      const v = row?.fields && k in row.fields ? row.fields[k] : (row?.entry?.fields?.[k] ?? row?.entry?.[k] ?? row?.[k]);
+      return v === undefined || v === null ? "" : String(v);
+    };
+    const hit = (row, rule) => Object.entries(rule).every(([k, vals]) => vals.map(String).includes(col(row, k)));
+    const prev = out[b.field];
+    out[b.field] = (row) => (!prev || prev(row)) && (!b.keep || hit(row, b.keep)) && (!b.drop || !hit(row, b.drop));
+  }
   return out;
 }
 
@@ -580,6 +596,7 @@ function paperCard(ctx, group, gi, atoms, style, foot) {
         {pill && <span className="row-wrap">{pill}</span>}
       </h2>
       <div className="pp__body">{body}</div>
+      {ctx.primary && atoms.some((a) => a.t === "field" && a.path === ctx.primary) && <Conditions model={ctx.model} hot={ctx.hot} />}
       {footText && (
         <div className="row-wrap">
           {foot.foot && <span className="rem">{foot.foot}</span>}
@@ -912,9 +929,10 @@ export function paperBands(placed, columns) {
     const col = a ? Math.min(a.col, columns) : 1;
     const span = a ? Math.min(a.span ?? 1, columns - col + 1) : columns;
     const full = span >= columns;
-    let stack = band && !band.full && !full ? band.stacks.find((st) => st.col === col && st.span === span) : null;
+    const fresh = Boolean(a?.break);
+    let stack = band && !band.full && !full && !fresh ? band.stacks.find((st) => st.col === col && st.span === span) : null;
     if (!stack) {
-      const clash = band && (band.full || full || band.stacks.some((st) => col < st.col + st.span && st.col < col + span));
+      const clash = band && (fresh || band.full || full || band.stacks.some((st) => col < st.col + st.span && st.col < col + span));
       if (!band || clash) {
         band = { full, stacks: [] };
         bands.push(band);

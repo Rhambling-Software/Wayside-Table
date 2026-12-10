@@ -499,6 +499,13 @@ class SheetBlock(_Strict):
     #: the rows whose source does not (Class Features: ``"species"``).
     source_of: str | None = None
     source_not: str | None = None
+    #: A list's rows by their columns (#1513): ``keep`` the rows whose column
+    #: holds one of the values, ``drop`` the rows that do (Held Items:
+    #: ``{"where": ["held"]}``; Free Actions and Reactions: ``{"cost":
+    #: ["free", "reaction"]}``). An entry's column is its row's, else its
+    #: content's (``category``).
+    keep: dict[str, list[str]] | None = None
+    drop: dict[str, list[str]] | None = None
 
     @model_validator(mode="after")
     def _one_of(self) -> SheetBlock:
@@ -512,6 +519,10 @@ class GroupArea(_Strict):
     span: int = Field(default=1, ge=1, le=12)
     row: int | None = Field(default=None, ge=1)
     rows: int = Field(default=1, ge=1)
+    #: On a page of column stacks (no ``row``): start a new band here, below
+    #: everything before it, rather than joining a stack above (#1513).
+    #: Pathfinder's Skills begin under the defences, not under Armor Class.
+    break_: bool | None = Field(default=None, alias="break")
 
 
 class SheetGroup(_Strict):
