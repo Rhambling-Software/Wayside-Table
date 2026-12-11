@@ -101,9 +101,9 @@ def _validate_transcript_retention_mode(v: str | None) -> str | None:
     return v
 
 
-
 #: An optional sheet rule's key, as a definition declares it (#1513).
 SHEET_OPTION_KEY = re.compile(r"[a-z][a-z0-9_]{0,40}")
+
 
 class OneShotSpec(BaseModel):
     """``one_shot`` — the preset behind "A one-shot" on New campaign (IS-223).
