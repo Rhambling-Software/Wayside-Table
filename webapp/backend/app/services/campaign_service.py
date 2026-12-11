@@ -6,7 +6,8 @@ HTTP concerns (status codes, HTTPException) are handled in the router layer.
 
 import uuid
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field as dc_field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -1043,7 +1044,7 @@ class MemberSearchResult:
     #: Every campaign the searcher shares with this person (running ones
     #: first, then finished; newest first within each). ``shared_campaign``
     #: is the first of them, kept for older clients.
-    shared_campaigns: list[SharedCampaignRef] = field(default_factory=list)
+    shared_campaigns: list[SharedCampaignRef] = dc_field(default_factory=list)
 
 
 #: How many shared campaigns one search result names at most.
