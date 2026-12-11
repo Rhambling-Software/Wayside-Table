@@ -31,6 +31,7 @@ from app.services import series_service, settings_service
 from app.services.bot_post_facts import (
     display_name,
     played_facts,
+    premise_facts,
     session_facts,
     when_iso,
 )
@@ -110,14 +111,14 @@ async def _send_confirmation_notice(
         campaign_id=str(campaign.id),
         bot_url=bot_url,
         bot_key=bot_key,
-        post_extra=session_facts(session, campaign),
+        post_extra={**session_facts(session, campaign), **premise_facts(session, campaign)},
     )
 
 
 def _proposed_facts(session: Session, campaign: Campaign, task_id: str | None) -> dict:
     """The poll's facts (lane 10, EX-019): the number, and ``closes_at`` when
     the campaign closes votes itself — "Voting closes Thursday"."""
-    facts = session_facts(session, campaign)
+    facts = {**session_facts(session, campaign), **premise_facts(session, campaign)}
     if task_id and campaign.vote_auto_close_hours:
         facts["closes_at"] = (
             datetime.now(timezone.utc) + timedelta(hours=campaign.vote_auto_close_hours)

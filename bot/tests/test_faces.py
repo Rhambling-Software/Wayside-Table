@@ -369,3 +369,21 @@ def test_the_preview_only_lists_without_a_channel(capsys):
 def test_every_tone_is_a_discord_colour():
     for value in faces.TONES.values():
         assert isinstance(discord.Colour(value), discord.Colour)
+
+
+def test_a_one_shots_premise_rides_on_its_poll_and_on_post():
+    """#1519: the backend sends a one-shot's premise with its first session."""
+    from questboard_bot import faces
+
+    extra = {"campaign_name": "Honey Heist", "premise": "Five bears, one honey vault."}
+    for embed in (faces.poll(extra, []), faces.confirmed({**extra, "confirmed_time": "2026-12-20T19:00:00+00:00"})):
+        premise = [f for f in embed.fields if f.name == faces.PREMISE_FIELD]
+        assert premise and premise[0].value == "Five bears, one honey vault."
+        assert premise[0].inline is False
+
+
+def test_no_premise_no_field():
+    from questboard_bot import faces
+
+    embed = faces.confirmed({"campaign_name": "A Long One", "confirmed_time": "2026-12-20T19:00:00+00:00"})
+    assert not [f for f in embed.fields if f.name == faces.PREMISE_FIELD]

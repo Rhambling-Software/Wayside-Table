@@ -182,3 +182,19 @@
 .qb-week .card p {
   margin: var(--sp-2) 0 var(--sp-3);
 }
+
+/* A one-shot's premise leads its page (#1519): read in full, at reading size,
+   with the GM's own line breaks — not the three-line card at a column's foot. */
+.qb-week__premise {
+  margin: var(--sp-3) 0;
+  max-width: 68ch;
+}
+.qb-week__premise .about__d {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+  overflow: visible;
+  font-size: var(--step-0);
+  line-height: 1.5;
+  white-space: pre-line;
+}

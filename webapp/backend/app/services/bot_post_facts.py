@@ -10,7 +10,7 @@ from the next.
 All additive on the event stream (lane 10 survey §3.7): an older bot ignores
 keys it does not know, and every face renders without them. Nothing here reads
 or sends campaign content — a number, a channel id, people's names as the
-campaign already shows them.
+campaign already shows them — except a one-shot's premise (:func:`premise_facts`).
 """
 
 from __future__ import annotations
@@ -49,6 +49,32 @@ def session_facts(session, campaign) -> dict:
     if zone:
         facts["timezone"] = zone
     return facts
+
+
+#: The most of a one-shot's premise a post carries (a Discord field holds 1024).
+PREMISE_MAX = 1000
+
+
+def premise_facts(session, campaign) -> dict:
+    """``{"premise": "…"}`` for a one-shot's first session (#1519): the
+    campaign's description is its pitch, so the poll and the "On:" post carry
+    it. A long campaign, a later session, or no description sends nothing.
+
+    This is the one place a post carries campaign content: the description
+    every member already reads on the campaign's page, posted to the
+    campaign's own channel.
+    """
+    if not getattr(campaign, "is_one_shot", False):
+        return {}
+    number = getattr(session, "number", None)
+    if isinstance(number, int) and not isinstance(number, bool) and number > 1:
+        return {}
+    text = str(getattr(campaign, "description", None) or "").strip()
+    if not text:
+        return {}
+    if len(text) > PREMISE_MAX:
+        text = text[: PREMISE_MAX - 1].rstrip() + "…"
+    return {"premise": text}
 
 
 def played_facts(session, campaign) -> dict:

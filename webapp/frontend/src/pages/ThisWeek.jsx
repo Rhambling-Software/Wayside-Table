@@ -791,6 +791,8 @@ export default function ThisWeek() {
             />
           </SectionBoundary>
         )}
+        {/* A one-shot's premise is its pitch: it leads the page (#1519). */}
+        {campaign.is_one_shot && <Section>{about}</Section>}
         <Section title={<><Icon name="sessions" /> Your first session</>}>
           {/* It cannot promise a day: nothing is scheduled, so "before Monday"
               names a Monday this campaign has never had. */}
@@ -804,7 +806,7 @@ export default function ThisWeek() {
             </Button>
           )}
         </Section>
-        <Section>{about}</Section>
+        {!campaign.is_one_shot && <Section>{about}</Section>}
       </Doc>
     );
   }
@@ -876,6 +878,11 @@ export default function ThisWeek() {
           {`${data.at_risk.likely_attendance} ${data.at_risk.likely_attendance === 1 ? "person is" : "are"} likely to come and this campaign needs ${data.at_risk.quorum_min_players}. It has not been cancelled; nothing to do yet.`}
         </Banner>
       )}
+
+      {/* A one-shot's premise is its pitch, read before anyone says they're
+          in: at the top, not the foot (#1519). A long campaign keeps it at
+          the foot, where a page opened every week puts what is read once (D20). */}
+      {campaign.is_one_shot && <div className="qb-week__premise">{about}</div>}
 
       <div className="doc__grid">
         <div>
@@ -959,7 +966,7 @@ export default function ThisWeek() {
               a GM is the one it reaches, not the one sending it (T4(a)). */}
           {!isGm && <SafetyAside campaignId={id} gmNames={gmNamesOf(roster)} />}
 
-          {about}
+          {!campaign.is_one_shot && about}
         </aside>
       </div>
     </Doc>

@@ -486,6 +486,19 @@ POLL_FOOTER = (
 )
 
 
+#: The field a one-shot's premise is posted under (#1519).
+PREMISE_FIELD = "The premise"
+
+
+def premise_of(extra: dict) -> str | None:
+    """A one-shot's premise as the backend sent it (``extra["premise"]``),
+    trimmed to fit a field; None for anything else, so the field falls away."""
+    text = str(extra.get("premise") or "").strip()
+    if not text:
+        return None
+    return text if len(text) <= 1024 else text[:1023].rstrip() + "…"
+
+
 def poll(
     extra: dict,
     slots: list[tuple[str, object]],
@@ -511,6 +524,8 @@ def poll(
     # under 800 characters and far inside Discord's field and embed limits.
     zone = extra.get("timezone")
     fields = [(emoji, when(t, zone=zone), True) for emoji, t in slots]
+    # A one-shot's first session carries its premise, the campaign's pitch (#1519).
+    fields.append((PREMISE_FIELD, premise_of(extra), True))
     if not slots:
         description += (
             f" There are {slot_count_if_unknown} times to choose from: react with "
@@ -597,6 +612,7 @@ def confirmed(extra: dict) -> discord.Embed:
         fields=[
             ("When", when(extra.get("confirmed_time"), zone=extra.get("timezone"))),
             ("Where", where(extra)),
+            (PREMISE_FIELD, premise_of(extra), True),
         ],
         url=link_of(extra),
         footer=CONFIRMED_FOOTER,

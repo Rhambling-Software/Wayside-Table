@@ -1175,3 +1175,25 @@ describe("This week · Table rules & safety", () => {
     expect(screen.queryByRole("button", { name: "Flag a concern" })).not.toBeInTheDocument();
   });
 });
+
+describe("This week · a one-shot's premise leads (#1519)", () => {
+  const PREMISE = "Five bears, one honey vault, and a heist that cannot possibly go wrong.";
+
+  it("puts About the campaign at the top of a one-shot's page, above the session", async () => {
+    campaignsApi.fetchCampaign.mockResolvedValue(campaign({ is_one_shot: true, description: PREMISE }));
+    renderPage();
+    const premise = await screen.findByText(PREMISE);
+    const top = premise.closest(".qb-week__premise");
+    expect(top).toBeInTheDocument();
+    // Above the two columns, so a phone reads it before the time and the RSVP.
+    expect(top.compareDocumentPosition(doc().querySelector(".doc__grid")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByText(PREMISE)).toHaveLength(1);
+  });
+
+  it("keeps it at the foot for a long campaign", async () => {
+    renderPage();
+    const about = await screen.findByText(/A chartered company, a drowned road/);
+    expect(about.closest(".qb-week__premise")).toBeNull();
+    expect(about.closest("aside")).toBeInTheDocument();
+  });
+});
