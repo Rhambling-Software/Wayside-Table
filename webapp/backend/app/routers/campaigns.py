@@ -2924,6 +2924,15 @@ async def search_non_members(
                 if r.shared_campaign is not None
                 else None
             ),
+            "shared_campaigns": [
+                {
+                    "id": str(c.id),
+                    "name": c.name,
+                    "is_one_shot": c.is_one_shot,
+                    "is_archived": c.is_archived,
+                }
+                for c in r.shared_campaigns
+            ],
         }
         for r in results
     ]

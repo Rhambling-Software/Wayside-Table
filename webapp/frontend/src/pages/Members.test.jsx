@@ -1399,6 +1399,19 @@ describe("the words this page computes", () => {
     );
   });
 
+  it("names every campaign you share, running ones first, not just the newest (owner, 2026-12-11)", () => {
+    const c = (name, is_archived = false) => ({ name, is_one_shot: false, is_archived });
+    expect(relationship([c("Demo Campaign"), c("A Merry Band of Thieves")])).toBe(
+      "Plays in “Demo Campaign” and “A Merry Band of Thieves”, with you",
+    );
+    expect(relationship([c("Demo Campaign"), c("World Quest"), c("Low Tide", true)])).toBe(
+      "Plays in “Demo Campaign” and “World Quest”, with you; played with you in “Low Tide”",
+    );
+    expect(relationship([c("Low Tide", true), c("Salt Road", true)])).toBe("Played with you in “Low Tide” and “Salt Road”");
+    expect(relationship([c("A"), c("B"), c("C"), c("D"), c("E")])).toBe("Plays in “A”, “B”, “C” and 2 more, with you");
+    expect(relationship([])).toBe("Not in any of your campaigns");
+  });
+
   it("says which instance rule is in force", () => {
     expect(scopeLine("anyone")).toMatch(/anyone with an account on this server/);
     expect(scopeLine("played_with")).toMatch(/people you have played with/);

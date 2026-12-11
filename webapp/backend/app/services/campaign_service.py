@@ -6,7 +6,7 @@ HTTP concerns (status codes, HTTPException) are handled in the router layer.
 
 import uuid
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -1040,6 +1040,46 @@ class MemberSearchResult:
 
     user: User
     shared_campaign: SharedCampaignRef | None
+    #: Every campaign the searcher shares with this person (running ones
+    #: first, then finished; newest first within each). ``shared_campaign``
+    #: is the first of them, kept for older clients.
+    shared_campaigns: list[SharedCampaignRef] = field(default_factory=list)
+
+
+#: How many shared campaigns one search result names at most.
+SHARED_CAMPAIGNS_MAX = 6
+
+
+async def _find_shared_campaigns(
+    db: AsyncSession, searcher_id: uuid.UUID, candidate_id: uuid.UUID
+) -> list[SharedCampaignRef]:
+    """Every campaign the searcher and *candidate_id* are both in now (D56),
+    so "Add someone" can say all of them, not just one (owner, 2026-12-11: a
+    newer shared Demo Campaign hid the real ones). Running campaigns come
+    first, then archived (finished) ones; newest first within each. Trashed
+    campaigns never count (#405)."""
+    searcher_campaign_ids = select(CampaignMember.campaign_id).where(
+        CampaignMember.user_id == searcher_id
+    )
+    candidate_campaign_ids = select(CampaignMember.campaign_id).where(
+        CampaignMember.user_id == candidate_id
+    )
+    rows = await db.scalars(
+        select(Campaign)
+        .where(
+            Campaign.id.in_(searcher_campaign_ids),
+            Campaign.id.in_(candidate_campaign_ids),
+            Campaign.deleted_at.is_(None),
+        )
+        .order_by(Campaign.is_archived.asc(), Campaign.created_at.desc())
+        .limit(SHARED_CAMPAIGNS_MAX)
+    )
+    return [
+        SharedCampaignRef(
+            id=c.id, name=c.name, is_one_shot=c.is_one_shot, is_archived=c.is_archived
+        )
+        for c in rows
+    ]
 
 
 async def _find_shared_campaign(
@@ -1152,13 +1192,17 @@ async def search_non_members(
         select(User).where(*conditions).order_by(User.display_name).limit(limit)
     )
     users = list(result.scalars().all())
-    return [
-        MemberSearchResult(
-            user=user,
-            shared_campaign=await _find_shared_campaign(db, searcher_id, user.id),
+    out: list[MemberSearchResult] = []
+    for user in users:
+        shared = await _find_shared_campaigns(db, searcher_id, user.id)
+        out.append(
+            MemberSearchResult(
+                user=user,
+                shared_campaign=shared[0] if shared else None,
+                shared_campaigns=shared,
+            )
         )
-        for user in users
-    ]
+    return out
 
 
 async def list_members(
