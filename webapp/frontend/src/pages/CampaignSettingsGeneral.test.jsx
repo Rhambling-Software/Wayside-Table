@@ -521,3 +521,39 @@ describe("General · the line of the night (#1191)", () => {
     expect(await screen.findByRole("radio", { name: /Voted by the table/ })).toBeChecked();
   });
 });
+
+describe("General · optional rules (#1513)", () => {
+  const HH = {
+    id: "gs-hh",
+    key: "honeyheist",
+    short_name: "Honey Heist",
+    name: "Honey Heist",
+    aliases: [],
+    sheet_options: [{ key: "disguise", label: "Human Believability Score (disguise)", hint: "Bears pick a human outfit.", default: false }],
+  };
+  const heist = (over = {}) => campaign({ game_system: "Honey Heist", game_system_ref: HH, game_system_id: HH.id, ...over });
+
+  it("shows a game's optional rules, off until the GM turns one on, and sends the choice", async () => {
+    const user = userEvent.setup();
+    api.fetchGameSystems.mockResolvedValue([PF2E, DND, HH]);
+    api.fetchCampaign.mockResolvedValue(heist());
+    api.updateCampaign.mockImplementation(async (_id, body) => heist(body));
+    renderPage();
+    const toggle = await screen.findByRole("switch", { name: "Human Believability Score (disguise)" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ sheet_options: { disguise: true } })),
+    );
+  });
+
+  it("offers none for a game whose sheet has none, and sends none", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
+    expect(screen.queryByRole("group", { name: "Optional rules" })).not.toBeInTheDocument();
+    expect(api.updateCampaign.mock.calls[0][1]).not.toHaveProperty("sheet_options");
+  });
+});
