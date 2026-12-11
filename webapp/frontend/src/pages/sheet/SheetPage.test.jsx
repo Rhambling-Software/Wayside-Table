@@ -492,8 +492,8 @@ describe("Wren Halloway, Spells (IS-412, read)", () => {
   it("names the tradition and the spell DC and attack", async () => {
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=spells");
     const casting = await cardOf("Magical Tradition");
-    expect(casting).toHaveTextContent("primal");
-    expect(casting).toHaveTextContent("prepared");
+    expect(casting).toHaveTextContent("Primal");
+    expect(casting).toHaveTextContent("Prepared");
     expect(within(card("Spell Statistics")).getByRole("group", { name: /Spell DC/i })).toBeInTheDocument();
   });
 });
