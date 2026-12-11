@@ -758,6 +758,20 @@ export const spellNotes = (rows) => {
   return (r) => (r.fields?.expended ? "expended" : mixed && on(r) ? "prepared" : "");
 };
 
+/**
+ * A Pathfinder prepared caster (#1514, owner's choice): a rank's slots are the
+ * spells prepared in it, and a slot is spent when its spell is expended. The
+ * rank's own counter is not used for them, so the two can never disagree.
+ */
+export const preparedCaster = (model) => model.value("spellcasting.type") === "prepared" && model.specs.has("slots.1.left");
+
+/** The prepared spells of one rank as slots: `{left, max, rows}`, or null when none are prepared. */
+export function preparedSlot(model, rank) {
+  const rows = model.entriesOf("spells").filter((r) => spellRank(r) === rank && r.fields?.prepared === true);
+  if (!rows.length) return null;
+  return { left: rows.filter((r) => r.fields?.expended !== true).length, max: rows.length, rows };
+}
+
 /** "1 of 2 slots left" for one rank, when the sheet keeps slots for it. */
 export function slotHint(slot) {
   if (!slot) return null;

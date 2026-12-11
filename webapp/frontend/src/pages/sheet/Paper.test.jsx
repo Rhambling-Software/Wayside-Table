@@ -125,3 +125,38 @@ describe("a list split by where its rows came from", () => {
     expect(species).not.toHaveTextContent("Second Wind");
   });
 });
+
+describe("a prepared caster's slots are its prepared spells (#1514)", () => {
+  function drawWren({ hot = null } = {}) {
+    const definition = structuredClone(loadDefinition("pf2e/character"));
+    const page = { page: "Spells", id: "p", layout: "paper", groups: [{ title: "Spell Slots", style: "slots", blocks: [{ field: "slots.*.left" }] }] };
+    definition.views.sheet = [page];
+    const { sheet } = buildSheet("pf2e", "wren-halloway-druid-spells", { definition });
+    // The rank's own counter says all are left: it is not what the row shows.
+    sheet.resources = { ...(sheet.resources ?? {}), "slots.3.left": { current: 2 } };
+    const model = makeModel(sheet, definition);
+    render(
+      <MemoryRouter>
+        <SheetPageBody model={model} page={page} me={null} pageEditUrl={null} hot={hot} />
+      </MemoryRouter>,
+    );
+    return model;
+  }
+
+  it("draws a diamond per prepared spell, filled when it is expended, whatever the counter says", () => {
+    drawWren();
+    const row = within(box("Spell Slots")).getByText("Rank 3").closest(".pp-slots__row");
+    expect(row).toHaveTextContent("2");
+    expect(within(row).getByRole("img", { name: "Rank 3: Lightning Bolt, expended" })).toBeInTheDocument();
+    expect(within(row).getByRole("img", { name: "Rank 3: Heal, not expended" })).toBeInTheDocument();
+  });
+
+  it("expends or restores the spell itself at the table, and never the counter", async () => {
+    const hot = hotStub();
+    const model = drawWren({ hot });
+    const heal = model.entriesOf("spells").find((r) => r.fields?.rank === 3 && !r.fields?.expended);
+    await userEvent.click(screen.getByRole("button", { name: "Rank 3: Heal, expended" }));
+    expect(hot.apply).toHaveBeenCalledWith([{ path: "spells", row: String(heal.id), column: "expended", op: "set", value: true }]);
+    expect(JSON.stringify(hot.apply.mock.calls)).not.toContain("slots.3.left");
+  });
+});

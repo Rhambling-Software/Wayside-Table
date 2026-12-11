@@ -23,7 +23,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Track, cx } from "../../ui/index.js";
 import { markOfBool, markOfRank, profPathOf, termsText } from "./Compact.jsx";
 import { LockedChip } from "./EditFields.jsx";
-import { fieldOf, figure, spellRank, words } from "./Fields.jsx";
+import { fieldOf, figure, preparedCaster, preparedSlot, spellRank, words } from "./Fields.jsx";
 import { rowName } from "./model.js";
 
 export const PAPER_STYLES = new Set([
@@ -510,6 +510,7 @@ const ORDINAL = (n, path) => (path.startsWith("slots.") ? `Rank ${n}` : `Level $
  * slot, filled once it is spent. At the table a diamond spends or regains one.
  */
 function Slots({ model, items, hot }) {
+  if (preparedCaster(model)) return <PreparedSlots model={model} items={items} hot={hot} />;
   const pools = items.filter((it) => model.spec(it.path)?.type === "resource");
   const rows = pools.map((it) => {
     const spec = model.spec(it.path);
@@ -551,6 +552,67 @@ function Slots({ model, items, hot }) {
                       aria-label={`${r.label} slot ${i + 1}`}
                       disabled={hot.busy}
                       onClick={() => hot.apply([{ path: r.path, op: "set", value: r.max - next }])}
+                    />
+                  );
+                })}
+              </span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A prepared caster's slots (#1514): each rank's diamonds are the spells
+ * prepared in it, filled once expended. Pressing one expends or restores that
+ * spell; there is no separate counter to fall out of step with it.
+ */
+function PreparedSlots({ model, items, hot }) {
+  const ranks = new Set();
+  for (const it of items) {
+    const m = /^slots\.(\d+)\.left$/.exec(it.path);
+    if (m && (model.value(`${it.path}.max`) ?? 0) > 0) ranks.add(Number(m[1]));
+  }
+  for (const r of model.entriesOf("spells")) {
+    const n = spellRank(r);
+    if (n !== null && r.fields?.prepared === true) ranks.add(n);
+  }
+  const rows = [...ranks].sort((a, b) => a - b).map((n) => ({ n, slot: preparedSlot(model, n) }));
+  if (!rows.length) return <p className="faint">None yet</p>;
+  const per = Math.ceil(rows.length / 3) || 1;
+  const cols = [rows.slice(0, per), rows.slice(per, per * 2), rows.slice(per * 2)].filter((c) => c.length);
+  return (
+    <div className="pp-slots">
+      {cols.map((col, ci) => (
+        <div key={ci} className="pp-slots__col">
+          <div className="pp-slots__h">
+            <span />
+            <span>Prepared</span>
+            <span>Expended</span>
+          </div>
+          {col.map(({ n, slot }) => (
+            <div key={n} className="pp-slots__row">
+              <span className="pp-lb">Rank {n}</span>
+              <span className="pp-sv">{slot?.max || ""}</span>
+              <span className="pp-slots__dias">
+                {(slot?.rows ?? []).map((r) => {
+                  const on = r.fields?.expended === true;
+                  const name = `Rank ${n}: ${rowName(r)}`;
+                  if (!hot || hot.isLocked?.(`spells`)) {
+                    return <span key={r.id} className={cx("pp-dia", on && "pp-dia--on")} role="img" aria-label={`${name}, ${on ? "expended" : "not expended"}`} />;
+                  }
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      className={cx("pp-dia", on && "pp-dia--on")}
+                      aria-pressed={on}
+                      aria-label={`${name}, expended`}
+                      title={rowName(r)}
+                      disabled={hot.busy}
+                      onClick={() => hot.apply([{ path: "spells", row: String(r.id), column: "expended", op: "set", value: !on }])}
                     />
                   );
                 })}

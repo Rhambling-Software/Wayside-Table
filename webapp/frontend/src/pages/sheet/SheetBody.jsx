@@ -41,6 +41,8 @@ import {
   fieldOf,
   isDotPool,
   slotHint,
+  preparedCaster,
+  preparedSlot,
   spellNotes,
   spellRank,
   words,
@@ -231,7 +233,7 @@ function spellItems(ctx, path, spec, rows) {
           model={model}
           rows={rows.filter((row) => spellRank(row) === r)}
           hot={hot}
-          pool={slotPool(model, r, word)}
+          pool={preparedCaster(model) ? null : slotPool(model, r, word)}
           expendable={expendable}
           note={note}
         />
@@ -803,6 +805,7 @@ export function pageContext(model, page, { me, pageEditUrl, playedBy, ed = null,
     return found;
   };
   const slotFor = (rank) => {
+    if (preparedCaster(model)) return preparedSlot(model, rank);
     for (const path of [`slots.${rank}.left`, `spell_slots.${rank}`]) {
       if (!model.specs.has(path) || model.absent.has(path)) continue;
       const max = model.value(`${path}.max`);

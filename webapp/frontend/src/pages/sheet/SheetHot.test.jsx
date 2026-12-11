@@ -345,27 +345,23 @@ describe("conditions", () => {
 describe("Wren's spells at the table", () => {
   const spellsUrl = "/campaigns/campaign-1/wiki/entry-1/sheet?page=spells";
 
-  it("Cast spends the rank's slot and marks a prepared spell expended, with no dice", async () => {
+  it("Cast marks a prepared spell expended, and the rank's slots follow the marks, with no dice (#1514)", async () => {
     const sheet = serve(wren(), { title: "Wren Halloway" });
     const heal = sheet.entries.find((e) => e.name === "Heal" && e.fields?.rank === 3);
-    // (The answer leaves the spell ready, as a spontaneous caster's would be, to see Cast with no slot.)
-    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, { "slots.3.left": { current: 0 } }));
+    // A prepared caster's slots are its prepared spells: Cast marks the spell,
+    // and no separate counter is spent (owner's choice, #1514).
+    sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet, {}, { rows: { spells: { [heal.id]: { expended: true } } } }));
     open(spellsUrl);
     const rank3 = (await screen.findByRole("heading", { name: /^Rank 3/ })).closest(".csg");
     expect(rank3).toHaveTextContent("1 of 2 slots left");
     await userEvent.click(within(rank3).getByRole("button", { name: "Cast Heal" }));
     expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [
       { path: "spells", row: heal.id, column: "expended", op: "set", value: true },
-      { path: "slots.3.left", op: "add", value: -1 },
     ]);
     await waitFor(() => expect(screen.getByRole("heading", { name: /^Rank 3/ }).closest(".csg")).toHaveTextContent("0 of 2 slots left"));
-    // With no slot left, Cast is off and says why.
-    const again = screen.getByRole("heading", { name: /^Rank 3/ }).closest(".csg");
-    expect(within(again).getByRole("button", { name: "Cast Heal" })).toHaveAttribute("aria-disabled", "true");
-    expect(again).toHaveTextContent("No rank 3 slots left.");
   });
 
-  it("the expended mark is a toggle that gives the slot back", async () => {
+  it("the expended mark is a toggle that gives the slot back, by the spell alone (#1514)", async () => {
     const sheet = serve(wren(), { title: "Wren Halloway" });
     const bolt = sheet.entries.find((e) => e.name === "Lightning Bolt");
     sheets.postSheetResources.mockResolvedValue(hotAnswer(sheet));
@@ -373,7 +369,6 @@ describe("Wren's spells at the table", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Lightning Bolt: expended. Mark it ready" }));
     expect(sheets.postSheetResources).toHaveBeenCalledWith("campaign-1", sheet.id, [
       { path: "spells", row: bolt.id, column: "expended", op: "set", value: false },
-      { path: "slots.3.left", op: "add", value: 1 },
     ]);
   });
 
