@@ -230,7 +230,7 @@
     },
     {
       "title": "At 6",
-      "text": "When either reaches 6, that side has fully taken over and this character's heist ends one way or the other."
+      "text": "If your Criminal stat ever reaches 6, you are lured into a life of crime and betray the party. If your Bear stat ever reaches 6, you flip out bear-style and lose it. Presumably to be picked up by Animal Control in half an hour or so."
     }
   ],
   "imports": {
