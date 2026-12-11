@@ -649,7 +649,7 @@ function GeneralForm({ campaignId, campaign }) {
 
           {sheetOptions.length > 0 && (
             <fieldset className="stack-2">
-              <legend>Optional rules</legend>
+              <legend className="form__lab">Optional rules</legend>
               {sheetOptions.map((o) => (
                 <Toggle
                   key={o.key}

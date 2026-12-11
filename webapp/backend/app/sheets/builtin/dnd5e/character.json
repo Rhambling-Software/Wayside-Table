@@ -902,13 +902,13 @@
             ]
           },
           {
-            "title": "Proficiency Bonus", "style": "box", "area": {"col": 1, "span": 2},
+            "title": "Proficiency Bonus", "style": "box", "area": {"col": 1, "span": 3},
             "blocks": [
               {"field": "proficiency_bonus", "label": "Proficiency Bonus"}
             ]
           },
           {
-            "title": "Strength", "style": "ability", "area": {"col": 1, "span": 2},
+            "title": "Strength", "style": "ability", "area": {"col": 1, "span": 3},
             "blocks": [
               {"field": "abilities.str.mod", "label": "Modifier"},
               {"field": "abilities.str.score", "label": "Score"},
@@ -919,7 +919,7 @@
             ]
           },
           {
-            "title": "Dexterity", "style": "ability", "area": {"col": 1, "span": 2},
+            "title": "Dexterity", "style": "ability", "area": {"col": 1, "span": 3},
             "blocks": [
               {"field": "abilities.dex.mod", "label": "Modifier"},
               {"field": "abilities.dex.score", "label": "Score"},
@@ -934,7 +934,7 @@
             ]
           },
           {
-            "title": "Constitution", "style": "ability", "area": {"col": 1, "span": 2},
+            "title": "Constitution", "style": "ability", "area": {"col": 1, "span": 3},
             "blocks": [
               {"field": "abilities.con.mod", "label": "Modifier"},
               {"field": "abilities.con.score", "label": "Score"},
@@ -943,13 +943,13 @@
             ]
           },
           {
-            "title": "Heroic Inspiration", "style": "toggle", "area": {"col": 1, "span": 2},
+            "title": "Heroic Inspiration", "style": "toggle", "area": {"col": 1, "span": 3},
             "blocks": [
               {"field": "heroic_inspiration", "label": "Heroic Inspiration"}
             ]
           },
           {
-            "title": "Intelligence", "style": "ability", "area": {"col": 3, "span": 2},
+            "title": "Intelligence", "style": "ability", "area": {"col": 4, "span": 3},
             "blocks": [
               {"field": "abilities.int.mod", "label": "Modifier"},
               {"field": "abilities.int.score", "label": "Score"},
@@ -968,7 +968,7 @@
             ]
           },
           {
-            "title": "Wisdom", "style": "ability", "area": {"col": 3, "span": 2},
+            "title": "Wisdom", "style": "ability", "area": {"col": 4, "span": 3},
             "blocks": [
               {"field": "abilities.wis.mod", "label": "Modifier"},
               {"field": "abilities.wis.score", "label": "Score"},
@@ -987,7 +987,7 @@
             ]
           },
           {
-            "title": "Charisma", "style": "ability", "area": {"col": 3, "span": 2},
+            "title": "Charisma", "style": "ability", "area": {"col": 4, "span": 3},
             "blocks": [
               {"field": "abilities.cha.mod", "label": "Modifier"},
               {"field": "abilities.cha.score", "label": "Score"},
@@ -1004,7 +1004,7 @@
             ]
           },
           {
-            "title": "Initiative, Speed, Size & Passive Perception", "style": "boxes", "area": {"col": 5, "span": 8},
+            "title": "Initiative, Speed, Size & Passive Perception", "style": "boxes", "area": {"col": 7, "span": 6},
             "blocks": [
               {"field": "initiative", "label": "Initiative"},
               {"field": "speed", "label": "Speed"},
@@ -1013,20 +1013,20 @@
             ]
           },
           {
-            "title": "Weapons & Damage Cantrips", "area": {"col": 5, "span": 8},
+            "title": "Weapons & Damage Cantrips", "area": {"col": 7, "span": 6},
             "blocks": [
               {"field": "attacks"}
             ]
           },
           {
-            "title": "Class Features", "area": {"col": 5, "span": 8}, "columns": 2,
+            "title": "Class Features", "area": {"col": 7, "span": 6}, "columns": 2,
             "blocks": [
               {"field": "features", "source_not": "species"},
               {"field": "limited_uses"}
             ]
           },
           {
-            "title": "Equipment Training & Proficiencies", "style": "checks", "area": {"col": 1, "span": 4},
+            "title": "Equipment Training & Proficiencies", "style": "checks", "area": {"col": 1, "span": 6},
             "blocks": [
               {"field": "armor_training", "label": "Armor Training"},
               {"field": "weapon_training", "label": "Weapons"},
@@ -1034,13 +1034,13 @@
             ]
           },
           {
-            "title": "Species Traits", "area": {"col": 5, "span": 4},
+            "title": "Species Traits", "area": {"col": 7, "span": 3},
             "blocks": [
               {"field": "features", "source_of": "species"}
             ]
           },
           {
-            "title": "Feats", "area": {"col": 9, "span": 4},
+            "title": "Feats", "area": {"col": 10, "span": 3},
             "blocks": [
               {"field": "feats"}
             ]

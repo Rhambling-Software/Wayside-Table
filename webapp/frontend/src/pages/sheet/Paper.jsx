@@ -72,7 +72,12 @@ export function textOf(model, path) {
   }
   const raw = model.value(path);
   if (typeof raw === "number") return `${figure(path, spec, raw)}${spec.unit ? ` ${spec.unit}` : ""}`;
-  return words(spec, raw) ?? "";
+  const w = words(spec, raw) ?? "";
+  // An enum's code with no name of its own reads as a word ("primal" → "Primal").
+  if (spec.type === "enum" && typeof raw === "string" && w === raw && /^[a-z_]+$/.test(raw)) {
+    return (raw.charAt(0).toUpperCase() + raw.slice(1)).replace(/_/g, " ");
+  }
+  return w;
 }
 
 /** "martial_light, simple" → "Martial light, simple": a code read as words. */
@@ -390,20 +395,24 @@ function Ruled({ model, items }) {
         const spec = model.spec(it.path);
         if (spec?.type === "richtext") {
           const text = model.sheet.prose?.[spec.wiki_section];
-          return text ? (
+          if (!text && items.length < 2) return null;
+          return (
             <p key={it.path} className="pp-ruled__p">
               {items.length > 1 ? <b>{labelOf(model, it)}. </b> : null}
               {text}
             </p>
-          ) : null;
+          );
         }
         const t = textOf(model, it.path);
-        return t ? (
+        // In a box of several (Personality), an empty one keeps its line and
+        // its label, as the printed sheet does.
+        if (!t && items.length < 2) return null;
+        return (
           <p key={it.path} className="pp-ruled__p">
             {items.length > 1 ? <b>{labelOf(model, it)}: </b> : null}
             {t}
           </p>
-        ) : null;
+        );
       })}
     </div>
   );
@@ -672,7 +681,8 @@ function Levels({ model, items, hot }) {
             <span className="pp-lvl__cantrips">Cantrips</span>
           ) : (
             <>
-              <span className="pp-lvl__total" aria-label={`Level ${lvl} slots total`}>
+              <span className="pp-lvl__total">
+                <span className="sr-only">Level {lvl} slots total </span>
                 {slot?.max || ""}
               </span>
               <span className="pp-lvl__exp">

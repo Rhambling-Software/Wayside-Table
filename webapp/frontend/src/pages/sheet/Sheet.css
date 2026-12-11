@@ -1388,7 +1388,7 @@
 }
 .charsheet .bx--text .bx__v {
   font: 600 var(--step-0) / 1.25 var(--sans, inherit);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .charsheet .cs__paper .cs__pipsunit {
   white-space: normal;
@@ -1823,7 +1823,6 @@
 /* A row's label stays on its line in a narrow ability card. */
 .charsheet .pp-row__n {
   min-width: 0;
-  overflow-wrap: break-word;
 }
 /* Five coins in one row of a narrow box. */
 .charsheet .cs__paper .bx {
