@@ -190,10 +190,29 @@ function dateText(iso) {
  * turns on is whether the campaign you share is finished.
  */
 export function relationship(shared) {
-  if (!shared) return "Not in any of your campaigns";
-  const kind = shared.is_one_shot ? ", a one-shot" : "";
-  if (shared.is_archived) return `Played with you in “${shared.name}”${kind}`;
-  return `Plays in “${shared.name}”, with you${kind}`;
+  // One campaign (older servers) or every one you share (owner, 2026-12-11:
+  // naming only the newest let a shared Demo Campaign hide the real ones).
+  const all = Array.isArray(shared) ? shared : shared ? [shared] : [];
+  if (!all.length) return "Not in any of your campaigns";
+  if (all.length === 1) {
+    const [one] = all;
+    const kind = one.is_one_shot ? ", a one-shot" : "";
+    if (one.is_archived) return `Played with you in “${one.name}”${kind}`;
+    return `Plays in “${one.name}”, with you${kind}`;
+  }
+  const running = all.filter((c) => !c.is_archived).map((c) => c.name);
+  const finished = all.filter((c) => c.is_archived).map((c) => c.name);
+  const parts = [];
+  if (running.length) parts.push(`Plays in ${names(running)}, with you`);
+  if (finished.length) parts.push(`${running.length ? "played" : "Played"} with you in ${names(finished)}`);
+  return parts.join("; ");
+}
+
+/** “A”, “A” and “B”, “A”, “B” and “C”, “A”, “B”, “C” and 2 more. */
+function names(list) {
+  const q = list.map((n) => `“${n}”`);
+  if (q.length <= 3) return q.length === 1 ? q[0] : `${q.slice(0, -1).join(", ")} and ${q[q.length - 1]}`;
+  return `${q.slice(0, 3).join(", ")} and ${q.length - 3} more`;
 }
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -424,7 +443,7 @@ function FindSomeone({ campaignId, label, hint, addLabel, onPick, busyFor, empty
               key={r.user_id}
               leading={<PersonDisc initial={initialOf(r.display_name)} />}
               title={r.display_name}
-              sub={relationship(r.shared_campaign)}
+              sub={relationship(r.shared_campaigns ?? r.shared_campaign)}
               end={
                 <Button
                   size="sm"

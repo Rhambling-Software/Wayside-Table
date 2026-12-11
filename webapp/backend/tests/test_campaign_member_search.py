@@ -223,6 +223,38 @@ async def test_several_shared_campaigns_prefer_the_most_recently_created(
     assert hit["shared_campaign"]["id"] == str(newer.id)
 
 
+async def test_every_shared_campaign_is_listed_running_first_then_finished(
+    gm_client: AsyncClient, db, campaign, gm_user, dana
+):
+    """Owner, 2026-12-11: a newer shared Demo Campaign hid the real ones, so
+    every shared campaign is listed, the running ones before the finished."""
+    now = datetime.now(timezone.utc)
+    oldest = await _campaign(
+        db, gm_user, name="World Quest", created_at=now - timedelta(days=60)
+    )
+    finished = await _campaign(
+        db,
+        gm_user,
+        name="Low Tide",
+        created_at=now - timedelta(days=2),
+        is_archived=True,
+    )
+    demo = await _campaign(
+        db, gm_user, name="Demo Campaign", created_at=now - timedelta(days=1)
+    )
+    for c in (oldest, finished, demo):
+        await _join(db, c, gm_user, MemberRole.gm)
+        await _join(db, c, dana, MemberRole.player)
+
+    resp = await gm_client.get(_search_url(campaign, "Dana"))
+
+    [hit] = resp.json()
+    names = [c["name"] for c in hit["shared_campaigns"]]
+    assert names[:2] == ["Demo Campaign", "World Quest"]
+    assert names[-1] == "Low Tide"
+    assert hit["shared_campaign"]["name"] == "Demo Campaign"
+
+
 # ── Both searches follow the scope ──────────────────────────────────────────────
 
 
