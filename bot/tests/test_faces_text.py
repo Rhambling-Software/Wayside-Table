@@ -89,6 +89,7 @@ ROWS: dict[str, Row] = {
     "epoch": _helper("a number"),
     "when": _helper("a time; tested below"),
     "where": _helper("a channel mention of digits"),
+    "premise_of": _helper("the GM's premise, trimmed to a field; poll and confirmed place it (#1519)"),
     "link_of": _helper("passes safe_url"),
     "duration_phrase": _helper("a number"),
     "voices_phrase": _helper("a number"),
@@ -132,9 +133,11 @@ ROWS: dict[str, Row] = {
     ),
     # ── embeds ────────────────────────────────────────────────────────────────
     "poll": Row(
-        lambda n, p, t: faces.poll(_extra(title=t, campaign_name=t), [("🇦", AT)]),
+        lambda n, p, t: faces.poll(_extra(title=t, campaign_name=t, premise=p), [("🇦", AT)]),
+        p="field",
         t="title",
-        why="the session's title lands in the embed title, after the number (#1184)",
+        why="the session's title lands in the embed title, after the number (#1184); "
+        "a one-shot's premise, the GM's prose, in its own field (#1519)",
     ),
     "closed_poll": Row(
         lambda n, p, t: faces.closed_poll(
@@ -154,8 +157,11 @@ ROWS: dict[str, Row] = {
         why="the session's title lands in the embed title, after the number (#1184)",
     ),
     "confirmed": Row(
-        lambda n, p, t: faces.confirmed(_extra(title=t, campaign_name=t)), t="title",
-        why="the session's title lands in the embed title, after the number (#1184)",
+        lambda n, p, t: faces.confirmed(_extra(title=t, campaign_name=t, premise=p)),
+        p="field",
+        t="title",
+        why="the session's title lands in the embed title, after the number (#1184); "
+        "a one-shot's premise, the GM's prose, in its own field (#1519)",
     ),
     "reminder": Row(
         lambda n, p, t: faces.reminder(
