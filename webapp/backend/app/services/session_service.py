@@ -111,7 +111,10 @@ async def _send_confirmation_notice(
         campaign_id=str(campaign.id),
         bot_url=bot_url,
         bot_key=bot_key,
-        post_extra={**session_facts(session, campaign), **premise_facts(session, campaign)},
+        post_extra={
+            **session_facts(session, campaign),
+            **premise_facts(session, campaign),
+        },
     )
 
 

@@ -354,14 +354,25 @@ def test_a_one_shots_first_session_carries_its_premise():
     """#1519: the campaign's description is a one-shot's pitch."""
     from app.services.bot_post_facts import PREMISE_MAX, premise_facts
 
-    one_shot = SimpleNamespace(is_one_shot=True, description="  Five bears, one vault.  ")
-    assert premise_facts(SimpleNamespace(number=1), one_shot) == {"premise": "Five bears, one vault."}
-    assert premise_facts(SimpleNamespace(number=None), one_shot) == {"premise": "Five bears, one vault."}
+    one_shot = SimpleNamespace(
+        is_one_shot=True, description="  Five bears, one vault.  "
+    )
+    assert premise_facts(SimpleNamespace(number=1), one_shot) == {
+        "premise": "Five bears, one vault."
+    }
+    assert premise_facts(SimpleNamespace(number=None), one_shot) == {
+        "premise": "Five bears, one vault."
+    }
     # A later session, a long campaign, or nothing written sends nothing.
     assert premise_facts(SimpleNamespace(number=2), one_shot) == {}
     long_campaign = SimpleNamespace(is_one_shot=False, description="A saga.")
     assert premise_facts(SimpleNamespace(number=1), long_campaign) == {}
-    assert premise_facts(SimpleNamespace(number=1), SimpleNamespace(is_one_shot=True, description="")) == {}
+    assert (
+        premise_facts(
+            SimpleNamespace(number=1), SimpleNamespace(is_one_shot=True, description="")
+        )
+        == {}
+    )
     # A long premise is cut to fit a post, and says so.
     long = SimpleNamespace(is_one_shot=True, description="x" * (PREMISE_MAX + 50))
     text = premise_facts(SimpleNamespace(number=1), long)["premise"]
