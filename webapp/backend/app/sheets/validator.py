@@ -464,6 +464,9 @@ def _check_page_layout(check: _Checker, page: Any, where: str) -> None:
         )
 
 
+#: An optional rule's key (#1513): read as ``@ext.option_<key>``.
+OPTION_KEY = re.compile(r"[a-z][a-z0-9_]{0,40}")
+
 #: The printed sheet's own shapes (#1513): drawn only on a paper page.
 PAPER_ONLY_STYLES = frozenset(
     {
@@ -485,6 +488,13 @@ PAPER_ONLY_STYLES = frozenset(
 
 
 def _check_references(check: _Checker, model: Definition, definition: Mapping) -> None:
+    for key in model.options:
+        if not OPTION_KEY.fullmatch(key):
+            check.report.error(
+                "options",
+                f"'{key}' is not an option key (lower case, digits and _)",
+                f"options.{key}",
+            )
     for path, columns in model.hot_rows.items():
         spec = (definition.get("fields") or {}).get(path)
         if not isinstance(spec, Mapping) or spec.get("type") not in ("rows", "entries"):

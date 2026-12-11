@@ -172,12 +172,29 @@ async def load_ext(db: AsyncSession, ctx: S.Ctx) -> dict[str, Any]:
     campaign levels by milestones). ``level_waiting`` needs the sheet's own
     XP, so it is worked out after evaluating (:func:`waiting`) and is not an
     input to the definition's expressions."""
+    options = options_ext(ctx.definition, getattr(ctx.campaign, "sheet_options", None))
     if ctx.sheet.entity_kind != "character":
-        return {}
+        return options
     return {
         "xp_awarded": await xp_awarded(db, ctx.sheet, ctx.entry),
         "milestone": getattr(ctx.campaign, "advancement", "xp") == "milestone",
+        **options,
     }
+
+
+def options_ext(definition: Mapping[str, Any], chosen: Any) -> dict[str, bool]:
+    """``option_<key>`` for each optional rule the definition declares
+    (#1513): the GM's choice for the campaign, else the option's default."""
+    declared = definition.get("options")
+    if not isinstance(declared, Mapping):
+        return {}
+    chosen = chosen if isinstance(chosen, Mapping) else {}
+    out: dict[str, bool] = {}
+    for key, spec in declared.items():
+        default = bool(spec.get("default")) if isinstance(spec, Mapping) else False
+        value = chosen.get(key, default)
+        out[f"option_{key}"] = value is True
+    return out
 
 
 # ── Who may level, and when ──────────────────────────────────────────────────

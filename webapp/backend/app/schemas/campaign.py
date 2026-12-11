@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import date, datetime
 from typing import Literal
@@ -99,6 +100,10 @@ def _validate_transcript_retention_mode(v: str | None) -> str | None:
         )
     return v
 
+
+
+#: An optional sheet rule's key, as a definition declares it (#1513).
+SHEET_OPTION_KEY = re.compile(r"[a-z][a-z0-9_]{0,40}")
 
 class OneShotSpec(BaseModel):
     """``one_shot`` — the preset behind "A one-shot" on New campaign (IS-223).
@@ -242,6 +247,9 @@ class CampaignUpdate(BaseModel):
     # D371: which D&D 5e rules the game uses. Absent leaves it alone; null is
     # refused.
     dnd5e_rules: Literal["2024", "2014"] | None = None
+    # #1513: the optional sheet rules the GM turned on, ``{key: bool}``.
+    # Absent leaves them alone; null is refused.
+    sheet_options: dict[str, bool] | None = None
     audio_retention_mode: str | None = None
     audio_retention_days: int | None = Field(default=None, ge=1)
     transcript_retention_mode: str | None = None
@@ -284,6 +292,18 @@ class CampaignUpdate(BaseModel):
     def validate_dnd5e_rules(cls, v: str | None) -> str:
         if v is None:
             raise ValueError("Say whether the game uses the 2024 or the 2014 rules.")
+        return v
+
+    @field_validator("sheet_options")
+    @classmethod
+    def validate_sheet_options(cls, v: dict[str, bool] | None) -> dict[str, bool]:
+        if v is None:
+            raise ValueError("Say which optional rules are on.")
+        if len(v) > 32:
+            raise ValueError("That's more optional rules than a sheet has.")
+        for key in v:
+            if not SHEET_OPTION_KEY.fullmatch(key):
+                raise ValueError("That isn't an optional rule of this game.")
         return v
 
     @field_validator("discord_webhook_url")
@@ -618,6 +638,8 @@ class CampaignResponse(BaseModel):
     advancement: str = "xp"
     # D371: "2024" (SRD 5.2.1) or "2014" (SRD 5.1); read for a 5e campaign.
     dnd5e_rules: str = "2024"
+    # #1513: the optional sheet rules the GM turned on.
+    sheet_options: dict[str, bool] = Field(default_factory=dict)
     recap_in_reminder: bool = True
     # D123: how many minutes before a session's confirmed start a recording
     # may begin (Settings → Recording, retention & AI).

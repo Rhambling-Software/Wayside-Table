@@ -40,6 +40,7 @@ import {
   SectionBoundary,
   Select,
   Textarea,
+  Toggle,
   useAsync,
   useLeaveGuard,
 } from "../ui/index.js";
@@ -101,6 +102,7 @@ function seed(campaign) {
     voteHours: campaign.vote_auto_close_hours == null ? "" : String(campaign.vote_auto_close_hours),
     advancement: campaign.advancement === "milestone" ? "milestone" : "xp",
     dnd5eRules: campaign.dnd5e_rules === "2014" ? "2014" : "2024",
+    sheetOptions: { ...(campaign.sheet_options ?? {}) },
     lineOfTheNight: campaign.line_of_the_night_mode === "vote" ? "vote" : "gm",
   };
 }
@@ -566,6 +568,9 @@ function GeneralForm({ campaignId, campaign }) {
   // D371: the rules choice is a D&D 5e campaign's only, read from the system
   // the form has selected, so it appears as soon as 5e is picked.
   const is5e = registry.find((s) => s.id === form.systemId)?.key === "dnd5e";
+  // #1513: the optional rules the selected system's sheet offers (Honey
+  // Heist's disguise rules), each a switch the GM turns on for the campaign.
+  const sheetOptions = registry.find((s) => s.id === form.systemId)?.sheet_options ?? [];
   const zones = useMemo(() => zoneOptions(), []);
 
   // D22: leaving with something unsaved asks first, and only while there is
@@ -595,6 +600,10 @@ function GeneralForm({ campaignId, campaign }) {
       advancement: form.advancement,
       // Sent only for a 5e campaign; any other system has no use for it.
       ...(is5e ? { dnd5e_rules: form.dnd5eRules } : {}),
+      // Only the selected system's own options are sent.
+      ...(sheetOptions.length
+        ? { sheet_options: Object.fromEntries(sheetOptions.map((o) => [o.key, form.sheetOptions[o.key] ?? o.default ?? false])) }
+        : {}),
       line_of_the_night_mode: form.lineOfTheNight,
     });
     // What the server made of it is what the form now holds, so the next
@@ -636,6 +645,21 @@ function GeneralForm({ campaignId, campaign }) {
               />
               <p className="form__hint">{DND5E_RULES_HINT}</p>
             </div>
+          )}
+
+          {sheetOptions.length > 0 && (
+            <fieldset className="stack-2">
+              <legend>Optional rules</legend>
+              {sheetOptions.map((o) => (
+                <Toggle
+                  key={o.key}
+                  label={o.label}
+                  hint={o.hint ?? undefined}
+                  checked={form.sheetOptions[o.key] ?? o.default ?? false}
+                  onChange={(on) => set({ sheetOptions: { ...form.sheetOptions, [o.key]: on } })}
+                />
+              ))}
+            </fieldset>
           )}
 
           <Textarea

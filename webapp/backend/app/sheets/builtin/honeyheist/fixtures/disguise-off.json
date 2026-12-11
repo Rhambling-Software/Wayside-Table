@@ -1,0 +1,22 @@
+{
+  "name": "Honey Heist: the disguise rules, left off",
+  "description": "Without the option the outfit and its score are not on the sheet at all.",
+  "definition": "honeyheist/character",
+  "ext": {"option_disguise": false},
+  "data": {
+    "name": "Boris Pawlowski",
+    "descriptor": "Washed-up",
+    "kind": "Grizzly",
+    "role": "Muscle",
+    "hat": "A flat cap"
+  },
+  "expect": {
+    "values": {
+      "disguise.on": false
+    },
+    "absent": [
+      "disguise.hbs",
+      "disguise.top"
+    ]
+  }
+}

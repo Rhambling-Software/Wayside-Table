@@ -262,6 +262,14 @@ class Campaign(Base):
     dnd5e_rules: Mapped[str] = mapped_column(
         Text, nullable=False, default="2024", server_default="2024"
     )
+    # The optional rules the GM turned on for the campaign's sheets (#1513):
+    # ``{option key: bool}`` for the options its sheet definition declares.
+    sheet_options: Mapped[dict] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
     # Quote board / session highlights (#116). Max quotes the extraction LLM may
     # keep per session, and whether the approved top quote is echoed to Discord.
     highlights_max_quotes: Mapped[int] = mapped_column(

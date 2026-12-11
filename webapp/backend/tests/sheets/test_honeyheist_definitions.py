@@ -80,3 +80,26 @@ def test_bear_and_criminal_always_add_up_to_six(bear):
 def test_bear_is_bounded_to_zero_through_six_and_starts_at_three():
     bear = load_builtin("honeyheist/character")["fields"]["bear"]
     assert (bear["min"], bear["max"], bear["default"]) == (0, 6, 3)
+
+
+def test_the_disguise_rules_are_an_option_a_gm_turns_on():
+    """#1513: Honey Heist offers its Human Believability Score as an optional
+    rule, off by default, read by the sheet as ``@ext.option_disguise``."""
+    from app.services.sheet_levelup import options_ext
+
+    definition = load_builtin("honeyheist/character")
+    assert definition["options"]["disguise"]["label"]
+    assert definition["options"]["disguise"].get("default", False) is False
+    assert options_ext(definition, {}) == {"option_disguise": False}
+    assert options_ext(definition, {"disguise": True}) == {"option_disguise": True}
+    # A choice for an option the definition does not declare is ignored.
+    assert options_ext(definition, {"other": True}) == {"option_disguise": False}
+    # The disguise page appears only when the option is on.
+    page = next(p for p in definition["views"]["sheet"] if p["id"] == "disguise")
+    assert page["when"] == "@disguise.on"
+
+
+def test_each_bear_writes_down_its_relationships():
+    definition = load_builtin("honeyheist/character")
+    rel = definition["fields"]["relationships"]
+    assert rel["type"] == "rows" and set(rel["row"]) == {"name", "relationship"}

@@ -157,6 +157,8 @@ SETTINGS_COPIED_FROM_TEMPLATE: tuple[str, ...] = (
     "advancement",
     # Which D&D 5e rules the game uses (D371).
     "dnd5e_rules",
+    # The optional sheet rules the GM turned on (#1513).
+    "sheet_options",
 )
 
 #: The settings ``CampaignCreate`` declares. All ten are applied when the
@@ -304,6 +306,7 @@ async def to_campaign_response(
         narrative_style=campaign.narrative_style,
         advancement=campaign.advancement,
         dnd5e_rules=campaign.dnd5e_rules,
+        sheet_options=dict(campaign.sheet_options or {}),
         # Was never copied, so every response said "detect automatically" and
         # the edit form lost a GM's choice on the next save (#419; caught while
         # moving the test of it onto this builder for #644).

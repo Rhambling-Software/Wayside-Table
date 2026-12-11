@@ -1,0 +1,25 @@
+{
+  "name": "Honey Heist: the disguise rules, turned on by the GM",
+  "description": "With the option on, the outfit's four rolls add up to the Human Believability Score and the accessory moves it: 1 + 6 + 3 + 5, plus 3 for Cool Shades, is 18.",
+  "definition": "honeyheist/character",
+  "ext": {"option_disguise": true},
+  "data": {
+    "name": "Boris Pawlowski",
+    "descriptor": "Washed-up",
+    "kind": "Grizzly",
+    "role": "Muscle",
+    "hat": "A flat cap",
+    "disguise.top_colour": "Fluorescent Yellow",
+    "disguise.top": "Trench Coat",
+    "disguise.bottom_colour": "Tartan",
+    "disguise.bottom": "Cargo Pants",
+    "disguise.accessory": "Cool Shades",
+    "relationships": [{"name": "Ursula", "relationship": "Sibling rival"}]
+  },
+  "expect": {
+    "values": {
+      "disguise.on": true,
+      "disguise.hbs": 18
+    }
+  }
+}

@@ -68,3 +68,25 @@ async def test_ensure_builtin_systems_is_idempotent(db):
     assert first["dnd5e"].id == second["dnd5e"].id
     assert first["pf2e"].id == second["pf2e"].id
     assert first["generic"].id == second["generic"].id
+
+
+async def test_each_system_lists_the_optional_rules_its_sheet_offers(gm_client: AsyncClient):
+    """#1513: the campaign settings read a system's optional sheet rules here."""
+    resp = await gm_client.get("/api/game-systems")
+    by_key = {item["key"]: item for item in resp.json()}
+    hh = {o["key"]: o for o in by_key["honeyheist"]["sheet_options"]}
+    assert hh["disguise"]["label"] == "Human Believability Score (disguise)"
+    assert hh["disguise"]["default"] is False
+    assert by_key["dnd5e"]["sheet_options"] == []
+
+
+async def test_a_gm_turns_an_optional_rule_on_and_a_bad_key_is_refused(
+    gm_client: AsyncClient, campaign
+):
+    url = f"/api/campaigns/{campaign.id}"
+    resp = await gm_client.patch(url, json={"sheet_options": {"disguise": True}})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["sheet_options"] == {"disguise": True}
+    for bad in ({"Not A Key": True}, None, {"disguise": "maybe"}):
+        resp = await gm_client.patch(url, json={"sheet_options": bad})
+        assert resp.status_code == 422, bad

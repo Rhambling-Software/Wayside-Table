@@ -730,6 +730,15 @@ class Migration(_Strict):
         return self
 
 
+class SheetOption(_Strict):
+    """An optional rule a campaign's GM turns on or off for its sheets
+    (#1513). A sheet reads it as ``@ext.option_<key>``."""
+
+    label: str = Field(min_length=1, max_length=120)
+    hint: str | None = Field(default=None, max_length=400)
+    default: bool = False
+
+
 class Definition(_Strict):
     """A sheet definition document (contract §3.2)."""
 
@@ -749,6 +758,9 @@ class Definition(_Strict):
     #: by row with no version, beside the ones a rest resets (#1513: a
     #: shield's ``equipped``, which the Armor Class box's Shield toggles).
     hot_rows: dict[str, list[str]] = Field(default_factory=dict)
+    #: Optional rules the GM may turn on for a campaign (#1513), by key
+    #: (``[a-z][a-z0-9_]*``): read as ``@ext.option_<key>``.
+    options: dict[str, SheetOption] = Field(default_factory=dict)
     actions: dict[str, list[Action]] = Field(default_factory=dict)
     views: Views = Field(default_factory=Views)
     reveal: list[Reveal] = Field(default_factory=list)

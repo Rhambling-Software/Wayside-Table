@@ -20,7 +20,12 @@
       "Black": "Climb",
       "Sun": "Sense honey",
       "Honey badger": "Cause chaos"
-    }
+    },
+    "hbs_top_colour": {"Fluorescent Yellow": 1, "Very 90s Tie Dyed": 2, "Powder Blue + Frilly": 3, "Black + White Striped": 4, "Beige": 5, "Black": 6},
+    "hbs_top": {"Mittens": 1, "Crop Top": 2, "Tuxedo Jacket/Shirt + bow tie": 3, "T-Shirt": 4, "Jumper": 5, "Trench Coat": 6},
+    "hbs_bottom_colour": {"Peach Velour": 1, "Leopard Print": 2, "Tartan": 3, "Black Leather": 4, "Blue Denim": 5, "Grey": 6},
+    "hbs_bottom": {"Y Fronts": 1, "Knee Length Skirt": 2, "Knickerbockers": 3, "Bell Bottomed Flares": 4, "Cargo Pants": 5, "Smart Trousers": 6},
+    "hbs_accessory": {"Pink Cowboy Hat": -1, "Bejewelled Crown": -2, "Badge that says BEAR 'N PROUD": -3, "Tophat + Monocle": 1, "Beautiful Blonde Wig": 2, "Cool Shades": 3}
   },
   "fields": {
     "name": {
@@ -107,6 +112,32 @@
       "type": "richtext",
       "label": "Notes",
       "wiki_section": "Notes"
+    },
+    "relationships": {
+      "type": "rows",
+      "label": "Relationships",
+      "row": {
+        "name": {"type": "str", "label": "Name", "max_length": 100},
+        "relationship": {"type": "str", "label": "Relationship", "max_length": 200}
+      }
+    },
+    "disguise.on": {"type": "computed", "label": "Human Believability Score in play", "expr": "@ext.option_disguise"},
+    "disguise.top_colour": {"type": "enum", "label": "Colour", "choices": ["Fluorescent Yellow", "Very 90s Tie Dyed", "Powder Blue + Frilly", "Black + White Striped", "Beige", "Black"], "when": "@disguise.on"},
+    "disguise.top": {"type": "enum", "label": "Put on", "choices": ["Mittens", "Crop Top", "Tuxedo Jacket/Shirt + bow tie", "T-Shirt", "Jumper", "Trench Coat"], "when": "@disguise.on"},
+    "disguise.bottom_colour": {"type": "enum", "label": "Colour", "choices": ["Peach Velour", "Leopard Print", "Tartan", "Black Leather", "Blue Denim", "Grey"], "when": "@disguise.on"},
+    "disguise.bottom": {"type": "enum", "label": "Looks good with", "choices": ["Y Fronts", "Knee Length Skirt", "Knickerbockers", "Bell Bottomed Flares", "Cargo Pants", "Smart Trousers"], "when": "@disguise.on"},
+    "disguise.accessory": {"type": "enum", "label": "Accessory", "choices": ["Pink Cowboy Hat", "Bejewelled Crown", "Badge that says BEAR 'N PROUD", "Tophat + Monocle", "Beautiful Blonde Wig", "Cool Shades"], "when": "@disguise.on"},
+    "disguise.hbs": {
+      "type": "computed",
+      "label": "Human Believability Score",
+      "when": "@disguise.on",
+      "expr": "if(@disguise.top_colour, lookup(\"hbs_top_colour\", @disguise.top_colour), 0) + if(@disguise.top, lookup(\"hbs_top\", @disguise.top), 0) + if(@disguise.bottom_colour, lookup(\"hbs_bottom_colour\", @disguise.bottom_colour), 0) + if(@disguise.bottom, lookup(\"hbs_bottom\", @disguise.bottom), 0) + if(@disguise.accessory, lookup(\"hbs_accessory\", @disguise.accessory), 0)"
+    }
+  },
+  "options": {
+    "disguise": {
+      "label": "Human Believability Score (disguise)",
+      "hint": "Bears pick a human outfit, which gives them a score the Bear Master rolls against when humans see them."
     }
   },
   "views": {
@@ -139,6 +170,53 @@
             "title": "Notes", "area": {"col": 1, "span": 12},
             "blocks": [
               {"field": "notes"}
+            ]
+          },
+          {
+            "title": "Getting to Know Every-bear-dy", "area": {"col": 1, "span": 12},
+            "blocks": [
+              {"text": "What is your relationship with the other bears in your gang? (example suggestions: cousin, ex-lover, childhood bear buddies, sibling rivals etc.) State your relationship to each bear around the table, this should be a collaborative decision, relationships are a 2 way street!"},
+              {"field": "relationships"}
+            ]
+          }
+        ]
+      },
+      {
+        "page": "Disguise",
+        "id": "disguise",
+        "when": "@disguise.on",
+        "layout": "paper",
+        "groups": [
+          {
+            "title": "Wow! I Can Bear-ly even tell you're a Bear!", "area": {"col": 1, "span": 4},
+            "blocks": [
+              {"text": "Those humans are pretty dumb. Recent tests in the study of Bear Disguises have shown that they can be fooled just by wearing their own clothes! Some outfits seem to draw less attention than others, but we're still experimenting with that particular correlation... Roll a D6 four times to determine your outfit and your Human Believability Score (HBS). If you are seen by a human/humans whilst wearing this outfit, the BM will roll 4 x D6. If the outcome is equal to or lower than your HBS you pass as a human. If the roll is higher than your HBS you may arouse suspicion or be instantly outed!"}
+            ]
+          },
+          {
+            "title": "Human Believability Score", "style": "box", "area": {"col": 1, "span": 4},
+            "blocks": [
+              {"field": "disguise.hbs", "label": "HBS"}
+            ]
+          },
+          {
+            "title": "You reach into your dressing up box full of \u201cHuman Clothes\u201d and put on...", "style": "compact", "area": {"col": 5, "span": 8},
+            "blocks": [
+              {"field": "disguise.top_colour"},
+              {"field": "disguise.top"}
+            ]
+          },
+          {
+            "title": "Great! This will look really good with my...", "style": "compact", "area": {"col": 5, "span": 8},
+            "blocks": [
+              {"field": "disguise.bottom_colour"},
+              {"field": "disguise.bottom"}
+            ]
+          },
+          {
+            "title": "You may choose an accessory, but it is optional (these affect your HBS in different ways, some good some bad)", "style": "compact", "area": {"col": 5, "span": 8},
+            "blocks": [
+              {"field": "disguise.accessory"}
             ]
           }
         ]
