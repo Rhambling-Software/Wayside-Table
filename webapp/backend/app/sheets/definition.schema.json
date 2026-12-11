@@ -3117,6 +3117,41 @@
       "title": "SheetMeta",
       "type": "object"
     },
+    "SheetOption": {
+      "additionalProperties": false,
+      "description": "An optional rule a campaign's GM turns on or off for its sheets\n(#1513). A sheet reads it as ``@ext.option_<key>``.",
+      "properties": {
+        "label": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "hint": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hint"
+        },
+        "default": {
+          "type": "boolean",
+          "default": false,
+          "title": "Default"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "title": "SheetOption",
+      "type": "object"
+    },
     "Step": {
       "additionalProperties": false,
       "properties": {
@@ -3290,6 +3325,13 @@
         "type": "array"
       },
       "title": "Hot Rows",
+      "type": "object"
+    },
+    "options": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SheetOption"
+      },
+      "title": "Options",
       "type": "object"
     },
     "actions": {
