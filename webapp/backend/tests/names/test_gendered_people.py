@@ -61,12 +61,22 @@ def test_the_owners_names_review_a_masculine_first_piece_wins():
     never offered as feminine."""
     from app.names.readings import MIXED
 
-    for name in ("Brandlac Hobwell", "Grimlac Pikeden", "Rodmer Crowshaw", "Stanmer Lorimer"):
+    for name in (
+        "Brandlac Hobwell",
+        "Grimlac Pikeden",
+        "Rodmer Crowshaw",
+        "Stanmer Lorimer",
+    ):
         assert reading_of("hearth", name) == MASCULINE, name
     for name in ("Garrun Bramholt", "Rodrun Whitford"):
         assert reading_of("hearth", name) == MIXED, name
     # The ones the owner liked still read as they did.
-    for name in ("Ranlac Yewcombe", "Wynwin Bramcombe", "Siglac Redwick", "Fenwin Greendale"):
+    for name in (
+        "Ranlac Yewcombe",
+        "Wynwin Bramcombe",
+        "Siglac Redwick",
+        "Fenwin Greendale",
+    ):
         assert reading_of("hearth", name) == EITHER, name
     for name in ("Tidwen Salter", "Edhild Lincombe", "Dagrun Leech"):
         assert reading_of("hearth", name) == FEMININE, name
@@ -317,8 +327,22 @@ def test_companies_roll_people_with_pronouns_and_matching_words():
                 m = re.search(r"& (Sons?|Daughters?)\b", c.name)
                 if m:
                     seen_firm[m.group(1)] += 1
-    # Both ways round came up; the exact counts each word needs are
-    # test_firm_words_need_matching_kin's.
+    # Both ways round come up; the exact counts each word needs are
+    # test_firm_words_need_matching_kin's. A firm word is rare (a family name,
+    # a child working there, then a coin toss), so roll on until each side has
+    # shown rather than hang the test on one seed's luck.
+    trades = [(t["id"], size) for t in D.TRADES for size in t["sizes"]]
+    for i in range(3000):
+        if set(seen_firm) & {"Sons", "Son"} and set(seen_firm) & {
+            "Daughters",
+            "Daughter",
+        }:
+            break
+        trade, size = trades[i % len(trades)]
+        c = E.build_company(rng=rng, trade=trade, size=size, draw=draw)
+        m = re.search(r"& (Sons?|Daughters?)\b", c.name)
+        if m:
+            seen_firm[m.group(1)] += 1
     assert set(seen_firm) & {"Sons", "Son"}
     assert set(seen_firm) & {"Daughters", "Daughter"}
     assert {"the owner's daughter", "the owner's son", "the owner's child"} <= (

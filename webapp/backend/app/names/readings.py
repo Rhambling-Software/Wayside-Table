@@ -120,6 +120,7 @@ def reading_of(style: str, name: str) -> str:
         for end in endings:
             if len(end) > best_len and given.endswith(end) and len(given) > len(end):
                 best, best_len = reading, len(end)
+
     def led_by(heads: tuple[str, ...]) -> bool:
         return any(given.startswith(h) and len(given) > len(h) for h in heads)
 
