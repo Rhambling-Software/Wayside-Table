@@ -88,7 +88,7 @@ ENDINGS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
 #: "either", and "mixed" (never drawn for a reading) when its ending says
 #: feminine. Matched case-insensitively against the given name's start.
 MASCULINE_HEADS: dict[str, tuple[str, ...]] = {
-    "hearth": _e("brand grim rod stan gar wulf ulf cuth theod"),
+    "hearth": _e("brand grim rod stan gar wulf ulf cuth theod god"),
     "dwarf": _e("grim thrag"),
     "north": _e("sven bjor grim rag ulf"),
 }

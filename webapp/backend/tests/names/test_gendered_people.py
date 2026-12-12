@@ -72,6 +72,38 @@ def test_the_owners_names_review_a_masculine_first_piece_wins():
         assert reading_of("hearth", name) == FEMININE, name
 
 
+@pytest.mark.parametrize(
+    "style, name, want",
+    [
+        ("elf", "Faerawyn", FEMININE),
+        ("elf", "Verrimir", MASCULINE),
+        ("dwarf", "Tharrain", MASCULINE),
+        ("north", "Ragnar", MASCULINE),
+        ("north", "Hildra", FEMININE),
+        ("catfolk", "Nyasa", FEMININE),
+        ("kitsune", "Rita", EITHER),
+        ("kitsune", "Chisa", FEMININE),
+        ("tiefling", "Damael", EITHER),
+        ("hearth", "Godwyn", "mixed"),
+    ],
+)
+def test_the_owners_review_across_styles(style, name, want):
+    """The owner's names review, 2026-12-11: endings and first pieces that read
+    the other way from how they were tagged."""
+    assert reading_of(style, name) == want
+
+
+def test_a_name_pulling_both_ways_is_never_drawn_for_a_reading():
+    import random
+
+    from app.names.generate import generate
+
+    for style in ("hearth", "north", "dwarf"):
+        for reading in (FEMININE, MASCULINE, EITHER):
+            for name in generate(style, 30, rng=random.Random(3), reading=reading):
+                assert reading_of(style, name) == reading, (style, reading, name)
+
+
 @pytest.mark.parametrize("style", PERSON_STYLES)
 @pytest.mark.parametrize("reading", [FEMININE, MASCULINE, EITHER])
 def test_a_reading_holds_every_name_drawn(style, reading):
