@@ -10,7 +10,9 @@ follows them, but not always.
 The tags are endings, per person style (all 17), matched on the given name, the
 first word of the name. The longest ending that matches wins, so Sunreach's
 ``-lia`` beats nothing and Dragonborn's ``-thar`` beats ``-ar``. A name whose
-ending is in neither list reads "either". Invented-syllable styles (Elvish,
+ending is in neither list reads "either", unless it starts with one of its
+style's strongly masculine pieces (:data:`MASCULINE_HEADS`), which the owner's
+names review asked for. Invented-syllable styles (Elvish,
 Kitsune, Leshy) are mostly "either", with a few marked endings; Leshy has none,
 being plant spirits, so asking it for a feminine or masculine name gives an
 "either" one.
@@ -24,6 +26,9 @@ from __future__ import annotations
 FEMININE = "feminine"
 MASCULINE = "masculine"
 EITHER = "either"
+#: A given name whose pieces pull both ways (Hearthland's Rod + run): it is
+#: never drawn for a reading, only when none is asked (owner's review, #1376).
+MIXED = "mixed"
 #: A reading a caller may ask for. ``any`` (or ``None``) is no filter at all.
 ANY = "any"
 READINGS = (FEMININE, MASCULINE, EITHER, ANY)
@@ -76,6 +81,16 @@ ENDINGS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "tiefling": (_e("ia ara ira ena ith ys ael"), _e("ion ius os on ax osh")),
 }
 
+#: style → first pieces that read masculine whatever follows (owner's names
+#: review, 2026-12-11: Hearthland's "either" names Brandlac, Grimlac, Rodmer
+#: and Stanmer read plainly masculine, and Garrun and Rodrun did not read as
+#: feminine). A name starting with one reads masculine when its ending says
+#: "either", and "mixed" (never drawn for a reading) when its ending says
+#: feminine. Matched case-insensitively against the given name's start.
+MASCULINE_HEADS: dict[str, tuple[str, ...]] = {
+    "hearth": _e("brand grim rod stan gar wulf ulf cuth theod"),
+}
+
 PERSON_STYLES: tuple[str, ...] = tuple(ENDINGS)
 
 
@@ -95,6 +110,12 @@ def reading_of(style: str, name: str) -> str:
         for end in endings:
             if len(end) > best_len and given.endswith(end) and len(given) > len(end):
                 best, best_len = reading, len(end)
+    heads = MASCULINE_HEADS.get(style, ())
+    if any(given.startswith(h) and len(given) > len(h) for h in heads):
+        if best == EITHER:
+            return MASCULINE
+        if best == FEMININE:
+            return MIXED
     return best
 
 

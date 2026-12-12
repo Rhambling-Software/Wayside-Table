@@ -55,6 +55,23 @@ def test_the_owners_examples_read_as_tagged():
     assert reading_of("leshy", "Poppyling") == EITHER
 
 
+def test_the_owners_names_review_a_masculine_first_piece_wins():
+    """The owner's review, 2026-12-11: Hearthland's "either" names led by a
+    plainly masculine piece read masculine, and a feminine ending on one is
+    never offered as feminine."""
+    from app.names.readings import MIXED
+
+    for name in ("Brandlac Hobwell", "Grimlac Pikeden", "Rodmer Crowshaw", "Stanmer Lorimer"):
+        assert reading_of("hearth", name) == MASCULINE, name
+    for name in ("Garrun Bramholt", "Rodrun Whitford"):
+        assert reading_of("hearth", name) == MIXED, name
+    # The ones the owner liked still read as they did.
+    for name in ("Ranlac Yewcombe", "Wynwin Bramcombe", "Siglac Redwick", "Fenwin Greendale"):
+        assert reading_of("hearth", name) == EITHER, name
+    for name in ("Tidwen Salter", "Edhild Lincombe", "Dagrun Leech"):
+        assert reading_of("hearth", name) == FEMININE, name
+
+
 @pytest.mark.parametrize("style", PERSON_STYLES)
 @pytest.mark.parametrize("reading", [FEMININE, MASCULINE, EITHER])
 def test_a_reading_holds_every_name_drawn(style, reading):
