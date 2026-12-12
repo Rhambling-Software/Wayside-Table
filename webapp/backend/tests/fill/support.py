@@ -25,6 +25,7 @@ LIVE = max(20, round(ROLLS / 40))  # rolls per trade and size that draw names li
 
 IN_LAWS = {r["label"] for r in D.RELATIONS if r.get("inLaw")}
 _pools: dict[str, list[str]] = {}
+_held: dict[tuple[str, str], list[str]] = {}
 
 
 def pool_draw_for(rng: random.Random):
@@ -44,7 +45,13 @@ def pool_draw_for(rng: random.Random):
         # ``generate`` holds it.
         hold = wanted(style, reading)
         if hold is not None:
-            fits = [n for n in _pools[style] if reading_of(style, n) == hold]
+            # Filtered once per style and reading: reading every pooled name
+            # on every draw made a few thousand rolls take minutes.
+            if (style, hold) not in _held:
+                _held[style, hold] = [
+                    n for n in _pools[style] if reading_of(style, n) == hold
+                ]
+            fits = _held[style, hold]
             if fits:
                 return rng.choice(fits)
         return rng.choice(_pools[style])
