@@ -10,6 +10,69 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [5.2.0] — 2026-12-13
+
+People & Names. The people Fill it in makes up have pronouns, and their names,
+family words and titles follow them; the AI keeps everyone's pronouns wherever
+it writes; a renamed character keeps a "Former name". Character sheets are laid
+out like the official paper sheets, and Honey Heist is a supported system. The
+bot chimes when it can hear the table, and a GM can process a recording again.
+
+**Six migrations** (`a1491b2c3d4e` to `b1376a1b2c3d`), all additive except that
+Honey Heist adds one `game_systems` row. `BOT_CONTRACT_VERSION` is unchanged
+(2). To upgrade from 5.1.1: `make backup-now`, then `git checkout v5.2.0 &&
+docker compose pull && docker compose up -d`. Tried on the dev server as
+`5.2.0-rc1`; the dev bot has no Discord token, so the chimes and the audio
+health checks are confirmed on the production server.
+
+**Added**
+
+- **[webapp] The people Fill it in makes up have pronouns, and their names,
+  family words and titles follow them (#1376, D377, D378, D379).** Pronouns are
+  rolled from the campaign's mix (she/her 40, he/him 40, they/them and the
+  mixed sets 20 by default; neopronouns and sets of your own are opt-in), set
+  in Settings → Wiki → Made-up people. A name usually suits its person's
+  pronouns; "the owner's daughter", "son" or "child", "wife", "husband" or
+  "spouse", and "Stable girl", "boy" or "hand" follow them; "& Sons" and
+  "& Daughters" come back only with such a child in the business. The Pronouns
+  field on a page and on a character has quick picks and takes another set
+  once in all five forms. Being trans or nonbinary is never a generated
+  secret, rumour or joke. Adds a migration (`campaigns.pronoun_mix`).
+- **[webapp] A character's name change keeps the old name as a "Former name" (#1377).** When you rename a page, you now choose whether the old name is another name for the same thing (as before), a name change, or dropped. A former name is shown only to GMs until you say who knows it, never links or appears in suggestions for anyone else, and text that mentions it is left as written. Transcription still recognises it when someone says it, and summaries use the current name except in quotes.
+- **[repo] The summary eval measures whether pronouns are kept (#1378).** A new score counts, for characters on they/them, neopronouns and mixed sets, how often a summary uses their own pronouns and how often it slips to someone else's.
+- **[webapp] Process again, and transcript versions (#1491).** A GM can run a
+  recorded session's audio through transcription and summarising again from
+  **Process again…** under The recording; it is offered only when it can run
+  (not once the session is approved, while the audio is deleted or in the bin,
+  or while it is already processing) and says how long it takes. The current
+  transcript and summary are kept as versions you can put back: every write of
+  a transcript is now a version, the last five are kept, and a member's erasure
+  scrubs their lines from every one. Export and import carry every version of
+  both summaries and transcripts. Administrators have the same action at
+  `POST /api/admin/sessions/{id}/audio/reprocess`. One migration
+  (`a1491b2c3d4e`, `session_transcript_versions`).
+- **[bot] Quest Board notices when a recording's audio isn't coming through (#1492).** While it records, the bot checks the last minute of audio it received. If most of it can't be decoded, the recording panel says so straight away, rather than leaving you to find a garbled transcript afterwards. The "Recording saved" post says whose audio was affected, and Test the bot reports a test that ran on garbled audio instead of calling it a success.
+- **[bot] The bot chimes when it's ready to record (#1502).** Discord sometimes takes a few seconds after the bot joins before it can hear anyone, and anything said in that gap isn't recorded. Now the bot plays a soft chime in the voice channel once it can hear you, and a falling one when it stops. If the audio stops coming through mid-recording, it plays a low tone and posts in the campaign's channel. If it still can't hear the channel after 30 seconds, it says so in a post. You can turn the chimes off in Settings → Recording.
+- **[webapp] Honey Heist is a supported system (#1513).** A campaign can now be set to Honey Heist. Its characters get the one-page sheet: descriptor, kind of bear and its bear skill, role, hat, and the Bear and Criminal stats that always add up to 6. Each bear writes down its relationships to the others ("Getting to Know Every-bear-dy"). The GM can turn on the optional Human Believability Score: a Disguise page where each bear picks a human outfit and gets a score the Bear Master rolls against. The sheet credits Grant Howitt and links to the game's free page on itch.io.
+- **[webapp] Optional rules for a campaign's sheets (#1513).** A game can offer optional rules, and the GM turns them on or off in Settings → General → Optional rules. Sheets show the parts that belong to an optional rule only while it is on. Honey Heist's disguise rules are the first.
+- **[webapp] [bot] A one-shot's premise leads (#1519).** On a one-shot's page, "About the campaign" now sits at the top, with the whole premise, instead of three lines at the foot. The Discord post for its first session (the poll, and the "On:" post when it's confirmed) includes the premise too. Long campaigns are unchanged.
+
+**Changed**
+
+- **[webapp] Name generator: names read the way they're offered (#1376).** From the owner's names review. A name's first piece now counts as well as its ending: a Hearthland name led by a plainly masculine piece (Brand-, Grim-, Rod-, Stan-, Gar-, God- and a few more) reads masculine even with an "either" ending, and the same holds for Dwarvish and Northmarch, where Hild-, Sif- and Ylv- lead feminine. A name whose first piece and ending pull opposite ways (Rodrun) is no longer offered for any particular reading. Some endings were also re-read: Elvish -wyn and Catfolk -sa/-ra read feminine; Elvish and Dwarvish -mir, Dwarvish -ain/-rin and Northmarch -nar/-mar read masculine; Kitsune -ta and Tiefling -ael now read either way.
+- **[webapp] Changing your name changes it in past sessions too (#1377).** Your old name is replaced by the new one in the transcripts, summaries and speaker lists of sessions you spoke in, and no copy of the old name is kept. Posts already made in Discord and emails already sent keep the old name.
+- **[webapp] The AI keeps everyone's pronouns, everywhere it writes (#1378).** The GM Workbench's tools, the instant NPC (which now rolls pronouns from the campaign's mix instead of inventing them), a name's one-line description, the Test the bot summary and the session title suggestions are all told the pronouns people have given. A person's pronouns now reach the AI with all five forms spelled out (for example `they/them (they, them, their, theirs, themselves)`), so it no longer has to guess "theirs" or "themself".
+- **[bot] The voice encryption library stays on the version known to record (#1492).** davey is held at exactly 0.1.6; a newer version moves only after a real recording test passes on it.
+- **[webapp] Character sheets are laid out like the official paper sheets (#1513).** D&D 5e, Pathfinder 2e and Honey Heist sheets now put every box where the system's own character sheet has it, without the artwork, so a player can move from pen and paper without hunting for anything. A D&D 5e campaign shows the 2024 sheet or the 2014 sheet, following its rules setting, and the 2014 sheet adds personality traits, ideals, bonds, flaws, allies and organizations, treasure, and age, height, weight, eyes, skin and hair. The rules reminders at the foot of a sheet are now folded away until opened ("Rules on this sheet"); the licence credit stays visible. On a phone everything stacks into one column.
+- **[webapp] A Pathfinder prepared caster's spell slots are its prepared spells (#1514).** Casting a prepared spell marks it expended, and each rank's slots ("1 of 2 slots left", and the diamonds on the Spells page) now count the spells prepared in that rank and how many are expended. The separate slot counter is no longer used for prepared casters, so the two can't disagree. Spontaneous casters keep their slot counter as before.
+
+**Fixed**
+
+- **[bot] The bot no longer loses touch with Quest Board for up to half a minute at a time (#1492).** Since 5.0.0, the bot kept timing out while waiting for news from Quest Board, then paused before reconnecting, so recording starts and summary posts could arrive late. It now waits long enough.
+- **[webapp] Character portraits now come across from Foundry worlds that sit behind a sign-in (#1494).** Quest Board used to download a linked character's portrait from your Foundry server itself, and a world behind a login page gave it the login page instead, so the wiki page stayed without a picture. With the updated Quest Board module, the GM's Foundry browser, which is already signed in, sends the picture over the existing connection. It still only fills a page that has no picture, still follows your campaign's picture rules, and is checked and cleaned like any upload. Large portraits are shrunk to fit. Worlds on an older module keep the old download.
+- **[bot] Recording is sturdier when Discord's voice encryption has a problem (#1497).** The bot uses a better-maintained voice library: if a moment of audio can't be decrypted it's recorded as silence and counted, instead of turning into loud noise, and the bot recovers after a voice reconnect instead of failing every packet from then on.
+- **[webapp] "Add someone" names every campaign you share with a person.** It used to name only the most recently created one, so a newer shared campaign (a demo, say) hid the ones you actually play together. It now lists them all, running ones first ("Plays in “A Merry Band of Thieves” and “World Quest”, with you"), and adds "and N more" after three.
+
 ## [5.1.1] — 2026-12-02
 
 Recording fix. In 5.1.0 a dependency update (davey 0.2.0, Discord's voice

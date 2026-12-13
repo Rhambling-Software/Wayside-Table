@@ -1,1 +1,0 @@
-- **[bot] The voice encryption library stays on the version known to record (#1492).** davey is held at exactly 0.1.6; a newer version moves only after a real recording test passes on it.

@@ -1,1 +1,0 @@
-- **[webapp] Optional rules for a campaign's sheets (#1513).** A game can offer optional rules, and the GM turns them on or off in Settings → General → Optional rules. Sheets show the parts that belong to an optional rule only while it is on. Honey Heist's disguise rules are the first.

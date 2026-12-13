@@ -1,1 +1,0 @@
-- **[webapp] "Add someone" names every campaign you share with a person.** It used to name only the most recently created one, so a newer shared campaign (a demo, say) hid the ones you actually play together. It now lists them all, running ones first ("Plays in “A Merry Band of Thieves” and “World Quest”, with you"), and adds "and N more" after three.

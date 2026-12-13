@@ -1,1 +1,0 @@
-- **[webapp] Changing your name changes it in past sessions too (#1377).** Your old name is replaced by the new one in the transcripts, summaries and speaker lists of sessions you spoke in, and no copy of the old name is kept. Posts already made in Discord and emails already sent keep the old name.

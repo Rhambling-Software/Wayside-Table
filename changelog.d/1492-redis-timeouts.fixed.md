@@ -1,1 +1,0 @@
-- **[bot] The bot no longer loses touch with Quest Board for up to half a minute at a time (#1492).** Since 5.0.0, the bot kept timing out while waiting for news from Quest Board, then paused before reconnecting, so recording starts and summary posts could arrive late. It now waits long enough.

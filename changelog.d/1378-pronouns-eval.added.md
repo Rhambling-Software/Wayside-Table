@@ -1,1 +1,0 @@
-- **[repo] The summary eval measures whether pronouns are kept (#1378).** A new score counts, for characters on they/them, neopronouns and mixed sets, how often a summary uses their own pronouns and how often it slips to someone else's.

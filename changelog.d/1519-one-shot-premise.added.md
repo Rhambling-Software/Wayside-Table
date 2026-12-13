@@ -1,1 +1,0 @@
-- **[webapp] [bot] A one-shot's premise leads (#1519).** On a one-shot's page, "About the campaign" now sits at the top, with the whole premise, instead of three lines at the foot. The Discord post for its first session (the poll, and the "On:" post when it's confirmed) includes the premise too. Long campaigns are unchanged.
