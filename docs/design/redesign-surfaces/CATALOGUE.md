@@ -1448,7 +1448,7 @@ _Today:_ parts of CampaignDetail and SessionDetail
 - **Decided (D45, 2026-09-18):** every member reads the campaign’s **name, system and description here**, rather than in Settings. `IS-355`.
 - **Decided (D121, 2026-09-25):** "Open it early to check your notes" and "opens by itself when recording starts" are **not true of Table mode as drawn** (TABLE-2 has no notes, and nothing auto-opens); both sentences are corrected to "It is here while the session is being played," and for players, "Open it to see what the GM shows."
 
-**Built today** (7)
+**Built today** (8)
 
 | Ref | Feature | Who | Where today | States, variants, notes |
 |---|---|---|---|---|
@@ -1460,6 +1460,7 @@ _Today:_ parts of CampaignDetail and SessionDetail
 | CA-015 | Dismiss the checklist, per campaign, per device (localStorage) | GM | `FirstRunChecklist.jsx:90-97` | silently fails to persist under private-browsing/quota — reappears next visit with no error shown |
 | CA-243 | Two/three-column responsive layout: single column on phone; two columns ≥lg (info+members left rail, sessions+wiki main column); a third milestones/timeline rail appears ≥xl. Both side rails are `sticky` on desktop. | member | `CampaignDetail.jsx:1668,3340` | phone vs. desktop layout difference · also: CAMP-2, CAMP-6 |
 | CA-244 | "Nudge people who haven't answered": amount + unit (minutes/hours/days) + Turn off / "+ Turn on the nudge", beside the reminder times (D303) | GM | `CampaignSettingsGeneral.jsx` (`Nudge`) | on at 2 days by default; off sends null |
+| CA-247 | A played one-shot with nothing scheduled shows how it went: the premise, the Line of the Night (one per session when there are several), the recap, every approved highlight, who played, and the GM's "Run it again" (#1529, D381) | member | `OneShotPlayed.jsx`; `GET /api/campaigns/{id}/this-week` `one_shot` | before approval a session shows "The recap is on its way" (player) or "Review the session" (GM); a scheduled one-shot and every long campaign keep the ordinary page |
 
 **Planned** (2)
 
