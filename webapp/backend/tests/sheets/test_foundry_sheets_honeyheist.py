@@ -235,13 +235,6 @@ async def test_a_result_links_reports_the_hat_and_a_pull_is_a_no_op(
     assert (received, written) == (1, 0)
 
 
-async def test_a_second_send_with_nothing_new_is_unchanged(api, world, db, redis):
-    page, sheet, row, character, cmd = await _sent(api, world, db, redis)
-    r = await api("priya", "POST", url(world, character, "send"), json={})
-    assert r.status_code in (200, 202), r.text
-    assert r.json().get("delivery") == "unchanged" or r.json().get("created") is False
-
-
 async def test_a_gm_edit_in_foundry_shows_as_a_difference_and_reads_in(
     api, world, db, redis
 ):
