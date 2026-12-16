@@ -419,3 +419,138 @@ async def test_a_non_member_may_not_read_it(
 
     assert resp.status_code == 403
     assert resp.json() == {"detail": "You are not a member of this campaign"}
+
+
+# ── A played one-shot (#1529, D381) ─────────────────────────────────────────
+
+
+async def _highlight(db, session, text, *, kind="quote", approved=True):
+    from app.models.session_highlight import HighlightKind, SessionHighlight
+
+    h = SessionHighlight(
+        session_id=session.id,
+        campaign_id=session.campaign_id,
+        kind=HighlightKind(kind),
+        speaker="Nix Tallow" if kind == "quote" else None,
+        text=text,
+        approved=approved,
+    )
+    db.add(h)
+    await db.flush()
+    return h
+
+
+async def _played(db, campaign, gm_user, *, ago_days=1, approved=True, **kw):
+    return await _session(
+        db,
+        campaign,
+        gm_user,
+        status=SessionStatus.completed,
+        at=-timedelta(days=ago_days),
+        summary=kw.pop("summary", "The bears took the honey. Then the roof."),
+        content_approved_at=NOW if approved else None,
+        **kw,
+    )
+
+
+async def test_a_long_campaign_has_no_one_shot_block(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    await _played(db, campaign, gm_user)
+    body = (await gm_client.get(_url(campaign))).json()
+    assert body["one_shot"] is None
+
+
+async def test_a_played_one_shot_shows_how_it_went(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    campaign.is_one_shot = True
+    s = await _played(db, campaign, gm_user, title="Low Tide")
+    best = await _highlight(db, s, "It's a filing system.")
+    await _highlight(db, s, "The rope was my idea.")
+    await _highlight(db, s, "The bell rang on its own.", kind="moment")
+    await _highlight(db, s, "A draft nobody approved.", approved=False)
+    s.best_highlight_id = best.id
+    await db.flush()
+
+    one = (await gm_client.get(_url(campaign))).json()["one_shot"]
+
+    assert one is not None and len(one["sessions"]) == 1
+    row = one["sessions"][0]
+    assert row["title"] == "Low Tide" and row["approved"] is True
+    assert row["recap_line"] == "The bears took the honey."
+    assert row["line_of_the_night"]["text"] == "It's a filing system."
+    texts = [h["text"] for h in row["highlights"]]
+    # Every approved highlight but the line itself, and no drafts.
+    assert texts == ["The rope was my idea.", "The bell rang on its own."]
+    assert row["highlights"][1]["speaker"] is None
+
+
+async def test_a_scheduled_one_shot_keeps_the_ordinary_page(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    campaign.is_one_shot = True
+    await _played(db, campaign, gm_user)
+    await _session(db, campaign, gm_user)  # confirmed, three days out
+    body = (await gm_client.get(_url(campaign))).json()
+    assert body["session"] is not None
+    assert body["one_shot"] is None
+
+
+async def test_before_approval_only_the_fact_it_was_played(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+):
+    campaign_with_player.is_one_shot = True
+    s = await _played(db, campaign_with_player, gm_user, approved=False)
+    h = await _highlight(db, s, "Picked before approval.", approved=False)
+    s.best_highlight_id = h.id  # the GM's pick before approving (#1530)
+    await db.flush()
+
+    row = (await player_client.get(_url(campaign_with_player))).json()["one_shot"][
+        "sessions"
+    ][0]
+
+    assert row["approved"] is False
+    assert row["recap_line"] is None
+    assert row["line_of_the_night"] is None
+    assert row["highlights"] == []
+
+
+async def test_several_sessions_in_the_order_played_each_with_its_line(
+    gm_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    campaign.is_one_shot = True
+    first = await _played(db, campaign, gm_user, ago_days=14, title="The Tide Gate")
+    last = await _played(db, campaign, gm_user, ago_days=1, title="The Roof")
+    for s, text in ((first, "Eels."), (last, "Filing system.")):
+        s.best_highlight_id = (await _highlight(db, s, text)).id
+    await db.flush()
+
+    sessions = (await gm_client.get(_url(campaign))).json()["one_shot"]["sessions"]
+
+    assert [x["title"] for x in sessions] == ["The Tide Gate", "The Roof"]
+    assert [x["line_of_the_night"]["text"] for x in sessions] == [
+        "Eels.",
+        "Filing system.",
+    ]
+
+
+async def test_who_played_is_who_attended_when_it_was_recorded(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    player_user: User,
+):
+    campaign_with_player.is_one_shot = True
+    s = await _played(db, campaign_with_player, gm_user)
+    one = (await gm_client.get(_url(campaign_with_player))).json()["one_shot"]
+    assert one["played_by"] is None  # nothing recorded: the page names the roster
+
+    db.add(SessionAttendance(session_id=s.id, user_id=player_user.id, attended=True))
+    await db.flush()
+    one = (await gm_client.get(_url(campaign_with_player))).json()["one_shot"]
+    assert one["played_by"] == [str(player_user.id)]

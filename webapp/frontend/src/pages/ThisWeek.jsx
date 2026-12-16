@@ -73,6 +73,7 @@ import RemindUnanswered from "../components/session/RemindUnanswered.jsx";
 import { SafetyAside } from "./safety/SafetyAside.jsx";
 import { gmNamesOf } from "./safety/words.js";
 import PreviouslyOn from "../components/session/PreviouslyOn.jsx";
+import OneShotPlayed from "./OneShotPlayed.jsx";
 import { CalendarPanel } from "../components/session/calendar.jsx";
 import { nameOf, playersOf, tallyOf } from "../components/session/roster.js";
 import { useAuth } from "../hooks/useAuth.jsx";
@@ -768,6 +769,25 @@ export default function ThisWeek() {
           </div>
           <aside className="aside">{about}</aside>
         </div>
+      </Doc>
+    );
+  }
+
+  /* ── A played one-shot with nothing scheduled shows how it went (#1529) ──
+     Rather than "Nothing scheduled yet" and the setup checklist, which read as
+     though it had never started. The endpoint sends `one_shot` only then. */
+  if (!session && data?.one_shot) {
+    return (
+      <Doc full className="qb qb-week">
+        <Banners items={banners} />
+        <OneShotPlayed
+          one={data.one_shot}
+          roster={roster}
+          campaign={campaign}
+          gmName={gmName}
+          isGm={isGm}
+          routed={routed}
+        />
       </Doc>
     );
   }

@@ -198,3 +198,40 @@
   line-height: 1.5;
   white-space: pre-line;
 }
+
+/* ── A played one-shot (#1529) ───────────────────────────────────────────────
+   The session page's quote and moment, as its highlights draw them (the
+   `.sess-hl` rules are scoped to that page), and the line of the night as the
+   page's headline: larger, with the accent rule. Its section heading names it,
+   so it carries no chip as well. */
+.qb-week__oneshot .quote {
+  font: italic var(--step-1) / 1.5 var(--serif);
+  border-left: 3px solid var(--rule-strong);
+  padding-left: var(--sp-4);
+  margin: 0 0 var(--sp-4);
+  max-width: var(--measure);
+}
+.qb-week__oneshot .quote cite {
+  display: block;
+  margin-top: var(--sp-1);
+  font: 500 var(--step--1) / 1.3 var(--sans);
+  font-style: normal;
+  color: var(--ink-faint);
+}
+.qb-week__oneshot .moment {
+  margin: 0 0 var(--sp-4);
+  max-width: var(--measure);
+  padding-left: var(--sp-4);
+  border-left: 3px dotted var(--rule-strong);
+  font: var(--step-1) / 1.5 var(--serif);
+}
+.qb-week__oneshot .moment__t {
+  display: block;
+  margin-top: var(--sp-1);
+  font: 500 var(--step--1) / 1.3 var(--sans);
+  color: var(--ink-faint);
+}
+.qb-week__oneshot .quote--best {
+  font-size: var(--step-2);
+  border-left-color: var(--accent);
+}

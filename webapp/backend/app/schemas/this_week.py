@@ -155,6 +155,55 @@ class ThisWeekGm(BaseModel):
     unanswered_players: int = 0
 
 
+class ThisWeekLine(BaseModel):
+    """A highlight as the one-shot page shows it: a quote has a speaker, a
+    moment has only when it happened."""
+
+    kind: str
+    speaker: str | None = None
+    text: str
+    timestamp_ref: str | None = None
+
+
+class ThisWeekOneShotSession(BaseModel):
+    """One played session of a one-shot (#1529, D381).
+
+    Before the GM approves it, only the fact that it was played is here:
+    ``approved`` is false and the recap, the line and the highlights are empty,
+    so the page says the recap is on its way. Highlights are drafts until
+    approval (D96), and the page holds the recap back with them.
+    """
+
+    session_id: uuid.UUID
+    number: int | None = None
+    title: str | None = None
+    played_at: datetime | None = None
+    approved: bool = False
+    # The recap's first sentence, as ``last_time`` and Home carry it.
+    recap_line: str | None = None
+    has_summary: bool = False
+    line_of_the_night: ThisWeekLine | None = None
+    # Every other approved highlight, quotes first, in the order they were
+    # found; the line of the night is not repeated here.
+    highlights: list[ThisWeekLine] = Field(default_factory=list)
+
+
+class ThisWeekOneShot(BaseModel):
+    """A one-shot that has been played and has nothing scheduled (#1529, D381).
+
+    The page shows how it went instead of "Nothing scheduled yet". ``null`` on
+    the endpoint for every long campaign, for a one-shot with something
+    scheduled, and for one not yet played.
+    """
+
+    # Oldest first: the page lists them in the order they were played.
+    sessions: list[ThisWeekOneShotSession]
+    # Who played: the members recorded as attending any of the sessions, or
+    # null when no attendance was ever recorded, and the page then names every
+    # player on the roster.
+    played_by: list[uuid.UUID] | None = None
+
+
 class ThisWeekResponse(BaseModel):
     """``GET /api/campaigns/{id}/this-week``."""
 
@@ -166,3 +215,5 @@ class ThisWeekResponse(BaseModel):
     at_risk: ThisWeekAtRisk | None = None
     last_time: HomeLastTime | None = None
     gm: ThisWeekGm | None = None
+    # A played one-shot with nothing scheduled (#1529): how it went.
+    one_shot: ThisWeekOneShot | None = None

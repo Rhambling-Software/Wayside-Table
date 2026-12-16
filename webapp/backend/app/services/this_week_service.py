@@ -42,6 +42,9 @@ from app.models.session import Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.schemas.home import HomeLastTime, HomeVote
 from app.schemas.this_week import (
+    ThisWeekLine,
+    ThisWeekOneShot,
+    ThisWeekOneShotSession,
     ThisWeekAtRisk,
     ThisWeekGm,
     ThisWeekPrep,
@@ -167,6 +170,107 @@ async def _gm(
     )
 
 
+async def _one_shot(
+    db: AsyncSession, campaign: Campaign, *, scheduled: bool
+) -> ThisWeekOneShot | None:
+    """How a played one-shot went (#1529, D381), or None.
+
+    Only for a one-shot with nothing scheduled and at least one session
+    played. A session's recap, line of the night and highlights appear once the
+    GM has approved it: until then its highlights are drafts (D96), and the page
+    says the recap is on its way.
+    """
+    from app.models.session_attendance import SessionAttendance
+    from app.models.session_highlight import HighlightKind, SessionHighlight
+    from app.services import line_of_the_night as lotn
+
+    if not campaign.is_one_shot or scheduled:
+        return None
+    played = list(
+        (
+            await db.execute(
+                select(Session)
+                .where(
+                    Session.campaign_id == campaign.id,
+                    Session.status == SessionStatus.completed,
+                )
+                .order_by(
+                    Session.confirmed_time.asc().nulls_last(),
+                    Session.created_at.asc(),
+                )
+            )
+        ).scalars()
+    )
+    if not played:
+        return None
+
+    approved_ids = [x.id for x in played if x.content_approved_at is not None]
+    by_session: dict[uuid.UUID, list[SessionHighlight]] = {}
+    if approved_ids:
+        rows = await db.execute(
+            select(SessionHighlight)
+            .where(
+                SessionHighlight.session_id.in_(approved_ids),
+                SessionHighlight.approved.is_(True),
+            )
+            .order_by(
+                SessionHighlight.kind,
+                SessionHighlight.created_at,
+                SessionHighlight.id,
+            )
+        )
+        for h in rows.scalars():
+            by_session.setdefault(h.session_id, []).append(h)
+
+    def line(h: SessionHighlight) -> ThisWeekLine:
+        return ThisWeekLine(
+            kind=h.kind.value,
+            speaker=h.speaker if h.kind == HighlightKind.quote else None,
+            text=h.text,
+            timestamp_ref=h.timestamp_ref,
+        )
+
+    sessions: list[ThisWeekOneShotSession] = []
+    for x in played:
+        approved = x.content_approved_at is not None
+        best = None
+        others: list[ThisWeekLine] = []
+        if approved:
+            hs = by_session.get(x.id, [])
+            hidden = lotn.state_of(campaign, x) in (lotn.STATE_WAITING, lotn.STATE_OPEN)
+            best_id = None if hidden else await lotn.effective_best_id(db, campaign, x)
+            best = next((line(h) for h in hs if h.id == best_id), None)
+            others = [line(h) for h in hs if h.id != best_id]
+        sessions.append(
+            ThisWeekOneShotSession(
+                session_id=x.id,
+                number=x.number,
+                title=x.title,
+                played_at=x.confirmed_time,
+                approved=approved,
+                recap_line=(
+                    home_service.first_sentence(x.summary) if approved else None
+                ),
+                has_summary=bool(x.summary),
+                line_of_the_night=best,
+                highlights=others,
+            )
+        )
+
+    attended = (
+        await db.execute(
+            select(SessionAttendance.user_id)
+            .where(
+                SessionAttendance.session_id.in_([x.id for x in played]),
+                SessionAttendance.attended.is_(True),
+            )
+            .distinct()
+        )
+    ).scalars()
+    played_by = list(attended)
+    return ThisWeekOneShot(sessions=sessions, played_by=played_by or None)
+
+
 async def get_this_week(
     db: AsyncSession, campaign: Campaign, *, is_gm: bool
 ) -> ThisWeekResponse:
@@ -216,4 +320,5 @@ async def get_this_week(
             else None
         ),
         gm=await _gm(db, campaign, session) if is_gm else None,
+        one_shot=await _one_shot(db, campaign, scheduled=session is not None),
     )
