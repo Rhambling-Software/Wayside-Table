@@ -513,6 +513,9 @@ export function foundryText(foundry, now = Date.now()) {
   if (kin) parts.push(kin);
   if (s.hp && has(s.hp.value) && has(s.hp.max)) parts.push(`HP ${s.hp.value}/${s.hp.max}`);
   if (has(s.ac)) parts.push(`AC ${s.ac}`);
+  // Honey Heist (#1528): the two stats that always add up to 6.
+  if (has(s.bear)) parts.push(`Bear ${s.bear}`);
+  if (has(s.criminal)) parts.push(`Criminal ${s.criminal}`);
   const ago = agoText(foundry.synced_at, now);
   if (ago) parts.push(`refreshed ${ago}`);
   return [FOUNDRY_PREFIX, parts.join(" · ")].filter(Boolean).join(" ");

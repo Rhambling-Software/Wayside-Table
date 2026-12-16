@@ -85,6 +85,8 @@ export const SAYS = {
     levels.length === 1
       ? `Hit points for level ${levels[0]} used the class average.`
       : `Hit points for levels ${levels.slice(0, -1).join(", ")} and ${levels.at(-1)} used the class average.`,
+  // #1528: a Honey Heist hat that is none of the system's hats stays here.
+  hatNotSent: (hat) => `Foundry has no hat called “${hat}”, so the hat wasn’t sent. It stays in Quest Board.`,
 };
 
 const SINGLE_WORDS = { ancestry: "ancestry", heritage: "heritage", background: "background", class: "class", deity: "deity", species: "species" };
@@ -131,6 +133,8 @@ const PROFICIENCY_WORDS = {
   unarmed: "Unarmed attacks",
 };
 const LABELS = {
+  kind: "Kind of bear",
+  role: "Role in the heist",
   "ancestry.hp": "Ancestry hit points",
   "class.hp": "Class hit points",
   "class.key_attribute": "Key attribute",
@@ -405,6 +409,7 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
   const otherEdition = (state.report ?? []).find((r) => r.kind === "other_edition" && Array.isArray(r.names) && r.names.length);
   const hpAverage = (state.report ?? []).find((r) => r.kind === "hp_average" && Array.isArray(r.levels) && r.levels.length);
   const held = linked && state.state === "differs" && Boolean(state.held);
+  const hatNotSent = (state.report ?? []).find((r) => r.kind === "hat_not_sent" && r.text);
   const sendLabel = busy === "send" || state.waiting ? SAYS.sending : linked ? SAYS.sendAgain : SAYS.send;
   return (
     <section className="cs-foundry" aria-label="Foundry">
@@ -429,6 +434,7 @@ export function FoundryStrip({ campaignId, entryId, enabled = true, version, onS
       {linked && notSent.length ? <p className="cs-foundry__fine">{SAYS.notSent(notSent.join(", "))}</p> : null}
       {linked && otherEdition ? <p className="cs-foundry__fine">{SAYS.otherEdition(otherEdition.rules, otherEdition.names.join(", "))}</p> : null}
       {linked && hpAverage ? <p className="cs-foundry__fine">{SAYS.hpAverage(hpAverage.levels)}</p> : null}
+      {linked && hatNotSent ? <p className="cs-foundry__fine">{SAYS.hatNotSent(hatNotSent.text)}</p> : null}
       {notice && !state.waiting ? (
         <p role="status" className="cs-foundry__fine">
           {notice}

@@ -1,0 +1,15 @@
+{
+  "name": "Boris Pawlowski",
+  "system": {
+    "biography": "<p>Boris used to drive the getaway van for a bakery.</p>",
+    "stats": {"bear": 4, "criminal": 2},
+    "descriptor": "washed-up",
+    "bear-type": "grizzly",
+    "role": "driver",
+    "hat": "roll-twice",
+    "hat2a": "fez",
+    "hat2b": "crown",
+    "disguise": {"colour": 1, "top": 6, "pattern": 3, "bottom": 5, "accessory": 6}
+  },
+  "items": []
+}
