@@ -2073,8 +2073,17 @@ async def _is_gm_of(db: AsyncSession, session: Session, user: User) -> bool:
 
 
 async def _approved_highlight_or_error(
-    db: AsyncSession, session_id: uuid.UUID, highlight_id: uuid.UUID
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    highlight_id: uuid.UUID,
+    *,
+    allow_draft: bool = False,
 ):
+    """The session's highlight *highlight_id*, approved unless *allow_draft*.
+
+    A GM who picks the line of the night themselves may pick a draft before
+    approving (#1530), so the Discord post that approval sends carries it.
+    """
     from app.models.session_highlight import SessionHighlight
 
     highlight = await db.scalar(
@@ -2087,7 +2096,7 @@ async def _approved_highlight_or_error(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Highlight not found."
         )
-    if not highlight.approved:
+    if not highlight.approved and not allow_draft:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Only an approved highlight can be the line of the night.",
@@ -2122,6 +2131,10 @@ async def get_line_of_the_night(
     hidden = state in (lotn.STATE_WAITING, lotn.STATE_OPEN)
 
     best_id = None if hidden else await lotn.effective_best_id(db, campaign, session)
+    # A GM's pick before approval is a draft like the highlight it names
+    # (#1530): players learn it when the summary is approved, not before.
+    if best_id is not None and not is_gm and session.content_approved_at is None:
+        best_id = None
     counts = await lotn.tally(db, session_id) if closed else None
     my_vote = await db.scalar(
         select(LineOfTheNightVote.highlight_id).where(
@@ -2173,7 +2186,13 @@ async def set_line_of_the_night(
     if data.highlight_id is None:
         session.best_highlight_id = None
     else:
-        await _approved_highlight_or_error(db, session_id, data.highlight_id)
+        # In a campaign where the GM picks, a draft may be picked before the
+        # summary is approved (#1530): approval publishes it with the rest, and
+        # the Discord post it sends names it as the line of the night. A vote's
+        # winner is only ever chosen from what the table could see.
+        await _approved_highlight_or_error(
+            db, session_id, data.highlight_id, allow_draft=state == lotn.STATE_GM
+        )
         session.best_highlight_id = data.highlight_id
     await db.commit()
     await db.refresh(session)

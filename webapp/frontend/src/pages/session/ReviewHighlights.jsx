@@ -253,7 +253,9 @@ export default function ReviewHighlights({ session, members, read }) {
     line.act(() => pickLineOfTheNight(id, bestId === h.id ? null : h.id)).then(() => read.load());
   /** The mark on a highlight: a toggle for the GM who may pick, a plain label once it is decided. */
   const lineOf = (h) => {
-    if (h.approved === false) return null;
+    // A GM who picks may pick a draft before approving, so the Discord post
+    // approval sends carries it (#1530); a vote only ever counts published ones.
+    if (h.approved === false && lotn?.state !== "gm") return null;
     const votes = counts?.[h.id];
     const tally = votes ? <span className="faint hl__votes">{votesText(votes)}</span> : null;
     if (lotn?.can_pick) {

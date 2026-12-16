@@ -1,0 +1,1 @@
+- **[webapp] Choose the Line of the Night before you approve a session (#1530).** In a campaign where the GM picks it, you can now mark a draft quote as the Line of the Night while you review, so the Discord post that approving sends names it. Players see your choice once the session is approved, not before. Where the table votes, voting still opens on approval.
