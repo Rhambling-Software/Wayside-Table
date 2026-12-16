@@ -37,6 +37,10 @@
 <link rel="stylesheet" href="shared/kit.css">
 <link rel="stylesheet" href="shared/shell.css">
 <style>
+/* #1529: the line of the night leads a played one-shot's page, so it reads as
+   the headline: larger, with the accent rule. Its section heading names it, so
+   it carries no chip as well (the session page's BestMark is for a list). */
+.quote--best { font-size: var(--step-2); border-left-color: var(--accent); }
 /* Page-local: the reviewer's furniture, not the product. */
 .themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
 .themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
@@ -822,6 +826,116 @@ function mergeModal(st) {
     <div class="form__row"><label class="form__lab" for="mgt-${st}">Move it into</label>${sel}</div>
     ${msg}`, b('Cancel', { disabled: busy }) + go);
 }
+/* ── CAMP-1, a one-shot that has been played (#1529, D381) ─────────────────
+   A one-shot with nothing scheduled used to fall back to "Nothing scheduled
+   yet" and the setup checklist, as if it had never started. Once a session
+   is played, the page shows how it went instead: the premise (still first,
+   #1519), the line of the night, the recap, who played, and every highlight.
+   Invented content, like everything in these drawings. */
+const ONE = {
+  name: 'Low Tide at the Customs House',
+  premise: 'One night, one locked customs house, and a ledger the harbour master would very much like back before morning.',
+  when: 'Mon 15 Dec',
+  sessions: [
+    { n: 1, title: 'Low Tide at the Customs House', when: 'Mon 15 Dec', line: 'In through the tide gate, out through the roof, and the ledger went into the harbour on purpose.',
+      best: { who: 'Nix Tallow', line: "I'm not saying it's a conspiracy. I'm saying it's a filing system." } },
+  ],
+  more: [
+    { n: 1, title: 'The Tide Gate', when: 'Mon 1 Dec', line: 'Three ways in, and they chose the one with the eels.',
+      best: { who: 'Ossian Vale', line: 'The rope was my idea. The falling was collaborative.' } },
+    { n: 2, title: 'The Ledger Room', when: 'Mon 8 Dec', line: 'The ledger was real, the clerk was not, and Bastian knew the letterhead.',
+      best: { who: 'Bastian Crowe', line: 'I poured drinks for that company for six years. I know their letterhead.' } },
+    { n: 3, title: 'Out Through the Roof', when: 'Mon 15 Dec', line: 'The harbour master got the ledger back, minus four pages.',
+      best: { who: 'Nix Tallow', line: "I'm not saying it's a conspiracy. I'm saying it's a filing system." } },
+  ],
+};
+const ONE_MOMENT = { moment: true, t: '1:12', line: 'The whole table went silent when the customs bell started ringing on its own.' };
+function oneQuote(q, best) {
+  return `<blockquote class="quote${best ? ' quote--best' : ''}">&ldquo;${esc(q.line)}&rdquo;<cite>${esc(q.who)}</cite></blockquote>`;
+}
+function oneHighlights(skip) {
+  const lines = new Set((skip || []).map(q => q.line));
+  const qs = QB.quotes.filter(q => !lines.has(q.line));
+  return qs.map(q => `<div class="hl">${oneQuote(q)}</div>`).join('')
+    + `<div class="hl"><p class="moment">${esc(ONE_MOMENT.line)}<span class="moment__t">at ${ONE_MOMENT.t}</span></p></div>`;
+}
+function onePlayed() {
+  return `<ul class="list">${QB.party.slice(0, 4).map(p =>
+    `<li>${disc(p.initial, '', { initial: p.initial })}<div class="list__main"><div class="list__title">${esc(p.char)}</div><div class="list__sub">${esc(p.player)}</div></div></li>`).join('')}</ul>`;
+}
+function oneShotDoc(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  const multi = !!o.multi;
+  const ss = multi ? ONE.more : ONE.sessions;
+  const last = ss[ss.length - 1];
+  const head = `<span class="label">The one-shot</span>
+    <h1>${esc(ONE.name)}</h1>
+    <div class="doc__meta"><span class="chip">${ic('good')} Played</span><span>${multi ? `over ${ss.length} sessions, ${esc(ss[0].when)} to ${esc(last.when)}` : esc(last.when)}</span><span>·</span><span>four at the table</span></div>
+    <section class="sec sec--first"><div class="about"><span class="label">${ic('campaigns')} About the one-shot</span><p class="about__d">${esc(ONE.premise)}</p></div></section>`;
+  if (o.waiting) {
+    const body = gm
+      ? `<section class="sec"><h2>${ic('recap')} How it went</h2><p>The recording is transcribed and the summary is ready for you.</p>
+          <button type="button" class="btn btn--primary btn--sm" style="margin-top: var(--sp-2)">${ic('suggestions')} Review the session</button></section>`
+      : `<section class="sec"><h2>${ic('recap')} How it went</h2><p class="muted">The recap is on its way. ${esc(QB.gm.name)} is reviewing it.</p></section>`;
+    return `<div class="doc">${head}${body}</div>`;
+  }
+  const lineSec = multi
+    ? `<section class="sec"><h2>${ic('highlights')} Lines of the night</h2>${ss.map(x => `<div class="hl"><div><span class="label">Session ${x.n}</span>${oneQuote(x.best, true)}</div></div>`).join('')}</section>`
+    : `<section class="sec"><h2>${ic('highlights')} Line of the night</h2>${oneQuote(last.best, true)}</section>`;
+  const recapSec = multi
+    ? `<section class="sec"><h2>${ic('recap')} How it went</h2><ol class="list">${ss.map(x =>
+        `<li><div class="list__main"><div class="list__title">Session ${x.n} · ${esc(x.title)}</div><div class="list__sub">${esc(x.line)}</div></div><button type="button" class="btn btn--ghost btn--sm">${ic('recap')} Read</button></li>`).join('')}</ol></section>`
+    : `<section class="sec"><h2>${ic('recap')} How it went</h2><p class="camp__last">${esc(last.line)}</p>
+        <button type="button" class="btn btn--ghost btn--sm" style="margin-top: var(--sp-2)">${ic('recap')} Read the recap</button></section>`;
+  const again = gm ? `<section class="sec"><button type="button" class="btn btn--ghost btn--sm">${ic('add')} Run it again</button></section>` : '';
+  return `<div class="doc">${head}
+    <div class="doc__grid">
+      <div>${lineSec}${recapSec}
+        <section class="sec"><h2>${ic('highlights')} Highlights</h2>${oneHighlights(ss.map(x => x.best))}</section>
+      </div>
+      <aside class="aside"><section class="sec sec--first"><h2>${ic('members')} Who played</h2>${onePlayed()}</section>${again}</aside>
+    </div>
+  </div>`;
+}
+const oneCrumb = `<b>${esc(ONE.name)}</b><span>›</span><span>This week</span>`;
+SECTIONS.push(`<section class="screen" id="camp1-oneshot">
+  <div class="screen__head"><span class="sid">CAMP-1</span><h2>This week, for a one-shot that has been played</h2></div>
+  <p class="screen__cap">#1529, D381. A one-shot with nothing scheduled used to fall back to <b>“Nothing scheduled yet”</b>
+    and the setup checklist, as if it had never started. Once a session has been played, the page shows how it went:
+    the premise first (#1519), then the <b>line of the night</b>, the recap, who played, and <b>every</b> highlight.
+    A one-shot with something scheduled keeps the ordinary page, and so does every long campaign.</p>
+
+  <div class="grid grid--wide">
+    ${shot('The GM, one session', 'Dana. The only thing for her to do is run it again, so that is a quiet button, not a checklist.',
+      appPage({ viewer: 'gm', crumb: oneCrumb }, oneShotDoc({ viewer: 'gm' })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('A player, one session', 'Priya. The same page without “Run it again”.',
+      appPage({ viewer: 'player', wviewer: 'Ossian Vale', crumb: oneCrumb }, oneShotDoc({ viewer: 'player' })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Played over three sessions', 'Each session in order, newest last, with its own line of the night and its recap line. The meta line says how many it took.',
+      appPage({ viewer: 'gm', crumb: oneCrumb }, oneShotDoc({ viewer: 'gm', multi: true })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Before the GM approves: the GM', 'Nothing has reached the players yet (D96). The page sends the GM to the review.',
+      appPage({ viewer: 'gm', crumb: oneCrumb }, oneShotDoc({ viewer: 'gm', waiting: true })), 'shot--page')}
+    ${shot('Before the GM approves: a player', 'No summary, no line and no highlights until they are approved, as on the session page.',
+      appPage({ viewer: 'player', wviewer: 'Ossian Vale', crumb: oneCrumb }, oneShotDoc({ viewer: 'player', waiting: true })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('On a phone', 'One column: the premise, the line, the recap, the highlights, then who played.',
+      appPage({ viewer: 'player', phone: true }, oneShotDoc({ viewer: 'player' })), 'shot--phone shot--page')}
+  </div>
+
+  <div class="ask">
+    <p><b>Several sessions: one line of the night each, or one for the whole one-shot?</b> D381 says the page leads with
+      the line of the night. With three sessions there are three. This drawing shows each one under its session number;
+      the alternative is the newest session's line alone, with the others on their session pages.</p>
+  </div>
+</section>`);
+
 SECTIONS.push(`<section class="screen" id="camp2">
   <div class="screen__head"><span class="sid">CAMP-2</span><h2>The sessions list</h2></div>
   <p class="screen__cap">Every session the campaign has had or will have, in three tabs. The Cancelled tab is the
