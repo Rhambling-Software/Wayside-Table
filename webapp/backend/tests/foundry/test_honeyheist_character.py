@@ -16,8 +16,7 @@ from app.foundry.adapters import honeyheist_character as H
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "foundry_honeyheist"
 DEFINITION = (
-    Path(__file__).resolve().parents[2]
-    / "app/sheets/builtin/honeyheist/character.json"
+    Path(__file__).resolve().parents[2] / "app/sheets/builtin/honeyheist/character.json"
 )
 
 
@@ -268,11 +267,16 @@ def test_a_disguise_roll_of_zero_is_unset():
     }
     s = H.project_build(actor)["scalars"]
     assert s["disguise.top"] == "Crop Top"
-    assert not any(k in s for k in ("disguise.top_colour", "disguise.bottom", "disguise.accessory"))
+    assert not any(
+        k in s for k in ("disguise.top_colour", "disguise.bottom", "disguise.accessory")
+    )
 
 
 def test_a_pull_is_tolerant_of_the_wrong_types():
-    actor = {"name": 5, "system": {"stats": {"bear": "4"}, "descriptor": 3, "disguise": []}}
+    actor = {
+        "name": 5,
+        "system": {"stats": {"bear": "4"}, "descriptor": 3, "disguise": []},
+    }
     p = H.project_build(actor)
     assert p["scalars"] == {}
     assert H.project_build({})["scalars"] == {}
@@ -307,7 +311,8 @@ def test_a_gms_edit_above_the_heading_comes_back_and_survives_the_next_send():
         "<p>Old.</p>", "<p>Boris now runs a bakery.</p>"
     )
     assert (
-        H.project_build(actor)["extras"]["biography"] == "<p>Boris now runs a bakery.</p>"
+        H.project_build(actor)["extras"]["biography"]
+        == "<p>Boris now runs a bakery.</p>"
     )
     after = H.with_relationships(actor["system"]["biography"], SECTION)
     assert after == "<p>Boris now runs a bakery.</p>" + SECTION
@@ -322,7 +327,10 @@ def test_an_edit_below_the_heading_is_never_read_back():
 
 
 def test_the_heading_is_found_whatever_its_level_or_case():
-    assert H.strip_relationships("<p>x</p><H3 id='a'> RELATIONSHIPS </H3><p>y</p>") == "<p>x</p>"
+    assert (
+        H.strip_relationships("<p>x</p><H3 id='a'> RELATIONSHIPS </H3><p>y</p>")
+        == "<p>x</p>"
+    )
     assert H.strip_relationships("<p>x</p>") == "<p>x</p>"
     assert H.strip_relationships("") == ""
     assert H.with_relationships(None, SECTION) == SECTION
@@ -351,7 +359,9 @@ def test_a_sent_sheet_reads_back_as_itself():
     actor: dict = {"name": p["document"]["name"], "system": {}}
     for key, value in p["document"]["system"].items():
         actor["system"][key] = copy.deepcopy(value)
-    actor["system"]["biography"] = H.with_relationships("", p["biography"]["relationships"])
+    actor["system"]["biography"] = H.with_relationships(
+        "", p["biography"]["relationships"]
+    )
     pulled = H.project_build(actor)
     assert pulled["scalars"] == H.sheet_projection(DATA, [])["scalars"]
     assert H.diff_lines(H.sheet_projection(DATA, []), pulled) == []

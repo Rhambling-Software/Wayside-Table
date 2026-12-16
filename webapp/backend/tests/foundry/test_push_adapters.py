@@ -31,7 +31,7 @@ def actor(**kw):
 
 
 def test_registry_is_keyed_by_the_game_system():
-    assert set(REGISTRY) == {"dnd5e", "pf2e"}
+    assert set(REGISTRY) == {"dnd5e", "honeyheist", "pf2e"}
     assert adapter_for("pf2e") is REGISTRY["pf2e"]
     assert adapter_for("dnd5e") is REGISTRY["dnd5e"]
     # A system with no adapter of its own gets the generic fallback (D357).

@@ -199,7 +199,11 @@ async def test_a_result_links_reports_the_hat_and_a_pull_is_a_no_op(
         cmd.id,
         {
             "ok": True,
-            "result": {"document_id": ACTOR, "created": True, "build": {"actor": boris()}},
+            "result": {
+                "document_id": ACTOR,
+                "created": True,
+                "build": {"actor": boris()},
+            },
         },
         NOW,
     )

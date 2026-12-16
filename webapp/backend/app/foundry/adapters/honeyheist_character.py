@@ -286,7 +286,9 @@ def relationships_html(rows: Any) -> str:
             )
         elif name or note:
             text = html.escape(name or note or "", quote=False)
-            items.append(f"<li><strong>{text}</strong></li>" if name else f"<li>{text}</li>")
+            items.append(
+                f"<li><strong>{text}</strong></li>" if name else f"<li>{text}</li>"
+            )
     if not items:
         return ""
     return f"<h2>{RELATIONSHIPS_HEADING}</h2><ul>{''.join(items)}</ul>"

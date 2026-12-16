@@ -67,9 +67,7 @@ def test_an_npc_with_no_usable_bear_has_no_stats(bad):
 
 
 def test_an_npc_keeps_its_portrait():
-    doc = adapter.npc_actor(
-        NpcSource(name="Pike", img="https://example.com/pike.png")
-    )
+    doc = adapter.npc_actor(NpcSource(name="Pike", img="https://example.com/pike.png"))
     assert doc["img"] == "https://example.com/pike.png"
     assert doc["prototypeToken"] == {"texture": {"src": doc["img"]}}
 
