@@ -272,7 +272,7 @@ only copy: do not restate them elsewhere.
   - It tests committed code only (`git archive HEAD`).
   - `checks` needs no Docker: run it in the local checkout with `python3` in place of `py -3`.
 - **suites:**
-  - `backend` (slow: ~9 min, about 5,800 tests): pytest over the backend against a throwaway Postgres. The default run is long: pass a selector (`tests/test_<area>*.py` or `-k <name>`) for the modules you touched, and leave the full run to the `verify` workflow or CI. Run it in the background. It deselects the synthetic-session harness (`-m "not synthetic"`, the same as CI's backend job); that is the `synthetic` suite.
+  - `backend` (slow: CI splits it into three shards of about 30 min each; a serial run on a busy dev host takes well over an hour): pytest over the backend against a throwaway Postgres. The default run is long: pass a selector (`tests/test_<area>*.py` or `-k <name>`) for the modules you touched, and leave the full run to the `verify` workflow or CI. Run it in the background. It deselects the synthetic-session harness (`-m "not synthetic"`, the same as CI's backend job); that is the `synthetic` suite.
     ```powershell
     docker build --target backend-dev -t qb-backend-test:local "<repo>"
     docker network create qb-test-<suffix>
