@@ -50,7 +50,7 @@ describe("one session, approved", () => {
 
   it("names who played, character first, and says how many", () => {
     page({ sessions: [played()], played_by: ["u-1"] });
-    expect(screen.getByText("Nix Tallow")).toBeInTheDocument();
+    expect(screen.getByText("Nix Tallow", { selector: ".list__title" })).toBeInTheDocument();
     expect(screen.queryByText("Ossian Vale", { selector: ".list__title" })).not.toBeInTheDocument();
     expect(screen.getByText("one at the table")).toBeInTheDocument();
   });
