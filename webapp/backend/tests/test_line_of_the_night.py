@@ -149,12 +149,75 @@ async def test_gm_marks_moves_and_clears_one(acting, db, campaign, gm_user):
     assert s.best_highlight_id is None
 
 
-async def test_only_an_approved_highlight_can_be_chosen(acting, db, campaign, gm_user):
-    s = await _session(db, campaign, gm_user)
+async def test_the_gm_may_pick_a_draft_before_approving(acting, db, campaign, gm_user):
+    """#1530: in GM mode the line is chosen before approval, so the post that
+    approval sends can carry it."""
+    s = await _session(db, campaign, gm_user)  # not approved
+    draft = await _highlight(db, s, "Draft.", approved=False)
+    r = await acting(gm_user).put(_url(s), json={"highlight_id": str(draft.id)})
+    assert r.status_code == 200, r.text
+    assert r.json()["best_highlight_id"] == str(draft.id)
+    await db.refresh(s)
+    assert s.best_highlight_id == draft.id
+
+
+async def test_players_learn_a_pre_approval_pick_only_on_approval(
+    acting, db, campaign_with_player, gm_user, player_user
+):
+    s = await _session(db, campaign_with_player, gm_user)  # not approved
+    draft = await _highlight(db, s, "Draft.", approved=False)
+    assert (
+        await acting(gm_user).put(_url(s), json={"highlight_id": str(draft.id)})
+    ).status_code == 200
+    r = await acting(player_user).get(_url(s))
+    assert r.status_code == 200 and r.json()["best_highlight_id"] is None
+    # The GM still sees their own pick.
+    r = await acting(gm_user).get(_url(s))
+    assert r.json()["best_highlight_id"] == str(draft.id)
+
+
+async def test_a_vote_winner_is_never_a_draft(acting, db, vote_campaign, gm_user):
+    """Where the table votes, the GM's fallback pick is from what the table saw."""
+    s = await _session(db, vote_campaign, gm_user, approved_ago=timedelta(days=4))
     draft = await _highlight(db, s, "Draft.", approved=False)
     r = await acting(gm_user).put(_url(s), json={"highlight_id": str(draft.id)})
     assert r.status_code == 409
     assert "detail" in r.json()
+
+
+async def test_approval_posts_the_line_picked_from_a_draft(
+    acting, db, campaign, gm_user
+):
+    """#1530 end to end: pick a draft quote, approve, and the one Discord post
+    names it as the line of the night rather than the first quote."""
+    from unittest.mock import AsyncMock, patch
+
+    campaign.guild_id = "guild-1530"
+    campaign.notification_channel_id = "channel-1530"
+    campaign.highlights_in_discord = True
+    s = await _session(db, campaign, gm_user)
+    s.summary = "The bears took the honey."
+    await _highlight(db, s, "First, but not best.", approved=False)
+    best = await _highlight(db, s, "Best of the night.", approved=False)
+    await db.flush()
+    gm = acting(gm_user)
+    assert (
+        await gm.put(_url(s), json={"highlight_id": str(best.id)})
+    ).status_code == 200
+    with (
+        patch(
+            "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
+        ) as publish,
+        patch("app.tasks.reminder_tasks.generate_lore_proposals"),
+    ):
+        r = await gm.post(f"/api/sessions/{s.id}/approve")
+    assert r.status_code == 200, r.text
+    posts = [c.args[0] for c in publish.call_args_list]
+    approved = [p for p in posts if p["event_type"] == "session_summary_approved"]
+    assert len(approved) == 1
+    quote = approved[0]["extra"]["top_quote"]
+    assert quote["text"] == "Best of the night."
+    assert quote["is_best"] is True
 
 
 async def test_a_highlight_of_another_session_is_not_found(

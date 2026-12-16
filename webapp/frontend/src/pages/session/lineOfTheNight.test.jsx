@@ -82,12 +82,16 @@ describe("the GM, when the GM chooses", () => {
     expect(api.pickLineOfTheNight).toHaveBeenCalledWith("s-13", null);
   });
 
-  it("offers no mark on a draft", async () => {
+  it("lets the GM mark a draft before approving (#1530)", async () => {
     api.fetchLineOfTheNight.mockResolvedValue(state({ can_pick: true }));
+    api.pickLineOfTheNight.mockResolvedValue(state({ can_pick: true, best_highlight_id: "h-1" }));
     const drafts = HIGHLIGHTS.map((h) => ({ ...h, approved: false }));
     render(<ReviewHighlights session={SESSION} members={MEMBERS} read={review(drafts)} />);
     await screen.findAllByText("Draft — publishes when the summary is approved");
-    expect(screen.queryByRole("button", { name: /line of the night/ })).not.toBeInTheDocument();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /^Make this the line of the night: “I'm not saying/ }),
+    );
+    expect(api.pickLineOfTheNight).toHaveBeenCalledWith("s-13", "h-1");
   });
 });
 
@@ -214,5 +218,15 @@ describe("a player", () => {
     const { container } = render(<ReadHighlights read={done(HIGHLIGHTS)} sessionId="s-13" />);
     expect(await screen.findByText("Line of the night")).toBeInTheDocument();
     expect(within(container.querySelector(".hl")).getByText(/The whole table went quiet/)).toBeInTheDocument();
+  });
+});
+
+describe("drafts, when the table votes", () => {
+  it("offers no mark on a draft: the table only votes on what it can see", async () => {
+    api.fetchLineOfTheNight.mockResolvedValue(state({ mode: "vote", state: "closed", can_pick: true }));
+    const drafts = HIGHLIGHTS.map((h) => ({ ...h, approved: false }));
+    render(<ReviewHighlights session={SESSION} members={MEMBERS} read={review(drafts)} />);
+    await screen.findAllByText("Draft — publishes when the summary is approved");
+    expect(screen.queryByRole("button", { name: /line of the night/ })).not.toBeInTheDocument();
   });
 });
