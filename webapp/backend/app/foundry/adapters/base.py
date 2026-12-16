@@ -77,6 +77,9 @@ class MemberSummary:
     heritage: str | None = None
     hp: tuple[int, int] | None = None
     ac: int | None = None
+    #: Honey Heist's two stats (#1528).
+    bear: int | None = None
+    criminal: int | None = None
 
 
 @dataclass(frozen=True)

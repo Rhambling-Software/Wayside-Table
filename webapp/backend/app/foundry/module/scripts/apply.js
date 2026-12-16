@@ -103,7 +103,7 @@ function checkToken(token, origin) {
 function checkDocument(doc, origin) {
   if (!isObj(doc)) throw new Refused("invalid", "The command has no document.");
   if (typeof doc.name !== "string" || !doc.name.trim()) throw new Refused("invalid", "The document has no name.");
-  if (doc.type !== undefined && doc.type !== "npc" && doc.type !== "@npc") throw new Refused("not_allowed", "Only npc actors are allowed.");
+  if (doc.type !== undefined && doc.type !== "npc" && doc.type !== "@npc" && doc.type !== "character") throw new Refused("not_allowed", "Only npc actors are allowed.");
   if (doc.type === "@npc" && doc.system !== undefined) throw new Refused("invalid", "A generic npc carries no system data.");
   if (doc.system !== undefined && !isObj(doc.system)) throw new Refused("invalid", "The document's system data is malformed.");
   if (doc.img !== undefined && doc.img !== null && !imgAllowed(doc.img, origin)) throw new Refused("invalid", "The document's image is not allowed.");
@@ -186,8 +186,14 @@ export function createApplier(deps) {
 
   /** "@npc" becomes the world's NPC type; anything else is already "npc". */
   function resolveType(doc) {
-    if (doc.type !== "@npc") return "npc";
     const types = typeof actorTypes === "function" ? Array.from(actorTypes() ?? []) : [];
+    if (doc.type === "character") {
+      // A system with no NPC type (Honey Heist, #1528) takes its NPCs as
+      // characters; one that has an npc type is never given a character here.
+      if (types.includes("npc") || !types.includes("character")) throw new Refused("not_allowed", "Only npc actors are allowed.");
+      return "character";
+    }
+    if (doc.type !== "@npc") return "npc";
     if (types.includes("npc")) return "npc";
     const other = types.find((t) => typeof t === "string" && t !== "base");
     if (!other) throw new Refused("not_allowed", "This world has no actor type for an NPC.");

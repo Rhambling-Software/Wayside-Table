@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import redis_pool
 from app.foundry.text import clean_text
-from app.foundry.adapters import GENERIC, NpcSource, adapter_for
+from app.foundry.adapters import GENERIC, NpcSource, adapter_for, foundry_system_id
 from app.foundry.adapters.pf2e import safe_img
 from app.models.audience import AUDIENCE_GM, AUDIENCE_TABLE
 from app.models.campaign import Campaign
@@ -123,7 +123,7 @@ class Readiness:
         # The generic fallback takes any world's NPC type (D357).
         if getattr(self.adapter, "system_key", None) == "generic":
             return None
-        if self.world.system_id == self.system_key:
+        if self.world.system_id == foundry_system_id(self.system_key):
             return None
         return {"campaign": self.system_key, "world": self.world.system_id}
 
@@ -147,7 +147,7 @@ async def readiness(db: AsyncSession, campaign_id: uuid.UUID) -> Readiness:
     if (
         world is not None
         and getattr(adapter, "generic_fallback", False)
-        and world.system_id != key
+        and world.system_id != foundry_system_id(key)
     ):
         adapter = GENERIC
     return Readiness(campaign, world, key, name, adapter)
