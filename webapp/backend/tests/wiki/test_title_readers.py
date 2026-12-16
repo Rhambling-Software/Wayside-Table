@@ -613,6 +613,8 @@ NOT_A_PAGE = {
     ("services/shelf_service.py", "update_card", "payload"),  # the GM's own words
     ("services/this_week_service.py", "get_this_week", "played"),
     ("services/this_week_service.py", "get_this_week", "session"),
+    # A played one-shot's sessions (#1529): session titles, not pages.
+    ("services/this_week_service.py", "_one_shot", "x"),
     ("services/timeline_service.py", "_milestones", "m"),
     ("services/timeline_service.py", "_sessions", "Session"),
     ("services/timeline_service.py", "_sessions", "s"),
