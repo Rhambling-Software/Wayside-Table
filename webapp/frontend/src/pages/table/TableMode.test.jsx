@@ -46,6 +46,13 @@ vi.mock("../../api/campaigns.js", () => ({
   fetchMembers: vi.fn(),
 }));
 vi.mock("../../api/scenes.js", () => ({ fetchScenes: vi.fn(), createScene: vi.fn() }));
+vi.mock("../../api/sceneMaps.js", () => ({
+  fetchFoundryMaps: vi.fn(() => Promise.resolve({ connected: false, world: null, maps: [] })),
+  pairSceneMap: vi.fn(),
+  unpairSceneMap: vi.fn(),
+  fetchSceneOffer: vi.fn(() => Promise.resolve({ offer: null })),
+  viewSceneInFoundry: vi.fn(() => Promise.resolve({ queued: false })),
+}));
 vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn(() => Promise.resolve({ items: [] })) }));
 vi.mock("../../api/contentPacks.js", () => ({ fetchReferenceEntry: vi.fn() }));
 vi.mock("../../api/safety.js", () => ({ fetchSafetyWaiting: vi.fn(), sendToTheGms: vi.fn() }));

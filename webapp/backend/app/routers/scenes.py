@@ -24,10 +24,11 @@ from app.models.user import User
 from app.schemas.scene import (
     SceneConflictResponse,
     SceneCreate,
+    SceneMapPair,
     SceneOut,
     SceneUpdate,
 )
-from app.services import scene_service
+from app.services import foundry_link, foundry_push, foundry_scenes, scene_service
 
 router = APIRouter(tags=["scenes"])
 
@@ -170,4 +171,52 @@ async def restore_scene(
         scene = await scene_service.restore_scene(db, scene)
     except scene_service.SceneNameTaken as exc:
         return _conflict(exc)
+    return scene_service.view(scene)
+
+
+@router.put(
+    "/campaigns/{campaign_id}/scenes/{scene_id}/foundry-map",
+    response_model=SceneOut,
+)
+async def pair_scene_map(
+    campaign_id: uuid.UUID,
+    scene_id: uuid.UUID,
+    payload: SceneMapPair,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Pair a scene with one of the connected world's maps (#689, D383). A map
+    paired with another scene moves here: one map, one scene. 409 while no
+    world is open, 404 for a map the world does not have."""
+    scene = await _scene_or_404(db, campaign_id, scene_id)
+    world = await foundry_scenes.connected_world(
+        db, foundry_link.redis_client(), campaign_id
+    )
+    if world is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=foundry_push.MSG_NO_WORLD
+        )
+    found = next((m for m in world.scenes if m["id"] == payload.map_id), None)
+    if found is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=foundry_push.MSG_NOT_FOUND
+        )
+    await foundry_scenes.pair(db, scene, found["id"], found["name"])
+    return scene_service.view(scene)
+
+
+@router.delete(
+    "/campaigns/{campaign_id}/scenes/{scene_id}/foundry-map",
+    response_model=SceneOut,
+)
+async def unpair_scene_map(
+    campaign_id: uuid.UUID,
+    scene_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Take a scene's pairing off. Works with no world open: the scene keeps
+    its cards either way."""
+    scene = await _scene_or_404(db, campaign_id, scene_id)
+    await foundry_scenes.unpair(db, scene)
     return scene_service.view(scene)

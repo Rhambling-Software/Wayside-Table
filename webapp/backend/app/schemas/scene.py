@@ -52,6 +52,12 @@ class SceneUpdate(BaseModel):
         return None if value is None else _checked_name(value)
 
 
+class SceneMapPair(BaseModel):
+    """Pair a scene with one of the connected world's maps (#689)."""
+
+    map_id: str = Field(min_length=1, max_length=64)
+
+
 class SceneOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -64,6 +70,10 @@ class SceneOut(BaseModel):
     card_count: int | None = None
     # The session it was made for, from that session's prep sheet (lane 6).
     made_for_session_id: uuid.UUID | None = None
+    # The Foundry map it is paired with (#689): its id, and its name as last
+    # seen. Both null when unpaired.
+    foundry_scene_id: str | None = None
+    foundry_scene_name: str | None = None
     # Set on a deleted scene: what DELETE returns, for the undo.
     deleted_at: datetime | None = None
     created_at: datetime

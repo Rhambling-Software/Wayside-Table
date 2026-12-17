@@ -120,6 +120,8 @@ def view(scene: Scene, *, card_count: int | None = None) -> dict:
         "sort": scene.sort,
         "card_count": card_count,
         "made_for_session_id": scene.session_id,
+        "foundry_scene_id": scene.foundry_scene_id,
+        "foundry_scene_name": scene.foundry_scene_name,
         "deleted_at": scene.deleted_at,
         "created_at": scene.created_at,
         "updated_at": scene.updated_at,
@@ -229,6 +231,25 @@ async def delete_scene(db: AsyncSession, scene: Scene) -> Scene:
     return scene
 
 
+async def release_foundry_map_if_taken(db: AsyncSession, scene: Scene) -> None:
+    """A deleted scene held its map until it was restored, and another scene may
+    have taken the map since: the restored scene comes back unpaired rather
+    than breaking the one-map-one-scene rule. The caller commits."""
+    if scene.foundry_scene_id is None:
+        return
+    taken = await db.scalar(
+        select(Scene.id).where(
+            Scene.campaign_id == scene.campaign_id,
+            Scene.foundry_scene_id == scene.foundry_scene_id,
+            Scene.deleted_at.is_(None),
+            Scene.id != scene.id,
+        )
+    )
+    if taken is not None:
+        scene.foundry_scene_id = None
+        scene.foundry_scene_name = None
+
+
 async def restore_scene(db: AsyncSession, scene: Scene) -> Scene:
     """Undo a delete. Raises :class:`SceneNameTaken` when a live scene has
     taken the name since, because two live scenes can't share one."""
@@ -239,6 +260,9 @@ async def restore_scene(db: AsyncSession, scene: Scene) -> Scene:
     )
     if taken is not None:
         raise SceneNameTaken(taken)
+    # Another scene may have taken its map while it was deleted. Before it is
+    # live again, so the unique index never sees two.
+    await release_foundry_map_if_taken(db, scene)
     scene.deleted_at = None
     await _flush_or_taken(db, scene.campaign_id, scene.name, scene.id)
     await db.commit()

@@ -46,7 +46,13 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.foundry import FoundryToken, FoundryWorld
 from app.models.user import User
 from app.foundry.adapters import foundry_system_id
-from app.services import foundry_members, foundry_play, foundry_push, foundry_sheets
+from app.services import (
+    foundry_members,
+    foundry_play,
+    foundry_push,
+    foundry_scenes,
+    foundry_sheets,
+)
 from app.version import APP_VERSION
 
 logger = logging.getLogger(__name__)
@@ -833,6 +839,8 @@ class FoundrySession:
                     await self._on_actors(ident, msg)
                 elif name == "play":
                     await self._on_play(ident, msg)
+                elif name in ("scenes", "scene_activated"):
+                    await self._on_scenes(ident, name, msg)
                 elif name == "portrait":
                     await self._on_portrait(ident, msg)
                 elif name == "portrait_unavailable":
@@ -1001,6 +1009,42 @@ class FoundrySession:
             logger.info("Foundry actors event refused")
         else:
             logger.info("Foundry actors stored: count=%d linked=%d", *stored)
+
+    async def _on_scenes(self, ident: _Ident, name: str, msg: dict) -> None:
+        """The world's maps, or the map Foundry just activated (#689, D383).
+        Trusted only from the current holder; stored, never acted on."""
+        if not self.is_holder:
+            logger.debug("Foundry scenes event ignored: not the holder")
+            return
+        try:
+            stored = await self._shield(
+                self._store_scenes(ident, name, msg.get("data"))
+            )
+        except Exception:  # noqa: BLE001 - a bad frame must not drop the socket
+            logger.warning("Foundry scenes event could not be stored")
+            return
+        logger.info("Foundry %s: stored=%s", name, stored)
+
+    async def _store_scenes(self, ident: _Ident, name: str, data: Any) -> bool:
+        async with self._db() as db:
+            tok = await self._authorised_token(db, ident)
+            if tok is None:
+                return False
+            world = await db.get(FoundryWorld, tok.world_id)
+            if world is None or world.campaign_id != ident.campaign_id:
+                return False
+            if name == "scenes":
+                scenes = foundry_scenes.validate_scenes(data)
+                if scenes is None:
+                    return False
+                await foundry_scenes.store_scenes(db, world, scenes)
+            else:
+                active = foundry_scenes.validate_activated(data)
+                if active is None:
+                    return False
+                foundry_scenes.store_activated(world, active, self._now())
+            await db.commit()
+            return True
 
     async def _store_actors(self, ident: _Ident, data: Any) -> tuple[int, int] | None:
         async with self._db() as db:

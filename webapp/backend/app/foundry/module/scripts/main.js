@@ -10,6 +10,7 @@ import { createLink, State } from "./link.js";
 import { createApplier, sceneEvent } from "./apply.js";
 import { createWhispers } from "./whispers.js";
 import { createMembers } from "./members.js";
+import { createScenes, renamed } from "./scenes.js";
 import { createPortraits, readPortraitInBrowser } from "./portrait.js";
 import { createCharacters } from "./character.js";
 import { createCharacterApplier, LOOKUP_PACKS, SUBCLASS_PACK } from "./sheets.js";
@@ -438,6 +439,15 @@ Hooks.once("ready", () => {
     actorTypes: () => game.documentTypes?.Actor ?? [],
     journals: () => game.journal ?? [],
     fromUuid: (uuid) => fromUuid(uuid),
+    // Show a map to this GM only (#689, D383): view(), never activate().
+    // CHECK: Scene#view() makes it the scene this client is looking at, and
+    // moves no other user.
+    viewScene: async (id) => {
+      const scene = game.scenes.get(id);
+      if (!scene) return false;
+      await scene.view();
+      return true;
+    },
     // CHECK: JournalEntry.create(data) with pages, ownership and a folder id.
     createJournal: (data) => JournalEntry.create(data),
     updateJournal: (journal, patch) => journal.update(patch),
@@ -513,6 +523,16 @@ Hooks.once("ready", () => {
     log,
   });
 
+  // The world's maps (#689): on connect, and when one is made, renamed or deleted.
+  const sceneList = createScenes({
+    scenes: () => game.scenes.contents ?? Array.from(game.scenes),
+    send: (frame) => link.send(frame),
+    isHolder: () => link?.isHolder === true,
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    log,
+  });
+
   function onRequest(frame) {
     if (characters.watch(frame)) return;
     if (play.request(frame)) return;
@@ -526,10 +546,10 @@ Hooks.once("ready", () => {
     onRequest,
     onPing: (serverMs) => play.onPing(serverMs),
     onPaired: (campaign) => whispers.paired(campaign),
-    onHolder: (isHolder) => { if (!isHolder) characters.reset(); play.onHolder(isHolder); whispers.holderChanged(isHolder); },
-    onLost: () => { characters.reset(); play.onLost(); whispers.lost(); },
-    onStopped: () => { characters.reset(); play.onStopped(); whispers.stopped(); },
-    onUnpaired: (wasHolder) => { characters.reset(); play.onStopped(); whispers.unpaired(wasHolder); },
+    onHolder: (isHolder) => { if (!isHolder) { characters.reset(); sceneList.reset(); } else sceneList.report(); play.onHolder(isHolder); whispers.holderChanged(isHolder); },
+    onLost: () => { characters.reset(); sceneList.reset(); play.onLost(); whispers.lost(); },
+    onStopped: () => { characters.reset(); sceneList.reset(); play.onStopped(); whispers.stopped(); },
+    onUnpaired: (wasHolder) => { characters.reset(); sceneList.reset(); play.onStopped(); whispers.unpaired(wasHolder); },
     WebSocket: globalThis.WebSocket,
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
@@ -566,7 +586,10 @@ Hooks.once("ready", () => {
     if (!link.isHolder) return;
     const frame = sceneEvent(scene, change);
     if (frame) link.send(frame);
+    if (renamed(change)) sceneList.changed();
   });
+  Hooks.on("createScene", () => sceneList.changed());
+  Hooks.on("deleteScene", () => sceneList.changed());
 
   // The play record: every hook goes through the module, which drops what it
   // sees unless the server asked for events (a session is being played).

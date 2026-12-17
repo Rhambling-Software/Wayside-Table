@@ -19,9 +19,11 @@ once, and deleted with an undo.
 * ``session_id`` is the session the scene was made for, from that session's
   prep sheet (lane 6, IS-349).
 
-A Foundry map pairing is deliberately **not** a column yet (D113, and lane 6's
-P2 for Prep and Planning): the pairing needs the v5.0.0 connection (#5, #6) to
-mean anything, and it adds one column when it does.
+* ``foundry_scene_id`` / ``foundry_scene_name`` pair the scene with a Foundry
+  Scene document (#689, D383): the id, and its name as last seen. A map pairs
+  with at most one live scene of a campaign (the partial unique index below).
+  The pairing is the server's, not the campaign's content, so it is not
+  exported: a copy pairs anew, as a Foundry connection does.
 """
 
 import uuid
@@ -69,6 +71,8 @@ class Scene(Base):
         nullable=True,
         index=True,
     )
+    foundry_scene_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    foundry_scene_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -91,5 +95,14 @@ class Scene(Base):
             text(SCENE_NAME_KEY_SQL),
             unique=True,
             postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index(
+            "uq_scenes_campaign_foundry_scene",
+            "campaign_id",
+            "foundry_scene_id",
+            unique=True,
+            postgresql_where=text(
+                "foundry_scene_id IS NOT NULL AND deleted_at IS NULL"
+            ),
         ),
     )

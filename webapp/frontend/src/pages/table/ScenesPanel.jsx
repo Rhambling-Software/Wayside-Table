@@ -9,14 +9,19 @@
  * scene (a soft delete), its cards read as Unfiled but remember it, and the
  * undo files them all back.
  *
- * Not here, by decision: **Pair a Foundry map** and the map mark (D113) — a
- * link to nowhere until v5.0.0's connection exists, which D36 forbids. And a
- * scene's count is tonight's cards, as the bar's is.
+ * **Pairing with a Foundry map** (#689, D383, D386) is done here and only
+ * here. A row says "Paired with <map> · Unpair", or, when the world no longer
+ * has that map, "Foundry no longer has its map, <name> · Pair another map".
+ * "Pair a Foundry map" is there only while a world is open and has maps (D36:
+ * no link to nowhere); a pairing already made still shows, and can be undone,
+ * with no world open. A scene's count is tonight's cards, as the bar's is.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Banner, Button, Icon, Modal } from "../../ui/index.js";
 import { createScene, updateScene } from "../../api/scenes.js";
+import { fetchFoundryMaps, pairSceneMap, unpairSceneMap } from "../../api/sceneMaps.js";
+import { SceneMapChooser } from "./SceneMapChooser.jsx";
 
 const tonight = (n) => (n === 0 ? "Empty" : `${n} ${n === 1 ? "card" : "cards"} tonight`);
 
@@ -26,7 +31,55 @@ function refused(e) {
   return "It was not saved. Try again.";
 }
 
-function SceneRow({ scene, n, first, last, busy, onRename, onMove, onDelete }) {
+/**
+ * What a row says of its map, after "3 cards tonight": paired, gone from the
+ * world, or the way to pair one. Nothing while no world is open and nothing is
+ * paired.
+ */
+function Pairing({ scene, maps, canPair, onChoose, onUnpair }) {
+  const paired = scene.foundry_scene_id;
+  if (paired) {
+    const live = maps?.connected ? maps.maps.find((m) => m.id === paired) : null;
+    const name = live?.name ?? scene.foundry_scene_name ?? "";
+    if (maps?.connected && !live) {
+      return (
+        <>
+          {" · "}
+          <Icon name="warning" /> Foundry no longer has its map, <i>{name}</i>
+          {canPair && (
+            <>
+              {" · "}
+              <button type="button" className="linkish" onClick={() => onChoose(scene)}>
+                Pair another map
+              </button>
+            </>
+          )}
+        </>
+      );
+    }
+    return (
+      <>
+        {" · "}
+        <Icon name="map" /> Paired with <b>{name}</b>
+        {" · "}
+        <button type="button" className="linkish" onClick={() => onUnpair(scene)}>
+          Unpair
+        </button>
+      </>
+    );
+  }
+  if (!canPair) return null;
+  return (
+    <>
+      {" · "}
+      <button type="button" className="linkish" onClick={() => onChoose(scene)}>
+        Pair a Foundry map
+      </button>
+    </>
+  );
+}
+
+function SceneRow({ scene, n, first, last, busy, maps, canPair, onRename, onMove, onDelete, onChoose, onUnpair }) {
   const [name, setName] = useState(scene.name);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -87,7 +140,19 @@ function SceneRow({ scene, n, first, last, busy, onRename, onMove, onDelete }) {
               <span className="spin" aria-hidden="true" /> Saving…
             </>
           ) : (
-            tonight(n)
+            <>
+              {tonight(n)}
+              <Pairing
+                scene={scene}
+                maps={maps}
+                canPair={canPair}
+                onChoose={onChoose}
+                onUnpair={async (sc) => {
+                  const failed = await onUnpair(sc);
+                  setError(failed);
+                }}
+              />
+            </>
           )}
         </span>
         {error && (
@@ -209,6 +274,21 @@ export function ScenesPanel({
 }) {
   const [adding, setAdding] = useState(false);
   const [moveError, setMoveError] = useState(null);
+  // The connected world's maps, read when the panel opens and after a pairing.
+  // A failed read is "no world": nothing about maps is offered (D36).
+  const [maps, setMaps] = useState(null);
+  const [choosing, setChoosing] = useState(null);
+  const loadMaps = useCallback(
+    () =>
+      fetchFoundryMaps(campaignId)
+        .then((d) => setMaps(d?.connected ? d : null))
+        .catch(() => setMaps(null)),
+    [campaignId],
+  );
+  useEffect(() => {
+    loadMaps();
+  }, [loadMaps]);
+  const canPair = maps?.connected === true && maps.maps.length > 0;
   // A deleted scene's row, and its Delete button with it, is gone: focus goes
   // to the Undo that brings it back rather than falling to the page.
   // And once it is back, to its name.
@@ -247,6 +327,39 @@ export function ScenesPanel({
     }
   };
 
+  /** A paired scene takes the map; whichever scene held it lets go (one map, one scene). */
+  const applyPairing = (saved) =>
+    setScenes((prev) =>
+      prev.map((s) => {
+        if (s.id === saved.id) return { ...s, ...saved };
+        if (saved.foundry_scene_id && s.foundry_scene_id === saved.foundry_scene_id) {
+          return { ...s, foundry_scene_id: null, foundry_scene_name: null };
+        }
+        return s;
+      }),
+    );
+
+  const pairMap = async (mapId) => {
+    try {
+      applyPairing(await pairSceneMap(campaignId, choosing.id, mapId));
+      setChoosing(null);
+      loadMaps();
+      return null;
+    } catch (e) {
+      return refused(e);
+    }
+  };
+
+  const unpair = async (scene) => {
+    try {
+      applyPairing(await unpairSceneMap(campaignId, scene.id));
+      loadMaps();
+      return null;
+    } catch (e) {
+      return refused(e);
+    }
+  };
+
   /**
    * One place up or down. The bar's order is `sort`, so the whole list is
    * numbered afresh and only the scenes whose number changed are saved —
@@ -272,6 +385,7 @@ export function ScenesPanel({
   };
 
   return (
+    <>
     <Modal
       open
       onClose={onClose}
@@ -320,9 +434,13 @@ export function ScenesPanel({
               first={i === 0}
               last={i === scenes.length - 1}
               busy={deletingId === s.id}
+              maps={maps}
+              canPair={canPair}
               onRename={rename}
               onMove={move}
               onDelete={onDelete}
+              onChoose={setChoosing}
+              onUnpair={unpair}
             />
           ))}
           {adding && <NewSceneRow onMake={make} onCancel={() => setAdding(false)} />}
@@ -339,5 +457,15 @@ export function ScenesPanel({
         <Icon name="good" /> Deleting a scene keeps its cards. They go to “Unfiled”, and Undo files them back.
       </p>
     </Modal>
+    {choosing && canPair && (
+      <SceneMapChooser
+        scene={choosing}
+        world={maps.world}
+        maps={maps.maps}
+        onCancel={() => setChoosing(null)}
+        onPair={pairMap}
+      />
+    )}
+    </>
   );
 }

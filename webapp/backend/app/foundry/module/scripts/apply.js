@@ -6,7 +6,8 @@
 // and kind.
 
 export const CHARACTER_KINDS = Object.freeze(["create_character", "update_character", "set_play"]);
-export const KINDS = Object.freeze(["create_actor", "update_actor", "create_journal", "update_journal", ...CHARACTER_KINDS]);
+export const VIEW_KIND = "view_scene";
+export const KINDS = Object.freeze(["create_actor", "update_actor", "create_journal", "update_journal", ...CHARACTER_KINDS, VIEW_KIND]);
 const JOURNAL_KINDS = Object.freeze(["create_journal", "update_journal"]);
 export const TABLE_PAGE = "For the table";
 export const GM_PAGE = "GM notes";
@@ -361,8 +362,19 @@ export function createApplier(deps) {
     await updateActor(target, { [`flags.${FLAG_SCOPE}.journal`]: made.uuid ?? `JournalEntry.${made.id}` });
   }
 
+  // Show a map to this GM (#689, D383): Scene#view() on this client, which
+  // moves no player. Never activate(): that is the one thing that would.
+  async function runView(payload) {
+    const sceneId = payload.scene_id;
+    if (typeof sceneId !== "string" || !ID_RE.test(sceneId)) throw new Refused("invalid", "The command has no scene.");
+    if (!deps.viewScene) throw new Refused("not_allowed", "This module cannot show a scene.");
+    if (!(await deps.viewScene(sceneId))) throw new Refused("foundry_error", "That scene is not in this world.");
+    return { document_id: sceneId };
+  }
+
   async function run(id, kind, payload) {
     if (!isObj(payload)) throw new Refused("invalid", "The command has no payload.");
+    if (kind === VIEW_KIND) return runView(payload);
     if (CHARACTER_KINDS.includes(kind)) {
       // Character sheets (#1249) are applied by their own module, which is
       // handed the same dependencies; without it the kind is refused.

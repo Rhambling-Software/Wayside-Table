@@ -57,6 +57,8 @@ import { RevealModal } from "./RevealModal.jsx";
 import { QuickNote } from "./QuickNote.jsx";
 import { EVERYTHING, SceneBar, UNFILED, matchesScene, sceneCounts, sceneToAddInto } from "./SceneBar.jsx";
 import { ScenesPanel } from "./ScenesPanel.jsx";
+import { SceneMapOffer, useSceneMapOffer } from "./SceneMapOffer.jsx";
+import { viewSceneInFoundry } from "../../api/sceneMaps.js";
 import { AddCardMenu, ShelfHead } from "./ShelfHead.jsx";
 import { ShownStrip } from "./ShownStrip.jsx";
 import { Stage } from "./Stage.jsx";
@@ -335,6 +337,26 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   const liveIds = useMemo(() => new Set(scenes.map((s) => s.id)), [scenes]);
   // A scene that has gone (deleted elsewhere) is Everything again.
   const scene = active === EVERYTHING || active === UNFILED || liveIds.has(active) ? active : EVERYTHING;
+
+  // Picking a scene in the bar. A paired scene also shows its map to the GM in
+  // Foundry (#689, D383): a view on the GM's own client, never an activation, so
+  // no player moves. Said once, quietly: with no world open it does nothing, and
+  // a failure is not worth a banner (D20).
+  const pickScene = useCallback(
+    (key) => {
+      setActive(key);
+      if (scenes.some((s) => s.id === key && s.foundry_scene_id)) {
+        viewSceneInFoundry(sessionId, key).catch(() => {});
+      }
+    },
+    [scenes, sessionId],
+  );
+  // Foundry moved the players to a paired map: offered, never switched to.
+  const mapOffer = useSceneMapOffer(sessionId);
+  const offered =
+    mapOffer.offer && mapOffer.offer.scene_id !== scene && liveIds.has(mapOffer.offer.scene_id)
+      ? mapOffer.offer
+      : null;
   // Where a card added now is filed (D130), whether a note written or a Find
   // result added from the preview: the scene being shown, else none.
   const addInto = sceneToAddInto(scene);
@@ -971,12 +993,22 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
               overview={overview}
               onWholeBoard={() => boardApi.current?.toggleOverview()}
             />
+            {offered && (
+              <SceneMapOffer
+                offer={offered}
+                onShow={() => {
+                  setActive(offered.scene_id);
+                  mapOffer.dismiss();
+                }}
+                onDismiss={mapOffer.dismiss}
+              />
+            )}
             {shelf !== "loading" && cards.length > 0 && (
               <SceneBar
                 scenes={scenes}
                 cards={cards}
                 active={scene}
-                onPick={setActive}
+                onPick={pickScene}
                 onManage={() => setDialog({ kind: "scenes" })}
               />
             )}

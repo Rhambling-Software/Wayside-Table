@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import (
     _reject_if_trashed,
     get_current_user,
+    get_session_for_gm,
     is_campaign_owner,
     require_campaign_member,
     require_gm,
@@ -42,6 +43,8 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_character import CampaignCharacter
 from app.models.foundry import FoundryToken, FoundryWorld
 from app.models.lore_entry import LoreEntry
+from app.models.scene import Scene
+from app.models.session import Session
 from app.models.user import User
 from app.services.sheet_service import SheetChanged
 from app.services import (
@@ -50,6 +53,7 @@ from app.services import (
     foundry_link,
     foundry_members,
     foundry_push,
+    foundry_scenes,
     foundry_sheets,
     image_service,
 )
@@ -634,6 +638,71 @@ async def foundry_socket(websocket: WebSocket) -> None:
         origin=websocket.headers.get("origin"),
     )
     await session.run()
+
+
+# ── A scene and its Foundry map (#689, D383, D386) ──────────────────────────
+
+
+@router.get("/campaigns/{campaign_id}/foundry/maps")
+async def list_foundry_maps(
+    campaign_id: uuid.UUID,
+    _gm: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """The connected world's maps for the chooser. ``connected`` is false (and
+    the list empty) when no world is open: the page then shows nothing of maps."""
+    return await foundry_scenes.maps_view(db, foundry_link.redis_client(), campaign_id)
+
+
+@router.get("/sessions/{session_id}/foundry/scene-offer")
+async def get_foundry_scene_offer(
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """The scene Foundry just showed the players, if it is paired with one of
+    this campaign's scenes. The GM's table offers it; nothing switches itself."""
+    return {
+        "offer": await foundry_scenes.offer(
+            db,
+            foundry_link.redis_client(),
+            session.campaign_id,
+            datetime.now(timezone.utc),
+        )
+    }
+
+
+class ViewScene(BaseModel):
+    scene_id: uuid.UUID
+
+
+@router.post("/sessions/{session_id}/foundry/view-scene")
+@limiter.limit("120/minute")
+async def view_foundry_scene(
+    request: Request,
+    body: ViewScene,
+    session: Session = Depends(get_session_for_gm),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """The table opened a scene: show its paired map to the GM in Foundry, and
+    to nobody else. ``queued`` is false, with no error, for a scene that is not
+    paired or while no world is open."""
+    scene = await db.get(Scene, body.scene_id)
+    if (
+        scene is None
+        or scene.campaign_id != session.campaign_id
+        or scene.deleted_at is not None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Scene not found"
+        )
+    try:
+        queued = await foundry_scenes.queue_view(
+            db, foundry_link.redis_client(), session.campaign_id, scene, user.id
+        )
+    except RedisError:
+        queued = False
+    return {"queued": queued}
 
 
 # ── The party ledger and Foundry (#1464, D373, D374) ─────────────────────────

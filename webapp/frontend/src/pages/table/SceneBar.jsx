@@ -13,7 +13,7 @@
  * even before the first scene exists, since that is where one is made in
  * prep; the chips come with the first scene.
  *
- * No map mark: a scene pairs with a Foundry map only from v5.0.0 (D113).
+ * A scene paired with a Foundry map carries the map mark (#689, D383).
  */
 
 import { Button, Icon, cx } from "../../ui/index.js";
@@ -49,7 +49,7 @@ export function SceneBar({ scenes, cards, active, onPick, onManage }) {
   const counts = sceneCounts(scenes, cards);
   const unfiled = cards.filter((c) => !c.scene_id || !liveIds.has(c.scene_id)).length;
 
-  const chip = (key, label, n, empty = false) => (
+  const chip = (key, label, n, empty = false, mapped = false) => (
     <button
       key={key ?? "everything"}
       type="button"
@@ -58,6 +58,11 @@ export function SceneBar({ scenes, cards, active, onPick, onManage }) {
       className={cx("sb__chip", empty && "sb__chip--empty")}
       onClick={() => onPick(key)}
     >
+      {mapped && (
+        <span className="sb__map" title="Paired with a Foundry map">
+          <Icon name="map" />
+        </span>
+      )}
       {label} <span className="sb__n">{empty ? "empty" : n}</span>
     </button>
   );
@@ -69,7 +74,7 @@ export function SceneBar({ scenes, cards, active, onPick, onManage }) {
           {chip(EVERYTHING, "Everything", cards.length)}
           {scenes.map((s) => {
             const n = counts.get(s.id);
-            return chip(s.id, s.name, n, n === 0);
+            return chip(s.id, s.name, n, n === 0, Boolean(s.foundry_scene_id));
           })}
           {unfiled > 0 && chip(UNFILED, "Unfiled", unfiled)}
         </div>
