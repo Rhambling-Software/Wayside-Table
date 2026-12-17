@@ -795,7 +795,12 @@ async def push_source(
     digest = canonical_hash(document)
 
     # A token is new every send (D384), so "nothing changed" never holds for it.
-    if link is not None and not force and not on_scene and link.last_push_hash == digest:
+    if (
+        link is not None
+        and not force
+        and not on_scene
+        and link.last_push_hash == digest
+    ):
         return PushResult(None, "unchanged", False)
 
     if link is not None:

@@ -4,6 +4,7 @@ route, who may use it, and what rides on the command."""
 import json
 from datetime import datetime, timedelta, timezone
 
+import pytest_asyncio
 from sqlalchemy import select
 
 from app.models.campaign import Campaign
@@ -11,16 +12,22 @@ from app.models.foundry import FoundryCommand
 from app.models.lore_entry import LoreType
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.services import foundry_link, foundry_push
-from tests.foundry.test_push_routes import (  # noqa: F401  (fixtures)
-    NOW,
+from tests.foundry.conftest import make_world
+from tests.foundry.test_push_routes import (
     finish,
     npc_run,
     only_command,
     page,
     push,
-    ready,
     url,
 )
+
+
+@pytest_asyncio.fixture
+async def ready(db, pf2e_campaign, gm_user):
+    await make_world(db, pf2e_campaign, gm_user)
+    return pf2e_campaign
+
 
 LIVE = {"target": "active_scene"}
 
@@ -156,7 +163,9 @@ async def test_a_player_may_not(db, ready, player_client, gm_user, env):
     assert r.status_code == 403
 
 
-async def test_the_status_says_which_session_is_live(db, ready, gm_user, gm_client, env):
+async def test_the_status_says_which_session_is_live(
+    db, ready, gm_user, gm_client, env
+):
     body = (await gm_client.get(url(ready))).json()
     assert body["live_session"] is None
     await play(db, ready, gm_user, number=14)
@@ -195,7 +204,9 @@ async def test_no_map_open_is_placed_false(db, ready, gm_user, gm_client, env):
     await open_world(env, ready)
     run = await npc_run(db, ready)
     await push(gm_client, ready, "generation_result", run.id, **LIVE)
-    await finish(db, await only_command(db, ready), "actor-1", created=True, placed=False)
+    await finish(
+        db, await only_command(db, ready), "actor-1", created=True, placed=False
+    )
     q = f"/push-status?source_type=generation_result&source_id={run.id}&source_index=0"
     body = (await gm_client.get(url(ready, q))).json()
     assert body["command"]["placement"] == {
@@ -208,7 +219,15 @@ async def test_no_map_open_is_placed_false(db, ready, gm_user, gm_client, env):
 async def test_a_directory_send_has_no_placement(db, ready, gm_client):
     run = await npc_run(db, ready)
     await push(gm_client, ready, "generation_result", run.id)
-    await finish(db, await only_command(db, ready), "actor-1", created=True, placed=True, scene_id="S1", scene_name="x")
+    await finish(
+        db,
+        await only_command(db, ready),
+        "actor-1",
+        created=True,
+        placed=True,
+        scene_id="S1",
+        scene_name="x",
+    )
     q = f"/push-status?source_type=generation_result&source_id={run.id}&source_index=0"
     assert "placement" not in (await gm_client.get(url(ready, q))).json()["command"]
 
