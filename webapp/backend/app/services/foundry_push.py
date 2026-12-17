@@ -45,6 +45,7 @@ from app.models.game_system import GameSystem
 from app.models.generation_result import GenerationResult
 from app.models.lore_entry import LoreEntry
 from app.models.reference_entry import ReferenceEntry
+from app.models.session import Session, SessionStatus
 from app.models.user import User
 from app.reference import search_service
 from app.services import (
@@ -90,6 +91,12 @@ MSG_NOT_FOUND = "That couldn't be found in this campaign."
 MSG_ONLY_QUEUED = "Only something still waiting can be cancelled."
 MSG_NO_ID = "Foundry didn't say which actor it made."
 MSG_NO_ANSWER = "Foundry didn't answer. Open the world and send it again."
+
+# Where an actor goes (D384, #152): Foundry's actors list, or also onto the GM's
+# open map while a session is being played.
+TARGETS = ("directory", "active_scene")
+SCENE_ID_MAX = 64
+SCENE_NAME_MAX = 200
 
 
 def _utcnow() -> datetime:
@@ -556,6 +563,23 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat() if value else None
 
 
+def _placement(cmd: FoundryCommand) -> dict | None:
+    """Where a "Send to the live scene" token went (D384): ``{placed, scene_id,
+    scene_name}``, once the command is done. None for any other command."""
+    if cmd.status != "done" or not isinstance(cmd.payload, dict):
+        return None
+    if cmd.payload.get("place_token") is not True:
+        return None
+    result = cmd.result if isinstance(cmd.result, dict) else {}
+    if result.get("placed") is True:
+        return {
+            "placed": True,
+            "scene_id": result.get("scene_id"),
+            "scene_name": result.get("scene_name"),
+        }
+    return {"placed": False, "scene_id": None, "scene_name": None}
+
+
 def command_out(cmd: FoundryCommand, *, brief: bool = False) -> dict:
     out = {
         "id": str(cmd.id),
@@ -571,6 +595,9 @@ def command_out(cmd: FoundryCommand, *, brief: bool = False) -> dict:
             error=cmd.error,
             done_at=_iso(cmd.done_at),
         )
+        placement = _placement(cmd)
+        if placement is not None:
+            out["placement"] = placement
     return out
 
 
@@ -589,6 +616,34 @@ async def holder_connected(redis, campaign_id: uuid.UUID) -> bool:
         return await redis.get(holder_key(campaign_id)) is not None
     except RedisError:
         return False
+
+
+async def live_session(
+    db: AsyncSession, redis, campaign_id: uuid.UUID
+) -> Session | None:
+    """The campaign's session in progress, when its world is paired and a GM's
+    Foundry is connected right now (D384, #152); otherwise None. Both must hold
+    for "Send to the live scene": the session says there is a table, the holder
+    says there is a map to put a token on. The newest in-progress session
+    wins."""
+    world = (
+        await db.execute(
+            select(FoundryWorld.id).where(FoundryWorld.campaign_id == campaign_id)
+        )
+    ).scalar_one_or_none()
+    if world is None or not await holder_connected(redis, campaign_id):
+        return None
+    return (
+        await db.execute(
+            select(Session)
+            .where(
+                Session.campaign_id == campaign_id,
+                Session.status == SessionStatus.in_progress,
+            )
+            .order_by(Session.number.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
 
 
 async def publish_nudge(redis, campaign_id: uuid.UUID) -> None:
@@ -668,11 +723,18 @@ async def push_source(
     source_id: uuid.UUID,
     source_index: int = 0,
     force: bool = False,
+    target: str = "directory",
     now: datetime | None = None,
 ) -> PushResult:
     """Queue one source as an actor, or a wiki page that isn't an NPC or a
-    creature as a journal (D362). Raises :class:`PushError`."""
+    creature as a journal (D362). ``target="active_scene"`` (D384, #152) asks
+    for the actor's token on the GM's open map as well; it is refused (409)
+    unless the source is an actor, a session is being played and the world is
+    open. Raises :class:`PushError`."""
     now = now or _utcnow()
+    if target not in TARGETS:
+        raise PushError(422, MSG_CANT)
+    on_scene = target == "active_scene"
     ready = await readiness(db, campaign_id)
     if ready.world is None:
         raise PushError(409, MSG_NO_WORLD)
@@ -684,6 +746,11 @@ async def push_source(
         entry = await _lore_entry(db, ready, source_id)
     as_journal = entry is not None and not is_actor_page(entry)
     doc_type = DOC_JOURNAL if as_journal else DOC_ACTOR
+    if on_scene:
+        if as_journal:
+            raise PushError(409, MSG_CANT)
+        if await live_session(db, redis, campaign_id) is None:
+            raise PushError(409, MSG_NO_ANSWER)
 
     source: NpcSource | None = None
     if not as_journal:
@@ -727,7 +794,8 @@ async def push_source(
     document["flags"] = flags
     digest = canonical_hash(document)
 
-    if link is not None and not force and link.last_push_hash == digest:
+    # A token is new every send (D384), so "nothing changed" never holds for it.
+    if link is not None and not force and not on_scene and link.last_push_hash == digest:
         return PushResult(None, "unchanged", False)
 
     if link is not None:
@@ -741,6 +809,8 @@ async def push_source(
         payload = {"document": document}
         if not as_journal:
             payload["compendium"] = source.compendium
+    if on_scene:
+        payload["place_token"] = True
     if as_journal:
         payload["document_type"] = DOC_JOURNAL
     size = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
@@ -1079,6 +1149,20 @@ async def apply_result(
         "created": _bool(result.get("created")),
         "from_compendium": _bool(result.get("from_compendium")),
     }
+    if isinstance(cmd.payload, dict) and cmd.payload.get("place_token") is True:
+        scene_id = result.get("scene_id")
+        scene_name = result.get("scene_name")
+        if (
+            _bool(result.get("placed"))
+            and isinstance(scene_id, str)
+            and 0 < len(scene_id) <= SCENE_ID_MAX
+            and isinstance(scene_name, str)
+        ):
+            cmd.result["placed"] = True
+            cmd.result["scene_id"] = scene_id
+            cmd.result["scene_name"] = clean_text(scene_name)[:SCENE_NAME_MAX]
+        else:
+            cmd.result["placed"] = False
     if cmd.kind == "set_play":
         await _ledger_result(db, cmd, True, result, now)
         return cmd  # play state is not a document: it makes and moves no link

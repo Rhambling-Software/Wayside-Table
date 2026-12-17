@@ -183,6 +183,9 @@ class PushRequest(BaseModel):
     #: Send even though nothing changed since the last send (the actor may have
     #: been deleted in Foundry). Optional; the button's "Send again".
     force: bool = False
+    #: ``active_scene`` (D384, #152) also puts a hidden token on the GM's open
+    #: map; only while a session is being played and the world is open.
+    target: Literal["directory", "active_scene"] = "directory"
 
 
 @router.post("/campaigns/{campaign_id}/foundry/push", status_code=202)
@@ -205,6 +208,7 @@ async def push_to_foundry(
             source_id=body.source_id,
             source_index=body.source_index,
             force=body.force,
+            target=body.target,
         )
     except foundry_push.PushError as err:
         raise HTTPException(status_code=err.status_code, detail=err.detail)

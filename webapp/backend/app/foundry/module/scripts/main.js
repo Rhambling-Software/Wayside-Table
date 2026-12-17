@@ -448,6 +448,23 @@ Hooks.once("ready", () => {
       await scene.view();
       return true;
     },
+    // Send to the live scene (D384, #152): the map this GM is looking at, never
+    // one made active. CHECK: canvas.scene (v13/v14), game.scenes.viewed as the fallback.
+    viewedScene: () => canvas?.scene ?? game.scenes?.viewed ?? null,
+    // A hidden Token from the actor's prototype, centred on (x, y). CHECK:
+    // Actor#getTokenDocument(data) and Scene#createEmbeddedDocuments("Token"),
+    // scene.grid.size for the cell size in v13/v14.
+    placeToken: async (scene, actor, { x, y, hidden, flags }) => {
+      const made = await actor.getTokenDocument({ hidden, flags });
+      const data = made.toObject();
+      delete data._id;
+      const cell = scene.grid?.size ?? scene.dimensions?.size ?? 100;
+      data.x = Math.round(x - ((data.width ?? 1) * cell) / 2);
+      data.y = Math.round(y - ((data.height ?? 1) * cell) / 2);
+      data.hidden = hidden;
+      const [token] = await scene.createEmbeddedDocuments("Token", [data]);
+      return token;
+    },
     // CHECK: JournalEntry.create(data) with pages, ownership and a folder id.
     createJournal: (data) => JournalEntry.create(data),
     updateJournal: (journal, patch) => journal.update(patch),

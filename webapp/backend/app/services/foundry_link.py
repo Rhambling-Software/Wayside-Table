@@ -223,6 +223,11 @@ def _parse_holder(raw: Any) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+async def _live_session(db: AsyncSession, redis, campaign_id: uuid.UUID) -> dict | None:
+    live = await foundry_push.live_session(db, redis, campaign_id)
+    return {"number": live.number} if live is not None else None
+
+
 async def build_status(
     db: AsyncSession, redis, campaign_id: uuid.UUID, *, can_unpair: bool
 ) -> dict:
@@ -301,6 +306,9 @@ async def build_status(
             "standby": standby,
         },
         "gms": gms,
+        # "Send to the live scene" (D384, #152): set only while a session is
+        # being played and a GM's Foundry is connected.
+        "live_session": await _live_session(db, redis, campaign_id),
         "module": {"manifest_url": manifest_url(), "version": APP_VERSION},
         "can_unpair": can_unpair,
         **await foundry_push.status_extras(db, campaign_id),

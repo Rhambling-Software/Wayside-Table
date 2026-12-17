@@ -165,6 +165,11 @@ function checkJournalDocument(doc) {
  *   journalFolder()           the id of the "Quest Board" JournalEntry folder,
  *                             made on first use
  *   cleanHtml(html)           Foundry's own HTML cleaning, when the core has it
+ * Send to the live scene (D384, #152), optional; without them a command that
+ * asks for a token only creates or updates the actor and reports `placed: false`:
+ *   viewedScene()             the Scene this GM is looking at (canvas.scene), or null
+ *   placeToken(scene, actor, data)  makes a Token of the actor's prototype on the
+ *                             scene, `data` = { x, y, hidden, flags }; returns it
  * Wiki-page journals (#13) also use journals(), journalFolder(), createJournal,
  * updateJournal and cleanHtml, and:
  *   createPage(journal, data)  adds a text page to a journal
@@ -372,9 +377,50 @@ export function createApplier(deps) {
     return { document_id: sceneId };
   }
 
+  /** Where a scene's middle is, in canvas pixels: the scene rectangle inside its
+   *  padding (`dimensions`), or its width and height when those are all it has. */
+  function centreOf(scene) {
+    const d = scene?.dimensions;
+    if (isObj(d) && [d.sceneX, d.sceneY, d.sceneWidth, d.sceneHeight].every(isNum)) {
+      return { x: Math.round(d.sceneX + d.sceneWidth / 2), y: Math.round(d.sceneY + d.sceneHeight / 2) };
+    }
+    if (isNum(scene?.width) && isNum(scene?.height)) {
+      return { x: Math.round(scene.width / 2), y: Math.round(scene.height / 2) };
+    }
+    return null;
+  }
+  const tokensOf = (scene) => Array.from(scene?.tokens?.contents ?? scene?.tokens ?? []);
+
+  /**
+   * Put the actor's token, hidden, in the middle of the scene this GM is
+   * viewing (D384). A new token on every send; the one exception is a retry of
+   * the same command, found by its command flag, which never adds a second.
+   * Never activates the scene and never moves a player. Returns the extra
+   * result fields: { placed, scene_id, scene_name }, or { placed: false } with
+   * no scene viewed.
+   */
+  async function placeOnScene(id, actor) {
+    const scene = typeof deps.viewedScene === "function" ? deps.viewedScene() : null;
+    if (!scene || typeof deps.placeToken !== "function") return { placed: false };
+    const here = { placed: true, scene_id: String(scene.id), scene_name: String(scene.name ?? "").slice(0, 200) };
+    if (tokensOf(scene).some((t) => qbFlags(t)?.command === id)) return here;
+    const centre = centreOf(scene);
+    if (!centre) throw new Refused("foundry_error", "The scene has no size to put a token in.");
+    await deps.placeToken(scene, actor, { x: centre.x, y: centre.y, hidden: true, flags: { [FLAG_SCOPE]: { command: id } } });
+    return here;
+  }
+
   async function run(id, kind, payload) {
     if (!isObj(payload)) throw new Refused("invalid", "The command has no payload.");
     if (kind === VIEW_KIND) return runView(payload);
+    const out = await runActor(id, kind, payload);
+    if (payload.place_token !== true || !(kind === "create_actor" || kind === "update_actor")) return out;
+    const actor = getActor(out.document_id);
+    if (!actor) return { ...out, placed: false };
+    return { ...out, ...(await placeOnScene(id, actor)) };
+  }
+
+  async function runActor(id, kind, payload) {
     if (CHARACTER_KINDS.includes(kind)) {
       // Character sheets (#1249) are applied by their own module, which is
       // handed the same dependencies; without it the kind is refused.
