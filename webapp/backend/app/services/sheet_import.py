@@ -114,7 +114,7 @@ NOT_PF2E = (
     "Converting a sheet into another system is planned, not here yet."
 )
 #: The systems whose character definition reads a Foundry build projection.
-FOUNDRY_SYSTEMS = frozenset({"pf2e", "dnd5e"})
+FOUNDRY_SYSTEMS = frozenset({"pf2e", "dnd5e", "honeyheist"})
 NOT_A_PC = "Only a player character's page takes a Pathbuilder character."
 NOT_ALLOWED = "Only a GM or the character's player can import a character."
 REPLACE_FIRST = (

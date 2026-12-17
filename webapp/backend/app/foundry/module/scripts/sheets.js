@@ -12,6 +12,7 @@
 import { Refused, FLAG_SCOPE, imgAllowed } from "./apply.js";
 import { checkSpec } from "./character.js";
 import { createDnd5eApplier } from "./sheets5e.js";
+import { createHoneyHeistApplier } from "./sheetsHoneyHeist.js";
 import { checkLedger, createLedger } from "./ledger.js";
 
 const ID_RE = /^[A-Za-z0-9]{1,64}$/;
@@ -532,6 +533,8 @@ export function createCharacterApplier(deps) {
   // A dnd5e character (#1399) has its own applier: no prompts to answer, but
   // features and hit points to grant by hand.
   let dnd5e = null;
+  // A Honey Heist character (#1528): plain values and a biography, no items.
+  let honeyheist = null;
 
   return {
     async run(id, kind, payload) {
@@ -540,6 +543,10 @@ export function createCharacterApplier(deps) {
       if (payload?.system === "dnd5e") {
         dnd5e ??= createDnd5eApplier(deps);
         return dnd5e.run(id, kind, payload);
+      }
+      if (payload?.system === "honeyheist") {
+        honeyheist ??= createHoneyHeistApplier(deps);
+        return honeyheist.run(id, kind, payload);
       }
       if (payload?.system !== undefined && payload.system !== "pf2e") throw new Refused("not_allowed", "That game system's characters are not supported.");
       return kind === "create_character" ? create(id, payload) : update(id, payload);

@@ -19,6 +19,7 @@ export const BUILD_QUIET_MS = 30_000;
 export const PLAY_FRAME_BYTES = 16 * 1024;
 export const BUILD_FRAME_BYTES = 48 * 1024;
 export const STRING_MAX = 200;
+export const STRING_CAP = 16000;
 export const DEEP_DEPTH = 5;
 export const DEEP_KEYS = 60;
 export const DEEP_ITEMS = 200;
@@ -44,7 +45,9 @@ function checkPaths(list) {
   const out = [];
   for (const f of list) {
     if (!isObj(f) || typeof f.path !== "string" || !PATH_RE.test(f.path)) return null;
-    out.push({ path: f.path, deep: f.deep === true });
+    // `max`: a longer cut for one text path (Honey Heist's biography, #1528).
+    const max = Number.isInteger(f.max) && f.max > 0 && f.max <= STRING_CAP ? f.max : undefined;
+    out.push({ path: f.path, deep: f.deep === true, max });
   }
   return out;
 }
@@ -92,12 +95,12 @@ function setNested(target, path, value) {
 /** The picked paths of *doc*, as a nested object of the same shape. */
 export function pick(doc, fields, getProperty) {
   const out = {};
-  for (const { path, deep } of fields) {
+  for (const { path, deep, max } of fields) {
     let v;
     try { v = getProperty(doc, path); } catch { continue; }
     if (v === undefined) continue;
     if (!deep && (v !== null && typeof v === "object")) continue;
-    const c = cleanDeep(v);
+    const c = typeof v === "string" && max ? { keep: true, value: v.slice(0, max) } : cleanDeep(v);
     if (c.keep) setNested(out, path, c.value);
   }
   return out;
@@ -122,7 +125,7 @@ export function readActor(actor, spec, getProperty) {
 const PLAY_KEYS = ["attributes", "resources", "spells"];
 // "currency": a dnd5e character's coins (#1464) travel in the build report,
 // for the party ledger; they are never part of the build itself.
-const BUILD_KEYS = ["details", "build", "skills", "abilities", "traits", "saves", "perception", "proficiencies", "tools", "currency"];
+const BUILD_KEYS = ["details", "build", "skills", "abilities", "traits", "saves", "perception", "proficiencies", "tools", "currency", "biography", "stats", "descriptor", "bear-type", "role", "hat", "hat2a", "hat2b", "disguise"];
 
 /** What an `updateActor` change touches: { play, build }. */
 export function classifyChange(change) {

@@ -1156,6 +1156,10 @@ def summary_out(summary: MemberSummary | None) -> dict | None:
         out["hp"] = {"value": summary.hp[0], "max": summary.hp[1]}
     if summary.ac is not None:
         out["ac"] = summary.ac
+    if summary.bear is not None:
+        out["bear"] = summary.bear
+    if summary.criminal is not None:
+        out["criminal"] = summary.criminal
     return out
 
 

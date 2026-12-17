@@ -45,6 +45,7 @@ from app import redis_pool
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.foundry import FoundryToken, FoundryWorld
 from app.models.user import User
+from app.foundry.adapters import foundry_system_id
 from app.services import foundry_members, foundry_play, foundry_push, foundry_sheets
 from app.version import APP_VERSION
 
@@ -1222,7 +1223,7 @@ class FoundrySession:
                 ready.world is None
                 or ready.mismatch
                 or foundry_sheets.module_for(ready.system_key) is None
-                or ready.world.system_id != ready.system_key
+                or ready.world.system_id != foundry_system_id(ready.system_key)
                 or not foundry_sheets.module_ok(
                     ready.world.module_version, ready.system_key
                 )
@@ -1269,7 +1270,7 @@ class FoundrySession:
                 or ready.world.id != tok.world_id
                 or ready.mismatch
                 or foundry_sheets.module_for(ready.system_key) is None
-                or ready.world.system_id != ready.system_key
+                or ready.world.system_id != foundry_system_id(ready.system_key)
             ):
                 return None
             now = self._now()

@@ -34,7 +34,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.enqueue import off_loop
-from app.foundry.adapters import dnd5e_character, pf2e_character
+from app.foundry.adapters import dnd5e_character, honeyheist_character, pf2e_character
 from app.foundry.adapters import pf2e_character as C
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.campaign_character import CampaignCharacter
@@ -59,11 +59,21 @@ logger = logging.getLogger(__name__)
 CHARACTER_MIN_MODULE = "5.0.0-rc3"
 #: The first that applies a dnd5e character (#1399).
 DND5E_MIN_MODULE = "5.1.0-rc1"
+#: The first that applies a Honey Heist character (#1528).
+HONEYHEIST_MIN_MODULE = "5.3.0-rc1"
 
 #: The character map of each system Foundry sheets support (#1399): the same
 #: public names in each, picked by the campaign's system.
-MODULES = {"pf2e": pf2e_character, "dnd5e": dnd5e_character}
-MIN_MODULE = {"pf2e": CHARACTER_MIN_MODULE, "dnd5e": DND5E_MIN_MODULE}
+MODULES = {
+    "pf2e": pf2e_character,
+    "dnd5e": dnd5e_character,
+    "honeyheist": honeyheist_character,
+}
+MIN_MODULE = {
+    "pf2e": CHARACTER_MIN_MODULE,
+    "dnd5e": DND5E_MIN_MODULE,
+    "honeyheist": HONEYHEIST_MIN_MODULE,
+}
 
 SOURCE_TYPE = "character_sheet"
 BUILD_INDEX = 0
@@ -86,9 +96,7 @@ MAX_WATCHED = 20
 MAX_PLAY_ACTORS = 20
 
 MSG_NO_WORLD = "Pair a Foundry world in Settings first."
-MSG_NOT_PF2E = (
-    "Foundry sheets are currently only supported for Pathfinder 2e and D&D 5e."
-)
+MSG_NOT_PF2E = "Foundry sheets are currently only supported for Pathfinder 2e, D&D 5e and Honey Heist."
 MSG_OLD_MODULE = "Update the Quest Board module in Foundry to send characters."
 MSG_CHOOSE = "Choose first: which one is right, Quest Board's sheet or Foundry's?"
 MSG_CHOSEN = "That choice is made already."
@@ -1026,6 +1034,11 @@ def _report(
             levels = [lv for lv in note.get("levels") or [] if isinstance(lv, int)]
             if levels:
                 lines.append({"kind": "hp_average", "levels": levels[:20]})
+        # Honey Heist (#1528): a hat Foundry has no key for stays in Quest Board.
+        if isinstance(note, dict) and note.get("kind") == "hat_not_sent":
+            hat = " ".join(str(note.get("text") or "").split())[:100]
+            if hat:
+                lines.append({"kind": "hat_not_sent", "text": hat})
     return lines[:40]
 
 

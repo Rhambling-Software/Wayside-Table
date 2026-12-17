@@ -1585,6 +1585,12 @@ describe("Members · Foundry characters (#8)", () => {
     expect(await screen.findByText("Foundry: Level 3 · AC 17 · refreshed 5 minutes ago")).toBeInTheDocument();
   });
 
+  it("prints a Honey Heist bear's two stats", async () => {
+    api.fetchMembers.mockResolvedValue(withFoundry({ ...FOUNDRY, summary: { bear: 4, criminal: 2 } }));
+    renderPage();
+    expect(await screen.findByText("Foundry: Bear 4 · Criminal 2 · refreshed 5 minutes ago")).toBeInTheDocument();
+  });
+
   it("says so when the actor is not in the world", async () => {
     api.fetchMembers.mockResolvedValue(withFoundry({ ...FOUNDRY, in_world: false }));
     renderPage();

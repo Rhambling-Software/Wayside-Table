@@ -242,6 +242,15 @@ test("D&D lines read as a person would say them", () => {
   expect(noteText("kept:species")).toBe(SAYS.notes.kept("species"));
 });
 
+test("a Honey Heist hat Foundry has no key for is said, and the diff reads in the sheet's words", async () => {
+  ask({ state: "linked", can_send: true, connected: true, report: [{ kind: "hat_not_sent", text: "A flat cap" }] });
+  draw();
+  expect(await screen.findByText(SAYS.hatNotSent("A flat cap"))).toBeInTheDocument();
+  expect(lineText({ kind: "value", path: "kind", from: "Grizzly", to: "Honey badger" })).toBe("Kind of bear: Grizzly → Honey badger");
+  expect(lineText({ kind: "value", path: "role", from: "Muscle", to: "Face" })).toBe("Role in the heist: Muscle → Face");
+  expect(lineText({ kind: "value", path: "bear", from: 3, to: 5 })).toBe("Bear: 3 → 5");
+});
+
 test("a send waiting while the world is open doesn't say it waits for a GM", async () => {
   ask({ state: "linked", can_send: true, connected: true, waiting: true });
   draw();
