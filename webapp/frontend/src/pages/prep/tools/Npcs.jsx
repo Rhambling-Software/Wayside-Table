@@ -14,7 +14,7 @@ import { createLoreEntry } from "../../../api/campaigns.js";
 import { draftSheetBlock, fetchCampaignSheetDefinitions } from "../../../api/sheets.js";
 import { triggerWorkbenchPrefetch } from "../../../api/workbench.js";
 import { SAVE_WITH_A_BLOCK } from "../../../vocabulary.js";
-import SendToFoundry, { useFoundryReady } from "../../../components/SendToFoundry.jsx";
+import SendToFoundry, { useFoundryRead } from "../../../components/SendToFoundry.jsx";
 import { ArticlePicker } from "./ArticlePicker.jsx";
 import { RunState, ToolChips } from "./bits.jsx";
 import { Failed, ResultActions } from "./ResultActions.jsx";
@@ -127,7 +127,7 @@ function InstantNpc({ initialRun }) {
   }, [campaignId]);
 
   // Asked once for the drawer, not for each NPC drawn in it.
-  const foundryReady = useFoundryReady(campaignId);
+  const foundry = useFoundryRead(campaignId);
 
   const n = run.output ?? {};
   const drawn = run.status === "done" && n.name;
@@ -184,7 +184,8 @@ function InstantNpc({ initialRun }) {
             sourceIndex={0}
             name={n.name}
             conjured
-            ready={foundryReady}
+            ready={foundry.ready}
+            live={foundry.live}
           />
         )}
         <Button

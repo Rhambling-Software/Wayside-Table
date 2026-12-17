@@ -24,6 +24,13 @@
  * since the last send; Send again sends `force`). A source already sent reads
  * "Send again", and its done reads "Updated in Foundry".
  *
+ * **The live scene (#152, #154, D384).** While the campaign has a session in
+ * progress and a GM's Foundry is connected (the server's `live_session`), an
+ * actor send (not a journal) reads "Send to the live scene": the token goes,
+ * hidden from the players, on the map the GM has open. "To Foundry’s actors
+ * instead" does the ordinary send. Its done line names the map, or says Foundry
+ * had no map open and the NPC went to the actors.
+ *
  * The wording is in `SAYS`, in one place, because it is proposed (Wording
  * Review part "ad") and a change is a one-line swap.
  */
@@ -50,6 +57,10 @@ export const SAYS = {
   retry: "Try again",
   unchanged: "Already in Foundry, unchanged.",
   conjured: "A name and notes only: conjured NPCs have no stat block.",
+  liveButton: "Send to the live scene",
+  liveSub: (n) => `Session ${n} is being played`,
+  instead: "To Foundry’s actors instead",
+  noMap: (name) => `Foundry had no map open, so ${name} went to Foundry’s actors.`,
   noAttacks:
     "Sent without its attacks, actions and spells: this world’s compendium doesn’t have it.",
 };
@@ -68,23 +79,40 @@ const OPEN = new Set(["queued", "sent"]);
  * paired world (`can_send_journal`), not an adapter or a matching system.
  */
 export function useFoundryReady(campaignId, enabled = true, journal = false) {
-  const [seen, setSeen] = useState({ id: null, ready: null });
+  return useFoundryRead(campaignId, enabled, journal).ready;
+}
+
+/**
+ * `useFoundryReady`'s answer and the live session's: `{ready, live}`. `live` is
+ * the session number while a session is being played and a GM's Foundry is
+ * connected (the server's `live_session`), else `null`. A caller with several
+ * buttons reads this once and passes both down.
+ */
+export function useFoundryRead(campaignId, enabled = true, journal = false) {
+  const [seen, setSeen] = useState({ id: null, ready: null, live: null });
   useEffect(() => {
     if (!enabled || !campaignId) return undefined;
     const ctrl = new AbortController();
     fetchFoundry(campaignId, { signal: ctrl.signal })
-      .then((s) => setSeen({ id: campaignId, ready: (journal ? s?.can_send_journal : s?.can_send) === true }))
+      .then((s) => {
+        const number = s?.live_session?.number;
+        setSeen({
+          id: campaignId,
+          ready: (journal ? s?.can_send_journal : s?.can_send) === true,
+          live: Number.isInteger(number) ? number : null,
+        });
+      })
       .catch((err) => {
-        if (err?.name !== "AbortError") setSeen({ id: campaignId, ready: false });
+        if (err?.name !== "AbortError") setSeen({ id: campaignId, ready: false, live: null });
       });
     return () => ctrl.abort();
   }, [campaignId, enabled, journal]);
-  return seen.id === campaignId ? seen.ready : null;
+  return seen.id === campaignId ? { ready: seen.ready, live: seen.live } : { ready: null, live: null };
 }
 
-function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured, journal }) {
+function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured, journal, live }) {
   // phase: loading | idle | sending | done | waiting | failed | unchanged
-  const [s, setS] = useState({ phase: "loading", linked: false, kind: null, error: null, warning: null });
+  const [s, setS] = useState({ phase: "loading", linked: false, kind: null, error: null, warning: null, placement: null, target: null, label: null });
   const alive = useRef(true);
   const timer = useRef(null);
 
@@ -108,7 +136,7 @@ function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured,
       if (!alive.current) return;
       const cmd = read?.command;
       if (cmd?.status === "done") {
-        setS((p) => ({ ...p, phase: "done", linked: true, kind: cmd.kind, error: null }));
+        setS((p) => ({ ...p, phase: "done", linked: true, kind: cmd.kind, error: null, placement: cmd.placement ?? null, label: cmd.label ?? p.label }));
       } else if (cmd?.status === "failed") {
         setS((p) => ({ ...p, phase: "failed", kind: cmd.kind, error: cmd.error ?? "" }));
       } else if (waited + POLL_MS >= POLL_FOR_MS) {
@@ -125,7 +153,15 @@ function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured,
     fetchPushStatus(campaignId, source, { signal: ctrl.signal })
       .then((read) => {
         const cmd = read?.command;
-        const base = { linked: Boolean(read?.linked), kind: cmd?.kind ?? null, error: null, warning: null };
+        const base = {
+          linked: Boolean(read?.linked),
+          kind: cmd?.kind ?? null,
+          error: null,
+          warning: null,
+          placement: cmd?.status === "done" ? (cmd.placement ?? null) : null,
+          target: null,
+          label: cmd?.label ?? null,
+        };
         if (cmd && OPEN.has(cmd.status)) {
           setS({ ...base, phase: "sending" });
           poll();
@@ -145,12 +181,13 @@ function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const send = async ({ force = false } = {}) => {
+  const send = async ({ force = false, target = "directory" } = {}) => {
     stop();
-    setS((p) => ({ ...p, phase: "sending", error: null, warning: null }));
+    setS((p) => ({ ...p, phase: "sending", error: null, warning: null, placement: null, target }));
     try {
       const body = { source_type: sourceType, source_id: sourceId, source_index: sourceIndex };
       if (force) body.force = true;
+      if (target === "active_scene") body.target = target;
       const res = await pushToFoundry(campaignId, body);
       if (!alive.current) return;
       const warning = res?.warning ? String(res.warning) : null;
@@ -178,8 +215,17 @@ function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured,
         ? JOURNAL_DONE
         : SAYS.done;
   const showButton = phase === "idle" || phase === "sending" || phase === "done" || phase === "unchanged";
+  // The live form (D384): only for an actor, and only while the table is playing.
+  const inLive = live != null && !journal;
   const again = linked || phase === "unchanged";
-  const label = again ? SAYS.again : SAYS.button;
+  const label = inLive && phase === "idle" ? SAYS.liveButton : again ? SAYS.again : SAYS.button;
+  const placement = s.placement;
+  // The button sends where the last send went: a new token each time, or the
+  // actors again after "instead". A first press in the live form is the scene.
+  const lastTarget = s.target ?? (placement ? "active_scene" : null);
+  const pressTarget = inLive ? (phase === "unchanged" ? "directory" : (lastTarget ?? "active_scene")) : "directory";
+  // A retry repeats what failed, while the table is still live.
+  const retryTarget = inLive && s.target === "active_scene" ? "active_scene" : "directory";
 
   return (
     <div className="sendf">
@@ -192,14 +238,35 @@ function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured,
             // then says which one, for screens with several (render check).
             phase === "sending" ? undefined : who ? `${label}:${who}` : undefined
           }
-          onClick={() => send({ force: phase === "unchanged" })}
+          onClick={() => send({ force: phase === "unchanged", target: pressTarget })}
         >
+          {inLive && phase !== "sending" && (
+            <>
+              <Icon name="reveal" />{" "}
+            </>
+          )}
           {phase === "sending" ? SAYS.sending : label}
         </Button>
       )}
-      {!linked && phase === "idle" && <span className="sendf__sub">{journal ? SAYS.subJournal : SAYS.sub}</span>}
+      {showButton && inLive && <span className="sendf__sub">{SAYS.liveSub(live)}</span>}
+      {!inLive && !linked && phase === "idle" && <span className="sendf__sub">{journal ? SAYS.subJournal : SAYS.sub}</span>}
+      {inLive && phase === "idle" && (
+        <button type="button" className="linkish sendf__instead" onClick={() => send({ target: "directory" })}>
+          {SAYS.instead}
+        </button>
+      )}
       <div className="sendf__state" role="status">
-        {phase === "done" && (
+        {phase === "done" && placement?.placed === true && (
+          <span>
+            <Icon name="good" /> On <b>{placement.scene_name}</b>, hidden from the players
+          </span>
+        )}
+        {phase === "done" && placement?.placed === false && (
+          <span>
+            <Icon name="warning" /> {SAYS.noMap(name || s.label)}
+          </span>
+        )}
+        {phase === "done" && !placement && (
           <span>
             <Icon name="good" /> {doneSays}
           </span>
@@ -218,7 +285,7 @@ function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured,
             type="button"
             className="linkish sendf__retry"
             aria-label={who ? `${SAYS.retry}:${who}` : undefined}
-            onClick={() => send()}
+            onClick={() => send({ target: retryTarget })}
           >
             {SAYS.retry}
           </button>
@@ -244,10 +311,12 @@ function Sender({ campaignId, sourceType, sourceId, sourceIndex, name, conjured,
  * @param {boolean} [props.journal] the thing is a wiki page that goes as a journal, not an actor
  * @param {boolean} [props.conjured] adds the "name and notes only" line
  * @param {boolean|null} [props.ready] the answer of `useFoundryReady`, when the caller asked once for several buttons
+ * @param {number|null} [props.live] the live session's number from `useFoundryRead`, passed with `ready`
  */
-export default function SendToFoundry({ campaignId, sourceType, sourceId, sourceIndex = 0, name, conjured = false, journal = false, ready }) {
-  const own = useFoundryReady(campaignId, ready === undefined, journal);
-  const can = ready === undefined ? own : ready;
+export default function SendToFoundry({ campaignId, sourceType, sourceId, sourceIndex = 0, name, conjured = false, journal = false, ready, live: liveIn = null }) {
+  const own = useFoundryRead(campaignId, ready === undefined, journal);
+  const can = ready === undefined ? own.ready : ready;
+  const live = ready === undefined ? own.live : liveIn;
   if (!can || !sourceId) return null;
   return (
     <Sender
@@ -259,6 +328,7 @@ export default function SendToFoundry({ campaignId, sourceType, sourceId, source
       name={name}
       conjured={conjured}
       journal={journal}
+      live={live}
     />
   );
 }

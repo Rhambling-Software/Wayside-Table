@@ -339,3 +339,146 @@ describe("SendToFoundry · its lines", () => {
     expect(screen.getByRole("button", { name: "Send to Foundry: Wenna Stroud" })).toBeInTheDocument();
   });
 });
+
+describe("SendToFoundry · the live scene (#152, #154, D384)", () => {
+  const LIVE_STATUS = { ...PAIRED, live_session: { number: 14 } };
+  const liveButton = (name = "Send to the live scene: Aldous Pellow") => screen.getByRole("button", { name });
+  const placedCommand = (over = {}) =>
+    command({ kind: "create_actor", status: "done", placement: { placed: true, scene_id: "S1", scene_name: "Coast road — fog" }, ...over });
+
+  it("reads Send to the live scene, with the session and the other choice, while a session is played and Foundry is open", async () => {
+    api.fetchFoundry.mockResolvedValue(LIVE_STATUS);
+    setup();
+    await settle();
+    expect(liveButton()).toHaveTextContent(SAYS.liveButton);
+    expect(SAYS.liveButton).toBe("Send to the live scene");
+    expect(screen.getByText("Session 14 is being played")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "To Foundry’s actors instead" })).toBeInTheDocument();
+    expect(screen.queryByText(SAYS.sub)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["no session is in progress, or Foundry is not open", PAIRED],
+    ["the status says no live session", { ...PAIRED, live_session: null }],
+  ])("is the ordinary button when %s", async (_why, status) => {
+    api.fetchFoundry.mockResolvedValue(status);
+    setup();
+    await settle();
+    expect(sendButton()).toHaveTextContent(SAYS.button);
+    expect(screen.getByText(SAYS.sub)).toBeInTheDocument();
+    expect(screen.queryByText(/is being played/)).not.toBeInTheDocument();
+    expect(screen.queryByText(SAYS.instead)).not.toBeInTheDocument();
+  });
+
+  it("is the ordinary journal button for a journal, even in a live session", async () => {
+    api.fetchFoundry.mockResolvedValue(LIVE_STATUS);
+    setup({ journal: true });
+    await settle();
+    expect(screen.getByRole("button", { name: "Send to Foundry: Aldous Pellow" })).toBeInTheDocument();
+    expect(screen.getByText(SAYS.subJournal)).toBeInTheDocument();
+    expect(screen.queryByText(/is being played/)).not.toBeInTheDocument();
+    await click(sendButton());
+    expect(api.pushToFoundry.mock.calls[0][1].target).toBeUndefined();
+  });
+
+  it("takes the live answer from a caller that asked once", async () => {
+    setup({ ready: true, live: 3 });
+    await settle();
+    expect(api.fetchFoundry).not.toHaveBeenCalled();
+    expect(screen.getByText("Session 3 is being played")).toBeInTheDocument();
+    expect(liveButton()).toBeInTheDocument();
+  });
+
+  it("sends to the active scene, and the button reads Send again with the sub-line kept", async () => {
+    api.fetchFoundry.mockResolvedValue(LIVE_STATUS);
+    setup();
+    await settle();
+    await click(liveButton());
+    expect(api.pushToFoundry).toHaveBeenCalledWith(CAMPAIGN, {
+      source_type: "lore_entry",
+      source_id: "e1",
+      source_index: 0,
+      target: "active_scene",
+    });
+    api.fetchPushStatus.mockResolvedValue(standing({ linked: true, command: placedCommand() }));
+    await tick(POLL_MS);
+    expect(screen.getByRole("button", { name: "Send again: Aldous Pellow" })).toHaveTextContent(SAYS.again);
+    expect(screen.getByText("Session 14 is being played")).toBeInTheDocument();
+    expect(screen.queryByText(SAYS.instead)).not.toBeInTheDocument();
+  });
+
+  it("says which map, in bold, and that the players cannot see it", async () => {
+    api.fetchFoundry.mockResolvedValue(LIVE_STATUS);
+    setup();
+    await settle();
+    await click(liveButton());
+    api.fetchPushStatus.mockResolvedValue(standing({ linked: true, command: placedCommand() }));
+    await tick(POLL_MS);
+    const line = screen.getByRole("status");
+    expect(line).toHaveTextContent("On Coast road — fog, hidden from the players");
+    expect(line.querySelector("b")).toHaveTextContent("Coast road — fog");
+  });
+
+  it("says Foundry had no map open, and that the NPC went to the actors", async () => {
+    api.fetchFoundry.mockResolvedValue(LIVE_STATUS);
+    setup({ name: "Odile Marsh" });
+    await settle();
+    await click(liveButton("Send to the live scene: Odile Marsh"));
+    api.fetchPushStatus.mockResolvedValue(
+      standing({
+        linked: true,
+        command: placedCommand({ placement: { placed: false, scene_id: null, scene_name: null } }),
+      }),
+    );
+    await tick(POLL_MS);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Foundry had no map open, so Odile Marsh went to Foundry’s actors.",
+    );
+    expect(screen.getByRole("button", { name: "Send again: Odile Marsh" })).toBeInTheDocument();
+  });
+
+  it("sends again to the scene: a new token each time", async () => {
+    api.fetchFoundry.mockResolvedValue(LIVE_STATUS);
+    setup();
+    await settle();
+    await click(liveButton());
+    api.fetchPushStatus.mockResolvedValue(standing({ linked: true, command: placedCommand() }));
+    await tick(POLL_MS);
+    await click(screen.getByRole("button", { name: "Send again: Aldous Pellow" }));
+    expect(api.pushToFoundry).toHaveBeenCalledTimes(2);
+    expect(api.pushToFoundry.mock.calls[1][1].target).toBe("active_scene");
+    expect(api.pushToFoundry.mock.calls[1][1].force).toBeUndefined();
+  });
+
+  it("To Foundry’s actors instead does the ordinary send, with no target", async () => {
+    api.fetchFoundry.mockResolvedValue(LIVE_STATUS);
+    setup();
+    await settle();
+    await click(screen.getByRole("button", { name: SAYS.instead }));
+    expect(api.pushToFoundry).toHaveBeenCalledTimes(1);
+    expect(api.pushToFoundry.mock.calls[0][1]).toEqual({ source_type: "lore_entry", source_id: "e1", source_index: 0 });
+    api.fetchPushStatus.mockResolvedValue(standing({ linked: true, command: command({ status: "done" }) }));
+    await tick(POLL_MS);
+    expect(screen.getByRole("status")).toHaveTextContent("In Foundry");
+    expect(screen.getByText("Session 14 is being played")).toBeInTheDocument();
+  });
+
+  it("a refusal reads as a failure, and Try again asks for the scene again", async () => {
+    api.fetchFoundry.mockResolvedValue(LIVE_STATUS);
+    api.pushToFoundry.mockRejectedValueOnce(new Error("Foundry didn't answer. Open the world and send it again."));
+    setup();
+    await settle();
+    await click(liveButton());
+    expect(screen.getByRole("alert")).toHaveTextContent("Foundry didn't answer");
+    await click(screen.getByRole("button", { name: "Try again: Aldous Pellow" }));
+    expect(api.pushToFoundry.mock.calls[1][1].target).toBe("active_scene");
+  });
+
+  it("an earlier scene send is read back after a reload", async () => {
+    api.fetchFoundry.mockResolvedValue(LIVE_STATUS);
+    api.fetchPushStatus.mockResolvedValue(standing({ linked: true, command: placedCommand() }));
+    setup();
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("On Coast road — fog, hidden from the players");
+  });
+});

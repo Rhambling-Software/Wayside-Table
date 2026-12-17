@@ -48,3 +48,10 @@
   min-height: 24px;
   min-width: 24px;
 }
+
+/* The other choice under "Send to the live scene" (D384). */
+.sendf__instead {
+  font-size: var(--step--1);
+  min-height: 24px;
+  min-width: 24px;
+}
