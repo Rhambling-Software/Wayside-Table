@@ -16,6 +16,7 @@ import * as shelfApi from "../../api/shelf.js";
 import * as sessionsApi from "../../api/sessions.js";
 import * as campaignsApi from "../../api/campaigns.js";
 import * as scenesApi from "../../api/scenes.js";
+import * as mapsApi from "../../api/sceneMaps.js";
 import * as searchApi from "../../api/search.js";
 import { ApiError } from "../../api/client.js";
 
@@ -55,6 +56,13 @@ vi.mock("../../api/scenes.js", () => ({
   updateScene: vi.fn(),
   deleteScene: vi.fn(),
   restoreScene: vi.fn(),
+}));
+vi.mock("../../api/sceneMaps.js", () => ({
+  fetchFoundryMaps: vi.fn(),
+  pairSceneMap: vi.fn(),
+  unpairSceneMap: vi.fn(),
+  fetchSceneOffer: vi.fn(),
+  viewSceneInFoundry: vi.fn(),
 }));
 vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn(() => Promise.resolve({ items: [] })) }));
 vi.mock("../../api/contentPacks.js", () => ({ fetchReferenceEntry: vi.fn() }));
@@ -163,6 +171,10 @@ beforeEach(() => {
   campaignsApi.fetchCampaignLive.mockResolvedValue({ session: null, recording: { state: "none" } });
   searchApi.searchCampaign.mockResolvedValue({ items: [] });
   sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
+  // No Foundry world is open unless a test says so (#689, D36).
+  mapsApi.fetchFoundryMaps.mockResolvedValue({ connected: false, world: null, maps: [] });
+  mapsApi.fetchSceneOffer.mockResolvedValue({ offer: null });
+  mapsApi.viewSceneInFoundry.mockResolvedValue({ queued: false });
 });
 
 /* ── The cards ─────────────────────────────────────────────────────────── */
@@ -543,7 +555,7 @@ describe("the scenes panel", () => {
     return screen.getByRole("dialog", { name: "Scenes in this campaign" });
   };
 
-  it("lists the campaign's scenes with tonight's cards, an empty one as empty, and no Foundry map (D113)", async () => {
+  it("lists the campaign's scenes with tonight's cards, an empty one as empty, and no Foundry link while no world is open (D36)", async () => {
     const panel = await openPanel();
     expect(within(panel).getByRole("textbox", { name: "Scene name: The coast road" })).toHaveValue("The coast road");
     expect(within(panel).getAllByText("1 card tonight")).toHaveLength(2);
@@ -669,6 +681,231 @@ describe("the scenes panel", () => {
     scenesApi.deleteScene.mockResolvedValueOnce({ ...SCENES[2], deleted_at: "2026-09-26T00:00:00Z" });
     await userEvent.click(within(panel).getByRole("button", { name: "Try again" }));
     expect(await within(panel).findByText("Kettlebridge is deleted")).toBeInTheDocument();
+  });
+});
+
+/* ── A scene and its Foundry map (#689, D383, D386) ───────────────────── */
+
+describe("a scene and its Foundry map", () => {
+  const MAPS = {
+    connected: true,
+    world: "The Amberwake Accord",
+    maps: [
+      { id: "m-fog", name: "Coast road — fog", scene_id: null, scene_name: null },
+      { id: "m-yard", name: "Kettlebridge — assay yard", scene_id: "sc-kettle", scene_name: "Kettlebridge" },
+      { id: "m-halls", name: "Drowned Halls — upper", scene_id: null, scene_name: null },
+    ],
+  };
+  const PAIRED = [
+    { ...SCENES[0], foundry_scene_id: "m-fog", foundry_scene_name: "Coast road — fog" },
+    SCENES[1],
+    { ...SCENES[2], foundry_scene_id: "m-yard", foundry_scene_name: "Kettlebridge — assay yard" },
+  ];
+  const openPanel = async (opts) => {
+    renderBoard(opts);
+    await loaded();
+    await userEvent.click(screen.getByRole("button", { name: "Scenes…" }));
+    return screen.getByRole("dialog", { name: "Scenes in this campaign" });
+  };
+
+  it("marks a paired scene's chip, and only that one", async () => {
+    renderBoard({ scenes: PAIRED });
+    await loaded();
+    const road = screen.getByRole("tab", { name: /The coast road/ });
+    expect(within(road).getByTitle("Paired with a Foundry map")).toBeInTheDocument();
+    expect(within(screen.getByRole("tab", { name: /Sallow Reach ferry/ })).queryByTitle("Paired with a Foundry map")).toBeNull();
+  });
+
+  it("shows a paired scene's map to the GM when its chip is picked, and says nothing", async () => {
+    renderBoard({ scenes: PAIRED });
+    await loaded();
+    await userEvent.click(screen.getByRole("tab", { name: /The coast road/ }));
+    expect(mapsApi.viewSceneInFoundry).toHaveBeenCalledWith("s-14", "sc-road");
+    expect(screen.getByRole("tab", { name: /The coast road/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("asks Foundry for nothing when an unpaired scene, Everything or Unfiled is picked", async () => {
+    renderBoard({ scenes: PAIRED });
+    await loaded();
+    await userEvent.click(screen.getByRole("tab", { name: /Sallow Reach ferry/ }));
+    await userEvent.click(screen.getByRole("tab", { name: /Unfiled/ }));
+    await userEvent.click(screen.getByRole("tab", { name: /Everything/ }));
+    expect(mapsApi.viewSceneInFoundry).not.toHaveBeenCalled();
+  });
+
+  it("still switches when Foundry cannot be asked", async () => {
+    mapsApi.viewSceneInFoundry.mockRejectedValue(new ApiError("Boom", 500));
+    renderBoard({ scenes: PAIRED });
+    await loaded();
+    await userEvent.click(screen.getByRole("tab", { name: /The coast road/ }));
+    expect(screen.getByRole("tab", { name: /The coast road/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("offers a paired scene when Foundry moves the players, and never switches by itself", async () => {
+    mapsApi.fetchSceneOffer.mockResolvedValue({
+      offer: { map_id: "m-fog", map_name: "Coast road — fog", scene_id: "sc-road", scene_name: "The coast road", at: "t1" },
+    });
+    renderBoard({ scenes: PAIRED });
+    await loaded();
+    expect(await screen.findByText(/Foundry is showing the players/)).toHaveTextContent(
+      "Foundry is showing the players Coast road — fog",
+    );
+    expect(screen.getByText("That map is paired with The coast road.")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Everything/ })).toHaveAttribute("aria-selected", "true");
+    expect(mapsApi.viewSceneInFoundry).not.toHaveBeenCalled();
+  });
+
+  it("switches to the offered scene on Show, and puts the offer away", async () => {
+    mapsApi.fetchSceneOffer.mockResolvedValue({
+      offer: { map_id: "m-fog", map_name: "Coast road — fog", scene_id: "sc-road", scene_name: "The coast road", at: "t1" },
+    });
+    renderBoard({ scenes: PAIRED });
+    await loaded();
+    await userEvent.click(await screen.findByRole("button", { name: "Show The coast road" }));
+    expect(screen.getByRole("tab", { name: /The coast road/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByText(/Foundry is showing the players/)).not.toBeInTheDocument();
+    // The players are already there: nothing is asked of Foundry.
+    expect(mapsApi.viewSceneInFoundry).not.toHaveBeenCalled();
+  });
+
+  it("puts the offer away on Not now, until Foundry shows another map", async () => {
+    const offer = { map_id: "m-fog", map_name: "Coast road — fog", scene_id: "sc-road", scene_name: "The coast road", at: "t1" };
+    mapsApi.fetchSceneOffer.mockResolvedValue({ offer });
+    renderBoard({ scenes: PAIRED });
+    await loaded();
+    await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
+    expect(screen.queryByText(/Foundry is showing the players/)).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Everything/ })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("does not offer the scene the table is already showing", async () => {
+    mapsApi.fetchSceneOffer.mockResolvedValue({
+      offer: { map_id: "m-fog", map_name: "Coast road — fog", scene_id: "sc-road", scene_name: "The coast road", at: "t1" },
+    });
+    renderBoard({ scenes: PAIRED });
+    await loaded();
+    await userEvent.click(await screen.findByRole("button", { name: "Show The coast road" }));
+    expect(screen.queryByRole("button", { name: "Not now" })).not.toBeInTheDocument();
+  });
+
+  it("offers nothing for a scene that is gone", async () => {
+    mapsApi.fetchSceneOffer.mockResolvedValue({
+      offer: { map_id: "m-x", map_name: "Somewhere", scene_id: "sc-deleted", scene_name: "Deleted", at: "t1" },
+    });
+    renderBoard({ scenes: PAIRED });
+    await loaded();
+    await waitFor(() => expect(mapsApi.fetchSceneOffer).toHaveBeenCalled());
+    expect(screen.queryByText(/Foundry is showing the players/)).not.toBeInTheDocument();
+  });
+
+  it("offers nothing when the offer cannot be read", async () => {
+    mapsApi.fetchSceneOffer.mockRejectedValue(new ApiError("Boom", 500));
+    renderBoard({ scenes: PAIRED });
+    await loaded();
+    await waitFor(() => expect(mapsApi.fetchSceneOffer).toHaveBeenCalled());
+    expect(screen.queryByText(/Foundry is showing the players/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("has no Pair a Foundry map while no world is open, but a pairing already made shows and unpairs", async () => {
+    mapsApi.unpairSceneMap.mockResolvedValue({ ...SCENES[0], foundry_scene_id: null, foundry_scene_name: null });
+    const panel = await openPanel({ scenes: PAIRED });
+    expect(within(panel).queryByRole("button", { name: "Pair a Foundry map" })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Pair another map" })).not.toBeInTheDocument();
+    expect(within(panel).getByText("Coast road — fog")).toBeInTheDocument();
+    await userEvent.click(within(panel).getAllByRole("button", { name: "Unpair" })[0]);
+    expect(mapsApi.unpairSceneMap).toHaveBeenCalledWith("camp-1", "sc-road");
+    await waitFor(() => expect(within(panel).getAllByRole("button", { name: "Unpair" })).toHaveLength(1));
+  });
+
+  it("offers Pair a Foundry map on an unpaired scene while a world is open", async () => {
+    mapsApi.fetchFoundryMaps.mockResolvedValue(MAPS);
+    const panel = await openPanel({ scenes: PAIRED });
+    const link = await within(panel).findByRole("button", { name: "Pair a Foundry map" });
+    // Only the one unpaired scene has it.
+    expect(within(panel).getAllByRole("button", { name: "Pair a Foundry map" })).toHaveLength(1);
+    expect(within(panel).getByText("Coast road — fog")).toBeInTheDocument();
+    expect(within(panel).getByText("Kettlebridge — assay yard")).toBeInTheDocument();
+    expect(within(panel).getAllByRole("button", { name: "Unpair" })).toHaveLength(2);
+    expect(link).toBeInTheDocument();
+  });
+
+  it("has no Pair a Foundry map when the world has no maps (D36)", async () => {
+    mapsApi.fetchFoundryMaps.mockResolvedValue({ ...MAPS, maps: [] });
+    const panel = await openPanel({ scenes: [SCENES[0], SCENES[1]] });
+    await waitFor(() => expect(mapsApi.fetchFoundryMaps).toHaveBeenCalled());
+    expect(within(panel).queryByRole("button", { name: "Pair a Foundry map" })).not.toBeInTheDocument();
+  });
+
+  it("says when Foundry no longer has a scene's map, and offers another", async () => {
+    mapsApi.fetchFoundryMaps.mockResolvedValue({ ...MAPS, maps: MAPS.maps.slice(0, 2) });
+    const gone = [{ ...SCENES[0], foundry_scene_id: "m-halls", foundry_scene_name: "Drowned Halls — upper" }, SCENES[1], SCENES[2]];
+    const panel = await openPanel({ scenes: gone });
+    expect(await within(panel).findByText(/Foundry no longer has its map,/)).toHaveTextContent(
+      "Foundry no longer has its map, Drowned Halls — upper",
+    );
+    expect(within(panel).getByRole("button", { name: "Pair another map" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Unpair" })).not.toBeInTheDocument();
+    // The scene keeps its place in the bar and its mark is still the pairing's.
+    expect(within(panel).getByRole("textbox", { name: "Scene name: The coast road" })).toBeInTheDocument();
+  });
+
+  it("chooses a map from the world's, says where one is paired elsewhere, and pairs it", async () => {
+    mapsApi.fetchFoundryMaps.mockResolvedValue(MAPS);
+    mapsApi.pairSceneMap.mockResolvedValue({ ...SCENES[1], foundry_scene_id: "m-halls", foundry_scene_name: "Drowned Halls — upper" });
+    const panel = await openPanel({ scenes: PAIRED });
+    await userEvent.click(await within(panel).findByRole("button", { name: "Pair a Foundry map" }));
+    const chooser = await screen.findByRole("dialog", { name: "Pair a Foundry map with Sallow Reach ferry" });
+    expect(within(chooser).getByText(/The maps in your Foundry world,/)).toHaveTextContent(
+      "The maps in your Foundry world, The Amberwake Accord.",
+    );
+    expect(within(chooser).getAllByRole("radio")).toHaveLength(3);
+    expect(within(chooser).getByText("Paired with Kettlebridge. Choosing it here moves it.")).toBeInTheDocument();
+    const pair = within(chooser).getByRole("button", { name: "Pair" });
+    expect(pair).toBeDisabled();
+    await userEvent.click(within(chooser).getByRole("radio", { name: /Drowned Halls — upper/ }));
+    await userEvent.click(pair);
+    expect(mapsApi.pairSceneMap).toHaveBeenCalledWith("camp-1", "sc-ferry", "m-halls");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Pair a Foundry map with/ })).not.toBeInTheDocument());
+    expect(await within(panel).findByText("Drowned Halls — upper")).toBeInTheDocument();
+  });
+
+  it("moves a map paired elsewhere: the other scene lets go at once", async () => {
+    mapsApi.fetchFoundryMaps.mockResolvedValue(MAPS);
+    mapsApi.pairSceneMap.mockResolvedValue({ ...SCENES[1], foundry_scene_id: "m-yard", foundry_scene_name: "Kettlebridge — assay yard" });
+    const panel = await openPanel({ scenes: PAIRED });
+    await userEvent.click(await within(panel).findByRole("button", { name: "Pair a Foundry map" }));
+    const chooser = await screen.findByRole("dialog", { name: "Pair a Foundry map with Sallow Reach ferry" });
+    await userEvent.click(within(chooser).getByRole("radio", { name: /Kettlebridge — assay yard/ }));
+    await userEvent.click(within(chooser).getByRole("button", { name: "Pair" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Pair a Foundry map with/ })).not.toBeInTheDocument());
+    // Two scenes pair now: the coast road and the ferry. Kettlebridge has none.
+    await waitFor(() => expect(within(panel).getAllByRole("button", { name: "Unpair" })).toHaveLength(2));
+    expect(within(panel).getByRole("button", { name: "Pair a Foundry map" })).toBeInTheDocument();
+  });
+
+  it("cancels without pairing", async () => {
+    mapsApi.fetchFoundryMaps.mockResolvedValue(MAPS);
+    const panel = await openPanel({ scenes: PAIRED });
+    await userEvent.click(await within(panel).findByRole("button", { name: "Pair a Foundry map" }));
+    const chooser = await screen.findByRole("dialog", { name: "Pair a Foundry map with Sallow Reach ferry" });
+    await userEvent.click(within(chooser).getByRole("button", { name: "Cancel" }));
+    expect(mapsApi.pairSceneMap).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: /Pair a Foundry map with/ })).not.toBeInTheDocument();
+  });
+
+  it("says a pairing that did not save, and keeps the chooser open", async () => {
+    mapsApi.fetchFoundryMaps.mockResolvedValue(MAPS);
+    mapsApi.pairSceneMap.mockRejectedValue(new ApiError("Boom", 500));
+    const panel = await openPanel({ scenes: PAIRED });
+    await userEvent.click(await within(panel).findByRole("button", { name: "Pair a Foundry map" }));
+    const chooser = await screen.findByRole("dialog", { name: "Pair a Foundry map with Sallow Reach ferry" });
+    await userEvent.click(within(chooser).getByRole("radio", { name: /Drowned Halls/ }));
+    await userEvent.click(within(chooser).getByRole("button", { name: "Pair" }));
+    expect(await within(chooser).findByRole("alert")).toHaveTextContent("It was not saved. Try again.");
+    expect(within(chooser).getByRole("button", { name: "Pair" })).toBeEnabled();
   });
 });
 

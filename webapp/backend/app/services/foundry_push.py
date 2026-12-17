@@ -1082,6 +1082,8 @@ async def apply_result(
     if cmd.kind == "set_play":
         await _ledger_result(db, cmd, True, result, now)
         return cmd  # play state is not a document: it makes and moves no link
+    if cmd.kind == "view_scene":
+        return cmd  # showing a map to the GM makes no document and no link (#689)
     world = (
         await db.execute(
             select(FoundryWorld).where(FoundryWorld.campaign_id == campaign_id)

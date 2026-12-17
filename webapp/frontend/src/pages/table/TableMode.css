@@ -353,6 +353,12 @@
 .tm .sb__chip--empty {
   border-style: dashed;
 }
+/* The map mark on a paired scene's chip (#689): small, in the chip's own ink. */
+.tm .sb__map {
+  display: inline-flex;
+  align-items: center;
+  color: var(--table-soft);
+}
 .tm .sb__n {
   font: 600 0.72rem / 1 var(--mono);
   color: var(--table-soft);

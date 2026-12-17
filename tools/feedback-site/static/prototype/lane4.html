@@ -1062,6 +1062,64 @@ SECTIONS.push(`<section class="screen" id="scenes">
   </div>
 </section>`);
 
+/* ── #689: a scene paired with a Foundry map, at the table (D383) ──────────
+   Opening a paired scene here shows its map to the GM in Foundry (view, not
+   activate): the players stay where they are. When the GM moves the table to
+   a paired map in Foundry, the scene bar offers that scene rather than
+   switching on its own. Pairing is in the scenes panel, and only while a
+   Foundry world is connected (D36: no link to nowhere). */
+const FOUNDRY_MAPS = ['Coast road — fog', 'Coast road — clear', 'Kettlebridge — assay yard', 'Sallow Reach — jetty', 'Lowmoor village'];
+function mapOffer() {
+  return `<div class="banner banner--quiet">${ic('map')}<span class="banner__body">
+      <span class="banner__t">Foundry is showing the players <b>Coast road &mdash; fog</b></span>
+      <span class="banner__d">That map is paired with The coast road.</span></span>
+    <span class="banner__acts">${b('Show The coast road')}${b('Not now', { ghost: true })}</span></div>`;
+}
+function mapPicker() {
+  return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Pair a Foundry map with Sallow Reach ferry</h3>
+    <p style="margin: 0" class="muted">The maps in your Foundry world, <i>The Amberwake Accord</i>.</p>
+    <ul class="list" role="radiogroup" aria-label="Foundry maps">
+      ${FOUNDRY_MAPS.map((m, i) => {
+        const taken = m === 'Coast road — fog' ? 'The coast road' : m === 'Kettlebridge — assay yard' ? 'Kettlebridge' : null;
+        return `<li><label class="list__main" style="display: flex; gap: var(--sp-2); align-items: center">
+          <input type="radio" name="map" ${i === 3 ? 'checked' : ''}> <span><span class="list__title">${esc(m)}</span>
+          ${taken ? `<span class="list__sub" style="display: block">Paired with ${esc(taken)}. Choosing it here moves it.</span>` : ''}</span></label></li>`;
+      }).join('')}
+    </ul>
+    <div class="modal__acts">${b('Cancel', { ghost: true })}<button type="button" class="btn btn--primary">Pair</button></div>
+  </div></div>`;
+}
+function scenesPanelGone() {
+  return `<div class="panelbed panelbed--pad"><div class="modal modal--wide">
+    <h3>Scenes in this campaign</h3>
+    <ul class="scn">
+      <li class="scn__row"><div class="scn__main"><input class="field" value="The coast road" aria-label="Scene name">
+        <span class="scn__meta">3 cards tonight &middot; ${ic('map')} Paired with <b>Coast road &mdash; fog</b> &middot; <button type="button" class="linkish">Unpair</button></span></div>
+        <button type="button" class="btn btn--ghost btn--sm">Delete</button></li>
+      <li class="scn__row"><div class="scn__main"><input class="field" value="The Drowned Halls" aria-label="Scene name">
+        <span class="scn__meta">2 cards tonight &middot; ${ic('warning')} Foundry no longer has its map, <i>Drowned Halls &mdash; lower</i> &middot; <button type="button" class="linkish">Pair another map</button></span></div>
+        <button type="button" class="btn btn--ghost btn--sm">Delete</button></li>
+    </ul>
+    <div class="modal__acts"><button type="button" class="btn btn--primary">Done</button></div>
+  </div></div>`;
+}
+SECTIONS.push(`<section class="screen" id="scenemaps">
+  <div class="screen__head"><span class="sid">#689</span><h2>A scene and its Foundry map</h2></div>
+  <p class="screen__cap">D383. <b>Opening a paired scene here shows its map to you in Foundry</b>, and only to you:
+    the players stay on the map they are on until you move them in Foundry. <b>When you do move them</b> to a map that
+    is paired, the scene bar offers that scene rather than switching on its own. Pairing happens in the scenes panel,
+    and only while a Foundry world is connected; without one there is no “Pair a Foundry map” at all (D36).</p>
+  <div class="grid grid--wide">
+    ${shot('Foundry moved the players', 'You activated the fog map in Foundry. The board stays as it was until you say.',
+      tbed(`${mapOffer()}${sceneBar('ferry')}`))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Choosing a map', 'From the scenes panel’s “Pair a Foundry map”. A map paired with another scene says so, and choosing it moves the pairing.', mapPicker())}
+    ${shot('A paired map Foundry no longer has', 'Deleted or renamed out of the world. The scene keeps its cards; only the pairing is lost.', scenesPanelGone())}
+  </div>
+</section>`);
+
 SECTIONS.push(`<section class="screen" id="canvas">
   <div class="screen__head"><span class="sid">D37</span><h2>Prepped on a wide screen, played on a narrow one</h2></div>
   <p class="screen__cap">Positions are pixels from the board&rsquo;s own corner, so they mean the same on every screen.

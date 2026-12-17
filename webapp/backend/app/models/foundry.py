@@ -71,6 +71,16 @@ class FoundryWorld(Base):
     local_network_trusted_by_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    scenes: Mapped[list | None] = mapped_column(
+        JSONB(astext_type=Text()), nullable=True
+    )
+    """The world's maps as the holder's module last reported them (#689, D383):
+    ``[{"id", "name"}]``. None until it has; a list (possibly empty) after."""
+    active_scene: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text()), nullable=True
+    )
+    """The map Foundry last activated for the players: ``{"id", "name", "at"}``.
+    Only read as an offer to a GM's table, never acted on."""
 
 
 class FoundryToken(Base):
@@ -122,12 +132,12 @@ class FoundryCommand(Base):
         CheckConstraint(
             "kind IN ('create_actor', 'update_actor', "
             "'create_journal', 'update_journal', "
-            "'create_character', 'update_character', 'set_play')",
+            "'create_character', 'update_character', 'set_play', 'view_scene')",
             name="ck_foundry_commands_kind",
         ),
         CheckConstraint(
             "source_type IN ('generation_result', 'lore_entry', "
-            "'reference_entry', 'character_sheet')",
+            "'reference_entry', 'character_sheet', 'scene')",
             name="ck_foundry_commands_source_type",
         ),
         CheckConstraint(

@@ -453,3 +453,31 @@ which keeps it. Because the maps are in the document, sending a page's target
 later and sending the page again changes the document (the unchanged check
 sees it). Generic actors keep one facts list for both readers, which uses the
 players' map.
+
+## A scene and its Foundry map (#689, D383, D386)
+
+Pairing a Quest Board scene with a Foundry Scene document. **Nothing here moves a
+player.** Contract in `app/services/foundry_scenes.py`.
+
+- **The world's maps.** The holder's module sends `event scenes` with
+  `{scenes: [{id, name}]}` on connect and (debounced) after a Scene is made,
+  renamed or deleted. Stored whole on `foundry_worlds.scenes` (JSONB; NULL until
+  first reported). A paired scene's last-seen name (`scenes.foundry_scene_name`)
+  follows a rename.
+- **The pairing.** `scenes.foundry_scene_id` / `.foundry_scene_name`; a partial
+  unique index (live scenes) makes a map belong to one scene of a campaign.
+  `PUT /campaigns/{id}/scenes/{id}/foundry-map {map_id}` moves it if another
+  scene had it, in one transaction under a per-campaign advisory lock; `DELETE`
+  unpairs. A restored scene whose map was taken meanwhile comes back unpaired.
+  The pairing is not exported (a Foundry id is the server's own, like a token).
+- **Showing a map to the GM.** `POST /sessions/{id}/foundry/view-scene
+  {scene_id}` queues one `view_scene` command (source type `scene`, two minutes
+  to live, a newer one replaces one still waiting). The module calls
+  `Scene#view()` on the holder's client, never `activate()`, and says nothing in
+  chat. With no world open, or an unpaired scene, it answers `{queued: false}`.
+- **The offer.** `scene_activated` is stored on `foundry_worlds.active_scene`
+  (`{id, name, at}`); `GET /sessions/{id}/foundry/scene-offer` answers the live
+  paired scene it names, for six hours and only while a world is open. The
+  table polls it, offers "Show {scene}" or "Not now", and never switches itself.
+- `GET /campaigns/{id}/foundry/maps` is the chooser's list; `connected: false`
+  hides every map control (D36).

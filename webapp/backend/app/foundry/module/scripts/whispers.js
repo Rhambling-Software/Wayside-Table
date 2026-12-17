@@ -51,6 +51,8 @@ export function createWhispers(deps) {
     if (!r.ok) return whisper("Failed", { name: r.name, error: r.error });
     // A hero point reset is routine: no whisper.
     if (r.kind === "set_play") return undefined;
+    // Showing a map to the GM is silent too (D20).
+    if (r.kind === "view_scene") return undefined;
     // A character made from Quest Board is the GM's until someone gives its
     // player Owner (the module never writes ownership): say so.
     if (r.kind === "create_character") return whisper("CharacterArrived", { name: r.name });
