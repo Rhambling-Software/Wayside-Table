@@ -875,6 +875,19 @@ SECTIONS.push(`<section class="screen" id="history">
   </div>
 </section>`);
 
+/* #152, #154 (D384): Send to Foundry while a session is being played puts a
+   hidden token on the GM's open map. The built button (SendToFoundry.jsx) with
+   its sub line, its other choice and what happened. */
+function liveSend(st) {
+  const btn = (t, sub) => `<div style="display: grid; gap: var(--sp-1); justify-items: start">
+    <button type="button" class="btn btn--sm">${ic('reveal')} ${t}</button><span class="faint" style="font-size: var(--step--1)">${sub}</span></div>`;
+  const other = `<button type="button" class="linkish" style="font-size: var(--step--1)">To Foundry&rsquo;s actors instead</button>`;
+  const body = st === 'ready' ? `${btn('Send to the live scene', 'Session 14 is being played')}${other}`
+    : st === 'placed' ? `${btn('Send again', 'Session 14 is being played')}<span style="font-size: var(--step--1)">${ic('good')} On <b>Coast road &mdash; fog</b>, hidden from the players</span>`
+    : `${btn('Send again', 'Session 14 is being played')}<span style="font-size: var(--step--1)">${ic('warning')} Foundry had no map open, so Odile Marsh went to Foundry&rsquo;s actors.</span>`;
+  return `<div class="panelbed panelbed--pad"><div style="display: grid; gap: var(--sp-2)">${body}</div></div>`;
+}
+
 /* ══ WIKI-6 · the More menu ═════════════════════════════════════════════ */
 function moreMenu(o) {
   o = o || {};
@@ -986,6 +999,15 @@ SECTIONS.push(`<section class="screen" id="more">
     ${shot('Foundry refused it', '', foundryLine('failed'))}
     ${shot('Pushing an update', 'IS-287: it says exactly what is replaced, and what is left alone.',
       modal('Push the update to Foundry?', `<p style="margin: 0">Odile’s actor in Foundry gets this page’s name, pronouns, portrait and stats. Anything added in Foundry itself &mdash; her token, notes, items &mdash; is left as it is.</p>`, b('Cancel') + b('Push the update', { primary: true })))}
+  </div>
+  <h3>To the live scene (#152, #154, D384)</h3>
+  <p class="screen__cap">While a session is being played and Foundry is open, <b>Send puts the NPC on the map you have
+    open</b>: one token, hidden from the players, in the middle of the map. Each send adds another, for the second
+    goblin. Foundry&rsquo;s actors is the other choice. With no session being played, nothing changes.</p>
+  <div class="grid">
+    ${shot('During a session', 'The live scene is the default; the actor list is one click away.', liveSend('ready'))}
+    ${shot('Placed', 'Says which map, and that the players can’t see it yet.', liveSend('placed'))}
+    ${shot('No map open in Foundry', 'It still goes to Foundry’s actors, and says so.', liveSend('nomap'))}
   </div>
   <h3>Merging, and deleting</h3>
   <div class="grid">
