@@ -481,3 +481,31 @@ player.** Contract in `app/services/foundry_scenes.py`.
   table polls it, offers "Show {scene}" or "Not now", and never switches itself.
 - `GET /campaigns/{id}/foundry/maps` is the chooser's list; `connected: false`
   hides every map control (D36).
+
+## Send to the live scene (#152, #154, D384)
+
+An actor send may also put its token on the GM's open map. **It never activates a
+scene and never moves a player.**
+
+- **The request.** `POST /campaigns/{id}/foundry/push` gains
+  `target: "directory" | "active_scene"` (default `directory`). `active_scene` rides
+  on the ordinary `create_actor` / `update_actor` command as `payload.place_token:
+  true`, so the `foundry_commands.kind` CHECK is unchanged. A token is new on every
+  send, so the "nothing changed" short circuit does not apply to it.
+- **When it is allowed.** The source is an actor (never a journal, 409 with "Foundry
+  can't take this as an actor."), the campaign has a session `in_progress`, and a
+  GM's Foundry is connected (the holder key). Otherwise 409 with "Foundry didn't
+  answer. Open the world and send it again." Both facts are read by
+  `foundry_push.live_session`, which `GET /campaigns/{id}/foundry` reports as
+  `live_session: {number} | null` for the button.
+- **The module.** After the actor is made or updated it takes `canvas.scene` (the
+  map this GM is viewing), makes a Token from the actor's prototype with
+  `hidden: true`, centred on `scene.dimensions` (the scene rectangle, inside its
+  padding), and flags it `quest-board.command` so a retry of the same command adds
+  no second one. The result carries `placed`, `scene_id`, `scene_name`; with no
+  scene viewed it is `placed: false` and the actor is in the actors list only.
+- **The answer.** `apply_result` keeps `placed`/`scene_id`/`scene_name` on
+  `foundry_commands.result` (a claimed placement with no scene is stored as not
+  placed); `push-status` returns them as `command.placement` for a done command
+  that asked for a token, and nowhere else. An older module ignores the flag, makes
+  the actor, and so reads as "no map open".
