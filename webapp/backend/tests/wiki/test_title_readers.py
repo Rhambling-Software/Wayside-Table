@@ -181,7 +181,7 @@ PAGE_TITLES = {
         "with table_title",
     ),
     ("services/foundry_handouts.py", "send_reveal", "reveal"): (
-        1,
+        2,
         "a reveal's own frozen title, as above, into the Foundry journal's name",
     ),
     ("services/foundry_handouts.py", "take_back_reveal", "reveal"): (
