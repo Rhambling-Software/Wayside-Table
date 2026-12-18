@@ -509,3 +509,33 @@ scene and never moves a player.**
   placed); `push-status` returns them as `command.placement` for a done command
   that asked for a token, and nowhere else. An older module ignores the flag, makes
   the actor, and so reads as "no map open".
+
+## The clock, handouts and "Previously on…" (#1382, D387–D390)
+
+**Clock (read only).** The holder's module sends `event clock` `{world_time, date_label}`
+on connect and on `updateWorldTime` (the first at once, then at most one per 10 s,
+the last change of a burst always). `world_time` is core's `game.time.worldTime`,
+seconds. `date_label` is, in order: pf2e's `game.pf2e.worldClock.dateAsString`
+(pf2e 8.7 `WorldClock`: `worldCreatedOn` + `worldTime`, `"{weekday}, {day} of
+{month}, {year} {era}"`; null when `playersCanView` is false); else core's
+`game.time.calendar` as `"{weekday}, {day} {month} {year}"` when a system or module
+configured one (not the default "Simplified Gregorian"); else null. Stored on
+`foundry_worlds` (`world_time`, `date_label`, `clock_reported_at`). Quest Board
+sends nothing that sets the time. `foundry_session_clock` keeps the world time
+when a session went in progress and when it completed, from which the review
+offers the span (≥ 1 h; whole hours under a day, else whole days);
+`span_dismissed_at` is "Keep".
+
+**Handouts.** One command kind, `show_journal`, source types `shelf_reveal`
+(one journal per reveal) and `session_recap` (one per campaign). Payload:
+`{document_type: "JournalEntry", document: {name, html, ownership: {default: 0|2,
+users: {foundryUserId: 2}}, flags: {quest-board: {link}}}, document_id?, show,
+show_users, revoke}`. The module makes or finds the journal by its link, sets
+exactly that ownership (users no longer named are removed), writes its one page
+and, when `show`, calls core's `Journal.show(journal, {force: false, users})`.
+`revoke` only takes the ownership back. Only an open world is sent a reveal
+(it waits 10 minutes at most); a take-back waits as long as any command.
+Foundry → Quest Board: `event handout_shown` `{kind: journal|image, title, text,
+image}`, reported only for a show to everyone, only for pages whose effective
+default ownership is at least OBSERVER, never for a journal carrying our link;
+stored only while a session is in progress.
