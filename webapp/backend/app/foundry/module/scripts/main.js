@@ -11,6 +11,8 @@ import { createApplier, sceneEvent } from "./apply.js";
 import { createWhispers } from "./whispers.js";
 import { createMembers } from "./members.js";
 import { createScenes, renamed } from "./scenes.js";
+import { createClock, readDate, DEFAULT_CALENDAR_NAME } from "./clock.js";
+import { createHandouts, wrapShows } from "./handouts.js";
 import { createPortraits, readPortraitInBrowser } from "./portrait.js";
 import { createCharacters } from "./character.js";
 import { createCharacterApplier, LOOKUP_PACKS, SUBCLASS_PACK } from "./sheets.js";
@@ -480,6 +482,13 @@ Hooks.once("ready", () => {
     deletePage: (page) => page.delete(),
     // This Quest Board's own address, for the picture links it sends (#150).
     origin: QB.origin,
+    // Handouts and "Previously on..." (D389, D390). CHECK: core 14's
+    // foundry.documents.collections.Journal.show(doc, { users, force }),
+    // read from core: it emits "showEntry" to the listed users (or everyone) and
+    // each client renders it only if its user may observe it, since force is
+    // false. An empty list shows it to everyone who can.
+    showJournal: (journal, users) =>
+      foundry.documents.collections.Journal.show(journal, { force: false, users: users ?? [] }),
     // CHECK: core's HTML cleaning; absent in some versions, then html passes as is.
     cleanHtml: (html) => (foundry.utils.cleanHTML ? foundry.utils.cleanHTML(html) : html),
     fromCompendium: async (pack, id) => {
@@ -550,6 +559,48 @@ Hooks.once("ready", () => {
     log,
   });
 
+  // The world's clock (D387), read only: on connect, and when the world time
+  // changes, at most once every 10 s. The date is whichever display the world
+  // has (clock.js). CHECK: game.time.worldTime, game.time.calendar and the
+  // "updateWorldTime" hook are core 14 (helpers/time.mjs); game.pf2e.worldClock
+  // is pf2e 8.7's WorldClock instance, and game.pf2e.settings.worldClock its
+  // settings (playersCanView).
+  const clock = createClock({
+    worldTime: () => game.time.worldTime,
+    date: () =>
+      readDate({
+        systemId: game.system?.id,
+        worldTime: game.time.worldTime,
+        pf2e: () => (game.pf2e?.worldClock ? { dateAsString: game.pf2e.worldClock.dateAsString, playersCanView: game.pf2e.settings?.worldClock?.playersCanView } : null),
+        calendar: () => game.time.calendar,
+        isDefaultCalendar: (cal) => cal?.name === DEFAULT_CALENDAR_NAME || CONFIG.time?.worldCalendarConfig === foundry.data?.SIMPLIFIED_GREGORIAN_CALENDAR_CONFIG,
+        localize: (key) => game.i18n.localize(key),
+      }),
+    send: (frame) => link.send(frame),
+    isHolder: () => link?.isHolder === true,
+    now: () => Date.now(),
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    log,
+  });
+
+  // What the GM shows the players in Foundry (D389). Core 14 has no hook for
+  // it, so the three "show" paths are wrapped. CHECK: foundry.documents.collections.Journal
+  // and foundry.applications.apps.ImagePopout are where core 14 keeps them.
+  const handouts = createHandouts({
+    send: (frame) => link.send(frame),
+    isHolder: () => link?.isHolder === true,
+    log,
+  });
+  try {
+    wrapShows(
+      { Journal: foundry.documents.collections.Journal, ImagePopout: foundry.applications.apps.ImagePopout },
+      handouts,
+    );
+  } catch {
+    console.debug(`${ID} | the show paths could not be wrapped`);
+  }
+
   function onRequest(frame) {
     if (characters.watch(frame)) return;
     if (play.request(frame)) return;
@@ -563,10 +614,10 @@ Hooks.once("ready", () => {
     onRequest,
     onPing: (serverMs) => play.onPing(serverMs),
     onPaired: (campaign) => whispers.paired(campaign),
-    onHolder: (isHolder) => { if (!isHolder) { characters.reset(); sceneList.reset(); } else sceneList.report(); play.onHolder(isHolder); whispers.holderChanged(isHolder); },
-    onLost: () => { characters.reset(); sceneList.reset(); play.onLost(); whispers.lost(); },
-    onStopped: () => { characters.reset(); sceneList.reset(); play.onStopped(); whispers.stopped(); },
-    onUnpaired: (wasHolder) => { characters.reset(); sceneList.reset(); play.onStopped(); whispers.unpaired(wasHolder); },
+    onHolder: (isHolder) => { if (!isHolder) { characters.reset(); sceneList.reset(); clock.reset(); } else { sceneList.report(); clock.report(); } play.onHolder(isHolder); whispers.holderChanged(isHolder); },
+    onLost: () => { characters.reset(); sceneList.reset(); clock.reset(); play.onLost(); whispers.lost(); },
+    onStopped: () => { characters.reset(); sceneList.reset(); clock.reset(); play.onStopped(); whispers.stopped(); },
+    onUnpaired: (wasHolder) => { characters.reset(); sceneList.reset(); clock.reset(); play.onStopped(); whispers.unpaired(wasHolder); },
     WebSocket: globalThis.WebSocket,
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
@@ -605,6 +656,7 @@ Hooks.once("ready", () => {
     if (frame) link.send(frame);
     if (renamed(change)) sceneList.changed();
   });
+  Hooks.on("updateWorldTime", () => clock.changed());
   Hooks.on("createScene", () => sceneList.changed());
   Hooks.on("deleteScene", () => sceneList.changed());
 
