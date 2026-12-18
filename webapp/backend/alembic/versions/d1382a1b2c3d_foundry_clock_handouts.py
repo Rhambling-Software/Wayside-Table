@@ -35,7 +35,9 @@ OLD_SOURCES = (
     "'generation_result', 'lore_entry', 'reference_entry', 'character_sheet', 'scene'"
 )
 NEW_SOURCES = OLD_SOURCES + ", 'shelf_reveal', 'session_recap'"
-OLD_LINK_SOURCES = "'generation_result', 'lore_entry', 'reference_entry', 'character_sheet'"
+OLD_LINK_SOURCES = (
+    "'generation_result', 'lore_entry', 'reference_entry', 'character_sheet'"
+)
 NEW_LINK_SOURCES = OLD_LINK_SOURCES + ", 'shelf_reveal', 'session_recap'"
 
 

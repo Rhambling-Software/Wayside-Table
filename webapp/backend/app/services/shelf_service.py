@@ -1751,7 +1751,11 @@ async def _reveal_in_foundry(
 
     try:
         queued = await foundry_handouts.send_reveal(
-            db, foundry_link.redis_client(), session.campaign_id, reveal, user_id=user_id
+            db,
+            foundry_link.redis_client(),
+            session.campaign_id,
+            reveal,
+            user_id=user_id,
         )
         if queued:
             reveal.targets = [*(reveal.targets or []), REVEAL_TARGET_FOUNDRY]

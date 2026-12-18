@@ -93,19 +93,32 @@ async def commands(db, campaign, kind="show_journal") -> list[FoundryCommand]:
 
 def test_validate_clock_takes_a_time_and_an_optional_label():
     v = foundry_clock.validate_clock
-    assert v({"world_time": 86400, "date_label": "  Moonday, 1st of Abadius, 4726 AR "}) == (
+    assert v(
+        {"world_time": 86400, "date_label": "  Moonday, 1st of Abadius, 4726 AR "}
+    ) == (
         86400,
         "Moonday, 1st of Abadius, 4726 AR",
     )
     assert v({"world_time": 5.9, "date_label": None}) == (5, None)
     assert v({"world_time": -30, "date_label": ""}) == (-30, None)
     assert v({"world_time": 1, "date_label": 5}) == (1, None)
-    assert v({"world_time": 1, "date_label": "x" * 500})[1] == "x" * foundry_clock.LABEL_MAX
+    assert (
+        v({"world_time": 1, "date_label": "x" * 500})[1]
+        == "x" * foundry_clock.LABEL_MAX
+    )
 
 
 @pytest.mark.parametrize(
     "bad",
-    [None, "x", {}, {"world_time": "5"}, {"world_time": True}, {"world_time": float("inf")}, {"world_time": 10**15}],
+    [
+        None,
+        "x",
+        {},
+        {"world_time": "5"},
+        {"world_time": True},
+        {"world_time": float("inf")},
+        {"world_time": 10**15},
+    ],
 )
 def test_validate_clock_refuses_anything_else(bad):
     assert foundry_clock.validate_clock(bad) is None
@@ -123,7 +136,11 @@ async def world_row(env, campaign):
 
 
 def clock_event(world_time, label):
-    return {"type": "event", "name": "clock", "data": {"world_time": world_time, "date_label": label}}
+    return {
+        "type": "event",
+        "name": "clock",
+        "data": {"world_time": world_time, "date_label": label},
+    }
 
 
 async def wait_for(check, tries=300):
@@ -227,7 +244,9 @@ async def test_a_session_starting_takes_the_last_reported_time_as_its_start(
 ):
     world = await make_world(db, pf2e_campaign, gm_user)
     world.world_time = 777
-    session = await make_session(db, pf2e_campaign, gm_user, status=SessionStatus.confirmed)
+    session = await make_session(
+        db, pf2e_campaign, gm_user, status=SessionStatus.confirmed
+    )
     await db.commit()
     session.status = SessionStatus.in_progress
     await db.commit()
@@ -240,7 +259,10 @@ async def finished(db, campaign, gm_user, start, end, **kw) -> Session:
     s = await make_session(db, campaign, gm_user, status=SessionStatus.completed, **kw)
     db.add(
         FoundrySessionClock(
-            session_id=s.id, campaign_id=campaign.id, start_world_time=start, end_world_time=end
+            session_id=s.id,
+            campaign_id=campaign.id,
+            start_world_time=start,
+            end_world_time=end,
         )
     )
     await db.flush()
@@ -269,7 +291,10 @@ async def test_no_offer_without_a_world_a_start_an_end_or_a_finished_session(
     s = await make_session(db, pf2e_campaign, gm_user, status=SessionStatus.completed)
     db.add(
         FoundrySessionClock(
-            session_id=s.id, campaign_id=pf2e_campaign.id, start_world_time=0, end_world_time=2 * D
+            session_id=s.id,
+            campaign_id=pf2e_campaign.id,
+            start_world_time=0,
+            end_world_time=2 * D,
         )
     )
     await db.flush()
@@ -285,7 +310,9 @@ async def test_no_offer_without_a_world_a_start_an_end_or_a_finished_session(
     assert await foundry_clock.span_offer(db, s) is None
 
 
-async def test_a_span_the_session_already_says_is_not_offered(db, pf2e_campaign, gm_user):
+async def test_a_span_the_session_already_says_is_not_offered(
+    db, pf2e_campaign, gm_user
+):
     s = await finished(db, pf2e_campaign, gm_user, 0, 2 * D)
     s.world_start = {"y": 1492, "m": 0, "d": 5, "precision": "day", "about": False}
     s.world_span_amount, s.world_span_unit = 2, "days"
@@ -312,7 +339,9 @@ async def test_the_gm_is_offered_the_span_and_keep_is_remembered(
     assert (await clock_row(db, s)).span_dismissed_at is not None
     assert (await gm_client.get(session_url(s))).json()["foundry_span"] is None
     # A second Keep changes nothing.
-    assert (await gm_client.post(session_url(s) + "/foundry/span/dismiss")).status_code == 204
+    assert (
+        await gm_client.post(session_url(s) + "/foundry/span/dismiss")
+    ).status_code == 204
 
 
 async def test_a_player_is_never_handed_the_span_and_cannot_dismiss_it(
@@ -322,7 +351,9 @@ async def test_a_player_is_never_handed_the_span_and_cannot_dismiss_it(
     r = await player_client.get(session_url(s))
     assert r.status_code == 200
     assert r.json()["foundry_span"] is None
-    assert (await player_client.post(session_url(s) + "/foundry/span/dismiss")).status_code == 403
+    assert (
+        await player_client.post(session_url(s) + "/foundry/span/dismiss")
+    ).status_code == 403
     assert (await clock_row(db, s)).span_dismissed_at is None
 
 
@@ -330,7 +361,9 @@ async def test_dismissing_is_refused_for_the_signed_out_and_another_campaigns_gm
     db, anon_client, campaign, gm_user
 ):
     s = await finished(db, campaign, gm_user, 0, 3 * D)
-    assert (await anon_client.post(session_url(s) + "/foundry/span/dismiss")).status_code == 401
+    assert (
+        await anon_client.post(session_url(s) + "/foundry/span/dismiss")
+    ).status_code == 401
 
 
 # ── The date beside ours (D387) ──────────────────────────────────────────────
@@ -351,17 +384,27 @@ async def test_only_the_session_played_most_recently_carries_it(
 ):
     world = await make_world(db, campaign, gm_user)
     world.date_label = "14 Frost 1492"
-    older = await make_session(db, campaign, gm_user, status=SessionStatus.completed, days_ago=14)
-    newer = await make_session(db, campaign, gm_user, status=SessionStatus.completed, days_ago=7)
-    assert (await gm_client.get(session_url(newer))).json()["foundry_date"] == "14 Frost 1492"
+    older = await make_session(
+        db, campaign, gm_user, status=SessionStatus.completed, days_ago=14
+    )
+    newer = await make_session(
+        db, campaign, gm_user, status=SessionStatus.completed, days_ago=7
+    )
+    assert (await gm_client.get(session_url(newer))).json()[
+        "foundry_date"
+    ] == "14 Frost 1492"
     assert (await gm_client.get(session_url(older))).json()["foundry_date"] is None
     # A session now being played takes it from the one before.
     now = await make_session(db, campaign, gm_user, days_ago=0)
-    assert (await gm_client.get(session_url(now))).json()["foundry_date"] == "14 Frost 1492"
+    assert (await gm_client.get(session_url(now))).json()[
+        "foundry_date"
+    ] == "14 Frost 1492"
     assert (await gm_client.get(session_url(newer))).json()["foundry_date"] is None
 
 
-async def test_no_world_or_no_date_means_nothing_is_shown(db, gm_client, campaign, gm_user):
+async def test_no_world_or_no_date_means_nothing_is_shown(
+    db, gm_client, campaign, gm_user
+):
     s = await make_session(db, campaign, gm_user)
     assert (await gm_client.get(session_url(s))).json()["foundry_date"] is None
     world = await make_world(db, campaign, gm_user)
@@ -387,15 +430,23 @@ async def test_one_campaigns_date_never_reaches_another(
 # ── A reveal goes to Foundry, and comes back down (D389) ─────────────────────
 
 
-async def revealed(db, campaign, gm_user, session, text="A dozen unmarked landings.") -> ShelfReveal:
+async def revealed(
+    db, campaign, gm_user, session, text="A dozen unmarked landings."
+) -> ShelfReveal:
     card = await shelf_service.add_card(
         db,
         session,
-        ShelfCardCreate(card_kind="note", title="The coastal map", text="GM only: the Crown"),
+        ShelfCardCreate(
+            card_kind="note", title="The coastal map", text="GM only: the Crown"
+        ),
         gm_user.id,
     )
     return await shelf_service.reveal_card(
-        db, session, card.id, ShelfRevealCreate(player_text=text, targets=["players"]), gm_user.id
+        db,
+        session,
+        card.id,
+        ShelfRevealCreate(player_text=text, targets=["players"]),
+        gm_user.id,
     )
 
 
@@ -418,15 +469,25 @@ async def test_a_reveal_becomes_a_journal_the_players_observe_and_is_shown_to_th
     assert cmd.payload["revoke"] is False
     # Only the reveal's frozen words: never the card's GM text.
     assert "Crown" not in json.dumps(cmd.payload)
-    assert (cmd.expires_at - cmd.created_at) <= foundry_handouts.SHOW_LIFETIME + timedelta(seconds=1)
-    assert any(ch == foundry_link.foundry_push.NUDGE_CHANNEL for ch, _ in env.redis.published)
+    assert (
+        cmd.expires_at - cmd.created_at
+    ) <= foundry_handouts.SHOW_LIFETIME + timedelta(seconds=1)
+    assert any(
+        ch == foundry_link.foundry_push.NUDGE_CHANNEL for ch, _ in env.redis.published
+    )
 
 
 async def test_a_reveal_html_is_escaped(env, db, pf2e_campaign, gm_user):
     await make_world(db, pf2e_campaign, gm_user)
     open_world(env, pf2e_campaign)
     session = await make_session(db, pf2e_campaign, gm_user)
-    await revealed(db, pf2e_campaign, gm_user, session, text="<script>alert(1)</script>\n\nSecond & last")
+    await revealed(
+        db,
+        pf2e_campaign,
+        gm_user,
+        session,
+        text="<script>alert(1)</script>\n\nSecond & last",
+    )
     [cmd] = await commands(db, pf2e_campaign)
     assert cmd.payload["document"]["html"] == (
         "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p><p>Second &amp; last</p>"
@@ -445,7 +506,9 @@ async def test_a_world_that_is_not_open_or_not_paired_gets_nothing_and_the_revea
     assert await commands(db, pf2e_campaign) == []
 
 
-async def test_a_discord_only_reveal_is_not_sent_to_foundry(env, db, pf2e_campaign, gm_user):
+async def test_a_discord_only_reveal_is_not_sent_to_foundry(
+    env, db, pf2e_campaign, gm_user
+):
     await make_world(db, pf2e_campaign, gm_user)
     open_world(env, pf2e_campaign)
     session = await make_session(db, pf2e_campaign, gm_user)
@@ -457,7 +520,11 @@ async def test_a_discord_only_reveal_is_not_sent_to_foundry(env, db, pf2e_campai
 
     with patch("app.services.bot_pubsub.publish_bot_event_async", new=AsyncMock()):
         r = await shelf_service.reveal_card(
-            db, session, card.id, ShelfRevealCreate(player_text="x", targets=["discord"]), gm_user.id
+            db,
+            session,
+            card.id,
+            ShelfRevealCreate(player_text="x", targets=["discord"]),
+            gm_user.id,
         )
     assert "foundry" not in r.targets
     assert await commands(db, pf2e_campaign) == []
@@ -468,8 +535,12 @@ async def test_a_reveal_to_chosen_people_is_observable_by_their_foundry_users_on
 ):
     campaign = pf2e_campaign
     world = await make_world(db, campaign, gm_user)
-    db.add(CampaignMember(campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player))
-    other = (await _extra_player(db, campaign))
+    db.add(
+        CampaignMember(
+            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player
+        )
+    )
+    other = await _extra_player(db, campaign)
     for fid, member in (("fuPlayer1", player_user), ("fuOther2", other)):
         db.add(
             FoundryUser(
@@ -501,7 +572,10 @@ async def test_a_reveal_to_chosen_people_is_observable_by_their_foundry_users_on
     await db.flush()
     assert await foundry_handouts.send_reveal(db, env.redis, campaign.id, reveal)
     [cmd] = await commands(db, campaign)
-    assert cmd.payload["document"]["ownership"] == {"default": 0, "users": {"fuPlayer1": 2}}
+    assert cmd.payload["document"]["ownership"] == {
+        "default": 0,
+        "users": {"fuPlayer1": 2},
+    }
     assert cmd.payload["show_users"] == ["fuPlayer1"]
 
 
@@ -517,7 +591,9 @@ async def _extra_player(db, campaign):
     )
     db.add(u)
     await db.flush()
-    db.add(CampaignMember(campaign_id=campaign.id, user_id=u.id, role=MemberRole.player))
+    db.add(
+        CampaignMember(campaign_id=campaign.id, user_id=u.id, role=MemberRole.player)
+    )
     await db.flush()
     return u
 
@@ -526,19 +602,29 @@ async def test_a_chosen_reveal_nobody_in_foundry_is_linked_to_is_not_sent(
     env, db, pf2e_campaign, gm_user, player_user
 ):
     await make_world(db, pf2e_campaign, gm_user)
-    db.add(CampaignMember(campaign_id=pf2e_campaign.id, user_id=player_user.id, role=MemberRole.player))
+    db.add(
+        CampaignMember(
+            campaign_id=pf2e_campaign.id, user_id=player_user.id, role=MemberRole.player
+        )
+    )
     open_world(env, pf2e_campaign)
     session = await make_session(db, pf2e_campaign, gm_user)
     from app.models.shelf_reveal import ShelfRevealAudiencePerson
 
     reveal = ShelfReveal(
-        session_id=session.id, title="T", player_text="x", targets=["players"],
-        audience_kind="chosen", revealed_by=gm_user.id,
+        session_id=session.id,
+        title="T",
+        player_text="x",
+        targets=["players"],
+        audience_kind="chosen",
+        revealed_by=gm_user.id,
     )
     reveal.audience_people = [ShelfRevealAudiencePerson(user_id=player_user.id)]
     db.add(reveal)
     await db.flush()
-    assert not await foundry_handouts.send_reveal(db, env.redis, pf2e_campaign.id, reveal)
+    assert not await foundry_handouts.send_reveal(
+        db, env.redis, pf2e_campaign.id, reveal
+    )
     assert await commands(db, pf2e_campaign) == []
 
 
@@ -570,7 +656,9 @@ async def deliver(db, cmd, document_id="J1"):
     await db.commit()
 
 
-async def test_taking_a_reveal_back_sets_the_journal_to_nobody(env, db, pf2e_campaign, gm_user):
+async def test_taking_a_reveal_back_sets_the_journal_to_nobody(
+    env, db, pf2e_campaign, gm_user
+):
     await make_world(db, pf2e_campaign, gm_user)
     open_world(env, pf2e_campaign)
     session = await make_session(db, pf2e_campaign, gm_user)
@@ -626,7 +714,12 @@ async def test_a_take_back_queued_behind_one_in_flight_keeps_the_same_journal(
 
 
 def shown_event(**data):
-    base = {"kind": "journal", "title": "The harbour master's warrant", "text": "By order.", "image": None}
+    base = {
+        "kind": "journal",
+        "title": "The harbour master's warrant",
+        "text": "By order.",
+        "image": None,
+    }
     return {"type": "event", "name": "handout_shown", "data": {**base, **data}}
 
 
@@ -667,19 +760,37 @@ async def test_an_image_shown_in_foundry_keeps_an_https_address_and_drops_a_path
     session = await make_session(db, pf2e_campaign, gm_user)
     _task, ws, _ = await pair(env, pf2e_campaign, gm_user)
     await until(lambda: "holder" in ws.types())
-    ws.feed(shown_event(kind="image", title="The sigil", text="", image="https://example.test/s.png"))
-    ws.feed(shown_event(kind="image", title="The coast", text="", image="worlds/amber/coast.webp"))
-    ws.feed(shown_event(kind="image", title="Plain http", text="", image="http://example.test/x.png"))
+    ws.feed(
+        shown_event(
+            kind="image", title="The sigil", text="", image="https://example.test/s.png"
+        )
+    )
+    ws.feed(
+        shown_event(
+            kind="image", title="The coast", text="", image="worlds/amber/coast.webp"
+        )
+    )
+    ws.feed(
+        shown_event(
+            kind="image", title="Plain http", text="", image="http://example.test/x.png"
+        )
+    )
 
     async def got():
         return len(await reveals(env, session)) == 3
 
     assert await wait_for(got)
     by_title = {r.title: r.player_text for r in await reveals(env, session)}
-    assert by_title == {"The sigil": "https://example.test/s.png", "The coast": "", "Plain http": ""}
+    assert by_title == {
+        "The sigil": "https://example.test/s.png",
+        "The coast": "",
+        "Plain http": "",
+    }
 
 
-@pytest.mark.parametrize("status", [SessionStatus.confirmed, SessionStatus.completed, SessionStatus.proposed])
+@pytest.mark.parametrize(
+    "status", [SessionStatus.confirmed, SessionStatus.completed, SessionStatus.proposed]
+)
 async def test_a_show_with_no_session_in_progress_is_ignored(
     env, db, pf2e_campaign, gm_user, status
 ):
@@ -698,7 +809,9 @@ async def test_a_show_from_a_standby_browser_or_with_a_bad_shape_is_ignored(
     session = await make_session(db, pf2e_campaign, gm_user)
     _t1, ws1, _ = await pair(env, pf2e_campaign, gm_user)
     await until(lambda: "holder" in ws1.types())
-    _t2, ws2, _ = await pair(env, pf2e_campaign, other_gm, u={"id": "fu2", "name": "O", "role": 4})
+    _t2, ws2, _ = await pair(
+        env, pf2e_campaign, other_gm, u={"id": "fu2", "name": "O", "role": 4}
+    )
     await until(lambda: "standby" in ws2.types())
     ws2.feed(shown_event())
     ws1.feed(shown_event(kind="video"))
@@ -714,17 +827,35 @@ async def test_what_came_from_foundry_is_listed_for_the_table(
 ):
     session = await make_session(db, campaign_with_player, gm_user)
     await foundry_handouts.add_shown(
-        db, campaign_with_player.id, {"kind": "journal", "title": "Warrant", "text": "Hi", "image": None}
+        db,
+        campaign_with_player.id,
+        {"kind": "journal", "title": "Warrant", "text": "Hi", "image": None},
     )
     r = await player_client.get(f"/api/sessions/{session.id}/revealed")
-    assert [(x["title"], x["targets"]) for x in r.json()] == [("Warrant", ["from_foundry"])]
+    assert [(x["title"], x["targets"]) for x in r.json()] == [
+        ("Warrant", ["from_foundry"])
+    ]
 
 
 # ── "Previously on..." (D390) ────────────────────────────────────────────────
 
 
-async def previous_session(db, campaign, gm_user, *, approved=True, summary="The party crossed the bridge. [[Odile]] fled."):
-    s = await make_session(db, campaign, gm_user, status=SessionStatus.completed, days_ago=7, summary=summary)
+async def previous_session(
+    db,
+    campaign,
+    gm_user,
+    *,
+    approved=True,
+    summary="The party crossed the bridge. [[Odile]] fled.",
+):
+    s = await make_session(
+        db,
+        campaign,
+        gm_user,
+        status=SessionStatus.completed,
+        days_ago=7,
+        summary=summary,
+    )
     if approved:
         s.content_approved_at = NOW
     await db.flush()
@@ -738,7 +869,9 @@ async def test_the_approved_recap_is_queued_once_when_the_session_goes_in_progre
     open_world(env, pf2e_campaign)
     await previous_session(db, pf2e_campaign, gm_user)
     now = await make_session(db, pf2e_campaign, gm_user)
-    assert await foundry_handouts.maybe_queue_recap(db, env.redis, pf2e_campaign.id, now=NOW)
+    assert await foundry_handouts.maybe_queue_recap(
+        db, env.redis, pf2e_campaign.id, now=NOW
+    )
     [cmd] = await commands(db, pf2e_campaign)
     assert cmd.source_type == "session_recap" and cmd.source_id == pf2e_campaign.id
     doc = cmd.payload["document"]
@@ -747,7 +880,9 @@ async def test_the_approved_recap_is_queued_once_when_the_session_goes_in_progre
     assert doc["ownership"] == {"default": 2, "users": {}}
     assert cmd.payload["show"] is True
     # A reconnect, or the session being nudged again, shows nothing more.
-    assert not await foundry_handouts.maybe_queue_recap(db, env.redis, pf2e_campaign.id, now=NOW)
+    assert not await foundry_handouts.maybe_queue_recap(
+        db, env.redis, pf2e_campaign.id, now=NOW
+    )
     assert len(await commands(db, pf2e_campaign)) == 1
     assert (await clock_row(db, now)).recap_queued_at is not None
 
@@ -762,24 +897,34 @@ async def test_an_unapproved_recap_or_none_at_all_queues_nothing_and_is_not_mark
     prev = await previous_session(db, pf2e_campaign, gm_user, approved=False)
     assert not await foundry_handouts.maybe_queue_recap(db, env.redis, pf2e_campaign.id)
     assert await commands(db, pf2e_campaign) == []
-    assert await clock_row(db, now) is None or (await clock_row(db, now)).recap_queued_at is None
+    assert (
+        await clock_row(db, now) is None
+        or (await clock_row(db, now)).recap_queued_at is None
+    )
     # Approving it later, then the world opening, shows it.
     prev.content_approved_at = NOW
     await db.flush()
     assert await foundry_handouts.maybe_queue_recap(db, env.redis, pf2e_campaign.id)
 
 
-async def test_a_world_that_is_closed_waits_for_it_to_open(env, db, pf2e_campaign, gm_user):
+async def test_a_world_that_is_closed_waits_for_it_to_open(
+    env, db, pf2e_campaign, gm_user
+):
     await make_world(db, pf2e_campaign, gm_user)
     await previous_session(db, pf2e_campaign, gm_user)
     now = await make_session(db, pf2e_campaign, gm_user)
     assert not await foundry_handouts.maybe_queue_recap(db, env.redis, pf2e_campaign.id)
-    assert await clock_row(db, now) is None or (await clock_row(db, now)).recap_queued_at is None
+    assert (
+        await clock_row(db, now) is None
+        or (await clock_row(db, now)).recap_queued_at is None
+    )
     open_world(env, pf2e_campaign)
     assert await foundry_handouts.maybe_queue_recap(db, env.redis, pf2e_campaign.id)
 
 
-async def test_nothing_is_queued_with_no_session_in_progress(env, db, pf2e_campaign, gm_user):
+async def test_nothing_is_queued_with_no_session_in_progress(
+    env, db, pf2e_campaign, gm_user
+):
     await make_world(db, pf2e_campaign, gm_user)
     open_world(env, pf2e_campaign)
     await previous_session(db, pf2e_campaign, gm_user)
@@ -800,7 +945,11 @@ async def test_a_gms_world_connecting_during_a_session_gets_it_once(
 
     assert await wait_for(queued)
     # The frame reaches the module as a command it can apply.
-    await until(lambda: any(m["type"] == "command" and m["kind"] == "show_journal" for m in ws.sent))
+    await until(
+        lambda: any(
+            m["type"] == "command" and m["kind"] == "show_journal" for m in ws.sent
+        )
+    )
     ws.hang_up()
     await asyncio.sleep(0.1)
     from tests.foundry.conftest import hello
@@ -840,7 +989,9 @@ async def test_the_recap_is_one_journal_per_campaign_updated_each_session(
     first.content_approved_at = NOW
     second = await make_session(db, pf2e_campaign, gm_user, days_ago=-7)
     await db.flush()
-    assert await foundry_handouts.maybe_queue_recap(db, env.redis, pf2e_campaign.id, now=NOW)
+    assert await foundry_handouts.maybe_queue_recap(
+        db, env.redis, pf2e_campaign.id, now=NOW
+    )
     cmds = await commands(db, pf2e_campaign)
     assert [c.status for c in cmds] == ["done", "queued"]
     assert cmds[1].payload["document_id"] == "RECAP1"
@@ -848,10 +999,14 @@ async def test_the_recap_is_one_journal_per_campaign_updated_each_session(
     assert second.id != first.id
 
 
-async def test_the_recap_holds_the_approved_summary_only(env, db, pf2e_campaign, gm_user):
+async def test_the_recap_holds_the_approved_summary_only(
+    env, db, pf2e_campaign, gm_user
+):
     await make_world(db, pf2e_campaign, gm_user)
     open_world(env, pf2e_campaign)
-    prev = await previous_session(db, pf2e_campaign, gm_user, summary="Summary for all.")
+    prev = await previous_session(
+        db, pf2e_campaign, gm_user, summary="Summary for all."
+    )
     prev.gm_notes = "SECRET GM NOTE"
     prev.transcript = "SECRET TRANSCRIPT"
     await make_session(db, pf2e_campaign, gm_user)

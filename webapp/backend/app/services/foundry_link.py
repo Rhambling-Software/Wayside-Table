@@ -1056,13 +1056,17 @@ class FoundrySession:
             logger.debug("Foundry %s event ignored: not the holder", name)
             return
         try:
-            stored = await self._shield(self._store_clock_or_handout(ident, name, msg.get("data")))
+            stored = await self._shield(
+                self._store_clock_or_handout(ident, name, msg.get("data"))
+            )
         except Exception:  # noqa: BLE001 - a bad frame must not drop the socket
             logger.warning("Foundry %s event could not be stored", name)
             return
         logger.info("Foundry %s: stored=%s", name, stored)
 
-    async def _store_clock_or_handout(self, ident: _Ident, name: str, data: Any) -> bool:
+    async def _store_clock_or_handout(
+        self, ident: _Ident, name: str, data: Any
+    ) -> bool:
         async with self._db() as db:
             tok = await self._authorised_token(db, ident)
             if tok is None:

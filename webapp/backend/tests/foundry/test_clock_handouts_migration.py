@@ -16,7 +16,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent.parent
-MIGRATION = BACKEND_ROOT / "alembic" / "versions" / "d1382a1b2c3d_foundry_clock_handouts.py"
+MIGRATION = (
+    BACKEND_ROOT / "alembic" / "versions" / "d1382a1b2c3d_foundry_clock_handouts.py"
+)
 
 
 def _module():
@@ -48,7 +50,9 @@ async def test_upgrade_downgrade_upgrade(engine):
             await conn.execute(text(f"SET LOCAL search_path TO {schema}"))
             for table in ("sessions", "campaigns"):
                 await conn.execute(text(f"CREATE TABLE {table} (id UUID PRIMARY KEY)"))
-            await conn.execute(text("CREATE TABLE foundry_worlds (id UUID PRIMARY KEY)"))
+            await conn.execute(
+                text("CREATE TABLE foundry_worlds (id UUID PRIMARY KEY)")
+            )
             kinds = (
                 "'create_actor', 'update_actor', 'create_journal', 'update_journal',"
                 " 'create_character', 'update_character', 'set_play', 'view_scene'"
@@ -103,9 +107,16 @@ async def test_upgrade_downgrade_upgrade(engine):
             } == await columns("foundry_session_clock")
 
             cmd = "INSERT INTO foundry_commands VALUES (:i, :k, :s)"
-            await conn.execute(text(cmd), {"i": uuid.uuid4(), "k": "show_journal", "s": "shelf_reveal"})
-            await conn.execute(text(cmd), {"i": uuid.uuid4(), "k": "show_journal", "s": "session_recap"})
-            await conn.execute(text(cmd), {"i": uuid.uuid4(), "k": "set_play", "s": "character_sheet"})
+            await conn.execute(
+                text(cmd), {"i": uuid.uuid4(), "k": "show_journal", "s": "shelf_reveal"}
+            )
+            await conn.execute(
+                text(cmd),
+                {"i": uuid.uuid4(), "k": "show_journal", "s": "session_recap"},
+            )
+            await conn.execute(
+                text(cmd), {"i": uuid.uuid4(), "k": "set_play", "s": "character_sheet"}
+            )
             await refused(cmd, i=uuid.uuid4(), k="nope", s="scene")
             await refused(cmd, i=uuid.uuid4(), k="show_journal", s="nope")
             link = "INSERT INTO foundry_links VALUES (:i, :s)"
@@ -126,16 +137,22 @@ async def test_upgrade_downgrade_upgrade(engine):
             ).scalar() == 0
 
             await conn.run_sync(run, "downgrade")
-            assert not {"world_time", "date_label", "clock_reported_at"} & await columns(
-                "foundry_worlds"
-            )
+            assert not {
+                "world_time",
+                "date_label",
+                "clock_reported_at",
+            } & await columns("foundry_worlds")
             assert await columns("foundry_session_clock") == set()
             kinds_left = set(
-                (await conn.execute(text("SELECT kind FROM foundry_commands"))).scalars()
+                (
+                    await conn.execute(text("SELECT kind FROM foundry_commands"))
+                ).scalars()
             )
             assert kinds_left == {"set_play"}
             links_left = set(
-                (await conn.execute(text("SELECT source_type FROM foundry_links"))).scalars()
+                (
+                    await conn.execute(text("SELECT source_type FROM foundry_links"))
+                ).scalars()
             )
             assert links_left == {"lore_entry"}
             await refused(cmd, i=uuid.uuid4(), k="show_journal", s="scene")
