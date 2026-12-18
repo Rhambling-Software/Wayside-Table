@@ -429,7 +429,6 @@ async def maybe_queue_recap(
         return False
     # The stamp and the command are one commit: no recap means no stamp.
     if not await foundry_clock.mark_recap_queued(db, session.id, campaign_id, now):
-        await db.rollback()
         return False
     await _queue(
         db,
