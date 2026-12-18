@@ -35,14 +35,34 @@ export function htmlToText(html) {
 
 const httpsOnly = (src) => (typeof src === "string" && /^https:\/\/[^\s<>"']+$/i.test(src) && src.length <= IMAGE_MAX ? src : null);
 const pagesOf = (doc) => Array.from(doc?.pages?.contents ?? doc?.pages ?? []);
+export const OBSERVER = 2;
+const INHERIT = -1;
+
+/** The default ownership a player gets on a page: its own, or its journal's
+ *  when it inherits (-1). Unknown is NONE, never visible. */
+function effectiveDefault(page, journal) {
+  const own = page?.ownership?.default;
+  if (typeof own === "number" && own !== INHERIT) return own;
+  const parent = journal?.ownership?.default;
+  return typeof parent === "number" ? parent : 0;
+}
 const isOurs = (doc) => Boolean(doc?.flags?.[FLAG_SCOPE]?.link || doc?.parent?.flags?.[FLAG_SCOPE]?.link);
 
 /**
- * deps: send(frame), isHolder(), log { debug }
+ * Only what the players can observe is reported. A page counts only when its
+ * effective default ownership (its own, or its journal's when it inherits) is
+ * at least OBSERVER. Core's "Show players" dialog passes `force: true`, which
+ * shows the document whatever its ownership; whether that also opens a page
+ * with no default observer is not something core's code settles, so it is not
+ * relied on: GM-only text never reaches Quest Board.
+ *
+ * deps: send(frame), isHolder(), log { debug }, observer (the level of
+ * CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER, 2 when not given)
  * Each method returns the frame it sent, or null when it sent nothing.
  */
 export function createHandouts(deps) {
   const { send, isHolder, log } = deps;
+  const observer = typeof deps.observer === "number" ? deps.observer : OBSERVER;
 
   function emit(data) {
     if (!isHolder()) return null;
@@ -59,7 +79,9 @@ export function createHandouts(deps) {
       if (Array.isArray(opts?.users) && opts.users.length) return null;
       const name = doc.documentName;
       if (name !== "JournalEntry" && name !== "JournalEntryPage") return null;
-      const pages = name === "JournalEntryPage" ? [doc] : pagesOf(doc);
+      const journal = name === "JournalEntryPage" ? doc.parent : doc;
+      const all = name === "JournalEntryPage" ? [doc] : pagesOf(doc);
+      const pages = all.filter((p) => effectiveDefault(p, journal) >= observer);
       const title = String((name === "JournalEntryPage" ? doc.name || doc.parent?.name : doc.name) ?? "").slice(0, TITLE_MAX);
       const text = pages
         .filter((p) => p?.type === "text")
@@ -68,7 +90,7 @@ export function createHandouts(deps) {
         .join("\n\n")
         .slice(0, TEXT_MAX);
       const image = httpsOnly(pages.find((p) => p?.type === "image")?.src);
-      if (!title.trim()) return null;
+      if (!title.trim() || (!text && !image)) return null;
       return emit({ kind: "journal", title, text, image });
     },
     /** Journal.showImage(src, opts) and ImagePopout#shareImage. */

@@ -588,6 +588,8 @@ Hooks.once("ready", () => {
   // it, so the three "show" paths are wrapped. CHECK: foundry.documents.collections.Journal
   // and foundry.applications.apps.ImagePopout are where core 14 keeps them.
   const handouts = createHandouts({
+    // CHECK: CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER (2).
+    observer: CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER,
     send: (frame) => link.send(frame),
     isHolder: () => link?.isHolder === true,
     log,

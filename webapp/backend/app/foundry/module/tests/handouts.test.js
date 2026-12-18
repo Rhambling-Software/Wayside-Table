@@ -9,8 +9,8 @@ function reporter({ holder = true } = {}) {
   const sent = [];
   return { sent, h: createHandouts({ send: (f) => sent.push(f), isHolder: () => holder, log: { debug() {} } }) };
 }
-const page = (over) => ({ type: "text", name: "P", text: { content: "<p>Wanted: <b>Odile</b> &amp; crew.</p><p>Reward: 50 gp</p>" }, ...over });
-const entry = (pages, over = {}) => ({ documentName: "JournalEntry", name: "The warrant", pages, flags: {}, ...over });
+const page = (over) => ({ type: "text", name: "P", ownership: { default: -1 }, text: { content: "<p>Wanted: <b>Odile</b> &amp; crew.</p><p>Reward: 50 gp</p>" }, ...over });
+const entry = (pages, over = {}) => ({ documentName: "JournalEntry", name: "The warrant", pages, flags: {}, ownership: { default: 2 }, ...over });
 
 test("htmlToText keeps paragraphs and drops tags and entities", () => {
   assert.equal(htmlToText("<p>A &amp; B</p><p>C<br>D</p>"), "A & B\n\nC\nD");
@@ -23,14 +23,55 @@ test("a journal shown to everyone is reported with its title and text", () => {
   assert.deepEqual(sent, [{ type: "event", name: "handout_shown", data: { kind: "journal", title: "The warrant", text: "Wanted: Odile & crew.\n\nReward: 50 gp", image: null } }]);
 });
 
+test("only the pages players can observe are reported: a GM-only page's text stays out", () => {
+  const { sent, h } = reporter();
+  const secret = page({ text: { content: "<p>GM only: the Crown's spy</p>" }, ownership: { default: 0 } });
+  const open = page({ text: { content: "<p>Public notice</p>" }, ownership: { default: 2 } });
+  const inherits = page({ text: { content: "<p>Inherited</p>" } });
+  h.entry(entry([secret, open, inherits]), { users: [], force: true });
+  assert.equal(sent[0].data.text, "Public notice\n\nInherited");
+  assert.doesNotMatch(JSON.stringify(sent), /Crown/);
+});
+
+test("a journal that is GM-only inherits nothing: its inheriting pages stay out", () => {
+  const { sent, h } = reporter();
+  assert.equal(h.entry(entry([page(), page()], { ownership: { default: 0 } }), { force: true }), null);
+  assert.equal(sent.length, 0);
+});
+
+test("a journal whose pages are all GM-only reports nothing at all", () => {
+  const { sent, h } = reporter();
+  const gm = (t) => page({ text: { content: `<p>${t}</p>` }, ownership: { default: 0 } });
+  assert.equal(h.entry(entry([gm("a"), gm("b")]), { force: true }), null);
+  assert.equal(sent.length, 0);
+});
+
+test("a single private page shown reports nothing, and an inheriting one follows its journal", () => {
+  const { sent, h } = reporter();
+  const parent = entry([], { ownership: { default: 0 } });
+  const priv = { documentName: "JournalEntryPage", name: "Notes", parent, type: "text", ownership: { default: 0 }, text: { content: "secret" } };
+  assert.equal(h.entry(priv, { force: true }), null);
+  assert.equal(h.entry({ ...priv, ownership: { default: -1 } }, { force: true }), null);
+  const open = entry([], { ownership: { default: 2 } });
+  h.entry({ ...priv, parent: open, ownership: { default: -1 }, text: { content: "<p>fine</p>" } }, {});
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].data.text, "fine");
+});
+
+test("a GM-only image page is not reported either", () => {
+  const { h } = reporter();
+  const img = { type: "image", src: "https://example.test/s.png", ownership: { default: 0 } };
+  assert.equal(h.entry(entry([img]), {}), null);
+});
+
 test("a page shown alone is titled by the page, and an image page gives its https address", () => {
   const { sent, h } = reporter();
   const parent = entry([]);
-  h.entry({ documentName: "JournalEntryPage", name: "Map", parent, type: "image", src: "https://example.test/map.webp" }, {});
+  h.entry({ documentName: "JournalEntryPage", name: "Map", parent, type: "image", ownership: { default: 2 }, src: "https://example.test/map.webp" }, {});
   assert.equal(sent[0].data.title, "Map");
   assert.equal(sent[0].data.text, "");
   assert.equal(sent[0].data.image, "https://example.test/map.webp");
-  const withImage = entry([{ type: "image", src: "https://example.test/map.webp" }]);
+  const withImage = entry([{ type: "image", ownership: { default: -1 }, src: "https://example.test/map.webp" }]);
   h.entry(withImage, {});
   assert.equal(sent[1].data.image, "https://example.test/map.webp");
 });
