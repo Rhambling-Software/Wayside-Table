@@ -14,6 +14,7 @@ the current session and drops the now-orphaned future cards, sweeping any wiki
 notes on them into the entry's GM notes.
 """
 
+import logging
 import re
 import uuid
 from datetime import datetime, timezone
@@ -46,6 +47,8 @@ from app.models.shelf_reveal import (
 from app.schemas.shelf import ShelfCardCreate, ShelfCardUpdate, ShelfRevealCreate
 from app.services import wiki_links, wiki_text
 from app.services.audience_service import Viewer
+
+logger = logging.getLogger(__name__)
 
 _SUMMARY_MAX = 500
 
@@ -1732,7 +1735,31 @@ async def reveal_card(
     db.add(reveal)
     await db.commit()
     await db.refresh(reveal)
+    if REVEAL_TARGET_PLAYERS in payload.targets:
+        await _reveal_in_foundry(db, session, reveal, user_id)
     return reveal
+
+
+async def _reveal_in_foundry(
+    db: AsyncSession, session: Session, reveal: ShelfReveal, user_id: uuid.UUID
+) -> None:
+    """Also make the reveal a journal in the campaign's open Foundry world (D389).
+    Best effort: the table was shown it either way, and this never fails the
+    reveal. Records ``foundry`` in the targets only when a journal is on its way."""
+    from app.models.shelf_reveal import REVEAL_TARGET_FOUNDRY
+    from app.services import foundry_handouts, foundry_link
+
+    try:
+        queued = await foundry_handouts.send_reveal(
+            db, foundry_link.redis_client(), session.campaign_id, reveal, user_id=user_id
+        )
+        if queued:
+            reveal.targets = [*(reveal.targets or []), REVEAL_TARGET_FOUNDRY]
+            await db.commit()
+            await db.refresh(reveal)
+    except Exception:  # noqa: BLE001 - Foundry must not fail the reveal
+        logger.warning("A reveal could not be sent to Foundry")
+        await db.rollback()
 
 
 async def list_reveals(
@@ -1804,6 +1831,22 @@ async def take_back(
     await db.commit()
     campaign = await db.get(Campaign, campaign_id)
     await _take_back_discord(db, campaign, reveal)
+    await _take_back_foundry(db, campaign_id, reveal)
+
+
+async def _take_back_foundry(
+    db: AsyncSession, campaign_id: uuid.UUID, reveal: ShelfReveal
+) -> None:
+    """Hide the reveal's journal in Foundry too (D389). Best effort."""
+    from app.services import foundry_handouts, foundry_link
+
+    try:
+        await foundry_handouts.take_back_reveal(
+            db, foundry_link.redis_client(), campaign_id, reveal
+        )
+    except Exception:  # noqa: BLE001 - the take-back is already durable
+        logger.warning("A taken-back reveal could not be hidden in Foundry")
+        await db.rollback()
 
 
 async def _take_back_discord(db: AsyncSession, campaign, reveal: ShelfReveal) -> None:

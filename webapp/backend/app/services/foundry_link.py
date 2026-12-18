@@ -47,6 +47,8 @@ from app.models.foundry import FoundryToken, FoundryWorld
 from app.models.user import User
 from app.foundry.adapters import foundry_system_id
 from app.services import (
+    foundry_clock,
+    foundry_handouts,
     foundry_members,
     foundry_play,
     foundry_push,
@@ -813,6 +815,7 @@ class FoundrySession:
             await self._ask_for_actors(ident)
             await self._send_watch(ident)
             await self._sync_events(ident)
+            await self._queue_recap(ident)
         else:
             await self._enter_standby(ident)
 
@@ -849,6 +852,8 @@ class FoundrySession:
                     await self._on_play(ident, msg)
                 elif name in ("scenes", "scene_activated"):
                     await self._on_scenes(ident, name, msg)
+                elif name in ("clock", "handout_shown"):
+                    await self._on_clock_or_handout(ident, name, msg)
                 elif name == "portrait":
                     await self._on_portrait(ident, msg)
                 elif name == "portrait_unavailable":
@@ -1032,6 +1037,53 @@ class FoundrySession:
             logger.warning("Foundry scenes event could not be stored")
             return
         logger.info("Foundry %s: stored=%s", name, stored)
+
+    async def _queue_recap(self, ident: _Ident) -> None:
+        """The holder just connected: "Previously on..." for a session already in
+        progress, once per session (D390). Never raises."""
+        try:
+            async with self._db() as db:
+                await foundry_handouts.maybe_queue_recap(
+                    db, self.redis, ident.campaign_id, now=self._now()
+                )
+        except Exception:  # noqa: BLE001 - the link must not drop for this
+            logger.warning("Foundry recap could not be queued")
+
+    async def _on_clock_or_handout(self, ident: _Ident, name: str, msg: dict) -> None:
+        """The world's clock (D387), or something the GM showed the players in
+        Foundry (D389). Trusted only from the current holder."""
+        if not self.is_holder:
+            logger.debug("Foundry %s event ignored: not the holder", name)
+            return
+        try:
+            stored = await self._shield(self._store_clock_or_handout(ident, name, msg.get("data")))
+        except Exception:  # noqa: BLE001 - a bad frame must not drop the socket
+            logger.warning("Foundry %s event could not be stored", name)
+            return
+        logger.info("Foundry %s: stored=%s", name, stored)
+
+    async def _store_clock_or_handout(self, ident: _Ident, name: str, data: Any) -> bool:
+        async with self._db() as db:
+            tok = await self._authorised_token(db, ident)
+            if tok is None:
+                return False
+            world = await db.get(FoundryWorld, tok.world_id)
+            if world is None or world.campaign_id != ident.campaign_id:
+                return False
+            if name == "clock":
+                parsed = foundry_clock.validate_clock(data)
+                if parsed is None:
+                    return False
+                await foundry_clock.store_report(db, world, *parsed, self._now())
+                await db.commit()
+                return True
+            shown = foundry_handouts.validate_shown(data)
+            if shown is None:
+                return False
+            added = await foundry_handouts.add_shown(
+                db, ident.campaign_id, shown, self._now()
+            )
+            return added is not None
 
     async def _store_scenes(self, ident: _Ident, name: str, data: Any) -> bool:
         async with self._db() as db:

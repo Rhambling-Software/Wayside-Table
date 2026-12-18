@@ -94,6 +94,7 @@ from app.services import (
     availability_service,
     calendar_service,
     campaign_service,
+    foundry_clock,
     foundry_play,
     lore_service,
     loot_service,
@@ -280,6 +281,7 @@ async def get_session(
     await world_calendar_service.fill_session_response(
         db, response, session, is_gm=is_gm
     )
+    await foundry_clock.fill_session_response(db, response, session, is_gm=is_gm)
     response.at_risk_detail = at_risk_detail
     # After the session (SESS-3): what the summary was written without, which
     # every member reads, and the window behind a deleted recording.

@@ -198,6 +198,7 @@ from app.models.foundry import (
     FoundryCommand as FoundryCommand,
     FoundryEvent as FoundryEvent,
     FoundryLink as FoundryLink,
+    FoundrySessionClock as FoundrySessionClock,
     FoundrySuggestion as FoundrySuggestion,
     FoundryToken as FoundryToken,
     FoundryUser as FoundryUser,

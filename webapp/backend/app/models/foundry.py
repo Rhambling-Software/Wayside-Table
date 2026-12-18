@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -81,6 +82,50 @@ class FoundryWorld(Base):
     )
     """The map Foundry last activated for the players: ``{"id", "name", "at"}``.
     Only read as an offer to a GM's table, never acted on."""
+    world_time: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    """Foundry core's world time in seconds (``game.time.worldTime``) as the
+    holder's module last reported it (#1382, D387). Read only: Quest Board never
+    writes Foundry's clock."""
+    date_label: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The date as the world's own clock writes it (pf2e's World Clock, or core's
+    calendar when one is configured), or None when nothing can be read."""
+    clock_reported_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class FoundrySessionClock(Base):
+    """What Foundry's clock did during one session, and what was done about it
+    (#1382, D388, D390). One row per session, made when first needed.
+
+    ``start_world_time`` / ``end_world_time`` are Foundry core world times, in
+    seconds, when the session went in progress and when it completed.
+    ``span_dismissed_at`` is a GM's "Keep" on the suggested span.
+    ``recap_queued_at`` is when "Previously on..." was queued for the world: it
+    is set once, so a reconnect never shows it again.
+    """
+
+    __tablename__ = "foundry_session_clock"
+
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    start_world_time: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    end_world_time: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    span_dismissed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    recap_queued_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class FoundryToken(Base):
@@ -132,12 +177,14 @@ class FoundryCommand(Base):
         CheckConstraint(
             "kind IN ('create_actor', 'update_actor', "
             "'create_journal', 'update_journal', "
-            "'create_character', 'update_character', 'set_play', 'view_scene')",
+            "'create_character', 'update_character', 'set_play', 'view_scene', "
+            "'show_journal')",
             name="ck_foundry_commands_kind",
         ),
         CheckConstraint(
             "source_type IN ('generation_result', 'lore_entry', "
-            "'reference_entry', 'character_sheet', 'scene')",
+            "'reference_entry', 'character_sheet', 'scene', "
+            "'shelf_reveal', 'session_recap')",
             name="ck_foundry_commands_source_type",
         ),
         CheckConstraint(
@@ -217,7 +264,8 @@ class FoundryLink(Base):
         ),
         CheckConstraint(
             "source_type IN ('generation_result', 'lore_entry', "
-            "'reference_entry', 'character_sheet')",
+            "'reference_entry', 'character_sheet', "
+            "'shelf_reveal', 'session_recap')",
             name="ck_foundry_links_source_type",
         ),
         UniqueConstraint(
