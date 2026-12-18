@@ -3,15 +3,15 @@
  * 5 Hammer, 1492 DR.", saved with one press or skipped.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import ReviewStory from "./ReviewStory.jsx";
 import { HARPTOS } from "../../calendar/testCalendars.js";
 
-const api = vi.hoisted(() => ({ fetchCalendar: vi.fn(), updateSession: vi.fn() }));
+const api = vi.hoisted(() => ({ fetchCalendar: vi.fn(), updateSession: vi.fn(), dismissFoundrySpan: vi.fn() }));
 vi.mock("../../api/worldCalendar.js", () => ({ fetchCalendar: api.fetchCalendar }));
-vi.mock("../../api/sessions.js", async (importOriginal) => ({ ...(await importOriginal()), updateSession: api.updateSession }));
+vi.mock("../../api/sessions.js", async (importOriginal) => ({ ...(await importOriginal()), updateSession: api.updateSession, dismissFoundrySpan: api.dismissFoundrySpan }));
 
 const day = (y, m, d) => ({ y, m, d, precision: "day", about: false });
 const SESSION = {
@@ -26,6 +26,7 @@ const SESSION = {
 function setup(session = SESSION, calendar = { definition: HARPTOS, revision: 1, today: null }) {
   api.fetchCalendar.mockResolvedValue(calendar);
   api.updateSession.mockResolvedValue({});
+  api.dismissFoundrySpan.mockResolvedValue(null);
   const onSaved = vi.fn();
   const view = render(
     <MemoryRouter>
@@ -87,5 +88,82 @@ describe("the review's row about the story", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(none.container).toBeEmptyDOMElement();
     expect(api.fetchCalendar).toHaveBeenCalledTimes(0);
+  });
+});
+
+describe("the span Foundry's clock moved (#1382, D388)", () => {
+  const moved = (amount, unit) => ({ foundry_span: { amount, unit } });
+
+  it("with no dates, says how far it moved from the day the last session ended, and saves that span from that day", async () => {
+    const { onSaved } = setup({ ...SESSION, ...moved(2, "days") });
+    expect(await screen.findByText(/Foundry’s clock moved/)).toHaveTextContent(
+      "Foundry’s clock moved 2 days during this session, from 5 Hammer, 1492 DR.",
+    );
+    expect(screen.queryByText(/Where in the story\?/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Save, 2 days" }));
+    await waitFor(() => expect(api.updateSession).toHaveBeenCalledTimes(1));
+    expect(api.updateSession).toHaveBeenCalledWith("s1", {
+      world_start: day(1492, 0, 5),
+      world_span_amount: 2,
+      world_span_unit: "days",
+      world_past_midnight: false,
+    });
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it("says hours and singular forms the same way", async () => {
+    setup({ ...SESSION, ...moved(1, "hours") });
+    expect(await screen.findByRole("button", { name: "Save, 1 hour" })).toBeInTheDocument();
+    expect(screen.getByText(/Foundry’s clock moved 1 hour during/)).toBeInTheDocument();
+  });
+
+  it("'Other day…' opens the full form, starting from Foundry's span", async () => {
+    setup({ ...SESSION, ...moved(3, "days") });
+    await userEvent.click(await screen.findByRole("button", { name: "Other day…" }));
+    const dialog = await screen.findByRole("dialog", { name: "In the story" });
+    expect(within(dialog).getByLabelText("Covered")).toHaveValue(3);
+  });
+
+  it("with dates that say something else, offers to make it Foundry's or keep ours", async () => {
+    const dated = { ...SESSION, world_start: day(1492, 0, 5), world_span_amount: 1, world_span_unit: "days", ...moved(2, "days") };
+    const { onSaved } = setup(dated);
+    expect(await screen.findByText(/Foundry’s clock moved/)).toHaveTextContent(
+      "Foundry’s clock moved 2 days during this session. This session says 1 day.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Make it 2 days" }));
+    await waitFor(() => expect(api.updateSession).toHaveBeenCalledWith("s1", {
+      world_start: day(1492, 0, 5),
+      world_span_amount: 2,
+      world_span_unit: "days",
+      world_past_midnight: false,
+    }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it("'Keep' is remembered on the server and changes no dates", async () => {
+    const dated = { ...SESSION, world_start: day(1492, 0, 5), world_span_amount: 3, world_span_unit: "days", ...moved(2, "days") };
+    const { onSaved } = setup(dated);
+    await userEvent.click(await screen.findByRole("button", { name: "Keep 3 days" }));
+    await waitFor(() => expect(api.dismissFoundrySpan).toHaveBeenCalledWith("s1"));
+    expect(api.updateSession).not.toHaveBeenCalled();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it("offers nothing when Foundry's clock did not move, and the ordinary row stays", async () => {
+    setup({ ...SESSION, foundry_span: null });
+    expect(await screen.findByText(/Where in the story\?/)).toBeInTheDocument();
+    expect(screen.queryByText(/Foundry’s clock/)).toBeNull();
+  });
+
+  it("with no day to start from, falls back to the ordinary row", async () => {
+    setup({ ...SESSION, world_default_start: null, ...moved(2, "days") });
+    expect(await screen.findByText(/Where in the story\?/)).toBeInTheDocument();
+    expect(screen.queryByText(/Foundry’s clock/)).toBeNull();
+  });
+
+  it("is a GM's alone", async () => {
+    const { container } = setup({ ...SESSION, my_role: "player", ...moved(2, "days") });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(container).toBeEmptyDOMElement();
   });
 });

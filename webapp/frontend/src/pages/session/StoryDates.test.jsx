@@ -154,4 +154,25 @@ describe("the line under the head", () => {
     expect(container).toBeEmptyDOMElement();
     void within;
   });
+
+  it("says Foundry's date after our own, faint, for every member (#1382, D387)", () => {
+    const { container } = render(
+      <StoryLine session={{ world_range: "5 Mirtul, 1492 DR", world_moons: [], foundry_date: "Moonday, 14th of Pharast, 4725 AR" }} />,
+    );
+    expect(container).toHaveTextContent("In the story: 5 Mirtul, 1492 DR · In Foundry: Moonday, 14th of Pharast, 4725 AR");
+    expect(screen.getByText(/In Foundry:/)).toHaveClass("faint");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("shows Foundry's date alone for a session with no dates of its own, and no Change button", () => {
+    render(<StoryLine session={{ world_range: null, foundry_date: "14 Frost 1492" }} onChange={() => {}} />);
+    expect(screen.getByText("In Foundry: 14 Frost 1492")).toBeInTheDocument();
+    expect(screen.queryByText(/In the story/)).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("shows nothing of Foundry when there is no date", () => {
+    render(<StoryLine session={{ world_range: "5 Mirtul, 1492 DR", world_moons: [], foundry_date: null }} />);
+    expect(screen.queryByText(/Foundry/)).toBeNull();
+  });
 });
