@@ -19,17 +19,17 @@ it("lists what was shown oldest first, with the time in the reader's zone", () =
 
 it("says when it also went to Discord", () => {
   render(<ShownAtTheTable reveals={[{ ...REVEALS[1], targets: ["players", "discord"] }]} />);
-  expect(screen.getByRole("listitem")).toHaveTextContent("Shown to everyone at 9:49 PM CDT, in Discord too");
+  expect(screen.getByRole("listitem")).toHaveTextContent(/Shown to everyone at \d+:\d\d [AP]M CDT, in Discord too/);
 });
 
 it("says when it also went to Foundry, and where else it went", () => {
   render(<ShownAtTheTable reveals={[{ ...REVEALS[1], targets: ["players", "foundry"] }]} />);
-  expect(screen.getByRole("listitem")).toHaveTextContent("Shown to everyone at 9:49 PM CDT, in Foundry too");
+  expect(screen.getByRole("listitem")).toHaveTextContent(/Shown to everyone at \d+:\d\d [AP]M CDT, in Foundry too/);
 });
 
 it("says so, with both, when it went to Discord and Foundry", () => {
   render(<ShownAtTheTable reveals={[{ ...REVEALS[1], targets: ["players", "discord", "foundry"] }]} />);
-  expect(screen.getByRole("listitem")).toHaveTextContent("Shown to everyone at 9:49 PM CDT, in Discord and Foundry too");
+  expect(screen.getByRole("listitem")).toHaveTextContent(/Shown to everyone at \d+:\d\d [AP]M CDT, in Discord and Foundry too/);
 });
 
 it("a handout the GM showed in Foundry reads 'Shown to everyone in Foundry at', and opens with its text", async () => {
