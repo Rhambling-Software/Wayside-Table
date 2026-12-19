@@ -25,6 +25,10 @@ export const fetchSessionsPage = (campaignId, { limit = 200, offset = 0 } = {}, 
 export const fetchSession = (sessionId) =>
   request(`/api/sessions/${sessionId}`);
 
+/** A GM's "Keep" on the span Foundry's clock suggested (#1382, D388). */
+export const dismissFoundrySpan = (sessionId) =>
+  request(`/api/sessions/${sessionId}/foundry/span/dismiss`, { method: "POST" });
+
 export const createSession = (campaignId, data) =>
   request(`/api/campaigns/${campaignId}/sessions`, {
     method: "POST",

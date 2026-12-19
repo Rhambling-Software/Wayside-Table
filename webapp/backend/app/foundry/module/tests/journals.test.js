@@ -47,8 +47,8 @@ const jdoc = (over = {}) => ({
 const jcreate = (id = "c1", document = jdoc()) => ({ id, kind: "create_journal", payload: { document_type: "JournalEntry", document } });
 const jupdate = (id, documentId, document = jdoc()) => ({ id, kind: "update_journal", payload: { document_type: "JournalEntry", document_id: documentId, document } });
 
-test("the allowlist grows by the journal kinds, the three character kinds and showing a scene only", () => {
-  assert.deepEqual([...KINDS], ["create_actor", "update_actor", "create_journal", "update_journal", "create_character", "update_character", "set_play", "view_scene"]);
+test("the allowlist grows by the journal kinds, the three character kinds and showing a scene and a handout only", () => {
+  assert.deepEqual([...KINDS], ["create_actor", "update_actor", "create_journal", "update_journal", "create_character", "update_character", "set_play", "view_scene", "show_journal"]);
 });
 
 test("create_journal makes one journal in the Quest Board folder with both pages", async () => {

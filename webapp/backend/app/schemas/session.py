@@ -542,6 +542,13 @@ class SessionResponse(BaseModel):
     # For a GM, on a session with no dates: the day the previous dated session
     # ended (by session number), to prefill the picker (Q185). Null otherwise.
     world_default_start: dict | None = None
+    # Foundry's clock, read only (#1382, D387, D388). ``foundry_date`` is the
+    # campaign's latest Foundry date as its own display writes it, on the session
+    # being played or played last, for every member; ``foundry_span`` is what its
+    # clock moved during this finished session, ``{amount, unit}``, for a GM only,
+    # and only when it is worth offering.
+    foundry_date: str | None = None
+    foundry_span: dict | None = None
 
     model_config = {"from_attributes": True}
 

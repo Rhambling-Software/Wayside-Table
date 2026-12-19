@@ -57,6 +57,11 @@ from app.models.audience import AUDIENCE_KINDS, AUDIENCE_TABLE
 REVEAL_TARGET_DISCORD = "discord"
 REVEAL_TARGET_PLAYERS = "players"
 REVEAL_TARGETS = (REVEAL_TARGET_DISCORD, REVEAL_TARGET_PLAYERS)
+#: Recorded in ``targets`` but never chosen by a client, so not in
+#: ``REVEAL_TARGETS`` (#1382, D389): ``foundry`` is a reveal Quest Board also made
+#: a journal of in the world; ``from_foundry`` is one the GM showed in Foundry.
+REVEAL_TARGET_FOUNDRY = "foundry"
+REVEAL_TARGET_FROM_FOUNDRY = "from_foundry"
 
 #: What a reveal is (lane 11 PR 12, ``11d4e5f6a7b8``): a handout's or a shelf
 #: card's showing, or a stat block's (Show the table, D206), which opens

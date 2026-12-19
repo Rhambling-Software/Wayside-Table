@@ -180,6 +180,14 @@ PAGE_TITLES = {
         "a reveal's own title: a card's snapshot or a handout's, both written "
         "with table_title",
     ),
+    ("services/foundry_handouts.py", "send_reveal", "reveal"): (
+        2,
+        "a reveal's own frozen title, as above, into the Foundry journal's name",
+    ),
+    ("services/foundry_handouts.py", "take_back_reveal", "reveal"): (
+        1,
+        "a reveal's own frozen title, as above, for the journal it hides",
+    ),
     ("services/prep_shelf_archive.py", "_reveals_out", "r"): (
         1,
         "a reveal's own title, as above, into the GM's export file (#830)",

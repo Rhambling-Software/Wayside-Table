@@ -65,10 +65,10 @@ export function nextDay(definition, date) {
   }
 }
 
-function StoryForm({ definition, session, onClose, onSaved }) {
+function StoryForm({ definition, session, suggest, onClose, onSaved }) {
   const [start, setStart] = useState(session.world_start ?? session.world_default_start ?? null);
-  const [amount, setAmount] = useState(session.world_span_amount ?? 1);
-  const [unit, setUnit] = useState(session.world_span_unit ?? "days");
+  const [amount, setAmount] = useState(session.world_span_amount ?? suggest?.amount ?? 1);
+  const [unit, setUnit] = useState(session.world_span_unit ?? suggest?.unit ?? "days");
   const [pastMidnight, setPastMidnight] = useState(Boolean(session.world_past_midnight));
   const [failed, setFailed] = useState(null);
   const def = session.world_default_start;
@@ -177,7 +177,7 @@ function StoryForm({ definition, session, onClose, onSaved }) {
 }
 
 /** The GM's "In the story" dialog. It reads the calendar when it opens. */
-export function StoryDates({ session, onClose, onSaved }) {
+export function StoryDates({ session, suggest, onClose, onSaved }) {
   const cal = useStoryCalendar(session.campaign_id);
   if (cal.status === "idle" || cal.busy) {
     return (
@@ -205,5 +205,5 @@ export function StoryDates({ session, onClose, onSaved }) {
       </Modal>
     );
   }
-  return <StoryForm definition={cal.result.definition} session={session} onClose={onClose} onSaved={onSaved} />;
+  return <StoryForm definition={cal.result.definition} session={session} suggest={suggest} onClose={onClose} onSaved={onSaved} />;
 }

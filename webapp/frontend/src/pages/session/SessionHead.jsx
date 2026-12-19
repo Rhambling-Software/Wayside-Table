@@ -33,18 +33,33 @@ export function SessionHead({ session, chip, lead, onStory }) {
  * "In the story: 3–5 Mirtul, 1492 DR", with the moons on the start day if the
  * calendar has any (#126, C8). Every member who can see the session sees it;
  * only a GM is handed `onChange`.
+ *
+ * After our own, faint: "In Foundry: Moonday, 14 Pharast 4725 AR", the date as
+ * the Foundry world's own clock writes it (#1382, D387). The server sends it only
+ * for the session being played or played last, so it is simply shown when it is
+ * there, with or without our own dates.
  */
 export function StoryLine({ session, onChange }) {
-  if (!session.world_range) return null;
+  const foundry = session.foundry_date;
+  if (!session.world_range && !foundry) return null;
   const moons = (session.world_moons ?? []).map((m) => `${m.name} ${m.phase}`);
   return (
     <p className="sess__story">
       <Icon name="storyline" />
       <span>
-        In the story: <b>{session.world_range}</b>
-        {moons.length > 0 && <span className="faint"> · {moons.join(", ")}</span>}
+        {session.world_range && (
+          <>
+            In the story: <b>{session.world_range}</b>
+          </>
+        )}
+        {session.world_range && moons.length > 0 && <span className="faint"> · {moons.join(", ")}</span>}
+        {foundry && (
+          <span className="faint">
+            {session.world_range ? " · " : ""}In Foundry: {foundry}
+          </span>
+        )}
       </span>
-      {onChange && (
+      {onChange && session.world_range && (
         <Button size="sm" variant="ghost" onClick={onChange} aria-label="Change when it was in the story">
           Change
         </Button>

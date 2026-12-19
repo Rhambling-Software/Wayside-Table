@@ -48,6 +48,7 @@ from app.models.session import Session
 from app.models.user import User
 from app.services.sheet_service import SheetChanged
 from app.services import (
+    foundry_clock,
     foundry_images,
     foundry_ledger,
     foundry_link,
@@ -707,6 +708,20 @@ async def view_foundry_scene(
     except RedisError:
         queued = False
     return {"queued": queued}
+
+
+# ── Foundry's clock and a finished session (#1382, D388) ────────────────────
+
+
+@router.post("/sessions/{session_id}/foundry/span/dismiss", status_code=204)
+async def dismiss_foundry_span(
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """A GM's "Keep": Foundry's suggested span is not offered again for this
+    session. The session's own dates are untouched."""
+    await foundry_clock.dismiss_span(db, session)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ── The party ledger and Foundry (#1464, D373, D374) ─────────────────────────

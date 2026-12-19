@@ -16,13 +16,23 @@ import { useState } from "react";
 import { Button, Icon, List, ListRow, Modal } from "../../ui/index.js";
 import { timeOfDay } from "./read.js";
 
-/** Who it was shown to, from where it went: the table, Discord, or both. */
-function toWhom(targets) {
-  const players = targets?.includes("players");
-  const discord = targets?.includes("discord");
-  if (players && discord) return "to everyone, and in Discord";
-  if (discord) return "in Discord";
-  return "to everyone";
+/**
+ * What was shown, to whom, where and when, as the wording framework has it
+ * (D391; Wording Review part bs): "Shown to everyone at 9:41 PM CDT", with
+ * where else it went ("…, in Discord and Foundry too"); one the GM showed in
+ * Foundry is "Shown to everyone in Foundry at 9:41 PM CDT" (#1382, D389). A
+ * label: sentence case, no full stop.
+ */
+function shownLine(r) {
+  const time = timeOfDay(r.revealed_at);
+  const targets = r.targets ?? [];
+  if (targets.includes("from_foundry")) return `Shown to everyone in Foundry at ${time}`;
+  const players = targets.includes("players");
+  const elsewhere = [targets.includes("discord") && "Discord", targets.includes("foundry") && "Foundry"].filter(Boolean);
+  const where = elsewhere.join(" and ");
+  if (players && where) return `Shown to everyone at ${time}, in ${where} too`;
+  if (where) return `Shown in ${where} at ${time}`;
+  return `Shown to everyone at ${time}`;
 }
 
 export default function ShownAtTheTable({ reveals }) {
@@ -36,7 +46,7 @@ export default function ShownAtTheTable({ reveals }) {
             key={r.id}
             leading={<Icon name="handouts" />}
             title={r.title}
-            sub={`shown at ${timeOfDay(r.revealed_at)} ${toWhom(r.targets)}`}
+            sub={shownLine(r)}
             end={
               <Button variant="ghost" size="sm" onClick={() => setOpen(r)} aria-label={`Open ${r.title}`}>
                 Open
@@ -54,7 +64,7 @@ export default function ShownAtTheTable({ reveals }) {
         >
           <p className="prose sess-shown__text">{open.player_text}</p>
           <p className="form__hint">
-            Shown at {timeOfDay(open.revealed_at)} {toWhom(open.targets)}.
+            {shownLine(open)}
           </p>
         </Modal>
       )}

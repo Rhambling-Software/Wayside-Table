@@ -1,0 +1,12 @@
+{
+  "_source": "pf2e 8.7.0 on foundry-dev: lang/en.json (PF2E.WorldClock.*, PF2E.OrdinalNumber, PF2E.OrdinalSuffixes) and pf2e.mjs (class WorldClock: worldCreatedOn, worldTime = worldCreatedOn.plus({seconds: game.time.worldTime}), year = worldTime.year + CONFIG.PF2E.worldClock[dateTheme].yearOffset, dateAsString = _loc(PF2E.WorldClock.Date, {era, year, month, day: ordinalString(day), weekday})). Read from the source; not run in a live world.",
+  "Date": "{weekday}, {day} of {month}, {year} {era}",
+  "OrdinalNumber": "{value}{suffix}",
+  "OrdinalSuffixes": { "few": "rd", "many": "th", "one": "st", "other": "th", "two": "nd", "zero": "th" },
+  "yearOffset": { "AR": 2700, "IC": 5200, "AG": -1700, "AD": -95, "CE": 0 },
+  "AR": {
+    "Era": "AR",
+    "Months": { "April": "Gozran", "August": "Arodus", "December": "Kuthona", "February": "Calistril", "January": "Abadius", "July": "Erastus", "June": "Sarenith", "March": "Pharast", "May": "Desnus", "November": "Neth", "October": "Lamashan", "September": "Rova" },
+    "Weekdays": { "Friday": "Fireday", "Monday": "Moonday", "Saturday": "Starday", "Sunday": "Sunday", "Thursday": "Oathday", "Tuesday": "Toilday", "Wednesday": "Wealday" }
+  }
+}

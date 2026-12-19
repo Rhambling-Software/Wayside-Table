@@ -80,7 +80,7 @@ SOURCE_TYPES = ("generation_result", "lore_entry", "reference_entry")
 ACTOR_PAGE_TYPES = ("npc", "creature")
 DOC_ACTOR = "Actor"
 DOC_JOURNAL = "JournalEntry"
-JOURNAL_KINDS = ("create_journal", "update_journal")
+JOURNAL_KINDS = ("create_journal", "update_journal", "show_journal")
 RESULT_ERROR_CODES = ("invalid", "not_allowed", "foundry_error")
 ACTIVE = ("queued", "sent")
 
@@ -1183,8 +1183,11 @@ async def apply_result(
             cmd.payload.get("document") if isinstance(cmd.payload, dict) else None
         )
         doc_type = DOC_JOURNAL if cmd.kind in JOURNAL_KINDS else DOC_ACTOR
+        # A handout queued behind one in flight has index 1+, but one journal
+        # has one link: always the first.
+        link_index = 0 if cmd.kind == "show_journal" else cmd.source_index
         link = await _link_for(
-            db, world.id, cmd.source_type, cmd.source_id, cmd.source_index, doc_type
+            db, world.id, cmd.source_type, cmd.source_id, link_index, doc_type
         )
         if link is None:
             flag = (
@@ -1202,7 +1205,7 @@ async def apply_result(
                 world_id=world.id,
                 source_type=cmd.source_type,
                 source_id=cmd.source_id,
-                source_index=cmd.source_index,
+                source_index=link_index,
                 document_type=doc_type,
                 document_id=document_id,
             )

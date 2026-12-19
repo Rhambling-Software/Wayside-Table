@@ -150,6 +150,12 @@ async def nudge(db: AsyncSession, campaign_id: uuid.UUID) -> None:
         redis = foundry_link.redis_client()
         await redis.set(play_key(campaign_id), "1", ex=WANT_TTL_SECONDS)
         await foundry_push.publish_nudge(redis, campaign_id)
+        # Foundry's clock at this moment (D388), and "Previously on..." when a
+        # session has just started with the world open (D390).
+        from app.services import foundry_clock, foundry_handouts
+
+        await foundry_clock.on_play_changed(db, campaign_id)
+        await foundry_handouts.maybe_queue_recap(db, redis, campaign_id)
     except Exception:  # noqa: BLE001 - the session's own change must not fail
         logger.warning("Foundry play nudge could not be left")
 

@@ -7,7 +7,8 @@
 
 export const CHARACTER_KINDS = Object.freeze(["create_character", "update_character", "set_play"]);
 export const VIEW_KIND = "view_scene";
-export const KINDS = Object.freeze(["create_actor", "update_actor", "create_journal", "update_journal", ...CHARACTER_KINDS, VIEW_KIND]);
+export const SHOW_KIND = "show_journal";
+export const KINDS = Object.freeze(["create_actor", "update_actor", "create_journal", "update_journal", ...CHARACTER_KINDS, VIEW_KIND, SHOW_KIND]);
 const JOURNAL_KINDS = Object.freeze(["create_journal", "update_journal"]);
 export const TABLE_PAGE = "For the table";
 export const GM_PAGE = "GM notes";
@@ -146,6 +147,38 @@ function checkJournalDocument(doc) {
   return link;
 }
 
+const SHOW_USERS_MAX = 50;
+
+/** A handout's journal document (D389, D390), checked: a name, one block of
+ *  HTML, an ownership of `default` 0 or 2 and `users` observers only (never
+ *  owners), and our link. Returns { link, default, users }. Throws Refused. */
+export function checkShowDocument(doc) {
+  if (!isObj(doc)) throw new Refused("invalid", "The command has no document.");
+  if (typeof doc.name !== "string" || doc.name.length < 1 || doc.name.length > 200) throw new Refused("invalid", "The journal has no usable name.");
+  if (typeof doc.html !== "string" || new TextEncoder().encode(doc.html).length > JOURNAL_HTML_MAX) throw new Refused("invalid", "The journal's text is malformed or too large.");
+  const o = doc.ownership;
+  if (!isObj(o) || Object.keys(o).some((k) => k !== "default" && k !== "users") || !OWNERSHIP_LEVELS.includes(o.default)) {
+    throw new Refused("invalid", "The journal's ownership is not allowed.");
+  }
+  const users = o.users ?? {};
+  if (!isObj(users) || Object.keys(users).length > SHOW_USERS_MAX || Object.entries(users).some(([k, v]) => !ID_RE.test(k) || v !== 2)) {
+    throw new Refused("invalid", "The journal's ownership is not allowed.");
+  }
+  const link = doc.flags?.[FLAG_SCOPE]?.link;
+  if (typeof link !== "string" || !link) throw new Refused("invalid", "The document has no link.");
+  return { link, default: o.default, users };
+}
+
+/** The ownership to write so exactly `wanted` holds: users no longer named are
+ *  removed with Foundry's `-=id` deletion key. */
+export function ownershipPatch(existing, wanted) {
+  const out = { default: wanted.default, ...wanted.users };
+  for (const k of Object.keys(isObj(existing) ? existing : {})) {
+    if (k !== "default" && !(k in wanted.users)) out[`-=${k}`] = null;
+  }
+  return out;
+}
+
 /**
  * deps:
  *   actors()                  iterable of the world's actors (game.actors)
@@ -175,6 +208,9 @@ function checkJournalDocument(doc) {
  *   createPage(journal, data)  adds a text page to a journal
  *   deletePage(page)           removes one
  *   origin                     this module's Quest Board origin, for picture links
+ * Handouts and "Previously on..." (D389, D390):
+ *   showJournal(journal, users)  shows it to the players who may observe it, or
+ *                              only to `users` (Journal.show; never `force`)
  */
 export function createApplier(deps) {
   const { actors, getActor, createActor, updateActor, fromCompendium, log } = deps;
@@ -299,6 +335,71 @@ export function createApplier(deps) {
     return journalRef(target, { duplicate: false, created: false, from_compendium: false });
   }
 
+  /**
+   * A handout: a journal of one text page that the server says who may observe
+   * (D389) and, when it says so, shows to them. The journal is found by its
+   * link and updated; a revoke only takes the ownership back. Only a journal
+   * with our link is ever touched.
+   */
+  async function runShow(id, payload) {
+    if (payload.document_type !== "JournalEntry") throw new Refused("not_allowed", "Only JournalEntry documents are allowed.");
+    const doc = payload.document;
+    const want = checkShowDocument(doc);
+    const revoke = payload.revoke === true;
+    let showUsers = [];
+    if (payload.show_users !== undefined) {
+      if (!Array.isArray(payload.show_users) || payload.show_users.length > SHOW_USERS_MAX || payload.show_users.some((u) => typeof u !== "string" || !ID_RE.test(u))) {
+        throw new Refused("invalid", "The list of players is malformed.");
+      }
+      showUsers = payload.show_users;
+    }
+    needJournalDeps();
+    const prior = findJournalByCommand(id);
+    if (prior) return journalRef(prior, { duplicate: true, created: false, from_compendium: false });
+    let target = null;
+    if (typeof payload.document_id === "string" && payload.document_id) {
+      for (const j of journals()) if (j?.id === payload.document_id) { target = j; break; }
+      if (target && !qbFlags(target)?.link) throw new Refused("not_allowed", "That journal was not made by Quest Board.");
+    }
+    target = target ?? findJournalByLink(want.link);
+    const page = { name: doc.name, type: "text", text: { format: 1, content: clean(doc.html) }, flags: { [FLAG_SCOPE]: { page: true } } };
+    if (!target) {
+      if (revoke) {
+        if (typeof payload.document_id === "string" && payload.document_id) return { document_id: payload.document_id, duplicate: true, created: false, from_compendium: false };
+        throw new Refused("foundry_error", "That journal is no longer in this world.");
+      }
+      const folder = await journalFolder();
+      const made = await createJournal({
+        name: doc.name,
+        ownership: { default: want.default, ...want.users },
+        ...(folder ? { folder } : {}),
+        pages: [page],
+        flags: { [FLAG_SCOPE]: { link: want.link, command: id } },
+      });
+      if (payload.show === true) await showTo(made, showUsers);
+      return journalRef(made, { duplicate: false, created: true, from_compendium: false });
+    }
+    if (revoke) {
+      await updateJournal(target, { ownership: ownershipPatch(target.ownership, want) });
+    } else {
+      await updateJournal(target, { name: doc.name, ownership: ownershipPatch(target.ownership, want) });
+      const ours = pagesOf(target).find((p) => qbFlags(p)?.page === true) ?? pagesOf(target)[0];
+      if (ours && typeof ours.update === "function") {
+        await ours.update({ name: doc.name, "text.content": page.text.content });
+      } else if (typeof deps.createPage === "function") {
+        await deps.createPage(target, page);
+      } else {
+        throw new Refused("not_allowed", "This module cannot add journal pages.");
+      }
+      if (payload.show === true) await showTo(target, showUsers);
+    }
+    return journalRef(target, { duplicate: false, created: false, from_compendium: false });
+  }
+  async function showTo(journal, users) {
+    if (typeof deps.showJournal !== "function") throw new Refused("not_allowed", "This module cannot show journals.");
+    await deps.showJournal(journal, users);
+  }
+
   const ref = (actor, extra) => ({ document_id: actor.id, uuid: actor.uuid ?? `Actor.${actor.id}`, ...extra });
   const done = (actor) => ref(actor, { duplicate: true, created: false, from_compendium: false });
 
@@ -413,6 +514,7 @@ export function createApplier(deps) {
   async function run(id, kind, payload) {
     if (!isObj(payload)) throw new Refused("invalid", "The command has no payload.");
     if (kind === VIEW_KIND) return runView(payload);
+    if (kind === SHOW_KIND) return runShow(id, payload);
     const out = await runActor(id, kind, payload);
     if (payload.place_token !== true || !(kind === "create_actor" || kind === "update_actor")) return out;
     const actor = getActor(out.document_id);

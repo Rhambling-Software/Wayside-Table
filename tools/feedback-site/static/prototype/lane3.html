@@ -37,6 +37,9 @@
 <link rel="stylesheet" href="shared/kit.css">
 <link rel="stylesheet" href="shared/shell.css">
 <style>
+/* #1382: the review's story row, as SessionPage.css draws it. */
+.rstory { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--radius, 8px); }
+.rstory__acts { display: inline-flex; gap: var(--sp-2); }
 /* Page-local: the reviewer's furniture, not the product. */
 .themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
 .themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
@@ -1505,6 +1508,39 @@ SECTIONS.push(`<section class="screen" id="review">
 </section>`);
 
 /* ══ SESS-7 ══════════════════════════════════════════════════════════════ */
+/* ── #1382, v5.3.0 slice (D387–D390): the clock read only, time from Foundry,
+   handouts both ways, "Previously on…" as a Foundry journal page. Quest Board
+   never changes Foundry's clock (D387): it shows Foundry's date as Foundry's own
+   calendar writes it, and offers a session's span when Foundry's clock moved. */
+const storyLine = (fdy) => `<p class="sess__meta">${ic('storyline')} In the story: the 3rd and 4th of Harvestmoon${fdy ? ` <span class="faint">&middot; In Foundry: Moonday, 14 Pharast 4725 AR</span>` : ''}</p>`;
+const clockOffer = (dated) => `<div class="rstory" role="group" aria-label="Where in the story">
+    <span class="rstory__q">${dated ? 'Foundry&rsquo;s clock moved 2 days during this session. This session says 1 day.' : 'Foundry&rsquo;s clock moved 2 days during this session, from the 3rd of Harvestmoon.'}</span>
+    <span class="rstory__acts">${b(dated ? 'Make it 2 days' : 'Save, 2 days', { primary: true })}${b(dated ? 'Keep 1 day' : 'Other day&hellip;', { ghost: true })}</span></div>`;
+const shownWithFoundry = `<section class="sec" id="shown2">
+      <h2>${ic('reveal')} Shown at the table</h2>
+      <ul class="list">
+        <li>${ic('handouts')}<div class="list__main"><div class="list__title">The ledger&rsquo;s coastal map</div><div class="list__sub">shown at 2:41 to everyone, and in Foundry</div></div>${b('Open', { ghost: true })}</li>
+        <li>${ic('handouts')}<div class="list__main"><div class="list__title">The harbour master&rsquo;s warrant</div><div class="list__sub">shown in Foundry at 2:55 to everyone</div></div>${b('Open', { ghost: true })}</li>
+      </ul>
+    </section>`;
+SECTIONS.push(`<section class="screen" id="foundryclock">
+  <div class="screen__head"><span class="sid">#1382</span><h2>Foundry&rsquo;s clock and handouts, on the session page</h2></div>
+  <p class="screen__cap"><b>D387: Quest Board never changes Foundry&rsquo;s clock.</b> It shows Foundry&rsquo;s date beside its own, in
+    Foundry&rsquo;s calendar&rsquo;s own words. <b>D388:</b> when Foundry&rsquo;s clock moved during the session, the review offers that span;
+    with no movement it offers nothing. <b>D389:</b> a shelf reveal also shows in Foundry, and a handout shown in Foundry joins
+    &ldquo;Shown at the table&rdquo;. <b>D390:</b> &ldquo;Previously on&hellip;&rdquo; is a journal page in Foundry, so nothing new is drawn here for it.</p>
+  <div class="grid grid--wide">
+    ${shot('The story line, with Foundry&rsquo;s date', 'Faint, after our own: ours is the record, Foundry&rsquo;s is what its world says.', docBed(storyLine(true)))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The review: Foundry&rsquo;s clock moved, no dates yet', 'Starts from the day the last session ended, as the row already does.', docBed(clockOffer(false)))}
+    ${shot('The review: Foundry disagrees with the dates set', 'Only when the session is dated and Foundry&rsquo;s span differs.', docBed(clockOffer(true)))}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Shown at the table, with Foundry', 'A reveal that also went to Foundry says so; a handout shown from Foundry has its own row.', docBed(shownWithFoundry))}
+  </div>
+</section>`);
+
 SECTIONS.push(`<section class="screen" id="notes">
   <div class="screen__head"><span class="sid">SESS-7</span><h2>Notes</h2></div>
   <p class="screen__cap">Three panels today &mdash; session notes, &ldquo;My Notes&rdquo;, &ldquo;GM Notes&rdquo; &mdash;
