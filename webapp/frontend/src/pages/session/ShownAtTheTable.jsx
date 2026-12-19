@@ -17,27 +17,22 @@ import { Button, Icon, List, ListRow, Modal } from "../../ui/index.js";
 import { timeOfDay } from "./read.js";
 
 /**
- * What was shown, to whom, and where: "shown at 9:41 PM to everyone", with where
- * else it went. A reveal Quest Board also made a journal of in the world says
- * so ("…, and in Foundry"); one the GM showed in Foundry is "shown in Foundry
- * at {time} to everyone" (#1382, D389).
+ * What was shown, to whom, where and when, as the wording framework has it
+ * (D391; Wording Review part bs): "Shown to everyone at 9:41 PM CDT", with
+ * where else it went ("…, in Discord and Foundry too"); one the GM showed in
+ * Foundry is "Shown to everyone in Foundry at 9:41 PM CDT" (#1382, D389). A
+ * label: sentence case, no full stop.
  */
-function shownLine(r, { capital = false } = {}) {
+function shownLine(r) {
   const time = timeOfDay(r.revealed_at);
   const targets = r.targets ?? [];
-  let line;
-  if (targets.includes("from_foundry")) {
-    line = `shown in Foundry at ${time} to everyone`;
-  } else {
-    const players = targets.includes("players");
-    const elsewhere = [targets.includes("discord") && "Discord", targets.includes("foundry") && "Foundry"].filter(Boolean);
-    const where = elsewhere.join(" and ");
-    let whom = "to everyone";
-    if (players && where) whom = `to everyone, and in ${where}`;
-    else if (where) whom = `in ${where}`;
-    line = `shown at ${time} ${whom}`;
-  }
-  return capital ? line.charAt(0).toUpperCase() + line.slice(1) : line;
+  if (targets.includes("from_foundry")) return `Shown to everyone in Foundry at ${time}`;
+  const players = targets.includes("players");
+  const elsewhere = [targets.includes("discord") && "Discord", targets.includes("foundry") && "Foundry"].filter(Boolean);
+  const where = elsewhere.join(" and ");
+  if (players && where) return `Shown to everyone at ${time}, in ${where} too`;
+  if (where) return `Shown in ${where} at ${time}`;
+  return `Shown to everyone at ${time}`;
 }
 
 export default function ShownAtTheTable({ reveals }) {
@@ -69,7 +64,7 @@ export default function ShownAtTheTable({ reveals }) {
         >
           <p className="prose sess-shown__text">{open.player_text}</p>
           <p className="form__hint">
-            {shownLine(open, { capital: true })}.
+            {shownLine(open)}
           </p>
         </Modal>
       )}

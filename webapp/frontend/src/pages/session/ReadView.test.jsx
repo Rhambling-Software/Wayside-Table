@@ -539,7 +539,7 @@ describe("shown at the table", () => {
     const shown = await section("Shown at the table");
     const rows = within(shown).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("The ledger's coastal map");
-    expect(rows[0]).toHaveTextContent("shown at 9:41 PM CDT to everyone");
+    expect(rows[0]).toHaveTextContent("Shown to everyone at 9:41 PM CDT");
     expect(rows[1]).toHaveTextContent("The Tidewatch wren-and-key");
   });
 
