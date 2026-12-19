@@ -478,7 +478,7 @@ def test_the_vote_reminder_names_the_session_by_number_and_counts_the_unlinked()
     )
     assert text.startswith("<@101> Voting on Session 14 is still open.")
     assert text.endswith(
-        "\n2 others have not linked Discord: `/link` connects your account, so "
+        "\n2 others haven't linked Discord: `/link` connects your account, so "
         "your reactions count."
     )
     assert "Ines" not in text and "everyone" not in text
@@ -486,7 +486,7 @@ def test_the_vote_reminder_names_the_session_by_number_and_counts_the_unlinked()
 
 def test_one_unlinked_person_reads_in_the_singular():
     text = faces.vote_nudge({"number": 14, "unlinked_names": ["Ines"]})
-    assert "\n1 other has not linked Discord: `/link`" in text
+    assert "\n1 other hasn't linked Discord: `/link`" in text
 
 
 def test_without_a_number_the_vote_reminder_never_falls_back_to_the_title():
@@ -580,7 +580,7 @@ def test_the_heading_is_the_number_then_the_title():
 
 def test_a_reminder_title_reads_as_the_owner_asked():
     embed = faces.reminder(_extra(number=14, title=TITLE, hours_until=1))
-    assert embed.title == f"In an hour: Session 14 · {TITLE}"
+    assert embed.title == f"In 1 hour: Session 14 · {TITLE}"
 
 
 @pytest.mark.parametrize(
@@ -603,7 +603,7 @@ def test_a_multi_line_title_is_one_line():
 
 def test_a_long_title_is_cut_so_the_whole_embed_title_fits():
     embed = faces.reminder(_extra(number=14, title="w" * 400, hours_until=1))
-    assert embed.title.startswith("In an hour: Session 14 · w")
+    assert embed.title.startswith("In 1 hour: Session 14 · w")
     assert embed.title.endswith("…")
     assert len(embed.title) == 256
 

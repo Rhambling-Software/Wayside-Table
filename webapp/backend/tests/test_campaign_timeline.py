@@ -553,7 +553,7 @@ async def test_an_unknown_kind_is_refused_the_way_search_all_refuses_one(
     resp = await gm_client.get(_url(campaign, "?kinds=session,quest"))
 
     assert resp.status_code == 400
-    assert resp.json() == {"detail": "'quest' is not a kind of thing on the timeline"}
+    assert resp.json() == {"detail": "“quest” isn't a kind of thing on the timeline."}
 
 
 # ── Not this campaign's ───────────────────────────────────────────────────────

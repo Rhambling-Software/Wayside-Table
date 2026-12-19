@@ -998,7 +998,7 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
 
     if kind is NotificationKind.audio_deletion_pending:
         return (
-            f"Quest Board will delete {title}'s {what} soon",
+            f"Quest Board will delete {title}'s {_deletion_pending_what(session)} soon",
             f"{session_href}/review",
         )
 

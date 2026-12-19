@@ -76,7 +76,7 @@ async def test_the_poll_says_what_removing_a_reaction_does(
     said = _rendered(channel.send.call_args.kwargs["embed"])
     # Taking a letter off is a "no" for that time, not a blank (#371), in the
     # drawn words (EX-019).
-    assert "Taking a reaction off means that time does not" in said
+    assert "Taking a reaction off means that time doesn't" in said
     # And where the answer the reactions cannot express actually lives.
     assert "maybe" in said.lower()
     assert "Quest Board" in said
@@ -115,7 +115,7 @@ async def test_confirming_a_session_relabels_its_poll(
     # relabelled all the same.
     assert edited.title == "Closed: When should T be?"
     assert "Voting has closed: T is **<t:" in edited.description
-    assert "no longer counted" in _rendered(edited)
+    assert "no longer counts reactions" in _rendered(edited)
     # What the table was asked stays — the winning time means less without it.
     assert "Option A" in _rendered(edited)
     # The instructions go, because they are the part that is now false.

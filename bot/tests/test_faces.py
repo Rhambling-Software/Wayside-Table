@@ -42,7 +42,7 @@ GOLDEN = {
     "poll-closed": ("muted", f"Closed: When should Session 14 be? · {T} · {C}", ["🇦", "🇧", "🇨"], None),
     "confirmed": ("good", f"On: Session 14 · {T} · {C}", ["When", "Where"], faces.CONFIRMED_FOOTER),
     "confirmed-no-voice": ("good", f"On: Session 14 · {T} · {C}", ["When"], faces.CONFIRMED_FOOTER),
-    "reminder": ("accent", f"In an hour: Session 14 · {T}", ["When", "Where", "Who's in"], C),
+    "reminder": ("accent", f"In 1 hour: Session 14 · {T}", ["When", "Where", "Who's in"], C),
     "reminder-last-time": (
         "accent", f"Tomorrow: Session 14 · {T}",
         ["When", "Where", "Who's in", "Last time", "Open threads"], C,
@@ -60,7 +60,7 @@ GOLDEN = {
     "welcome": (
         "accent", "Quest Board is here", ["This server's ID"],
         "Everyone runs /link so their reactions count. New commands can take up to "
-        "an hour to appear in Discord.",
+        "1 hour to appear in Discord.",
     ),
     "recording": ("live", f"● Recording · Session 14 · {T}", [], None),
     "test-started": ("live", f"● Recording a test · {C}", [], None),
@@ -87,17 +87,17 @@ DESCRIPTIONS = {
         "Votes already cast still count."
     ),
     "poll-closed": (
-        f"Voting has closed: Session 14 is **<t:{SESSION_AT}:F>**. Reactions here "
-        "are no longer counted."
+        f"Voting has closed: Session 14 is **<t:{SESSION_AT}:F>**. Quest Board no "
+        "longer counts reactions here."
     ),
     "cancelled": (
-        f"Dana Whitlock cancelled Session 14, planned for <t:{SESSION_AT}:F>: "
+        f"Dana Whitlock canceled Session 14, planned for <t:{SESSION_AT}:F>: "
         "“Half of us are ill. Next week instead.”"
     ),
     "played": "3 hours 40 minutes. The summary follows once the GM has approved it.",
     "played-ask": (
-        "**One star, one wish?** A line each for Dana Whitlock: what shone, and what "
-        f"you’d change. It’s on your Home page in Quest Board, and closes <t:{CLOSES}:R>."
+        "**What went well, and what would you change?** Write 1 line each for Dana Whitlock. "
+        f"It’s on your Home page in Quest Board, and closes <t:{CLOSES}:R>."
     ),
     "short-handed": (
         "2 expected, and the campaign needs 3. The GM decides whether it goes ahead."
@@ -110,12 +110,12 @@ DESCRIPTIONS = {
         "own track."
     ),
     "saved": (
-        "Five voices, 3 hours 40 minutes. Quest Board has it, and the summary is "
-        "posted here once the GM has approved it."
+        "Five voices, 3 hours 40 minutes. Quest Board has it, and "
+        "I'll post the summary here once the GM approves it."
     ),
     "limit": (
-        "It reached 6 hours, the longest this server records. What was captured is "
-        "saved. The GM can start another with `/record start`."
+        "It reached 6 hours, the longest this server records. I saved what I captured. "
+        "The GM can start another with `/record start`."
     ),
     "test-started": (
         f"Dana Whitlock is testing the bot in {WHERE} for 30 seconds. Nothing from a "
@@ -228,7 +228,7 @@ def test_played_asks_for_a_star_and_a_wish_after_what_it_says_of_the_summary():
     )
     first, second = embed.description.split("\n\n")
     assert first == "1 hour. The summary follows once the GM has approved it."
-    assert second.startswith("**One star, one wish?** A line each for Dana Whitlock:")
+    assert second.startswith("**What went well, and what would you change?** Write 1 line each for Dana Whitlock.")
     assert faces.link_in(embed) == f"[Open in Quest Board]({HOME_URL})"
 
 
@@ -245,7 +245,7 @@ def test_no_ask_without_somewhere_to_answer_it():
 
 def test_the_ask_names_no_one_when_the_campaign_has_no_gm():
     line, _home = faces.stars_wishes({**ASK, "gm_name": None})
-    assert line.startswith("**One star, one wish?** A line each: what shone")
+    assert line.startswith("**What went well, and what would you change?** Write 1 line each.")
 
 
 def test_the_gm_name_in_the_ask_is_a_plain_name():
@@ -281,7 +281,7 @@ def test_the_nudge_is_a_line_of_mentions_not_an_embed(by_key):
     assert post.content == (
         "<@100000000000000101> <@100000000000000102> Voting on Session 14 closes "
         f"<t:{stamp}:R>. Which times work? [Vote in Quest Board]({SESSION_URL})\n"
-        "1 other has not linked Discord: `/link` connects your account, so your reactions count."
+        "1 other hasn't linked Discord: `/link` connects your account, so your reactions count."
     )
 
 

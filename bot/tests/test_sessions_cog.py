@@ -540,7 +540,7 @@ async def test_next_names_the_missing_campaign_binding(cog, bot, interaction):
     await cog.next_session(interaction)
 
     msg = interaction.followup.send.call_args.args[0]
-    assert "not connected to a Quest Board campaign" in msg
+    assert "isn't connected to a Quest Board campaign" in msg
     assert "Settings → Discord" in msg
 
 
@@ -551,7 +551,7 @@ async def test_quests_names_the_missing_campaign_binding(cog, bot, interaction):
     await cog.quests(interaction)
 
     msg = interaction.followup.send.call_args.args[0]
-    assert "not connected to a Quest Board campaign" in msg
+    assert "isn't connected to a Quest Board campaign" in msg
 
 
 async def test_history_names_the_missing_campaign_binding(cog, bot, interaction):
@@ -561,7 +561,7 @@ async def test_history_names_the_missing_campaign_binding(cog, bot, interaction)
     await cog.history(interaction)
 
     msg = interaction.followup.send.call_args.args[0]
-    assert "not connected to a Quest Board campaign" in msg
+    assert "isn't connected to a Quest Board campaign" in msg
 
 
 async def test_a_linked_campaign_still_says_nothing_is_scheduled(cog, bot, interaction):

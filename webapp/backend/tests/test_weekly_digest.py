@@ -308,7 +308,7 @@ async def test_one_email_across_all_a_persons_campaigns(db: AsyncSession):
     for part in (html_body, text_body):
         assert "The Council" in part and "The Siege" in part
         assert "Amberwake" in part and "Ironvale" in part
-    assert "you are in" in text_body
+    assert "you're in" in text_body
     assert "you haven't answered" in text_body
     assert digest_service.H_UPCOMING in html_body
     # Links to APP_URL pages, and the way out.

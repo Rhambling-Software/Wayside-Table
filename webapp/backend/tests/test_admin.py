@@ -985,7 +985,7 @@ async def test_admin_retry_audio_rejects_invalid_stored_path(
         f"/api/admin/sessions/{failed_audio_session.id}/audio/retry"
     )
     assert resp.status_code == 409
-    assert "Stored audio path is invalid" in resp.json()["detail"]
+    assert "stored audio path isn't valid" in resp.json()["detail"]
 
 
 # ── Audio retention setting ────────────────────────────────────────────────────

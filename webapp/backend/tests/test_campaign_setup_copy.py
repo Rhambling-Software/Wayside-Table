@@ -1463,7 +1463,7 @@ async def test_an_invitation_that_is_used_expired_or_withdrawn_says_so(
     priya_invite = invites[by_user[world.id("priya")].subject_id]
     await invite_service.redeem_invite(db, priya_invite.code, world.users["marcus"])
     used = await seen("priya")
-    assert used.what.endswith("The invitation has been used.")
+    assert used.what.endswith("Someone has already used the invitation.")
     assert used.href is None and not used.unavailable
 
     marcus_invite = invites[by_user[world.id("marcus")].subject_id]

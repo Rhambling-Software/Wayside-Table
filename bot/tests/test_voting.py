@@ -467,7 +467,7 @@ async def test_a_failed_vote_tells_the_player(
     assert f"<@{USER_ID}>" in said
     # It has to say the vote did NOT count — "something went wrong" leaves the
     # player guessing whether to redo it — and which option it was about.
-    assert "wasn't counted" in said
+    assert "couldn't record your vote" in said
     assert "Option A" in said
     assert "before voting closes" in said
     # Long enough to read and act on, unlike the success receipt.
@@ -485,7 +485,7 @@ async def test_a_failed_rsvp_tells_the_player(
     payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "✅"))
     await cog._handle_reaction(payload, reaction_added=True)
 
-    assert "wasn't saved" in _said(channel)
+    assert "couldn't record your" in _said(channel)
 
 
 async def test_a_failed_feedback_reaction_tells_the_player(
@@ -499,7 +499,7 @@ async def test_a_failed_feedback_reaction_tells_the_player(
     payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "👍"))
     await cog._handle_reaction(payload, reaction_added=True)
 
-    assert "wasn't saved" in _said(channel)
+    assert "couldn't record your" in _said(channel)
 
 
 # ── A recorded reaction says so too (#371) ────────────────────────────────────
@@ -665,7 +665,7 @@ async def test_a_lost_poll_mapping_tells_the_player(cog, bot, notifications_cog)
     await cog._handle_reaction(payload, reaction_added=True)
 
     channel.send.assert_called_once()
-    assert "wasn't recorded" in _said(channel)
+    assert "didn't record it" in _said(channel)
 
 
 async def test_every_dropped_reaction_is_logged_with_its_message_id(

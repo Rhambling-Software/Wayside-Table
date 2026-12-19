@@ -126,7 +126,7 @@ async def test_welcome_warns_that_commands_take_time_to_appear(cog):
     await cog.on_guild_join(guild)
 
     embed = channel.send.await_args.kwargs["embed"]
-    assert "up to an hour" in embed.footer.text
+    assert "up to 1 hour" in embed.footer.text
 
 
 async def test_welcome_tells_players_to_link(cog):

@@ -196,7 +196,7 @@ async def test_a_kind_that_does_not_exist_is_refused(
         _url(searchable), params={"q": "amberwake", "kinds": "spells"}
     )
     assert response.status_code == 400
-    assert "not a kind of thing to search" in response.json()["detail"]
+    assert "isn't a kind of thing you can search" in response.json()["detail"]
 
 
 async def test_each_kind_is_capped_but_the_count_is_not(

@@ -654,7 +654,7 @@ async def test_a_second_request_while_one_is_running_is_refused(
     )
 
     assert second.status_code == 409
-    assert "already being regenerated" in second.json()["detail"]
+    assert "already regenerating" in second.json()["detail"]
     assert len(queued) == 1
 
 

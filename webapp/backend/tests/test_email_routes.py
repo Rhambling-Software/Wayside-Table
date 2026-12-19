@@ -20,7 +20,7 @@ from app.services import email_tokens, notification_settings_service
 STOP = "/api/email/stop"
 ANSWER = "/api/email/answer"
 
-RUN_OUT = "This link has run out."
+RUN_OUT = "This link has expired."
 
 
 # ── Stop ──────────────────────────────────────────────────────────────────────
@@ -280,7 +280,10 @@ async def test_answering_a_session_that_has_started_is_a_409_and_records_nothing
     resp = await anon_client.post(ANSWER, json={"t": token, "rsvp": "yes"})
 
     assert resp.status_code == 409
-    assert resp.json()["detail"] == f"Session {session.number} has started"
+    assert (
+        resp.json()["detail"]
+        == f"Session {session.number} has started, so Quest Board didn't record your answer."
+    )
     row = await db.scalar(
         select(SessionAttendance).where(SessionAttendance.session_id == session.id)
     )
@@ -324,7 +327,9 @@ async def test_answering_a_cancelled_session_is_a_409_and_records_nothing(
     resp = await anon_client.post(ANSWER, json={"t": token, "rsvp": "no"})
 
     assert resp.status_code == 409
-    assert resp.json()["detail"] == f"Session {confirmed_session.number} was cancelled"
+    assert resp.json()["detail"] == (
+        f"The GM canceled session {confirmed_session.number}, so Quest Board didn't record your answer."
+    )
     row = await db.scalar(
         select(SessionAttendance).where(
             SessionAttendance.session_id == confirmed_session.id

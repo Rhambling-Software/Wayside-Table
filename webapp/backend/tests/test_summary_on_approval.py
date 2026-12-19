@@ -480,7 +480,7 @@ async def test_the_gms_bell_says_a_recording_failed(
     bell = (await gm_client.get("/api/me/notifications")).json()["items"]
     failed = [i for i in bell if i["kind"] == "transcript_failed"]
     assert [i["what"] for i in failed] == [
-        f"A recording could not be transcribed · Session {session.number}"
+        f"Quest Board couldn't transcribe a recording · Session {session.number}"
     ]
     # Straight to the Review tab, where Try again is (#730, lane 4).
     assert failed[0]["href"] == f"/sessions/{session.id}/review"
