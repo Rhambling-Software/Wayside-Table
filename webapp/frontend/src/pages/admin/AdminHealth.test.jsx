@@ -126,7 +126,7 @@ describe("AdminHealth", () => {
     });
     renderPage();
     const row = await screen.findByText("Campaigns’ own keys (2)");
-    expect(row.closest("li")).toHaveTextContent("cannot be read");
+    expect(row.closest("li")).toHaveTextContent("can’t be read");
     expect(
       screen.getByText(/1 campaign key in each campaign's own AI settings/),
     ).toBeVisible();
