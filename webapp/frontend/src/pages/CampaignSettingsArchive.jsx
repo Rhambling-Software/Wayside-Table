@@ -139,7 +139,7 @@ function PutItAway({ campaign, owner, admin, first, onChanged }) {
             schedule anything in it, and its reminders have stopped. Everyone can still read it.
           </p>
           {silenced > 0 && (
-            <Banner kind="quiet" title="You archived {campaign.name}">
+            <Banner kind="quiet" title={`You archived ${campaign.name}`}>
               The {plural(silenced, "session")} already on the calendar stay there, and nobody is reminded of them.
             </Banner>
           )}

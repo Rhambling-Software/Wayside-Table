@@ -469,7 +469,7 @@ function WhenSection({ zone }) {
       </div>
       <FormActions>
         <Button size="sm" variant="primary" busy={addAway.busy} onClick={onAdd}>
-{addAway.busy ? "Adding…" : "Add dates"}          {addAway.busy ? "Adding…" : "Add"}
+          {addAway.busy ? "Adding…" : "Add dates"}
         </Button>
         {awayError && <InlineError>{awayError}</InlineError>}
         {addAway.failed && !awayError && (

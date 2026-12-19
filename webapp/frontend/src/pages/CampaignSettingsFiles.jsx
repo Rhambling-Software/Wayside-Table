@@ -458,8 +458,8 @@ function Files({ campaignId }) {
         file={removing}
         onClose={() => setRemoving(null)}
         onRemoved={(f) => {
-  You removed         setRemoving(null);
-          setSaid(`${fileName(f)}.`);
+          setRemoving(null);
+          setSaid(`You removed ${fileName(f)}.`);
           load();
         }}
       />

@@ -181,7 +181,7 @@ function zoneLabel(tz) {
     const name = new Intl.DateTimeFormat("en", { timeZone: tz, timeZoneName: "longGeneric" })
       .formatToParts(new Date())
       .find((p) => p.type === "timeZoneName")?.value;
-    return name && name !== tz && !/^(GMT|UTC)/.test(name) ? `${tz} ()${name}` : tz;
+    return name && name !== tz && !/^(GMT|UTC)/.test(name) ? `${tz} (${name})` : tz;
   } catch {
     return tz;
   }

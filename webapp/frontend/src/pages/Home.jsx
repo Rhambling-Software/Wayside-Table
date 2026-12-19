@@ -415,7 +415,7 @@ function JoinForm({ onClose, onJoined, routed }) {
               why={code.trim() ? undefined : "Paste the link or code first."}
               onClick={() => join.run(code)}
             >
-{join.busy ? "Joining…" : "Join the campaign"}              {join.busy ? "Joining…" : "Join"}
+              {join.busy ? "Joining…" : "Join the campaign"}
             </Button>
             <Button variant="ghost" size="sm" onClick={onClose}>
               Cancel
@@ -592,7 +592,7 @@ function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
 
   const summary = [
     archived.length ? `${archived.length} archived` : null,
-    bin.length ? `${trash.length} in the trash` : null,
+    bin.length ? `${bin.length} in the trash` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -654,12 +654,12 @@ function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
                       busy={work.busy && pending === row.id}
                       onClick={() => run("restore", row.id)}
                     >
-                      {work.busy && pending === row.id ? "Restoring…" : "Restore"}
+                      {work.busy && pending === row.id ? "Restoring…" : "Restore campaign"}
                     </Button>
                   ) : (
                     `Only ${row.owner_name ?? "its owner"}, the owner, can restore it`
                   )
-                }{work.busy && pending === row.id ? "Restoring…" : "Restore campaign"}
+                }
               />
             ))}
           </List>

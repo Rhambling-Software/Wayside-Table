@@ -1558,7 +1558,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
 
         {save.failed && (
           <InlineError>
-            Quest Board couldn’t save the recording settings: {plainError(…, "the server didn’t answer.")} Your changes are still here. Try again.
+            Quest Board couldn’t save the recording settings: {plainError(save.error, "the server didn’t answer.")} Your changes are still here. Try again.
           </InlineError>
         )}
         {submit.failed && !save.failed && (

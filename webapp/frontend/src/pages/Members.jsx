@@ -124,8 +124,6 @@ import { plainError } from "../utils/plainError.js";
 
 /* ── Saying it in words ───────────────────────────────────────────────────── */
 
-const WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-const say = (n) => WORDS[n - 1] ?? String(n);
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
@@ -714,7 +712,7 @@ function CharacterForm({ fields, setFields, entries, own, whose, existing, save,
         {save.failed && <InlineError>{plainError(save.error, "Quest Board couldn’t save the character.")}</InlineError>}
         <FormActions>
           <Button type="submit" variant="primary" busy={save.busy}>
-{save.busy ? "Saving…" : "Save character"}            {save.busy ? "Saving…" : "Save"}
+            {save.busy ? "Saving…" : "Save character"}
           </Button>
           <Button variant="ghost" onClick={onCancel}>
             Cancel
@@ -872,8 +870,8 @@ export default function Members() {
         );
       },
       approve
-        ? `Quest Board couldn’t approve Quest Board couldn’t decline ${request.display_name}`
-        : `${request.display_name}`,
+        ? `Quest Board couldn’t approve ${request.display_name}`
+        : `Quest Board couldn’t decline ${request.display_name}`,
     );
 
   const add = (userId, displayName) =>
@@ -1354,7 +1352,7 @@ export default function Members() {
             busy={busyOn(member.user_id, "remove")}
             onClick={() => setAsking({ kind: "remove", member })}
           >
-            Remove ${member.display_name}
+            Remove {member.display_name}
           </Button>,
         );
       }
@@ -1917,7 +1915,7 @@ export default function Members() {
         tier="confirm"
         title={`Remove ${asking.member.display_name}?`}
         consequence="They lose access to this campaign at once, and they’d need a new invite to come back. What they’ve written stays."
-        confirmLabel="Remove ${asking.member.display_name}"
+        confirmLabel={`Remove ${asking.member.display_name}`}
         confirmVariant="danger"
         onConfirm={async () => {
           const member = asking.member;

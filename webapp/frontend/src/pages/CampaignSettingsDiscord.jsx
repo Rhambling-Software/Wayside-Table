@@ -577,7 +577,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
         )}
         {save.failed && (
           <InlineError>
-            Quest Board couldn’t save the Discord settings: {plainError(…, "the server didn’t answer.")} Your changes are still here. Try again.
+            Quest Board couldn’t save the Discord settings: {plainError(save.error, "the server didn’t answer.")} Your changes are still here. Try again.
           </InlineError>
         )}
         {save.status === "done" && !dirty && (

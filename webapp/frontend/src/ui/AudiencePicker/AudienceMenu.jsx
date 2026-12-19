@@ -41,15 +41,12 @@ import { AUDIENCE_ICONS, alwaysIncluded, audienceText, isNarrow } from "./audien
 import "../Menu/Menu.css";
 import "./AudiencePicker.css";
 
-const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
-const count = (n) => NUMBERS[n] ?? String(n);
-
 /** What each choice means, a sentence each — the drawing's words. */
 function choicesFor({ gm, roster, byChars }) {
   const outside = roster?.outsideParty ?? [];
   const partyHere =
     outside.length > 0 && outside.length <= 3
-      ? ` Here that’s everyone but {names}.`
+      ? ` Here that’s everyone but ${outside.length === 1 ? outside[0] : `${outside.slice(0, -1).join(", ")} and ${outside[outside.length - 1]}`}.`
       : "";
   const total = roster?.total ?? 0;
   const me = roster?.me?.user_id ?? null;
