@@ -169,7 +169,7 @@ async def mark_read(
     notification = await db.get(Notification, notification_id)
     if notification is None or notification.user_id != current_user.id:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that notification. Check the link and try again."
         )
     if notification.read_at is None:
         notification.read_at = datetime.now(timezone.utc)
@@ -237,13 +237,13 @@ async def update_my_notification_settings(
         if category not in notification_settings_service.CATEGORIES:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"'{category}' is not a notification category",
+                detail=f"“{category}” isn't a notification category.",
             )
         for channel, enabled in channels.items():
             if channel not in notification_settings_service.CHANNELS:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"'{channel}' is not a notification channel",
+                    detail=f"“{channel}” isn't a notification channel.",
                 )
             unchanged = current.get(category, {}).get(channel) == bool(enabled)
             if enabled and channel not in available and not unchanged:
@@ -257,7 +257,7 @@ async def update_my_notification_settings(
             if channel != "email":
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Calendar invites are sent by email only",
+                    detail="Quest Board sends calendar invites by email only.",
                 )
             if enabled and "email" not in available:
                 raise HTTPException(
@@ -271,7 +271,7 @@ async def update_my_notification_settings(
             if channel != "email":
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="The weekly digest is sent by email only",
+                    detail="Quest Board sends the weekly digest by email only.",
                 )
             if enabled and "email" not in available:
                 raise HTTPException(

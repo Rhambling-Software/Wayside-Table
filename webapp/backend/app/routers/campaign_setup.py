@@ -70,7 +70,7 @@ async def _options(
     if wanted - await setup_archive.live_page_ids(db, campaign_id):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="A page you chose is not in this campaign.",
+            detail="A page you chose isn't in this campaign.",
         )
     return setup_archive.SetupOptions(
         page_ids=wanted,

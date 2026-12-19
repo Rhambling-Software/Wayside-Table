@@ -157,7 +157,7 @@ async def _atlas_or_404(
 ) -> Atlas:
     atlas = await map_service.get_atlas(db, atlas_id)
     if atlas is None or atlas.campaign_id != campaign_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
     return atlas
 
 
@@ -166,7 +166,7 @@ async def _map_or_404(
 ) -> Map:
     m = await map_service.get_map(db, map_id)
     if m is None or m.campaign_id != campaign_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
     return m
 
 
@@ -176,7 +176,7 @@ async def _viewable_map(
     m = await _map_or_404(db, campaign_id, map_id)
     atlas = await _atlas_or_404(db, campaign_id, m.atlas_id)
     if not map_audience.may_view_map(viewer, m, atlas):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
     return m, atlas
 
 
@@ -403,11 +403,11 @@ async def restore_atlas(
     """Take an atlas, with its maps, back out of the bin (GM only)."""
     atlas = await map_service.get_atlas(db, atlas_id, include_deleted=True)
     if atlas is None or atlas.campaign_id != campaign_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
     if atlas.deleted_at is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="That atlas is not in the bin.",
+            detail="That atlas isn't in the trash.",
         )
     await map_service.restore(db, atlas)
     await _audit(
@@ -432,15 +432,15 @@ async def restore_map(
     bin comes back with the atlas, not before."""
     m = await map_service.get_map(db, map_id, include_deleted=True)
     if m is None or m.campaign_id != campaign_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
     if m.deleted_at is None:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="That map is not in the bin."
+            status_code=status.HTTP_409_CONFLICT, detail="That map isn't in the trash."
         )
     if await map_service.get_atlas(db, m.atlas_id) is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Its atlas is in the bin. Restore the atlas first.",
+            detail="Its atlas is in the trash. Restore the atlas first.",
         )
     await map_service.restore(db, m)
     await _audit(
@@ -611,7 +611,7 @@ async def download_map_image(
     viewer = roster.viewer(current_user.id)
     m, _atlas = await _viewable_map(db, campaign_id, map_id, viewer)
     if not m.image_path:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
 
     resp = Response(status_code=status.HTTP_200_OK)
     resp.headers["X-Accel-Redirect"] = files_service.internal_redirect_path(
@@ -641,7 +641,7 @@ async def download_map_tile(
     viewer = roster.viewer(current_user.id)
     m, _atlas = await _viewable_map(db, campaign_id, map_id, viewer)
     if m.tiles_status != "ready" or not (-16 <= z <= 0) or x < 0 or y < 0:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
 
     relative = files_service.map_tile_relative(campaign_id, map_id, z, x, y)
     resp = Response(status_code=status.HTTP_200_OK)
@@ -670,7 +670,7 @@ async def download_map_thumb(
         m.tiles_status != "ready"
         or not files_service.map_thumb_path(campaign_id, map_id).is_file()
     ):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
 
     resp = Response(status_code=status.HTTP_200_OK)
     resp.headers["X-Accel-Redirect"] = files_service.internal_redirect_path(
@@ -773,7 +773,7 @@ async def _check_marker_links(db: AsyncSession, campaign_id: uuid.UUID, body) ->
             if entry.deleted_at is not None:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail="That page is in the bin. Restore it first.",
+                    detail="That page is in the trash. Restore it first.",
                 )
     if body.child_map_id is not None:
         await _map_or_404(db, campaign_id, body.child_map_id)
@@ -806,7 +806,7 @@ async def update_marker(
     viewer = roster.viewer(current_user.id)
     m, atlas = await _viewable_map(db, campaign_id, marker.map_id, viewer)
     if not map_audience.may_view_marker(viewer, marker, m, atlas):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
 
     fields = body.model_fields_set
     for name, sentence in _NOT_NULL_MARKER_FIELDS.items():
@@ -891,7 +891,7 @@ async def delete_marker(
     viewer = roster.viewer(current_user.id)
     m, atlas = await _viewable_map(db, campaign_id, marker.map_id, viewer)
     if not map_audience.may_view_marker(viewer, marker, m, atlas):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
     if not viewer.is_gm and marker.created_by != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -907,10 +907,10 @@ async def _marker_or_404(
 ) -> MapMarker:
     marker = await map_service.get_marker(db, marker_id)
     if marker is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
     m = await map_service.get_map(db, marker.map_id)
     if m is None or m.campaign_id != campaign_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
     return marker
 
 
@@ -981,14 +981,14 @@ async def list_page_markers(
         or entry.campaign_id != campaign_id
         or entry.deleted_at is not None
     ):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
     # A handout shown to this reader opens the page (#916), so it is a page she
     # may ask about too: the answer is its markers she can see, usually none,
     # not a 404 the browser logs as an error.
     if not wiki_audience.can_see_page(
         viewer, entry
     ) and not await handout_service.revealed_to(db, entry, viewer):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
 
     rows = await db.execute(
         select(MapMarker)
@@ -1087,7 +1087,7 @@ async def create_link(
     if from_marker.map_id != map_id and to_marker.map_id != map_id:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="A link needs at least one marker on this map.",
+            detail="A link needs at least 1 marker on this map.",
         )
     if from_marker.id == to_marker.id:
         # Two portals on one map may be linked (#1273); one to itself may not.
@@ -1138,7 +1138,7 @@ async def delete_link(
         else None
     )
     if link is None or m is None or m.campaign_id != campaign_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
     await db.delete(link)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -1154,7 +1154,7 @@ async def _party_or_404(db: AsyncSession, campaign_id: uuid.UUID, party_id: uuid
 
     party = await db.get(Party, party_id)
     if party is None or party.campaign_id != campaign_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
     return party
 
 
@@ -1300,7 +1300,7 @@ async def move_trail_stop(
     await _party_or_404(db, campaign_id, party_id)
     stop = await map_service.get_trail_stop(db, stop_id)
     if stop is None or stop.party_id != party_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
     try:
         group = await map_service.move_trail_stop(db, stop, body.direction)
     except MapError as exc:
@@ -1325,7 +1325,7 @@ async def delete_trail_stop(
     await _party_or_404(db, campaign_id, party_id)
     stop = await map_service.get_trail_stop(db, stop_id)
     if stop is None or stop.party_id != party_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
     await db.delete(stop)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

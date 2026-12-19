@@ -205,15 +205,14 @@ async def restore_audio(
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that session. Check the link and try again."
         )
 
     if session.audio_processing_status != AudioProcessingStatus.trashed:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                f"Session audio is in '{session.audio_processing_status}' state; "
-                "only 'trashed' sessions can be restored."
+                f"Quest Board restores only audio that's in the trash. This session's audio is {session.audio_processing_status}."
             ),
         )
 
@@ -253,7 +252,7 @@ async def admin_reprocess_audio(
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that session. Check the link and try again."
         )
     try:
         await reprocess_service.start(
@@ -286,21 +285,20 @@ async def admin_retry_audio(
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that session. Check the link and try again."
         )
 
     if session.audio_processing_status != AudioProcessingStatus.failed:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                f"Session audio is in '{session.audio_processing_status}' state; "
-                "only 'failed' sessions can be retried."
+                f"Quest Board retries only audio that failed to process. This session's audio is {session.audio_processing_status}."
             ),
         )
     if not session.audio_file_path:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="No audio file path recorded — cannot retry.",
+            detail="Quest Board has no audio file for this session, so it can't retry.",
         )
     try:
         audio_path = validate_audio_path(
@@ -311,7 +309,7 @@ async def admin_retry_audio(
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Stored audio path is invalid: {exc}",
+            detail=f"This session's stored audio path isn't valid, so Quest Board can't retry. Details: {exc}",
         )
 
     session.audio_processing_status = AudioProcessingStatus.processing
@@ -410,7 +408,7 @@ async def get_ai_queue(
         # it is worth saying so rather than showing a reassuring empty list.
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Could not read the provider queue from Redis: {exc}",
+            detail=f"Quest Board couldn't read the provider queue from Redis. Details: {exc}",
         )
     return [ProviderQueueRow(**row) for row in rows]
 
@@ -609,7 +607,7 @@ async def set_foundry_world_trust(
     world = await db.get(FoundryWorld, world_id)
     if world is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="World not found."
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that world. Reload the list."
         )
     if data.trusted:
         if (
@@ -619,7 +617,7 @@ async def set_foundry_world_trust(
         ):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Say which https address you are trusting.",
+                detail="Say which https address you're trusting.",
             )
         result = await db.execute(
             update(FoundryWorld)
@@ -1515,7 +1513,7 @@ async def set_lore_pipeline_mode_endpoint(
     if data.mode not in (LORE_PIPELINE_MULTI_PASS, LORE_PIPELINE_SINGLE_PASS):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"mode must be '{LORE_PIPELINE_MULTI_PASS}' or '{LORE_PIPELINE_SINGLE_PASS}'",
+            detail=f"The mode must be “{LORE_PIPELINE_MULTI_PASS}” or “{LORE_PIPELINE_SINGLE_PASS}”.",
         )
     await set_setting(db, KEY_LORE_PIPELINE_MODE, {"mode": data.mode})
     await audit_service.log_event(
@@ -1583,8 +1581,7 @@ async def set_summarisation_mode_endpoint(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
-                f"mode must be '{SUMMARISATION_MODE_BEATS}' or "
-                f"'{SUMMARISATION_MODE_PROSE}'"
+                f"The mode must be “{SUMMARISATION_MODE_BEATS}” or “{SUMMARISATION_MODE_PROSE}”."
             ),
         )
     if data.mode == SUMMARISATION_MODE_PROSE:
@@ -1743,7 +1740,7 @@ async def get_campaign_ai_usage(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
         )
     return await campaign_usage_report(db, campaign_id, days=days)
 
@@ -2013,7 +2010,7 @@ async def list_campaign_members_for_admin(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
         )
     rows = await db.execute(
         select(CampaignMember, User)
@@ -2061,7 +2058,7 @@ async def reassign_campaign_owner(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
         )
     try:
         previous = await ownership_service.reassign_owner(

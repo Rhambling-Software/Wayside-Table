@@ -34,7 +34,7 @@ async def get_calendar_feed(
     user = result.scalar_one_or_none()
     if user is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Calendar feed not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that calendar feed. Copy the feed link from your Profile again."
         )
 
     ics = await calendar_service.build_feed_for_user(db, user.id)

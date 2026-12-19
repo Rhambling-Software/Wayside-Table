@@ -43,7 +43,7 @@ async def get_series_for_gm(
     series = await series_service.get_series(db, series_id)
     if series is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Series not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that series. Check the link and try again."
         )
     member = await db.scalar(
         select(CampaignMember).where(
@@ -55,7 +55,7 @@ async def get_series_for_gm(
     if member is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="GM role required for this campaign",
+            detail="Only a GM of this campaign can do this.",
         )
     return series
 
@@ -76,7 +76,7 @@ async def get_series_for_member(
     series = await series_service.get_series(db, series_id)
     if series is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Series not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that series. Check the link and try again."
         )
     member = await db.scalar(
         select(CampaignMember).where(
@@ -87,7 +87,7 @@ async def get_series_for_member(
     if member is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not a member of this campaign",
+            detail="You aren't a member of this campaign. Ask its GM for an invite link.",
         )
     return series
 

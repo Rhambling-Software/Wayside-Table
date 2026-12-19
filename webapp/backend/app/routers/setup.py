@@ -60,7 +60,7 @@ async def get_setup_state(
 
 
 ALREADY_SET_UP = (
-    "This server is already set up. Anything that was skipped is finished in Admin."
+    "This server is already set up. Finish anything you skipped in Admin."
 )
 
 

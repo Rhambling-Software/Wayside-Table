@@ -83,7 +83,7 @@ async def get_public_analytics(
     campaign = result.scalar_one_or_none()
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Analytics link not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that analytics link. Ask the GM for a new one."
         )
 
     data = await analytics_service.get_campaign_analytics(db, campaign.id)

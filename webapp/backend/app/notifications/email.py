@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 #: the one that knows the token.
 _WHY_NOTIFICATION = "Sent by Quest Board because something you asked about changed."
 _WHY_RECAP = "Sent by Quest Board because you're on a session's attendance list."
-_WHY_INVITE = "Sent by Quest Board to keep your calendar in step with this session."
+_WHY_INVITE = "Sent by Quest Board so your calendar matches this session."
 
 
 def _stop_html(stop_url: str | None, plain: str) -> str:
@@ -68,7 +68,7 @@ def build_notification_email(
             why=_WHY_NOTIFICATION,
             unsubscribe_html=_stop_html(
                 stop_url,
-                "Change what you are emailed about in Settings → Notifications.",
+                "Change what you're emailed about in Settings → Notifications.",
             ),
         ),
     )
@@ -92,7 +92,7 @@ def build_recap_email(
         f"<p>{safe_summary}</p>"
     )
     return render(
-        heading=f"Session Recap: {safe_title}",
+        heading=f"Session recap: {safe_title}",
         body_html=body_html,
         footer_html=footer(
             why=_WHY_RECAP,
@@ -278,7 +278,7 @@ class EmailNotificationBackend:
             stop_url=stop_url,
         )
         subject_title = session_title.replace("\r", " ").replace("\n", " ")
-        subject = f"[Quest Board] Session Recap — {subject_title}"
+        subject = f"[Quest Board] Session recap: {subject_title}"
         # Unlike every other send_* here, a recap's failure must reach its
         # caller: ``send_recap_email`` records per-recipient success/failure
         # on the session (#380), which a swallowed exception would lie about.

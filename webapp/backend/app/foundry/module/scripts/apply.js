@@ -98,17 +98,17 @@ function checkToken(token, origin) {
   if (!isObj(token) || Object.keys(token).some((k) => k !== "texture") || !isObj(texture) || Object.keys(texture).some((k) => k !== "src")) {
     throw new Refused("invalid", "The document's token is malformed.");
   }
-  if (!imgAllowed(texture.src, origin)) throw new Refused("invalid", "The document's token image is not allowed.");
+  if (!imgAllowed(texture.src, origin)) throw new Refused("invalid", "The document's token image isn't allowed.");
 }
 
 /** The document of a payload, checked. Returns its link. Throws Refused. */
 function checkDocument(doc, origin) {
   if (!isObj(doc)) throw new Refused("invalid", "The command has no document.");
   if (typeof doc.name !== "string" || !doc.name.trim()) throw new Refused("invalid", "The document has no name.");
-  if (doc.type !== undefined && doc.type !== "npc" && doc.type !== "@npc" && doc.type !== "character") throw new Refused("not_allowed", "Only npc actors are allowed.");
+  if (doc.type !== undefined && doc.type !== "npc" && doc.type !== "@npc" && doc.type !== "character") throw new Refused("not_allowed", "Only NPC actors are allowed.");
   if (doc.type === "@npc" && doc.system !== undefined) throw new Refused("invalid", "A generic npc carries no system data.");
   if (doc.system !== undefined && !isObj(doc.system)) throw new Refused("invalid", "The document's system data is malformed.");
-  if (doc.img !== undefined && doc.img !== null && !imgAllowed(doc.img, origin)) throw new Refused("invalid", "The document's image is not allowed.");
+  if (doc.img !== undefined && doc.img !== null && !imgAllowed(doc.img, origin)) throw new Refused("invalid", "The document's image isn't allowed.");
   checkJournal(doc.journal);
   checkToken(doc.prototypeToken, origin);
   const link = doc.flags?.[FLAG_SCOPE]?.link;
@@ -123,7 +123,7 @@ const OWNERSHIP_LEVELS = [0, 2];
  *  and nothing else. 3 (owner) and every other value is refused. */
 function checkOwnership(o) {
   if (!isObj(o) || Object.keys(o).some((k) => k !== "default") || !OWNERSHIP_LEVELS.includes(o.default)) {
-    throw new Refused("invalid", "The journal's ownership is not allowed.");
+    throw new Refused("invalid", "The journal's ownership isn't allowed.");
   }
   return o.default;
 }
@@ -232,7 +232,7 @@ export function createApplier(deps) {
     if (doc.type === "character") {
       // A system with no NPC type (Honey Heist, #1528) takes its NPCs as
       // characters; one that has an npc type is never given a character here.
-      if (types.includes("npc") || !types.includes("character")) throw new Refused("not_allowed", "Only npc actors are allowed.");
+      if (types.includes("npc") || !types.includes("character")) throw new Refused("not_allowed", "Only NPC actors are allowed.");
       return "character";
     }
     if (doc.type !== "@npc") return "npc";
@@ -243,7 +243,7 @@ export function createApplier(deps) {
   }
 
   function needJournalDeps() {
-    if (!createJournal || !journals || !journalFolder) throw new Refused("not_allowed", "This module cannot make journals.");
+    if (!createJournal || !journals || !journalFolder) throw new Refused("not_allowed", "This module can't make journals.");
   }
   function findJournalByCommand(commandId) {
     for (const j of journals()) if (qbFlags(j)?.command === commandId) return j;
@@ -311,7 +311,7 @@ export function createApplier(deps) {
     let target = null;
     for (const j of journals()) if (j?.id === payload.document_id) { target = j; break; }
     // A journal that is not ours is never touched (and not replaced).
-    if (target && !qbFlags(target)?.link) throw new Refused("not_allowed", "That journal was not made by Quest Board.");
+    if (target && !qbFlags(target)?.link) throw new Refused("not_allowed", "Quest Board didn't make that journal.");
     target = target ?? findJournalByLink(link);
     if (!target) return createWikiJournal(id, link, doc);
     await updateJournal(target, { name: doc.name, ownership: { default: doc.ownership.default } });
@@ -320,7 +320,7 @@ export function createApplier(deps) {
       if (found) {
         await found.update({ "text.content": clean(page.html), ownership: { default: page.ownership.default } });
       } else {
-        if (typeof deps.createPage !== "function") throw new Refused("not_allowed", "This module cannot add journal pages.");
+        if (typeof deps.createPage !== "function") throw new Refused("not_allowed", "This module can't add journal pages.");
         await deps.createPage(target, pageData(page));
       }
     }
@@ -328,7 +328,7 @@ export function createApplier(deps) {
     if (!doc.pages.some((p) => p.name === GM_PAGE)) {
       const gm = ourPage(target, GM_PAGE);
       if (gm) {
-        if (typeof deps.deletePage !== "function") throw new Refused("not_allowed", "This module cannot remove journal pages.");
+        if (typeof deps.deletePage !== "function") throw new Refused("not_allowed", "This module can't remove journal pages.");
         await deps.deletePage(gm);
       }
     }
@@ -473,8 +473,8 @@ export function createApplier(deps) {
   async function runView(payload) {
     const sceneId = payload.scene_id;
     if (typeof sceneId !== "string" || !ID_RE.test(sceneId)) throw new Refused("invalid", "The command has no scene.");
-    if (!deps.viewScene) throw new Refused("not_allowed", "This module cannot show a scene.");
-    if (!(await deps.viewScene(sceneId))) throw new Refused("foundry_error", "That scene is not in this world.");
+    if (!deps.viewScene) throw new Refused("not_allowed", "This module can't show a scene.");
+    if (!(await deps.viewScene(sceneId))) throw new Refused("foundry_error", "That scene isn't in this world.");
     return { document_id: sceneId };
   }
 
@@ -526,7 +526,7 @@ export function createApplier(deps) {
     if (CHARACTER_KINDS.includes(kind)) {
       // Character sheets (#1249) are applied by their own module, which is
       // handed the same dependencies; without it the kind is refused.
-      if (!deps.characters) throw new Refused("not_allowed", "This module cannot apply character sheets.");
+      if (!deps.characters) throw new Refused("not_allowed", "This module can't apply character sheets.");
       return deps.characters.run(id, kind, payload);
     }
     if (JOURNAL_KINDS.includes(kind)) return runJournal(id, kind, payload);
@@ -553,7 +553,7 @@ export function createApplier(deps) {
     if (prior) return done(prior); // this very command already ran (created the replacement)
     let target = getActor(payload.document_id);
     if (target && !qbFlags(target)) {
-      throw new Refused("not_allowed", "That actor was not made by Quest Board.");
+      throw new Refused("not_allowed", "Quest Board didn't make that actor.");
     }
     target = target ?? findByLink(link);
     if (!target) return create(id, payload, doc, link); // created: true; the server moves the link
@@ -589,12 +589,12 @@ export function createApplier(deps) {
     inFlight.add(id);
     log.debug(`quest-board | command ${id} ${typeof kind === "string" ? kind : "?"}`);
     try {
-      if (!KINDS.includes(kind)) throw new Refused("not_allowed", "That kind of command is not allowed.");
+      if (!KINDS.includes(kind)) throw new Refused("not_allowed", "That kind of command isn't allowed.");
       const result = await run(id, kind, frame.payload);
       return { frame: { type: "result", id, ok: true, result }, kind, ok: true, result };
     } catch (err) {
       const code = err instanceof Refused ? err.code : "foundry_error";
-      const text = String(err instanceof Refused ? err.message : (err?.message ?? "Foundry could not apply this.")).slice(0, ERROR_MAX);
+      const text = String(err instanceof Refused ? err.message : (err?.message ?? "Foundry couldn't apply this.")).slice(0, ERROR_MAX);
       log.debug(`quest-board | command ${id} refused: ${code}`);
       return { frame: { type: "result", id, ok: false, error_code: code, error: text }, kind, ok: false, error: text };
     } finally {

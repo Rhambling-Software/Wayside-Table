@@ -46,7 +46,7 @@ from app.services.session_label import display_title
 router = APIRouter()
 
 _RUN_OUT_DETAIL = (
-    "This link has run out. Change what you get in Quest Board → Notifications."
+    "This link has expired. Change what you get in Settings → Notifications."
 )
 
 #: Human labels for the "what will stop" sentence, keyed by the token's
@@ -307,14 +307,18 @@ async def answer_email(
     that has started or been cancelled is a 409 and records nothing."""
     if body.rsvp not in _RSVP_VALUES:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Not a valid answer"
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Quest Board doesn't recognize that answer. Use one of the buttons in the email."
         )
     user, session, state = await _answer_context(db, body.t)
     if state != "open":
-        verb = "was cancelled" if state == "cancelled" else "has started"
+        why = (
+            f"The GM canceled session {session.number}"
+            if state == "cancelled"
+            else f"Session {session.number} has started"
+        )
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Session {session.number} {verb}",
+            detail=f"{why}, so Quest Board didn't record your answer.",
         )
     await attendance_service.upsert_rsvp(db, session.id, user.id, RsvpStatus(body.rsvp))
     return AnswerResponse(session_number=session.number, rsvp=body.rsvp)

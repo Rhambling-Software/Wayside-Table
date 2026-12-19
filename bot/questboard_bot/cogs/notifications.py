@@ -231,16 +231,14 @@ CHANNEL_FAILURE_MESSAGES: dict[str, str] = {
         "Copy Channel ID."
     ),
     "not_found": (
-        "Discord has no channel with that ID. It may have been deleted, the ID "
-        "may be a typo, or the bot may not be in that server."
+        "Discord has no channel with that ID. Someone may have deleted it, the ID may be a typo, or the bot may not be in that server."
     ),
     "forbidden": (
         "The bot isn't allowed to see that channel. Give its role View Channel "
         "permission, or pick a channel it can already see."
     ),
     "not_text": (
-        "That ID is not a text channel (it's probably a voice channel or "
-        "category). Notifications can only be posted to a text channel."
+        "That ID isn't a text channel. It's probably a voice channel or a category. The bot posts notifications only to text channels."
     ),
     "cannot_send": (
         "The bot can see that channel but can't post in it. Give its role Send "
@@ -518,8 +516,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 channel_id="",
                 event_type=event_type,
                 message=(
-                    "This campaign has no Discord notification channel set, so "
-                    "nothing can be posted. Add the channel ID in Edit campaign."
+                    "This campaign has no Discord notification channel, so the bot can't post anything. Add the channel ID in Edit campaign."
                 ),
             )
             return

@@ -40,7 +40,7 @@ COMMANDS: list[tuple[str, str]] = [
     ("/next", "The next session, and how long until it."),
     ("/quests", "What the party is working on."),
     ("/recap <number>", "A session's summary."),
-    ("/history", "The last ten sessions."),
+    ("/history", "The last 10 sessions."),
     (
         "/note <text>",
         "A note on a session, for you and the GM. Needs `/link`.",
@@ -64,7 +64,7 @@ _HELP_FOOTER = (
 def build_help_embed() -> discord.Embed:
     """The command list, one line each."""
     embed = discord.Embed(
-        title="Quest Board — commands",
+        title="Quest Board commands",
         description="\n".join(f"**{name}** — {desc}" for name, desc in COMMANDS),
         color=_COLOR_HELP,
     )

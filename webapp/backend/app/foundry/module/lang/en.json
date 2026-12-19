@@ -16,21 +16,21 @@
     },
     "Form": {
       "Campaign": "Paired with",
-      "NotPaired": "This world is not paired yet.",
+      "NotPaired": "This world isn't paired yet.",
       "CodeLabel": "Pairing code",
       "CodeHint": "Make a code in Quest Board, then type it here.",
-      "Pair": "Pair",
+      "Pair": "Pair world",
       "Forget": "Forget this pairing"
     },
     "Indicator": {
       "Label": "Quest Board"
     },
     "Message": {
-      "Unpaired": "This world is not paired with Quest Board.",
+      "Unpaired": "This world isn't paired with Quest Board. Make a pairing code in Quest Board and type it here.",
       "NotGm": "Only a Gamemaster can connect this world to Quest Board.",
       "OtherWorld": "This campaign is paired with another world.",
-      "Reconnecting": "Trying to reconnect.",
-      "Forgotten": "Pairing forgotten for this user.",
+      "Reconnecting": "The module is trying to reconnect to Quest Board.",
+      "Forgotten": "Foundry forgot this user's pairing.",
       "BadCodeShape": "A pairing code has 8 letters or numbers, like ABCD-EFGH."
     },
     "Bookmark": {
@@ -38,17 +38,17 @@
       "KeyName": "Quest Board: Mark this moment",
       "KeyHint": "Marks this moment in the session's record in Quest Board. It has no key until you choose one.",
       "ButtonLabel": "Mark this moment",
-      "Marked": "Moment marked."
+      "Marked": "Quest Board marked this moment."
     },
     "Whisper": {
-      "CharacterArrived": "{name} was added to Foundry from Quest Board. Give its player Owner permission so they can play it.",
-      "Arrived": "{name} was added from Quest Board.",
-      "Updated": "{name} was updated from Quest Board.",
+      "CharacterArrived": "Quest Board added {name} to Foundry. Give its player Owner permission so they can play it.",
+      "Arrived": "Quest Board added {name}.",
+      "Updated": "Quest Board updated {name}.",
       "Backlog": "{count} things from Quest Board arrived while the world was closed.",
-      "Failed": "{name} couldn't be added from Quest Board: {error}",
+      "Failed": "Quest Board couldn't add {name}. Send it again from Quest Board. Details: {error}",
       "Paired": "This world is now paired with Quest Board ({campaign}).",
       "Unpaired": "This world is no longer paired with Quest Board.",
-      "Down": "Quest Board has been out of reach for {minutes} minutes. Things sent from it will wait until it's back."
+      "Down": "The module hasn't reached Quest Board for {minutes} minutes. Anything Quest Board sends waits until it's back."
     },
     "Sheet": {
       "Adding": "Quest Board is adding {name}'s build. Foundry may ask you a few questions."

@@ -30,9 +30,7 @@ In the campaign, open **Settings → Foundry** and copy the manifest link.
 In Foundry's setup screen, open **Add-on Modules**, choose **Install Module**,
 and paste the link. Then turn the module on in your world.
 
-When Quest Board is updated, update the module too, in the same place. A few
-things only work with the latest module, and Quest Board says so where it
-matters ("Update the Quest Board module in Foundry…").
+When whoever runs your Quest Board updates it, update the module too, in the same place. A few things work only with the latest module, and Quest Board says so where it matters (“Update the Quest Board module in Foundry…”).
 
 ## 2. Pair your world
 
@@ -61,39 +59,33 @@ only by GMs, Members says the world has no player characters yet. Give each
 player Owner of their character in Foundry's Configure Ownership, then press
 **Refresh**.
 
-Characters link to their Foundry actors by name automatically, including any
-"heard as" names. If one doesn't, use **Link to…** in the Foundry characters
+Characters link to their Foundry actors by name automatically, including any “heard as” names. If one doesn't, use **Link to…** in the Foundry characters
 block. Each link has **Change** and **Unlink**.
 
 The same block lists the world's **Foundry users** and the member each one is.
 Quest Board works this out from who owns which character, and you can change
 it. Linking matters for privacy:
 
-- When a member asks to be erased, what they typed in Foundry is erased too.
-- A whisper between two players can be read by those two players, once a GM
-  has confirmed who they are by linking them or their characters.
-- Typed chat is credited to whoever typed it, even if they speak as someone
-  else's character.
+- When a member asks to be erased, Quest Board erases what they typed in Foundry too.
+- Those 2 players can read a whisper between them once a GM confirms who they are by linking them or their characters.
+- Quest Board credits typed chat to whoever typed it, even if they speak as someone else's character.
 
 ## 4. Sending things to Foundry
 
 **Send to Foundry** is on NPC and creature pages, on creatures in the rules
-library, and on NPCs you conjure in Prep. It's also on every other wiki page:
+library, and on NPCs you make in Prep. It's also on every other wiki page:
 
-- An **NPC or creature** arrives as an actor in a "Quest Board" folder, with its
+- An **NPC or creature** arrives as an actor in a “Quest Board” folder, with its
   stat block, its page text as notes for everyone, and its GM blocks as notes
   for GMs only.
-- **Any other page** (a place, a group, an item) arrives as a journal with two
-  pages: **For the table**, which players can read when the wiki page is
-  visible to everyone, and **GM notes**, for GMs only. What only certain
-  players can see is never sent.
+- **Any other page** (a place, a group, an item) arrives as a journal with 2 pages: **For the table**, which players can read when the wiki page is
+  visible to everyone, and **GM notes**, for GMs only. Quest Board never sends what only certain players can see.
 - A page's **picture** comes too, as the actor's portrait and token.
 - **Wiki links** become Foundry links when the page they point to is also in
   Foundry, and plain words when it isn't. A link to a page players can't see
   is always plain words.
 
-If no GM has the world open, it says **Waiting for Foundry** and goes as soon as
-one does. A page already in Foundry says **Send again**, which updates it.
+If no GM has the world open, the page says **Waiting for Foundry**, and Quest Board sends it as soon as one does. A page already in Foundry says **Send again**, which updates it.
 Settings → Foundry lists anything still waiting, with Cancel.
 
 ## 5. Character sheets
@@ -118,7 +110,7 @@ A character linked on Members can go to and from Foundry (Pathfinder 2e).
 - **Hero points** go back to 1 at the start of each session, as the rules say.
   Quest Board sends that to Foundry.
 
-Coins don't travel yet; for now, track the party's gold in Quest Board.
+Quest Board doesn't send coins to Foundry yet. Track the party's gold in Quest Board.
 
 ## 6. What Foundry records during a session
 
@@ -139,27 +131,26 @@ rounds and turns, typed chat, and bookmarks.
   do.
 - **What stays with the GMs:** blind rolls, whispers to the GM, and hidden
   tokens' turns are shown to GMs only. A creature whose name players can't see
-  in Foundry reads as "a creature" to players and in the summary, including
+  in Foundry reads as “a creature” to players and in the summary, including
   when someone types its name in chat. GMs see the name.
 
 ## 7. Portraits
 
 When a character's wiki page has no picture, its Foundry portrait becomes the
-page's picture. A picture someone chose is never replaced.
+page's picture. Quest Board never replaces a picture someone chose.
 
 If your Foundry server is on your own network rather than the internet, Quest
 Board won't fetch from it until an administrator trusts it: **Admin → Discord →
 Foundry worlds on your network**, then **Trust** next to the world. Trusting
 names the exact world and address. Pairing the world again clears it.
 
-## When something is not working
+## When something isn't working
 
 - **Settings → Foundry says Not connected:** open the world in Foundry, as a GM
   who has paired.
 - **Nothing on Members after Refresh:** check that each player owns their
   character in Foundry.
-- **"Update the Quest Board module…":** update it in Foundry's Add-on Modules.
+- **“Update the Quest Board module…”:** update it in Foundry's Add-on Modules.
 - **No portraits from a Foundry on your own network:** an administrator needs to
   trust the world. If it was paired before v5.0, pair it again first.
-- **Something waited too long:** a send that waits 14 days for the world to open
-  is dropped; send it again from its page.
+- **Something waited too long:** Quest Board drops a send that waits 14 days for the world to open. Send it again from its page.

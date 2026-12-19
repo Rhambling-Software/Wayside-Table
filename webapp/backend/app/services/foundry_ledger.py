@@ -83,8 +83,8 @@ MAX_LOOT_FAILURES = 3
 MAX_REFUSED = 200
 MAX_SUGGESTIONS = 200
 
-MSG_NOT_FOUND = "That suggestion isn't there any more."
-MSG_DECIDED = "That suggestion has been decided already."
+MSG_NOT_FOUND = "That suggestion isn't there anymore."
+MSG_DECIDED = "Someone has already decided that suggestion."
 MSG_BAD_ACTION = "That isn't something this suggestion can do."
 
 _FLUSH = "qb_foundry_ledger_flush"

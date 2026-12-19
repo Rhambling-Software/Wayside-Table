@@ -551,7 +551,7 @@ async def search_campaign(
     if len(query) < MIN_QUERY:
         # CA-095. The shortest true thing to say, and it says what to do next.
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="One more letter."
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Type at least 1 more letter."
         )
 
     wanted = KIND_ORDER
@@ -561,7 +561,7 @@ async def search_campaign(
         if unknown:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"'{sorted(unknown)[0]}' is not a kind of thing to search",
+                detail=f"“{sorted(unknown)[0]}” isn't a kind of thing you can search.",
             )
         wanted = tuple(k for k in KIND_ORDER if k in asked)
 
@@ -578,7 +578,7 @@ async def search_campaign(
     if transcripts and not is_gm:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only a GM of this campaign can search transcripts",
+            detail="Only a GM of this campaign can search transcripts.",
         )
 
     campaign = await db.get(Campaign, campaign_id)

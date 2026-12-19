@@ -99,7 +99,7 @@ async def create_pairing_code(
     except (RedisError, RuntimeError):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Could not make a pairing code just now. Try again in a moment.",
+            detail="Quest Board couldn't make a pairing code. Try again in a minute.",
         )
     return {"code": code, "expires_at": expires.isoformat()}
 
@@ -131,7 +131,7 @@ async def remove_foundry_gm(
         if not is_gm:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="GM role required for this campaign",
+                detail="Only a GM of this campaign can do this.",
             )
 
     token = (
@@ -145,12 +145,12 @@ async def remove_foundry_gm(
     ).scalar_one_or_none()
     if token is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="That GM isn't paired"
+            status_code=status.HTTP_404_NOT_FOUND, detail="That GM isn't paired."
         )
     if not owner and token.paired_by_user_id != user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the campaign's owner, or the person who paired this GM, can remove them",
+            detail="Only the campaign's owner, or the person who paired this GM, can remove them.",
         )
     await foundry_link.revoke_token(db, token)
     await db.commit()
@@ -314,7 +314,7 @@ async def refresh_foundry_actors(
     except RedisError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Could not ask the world just now. Try again in a moment.",
+            detail="Quest Board couldn't reach the Foundry world. Try again in a minute.",
         )
     return {"detail": foundry_members.MSG_ASKED}
 
@@ -362,7 +362,7 @@ async def set_foundry_user_link(
     is (D368). A GM's choice wins over the automatic link and survives a
     refresh."""
     if not foundry_members.USER_ID_RE.match(foundry_user_id):
-        raise HTTPException(status_code=422, detail="That isn't a Foundry user id")
+        raise HTTPException(status_code=422, detail="That isn't a Foundry user ID.")
     try:
         await foundry_members.set_user_link(
             db, campaign_id, foundry_user_id, body.member_id
@@ -552,7 +552,7 @@ async def foundry_zip() -> Response:
 
 #: One body for every reason a picture is not served, so a caller cannot tell a
 #: wrong token from a binned page or an unpaired campaign.
-_NO_PICTURE = "Not found"
+_NO_PICTURE = "Quest Board can't find that picture."
 
 
 def _no_picture() -> HTTPException:
@@ -699,7 +699,7 @@ async def view_foundry_scene(
         or scene.deleted_at is not None
     ):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Scene not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that scene. Check the link and try again."
         )
     try:
         queued = await foundry_scenes.queue_view(

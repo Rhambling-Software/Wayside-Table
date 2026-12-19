@@ -307,7 +307,7 @@ def _facts_for(
         if not is_gm and f.visibility != "public":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You cannot set that structured item visibility",
+                detail="You can't set who sees that structured item.",
             )
         if f.page_key is not None and f.related_entry_id is not None:
             raise _bad(f"{label} can point at one page.")
@@ -395,7 +395,7 @@ async def save(
         if existing is None or existing.id not in await wiki_audience.visible_page_ids(
             db, reader.viewer, [existing.id]
         ):
-            raise HTTPException(status_code=404, detail="Lore entry not found")
+            raise HTTPException(status_code=404, detail="Quest Board can't find that page. Check the link and try again.")
         if reader.right(existing) != wiki_edit.EDIT:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

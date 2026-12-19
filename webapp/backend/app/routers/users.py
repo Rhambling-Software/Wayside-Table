@@ -336,8 +336,7 @@ async def add_platform_link(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
-                "Discord accounts must be linked through the Discord bot so the "
-                "link can be verified."
+                "Link your Discord account with the bot's /link command, so Quest Board can verify it."
             ),
         )
 
@@ -362,7 +361,7 @@ async def remove_platform_link(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unknown platform: {platform}",
+            detail=f"Quest Board doesn't support the platform “{platform}”.",
         )
     try:
         await platform_link_service.delete_link(db, current_user.id, platform_type)
@@ -531,7 +530,7 @@ async def delete_my_absence(
     deleted = await availability_service.delete_absence(db, current_user.id, absence_id)
     if not deleted:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Absence not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that absence. Check the link and try again."
         )
 
 
@@ -568,14 +567,13 @@ async def admin_set_admin(
     target = result.scalar_one_or_none()
     if target is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that person. Check the link and try again."
         )
     if not is_admin and target.is_server_owner:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "The server's owner cannot stop being an administrator. "
-                "Hand the server on first."
+                "The server's owner can't stop being an administrator. Hand the server on first."
             ),
         )
     if not is_admin and target.is_admin:
@@ -620,12 +618,12 @@ async def admin_delete_user(
     target = result.scalar_one_or_none()
     if target is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that person. Check the link and try again."
         )
     if target.is_system:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The reserved system user cannot be deleted",
+            detail="You can't delete Quest Board's system user.",
         )
     try:
         await account_deletion_service.delete_user_account(
@@ -654,7 +652,7 @@ async def admin_get_user_detail(
     detail = await admin_service.get_user_detail(db, user_id)
     if detail is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that person. Check the link and try again."
         )
     return UserDetailResponse(
         user=UserResponse.model_validate(detail.user),
@@ -741,7 +739,7 @@ async def offer_server_ownership(
     if not current_user.is_server_owner:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the server's owner can hand it on",
+            detail="Only the server's owner can hand it on.",
         )
     try:
         offer = await ownership_service.create_server_offer(
@@ -774,7 +772,7 @@ async def cancel_server_ownership_offer(
     if not current_user.is_server_owner:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the server's owner can withdraw this offer",
+            detail="Only the server's owner can withdraw this offer.",
         )
     try:
         offer = await ownership_service.cancel_server_offer(db, current_user)
@@ -783,7 +781,7 @@ async def cancel_server_ownership_offer(
     if offer.id != offer_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="There is no pending server ownership offer with that id",
+            detail="There's no waiting server ownership offer with that ID.",
         )
     await audit_service.log_event(
         db,
@@ -814,7 +812,7 @@ async def accept_server_ownership_offer(
     if offer.id != offer_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="There is no pending server ownership offer with that id",
+            detail="There's no waiting server ownership offer with that ID.",
         )
     await audit_service.log_event(
         db,
@@ -854,7 +852,7 @@ async def decline_server_ownership_offer(
     if offer.id != offer_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="There is no pending server ownership offer with that id",
+            detail="There's no waiting server ownership offer with that ID.",
         )
     await audit_service.log_event(
         db,
@@ -1185,7 +1183,7 @@ async def admin_send_test_email(
     if not current_user.email:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No email address on file for your account",
+            detail="Your account has no email address. Add one in your Profile.",
         )
 
     password_withheld = False
@@ -1194,7 +1192,7 @@ async def admin_send_test_email(
         if cfg is None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="SMTP is not configured",
+                detail="SMTP isn't set up, so Quest Board can't send email. An admin sets it up in Admin.",
             )
     else:
         stored_raw = await settings_service.get_setting(db, settings_service.KEY_SMTP)
@@ -1359,9 +1357,7 @@ def _resolve_provider_choice(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
-                f"Unknown {label} provider '{choice}'. "
-                f"Choose one of: {', '.join(sorted(known))}, "
-                f"or '{_PROVIDER_AUTO}' to detect from the endpoint URL."
+                f"Quest Board doesn't know the {label} provider “{choice}”. Choose one of: {', '.join(sorted(known))}, or “{_PROVIDER_AUTO}” to detect it from the endpoint URL."
             ),
         )
     return choice
