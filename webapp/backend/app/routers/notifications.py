@@ -169,7 +169,8 @@ async def mark_read(
     notification = await db.get(Notification, notification_id)
     if notification is None or notification.user_id != current_user.id:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that notification. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that notification. Check the link and try again.",
         )
     if notification.read_at is None:
         notification.read_at = datetime.now(timezone.utc)

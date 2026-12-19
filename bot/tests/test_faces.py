@@ -301,7 +301,7 @@ def test_the_dm_carries_no_campaign_content(by_key):
     [
         ({"number": 14, "title": "The Amberwake Council"}, "Session 14"),
         ({"title": "The Amberwake Council"}, "The Amberwake Council"),
-        ({"title": "Untitled Session"}, "the session"),
+        ({"title": "Untitled session"}, "the session"),
         ({"number": True, "title": "T"}, "T"),
         ({}, "the session"),
     ],

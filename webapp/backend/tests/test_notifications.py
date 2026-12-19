@@ -421,7 +421,10 @@ async def test_marking_somebody_elses_row_read_is_a_404(
     )
     response = await player_client.post(f"{BELL}/{notification.id}/read")
     assert response.status_code == 404
-    assert response.json()["detail"] == "Notification not found"
+    assert (
+        response.json()["detail"]
+        == "Quest Board can't find that notification. Check the link and try again."
+    )
 
 
 async def test_read_all_says_how_many_it_marked(

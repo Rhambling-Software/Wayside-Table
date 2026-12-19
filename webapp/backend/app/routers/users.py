@@ -530,7 +530,8 @@ async def delete_my_absence(
     deleted = await availability_service.delete_absence(db, current_user.id, absence_id)
     if not deleted:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that absence. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that absence. Check the link and try again.",
         )
 
 
@@ -567,7 +568,8 @@ async def admin_set_admin(
     target = result.scalar_one_or_none()
     if target is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that person. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that person. Check the link and try again.",
         )
     if not is_admin and target.is_server_owner:
         raise HTTPException(
@@ -618,7 +620,8 @@ async def admin_delete_user(
     target = result.scalar_one_or_none()
     if target is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that person. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that person. Check the link and try again.",
         )
     if target.is_system:
         raise HTTPException(
@@ -652,7 +655,8 @@ async def admin_get_user_detail(
     detail = await admin_service.get_user_detail(db, user_id)
     if detail is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that person. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that person. Check the link and try again.",
         )
     return UserDetailResponse(
         user=UserResponse.model_validate(detail.user),

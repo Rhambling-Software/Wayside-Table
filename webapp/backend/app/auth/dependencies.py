@@ -92,7 +92,8 @@ async def _reject_if_trashed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     )
     if deleted_at is not None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
 
 
@@ -248,7 +249,8 @@ async def get_session_for_member(
     session = await session_service.get_session(db, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that session. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     await _reject_if_trashed(db, session.campaign_id)
     member = await db.scalar(
@@ -290,7 +292,8 @@ async def get_session_for_gm(
     session = await session_service.get_session(db, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that session. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     await _reject_if_trashed(db, session.campaign_id)
     member = await db.scalar(

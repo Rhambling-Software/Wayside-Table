@@ -610,7 +610,8 @@ async def _get_pack_or_404(db: AsyncSession, pack_id: uuid.UUID) -> ContentPack:
     pack = await db.get(ContentPack, pack_id)
     if pack is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that content pack. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that content pack. Check the link and try again.",
         )
     return pack
 
@@ -1063,7 +1064,8 @@ async def get_reference_entry(
     )
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that reference entry. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that reference entry. Check the link and try again.",
         )
     return ReferenceEntryResponse(**entry)
 
@@ -1102,7 +1104,8 @@ async def make_reference_entry_ours(
     )
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that reference entry. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that reference entry. Check the link and try again.",
         )
 
     from app.models.lore_entry import LoreEntry, LoreType
@@ -1326,7 +1329,8 @@ async def admin_browse_entry(
     )
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that reference entry. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that reference entry. Check the link and try again.",
         )
     return ReferenceEntryResponse(**entry)
 

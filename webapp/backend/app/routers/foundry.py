@@ -699,7 +699,8 @@ async def view_foundry_scene(
         or scene.deleted_at is not None
     ):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that scene. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that scene. Check the link and try again.",
         )
     try:
         queued = await foundry_scenes.queue_view(

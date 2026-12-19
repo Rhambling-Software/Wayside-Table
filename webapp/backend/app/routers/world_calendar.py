@@ -201,7 +201,8 @@ async def copy_calendar(
     if not gms_it:
         # One answer for "no such campaign" and "not yours", so ids are not probed.
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     source = await svc.get_definition(db, other_id)
     if source is None:

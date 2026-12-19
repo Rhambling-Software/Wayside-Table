@@ -76,9 +76,7 @@ CLOSE_GOING_AWAY = 1001
 CLOSE_SERVER_ERROR = 1011
 
 MSG_BAD_CODE = "That code didn't work. Make a new one in Quest Board."
-MSG_UNPAIRED = (
-    "This world isn't paired with Quest Board anymore. Pair it again from the campaign's settings."
-)
+MSG_UNPAIRED = "This world isn't paired with Quest Board anymore. Pair it again from the campaign's settings."
 MSG_NOT_GM = "Only a Gamemaster can connect this world to Quest Board."
 
 

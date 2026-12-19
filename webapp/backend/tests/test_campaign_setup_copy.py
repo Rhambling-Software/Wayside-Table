@@ -361,7 +361,7 @@ async def test_a_page_of_another_campaign_cannot_be_named(api, world, db):
     await db.flush()
     res = await _setup_file(api, world, pages=[stranger.id])
     assert res.status_code == 422
-    assert res.json() == {"detail": "A page you chose is not in this campaign."}
+    assert res.json() == {"detail": "A page you chose isn't in this campaign."}
     res = await _clone(api, world, pages=[str(stranger.id)])
     assert res.status_code == 422
 

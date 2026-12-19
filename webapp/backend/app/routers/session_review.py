@@ -404,9 +404,7 @@ def _transcript_item(version, names: dict, *, showing: bool) -> dict:
 _TRANSCRIPT_VERSION_NOT_HERE = (
     "That version of the transcript doesn't belong to this session."
 )
-_TRANSCRIPT_BINNED = (
-    "The transcript is in the trash. Restore it to see its versions."
-)
+_TRANSCRIPT_BINNED = "The transcript is in the trash. Restore it to see its versions."
 
 
 def _refuse_if_transcript_binned(session: Session) -> None:

@@ -307,7 +307,8 @@ async def answer_email(
     that has started or been cancelled is a 409 and records nothing."""
     if body.rsvp not in _RSVP_VALUES:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Quest Board doesn't recognize that answer. Use one of the buttons in the email."
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Quest Board doesn't recognize that answer. Use one of the buttons in the email.",
         )
     user, session, state = await _answer_context(db, body.t)
     if state != "open":

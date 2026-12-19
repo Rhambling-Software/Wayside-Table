@@ -216,7 +216,8 @@ async def get_session(
     session = await session_service.get_session_with_slots(db, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that session. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     # The reader's role in the campaign: GM-only fields are stripped for anyone
     # else (transcript visibility gating), and the page draws from it (#730).
@@ -862,7 +863,8 @@ async def select_canonical_name(
     refreshed = await session_service.get_session_with_slots(db, session.id)
     if refreshed is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that session. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     return await session_service.build_session_response(refreshed, is_gm=True)
 
@@ -2017,7 +2019,8 @@ async def update_session_highlight(
     )
     if highlight is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that highlight. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that highlight. Check the link and try again.",
         )
     if data.kind is not None:
         highlight.kind = data.kind
@@ -2054,7 +2057,8 @@ async def delete_session_highlight(
     )
     if highlight is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that highlight. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that highlight. Check the link and try again.",
         )
     await db.delete(highlight)
     await db.commit()
@@ -2095,7 +2099,8 @@ async def _approved_highlight_or_error(
     )
     if highlight is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that highlight. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that highlight. Check the link and try again.",
         )
     if not highlight.approved and not allow_draft:
         raise HTTPException(

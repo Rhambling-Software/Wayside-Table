@@ -1346,7 +1346,7 @@ async def test_a_session_where_nobody_spoke_is_not_submitted(
 #
 # The slash path assigned campaign_name and game_system from the fetched
 # metadata and silently skipped the title, so every recording started from
-# Discord announced itself as "Unknown Session" and said it again at upload.
+# Discord announced itself as "Unknown session" and said it again at upload.
 # The identical block on the API path had always set it, and no test exercised
 # the slash path's metadata handling at all.
 
@@ -1383,7 +1383,7 @@ async def test_record_start_uses_the_real_session_title(
     assert rec.session_title == "The Sunken Tower"
     embed = member_in_voice.channel.send.call_args.kwargs["embed"]
     assert "The Sunken Tower" in embed.title
-    assert "Unknown Session" not in embed.title
+    assert "Unknown session" not in embed.title
 
 
 async def test_the_upload_embed_carries_the_real_title(cog, bot, channel, tmp_path):
@@ -1426,7 +1426,7 @@ async def test_record_start_refuses_a_session_that_does_not_exist(
 ):
     """A wrong-but-well-formed UUID used to surface as a 404 at stop, hours later."""
     bot.settings.audio_temp_dir = str(tmp_path)
-    bot.api.get_session_timeslots.side_effect = _api_error(404, "Session not found")
+    bot.api.get_session_timeslots.side_effect = _api_error(404, "Quest Board can't find that session. Check the link and try again.")
 
     await _start_via_slash(cog, member_in_voice, mock_voice_client)
 
@@ -1577,7 +1577,7 @@ async def test_record_start_refuses_another_servers_session(
 ):
     """The backend's 404 for a session not bound to this server."""
     bot.settings.audio_temp_dir = str(tmp_path)
-    bot.api.post_recording_started.side_effect = _api_error(404, "Session not found")
+    bot.api.post_recording_started.side_effect = _api_error(404, "Quest Board can't find that session. Check the link and try again.")
 
     await _start_via_slash(cog, member_in_voice, mock_voice_client)
 

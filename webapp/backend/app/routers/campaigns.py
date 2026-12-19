@@ -1750,7 +1750,8 @@ async def get_import_job(
     )
     if job is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that import. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that import. Check the link and try again.",
         )
     return ImportJobResponse(**import_jobs.view(job))
 
@@ -1800,7 +1801,8 @@ async def get_campaign(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     out = await campaign_service.to_campaign_response(db, campaign, current_user)
     from app.services import world_calendar_service
@@ -1819,7 +1821,8 @@ async def update_campaign(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     try:
         campaign = await campaign_service.update_campaign(db, campaign, data)
@@ -1870,7 +1873,8 @@ async def retention_preview(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     try:
         catch = await campaign_service.preview_retention(
@@ -1941,7 +1945,8 @@ async def campaign_discord_test(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
 
     if data.target == "webhook":
@@ -2255,7 +2260,8 @@ async def delete_campaign(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     # Exact match, only outer whitespace forgiven — a name differing by case or
     # inner spacing means the GM is looking at a different campaign than the one
@@ -2338,7 +2344,8 @@ async def undelete_campaign(
     )
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     if not (current_user.is_admin or is_campaign_owner(campaign, current_user)):
         raise HTTPException(
@@ -2384,7 +2391,8 @@ async def archive_campaign(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     silenced = await campaign_service.count_future_sessions(db, campaign_id)
     try:
@@ -2425,7 +2433,8 @@ async def restore_campaign(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     try:
         restored = await campaign_service.restore_campaign(db, campaign)
@@ -2532,7 +2541,8 @@ async def revoke_invite(
     invite = await invite_service.get_invite(db, campaign.id, invite_id)
     if invite is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that invite. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that invite. Check the link and try again.",
         )
     await invite_service.revoke_invite(db, invite)
     await audit_service.log_event(
@@ -2606,7 +2616,8 @@ async def _get_join_request_or_404(db, campaign_id, request_id):
     join_request = await invite_service.get_join_request(db, campaign_id, request_id)
     if join_request is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that join request. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that join request. Check the link and try again.",
         )
     return join_request
 
@@ -2902,7 +2913,8 @@ async def set_member_role(
         if member.user_id == user_id:
             return member
     raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that member. Check the link and try again."
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Quest Board can't find that member. Check the link and try again.",
     )
 
 
@@ -3100,7 +3112,8 @@ async def add_member(
         if m.user_id == body.user_id:
             return m
     raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board added the member but can't load them. Reload the page."
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Quest Board added the member but can't load them. Reload the page.",
     )
 
 
@@ -3275,7 +3288,8 @@ async def update_member(
         )
     if member is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that member. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that member. Check the link and try again.",
         )
     # Re-fetch with user info to build MemberResponse
     members = await campaign_service.list_members(
@@ -3285,7 +3299,8 @@ async def update_member(
         if m.user_id == user_id:
             return m
     raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that member. Check the link and try again."
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Quest Board can't find that member. Check the link and try again.",
     )
 
 
@@ -3397,7 +3412,8 @@ async def _get_owned_character(
         or character.user_id != user_id
     ):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that character. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that character. Check the link and try again.",
         )
     return character
 
@@ -3934,7 +3950,8 @@ async def generate_share_token(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
 
     campaign.analytics_share_token = secrets.token_urlsafe(24)
@@ -3955,7 +3972,8 @@ async def revoke_share_token(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
 
     campaign.analytics_share_token = None
@@ -4053,7 +4071,8 @@ async def update_milestone(
     )
     if milestone is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that milestone. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that milestone. Check the link and try again.",
         )
     updates = data.model_dump(exclude_unset=True)
     if not updates:
@@ -4084,7 +4103,8 @@ async def delete_milestone(
     )
     if milestone is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that milestone. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that milestone. Check the link and try again.",
         )
     await milestone_service.delete_milestone(db, milestone)
 
@@ -4156,7 +4176,8 @@ async def get_this_week(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     role = await _member_role(db, campaign_id, current_user.id)
     return await this_week_service.get_this_week(
@@ -4247,7 +4268,8 @@ async def update_npc(
     )
     if npc is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that NPC. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that NPC. Check the link and try again.",
         )
     updates = data.model_dump(exclude_unset=True)
     npc = await npc_service.update_npc(db, npc, campaign_id, updates)
@@ -4270,7 +4292,8 @@ async def delete_npc(
     )
     if npc is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that NPC. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that NPC. Check the link and try again.",
         )
     await npc_service.delete_npc(db, npc)
 
@@ -4678,7 +4701,8 @@ async def _rel_for_writer(
         or not await _rel_readable(db, rel, reader)
     ):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that relationship. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that relationship. Check the link and try again.",
         )
     if not reader.is_gm:
         from_entry = await lore_service.get_lore_entry(
@@ -4769,7 +4793,8 @@ async def delete_lore_relationship(
         )
         if rel is None:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that relationship. Check the link and try again."
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Quest Board can't find that relationship. Check the link and try again.",
             )
     else:
         rel = await _rel_for_writer(db, campaign_id, relationship_id, reader)
@@ -4790,7 +4815,8 @@ async def approve_relationship_proposal(
     rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
     if rel is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that relationship. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that relationship. Check the link and try again.",
         )
     if not rel.proposed_by_bot:
         raise HTTPException(
@@ -5562,7 +5588,8 @@ async def get_wiki_health(
 def _template_kind(entry_type: str) -> str:
     if not wiki_settings_service.known_kind(entry_type):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="That isn't a kind of page Quest Board has."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="That isn't a kind of page Quest Board has.",
         )
     return entry_type
 
@@ -5680,7 +5707,8 @@ async def _readable_entry(
     entry = _hide_pending_proposal(entry, reader.is_gm)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if not wiki_audience.can_see_page(reader.viewer, entry):
         if via_reveal and await handout_service.revealed_to(db, entry, reader.viewer):
@@ -5887,7 +5915,9 @@ async def _quest_page(db, campaign_id, entry_id, reader):
     entry = await _readable_entry(db, campaign_id, entry_id, reader)
     details = await quest_service.get_details(db, entry_id)
     if details is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="That page isn't a quest.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="That page isn't a quest."
+        )
     return entry, details
 
 
@@ -6234,7 +6264,8 @@ async def list_lore_entry_owners(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if entry.entry_type != LoreType.player_character:
         raise HTTPException(
@@ -6289,7 +6320,8 @@ async def replace_lore_entry_owners(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if entry.entry_type != LoreType.player_character:
         raise HTTPException(
@@ -6748,7 +6780,8 @@ async def get_lore_section(
     found = [s for s in wiki_text.sections(view) if s.index == index]
     if not found:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="That section isn't on this page."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="That section isn't on this page.",
         )
     return {
         "index": index,
@@ -6807,7 +6840,8 @@ async def get_someone_elses_lore_personal_note(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     note = await wiki_notes.get_note(db, user_id, entry_id)
     return _note_out(note)
@@ -6844,7 +6878,8 @@ async def restore_lore_version(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if not reader.is_gm and not reader.roster.plays_page(current_user.id, entry.id):
         raise HTTPException(
@@ -6862,7 +6897,8 @@ async def restore_lore_version(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id, fresh=True)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if if_version_id is not None and entry.version_id != if_version_id:
         raise HTTPException(
@@ -6875,7 +6911,8 @@ async def restore_lore_version(
     version = await lore_service.get_lore_version(db, version_id, entry_id)
     if version is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that version. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that version. Check the link and try again.",
         )
 
     if reader.is_gm:
@@ -6946,7 +6983,8 @@ async def delete_lore_entry(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     await lore_service.delete_lore_entry(db, entry, deleted_by=current_user.id)
 
@@ -7016,7 +7054,8 @@ async def restore_lore_entry(
     )
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if entry.deleted_at is None:
         raise HTTPException(
@@ -7126,7 +7165,10 @@ async def download_lore_image(
             db, campaign_id, entry_id, reader, via_reveal=True
         )
     except HTTPException:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     relative = image_service.private_image_relative(campaign_id, entry_id)
     if relative is not None:
         resp: Response = Response(status_code=status.HTTP_200_OK)
@@ -7139,7 +7181,8 @@ async def download_lore_image(
         legacy = image_service.legacy_image_path(campaign_id, entry_id)
         if legacy is None:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again."
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Quest Board can't find that. Check the link and try again.",
             )
         resp = FileResponse(legacy)
     narrower_than_table = entry.audience_kind != "table"
@@ -7190,7 +7233,8 @@ async def import_lore_image_from_url(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     await media_limits.charge_fetch(campaign_id, current_user.id)
@@ -7386,10 +7430,16 @@ async def download_lore_attachment(
     """
     attachment = await db.get(LoreAttachment, attachment_id)
     if attachment is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     entry = await lore_service.get_lore_entry(db, attachment.lore_entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
 
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(current_user.id)
@@ -7397,7 +7447,10 @@ async def download_lore_attachment(
         # 404, not 403 — the same reasoning as a reference entry (D167):
         # confirming a file exists to someone outside its audience is itself
         # a leak.
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
 
     resp = Response(status_code=status.HTTP_200_OK)
     resp.headers["X-Accel-Redirect"] = files_service.internal_redirect_path(
@@ -7468,7 +7521,10 @@ async def create_handout_reveal(
     ``discord``, and a chosen audience is DMed instead of posted (6d:644)."""
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     if body.session_id is not None:
         # The reveal is listed on that session's page for its audience, so it
         # has to be one of this campaign's sessions — never another's.
@@ -7562,7 +7618,10 @@ async def revoke_handout_reveal(
         db, campaign_id, reveal_id, revoked_by=current_user.id
     )
     if reveal is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     await db.commit()
     roster = await load_roster(db, campaign_id)
     return _reveal_response(reveal, roster)
@@ -7682,7 +7741,8 @@ async def approve_lore_entry(
     )
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that suggestion. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that suggestion. Check the link and try again.",
         )
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     try:
@@ -7836,7 +7896,8 @@ async def start_lore_merge(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if payload.from_entry_id == entry_id:
         raise HTTPException(
@@ -7846,7 +7907,8 @@ async def start_lore_merge(
     other = await lore_service.get_lore_entry(db, payload.from_entry_id, campaign_id)
     if other is None or other.proposed_by_bot:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     try:
         draft = await draft_service.start_merge_draft(
@@ -7940,7 +8002,8 @@ async def create_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if entry.proposed_by_bot:
         raise HTTPException(
@@ -8059,7 +8122,8 @@ async def create_sheet_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None or entry.proposed_by_bot:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     entry_type = str(getattr(entry.entry_type, "value", entry.entry_type))
     if sheet_definitions_service.PAGE_KINDS.get(entry_type) != "creature":
@@ -8101,7 +8165,8 @@ async def get_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft_for_entry(db, entry_id)
@@ -8130,13 +8195,15 @@ async def patch_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that draft. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that draft. Check the link and try again.",
         )
 
     updates = payload.model_dump(exclude_unset=True)
@@ -8165,13 +8232,15 @@ async def iterate_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that draft. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that draft. Check the link and try again.",
         )
 
     try:
@@ -8206,13 +8275,15 @@ async def approve_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that draft. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that draft. Check the link and try again.",
         )
 
     try:
@@ -8249,13 +8320,15 @@ async def reset_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that draft. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that draft. Check the link and try again.",
         )
 
     try:
@@ -8282,13 +8355,15 @@ async def discard_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that draft. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that draft. Check the link and try again.",
         )
 
     await draft_service.discard_draft(db, draft)
@@ -8331,7 +8406,8 @@ async def create_lore_append_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if entry.proposed_by_bot:
         raise HTTPException(
@@ -8363,7 +8439,8 @@ async def regenerate_lore_summary(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     from app.tasks.reminder_tasks import generate_lore_entry_summary
 
@@ -8571,7 +8648,8 @@ async def get_session_title_suggestions(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     return SessionTitleSuggestionsResponse(
         suggestions=campaign.next_session_title_suggestions or [],
@@ -8818,7 +8896,8 @@ async def build_campaign_export(
     campaign = await db.scalar(sel(Campaign).where(Campaign.id == campaign_id))
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
 
     # ── Fetch all data ────────────────────────────────────────────────────────
@@ -10243,7 +10322,8 @@ async def update_arc(
     )
     if arc is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that arc. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that arc. Check the link and try again.",
         )
     if data.title is not None:
         arc.title = data.title
@@ -10312,7 +10392,8 @@ async def _arc_or_404(db: AsyncSession, campaign_id: uuid.UUID, arc_id: uuid.UUI
     )
     if arc is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that arc. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that arc. Check the link and try again.",
         )
     return arc
 
@@ -10357,7 +10438,8 @@ async def get_beat_notes(
     )
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that session. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     return {"beat_notes": session.beat_notes, "updated_at": session.updated_at}
 
@@ -10380,7 +10462,8 @@ async def update_beat_notes(
     )
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that session. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     require_unmodified_since(
         session.updated_at, data.expected_updated_at, what="session's beat notes"
@@ -10578,7 +10661,8 @@ async def _loot_or_404(
         or (entry.deleted_at is not None) != deleted
     ):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that loot entry. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that loot entry. Check the link and try again.",
         )
     return entry
 
@@ -10736,7 +10820,8 @@ async def list_item_page_custody(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if not wiki_audience.can_see_page(reader.viewer, entry):
         raise _not_shared()
@@ -10772,7 +10857,8 @@ async def _alias_or_404(
     )
     if alias is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that name. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that name. Check the link and try again.",
         )
     return alias
 
@@ -10861,7 +10947,8 @@ async def set_lore_identity(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that page. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     player_title = " ".join((body.player_title or "").split()) or None
     entry.player_title = player_title
@@ -10885,7 +10972,8 @@ async def _xp_or_404(db, campaign_id, xp_id, *, deleted: bool = False):
         or (award.deleted_at is not None) != deleted
     ):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that XP award. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that XP award. Check the link and try again.",
         )
     return award
 
@@ -10956,7 +11044,8 @@ async def _gold_or_404(db, campaign_id, gold_id, *, deleted: bool = False):
         or (entry.deleted_at is not None) != deleted
     ):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that gold entry. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that gold entry. Check the link and try again.",
         )
     return entry
 

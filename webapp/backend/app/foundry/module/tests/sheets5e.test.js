@@ -186,7 +186,7 @@ test("a different class already on an adopted actor is kept, never stacked", asy
   const a = { id: "X1", type: "character", name: "Old", flags: {}, system: {}, items: [{ id: "k", name: "Fighter", type: "class", system: { levels: 3 }, flags: {} }] };
   a.update = async (patch) => { for (const [k, v] of Object.entries(patch)) setDeep(a, k, v); };
   actors.push(a);
-  await assert.rejects(characters.run("cmd1", "update_character", payload({ document_id: "X1" })), /not made by Quest Board/);
+  await assert.rejects(characters.run("cmd1", "update_character", payload({ document_id: "X1" })), /Quest Board didn't make that/);
   const out = await characters.run("cmd2", "update_character", payload({ document_id: "X1", adopt: true }));
   assert.equal(a.items.filter((i) => i.type === "class").length, 1);
   assert.ok(out.items.skipped >= 1);
@@ -194,14 +194,14 @@ test("a different class already on an adopted actor is kept, never stacked", asy
 });
 
 test("only the allow-listed build paths are written", () => {
-  assert.throws(() => checkSystem5e({ attributes: { hp: { value: 5 } } }), /not Quest Board's/);
-  assert.throws(() => checkSystem5e({ currency: { gp: 5 } }), /not Quest Board's/);
+  assert.throws(() => checkSystem5e({ attributes: { hp: { value: 5 } } }), /Quest Board can't write/);
+  assert.throws(() => checkSystem5e({ currency: { gp: 5 } }), /Quest Board can't write/);
   assert.throws(() => checkSystem5e({ abilities: { str: { value: 31 } } }), /malformed/);
   assert.throws(() => checkSystem5e({ skills: { ste: { value: 3 } } }), /malformed/);
   assert.throws(() => checkSystem5e({ traits: { weaponProf: { value: ["exotic"] } } }), /malformed/);
   assert.deepEqual(checkSystem5e({ skills: { ste: { value: 0.5 } }, traits: { size: "sm" } }), { "system.skills.ste.value": 0.5, "system.traits.size": "sm" });
-  assert.throws(() => checkItem5e({ row: "r", type: "weapon", name: "x", lookup: true }), /not allowed/);
-  assert.throws(() => checkItem5e({ row: "r", type: "item", name: "x", lookup: true, system: { price: 5 } }), /not Quest Board's/);
+  assert.throws(() => checkItem5e({ row: "r", type: "weapon", name: "x", lookup: true }), /isn't allowed/);
+  assert.throws(() => checkItem5e({ row: "r", type: "item", name: "x", lookup: true, system: { price: 5 } }), /Quest Board can't write/);
   assert.throws(() => checkItem5e({ row: "r", type: "feat", name: "x" }), /compendium reference/);
 });
 
@@ -222,7 +222,7 @@ test("a Set (dnd5e's statuses, its languages) is read as a list", async () => {
 
 test("a payload of another system is refused", async () => {
   const { characters } = world();
-  await assert.rejects(characters.run("c", "create_character", { ...payload(), system: "swade" }), /not supported/);
+  await assert.rejects(characters.run("c", "create_character", { ...payload(), system: "swade" }), /doesn't support/);
 });
 
 // ── The rc1 live check ───────────────────────────────────────────────────────

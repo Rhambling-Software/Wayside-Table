@@ -56,7 +56,7 @@ def test_the_line_is_mentions_fixed_words_the_number_a_time_and_the_link():
     text = faces.rsvp_nudge(_extra())
     assert text == (
         f"<@101> <@102> <@103> Are you in for Session 14, <t:{STAMP}:F>? "
-        "React ✅ if you are in, ❌ if you are not, ❔ if you might. "
+        "React ✅ if you're in, ❌ if you're not, ❔ if you might. "
         f"Answer here: <{SESSION_URL}>"
     )
     assert "!" not in text and "\n" not in text

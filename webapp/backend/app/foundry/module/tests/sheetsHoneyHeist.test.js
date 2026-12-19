@@ -109,7 +109,7 @@ test("an unchanged biography is not written again", async () => {
 test("a character Quest Board did not make is refused unless adopted", async () => {
   const { actors, characters } = world();
   actors.push({ id: "H900", type: "character", name: "Mine", flags: {}, system: { biography: "<p>x</p>" } });
-  await assert.rejects(characters.run("c", "update_character", payload({ document_id: "H900" })), /not made by Quest Board/);
+  await assert.rejects(characters.run("c", "update_character", payload({ document_id: "H900" })), /Quest Board didn't make that/);
   await characters.run("c", "update_character", payload({ document_id: "H900", adopt: true }));
   assert.equal(actors[0].flags["quest-board"].link, "L1");
   assert.equal(actors[0].system.biography, `<p>x</p>${SECTION}`);
@@ -120,8 +120,8 @@ test("a path or value off the list is refused", () => {
   assert.throws(() => checkSystemHH({ hat2a: "roll-twice" }), /malformed/);
   assert.throws(() => checkSystemHH({ role: "wizard" }), /malformed/);
   assert.throws(() => checkSystemHH({ disguise: { top: 0.5 } }), /malformed/);
-  assert.throws(() => checkSystemHH({ attributes: { hp: { value: 1 } } }), /not Quest Board's/);
-  assert.throws(() => checkSystemHH({ biography: "<p>x</p>" }), /not Quest Board's/);
+  assert.throws(() => checkSystemHH({ attributes: { hp: { value: 1 } } }), /Quest Board can't write/);
+  assert.throws(() => checkSystemHH({ biography: "<p>x</p>" }), /Quest Board can't write/);
   assert.deepEqual(checkSystemHH({ hat: "", disguise: { top: 0 } }), { "system.hat": "", "system.disguise.top": 0 });
 });
 

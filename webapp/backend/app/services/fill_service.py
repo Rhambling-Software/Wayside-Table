@@ -395,7 +395,10 @@ async def save(
         if existing is None or existing.id not in await wiki_audience.visible_page_ids(
             db, reader.viewer, [existing.id]
         ):
-            raise HTTPException(status_code=404, detail="Quest Board can't find that page. Check the link and try again.")
+            raise HTTPException(
+                status_code=404,
+                detail="Quest Board can't find that page. Check the link and try again.",
+            )
         if reader.right(existing) != wiki_edit.EDIT:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

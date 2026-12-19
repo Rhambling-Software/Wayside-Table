@@ -234,7 +234,7 @@ async def test_stop_answers_honestly_after_a_restart(cog, bot, interaction):
     message = interaction.response.send_message.call_args.args[0]
     assert "The Sunken Tower" in message
     assert "restarted" in message
-    assert "No recording is currently active in this server." not in message
+    assert "No recording is running in this server." not in message
 
 
 async def test_stop_still_says_nothing_is_active_when_nothing_was(cog, interaction):
@@ -247,7 +247,7 @@ async def test_stop_still_says_nothing_is_active_when_nothing_was(cog, interacti
         await cog.record_stop(interaction)
 
     message = interaction.response.send_message.call_args.args[0]
-    assert message == "No recording is currently active in this server."
+    assert message == "No recording is running in this server."
 
 
 # ── The live recording is persisted at all ────────────────────────────────────

@@ -454,7 +454,7 @@ async def test_post_recording_started_is_none_on_an_older_backend(client, http):
 
 
 async def test_post_recording_started_raises_for_a_session_it_does_not_know(client, http):
-    http.post.return_value = _mock_resp(404, {"detail": "Session not found"})
+    http.post.return_value = _mock_resp(404, {"detail": "Quest Board can't find that session. Check the link and try again."})
     with pytest.raises(QuestBoardApiError) as caught:
         await client.post_recording_started(SESSION_UUID, "guild-1")
     assert caught.value.status_code == 404

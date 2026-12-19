@@ -240,7 +240,9 @@ async def test_a_card_is_restored_only_on_its_own_session(
 
     resp = await gm_client.post(f"{_shelf_url(b)}/{card_id}/restore")
     assert resp.status_code == 404
-    assert resp.json() == {"detail": "Shelf card not found"}
+    assert resp.json() == {
+        "detail": "Quest Board can't find that shelf card. Check the link and try again."
+    }
 
 
 async def test_removing_and_restoring_are_the_gms(

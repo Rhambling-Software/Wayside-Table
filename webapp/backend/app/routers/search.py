@@ -551,7 +551,8 @@ async def search_campaign(
     if len(query) < MIN_QUERY:
         # CA-095. The shortest true thing to say, and it says what to do next.
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Type at least 1 more letter."
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Type at least 1 more letter.",
         )
 
     wanted = KIND_ORDER

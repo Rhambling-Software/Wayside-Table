@@ -584,14 +584,14 @@ def test_a_reminder_title_reads_as_the_owner_asked():
 
 
 @pytest.mark.parametrize(
-    "title", [None, "", "   ", "Untitled Session", "Session 14", "\n \t"]
+    "title", [None, "", "   ", "Untitled session", "Session 14", "\n \t"]
 )
 def test_no_title_or_a_placeholder_leaves_just_the_number(title):
     assert faces.session_heading({"number": 14, "title": title}) == "Session 14"
     assert faces.session_heading({"number": 14}) == "Session 14"
 
 
-@pytest.mark.parametrize("extra", [{}, {"title": TITLE}, {"title": "Untitled Session"}])
+@pytest.mark.parametrize("extra", [{}, {"title": TITLE}, {"title": "Untitled session"}])
 def test_with_no_number_the_heading_is_exactly_the_session_name(extra):
     assert faces.session_heading(extra) == faces.session_name(extra)
 

@@ -162,7 +162,7 @@ async def test_a_marker_cannot_link_a_page_from_another_campaign_or_the_bin(
         "dana", "PATCH", url, json={"lore_entry_id": str(world.trashed_article.id)}
     )
     assert binned.status_code == 422
-    assert binned.json()["detail"] == "That page is in the bin. Restore it first."
+    assert binned.json()["detail"] == "That page is in the trash. Restore it first."
     binned = await api(
         "dana", "PATCH", url, json={"org_entry_id": str(world.trashed_article.id)}
     )
@@ -940,7 +940,7 @@ async def test_the_bin_lists_what_is_in_it_and_restore_brings_it_back(api, world
     # Restoring what is not in the bin, or is not here.
     again = await api("dana", "POST", _u(world, f"/maps/{gone.id}/restore"))
     assert again.status_code == 409
-    assert again.json()["detail"] == "That map is not in the bin."
+    assert again.json()["detail"] == "That map isn't in the trash."
     other = f"/api/campaigns/{world.other_campaign.id}/maps/{gone.id}/restore"
     assert (await api("kit", "POST", other)).status_code == 404
     missing = _u(world, f"/maps/{uuid.uuid4()}/restore")
@@ -962,7 +962,8 @@ async def test_an_atlas_comes_back_with_its_maps_and_not_a_map_before_it(
     blocked = await api("dana", "POST", _u(world, f"/maps/{gone.id}/restore"))
     assert blocked.status_code == 409
     assert (
-        blocked.json()["detail"] == "Its atlas is in the bin. Restore the atlas first."
+        blocked.json()["detail"]
+        == "Its atlas is in the trash. Restore the atlas first."
     )
 
     assert (
@@ -982,7 +983,7 @@ async def test_an_atlas_comes_back_with_its_maps_and_not_a_map_before_it(
     ] == ["Keep"]
     again = await api("dana", "POST", _u(world, f"/atlases/{atlas.id}/restore"))
     assert again.status_code == 409
-    assert again.json()["detail"] == "That atlas is not in the bin."
+    assert again.json()["detail"] == "That atlas isn't in the trash."
     other = f"/api/campaigns/{world.other_campaign.id}/atlases/{atlas.id}/restore"
     assert (await api("kit", "POST", other)).status_code == 404
 

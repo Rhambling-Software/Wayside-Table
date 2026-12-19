@@ -80,14 +80,20 @@ def _content_response(f: StoredFile) -> Response:
                 resp.headers["Cache-Control"] = "private, no-store"
                 return resp
     if relative is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     return _serve(relative)
 
 
 async def _thumbnail_response(f: StoredFile) -> Response:
     relative = await stored_files.thumbnail_relative(f)
     if relative is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     return _serve(relative)
 
 
@@ -174,7 +180,10 @@ async def get_campaign_file(
     everything = await stored_files.gather(db, campaign_id)
     found = next((f for f in everything if f.fid == file_id), None)
     if found is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     base = f"/api/campaigns/{campaign_id}/stored-files"
     out = stored_files.describe(found, with_content_links=True, base=base)
     out["excerpts"] = await stored_files.excerpts(db, found)
@@ -241,7 +250,10 @@ async def remove_campaign_file(
     everything = await stored_files.gather(db, campaign_id)
     f = next((x for x in everything if x.fid == file_id), None)
     if f is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     if f.in_use and not confirm:
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
@@ -399,12 +411,18 @@ async def _opened(
             detail="Quest Board can't open the file right now. Try again in a few minutes.",
         ) from None
     if raw is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     grant = json.loads(raw)
     if grant.get("admin") != str(admin.id) or (
         needs_open and grant.get("mode") != "open"
     ):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that. Check the link and try again.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     try:
         return await stored_files.resolve(
             db, uuid.UUID(grant["campaign"]), grant["file"]

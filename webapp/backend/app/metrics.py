@@ -140,13 +140,15 @@ async def metrics(request: Request) -> Response:
         auth_header = request.headers.get("authorization", "")
         if not expected_token or not auth_header.startswith("Bearer "):
             raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="You don't have access to this."
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You don't have access to this.",
             )
 
         supplied_token = auth_header.removeprefix("Bearer ").strip()
         if not secrets.compare_digest(supplied_token, expected_token):
             raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="You don't have access to this."
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You don't have access to this.",
             )
 
     return Response(

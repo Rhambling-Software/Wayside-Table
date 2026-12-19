@@ -361,9 +361,7 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
             subject = f"[Quest Board] Session {session.number} {verb}: {title}"
             if method == "CANCEL":
                 heading = "❌ Session canceled"
-                action = (
-                    "The GM canceled this session. This email removes it from your calendar."
-                )
+                action = "The GM canceled this session. This email removes it from your calendar."
             else:
                 heading = "📅 Calendar invite"
                 # No reply-asking here (O8): the invite's own RSVP=FALSE says

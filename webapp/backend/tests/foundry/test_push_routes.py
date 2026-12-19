@@ -696,7 +696,7 @@ async def test_cancel_only_while_queued(db, ready, gm_client):
     await db.flush()
     r = await gm_client.delete(url(ready, f"/commands/{cid}"))
     assert r.status_code == 409
-    assert r.json()["detail"] == "Only something still waiting can be cancelled."
+    assert r.json()["detail"] == "You can cancel only something that's still waiting."
 
     cmd.status = "queued"
     await db.flush()

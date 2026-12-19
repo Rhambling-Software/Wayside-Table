@@ -1041,7 +1041,7 @@ async def test_approve_content_double_approve_rejected(
 
     resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
     assert resp.status_code == 409
-    assert resp.json()["detail"] == "Session content was already approved."
+    assert resp.json()["detail"] == "A GM already approved this session."
 
 
 @patch("app.tasks.reminder_tasks.generate_lore_proposals")

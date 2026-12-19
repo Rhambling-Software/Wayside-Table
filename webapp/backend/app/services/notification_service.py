@@ -456,11 +456,11 @@ def _day(moment: datetime, zone: ZoneInfo) -> str:
 
 
 def _clock(moment: datetime, zone: ZoneInfo) -> str:
-    """ "8:00 PM" in the reader's own time."""
+    """ "8:00 PM CET" in the reader's own time, with the zone's abbreviation."""
     local = moment.astimezone(zone)
     hour = local.hour % 12 or 12
     meridiem = "AM" if local.hour < 12 else "PM"
-    return f"{hour}:{local.minute:02d} {meridiem}"
+    return f"{hour}:{local.minute:02d} {meridiem} {local.tzname()}"
 
 
 def _relative_day(moment: datetime, ctx: "_Context") -> str:
@@ -856,7 +856,7 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         if when is None:
             return f"{title} is on", session_href
         return (
-            f"{title} is confirmed: {day}, {time} {zone}",
+            f"{title} is confirmed: {_day(when, ctx.zone)}, {_clock(when, ctx.zone)}",
             session_href,
         )
 
@@ -975,7 +975,7 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         when = session.confirmed_time if session else None
         if when is None:
             return f"{title} is coming up", session_href
-        line = f"{day}: {title} at {time} {zone}"
+        line = f"{_relative_day(when, ctx)}: {title} at {_clock(when, ctx.zone)}"
         answer = ctx.rsvps.get(notification.subject_id)
         if answer == "yes":
             return f"{line} · You said you're in", session_href

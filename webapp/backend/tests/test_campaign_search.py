@@ -97,7 +97,7 @@ async def searchable(
 async def test_one_letter_is_not_a_search(gm_client: AsyncClient, searchable: Campaign):
     response = await gm_client.get(_url(searchable), params={"q": "a"})
     assert response.status_code == 400
-    assert response.json()["detail"] == "One more letter."
+    assert response.json()["detail"] == "Type at least 1 more letter."
 
 
 async def test_whitespace_does_not_count_as_letters(
@@ -527,7 +527,7 @@ async def test_full_still_waits_for_a_second_letter(
 ):
     response = await gm_client.get(_url(searchable), params={"q": "a", "full": 1})
     assert response.status_code == 400
-    assert response.json()["detail"] == "One more letter."
+    assert response.json()["detail"] == "Type at least 1 more letter."
 
 
 async def test_full_is_one_or_nothing(gm_client: AsyncClient, searchable: Campaign):

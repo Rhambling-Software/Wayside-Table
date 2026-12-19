@@ -211,7 +211,9 @@ async def test_another_campaigns_scene_is_not_found(
         await gm_client.delete(f"{base}/{uuid.uuid4()}"),
     ):
         assert resp.status_code == 404
-        assert resp.json() == {"detail": "Scene not found"}
+        assert resp.json() == {
+            "detail": "Quest Board can't find that scene. Check the link and try again."
+        }
 
 
 # ── Renaming ─────────────────────────────────────────────────────────────────
@@ -364,7 +366,9 @@ async def test_filing_refuses_a_scene_from_another_campaign(
             gm_client, confirmed_session, card, {"scene_id": str(scene_id)}
         )
         assert resp.status_code == 422
-        assert resp.json() == {"detail": "Scene not found for this campaign."}
+        assert resp.json() == {
+            "detail": "Quest Board can't find that scene. Check the link and try again. for this campaign."
+        }
 
 
 async def test_filing_takes_one_way_at_a_time(

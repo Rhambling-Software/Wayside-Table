@@ -551,7 +551,7 @@ async def test_a_cancellation_is_queued_with_session_n_for_an_untitled_session(
         await session_service.cancel_session(db, s, by=gm_user)
     args = enq.call_args.args
     assert f"Session {s.number}" in args
-    assert "Untitled Session" not in args
+    assert "Untitled session" not in args
 
 
 async def test_search_names_an_untitled_session(db, table, gm_user):

@@ -205,7 +205,8 @@ async def restore_audio(
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that session. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
 
     if session.audio_processing_status != AudioProcessingStatus.trashed:
@@ -252,7 +253,8 @@ async def admin_reprocess_audio(
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that session. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     try:
         await reprocess_service.start(
@@ -285,7 +287,8 @@ async def admin_retry_audio(
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that session. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
 
     if session.audio_processing_status != AudioProcessingStatus.failed:
@@ -607,7 +610,8 @@ async def set_foundry_world_trust(
     world = await db.get(FoundryWorld, world_id)
     if world is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that world. Reload the list."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that world. Reload the list.",
         )
     if data.trusted:
         if (
@@ -1740,7 +1744,8 @@ async def get_campaign_ai_usage(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     return await campaign_usage_report(db, campaign_id, days=days)
 
@@ -2010,7 +2015,8 @@ async def list_campaign_members_for_admin(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     rows = await db.execute(
         select(CampaignMember, User)
@@ -2058,7 +2064,8 @@ async def reassign_campaign_owner(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Quest Board can't find that campaign. Check the link and try again."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     try:
         previous = await ownership_service.reassign_owner(
