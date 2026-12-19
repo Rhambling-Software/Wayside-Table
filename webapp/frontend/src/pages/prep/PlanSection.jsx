@@ -139,13 +139,13 @@ function PlanEditor({ text, onChange, onDone }) {
   return (
     <div className="plan plan--edit">
       {box("strong_start", "Strong start", null, 2)}
-      {box("scenes", "Scenes", "One a line.")}
-      {box("secrets", "Secrets & clues", "One a line.", 4)}
-      {box("npcs", "NPCs", "One a line: a name, then “ — ” and a note.")}
-      {box("loose_ends", "Loose ends", "One a line.")}
+      {box("scenes", "Scenes", "1 per line.")}
+      {box("secrets", "Secrets & clues", "1 per line.", 4)}
+      {box("npcs", "NPCs", "1 per line: a name, then “ — ” and a note.")}
+      {box("loose_ends", "Loose ends", "1 per line.")}
       <div className="row-wrap">
         <Button variant="primary" size="sm" onClick={onDone}>
-          Done
+          Finish editing
         </Button>
       </div>
     </div>
@@ -201,14 +201,14 @@ export function PlanSection({
       {!pending && failed && (
         <Banner
           kind="warn"
-          title="The plan could not be drafted"
+          title="Quest Board couldn’t draft the plan"
           actions={
             <Button size="sm" busy={drafting} onClick={onDraft}>
               Try again
             </Button>
           }
         >
-          {failure || "The model did not answer."} The sheet above is untouched.
+          {failure || "The model didn’t answer."} The sheet above is untouched.
         </Banner>
       )}
 

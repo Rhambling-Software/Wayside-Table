@@ -205,7 +205,7 @@ function Tile({ campaignId, handout, gm, me, onShow, onTakeBack }) {
               <li key={r.id}>
                 {r.piece_label && <b>{r.piece_label}</b>}
                 {isJustYou(r.audience, me) ? (
-                  <Chip kind="on">Just you</Chip>
+                  <Chip kind="on">Only you</Chip>
                 ) : (
                   <AudiencePill audience={r.audience} me={me} />
                 )}
@@ -259,7 +259,7 @@ function NewHandoutDialog({ open, onClose, onMade, campaignId, gm }) {
       onMade?.(entry);
       onClose();
     } catch (err) {
-      setError(err?.message || "It was not added. Try again.");
+      setError(err?.message || "Quest Board couldn’t add it. Try again.");
     } finally {
       setBusy(false);
     }
@@ -288,7 +288,7 @@ function NewHandoutDialog({ open, onClose, onMade, campaignId, gm }) {
         hint="An image, a PDF or plain text."
         onChange={(e) => setFile(e.target.files?.[0] ?? null)}
       />
-      {!gm && <p className="faint" style={{ margin: 0 }}>Just you and the GMs can read it.</p>}
+      {!gm && <p className="faint" style={{ margin: 0 }}>Only you and the GMs can read it.</p>}
       {error && <InlineError>{error}</InlineError>}
     </Modal>
   );
@@ -338,7 +338,7 @@ export default function Handouts() {
       setTaking(null);
       run();
     } catch (err) {
-      setTakeError(err?.message || "It was not taken back. Try again.");
+      setTakeError(err?.message || "Quest Board couldn’t take it back. Try again.");
     } finally {
       setTakeBusy(false);
     }
@@ -374,7 +374,7 @@ export default function Handouts() {
     body = <Busy>Loading the handouts…</Busy>;
   } else if (load.failed) {
     body = (
-      <Banner kind="warn" title="The handouts did not load" actions={<Button onClick={load.retry}>Try again</Button>}>
+      <Banner kind="warn" title="The handouts didn’t load" actions={<Button onClick={load.retry}>Try again</Button>}>
         Nothing has been lost.
       </Banner>
     );

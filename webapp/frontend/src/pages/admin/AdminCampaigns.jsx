@@ -31,12 +31,12 @@ function sinceText(iso) {
   if (days < 1) return "was here today";
   if (days < 30) return `was last here ${days === 1 ? "yesterday" : `${days} days ago`}`;
   const months = Math.round(days / 30);
-  return `has not been here for ${months} ${months === 1 ? "month" : "months"}`;
+  return `hasn’t been here for ${months} ${months === 1 ? "month" : "months"}`;
 }
 
 function keepsText(c) {
   const overrides = Object.keys(c.retention_overrides ?? {});
-  if (overrides.length === 0) return <span className="faint">The instance's</span>;
+  if (overrides.length === 0) return <span className="faint">The instance’s</span>;
   // The server's own values (`retention_overrides` echoes the campaign's
   // columns): retain_days / retain_indefinitely / trash_after_approval for
   // audio, retain_months / retain_indefinitely for transcripts. "Audio 90
@@ -76,7 +76,7 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
       onConfirm={() => reassign.run(to || pickable[0]?.user_id)}
     >
       <p style={{ margin: 0 }}>
-        {campaign.owner.display_name} owns it and {sinceText(campaign.owner_last_seen_at)}, so it cannot be
+        {campaign.owner.display_name} owns it and {sinceText(campaign.owner_last_seen_at)}, so it can’t be
         offered: whoever you choose owns it straight away. {campaign.owner.display_name} stays a member.
       </p>
       {members.status !== "done" ? (
@@ -92,7 +92,7 @@ function HandOnModal({ campaign, open, onClose, onDone }) {
         />
       )}
       <p className="form__hint">Only its members can be chosen. Both are told, and it goes in the audit log.</p>
-      {reassign.failed && <InlineError>It was not handed on. Try again.</InlineError>}
+      {reassign.failed && <InlineError>Quest Board couldn’t hand it on. Try again.</InlineError>}
     </Modal>
   );
 }
@@ -112,10 +112,10 @@ export default function AdminCampaigns() {
   return (
     <AdminDoc
       section="Campaigns"
-      lead="Every campaign on this server, whether you are in it or not. What is in each is its members' business: this is who and how, never what."
+      lead="Every campaign on this server, whether you’re in it or not. What’s in each is its members’ business: this is who and how, never what."
     >
       {load.failed ? (
-        <Banner kind="warn" title="The campaigns would not load" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Quest Board couldn’t load the campaigns" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       ) : load.status !== "done" ? (
         <Busy>Loading every campaign…</Busy>
       ) : load.result.length === 0 ? (

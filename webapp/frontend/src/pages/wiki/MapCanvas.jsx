@@ -263,7 +263,7 @@ export default function MapCanvas({
     for (const p of trail?.places ?? []) {
       // Its label is the sessions ("5·6"), above the point: the place's own
       // marker already says its name below it.
-      add(`trail:${p.key}`, p.x, p.y, { kind: "trail", label: p.badge, selected: selected === `trail:${p.key}` }, `The party's trail: ${p.label}`);
+      add(`trail:${p.key}`, p.x, p.y, { kind: "trail", label: p.badge, selected: selected === `trail:${p.key}` }, `The party’s trail: ${p.label}`);
     }
     const hereNear = here && markers.find((m) => Math.abs(m.x - here.x) + Math.abs(m.y - here.y) < 24);
     // Always-on labels that would sit on top of each other at this zoom (IS-082):

@@ -90,7 +90,7 @@ export function AddToSheet({ campaignId, entry }) {
       )}
       {failed && (
         <InlineError onRetry={() => add(failed.choice)}>
-          {failed.why ? `Not added: ${failed.why.replace(/\.?\s*$/, ".")}` : `It was not added to ${failed.choice.sheet.title}.`}
+          {failed.why ? `Not added: ${failed.why.replace(/\.?\s*$/, ".")}` : `Quest Board couldn’t add it to ${failed.choice.sheet.title}.`}
         </InlineError>
       )}
     </div>

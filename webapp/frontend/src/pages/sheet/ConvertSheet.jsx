@@ -186,7 +186,7 @@ export function ConvertDraft({ campaignId, entryId, name, offer, flush, onConver
   const ask = useAsync(async () => {
     const saved = await flush?.();
     if (saved && (saved.status === "failed" || saved.status === "conflict")) {
-      throw new Error("What you typed is not saved yet. Save it first, then convert.");
+      throw new Error("What you typed isn’t saved yet. Save it first, then convert.");
     }
     const draft = await draftSheetConversion(campaignId, entryId);
     setRows(draft.report.converted.map((c) => ({ ...c, include: true, display: c.display })));
@@ -251,7 +251,7 @@ export function ConvertDraft({ campaignId, entryId, name, offer, flush, onConver
     >
       {(ask.status === "idle" || ask.busy) && <Busy>{ASKING_THE_AI}</Busy>}
       {ask.failed && (
-        <InlineError onRetry={ask.retry}>{ask.error?.message || "The AI could not convert this sheet. Try again."}</InlineError>
+        <InlineError onRetry={ask.retry}>{ask.error?.message || "The AI couldn’t convert this sheet. Try again."}</InlineError>
       )}
       {draft && (
         <div className="cs__cv">
@@ -361,7 +361,7 @@ export function ConvertDraft({ campaignId, entryId, name, offer, flush, onConver
         </div>
       )}
       {apply.failed && (
-        <InlineError>{apply.error?.message || "The sheet was not converted. Nothing has changed. Try again."}</InlineError>
+        <InlineError>{apply.error?.message || "Quest Board couldn’t convert the sheet. Nothing has changed. Try again."}</InlineError>
       )}
     </Modal>
   );

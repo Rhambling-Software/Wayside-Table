@@ -96,7 +96,7 @@ function Verdict({ thread }) {
       <Icon name={confirmed ? "good" : "no"} />
       {confirmed
         ? `${who} confirmed this. It is true in the story.`
-        : `${who} denied this. It is not true — though somebody in the story may still believe it.`}
+        : `${who} denied this. It isn’t true, though somebody in the story may still believe it.`}
     </p>
   );
 }
@@ -141,8 +141,8 @@ function ThreadMenu({ thread, onAudience, onLock, onReopen, onDelete }) {
 function NotHere({ campaignId, routed }) {
   return (
     <Doc className="qb qb-talk" label={DISCUSSIONS}>
-      <h1>This thread is not here</h1>
-      <p className="prose">It may have been deleted, or it is one you cannot see.</p>
+      <h1>This thread isn’t here</h1>
+      <p className="prose">It may have been deleted, or it’s one you can’t see.</p>
       {campaignId && (
         <Button variant="primary" {...routed(boardHref(campaignId))}>
           Back to {DISCUSSIONS}
@@ -294,7 +294,7 @@ export default function Thread() {
     if (loadError.status === 404 || loadError.status === 403) return <NotHere campaignId={campaignId} routed={routed} />;
     return (
       <Doc className="qb qb-talk" label={DISCUSSIONS}>
-        <h1>This thread could not be loaded</h1>
+        <h1>Quest Board couldn’t load this thread</h1>
         <Banner
           kind="warn"
           title="Something went wrong on our side"
@@ -396,13 +396,13 @@ export default function Thread() {
       setDraft(null);
       return;
     }
-    const res = await act("preview", () => previewAudienceChange(thread.id, toWire(next)), "Who can see it was not changed");
+    const res = await act("preview", () => previewAudienceChange(thread.id, toWire(next)), "Quest Board couldn’t change who can see it");
     if (!res) {
       setDraft(null);
       return;
     }
     if (!res.gains?.length && !res.loses?.length) {
-      const t = await act("audience", () => updateThread(thread.id, { audience: toWire(next) }), "Who can see it was not changed");
+      const t = await act("audience", () => updateThread(thread.id, { audience: toWire(next) }), "Quest Board couldn’t change who can see it");
       replace(t);
       setDraft(null);
       return;
@@ -519,7 +519,7 @@ export default function Thread() {
               </Button>
             }
           >
-            {failed.detail || "Nothing changed — try again."}
+            {failed.detail || "Nothing changed. Try again."}
           </Banner>
         )}
         {header}

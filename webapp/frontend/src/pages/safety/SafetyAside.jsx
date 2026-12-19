@@ -20,7 +20,7 @@ export function SafetyAside({ campaignId, gmNames }) {
         <Icon name="safety" /> {TABLE_RULES}
       </span>
       <p className="faint qb-safety-aside__say">
-        Lines and veils this table has agreed. Anything you raise here is anonymous — no name is stored, ever.
+        Lines and veils this table has agreed. Anything you raise here is anonymous: Quest Board never stores a name.
       </p>
       <FlagConcern campaignId={campaignId} gmNames={gmNames} size="sm" block />
     </div>

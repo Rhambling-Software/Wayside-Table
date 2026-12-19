@@ -54,7 +54,7 @@ export default function Recent() {
       className="qb qb-wiki"
       label={WIKI}
       title="Recent changes"
-      lead={`Every page written, changed or revealed, newest first${gm ? "" : " — as far as you can see"}.`}
+      lead={`Every page written, changed or revealed, newest first${gm ? "" : ", as far as you can see"}.`}
     >
       <div className="row-wrap" style={{ margin: "var(--sp-4) 0" }} role="group" aria-label="Filter recent changes">
         {filters.map((f) => (
@@ -67,7 +67,7 @@ export default function Recent() {
       {load.status === "idle" || load.busy ? (
         <Busy>Loading…</Busy>
       ) : load.failed ? (
-        <Banner kind="warn" title="Recent changes could not be loaded" actions={<Button onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load recent changes" actions={<Button onClick={load.retry}>Try again</Button>}>
           Nothing in the wiki has been lost.
         </Banner>
       ) : (load.result?.items ?? []).length === 0 ? (

@@ -35,5 +35,5 @@ export const keepWords = (ctx) =>
 export function failure(e) {
   if (e?.status === 503 && e?.message) return e.message;
   if (e?.status >= 400 && e?.status < 500 && e?.message) return e.message;
-  return "The model did not answer.";
+  return "The model didn’t answer.";
 }

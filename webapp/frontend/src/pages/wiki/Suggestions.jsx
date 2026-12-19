@@ -83,11 +83,11 @@ const RUNNING = new Set(["pending", "extracting", "matching"]);
 export function stageOf(session) {
   if (!session) return null;
   if (session.status !== "completed" && !session.has_summary && !session.summary) {
-    return { text: "Not yet: it has not been played", tone: "faint" };
+    return { text: "Not yet: it hasn’t been played", tone: "faint" };
   }
   const status = session.lore_generation_status;
   if (RUNNING.has(status)) return { text: "Being read", tone: "" };
-  if (status === "failed") return { text: "It did not finish", tone: "warn" };
+  if (status === "failed") return { text: "It didn’t finish", tone: "warn" };
   if (status === "ready") {
     const n = session.wiki_suggestion_count;
     if (n === 0) return { text: "All reviewed", tone: "good" };
@@ -158,7 +158,7 @@ function EditFirst({ proposal, onSaved, onCancel, campaignId }) {
       });
       onSaved(updated);
     } catch (err) {
-      setFailed(err?.status && err.status < 500 ? err.message : "Your changes were not saved. Try again.");
+      setFailed(err?.status && err.status < 500 ? err.message : "Quest Board couldn’t save your changes. Try again.");
     } finally {
       setSaving(false);
     }
@@ -296,7 +296,7 @@ export default function Suggestions() {
   if (loaded.status === "failed") {
     return (
       <Doc className="qb qb-wiki sugg" {...head(null)}>
-        <Banner kind="warn" title="The suggestions did not load" actions={<Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}>
+        <Banner kind="warn" title="The suggestions didn’t load" actions={<Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}>
           They are all still there.
         </Banner>
       </Doc>
@@ -331,12 +331,12 @@ export default function Suggestions() {
     const f = failures[id];
     if (!f) return null;
     const words = {
-      add: "It was not added. The suggestion is still here; try again.",
-      merge: "The merge did not start. The suggestion is still here; try again.",
-      discard: "It was not discarded. Try again.",
-      use: "It was not written. The suggestion is still here; try again.",
-      undo: "It was not undone. Try again.",
-      dismiss: "It was not set aside. Try again.",
+      add: "Quest Board couldn’t add it. The suggestion is still here. Try again.",
+      merge: "The merge didn’t start. The suggestion is still here. Try again.",
+      discard: "Quest Board couldn’t discard it. Try again.",
+      use: "Quest Board couldn’t write it. The suggestion is still here. Try again.",
+      undo: "Quest Board couldn’t undo it. Try again.",
+      dismiss: "Quest Board couldn’t set it aside. Try again.",
     }[f.action];
     return (
       <InlineError>
@@ -683,7 +683,7 @@ export default function Suggestions() {
   const askTitle = asking?.kind === "rel" ? "Discard this relationship?" : "Discard this suggestion?";
   const askBody =
     asking?.kind === "rel"
-      ? `“${asking.item.from_entry_title ?? "One page"} ${asking.item.relation_label} ${asking.item.to_entry_title ?? "another"}” goes for good.`
+      ? `“${asking.item.from_entry_title ?? "1 page"} ${asking.item.relation_label} ${asking.item.to_entry_title ?? "another"}” goes for good.`
       : asking?.kind === "suggestion"
         ? `${asking.item.suggested_by?.name ?? "Their"} change to ${asking.item.entry_title} goes for good, and the page stays as it is.`
         : asking
@@ -710,7 +710,7 @@ export default function Suggestions() {
 
       {total === 0 && facts.length === 0 ? (
         <p className="muted sugg-empty">
-          Nothing suggested. Suggestions arrive when a session’s recording is summarised or a player suggests a change.
+          Nothing suggested. Suggestions arrive when a session’s recording is summarized or a player suggests a change.
         </p>
       ) : (
         <>

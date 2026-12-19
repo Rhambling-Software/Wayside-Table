@@ -86,7 +86,7 @@ export default function Group() {
   if (load.failed) {
     return (
       <Doc className="qb qb-wiki" label="The wiki" title={group}>
-        <Banner kind="warn" title={`${group} could not be loaded`} actions={<Button onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title={`$Quest Board couldn’t load {group}`} actions={<Button onClick={load.retry}>Try again</Button>}>
           Something went wrong on our side, and nothing in the wiki is lost.
         </Banner>
       </Doc>

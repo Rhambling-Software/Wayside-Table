@@ -64,7 +64,7 @@ const AUDIO_DEFAULT_OPTIONS = [
   {
     value: "trash_after_approval",
     title: "Binning it once approved",
-    description: "Stays until the GM approves the session's summary, however long that takes.",
+    description: "Stays until the GM approves the session’s summary, however long that takes.",
   },
   {
     value: "retain_days",
@@ -253,7 +253,7 @@ function RetentionForm({ policy, trashDays }) {
           unlimitedMode="retain_indefinitely"
         />
         <p className="form__hint">
-          A GM sees both numbers in their campaign's settings, so they know the room they have.
+          A GM sees both numbers in their campaign’s settings, so they know the room they have.
         </p>
         <Field
           label="The bin keeps audio for"
@@ -307,7 +307,7 @@ function RetentionForm({ policy, trashDays }) {
       )}
       {(save.failed || preview.failed) && (
         <Banner kind="warn" title="Not saved">
-          The server did not answer, so nothing changed. Try again.
+          The server didn’t answer, so nothing changed. Try again.
         </Banner>
       )}
       <FormActions>
@@ -328,7 +328,7 @@ function RetentionForm({ policy, trashDays }) {
       >
         <p style={{ margin: 0 }}>
           <b className="modal__danger">
-            {affected?.length === 1 ? "One campaign keeps more than this today." : `${affected?.length} campaigns keep more than this today.`}
+            {affected?.length === 1 ? "1 campaign keeps more than this today." : `${affected?.length} campaigns keep more than this today.`}
           </b>{" "}
           Under the new cap, the sessions below go to the bin the next time the nightly clean-up runs.
         </p>
@@ -420,9 +420,9 @@ function RecordingsTable() {
 
   return (
     <Section title={<><Icon name="record" /> On disk now</>}>
-      {error && <Banner kind="warn" title="It did not go">{error}</Banner>}
+      {error && <Banner kind="warn" title="It didn’t go">{error}</Banner>}
       {load.failed ? (
-        <Banner kind="warn" title="The recordings would not load" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Quest Board couldn’t load the recordings" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       ) : load.status !== "done" ? (
         <Busy>Loading the recordings…</Busy>
       ) : rows.length === 0 ? (
@@ -472,7 +472,7 @@ export default function AdminRecording() {
       lead="How long the audio and the transcripts are kept, and every recording on disk now."
     >
       {load.failed ? (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

@@ -34,7 +34,7 @@ export async function fetchBuild(code, { signal, timeoutMs = FETCH_TIMEOUT_MS } 
     try {
       data = JSON.parse(await response.text());
     } catch {
-      throw new Error("Pathbuilder did not answer with JSON");
+      throw new Error("Pathbuilder didn’t answer with JSON");
     }
     if (!data || typeof data !== "object" || data.success === false || !data.build) {
       throw new Error("Pathbuilder had no build for that code");

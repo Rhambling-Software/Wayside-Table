@@ -73,7 +73,7 @@ export function RunState({ run, onRetry, usually = "usually a few seconds", busy
     return (
       <Banner
         kind="warn"
-        title="That did not work"
+        title="That didn’t work"
         actions={
           <Button size="sm" onClick={onRetry}>
             Try again

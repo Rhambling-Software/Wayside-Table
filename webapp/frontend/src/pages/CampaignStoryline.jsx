@@ -101,14 +101,9 @@ export function dayText(iso) {
   });
 }
 
-const NUMBERS = [
-  "No", "One", "Two", "Three", "Four", "Five", "Six",
-  "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve",
-];
-
-/** A small number in words, capitalised, as the rest of the product says it. */
+/** A small number as the rest of the product says it: numerals, and "No" for none. */
 export function count(n) {
-  return NUMBERS[n] ?? String(n);
+  return n === 0 ? "No" : String(n);
 }
 
 /** `YYYY-MM-DD` for a date input, in the reader's own zone. */
@@ -472,7 +467,7 @@ function StoryPart({
       <Section title={THE_STORY} first>
         <Banner
           kind="warn"
-          title="The storyline could not be loaded"
+          title="Quest Board couldn’t load the storyline"
           actions={
             <Button size="sm" onClick={story.retry}>
               Try again
@@ -513,7 +508,7 @@ function StoryPart({
             onChange={(e) => setDraft(e.target.value)}
           />
           {save.failed && (
-            <Banner kind="warn" title="The story was not saved">
+            <Banner kind="warn" title="Quest Board couldn’t save the story">
               Something went wrong on our side. What you wrote is still here — save again.
             </Banner>
           )}
@@ -539,10 +534,10 @@ function StoryPart({
       <Section title={THE_STORY} first>
         <p className="muted qb-story__none">
           {!gm
-            ? "No story yet. It starts after the first session has been played and summarised."
+            ? "No story yet. It starts after the first session has been played and summarized."
             : ready
-              ? `No story yet. ${count(summarised)} ${one ? "session has" : "sessions have"} been summarised, so it can be written from ${one ? "it" : "them"} now.`
-              : "No story yet. It is written from summarised sessions, and there are none yet."}
+              ? `No story yet. ${count(summarised)} ${one ? "session has" : "sessions have"} been summarized, so it can be written from ${one ? "it" : "them"} now.`
+              : "No story yet. It’s written from summarized sessions, and there are none yet."}
         </p>
         {ready && (
           <div className="row-wrap">
@@ -557,7 +552,7 @@ function StoryPart({
         {write.failed && (
           <Banner
             kind="warn"
-            title="The story could not be written"
+            title="Quest Board couldn’t write the story"
             actions={
               <Button size="sm" onClick={write.retry}>
                 Try again
@@ -620,7 +615,7 @@ function StoryPart({
       {write.failed && (
         <Banner
           kind="warn"
-          title={`Chapter ${nextChapter} could not be written`}
+          title={`Quest Board couldn’t write chapter ${nextChapter}`}
           actions={
             <Button size="sm" onClick={write.retry}>
               Try again
@@ -902,7 +897,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
               <li key={entry.id}>
                 <div className="list__main">
                   {edit.failed && (
-                    <Banner kind="warn" title="The milestone was not saved">
+                    <Banner kind="warn" title="Quest Board couldn’t save the milestone">
                       Something went wrong on our side. What you typed is still here — save again.
                     </Banner>
                   )}
@@ -992,7 +987,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
       {adding && (
         <Card className="qb-tl__add">
           {add.failed && (
-            <Banner kind="warn" title="The milestone was not added">
+            <Banner kind="warn" title="Quest Board couldn’t add the milestone">
               Something went wrong on our side. What you typed is still here — add it again.
             </Banner>
           )}
@@ -1013,7 +1008,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
       {timeline.failed && (
         <Banner
           kind="warn"
-          title="The timeline could not be loaded"
+          title="Quest Board couldn’t load the timeline"
           actions={
             <Button size="sm" onClick={timeline.retry}>
               Try again
@@ -1052,7 +1047,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
       {remove.failed && (
         <Banner
           kind="warn"
-          title="The milestone was not removed"
+          title="Quest Board couldn’t remove the milestone"
           actions={
             <Button size="sm" onClick={remove.retry}>
               Try again
@@ -1074,7 +1069,7 @@ function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
             </Button>
           }
         >
-          {undo.failed ? "It could not be put back. Try again." : null}
+          {undo.failed ? "Quest Board couldn’t put it back. Try again." : null}
         </Banner>
       )}
     </Section>

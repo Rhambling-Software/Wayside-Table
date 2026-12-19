@@ -13,7 +13,7 @@ import { playersOf } from "../session/confirmed.js";
 import { nameOf, tallyOf } from "../../components/session/roster.js";
 import { slotDay, slotTime } from "../session/sessionText.js";
 
-const CLOCK = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const CLOCK = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" });
 const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 
 /** "08:31". */
@@ -90,14 +90,14 @@ export function pinLine(pin, session) {
 }
 
 /**
- * "Unpinned Pike" · "Pike stays on Sessions 11 to 14 and will not be carried to
+ * "Unpinned Pike" · "Pike stays on Sessions 11 to 14 and won’t be carried to
  * Session 15." — what Unpin did, in the banner that offers its undo.
  */
 export function unpinWords(title, start, session) {
   const name = title || "It";
   return {
     title: `Unpinned ${title || "it"}`,
-    body: `${name} stays on ${spanWords(start, session)} and will not be carried to ${nextOf(session)}.`,
+    body: `${name} stays on ${spanWords(start, session)} and won’t be carried to ${nextOf(session)}.`,
   };
 }
 
@@ -134,7 +134,7 @@ export const madeAt = dayClock;
 const TOOL_NAMES = {
   names: "Names",
   description: "Read-aloud",
-  rumor: "Rumours",
+  rumor: "Rumors",
   random_table: "Random table",
   loot_parcel: "Loot",
   instant_npc: "Instant NPC",

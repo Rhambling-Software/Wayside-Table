@@ -92,7 +92,7 @@ export const ROLLABLE = {
       "Habitat",
       "Diet",
       "Danger",
-      "Behaviour"
+      "Behavior"
     ],
     "concept": [
       "Kind",
@@ -299,7 +299,7 @@ export const TRADES = [
   { id: "carter", label: "Carter & shipper" },
   { id: "bank", label: "Bank & moneylender" },
   { id: "books", label: "Books, maps & scribes" },
-  { id: "theatre", label: "Theatre & entertainers" },
+  { id: "theatre", label: "Theater & entertainers" },
   { id: "mercenary", label: "Mercenary company" },
   { id: "pawnbroker", label: "Pawnbroker & curios" },
   { id: "magic", label: "Magic & enchantments", magic: true },

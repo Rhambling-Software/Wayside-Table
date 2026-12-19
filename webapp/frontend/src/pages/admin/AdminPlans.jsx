@@ -58,7 +58,7 @@ function PricingForm({ pricing }) {
           inputMode="decimal"
           value={form.slot_price_monthly}
           onChange={set("slot_price_monthly")}
-          hint="A dollar amount, a month. Plan & billing shows this on every owner's page."
+          hint="A dollar amount, a month. Plan & billing shows this on every owner’s page."
         />
         <FormTwo>
           <Field
@@ -88,19 +88,19 @@ function PricingForm({ pricing }) {
           inputMode="numeric"
           value={form.credits_per_hour}
           onChange={set("credits_per_hour")}
-          hint="What an hour of recording and summarising uses. Plan & billing works out how long a balance lasts from this."
+          hint="What an hour of recording and summarizing uses. Plan & billing works out how long a balance lasts from this."
         />
       </Section>
 
       {save.status === "done" && (
         <Banner kind="quiet" title="Saved">
-          Plan &amp; billing shows these prices from now. A change applies from each owner's next bill; credits
+          Plan &amp; billing shows these prices from now. A change applies from each owner’s next bill; credits
           already bought keep their value.
         </Banner>
       )}
       {save.failed && (
         <Banner kind="warn" title="Not saved">
-          The server did not answer. Nothing has changed; try again.
+          The server didn’t answer. Nothing has changed. Try again.
         </Banner>
       )}
       <FormActions>
@@ -120,7 +120,7 @@ export default function AdminPlans() {
   return (
     <AdminDoc
       section="Plans & entitlements"
-      lead="The slot, and the credits — what every owner on this server pays for them."
+      lead="The slot and the credits: what every owner on this server pays for them."
     >
       {plan.status !== "done" ? (
         <Busy>Loading…</Busy>
@@ -129,7 +129,7 @@ export default function AdminPlans() {
           There is no Plans &amp; entitlements section on a self-hosted server: nobody is billed.
         </p>
       ) : pricing.failed ? (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={pricing.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={pricing.retry}>Try again</Button>} />
       ) : pricing.status !== "done" ? (
         <Busy>Loading…</Busy>
       ) : (

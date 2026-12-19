@@ -591,8 +591,8 @@ export default function SheetPage() {
     const status = entryLoad.error?.status;
     if (status === 403) {
       return (
-        <Doc className={shell} label={WIKI} title="This page isn't shared with you">
-          <p className="muted">You don't have a way to see this page.</p>
+        <Doc className={shell} label={WIKI} title="This page isn’t shared with you">
+          <p className="muted">You don’t have a way to see this page.</p>
           <Link className="btn" to={`/campaigns/${campaignId}/wiki`}>
             Back to the wiki
           </Link>
@@ -601,7 +601,7 @@ export default function SheetPage() {
     }
     if (status === 404) {
       return (
-        <Doc className={shell} label={WIKI} title="This page isn't here">
+        <Doc className={shell} label={WIKI} title="This page isn’t here">
           <p className="muted">It may have been deleted or never existed.</p>
           <Link className="btn" to={`/campaigns/${campaignId}/wiki`}>
             Back to the wiki
@@ -767,7 +767,7 @@ export default function SheetPage() {
   const onPutBack = async (versionId) => {
     const { status, version } = await editor.flush();
     if (status === "failed" || status === "conflict") {
-      throw new Error("What you typed is not saved yet. Save it first, then put a version back.");
+      throw new Error("What you typed isn’t saved yet. Save it first, then put a version back.");
     }
     const fresh = await restoreSheetVersion(campaignId, sheet.id, versionId, version);
     editor.adopt(fresh);
@@ -780,7 +780,7 @@ export default function SheetPage() {
   const onUpdate = async (to) => {
     const { status, version } = await editor.flush();
     if (status === "failed" || status === "conflict") {
-      throw new Error("What you typed is not saved yet. Save it first, then update the sheet.");
+      throw new Error("What you typed isn’t saved yet. Save it first, then update the sheet.");
     }
     await applySheetUpgrade(campaignId, sheet.id, to, version);
     setUpdatedTo(to);
@@ -805,7 +805,7 @@ export default function SheetPage() {
                   blank
                   // A refused save put the field back: the line warns, in words that are true of it.
                   state={editor.state.refusal ? "failed" : save}
-                  note={editor.state.refusal ? "Not saved. That part of the sheet is the GM's to change." : undefined}
+                  note={editor.state.refusal ? "Not saved. That part of the sheet is the GM’s to change." : undefined}
                   at={editor.state.savedAt ?? undefined}
                   who={theirName}
                   when={theirs?.updated_at ? agoText(theirs.updated_at) : undefined}
@@ -881,7 +881,7 @@ export default function SheetPage() {
         {editor.state.refusal && <InlineError>{editor.state.refusal}</InlineError>}
         {levelOffer.failed && (
           <InlineError>
-            {levelOffer.error?.message || "That didn't go through. Try again."}{" "}
+            {levelOffer.error?.message || "That didn’t go through. Try again."}{" "}
             <Button size="sm" variant="ghost" aria-label="Dismiss" onClick={resetLevelOffer}>
               <Icon name="close" />
             </Button>

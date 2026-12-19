@@ -262,7 +262,7 @@ function AddCondition({ model, hot, onClose }) {
     }
     const n = Number(value);
     if (valued && value !== "" && (!Number.isInteger(n) || n < 0 || n > 99)) {
-      setProblem("A condition's value is a whole number from 0 to 99.");
+      setProblem("A condition’s value is a whole number from 0 to 99.");
       return;
     }
     const body = { value: valued && value !== "" ? n : null };

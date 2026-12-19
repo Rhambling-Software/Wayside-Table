@@ -55,7 +55,7 @@ function IdentityLine({ identity }) {
     return (
       <span className="verdict bad" role="alert">
         <Icon name="warning" />
-        {r.detail || "The bot didn't answer."}
+        {r.detail || "The bot didn’t answer."}
       </span>
     );
   }
@@ -95,7 +95,7 @@ function IdentityLine({ identity }) {
     return (
       <span className="verdict bad" role="alert">
         <Icon name="warning" />
-        Discord refused the token. It may have been reset in the developer portal — put the new one in the bot's
+        Discord refused the token. It may have been reset in the developer portal. Put the new one in the bot’s
         own <code>DISCORD_BOT_TOKEN</code> and restart it.
       </span>
     );
@@ -104,14 +104,14 @@ function IdentityLine({ identity }) {
     return (
       <span className="verdict bad" role="alert">
         <Icon name="warning" />
-        No Discord token set. Set the bot's own <code>DISCORD_BOT_TOKEN</code> and restart it.
+        No Discord token set. Set the bot’s own <code>DISCORD_BOT_TOKEN</code> and restart it.
       </span>
     );
   }
   return (
     <span className="verdict bad" role="alert">
       <Icon name="warning" />
-      Not signed in to Discord. Check the bot's own <code>DISCORD_BOT_TOKEN</code>.
+      Not signed in to Discord. Check the bot’s own <code>DISCORD_BOT_TOKEN</code>.
     </span>
   );
 }
@@ -135,8 +135,8 @@ function BotKey({ apiKeyConfigured, onRegenerated }) {
             <code style={{ wordBreak: "break-all" }}>{newKey}</code>
           </p>
           <p className="form__hint">
-            <Icon name="warning" /> <b>Shown this once.</b> Put it in the bot's <code>BOT_API_KEY</code> now; it
-            cannot be shown again.
+            <Icon name="warning" /> <b>Shown this once.</b> Put it in the bot’s <code>BOT_API_KEY</code> now; it
+            can’t be shown again.
           </p>
         </>
       ) : apiKeyConfigured ? (
@@ -150,7 +150,7 @@ function BotKey({ apiKeyConfigured, onRegenerated }) {
       ) : (
         <div className="row-wrap">
           <Icon name="warning" />
-          <span><b>No key yet.</b> The bot cannot talk to Quest Board until it has one.</span>
+          <span><b>No key yet.</b> The bot can’t talk to Quest Board until it has one.</span>
           <Button type="button" variant="primary" size="sm" onClick={() => setConfirming(true)}>
             Make a key
           </Button>
@@ -170,7 +170,7 @@ function BotKey({ apiKeyConfigured, onRegenerated }) {
           <b className="modal__danger">The bot stops working the moment you do</b>, until its <code>BOT_API_KEY</code>{" "}
           is changed to the new one and it is restarted. A session being recorded now would lose its audio.
         </p>
-        {regen.failed && <p className="form__hint">It did not change. The server did not answer. Try again.</p>}
+        {regen.failed && <p className="form__hint">It didn’t change. The server didn’t answer. Try again.</p>}
       </Modal>
     </div>
   );
@@ -226,7 +226,7 @@ function DiscordForm({ settings }) {
       </Section>
 
       {save.status === "done" && <Banner kind="quiet" title="Saved" />}
-      {save.failed && <Banner kind="warn" title="Not saved">The server did not answer, so nothing changed. Try again.</Banner>}
+      {save.failed && <Banner kind="warn" title="Not saved">The server didn’t answer, so nothing changed. Try again.</Banner>}
       <FormActions>
         <Button type="submit" variant="primary" busy={save.busy}>
           {save.busy ? "Saving…" : "Save"}
@@ -245,7 +245,7 @@ export default function AdminDiscord() {
       lead="The Quest Board bot: where it runs, its key. It posts only where a campaign has set up a channel of its own; nothing here sends a message anywhere."
     >
       {load.failed ? (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

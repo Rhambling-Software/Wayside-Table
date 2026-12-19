@@ -57,14 +57,14 @@ export default function Deleted() {
   return (
     <Doc className="qb qb-wiki" label={WIKI} title="Deleted articles">
       {restoreError && (
-        <Banner kind="warn" title="Couldn't put that page back">
+        <Banner kind="warn" title="Quest Board couldn’t put that page back">
           {restoreError}
         </Banner>
       )}
       {load.status === "idle" || load.busy ? (
         <Busy>Loading…</Busy>
       ) : load.failed ? (
-        <Banner kind="warn" title="Deleted articles could not be loaded" actions={<Button onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load deleted articles" actions={<Button onClick={load.retry}>Try again</Button>}>
           Nothing has been lost.
         </Banner>
       ) : (load.result ?? []).length === 0 ? (

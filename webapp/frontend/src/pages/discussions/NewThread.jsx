@@ -49,7 +49,7 @@ import "./Discussions.css";
 const KINDS = [
   { id: "question", label: "A question" },
   { id: "discussion", label: "A discussion" },
-  { id: "rumour", label: "A rumour" },
+  { id: "rumour", label: "A rumor" },
 ];
 
 const STEP = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
@@ -273,7 +273,7 @@ export default function NewThread() {
       const thread = await startThread(campaignId, payload);
       setDone(thread.id);
     } catch (e) {
-      setError(e?.message || "That did not go through. Nothing was posted — try again.");
+      setError(e?.message || "Quest Board couldn’t post that. Try again.");
       setBusy(false);
     }
   };
@@ -308,7 +308,7 @@ export default function NewThread() {
             <div className="form__row">
               <span className="form__lab">About which quest</span>
               <p className="form__hint">
-                There is no quest yet — this one can start without one.
+                There’s no quest yet. This one can start without one.
               </p>
             </div>
           ) : (
@@ -354,7 +354,7 @@ export default function NewThread() {
         {kind !== "rumour" && <AboutPick campaignId={campaignId} value={about} onChange={setAboutChoice} />}
 
         {error && (
-          <Banner kind="warn" title="Your thread was not posted">
+          <Banner kind="warn" title="Quest Board couldn’t post your thread">
             {error}
           </Banner>
         )}
@@ -363,7 +363,7 @@ export default function NewThread() {
             type="submit"
             variant="primary"
             busy={busy}
-            why={noQuest ? "A rumour needs a quest." : undefined}
+            why={noQuest ? "A rumor needs a quest." : undefined}
           >
             {busy ? "Posting…" : kind === "question" ? "Ask" : "Post"}
           </Button>

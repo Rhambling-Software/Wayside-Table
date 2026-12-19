@@ -291,7 +291,7 @@ function AddEntry({ kind, onAdd }) {
           Add
         </Button>
         <Button size="sm" onClick={close}>
-          Done
+          Stop adding
         </Button>
       </span>
       {error && <InlineError className="rules__err">{error}</InlineError>}
@@ -520,7 +520,7 @@ export default function TableRules() {
         {error ? (
           <Banner
             kind="warn"
-            title="Table rules & safety could not be loaded"
+            title="Quest Board couldn’t load Table rules & safety"
             actions={
               <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
                 Try again
@@ -551,7 +551,7 @@ export default function TableRules() {
       setData((d) => placeEntry(d, saved));
       return null;
     } catch (e) {
-      return plainError(e, "That did not save. It still reads as it did — try again.");
+      return plainError(e, "Quest Board couldn’t save that. It still reads as it did. Try again.");
     }
   };
 
@@ -562,7 +562,7 @@ export default function TableRules() {
       if (notice?.where === kind) setNotice(null);
       return null;
     } catch (e) {
-      return plainError(e, `That ${LISTS[kind].one} was not added — try again.`);
+      return plainError(e, `Quest Board couldn’t add that ${LISTS[kind].one}. Try again.`);
     }
   };
 
@@ -574,7 +574,7 @@ export default function TableRules() {
       say(entry.kind, `Removed “${entry.text}”`, null, { undo: entry });
       setFocusTo({ to: "undo" });
     } catch (e) {
-      say(entry.kind, `“${entry.text}” was not removed`, plainError(e, "It is still on the list — try again."), {
+      say(entry.kind, `Quest Board couldn’t remove “${entry.text}”`, plainError(e, "It’s still on the list. Try again."), {
         retry: () => remove(entry),
       });
     }
@@ -588,7 +588,7 @@ export default function TableRules() {
       setNotice(null);
       setFocusTo({ to: entry.kind });
     } catch (e) {
-      say(entry.kind, `“${entry.text}” did not come back`, plainError(e, "It is still removed."), {
+      say(entry.kind, `“${entry.text}” didn’t come back`, plainError(e, "It is still removed."), {
         retry: () => undo(entry),
       });
     } finally {
@@ -618,7 +618,7 @@ export default function TableRules() {
         setFocusTo({ to: "waiting" });
         return null;
       }
-      return plainError(e, "It was not added. It is still waiting — try again.");
+      return plainError(e, "Quest Board couldn’t add it. It’s still waiting. Try again.");
     }
   };
 
@@ -636,7 +636,7 @@ export default function TableRules() {
         setFocusTo({ to: "waiting" });
         return null;
       }
-      return plainError(e, "It was not dismissed. It is still waiting — try again.");
+      return plainError(e, "Quest Board couldn’t dismiss it. It’s still waiting. Try again.");
     }
   };
 

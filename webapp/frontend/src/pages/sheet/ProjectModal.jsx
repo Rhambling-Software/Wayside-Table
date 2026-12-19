@@ -34,7 +34,7 @@ export function ProjectModal({ campaignId, sheetId, name, summary, onMade, onClo
       onMade(answer);
     } catch (e) {
       setBusy(false);
-      setProblem(e?.message || "The block was not made. Try again.");
+      setProblem(e?.message || "Quest Board couldn’t make the block. Try again.");
     }
   };
   return (
@@ -55,10 +55,10 @@ export function ProjectModal({ campaignId, sheetId, name, summary, onMade, onClo
     >
       <p style={{ margin: 0 }}>
         A creature block in the system’s order, computed from {name}’s sheet as it is now
-        {summary ? `: ${summary}` : ""}. It is a copy: changing the sheet later does not change the block.
+        {summary ? `: ${summary}` : ""}. It’s a copy: changing the sheet later doesn’t change the block.
       </p>
       <Field
-        label="The new page's title"
+        label="The new page’s title"
         required
         maxLength={TITLE_MAX}
         value={title}

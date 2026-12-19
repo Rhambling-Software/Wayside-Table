@@ -38,7 +38,7 @@ export const GROUP_OF_TYPE = {
 
 /** The group's own lead line, under its heading on the group page. */
 export const GROUP_LEAD = {
-  People: "Everyone the party has met, travelled with, or only heard of.",
+  People: "Everyone the party has met, traveled with, or only heard of.",
   Places: "Towns and roads, and the places under them.",
   Groups: "Companies, offices and families, and how the party stands with each.",
   Things: "What the party carries, has found, or is looking for.",

@@ -48,7 +48,7 @@ import { QUESTS, WIKI } from "../../vocabulary.js";
 import "./Quests.css";
 
 const STATUS = {
-  rumored: { label: "Rumour", kind: "warn" },
+  rumored: { label: "Rumor", kind: "warn" },
   active: { label: "Active", kind: "on" },
   completed: { label: "Completed", kind: "default" },
   failed: { label: "Failed", kind: "default" },
@@ -57,7 +57,7 @@ const STATUS = {
 const ORDER = ["active", "rumored", "completed", "failed", "abandoned"];
 const GROUP_TITLE = {
   active: "Active",
-  rumored: "Rumours",
+  rumored: "Rumors",
   completed: "Completed",
   failed: "Failed",
   abandoned: "Abandoned",
@@ -121,7 +121,7 @@ function NewQuestForm({ campaignId, onDone, onCancel }) {
           { value: "table", label: "The whole table" },
         ]}
       />
-      {create.failed && <InlineError onRetry={create.retry}>It did not save. {create.error?.message}</InlineError>}
+      {create.failed && <InlineError onRetry={create.retry}>It didn’t save. {create.error?.message}</InlineError>}
       <FormActions>
         <Button type="submit" variant="primary" busy={create.busy} why={!title.trim() ? "Give it a title." : undefined}>
           Make it
@@ -175,7 +175,7 @@ export default function Quests() {
       await updateQuestDetails(campaignId, q.id, { status: "active" });
       run();
     } catch {
-      setProblem(`${q.title} is still a rumour. Try again.`);
+      setProblem(`${q.title} is still a rumor. Try again.`);
     } finally {
       setActing(null);
     }
@@ -215,7 +215,7 @@ export default function Quests() {
       {load.status === "idle" || load.busy ? (
         <Busy>Loading the quest log…</Busy>
       ) : load.failed ? (
-        <Banner kind="warn" title="The quest log did not load" actions={<Button onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="The quest log didn’t load" actions={<Button onClick={load.retry}>Try again</Button>}>
           The quests are all still there.
         </Banner>
       ) : all.length === 0 ? (
@@ -226,7 +226,7 @@ export default function Quests() {
             <Banner kind="warn" title={problem} actions={<Button onClick={() => setProblem(null)}>Close</Button>} />
           )}
           {rumours.length > 0 && (
-            <Section title={`Rumours waiting for the GM · ${rumours.length}`} first className="qlog__rumours">
+            <Section title={`Rumors waiting for the GM · ${rumours.length}`} first className="qlog__rumours">
               <ul className="qlist">
                 {rumours.map((q) => (
                   <QuestRow key={q.id} campaignId={campaignId} quest={q} sessions={sessions} actions={rumourActions(q)} />
@@ -250,7 +250,7 @@ export default function Quests() {
         onClose={() => setDropping(null)}
         tier="confirm"
         title={dropping ? `${dropping.title} isn’t canon?` : "Not canon?"}
-        consequence="The rumour goes from the quest log. It is kept in Deleted articles, where you can put it back."
+        consequence="The rumor goes from the quest log. It’s kept in Deleted articles, where you can put it back."
         confirmLabel="Not canon"
         confirmVariant="danger"
         onConfirm={() => dropping && drop(dropping)}

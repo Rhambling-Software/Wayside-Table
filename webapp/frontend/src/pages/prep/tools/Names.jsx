@@ -200,8 +200,8 @@ export function NamesDrawer({ reopen }) {
       </div>
       {blurb && <p className="drawer__sub">{blurb}</p>}
       {styles.status === "failed" && (
-        <Banner kind="warn" title="That did not work">
-          The styles did not load. Close the drawer and open it again.
+        <Banner kind="warn" title="That didn’t work">
+          The styles didn’t load. Close the drawer and open it again.
         </Banner>
       )}
       {none ? (
@@ -217,7 +217,7 @@ export function NamesDrawer({ reopen }) {
           {state.status === "failed" && (
             <Banner
               kind="warn"
-              title="That did not work"
+              title="That didn’t work"
               actions={
                 <Button size="sm" onClick={go}>
                   Try again

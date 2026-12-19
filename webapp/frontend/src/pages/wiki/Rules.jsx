@@ -66,7 +66,7 @@ function MakeOursDialog({ entry, campaignId, onClose }) {
       const made = await makeRuleOurs(entry.id, campaignId, title.trim());
       navigate(`/campaigns/${campaignId}/wiki/${made.lore_entry_id}`);
     } catch (err) {
-      setError(err?.message || "The page was not made. Try again.");
+      setError(err?.message || "Quest Board couldn’t make the page. Try again.");
       setBusy(false);
     }
   };
@@ -74,7 +74,7 @@ function MakeOursDialog({ entry, campaignId, onClose }) {
     <Modal
       open={Boolean(entry)}
       onClose={onClose}
-      title={`Make “${entry?.name ?? ""}” ours`}
+      title={`Copy “${entry?.name ?? ""}” into the wiki`}
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -171,7 +171,7 @@ export default function Rules() {
   let results = null;
   if (asking && !answered) results = <Busy>Searching…</Busy>;
   else if (answered && answer.failed)
-    results = <InlineError onRetry={search.retry}>The search did not answer.</InlineError>;
+    results = <InlineError onRetry={search.retry}>The search didn’t answer.</InlineError>;
   else if (answered && !answer.items.length)
     results = <p className="rules__none">Nothing in the rules for “{query}”.</p>;
   else if (answered)
@@ -190,7 +190,7 @@ export default function Rules() {
   if (setup.status === "busy") body = <Busy>Loading the rules…</Busy>;
   else if (setup.status === "failed")
     body = (
-      <Banner kind="warn" title="The rules did not load" actions={<Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}>
+      <Banner kind="warn" title="The rules didn’t load" actions={<Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}>
         Nothing has changed.
       </Banner>
     );
@@ -260,7 +260,7 @@ export default function Rules() {
               </p>
             ))}
             <p>
-              <Link to="/licences">Licences &amp; notices</Link>
+              <Link to="/licences">Licenses &amp; notices</Link>
             </p>
           </div>
         )}

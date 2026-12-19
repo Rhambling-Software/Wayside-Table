@@ -181,14 +181,14 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
         <Banner
           kind="warn"
           className="prep__notice"
-          title="The arc was not saved"
+          title="Quest Board couldn’t save the arc"
           actions={
             <Button size="sm" onClick={failed.again}>
               Try again
             </Button>
           }
         >
-          Quest Board did not answer. What you changed is still here.
+          Quest Board didn’t answer. What you changed is still here.
         </Banner>
       )}
       {notice && (
@@ -209,7 +209,7 @@ export function Arcs({ campaignId, arcs: given, onChanged }) {
         <div className="drawer__res planning__suggest">
           <ArcSuggester
             onAccepted={onChanged}
-            heading="Suggested from the last three sessions, the open arcs and the wiki"
+            heading="Suggested from the last 3 sessions, the open arcs and the wiki"
           />
         </div>
       )}

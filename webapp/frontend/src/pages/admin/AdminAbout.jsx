@@ -90,7 +90,7 @@ function AboutForm({ about, ownerName }) {
           placeholder="for a few groups of friends"
           hint={
             <>
-              Optional, one line. It finishes the front door sentence: “
+              Optional, 1 line. It finishes the front door sentence: “
               <b>{form.server_name || "Quest Board"}</b> is run by {form.operator_name || "you"}
               <span className="faint">, …</span>”. Left empty, it ends after who runs it.
             </>
@@ -98,13 +98,13 @@ function AboutForm({ about, ownerName }) {
         />
         {fresh && (
           <p className="form__hint">
-            <Icon name="warning" /> <b>No contact yet.</b> The front door, the privacy page and Licences &
+            <Icon name="warning" /> <b>No contact yet.</b> The front door, the privacy page and Licenses &
             notices say so until there is one.
           </p>
         )}
         <Toggle
-          label="Show this server's numbers on the front door"
-          hint="Campaigns running, sessions played, and how long it has run. Never a campaign's name or a person's."
+          label="Show this server’s numbers on the front door"
+          hint="Campaigns running, sessions played, and how long it has run. Never a campaign’s name or a person’s."
           checked={form.show_numbers}
           onChange={(v) => setForm((f) => ({ ...f, show_numbers: v }))}
         />
@@ -126,8 +126,8 @@ function AboutForm({ about, ownerName }) {
 
       <Section title={<><Icon name="rules" /> Running this server</>}>
         <p style={{ margin: 0 }}>
-          The administrator's guide — backups, restoring, the AI models, moving servers — lives with the
-          project, not in the app: the project's wiki.
+          The administrator’s guide covers backups, restoring, the AI models and moving servers. It lives
+          with the project, on the project’s wiki, not in the app.
         </p>
         <p style={{ margin: "var(--sp-3) 0 0" }}>
           {ownerName ? (
@@ -137,7 +137,7 @@ function AboutForm({ about, ownerName }) {
           ) : (
             <b>This server has no owner yet.</b>
           )}{" "}
-          The owner cannot be removed as an administrator or deleted, and hands the server on from{" "}
+          The owner can’t be removed as an administrator or deleted, and hands the server on from{" "}
           <Link className="textlink" to="/admin/users">Users</Link>.
         </p>
       </Section>
@@ -145,7 +145,7 @@ function AboutForm({ about, ownerName }) {
       {save.status === "done" && <Banner kind="quiet" title="Saved">The public pages say this from now.</Banner>}
       {save.failed && (
         <Banner kind="warn" title="Not saved">
-          The server did not answer, so the public pages are as they were. Try again.
+          The server didn’t answer, so the public pages are as they were. Try again.
         </Banner>
       )}
       <FormActions>
@@ -164,10 +164,10 @@ export default function AdminAbout() {
   return (
     <AdminDoc
       section="About this server"
-      lead="What the public pages say about this server, and where its administrator's guide is. The privacy page's retention lines follow Recording & retention."
+      lead="What the public pages say about this server, and where its administrator’s guide is. The privacy page’s retention lines follow Recording & retention."
     >
       {load.failed ? (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

@@ -57,7 +57,7 @@ export function LockButton({ ed, lockKey, label }) {
       className="linkish cs__lockbtn"
       aria-pressed={on}
       aria-label={on ? `Unlock ${label}` : `Lock ${label}`}
-      title={on ? "Locked: only you can change it" : "Lock it so the player can't change it"}
+      title={on ? "Locked: only you can change it" : "Lock it so the player can’t change it"}
       onClick={() => ed.setLock(lockKey, !on)}
     >
       <Icon name="lock" />

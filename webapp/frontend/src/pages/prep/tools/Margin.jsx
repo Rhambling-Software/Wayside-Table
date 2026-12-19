@@ -66,7 +66,7 @@ export function Margin({ tools, onTools, onBeat, inSheet = false }) {
     quests: openCount(quests.rows),
     npcs: "Instant NPC, voice cues",
     names: `${NAME_KINDS} kinds`,
-    improv: "Read-aloud, tables, loot, rumours",
+    improv: "Read-aloud, tables, loot, rumors",
     rules: "Search the packs",
     wiki: articles == null ? "Search the wiki" : `${articles} ${articles === 1 ? "article" : "articles"}`,
   };

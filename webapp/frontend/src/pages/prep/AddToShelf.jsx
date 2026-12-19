@@ -140,7 +140,7 @@ export function NewSceneModal({ onClose, onMake, action = "Make the scene" }) {
     try {
       await onMake(clean);
     } catch (err) {
-      setError(err?.message || "The scene was not made. Try again.");
+      setError(err?.message || "Quest Board couldn’t make the scene. Try again.");
       setBusy(false);
     }
   };

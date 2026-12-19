@@ -11,7 +11,7 @@ import { fetchSheetVersions } from "../../api/sheets.js";
 import { PUT_BACK, VERSIONS } from "../../vocabulary.js";
 
 const DAY = 24 * 60 * 60 * 1000;
-const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" });
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
 
@@ -62,7 +62,7 @@ export function Versions({ campaignId, sheetId, version, onPutBack, onClose }) {
       </h2>
       {(load.status === "idle" || load.busy) && list.length === 0 && <Busy>Loading the versions…</Busy>}
       {load.failed && (
-        <Banner kind="warn" title="The versions would not load" actions={<Button onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load the versions" actions={<Button onClick={load.retry}>Try again</Button>}>
           The sheet is unchanged.
         </Banner>
       )}
@@ -86,7 +86,7 @@ export function Versions({ campaignId, sheetId, version, onPutBack, onClose }) {
           ))}
         </ul>
       )}
-      {restore.failed && <InlineError>{restore.error?.message || "That version could not be put back."}</InlineError>}
+      {restore.failed && <InlineError>{restore.error?.message || "Quest Board couldn’t put that version back."}</InlineError>}
       <Modal
         open={Boolean(asking)}
         onClose={() => setAsking(null)}

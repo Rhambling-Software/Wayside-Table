@@ -119,7 +119,7 @@ export function EntryOpen({ hit, entry: source }) {
   }, [source.scope, hit.id]);
 
   if (state.id !== hit.id) return <Busy>Opening it…</Busy>;
-  if (state.failed) return <p className="muted">It did not open. Close it and try again.</p>;
+  if (state.failed) return <p className="muted">It didn’t open. Close it and try again.</p>;
   const e = state.entry;
   // A stat envelope, `{system, schema_version, values}` (reference/adapters).
   const values = e.stats && typeof e.stats.values === "object" ? e.stats.values : null;
@@ -221,7 +221,7 @@ export function Hit({ r, open, onToggle, entry }) {
 export function KindsGrid({ kinds, gm, onRetry, onOpen, heading = "Browse", children }) {
   // `heading={null}` leaves the head off (the prep drawer, whose tabs say it).
   if (kinds.status === "busy") return <Busy>Loading the kinds…</Busy>;
-  if (kinds.status === "failed") return <InlineError onRetry={onRetry}>The kinds did not load.</InlineError>;
+  if (kinds.status === "failed") return <InlineError onRetry={onRetry}>The kinds didn’t load.</InlineError>;
   const { kinds: list = [], packs = [], gm_only_total: gmOnly = 0 } = kinds.data ?? {};
   if (!list.length) return null;
   return (
@@ -507,7 +507,7 @@ export function KindOpen({
                 toggleRef.current?.focus();
               }}
             >
-              Done
+              Close filters
             </Button>
           </div>
           {packsFold && packRow}

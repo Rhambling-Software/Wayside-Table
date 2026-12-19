@@ -44,7 +44,7 @@ function fmt(iso) {
 function UserCampaigns({ userId }) {
   const load = useAsync(() => fetchAdminUserDetail(userId), { immediate: true });
   if (load.status === "busy" || load.status === "idle") return <Busy>Loading their campaigns…</Busy>;
-  if (load.failed) return <InlineError onRetry={load.retry}>Their campaigns would not load.</InlineError>;
+  if (load.failed) return <InlineError onRetry={load.retry}>Quest Board couldn’t load their campaigns.</InlineError>;
   const { campaigns } = load.result;
   if (campaigns.length === 0) return <p className="muted" style={{ margin: 0 }}>Not in any campaign yet.</p>;
   return (
@@ -96,9 +96,9 @@ function MakeAdminModal({ target, open, onClose, onDone }) {
     >
       <p style={{ margin: 0 }}>
         {target.effective_display_name} will see everything in Admin and change any of it: every account, every
-        campaign's owner, the AI keys, the backups. They will not see inside anyone's campaign that they are not in.
+        campaign’s owner, the AI keys, the backups. They won’t see inside anyone’s campaign that they aren’t in.
       </p>
-      {make.failed && <InlineError>It did not change. The server did not answer. Try again.</InlineError>}
+      {make.failed && <InlineError>It didn’t change. The server didn’t answer. Try again.</InlineError>}
     </Modal>
   );
 }
@@ -144,7 +144,7 @@ function DeleteUserModal({ target, open, onClose, onDone }) {
       {blocking ? (
         <>
           <p style={{ margin: 0 }}>
-            An account that owns a campaign cannot be deleted: the campaign would have nobody who can archive,
+            An account that owns a campaign can’t be deleted: the campaign would have nobody who can archive,
             export or end it. Hand each one on first.
           </p>
           <ul className="ownlist">
@@ -160,10 +160,10 @@ function DeleteUserModal({ target, open, onClose, onDone }) {
         <>
           <p style={{ margin: 0 }}>
             <b className="modal__danger">This cannot be undone.</b> {target.effective_display_name} is signed out
-            everywhere and cannot sign in again. Anything they wrote stays, credited to "Deleted user".
+            everywhere and can’t sign in again. Anything they wrote stays, credited to “Deleted user”.
           </p>
           {del.failed && !(del.error?.status === 409 && del.error?.body?.campaigns) && (
-            <InlineError>It did not go: the server did not answer. Nothing was deleted.</InlineError>
+            <InlineError>The server didn’t answer, so nothing was deleted.</InlineError>
           )}
         </>
       )}
@@ -195,7 +195,7 @@ function HandServerModal({ open, onClose, admins, onDone }) {
       onConfirm={() => offer.run()}
     >
       <p style={{ margin: 0 }}>
-        Only another administrator can take it. They get an offer and have seven days to accept; until they do
+        Only another administrator can take it. They get an offer and have 7 days to accept; until they do
         nothing changes, and you stay its owner. Afterwards you stay an administrator.
       </p>
       {admins.length === 0 ? (
@@ -212,7 +212,7 @@ function HandServerModal({ open, onClose, admins, onDone }) {
         Nobody can remove the owner as an administrator or delete the account, so this
         server always has someone who answers for it.
       </p>
-      {offer.failed && <InlineError>It was not offered. Try again.</InlineError>}
+      {offer.failed && <InlineError>Quest Board couldn’t offer it. Try again.</InlineError>}
     </Modal>
   );
 }
@@ -248,9 +248,9 @@ function SearchScope() {
         ]}
       />
       <p className="form__hint">
-        The line under a GM's search box says which is in force, because it changes what "no account found" means.
+        The line under a GM’s search box says which is in force, because it changes what “no account found” means.
       </p>
-      {save.failed && <InlineError>It did not save. Try again.</InlineError>}
+      {save.failed && <InlineError>Quest Board couldn’t save it. Try again.</InlineError>}
     </Section>
   );
 }
@@ -309,7 +309,7 @@ export default function AdminUsers() {
   return (
     <AdminDoc section="Users" lead="Everyone with an account on this server. Open a row to see their campaigns.">
       {actionError && (
-        <Banner kind="warn" title="It did not change">
+        <Banner kind="warn" title="It didn’t change">
           {actionError}
         </Banner>
       )}
@@ -334,12 +334,12 @@ export default function AdminUsers() {
             </Button>
           }
         >
-          They have seven days to accept. Nothing changes until then.
+          They have 7 days to accept. Nothing changes until then.
         </Banner>
       )}
 
       {list.failed ? (
-        <Banner kind="warn" title="The accounts would not load" actions={<Button size="sm" onClick={reload}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load the accounts" actions={<Button size="sm" onClick={reload}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : busy ? (

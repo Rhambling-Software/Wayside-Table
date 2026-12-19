@@ -161,7 +161,7 @@ export function SheetReport({ entries }) {
       </ul>
       {refused > 0 && (
         <p className="psr__after">
-          The pack’s content went in. {refused === 1 ? "The definition that was not activated" : "The definitions that were not activated"}{" "}
+          The pack’s content went in. {refused === 1 ? "The definition that wasn’t activated" : "The definitions that weren’t activated"}{" "}
           changed nothing: fix {refused === 1 ? "it" : "them"} and load the pack again.
         </p>
       )}

@@ -51,7 +51,7 @@ export const SAYS = {
   oldModule: "Update the Quest Board module in Foundry to send characters.",
   // Wording Review ao-007 (owner, 2026-11-23).
   chooseTitle: (name) =>
-    `${name || "This character"} is in Foundry as well, and the two may differ. Which version should be used?`,
+    `${name || "This character"} is in Foundry as well, and the 2 versions may differ. Which version should Quest Board use?`,
   useMine: "Keep Quest Board’s",
   useMineHelp: "Update Foundry to match.",
   useTheirs: "Keep Foundry’s",
@@ -68,7 +68,7 @@ export const SAYS = {
   notHeard: "Foundry hasn’t reported this character yet. Open the world and look again.",
   controlsLocked: "Foundry keeps this up to date.",
   controlsClosed: "Foundry will replace this when the world opens.",
-  confirm: "Confirm",
+  confirm: "Use this version",
   cancel: "Cancel",
   // #1440: what the first-link preview leaves out, and why.
   notes: {

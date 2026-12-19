@@ -91,7 +91,7 @@ function TextFile({ src, title }) {
     };
   }, [src]);
   const mine = state.src === src;
-  if (mine && state.failed) return <p className="muted">The text did not load.</p>;
+  if (mine && state.failed) return <p className="muted">The text didn’t load.</p>;
   if (!mine) return <p className="muted">Loading the text…</p>;
   return (
     <pre className="hfile__text" aria-label={title}>
@@ -204,7 +204,7 @@ export function RevealDialog({ open, onClose, onShown, campaignId, entry, attach
     } catch (err) {
       // The server keeps the reveal when only the Discord post failed (no
       // channel configured), so the list is refreshed either way.
-      setError(err?.message || "It was not shown. Try again.");
+      setError(err?.message || "Quest Board couldn’t show it. Try again.");
       onShown?.(null);
     } finally {
       setBusy(false);

@@ -377,7 +377,7 @@ export default function ReviewHighlights({ session, members, read }) {
         >
           <p>
             {deleting.approved === false
-              ? `“${short(deleting.text)}” is taken off this session. It was never published, so the players have not seen it.`
+              ? `“${short(deleting.text)}” is taken off this session. It was never published, so the players haven’t seen it.`
               : `“${short(deleting.text)}” is taken off this session and off Highlights. The players stop seeing it.`}
           </p>
           {remove.failed && (

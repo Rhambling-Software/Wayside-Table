@@ -219,7 +219,7 @@ export function FitControls({ fit, title }) {
                     toggleRef.current?.focus();
                   }}
                 >
-                  Done
+                  Close filters
                 </Button>
               </div>
               {row}

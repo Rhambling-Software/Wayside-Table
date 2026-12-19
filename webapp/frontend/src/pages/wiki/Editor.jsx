@@ -222,7 +222,7 @@ function SaveLine({ state, at, dirty, detail, onRetry }) {
       {dirty
         ? "Kept on this device as you type"
         : at
-          ? `Saved at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`
+          ? `Saved at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" })}`
           : "Saved"}
     </p>
   );
@@ -510,7 +510,7 @@ export default function Editor() {
     } catch (err) {
       setFactErr((m) => ({
         ...m,
-        [s.id]: `It was not written. The suggestion is still here; try again.${err?.status && err.status < 500 && err.message ? ` (${err.message})` : ""}`,
+        [s.id]: `Quest Board couldn’t write it. The suggestion is still here. Try again.${err?.status && err.status < 500 && err.message ? ` (${err.message})` : ""}`,
       }));
     } finally {
       setFactWork(null);
@@ -526,7 +526,7 @@ export default function Editor() {
       setFactSugg((list) => list.filter((x) => x.id !== s.id));
       setFocusRow({ row: rowId, col: "value" });
     } catch {
-      setFactErr((m) => ({ ...m, [s.id]: "It was not set aside. Try again." }));
+      setFactErr((m) => ({ ...m, [s.id]: "Quest Board couldn’t set it aside. Try again." }));
     } finally {
       setFactWork(null);
     }
@@ -806,7 +806,7 @@ export default function Editor() {
       const fresh = made.page;
       setCreatedId(fresh.id);
     } catch (err) {
-      setCreateError(err?.status && err.status < 500 ? err.message : "The page was not created. Nothing you wrote is lost; try again.");
+      setCreateError(err?.status && err.status < 500 ? err.message : "Quest Board couldn’t create the page. Nothing you wrote is lost. Try again.");
     } finally {
       setCreating(false);
     }
@@ -845,7 +845,7 @@ export default function Editor() {
       setCreatedId(created.id);
     } catch (err) {
       if (err?.status === 409 && err.body?.clash) setClash(err.body.clash);
-      else setCreateError(err?.status && err.status < 500 ? err.message : "The page was not created. Nothing you wrote is lost; try again.");
+      else setCreateError(err?.status && err.status < 500 ? err.message : "Quest Board couldn’t create the page. Nothing you wrote is lost. Try again.");
     } finally {
       setCreating(false);
     }
@@ -880,14 +880,14 @@ export default function Editor() {
   if (status === "failed") {
     if (loadError?.status === 403) {
       return (
-        <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI} title="This page isn't shared with you">
-          <p className="muted">You don't have a way to see this page.</p>
+        <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI} title="This page isn’t shared with you">
+          <p className="muted">You don’t have a way to see this page.</p>
         </Doc>
       );
     }
     if (loadError?.status === 404) {
       return (
-        <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI} title="This page isn't here">
+        <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI} title="This page isn’t here">
           <p className="muted">It may have been deleted, or the section is no longer on the page.</p>
         </Doc>
       );
@@ -896,7 +896,7 @@ export default function Editor() {
       <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI} title={isNew ? "A new page" : undefined}>
         <Banner
           kind="warn"
-          title={isNew ? "The new page did not open" : "The editor did not open"}
+          title={isNew ? "The new page didn’t open" : "The editor didn’t open"}
           actions={
             <Button onClick={load.retry}>Try again</Button>
           }
@@ -910,9 +910,9 @@ export default function Editor() {
   /* A new page nobody here may start (WK-134) */
   if (isNew && mayCreate === null) {
     return (
-      <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI} title="New pages are the GM's to write">
+      <Doc className="qb qb-wiki ed" before={back(WIKI)} label={WIKI} title="New pages are the GM’s to write">
         <p className="muted">
-          In this campaign the GM writes the wiki. You can still write on your own character's page, and suggest changes
+          In this campaign the GM writes the wiki. You can still write on your own character’s page, and suggest changes
           in its Talk tab.
         </p>
         <div className="row-wrap">
@@ -929,8 +929,8 @@ export default function Editor() {
     return (
       <Doc className="qb qb-wiki ed" before={back(displayTitle(entry))} label={WIKI} title="You can read this page, not change it">
         <p className="muted">
-          Who may change a page is set in the wiki's settings. Ask a GM, or say what should change in
-          the page's Talk tab.
+          Who may change a page is set in the wiki’s settings. Ask a GM, or say what should change in
+          the page’s Talk tab.
         </p>
         <div className="row-wrap">
           <Link className="btn btn--primary" to={backTo}>
@@ -982,7 +982,7 @@ export default function Editor() {
   const sectionBadge = section ? (
     <>
       <span className="ed-badge">
-        Editing one section · <b>{section.title || "The opening"}</b>
+        Editing 1 section · <b>{section.title || "The opening"}</b>
       </span>
       <span className="faint">The rest of the page stays as it is.</span>{" "}
       <Link className="linkish" to={`/campaigns/${campaignId}/wiki/${entryId}/edit`}>
@@ -991,7 +991,7 @@ export default function Editor() {
     </>
   ) : !isNew && (entry.sections ?? []).length > 1 ? (
     <label className="ed-sectionpick">
-      <span className="faint">One section</span>{" "}
+      <span className="faint">1 section</span>{" "}
       <select
         className="field"
         value=""
@@ -1094,7 +1094,7 @@ export default function Editor() {
               itself will list both.
             </>
           ) : (
-            <>. The other page is not yours to rename, so it keeps its name.</>
+            <>. The other page isn’t yours to rename, so it keeps its name.</>
           )}{" "}
           <Link className="linkish" to={`/campaigns/${campaignId}/wiki/${clash.id}`}>
             Open the other page
@@ -1120,7 +1120,7 @@ export default function Editor() {
             value={draft.title}
             required
             disabled={nameLocked}
-            hint={nameLocked ? "The party's name for it. Only a GM can rename it." : undefined}
+            hint={nameLocked ? "The party’s name for it. Only a GM can rename it." : undefined}
             placeholder="What it is called"
             onChange={(e) => set({ title: e.target.value })}
           />
@@ -1221,7 +1221,7 @@ export default function Editor() {
             </>
           ) : (
             <>
-              <Icon name="warning" /> The picture did not upload. {upload.message}
+              <Icon name="warning" /> The picture didn’t upload. {upload.message}
             </>
           )}
         </p>
@@ -1262,7 +1262,7 @@ export default function Editor() {
                 : undefined
             }
             note={kindNote}
-            quiet="Empty facts aren't shown."
+            quiet="Empty facts aren’t shown."
             after={
               fillHasDice || factSugg.length
                 ? (row) => (
@@ -1301,7 +1301,7 @@ export default function Editor() {
           <RowsEditor
             title="Timeline"
             noun="event"
-            empty="Nothing on this page's timeline yet."
+            empty="Nothing on this page’s timeline yet."
             rows={draft.timelineEvents}
             onChange={(rows) => set({ timelineEvents: rows })}
             columns={EVENT_COLUMNS}
@@ -1419,7 +1419,7 @@ export default function Editor() {
               {fill.kept > 0 ? FILL.saveMake(fill.kept) : suggestOnly ? "Suggest it" : "Save"}
             </Button>
             <Link className="btn btn--ghost" to={backTo}>
-              {dirty ? "Cancel" : "Done"}
+              {dirty ? "Cancel" : "Close editor"}
             </Link>
           </>
         )}

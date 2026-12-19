@@ -85,7 +85,7 @@ function statusFor(id, o) {
       const both = o.asr_configured && o.llm_configured;
       return (
         <>
-          {both ? "Both set up" : o.asr_configured || o.llm_configured ? "One set up" : "Not set up"}
+          {both ? "Both set up" : o.asr_configured || o.llm_configured ? "1 set up" : "Not set up"}
           {gaps > 0 && ` · ${plural(gaps, "thing")} worth knowing`}
         </>
       );
@@ -95,11 +95,11 @@ function statusFor(id, o) {
     case "discord":
       if (o.bot_reachable === null) return "Not set up";
       if (o.bot_reachable === false) return <span className="bad">Not answering</span>;
-      return o.bot_key_ok === false ? <span className="bad">Answered, but the key does not match</span> : "The bot is connected";
+      return o.bot_key_ok === false ? <span className="bad">Answered, but the key doesn’t match</span> : "The bot is connected";
     case "email":
       return o.email_configured ? `Sending from ${o.email_from_address}` : "Not set up";
     case "health":
-      return o.any_secret_unreadable ? <span className="bad">A secret cannot be read</span> : "Nothing stuck";
+      return o.any_secret_unreadable ? <span className="bad">A secret can’t be read</span> : "Nothing stuck";
     case "audit":
       return `${o.audit_total.toLocaleString()} entries`;
     default:
@@ -143,7 +143,7 @@ function OwnerOffer({ offer, ownerName, onResolved }) {
         Only another administrator can be offered it. Accepting makes you its owner; declining changes nothing.
       </Banner>
       {(accept.failed || decline.failed) && (
-        <p className="form__hint">The server did not answer. Nothing has changed; try again.</p>
+        <p className="form__hint">The server didn’t answer. Nothing has changed. Try again.</p>
       )}
     </div>
   );
@@ -210,7 +210,7 @@ export default function AdminIndex() {
       {overview.failed && (
         <Banner
           kind="warn"
-          title="This server's status could not be loaded"
+          title="Quest Board couldn’t load this server’s status"
           actions={
             <Button size="sm" onClick={overview.retry}>
               Try again

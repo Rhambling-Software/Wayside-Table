@@ -21,9 +21,9 @@ export function typeChip(thread) {
       : { label: "Question", kind: "warn", icon: "maybe" };
   }
   if (kind === "rumour") {
-    if (state === "confirmed") return { label: "Rumour · confirmed", kind: "on", icon: "good" };
-    if (state === "denied") return { label: "Rumour · denied", kind: "default", icon: "no" };
-    return { label: "Rumour", kind: "warn", icon: "lore" };
+    if (state === "confirmed") return { label: "Rumor · confirmed", kind: "on", icon: "good" };
+    if (state === "denied") return { label: "Rumor · denied", kind: "default", icon: "no" };
+    return { label: "Rumor", kind: "warn", icon: "lore" };
   }
   return { label: "Discussion", kind: "default", icon: "discussions" };
 }
@@ -32,7 +32,7 @@ export function typeChip(thread) {
 export const FILTERS = [
   { id: "all", label: "All", query: {} },
   { id: "questions", label: "Open questions", query: { kind: "question", state: "open" } },
-  { id: "rumours", label: "Rumours", query: { kind: "rumour" } },
+  { id: "rumours", label: "Rumors", query: { kind: "rumour" } },
   { id: "discussions", label: "Discussions", query: { kind: "discussion" } },
 ];
 

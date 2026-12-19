@@ -80,7 +80,7 @@ import "./Draft.css";
 // The draft is the table's view: the server leaves GM-only blocks out of it
 // and puts each back where it was on approve (#1195). Said beside the draft
 // when the page has any, so the GM doesn't take them for dropped.
-export const GM_TEXT_KEPT = "Your GM-only text isn't shown here. It stays on the page when you approve.";
+export const GM_TEXT_KEPT = "Your GM-only text isn’t shown here. It stays on the page when you approve.";
 const GM_BLOCK = /^:::[ \t]*gm\b/m;
 export function hasGmText(text) {
   return GM_BLOCK.test(text ?? "");
@@ -204,7 +204,7 @@ function StatInput({ field, value, onChange, note }) {
     const list = field.type !== "text";
     return (
       <Textarea
-        label={list ? `${field.label} (one to a line)` : field.label}
+        label={list ? `${field.label} (1 per line)` : field.label}
         hint={hint}
         rows={list ? 3 : 2}
         value={list ? (Array.isArray(value) ? value.join("\n") : "") : (value ?? "")}
@@ -231,8 +231,8 @@ function DraftStatus({ draft, kind, stalled, pollError, tooSoon, busy, onCheck, 
   const round = (draft.iteration_count ?? 0) + 1;
   if (approveFailed) {
     return (
-      <Banner kind="warn" title="The page was not changed" actions={<Button size="sm" onClick={onApprove} busy={busy === "approve"}>Try again</Button>}>
-        Approving did not go through. The draft is still here, as it was.
+      <Banner kind="warn" title="Quest Board didn’t change the page" actions={<Button size="sm" onClick={onApprove} busy={busy === "approve"}>Try again</Button>}>
+        Approving didn’t go through. The draft is still here, as it was.
       </Banner>
     );
   }
@@ -249,12 +249,12 @@ function DraftStatus({ draft, kind, stalled, pollError, tooSoon, busy, onCheck, 
                   Check again
                 </Button>
                 <Button size="sm" variant="ghost" onClick={onReset} busy={busy === "reset"}>
-                  It looks stuck — start over
+                  It looks stuck: start over
                 </Button>
               </>
             }
           >
-            The draft has not moved for 3 minutes. It may still arrive.
+            The draft hasn’t moved for 3 minutes. It may still arrive.
           </Banner>
           {tooSoon && <InlineError>{tooSoon}</InlineError>}
         </>
@@ -263,9 +263,9 @@ function DraftStatus({ draft, kind, stalled, pollError, tooSoon, busy, onCheck, 
     return (
       <>
         <p className="save" role="status" aria-live="polite">
-          <span className="spin" aria-hidden="true" /> Writing the draft · round {round}. It usually takes a minute or two.
+          <span className="spin" aria-hidden="true" /> Writing the draft · round {round}. It usually takes 1 or 2 minutes.
         </p>
-        {pollError && <InlineError>The last check did not get through. Still trying.</InlineError>}
+        {pollError && <InlineError>The last check didn’t get through. Still trying.</InlineError>}
       </>
     );
   }
@@ -288,7 +288,7 @@ function DraftStatus({ draft, kind, stalled, pollError, tooSoon, busy, onCheck, 
     return (
       <Banner
         kind="warn"
-        title="The draft did not finish"
+        title="The draft didn’t finish"
         actions={
           <>
             <Button size="sm" onClick={onRetry} busy={busy === "retry"}>
@@ -340,7 +340,7 @@ function SaveLine({ state, at, onRetry }) {
   return (
     <p className="save" role="status" aria-live="polite">
       <Icon name="good" />{" "}
-      {at ? `Saved at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}` : "Saved"}
+      {at ? `Saved at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" })}` : "Saved"}
     </p>
   );
 }
@@ -349,7 +349,7 @@ function SaveLine({ state, at, onRetry }) {
 
 function SuggestionDiff({ before, after, who }) {
   const diff = useMemo(() => lineDiff(before, after), [before, after]);
-  if (diff.tooBig) return <p className="muted">Too much changed to show line by line; read the two texts below.</p>;
+  if (diff.tooBig) return <p className="muted">Too much changed to show line by line; read the 2 texts below.</p>;
   if (!changed(diff)) return <p className="muted">The text is as {who} reads it now; only the name or pronouns change.</p>;
   const rows = withContext(diff, 1);
   return (
@@ -610,7 +610,7 @@ export default function Draft() {
         setStalled(false);
         setPollEpoch((n) => n + 1);
       } catch (e) {
-        setActionError(`It was not sent back. ${e?.status && e.status < 500 ? e.message : "Try again."}`);
+        setActionError(`Quest Board couldn’t send it back. ${e?.status && e.status < 500 ? e.message : "Try again."}`);
       }
     });
 
@@ -624,7 +624,7 @@ export default function Draft() {
         setStalled(false);
         setPollEpoch((n) => n + 1);
       } catch (e) {
-        setActionError(`It did not start again. ${e?.status && e.status < 500 ? e.message : "Try again."}`);
+        setActionError(`It didn’t start again. ${e?.status && e.status < 500 ? e.message : "Try again."}`);
       }
     });
 
@@ -656,7 +656,7 @@ export default function Draft() {
             `Not stuck yet: it started ${minutes} minute${minutes === 1 ? "" : "s"} ago, and a draft gets 15 before it can be started over.`,
           );
         } else {
-          setTooSoon("It could not be started over. Try again.");
+          setTooSoon("Quest Board couldn’t start it over. Try again.");
         }
       }
     });
@@ -669,7 +669,7 @@ export default function Draft() {
         navigate(suggestionId ? `/campaigns/${campaignId}/wiki/proposals` : pagePath);
       } catch {
         setThrowOpen(false);
-        setActionError("It was not thrown away. The draft is still here; try again.");
+        setActionError("Quest Board couldn’t throw it away. The draft is still here. Try again.");
       }
     });
 
@@ -682,7 +682,7 @@ export default function Draft() {
         await startLoreDraft(campaignId, entryId, { mode: "generate_statblock" });
         setAttempt((n) => n + 1);
       } catch (e) {
-        setActionError(`The stat block was not started. ${e?.status && e.status < 500 ? e.message : "Try again."}`);
+        setActionError(`Quest Board couldn’t start the stat block. ${e?.status && e.status < 500 ? e.message : "Try again."}`);
       }
     });
 
@@ -726,14 +726,14 @@ export default function Draft() {
     const status = loaded.error?.status;
     if (status === 404 || status === 403) {
       return (
-        <Doc className="qb qb-wiki draft" before={back(WIKI)} label={WIKI} title="This page isn't here">
+        <Doc className="qb qb-wiki draft" before={back(WIKI)} label={WIKI} title="This page isn’t here">
           <p className="muted">It may have been deleted.</p>
         </Doc>
       );
     }
     return (
       <Doc className="qb qb-wiki draft" before={back(WIKI)} label={WIKI}>
-        <Banner kind="warn" title="The draft did not open" actions={<Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}>
+        <Banner kind="warn" title="The draft didn’t open" actions={<Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}>
           Something went wrong on our side. The draft and the page are both fine.
         </Banner>
       </Doc>
@@ -839,7 +839,7 @@ export default function Draft() {
         ) : statRows.length ? (
           <>
             {schemaNow.failed && !sheetDraft && (
-              <InlineError>The game system’s field names did not load, so these are shown as they are stored.</InlineError>
+              <InlineError>The game system’s field names didn’t load, so these are shown as they’re stored.</InlineError>
             )}
             <dl className="draft-raw">
               {statRows.map(([k, v]) => (
@@ -856,7 +856,7 @@ export default function Draft() {
             </dl>
           </>
         ) : isReady && schemaNow.failed ? (
-          <InlineError>The game system’s field names did not load. Try again later, or throw the draft away.</InlineError>
+          <InlineError>The game system’s field names didn’t load. Try again later, or throw the draft away.</InlineError>
         ) : (
           <p className="muted">{isReady ? "Loading the game system’s fields…" : "Nothing yet."}</p>
         )}
@@ -895,7 +895,7 @@ export default function Draft() {
       <>
         <h2 className="draft-cmp__h">
           {kind === "suggestion" ? `${whose} change` : "The draft"}
-          {isFailed && <span className="faint"> · cannot be edited while it has failed</span>}
+          {isFailed && <span className="faint"> · can’t be edited while it has failed</span>}
         </h2>
         {kind !== "suggestion" && hasGmText(entry?.text) && <p className="muted">{GM_TEXT_KEPT}</p>}
         <Field label="Name" value={form.title} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} />

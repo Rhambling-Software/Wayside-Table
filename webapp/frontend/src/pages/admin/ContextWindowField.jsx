@@ -25,10 +25,10 @@ export function ContextWindowField({ value, onChange, current }) {
       onChange={(e) => onChange(Number(e.target.value) || 0)}
       hint={
         <>
-          Tokens. 0 works it out from the model's name. Set it explicitly for a self-hosted llama.cpp server: its
+          Tokens. 0 works it out from the model’s name. Set it explicitly for a self-hosted llama.cpp server: its
           usable window is <code>--ctx-size</code> divided by <code>--parallel</code>.
           {current ? (
-            <> Currently in effect: <b>{current.toLocaleString()}</b> tokens.</>
+            <> In effect: <b>{current.toLocaleString()}</b> tokens.</>
           ) : null}
         </>
       }

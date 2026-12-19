@@ -111,7 +111,7 @@ export function AddFromContent({ campaignId, sheetId, definition, field = null, 
     key: fit.loaded ? searchKey : null,
     accepts: fit.resp?.accepts ?? [],
     results: fit.list,
-    error: fit.error ? (fit.error.message ?? "The search did not answer.") : null,
+    error: fit.error ? (fit.error.message ?? "The search didn’t answer.") : null,
   };
 
   const results = found.results.map((r) => ({ ...r, id: r.entry_id, note: r.eligible === false && r.why ? r.why : (r.source?.pack_name ?? undefined), muted: r.eligible === false, kind: capitalise(r.kind), rawKind: r.kind }));
@@ -135,7 +135,7 @@ export function AddFromContent({ campaignId, sheetId, definition, field = null, 
       onAdded(sheet);
       onClose();
     } catch (e) {
-      setRefused(e?.body?.errors?.[0]?.message ? `${e.message} ${capitalise(e.body.errors[0].message)}.` : (e?.message ?? "It was not added. Try again."));
+      setRefused(e?.body?.errors?.[0]?.message ? `${e.message} ${capitalise(e.body.errors[0].message)}.` : (e?.message ?? "Quest Board couldn’t add it. Try again."));
     } finally {
       setBusy(false);
     }
@@ -180,7 +180,7 @@ export function AddFromContent({ campaignId, sheetId, definition, field = null, 
       actions={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" busy={busy} why={chosen ? (chosen.eligible === false ? (chosen.why ?? "This one cannot be added.") : undefined) : "Choose one from the list first."} onClick={add}>
+          <Button variant="primary" busy={busy} why={chosen ? (chosen.eligible === false ? (chosen.why ?? "This one can’t be added.") : undefined) : "Choose one from the list first."} onClick={add}>
             {chosen ? `Add the ${chosen.name.toLowerCase()}` : "Add it"}
           </Button>
         </>

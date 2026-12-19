@@ -112,7 +112,7 @@ export function BlockSection({ campaignId, entry, isGm, sessions }) {
           open
           title={`Add ${title} to a shelf`}
           onClose={() => setDialog(null)}
-          actions={<Button onClick={() => setDialog(null)}>Done</Button>}
+          actions={<Button onClick={() => setDialog(null)}>Close</Button>}
         >
           <AddToShelf sessions={sessions} campaignId={campaignId} card={{ card_kind: "lore", lore_entry_id: entry.id }} />
         </Modal>
