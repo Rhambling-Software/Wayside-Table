@@ -775,7 +775,7 @@ describe("the session form · editing one", () => {
     const title = await screen.findByDisplayValue("The Drowned Halls");
     await user.clear(title);
     await user.type(title, "The Drowned Halls II");
-    await user.click(screen.getByRole("button", { name: "Save the session" }));
+    await user.click(screen.getByRole("button", { name: "Save the title and description" }));
 
     await waitFor(() => expect(sessionsApi.updateSession).toHaveBeenCalled());
     expect(sessionsApi.updateSession).toHaveBeenCalledWith("s-14", {
@@ -792,7 +792,7 @@ describe("the session form · editing one", () => {
     sessionsApi.updateSession.mockRejectedValue(new Error("the server didn’t answer"));
 
     await screen.findByDisplayValue("The Drowned Halls");
-    await user.click(screen.getByRole("button", { name: "Save the session" }));
+    await user.click(screen.getByRole("button", { name: "Save the title and description" }));
 
     expect(
       await screen.findByText(

@@ -235,7 +235,7 @@ describe("the steps", () => {
       const view = open();
       await screen.findByRole("list", { name: "Steps" });
       // Everything is done, so it opens on the last step and every step can be gone back to.
-      expect(screen.getByRole("button", { name: "Finish" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Finish the character" })).toBeInTheDocument();
       const buttons = within(strip()).getAllByRole("button");
       expect(buttons).toHaveLength(all);
       for (const b of buttons) {
@@ -754,9 +754,9 @@ describe("finishing", () => {
     serve(READY());
     open();
     await screen.findByRole("heading", { level: 1, name: "Details" });
-    expect(screen.getByRole("button", { name: "Finish" })).not.toHaveAttribute("aria-disabled");
+    expect(screen.getByRole("button", { name: "Finish the character" })).not.toHaveAttribute("aria-disabled");
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "" } });
-    const finish = screen.getByRole("button", { name: "Finish" });
+    const finish = screen.getByRole("button", { name: "Finish the character" });
     expect(finish).toHaveAttribute("aria-disabled", "true");
     expect(finish).toHaveAccessibleDescription("Still to do: Details.");
     await userEvent.click(finish);
@@ -768,7 +768,7 @@ describe("finishing", () => {
     sheets.finishCharacter.mockImplementation(async () => ({ ...server, status: "active", lore_entry_id: "entry-9", character_id: "c-9" }));
     open();
     await screen.findByRole("heading", { level: 1, name: "Details" });
-    await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finish the character" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Tam Ridley is on the sheet" })).toHaveFocus();
     expect(sheets.finishCharacter).toHaveBeenCalledWith("campaign-1", "sheet-new", 1);
     expect(screen.getByText(/The page is made too/)).toBeInTheDocument();
@@ -784,7 +784,7 @@ describe("finishing", () => {
     sheets.finishCharacter.mockImplementation(async () => ({ ...server, status: "active", lore_entry_id: "entry-3" }));
     open();
     await screen.findByRole("heading", { level: 1, name: "Details" });
-    await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finish the character" }));
     await screen.findByRole("heading", { level: 1, name: "Tam Ridley is on the sheet" });
     expect(screen.queryByText(/The page is made too/)).not.toBeInTheDocument();
   });
@@ -796,7 +796,7 @@ describe("finishing", () => {
     await screen.findByRole("heading", { level: 1, name: "Details" });
     // Something typed and not yet saved is saved first, so Finish sees it.
     fireEvent.change(screen.getByRole("spinbutton", { name: "Gold pieces" }), { target: { value: "15" } });
-    await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finish the character" }));
     await screen.findByRole("heading", { level: 1, name: "Tam Ridley is on the sheet" });
     expect(sheets.patchSheet.mock.calls.at(-1)[2].data["coins.gp"]).toBe(15);
     expect(sheets.finishCharacter).toHaveBeenCalledWith("campaign-1", "sheet-new", 2);
@@ -813,11 +813,11 @@ describe("finishing", () => {
     );
     open();
     await screen.findByRole("heading", { level: 1, name: "Details" });
-    await userEvent.click(screen.getByRole("button", { name: "Finish" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finish the character" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Some steps aren't finished yet: Ability scores.");
     expect(alert).toHaveTextContent("Use each number of the array once.");
-    expect(screen.getByRole("button", { name: "Finish" })).toHaveAttribute("aria-describedby", alert.id);
+    expect(screen.getByRole("button", { name: "Finish the character" })).toHaveAttribute("aria-describedby", alert.id);
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
@@ -825,7 +825,7 @@ describe("finishing", () => {
     serve(dnd({ data: { ...DND_READY }, at: 2, creation: {} }));
     open();
     await screen.findByRole("heading", { level: 1, name: "Ability scores" });
-    expect(screen.queryByRole("button", { name: "Finish" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Finish the character" })).not.toBeInTheDocument();
   });
 });
 

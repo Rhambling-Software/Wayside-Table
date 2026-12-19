@@ -312,7 +312,7 @@ describe("the players' face (TABLE-2)", () => {
     expect(cards[1]).toHaveAccessibleName("The coast road");
     expect(cards[1]).toHaveTextContent("Fog to the knee.");
     expect(screen.getByText("2 shown")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Shown to the table" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Shown" })).toBeInTheDocument();
   });
 
   it("says the session is being recorded, from the live read", async () => {

@@ -1,6 +1,6 @@
 /**
  * Foundry moved the players (#689, D383): the offer's hook asks on a poll,
- * keeps what it had when a read fails, and "Don’t archive it" holds only until Foundry
+ * keeps what it had when a read fails, and "Dismiss" holds only until Foundry
  * activates a map again.
  */
 
@@ -69,7 +69,7 @@ describe("SceneMapOffer", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Foundry is showing the players Coast road — fog");
     expect(screen.getByText("That map is paired with The coast road.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show The coast road" }));
-    await userEvent.click(screen.getByRole("button", { name: "Don’t archive it" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(onShow).toHaveBeenCalledTimes(1);
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });

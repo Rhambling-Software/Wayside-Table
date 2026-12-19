@@ -588,7 +588,7 @@ describe("the summary", () => {
     const box = within(summary).getByRole("textbox", { name: "The summary" });
     await userEvent.clear(box);
     await userEvent.type(box, "The tide took the ledge.");
-    await userEvent.click(within(summary).getByRole("button", { name: "Save the session" }));
+    await userEvent.click(within(summary).getByRole("button", { name: "Save the title and description" }));
 
     expect(sessionsApi.updateSession).toHaveBeenCalledWith("s-13", {
       summary: "The tide took the ledge.",
@@ -1298,7 +1298,7 @@ describe("the highlights", () => {
     renderReview();
     const hl = await section("Highlights");
     expect(await within(hl).findByText("Three of these are still drafts.")).toBeInTheDocument();
-    expect(within(hl).getAllByText("Draft until a GM approves the summary")).toHaveLength(3);
+    expect(within(hl).getAllByText("Draft: published when you approve the summary")).toHaveLength(3);
     expect(within(hl).getAllByRole("button", { name: /^Edit “/ })).toHaveLength(3);
     expect(within(hl).getAllByRole("button", { name: /^Delete “/ })).toHaveLength(3);
   });
@@ -1335,7 +1335,7 @@ describe("the highlights", () => {
     const said = within(form).getByRole("textbox", { name: "What was said" });
     await userEvent.clear(said);
     await userEvent.type(said, "The rope was my idea.");
-    await userEvent.click(within(form).getByRole("button", { name: "Save the session" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Save the title and description" }));
     expect(highlightsApi.updateHighlight).toHaveBeenCalledWith("s-13", "h-2", {
       kind: "quote",
       speaker: "Ossian Vale",
@@ -1354,7 +1354,7 @@ describe("the highlights", () => {
     expect(ask).toHaveTextContent(
       "“The rope was my idea. The falling was collaborative.” is taken off this session and off Highlights. The players stop seeing it.",
     );
-    await userEvent.click(within(ask).getByRole("button", { name: "Delete highlight" }));
+    await userEvent.click(within(ask).getByRole("button", { name: "Delete the session" }));
     expect(highlightsApi.deleteHighlight).toHaveBeenCalledWith("s-13", "h-2");
   });
 

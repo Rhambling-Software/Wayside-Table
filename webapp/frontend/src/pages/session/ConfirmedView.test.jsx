@@ -350,7 +350,7 @@ describe("are you in?", () => {
     const group = await within(who).findByRole("group", { name: "Are you in?" });
     await userEvent.click(within(group).getByRole("button", { name: "No" }));
     const alert = await within(who).findByRole("alert");
-    expect(alert).toHaveTextContent("Quest Board couldn’t save your answer");
+    expect(alert).toHaveTextContent("Quest Board couldn’t save your changes");
     expect(alert).toHaveTextContent("It still says what it said before.");
     expect(within(group).getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
@@ -477,7 +477,7 @@ describe("Manage, for the GM", () => {
       "Take it out of the series",
     ]);
     expect(within(groups[1]).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
-      "Put it back on the calendar on the calendar to a vote",
+      "Put it back on the calendar to a vote",
       "Cancel the session",
     ]);
   });
@@ -540,7 +540,7 @@ describe("Manage, for the GM", () => {
     renderPage();
     await screen.findByText("Monday, in five days. Three in, one maybe.");
     const menu = await openManage();
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Put it back on the calendar on the calendar to a vote" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Put it back on the calendar to a vote" }));
     const dialog = screen.getByRole("dialog", { name: "Put this back to a vote?" });
     // Five answered, Dana among them.
     expect(dialog).toHaveTextContent("The five answers you already have are deleted");

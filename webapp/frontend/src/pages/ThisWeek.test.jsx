@@ -557,7 +557,7 @@ describe("This week · answering", () => {
 
     await user.click(await screen.findByRole("button", { name: "Maybe" }));
 
-    expect(await screen.findByText("Quest Board couldn’t save your answer")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t save your changes")).toBeInTheDocument();
     expect(screen.getByText(/It still says what it said before\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
@@ -641,7 +641,7 @@ describe("This week · previously on", () => {
     expect(await screen.findByText("Last time’s recap wouldn’t load")).toBeInTheDocument();
     expect(screen.getByText("The rest of this page is fine.")).toBeInTheDocument();
     // No Hide on a failure: hiding an error is not hiding the recap.
-    expect(screen.queryByRole("button", { name: "Hide the recap" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide the checklist" })).not.toBeInTheDocument();
     expect(screen.getByText("4 of 5 players have answered.")).toBeInTheDocument();
   });
 
@@ -661,7 +661,7 @@ describe("This week · previously on", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Hide the recap" }));
+    await user.click(await screen.findByRole("button", { name: "Hide the checklist" }));
 
     expect(screen.queryByRole("heading", { name: /Previously on/ })).not.toBeInTheDocument();
     expect(localStorage.getItem("qb:thisweek:recapHidden:s-13")).toBe("1");
@@ -928,7 +928,7 @@ describe("This week · nothing scheduled", () => {
     fresh();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Hide the recap" }));
+    await user.click(await screen.findByRole("button", { name: "Hide the checklist" }));
 
     expect(
       screen.queryByRole("heading", { name: /Setting up this campaign/ }),

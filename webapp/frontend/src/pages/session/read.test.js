@@ -106,7 +106,7 @@ describe("is it ready? — the nine states", () => {
       content_approved_at: null,
       audio_permanent_deletion_at: "2026-09-21T15:00:00Z",
     });
-    expect(s.title).toBe("Quest Board couldn’t transcribe it. The recording is in the trash.");
+    expect(s.title).toBe("Quest Board couldn’t transcribe it. The recording is in the trash");
     expect(s.body).toBe(
       "It is deleted for good on Mon, Sep 21, and it is the only copy of what was said. An admin can restore it before then.",
     );

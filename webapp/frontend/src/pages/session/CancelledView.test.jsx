@@ -149,7 +149,7 @@ describe("the notes from it", () => {
       within(notes).getByRole("button", { name: "Move these notes into another session…" }),
     ).toBeInTheDocument();
     expect(
-      within(notes).queryByRole("button", { name: "Put it back on the calendar on the calendar on the calendar" }),
+      within(notes).queryByRole("button", { name: "Put it back on the calendar" }),
     ).not.toBeInTheDocument();
   });
 
@@ -161,7 +161,7 @@ describe("the notes from it", () => {
     await waitFor(() => expect(sessionsApi.fetchSessionNotes).toHaveBeenCalledWith("s-9"));
     expect(screen.queryByRole("heading", { name: "The notes from it" })).not.toBeInTheDocument();
     // The GM's way back is still there, under the lead.
-    expect(screen.getByRole("button", { name: "Put it back on the calendar on the calendar on the calendar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Put it back on the calendar" })).toBeInTheDocument();
   });
 
   it("moves them into another session, replacing its table note, as the Sessions list does", async () => {
@@ -266,7 +266,7 @@ describe("putting it back on the calendar", () => {
     sessionsApi.uncancelSession.mockResolvedValue({});
     renderPage();
     const notes = await section("The notes from it");
-    await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar on the calendar on the calendar" }));
+    await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar" }));
     const dialog = screen.getByRole("dialog", { name: "Put Session 9 back on the calendar?" });
     expect(dialog).toHaveTextContent(
       "It goes back to Upcoming as it was, and Quest Board tells everyone. Why it was canceled stays in its history.",
@@ -276,7 +276,7 @@ describe("putting it back on the calendar", () => {
     );
     sessionsApi.fetchRsvps.mockResolvedValue([]);
     sessionsApi.fetchVotes.mockResolvedValue([]);
-    await userEvent.click(within(dialog).getByRole("button", { name: "Put it back on the calendar on the calendar" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Put it back on the calendar" }));
     expect(sessionsApi.uncancelSession).toHaveBeenCalledWith("s-9");
     expect(await screen.findByRole("heading", { level: 2, name: "When" })).toBeInTheDocument();
   });
@@ -285,7 +285,7 @@ describe("putting it back on the calendar", () => {
     asGm();
     renderPage();
     const notes = await section("The notes from it");
-    await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar on the calendar on the calendar" }));
+    await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar" }));
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Leave it canceled" }),
     );
@@ -297,8 +297,8 @@ describe("putting it back on the calendar", () => {
     sessionsApi.uncancelSession.mockRejectedValue(new ApiError("Nope", 500));
     renderPage();
     const notes = await section("The notes from it");
-    await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar on the calendar on the calendar" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Put it back on the calendar on the calendar" }));
+    await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Put it back on the calendar" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Session 9 was not put back on the calendar");
     expect(alert).toHaveTextContent("It’s still canceled, and Quest Board hasn’t told anyone. Try again.");

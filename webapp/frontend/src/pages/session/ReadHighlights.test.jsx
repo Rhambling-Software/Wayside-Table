@@ -20,7 +20,7 @@ it("gives a quote its speaker and a moment its place on the clock", () => {
 
 it("marks a draft the table cannot see yet", () => {
   render(<ReadHighlights read={done([{ ...HIGHLIGHTS[0], approved: false }])} />);
-  expect(screen.getByText("Draft until a GM approves the summary")).toBeInTheDocument();
+  expect(screen.getByText("Draft: published when you approve the summary")).toBeInTheDocument();
 });
 
 it("says it is loading", () => {
@@ -31,7 +31,7 @@ it("says it is loading", () => {
 it("says when they wouldn’t load, that the rest is fine, and tries again", async () => {
   const retry = vi.fn();
   render(<ReadHighlights read={{ status: "failed", retry }} />);
-  expect(screen.getByRole("alert")).toHaveTextContent("Quest Board couldn’t load the highlightsThe rest of the page is fine.");
+  expect(screen.getByRole("alert")).toHaveTextContent("The highlights wouldn’t loadThe rest of the page is fine.");
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(retry).toHaveBeenCalled();
 });

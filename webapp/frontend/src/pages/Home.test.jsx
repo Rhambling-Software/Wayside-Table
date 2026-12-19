@@ -191,7 +191,7 @@ describe("Home · Needs you", () => {
     renderAt();
     expect(await screen.findByText("The Salt Chapel was a one-shot. Archive it?")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Archive" })).toHaveAttribute("href", "/campaigns/c5/settings/archive");
-    await userEvent.click(screen.getByRole("button", { name: "Don’t archive it" }));
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(api.dismissArchiveSuggestion).toHaveBeenCalledWith("c5");
     await waitFor(() => expect(screen.queryByText(/was a one-shot/)).toBeNull());
   });

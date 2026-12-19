@@ -556,7 +556,7 @@ describe("Manage, for the GM", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Edit the title and description" }));
     const dialog = screen.getByRole("dialog", { name: "Edit the title and description" });
     await userEvent.type(within(dialog).getByLabelText("Title"), "The Coast Road");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save the session" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save the title and description" }));
 
     await waitFor(() =>
       expect(sessionsApi.updateSession).toHaveBeenCalledWith("s-14", {
@@ -574,7 +574,7 @@ describe("Manage, for the GM", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Edit the title and description" }));
     const dialog = screen.getByRole("dialog", { name: "Edit the title and description" });
     await userEvent.type(within(dialog).getByLabelText("Title"), "The Coast Road");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save the session" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save the title and description" }));
 
     expect(
       await within(dialog).findByText("Someone else changed this session while you were editing"),
@@ -635,7 +635,7 @@ describe("Manage, for the GM", () => {
     const dialog = screen.getByRole("dialog", { name: "Delete Session 14?" });
     expect(dialog).toHaveTextContent("Quest Board deletes it permanently and tells nobody. This can’t be undone.");
     expect(dialog).toHaveTextContent("The series won’t make it again.");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete highlight" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete the session" }));
 
     await waitFor(() => expect(sessionsApi.deleteSession).toHaveBeenCalledWith("s-14"));
     expect(await screen.findByText("The Sessions list")).toBeInTheDocument();
@@ -664,7 +664,7 @@ describe("Manage, for the GM", () => {
     const menu = await openManage();
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Delete the session…" }));
     const dialog = screen.getByRole("dialog", { name: "Delete Session 14?" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete highlight" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete the session" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "it can only be cancelled",
     );

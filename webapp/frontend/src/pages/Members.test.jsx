@@ -468,13 +468,13 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
     renderPage();
 
     const ossian = (await screen.findByText("Ossian Vale")).closest(".char");
-    await user.click(within(ossian).getByRole("button", { name: "Edit" }));
+    await user.click(within(ossian).getByRole("button", { name: "Edit the sheet" }));
 
     const name = await screen.findByLabelText(/Character’s name/);
     expect(name).toHaveValue("Ossian Vale");
     await user.clear(name);
     await user.type(name, "Ossian Vale the Second");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save the title and description" }));
 
     await waitFor(() =>
       expect(api.updateCharacter).toHaveBeenCalledWith(
@@ -493,7 +493,7 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
     renderPage();
 
     const ossian = (await screen.findByText("Ossian Vale")).closest(".char");
-    await user.click(within(ossian).getByRole("button", { name: "Edit" }));
+    await user.click(within(ossian).getByRole("button", { name: "Edit the sheet" }));
 
     expect(await screen.findByLabelText("Character sheet")).toHaveValue(
       "https://sheets.example/ossian-vale",
@@ -509,7 +509,7 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
     renderPage();
 
     const wren = (await screen.findByText("Wren Halloway")).closest(".char");
-    await user.click(within(wren).getByRole("button", { name: "Edit" }));
+    await user.click(within(wren).getByRole("button", { name: "Edit the sheet" }));
 
     const wiki = await screen.findByLabelText("Wiki page");
     expect(wiki).toHaveValue("e-wren");
@@ -527,7 +527,7 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
 
     expect(screen.queryByRole("button", { name: "Delete character" })).toBeNull();
     await user.type(await screen.findByLabelText(/Character’s name/), "Bastian Crowe");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save the title and description" }));
 
     await waitFor(() =>
       expect(api.createCharacter).toHaveBeenCalledWith(
@@ -544,7 +544,7 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
     renderPage();
 
     const hessa = (await screen.findByText("Hessa Dunn")).closest(".char");
-    await user.click(within(hessa).getByRole("button", { name: "Edit" }));
+    await user.click(within(hessa).getByRole("button", { name: "Edit the sheet" }));
     await user.click(await screen.findByRole("button", { name: "Delete character" }));
 
     const dialog = await screen.findByRole("dialog");
@@ -563,7 +563,7 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
     renderPage();
 
     const quill = (await screen.findByText("Sister Quill")).closest(".char");
-    await user.click(within(quill).getByRole("button", { name: "Edit" }));
+    await user.click(within(quill).getByRole("button", { name: "Edit the sheet" }));
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
 
     await waitFor(() => expect(screen.queryByLabelText(/Character’s name/)).toBeNull());
@@ -608,9 +608,9 @@ describe("Members · roles (CA-040, CA-042, D57, #644)", () => {
   it("never offers to remove the owner, or you", async () => {
     renderPage();
     const dana = await rowFor("Dana Whitlock");
-    expect(within(dana).queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(within(dana).queryByRole("button", { name: "Remove the time" })).toBeNull();
     const priya = await rowFor("Priya Raghunathan");
-    expect(within(priya).getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    expect(within(priya).getByRole("button", { name: "Remove the time" })).toBeInTheDocument();
   });
 
   it("lets a GM who is not the owner remove a player but not another GM", async () => {
@@ -622,9 +622,9 @@ describe("Members · roles (CA-040, CA-042, D57, #644)", () => {
     renderPage();
 
     const priya = await rowFor("Priya Raghunathan");
-    expect(within(priya).getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    expect(within(priya).getByRole("button", { name: "Remove the time" })).toBeInTheDocument();
     const dana = await rowFor("Dana Whitlock");
-    expect(within(dana).queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(within(dana).queryByRole("button", { name: "Remove the time" })).toBeNull();
     // Roles are the owner's, so a GM sees no Make GM / Remove GM at all.
     expect(screen.queryByRole("button", { name: "Make GM" })).toBeNull();
   });
@@ -635,7 +635,7 @@ describe("Members · roles (CA-040, CA-042, D57, #644)", () => {
     renderPage();
 
     const ade = await rowFor("Ade Bankole");
-    await user.click(within(ade).getByRole("button", { name: "Remove" }));
+    await user.click(within(ade).getByRole("button", { name: "Remove the time" }));
     const dialog = await screen.findByRole("dialog", { name: "Remove Ade Bankole?" });
     expect(dialog).toHaveTextContent("They lose access to this campaign at once");
 
@@ -997,11 +997,11 @@ describe("Members · waiting for you to approve (CA-032)", () => {
     renderPage();
 
     const row = (await screen.findByText("Jonah Reed")).closest("li");
-    await user.click(within(row).getByRole("button", { name: "Approve" }));
+    await user.click(within(row).getByRole("button", { name: "Approve session" }));
     expect(await within(row).findByRole("button", { name: /Approving…/ })).toBeInTheDocument();
     // The other row still works.
     const other = screen.getByText("Saoirse Bell").closest("li");
-    expect(within(other).getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(within(other).getByRole("button", { name: "Approve session" })).toBeEnabled();
 
     release();
     await waitFor(() => expect(invites.approveJoinRequest).toHaveBeenCalledWith(CAMPAIGN, "jr-jonah"));
@@ -1013,7 +1013,7 @@ describe("Members · waiting for you to approve (CA-032)", () => {
     renderPage();
 
     const row = (await screen.findByText("Saoirse Bell")).closest("li");
-    await user.click(within(row).getByRole("button", { name: "Decline" }));
+    await user.click(within(row).getByRole("button", { name: "Decline the campaign" }));
 
     await waitFor(() =>
       expect(invites.declineJoinRequest).toHaveBeenCalledWith(CAMPAIGN, "jr-saoirse"),
@@ -1317,7 +1317,7 @@ describe("Members · what a player gets", () => {
   it("is the same page with the controls gone", async () => {
     renderPage();
     await screen.findByText("Dana Whitlock");
-    for (const name of ["Make GM", "Remove", "Erase recordings", "Add someone", "Invite players"]) {
+    for (const name of ["Make GM", "Remove the time", "Erase recordings", "Add someone", "Invite players"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
     expect(invites.listJoinRequests).not.toHaveBeenCalled();
@@ -1326,9 +1326,9 @@ describe("Members · what a player gets", () => {
   it("can still edit their own character and nobody else's", async () => {
     renderPage();
     const ossian = (await screen.findByText("Ossian Vale")).closest(".char");
-    expect(within(ossian).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(within(ossian).getByRole("button", { name: "Edit the sheet" })).toBeInTheDocument();
     const wren = screen.getByText("Wren Halloway").closest(".char");
-    expect(within(wren).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(wren).queryByRole("button", { name: "Edit the sheet" })).toBeNull();
   });
 });
 
@@ -1341,7 +1341,7 @@ describe("Members · when it does not work (CA-003)", () => {
     renderPage();
 
     const ade = await rowFor("Ade Bankole");
-    await user.click(within(ade).getByRole("button", { name: "Remove" }));
+    await user.click(within(ade).getByRole("button", { name: "Remove the time" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Remove them" }));
 

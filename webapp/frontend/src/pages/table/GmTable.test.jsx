@@ -189,7 +189,7 @@ describe("the board's cards", () => {
     expect(within(odile).getByText("Generated")).toBeInTheDocument();
     expect(within(odile).getByRole("button", { name: "Spotlight (or press 1)" })).toBeInTheDocument();
     const warrant = cardNamed("Surveyor’s warrant");
-    expect(within(warrant).getByText("Note · Shown to the table")).toBeInTheDocument();
+    expect(within(warrant).getByText("Note · Shown")).toBeInTheDocument();
     expect(within(warrant).getByText("Carried")).toBeInTheDocument();
     expect(within(warrant).getByRole("button", { name: /Pinned/ })).toHaveAttribute("aria-pressed", "true");
     expect(within(warrant).getByRole("button", { name: /Shown to the table/ })).toBeInTheDocument();
@@ -775,7 +775,7 @@ describe("a scene and its Foundry map", () => {
     mapsApi.fetchSceneOffer.mockResolvedValue({ offer });
     renderBoard({ scenes: PAIRED });
     await loaded();
-    await userEvent.click(await screen.findByRole("button", { name: "Don’t archive it" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
     expect(screen.queryByText(/Foundry is showing the players/)).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /Everything/ })).toHaveAttribute("aria-selected", "true");
   });
@@ -787,7 +787,7 @@ describe("a scene and its Foundry map", () => {
     renderBoard({ scenes: PAIRED });
     await loaded();
     await userEvent.click(await screen.findByRole("button", { name: "Show The coast road" }));
-    expect(screen.queryByRole("button", { name: "Don’t archive it" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
   });
 
   it("offers nothing for a scene that is gone", async () => {
