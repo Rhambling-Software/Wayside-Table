@@ -41,7 +41,6 @@ import {
   pickLineOfTheNight,
   updateHighlight,
 } from "../../api/highlights.js";
-import { countWordCap } from "../../components/session/words.js";
 import { clockOf, firstName } from "./read.js";
 import { BestMark, LINE_OF_THE_NIGHT, bestFirst, closesText, shortOf, useLineOfTheNight, votesText } from "./lineOfTheNight.jsx";
 

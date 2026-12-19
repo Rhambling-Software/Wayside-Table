@@ -27,7 +27,6 @@
  * record is not counted — nothing was asked of it.
  */
 
-import { countWord } from "../../components/session/words.js";
 import { SUGGESTED_WIKI_UPDATES } from "../../vocabulary.js";
 import { dayOfYear } from "./sessionText.js";
 

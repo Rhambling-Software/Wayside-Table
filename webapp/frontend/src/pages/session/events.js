@@ -14,7 +14,6 @@
  * - `cite` — where in the transcript an event came from, as a time (D104).
  */
 
-import { countWord } from "../../components/session/words.js";
 
 export const TABLE_ADMIN = "table_admin";
 export const STORY_KINDS = ["other", "combat", "decision", "reveal", "travel", "social"];

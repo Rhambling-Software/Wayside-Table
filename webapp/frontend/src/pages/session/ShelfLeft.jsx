@@ -18,7 +18,6 @@
  */
 
 import { Button, cx } from "../../ui/index.js";
-import { countWordCap } from "../../components/session/words.js";
 import { SWEEP_THE_SHELF } from "../../vocabulary.js";
 
 export default function ShelfLeft({ session, shelf, routed, className }) {

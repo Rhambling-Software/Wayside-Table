@@ -29,7 +29,7 @@ import {
 import { fetchReschedulePreview, updateSession } from "../../api/sessions.js";
 import { utcIsoToZonedNaive, zonedNaiveToUtcIso } from "../../utils/datetime.js";
 import { sessionLabel } from "../../vocabulary.js";
-import { authoringZone, countWord, countWordCap, onDayAt, slotDay } from "./sessionText.js";
+import { authoringZone, onDayAt, slotDay } from "./sessionText.js";
 
 /** The most times a vote may offer, and the fewest. The server says so too. */
 export const MAX_TIMES = 5;

@@ -41,7 +41,6 @@ import {
 } from "../../api/sessions.js";
 import { AnswerMark } from "../../components/session/Roster.jsx";
 import { nameOf, rosterOrder } from "../../components/session/roster.js";
-import { countWord, countWordCap } from "../../components/session/words.js";
 import { attendanceTaken } from "./read.js";
 import { talkingFor } from "./review.js";
 import { useRead } from "./useRead.js";

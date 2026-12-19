@@ -14,7 +14,6 @@
  * approved as Wording Review part bm.
  */
 import { Button, Chip, Icon } from "../ui/index.js";
-import { countWord } from "../components/session/words.js";
 import { sessionLabel } from "../vocabulary.js";
 
 /** "Mon 15 Dec", in the reader's own zone (D17). */

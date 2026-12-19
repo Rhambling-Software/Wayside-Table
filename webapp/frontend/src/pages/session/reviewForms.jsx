@@ -14,7 +14,6 @@
  */
 
 import { Banner, Button, Modal } from "../../ui/index.js";
-import { countWord } from "../../components/session/words.js";
 import { approvalQuestion } from "./review.js";
 
 /** A request inside a question that did not go through: what, and what is unchanged. */

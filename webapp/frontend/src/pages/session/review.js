@@ -16,7 +16,6 @@
  * - `reviewSections` — the headings, for the Contents.
  */
 
-import { countWord, countWordCap } from "../../components/session/words.js";
 import {
   HIGHLIGHTS,
   STARS_AND_WISHES,

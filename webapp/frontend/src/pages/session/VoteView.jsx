@@ -30,7 +30,7 @@ import VoteGrid, { Legend } from "./VoteGrid.jsx";
 import VoteList from "./VoteList.jsx";
 import { AddTime, MAX_TIMES, RemoveTime, StartVote } from "./forms.jsx";
 import { NEXT, readVote } from "./vote.js";
-import { countWordCap, countWord, slotDay, weekdayOf } from "./sessionText.js";
+import { slotDay, weekdayOf } from "./sessionText.js";
 
 /** The sections this view draws, in order, for the Contents (#730). */
 export const VOTE_SECTIONS = [

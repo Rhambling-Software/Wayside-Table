@@ -30,7 +30,6 @@ import { Banner, Button, Chip, Icon, List, ListRow, Section, useAsync } from "..
 import { fetchShelfColdOpen } from "../../api/shelf.js";
 import { PREVIOUSLY_ON, sessionLabel } from "../../vocabulary.js";
 import { RecapText } from "../../wiki/RecapText.jsx";
-import { countWordCap } from "./words.js";
 import "./session.css";
 
 /** The cold open for `sessionId`, read once per session; null reads nothing. */

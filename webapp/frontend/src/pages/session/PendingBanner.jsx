@@ -22,7 +22,6 @@
  */
 
 import { Banner, Button } from "../../ui/index.js";
-import { countWordCap } from "../../components/session/words.js";
 import { pendingWords } from "./review.js";
 
 export default function PendingBanner({ pending, fresh, me, now, applied, onRewrite, onDiscard }) {

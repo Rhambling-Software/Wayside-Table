@@ -9,7 +9,7 @@
  */
 
 import { NO_PLAYERS_ANSWERED, playersOf, tallyOf } from "../../components/session/roster.js";
-import { countWord, countWordCap, daysAway, weekdayOf } from "./sessionText.js";
+import { daysAway, weekdayOf } from "./sessionText.js";
 
 export { playersOf };
 

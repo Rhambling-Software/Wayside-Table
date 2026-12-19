@@ -16,7 +16,6 @@
  */
 
 import { whenText } from "../../utils/when.js";
-import { countWord } from "../../components/session/words.js";
 import {
   HIGHLIGHTS,
   LOOT_AND_XP,

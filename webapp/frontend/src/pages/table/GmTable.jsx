@@ -44,7 +44,6 @@ import {
   updateShelfCard,
 } from "../../api/shelf.js";
 import { createScene, deleteScene, fetchScenes, restoreScene } from "../../api/scenes.js";
-import { countWord } from "../../components/session/words.js";
 import { fetchCampaign } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
 import { fetchGameSystemSchema } from "../../api/gameSystems.js";
