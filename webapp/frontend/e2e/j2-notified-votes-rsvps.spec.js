@@ -316,7 +316,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       await scan(priya.page);
 
       await answer(priya.page, project, "Are you in?", "yes");
-      await expect(priya.page.getByText("Saved — you are in.")).toBeVisible();
+      await expect(priya.page.getByText("Saved. You’re in.")).toBeVisible();
       // The roster says it too — her row, in words (IS-295) — once the
       // answers have been read back, which is the request this scan waits on.
       await expect(rosterRow(priya.page, people.priya.name)).toContainText("In");
@@ -463,7 +463,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       // ── Dana is not asked; she decides ───────────────────────────────────
       await dana.page.goto(`/sessions/${session.id}`);
       await expect(dana.page.getByRole("group", { name: "Could you make it?" })).toHaveCount(0);
-      const confirmIt = dana.page.getByRole("button", { name: "Confirm it", exact: true });
+      const confirmIt = dana.page.getByRole("button", { name: "Confirm the session", exact: true });
       await expect(confirmIt).toBeVisible();
       await settled(dana.page);
       await scan(dana.page);
@@ -473,7 +473,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       // pencilled in carried over, and everyone else is asked now.
       await expect(
         dana.page.getByText(
-          "The one answer you had while it was pencilled in carries over. Everyone else is asked now.",
+          "The 1 answer you had while it was penciled in carries over. Quest Board is asking everyone else now.",
         ),
       ).toBeVisible();
 
@@ -486,7 +486,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
         "aria-pressed",
         "true",
       );
-      await expect(priya.page.getByText("Saved — a maybe.")).toBeVisible();
+      await expect(priya.page.getByText("Saved. You’re a maybe.")).toBeVisible();
       await confirmedSettled(priya.page, { previously: true });
       await scan(priya.page);
 
@@ -577,7 +577,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       await scan(priya.page);
 
       await answer(priya.page, project, "Are you in?", "yes");
-      await expect(priya.page.getByText("Saved — you are in.")).toBeVisible();
+      await expect(priya.page.getByText("Saved. You’re in.")).toBeVisible();
 
       await priya.page.goto("/dashboard");
       const home = priya.page.getByRole("main").first();
@@ -809,7 +809,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
           .getByRole("group", { name: "Are you in?" })
           .getByRole("button", { name: "Yes", exact: true }),
       ).toHaveAttribute("aria-pressed", "true");
-      await expect(ines.page.getByText("Saved — you are in.")).toBeVisible();
+      await expect(ines.page.getByText("Saved. You’re in.")).toBeVisible();
 
       // ── Stop these emails → Undo → Stop (D154) ───────────────────────────
       await ines.page.goto(stopLink);

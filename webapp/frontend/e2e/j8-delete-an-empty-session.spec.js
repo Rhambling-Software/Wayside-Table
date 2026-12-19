@@ -49,7 +49,7 @@ test.describe("J8 a GM deletes an empty session", () => {
     await activate(project, page.getByRole("menuitem", { name: "Delete the session…" }));
 
     const dialog = page.getByRole("dialog", { name: /^Delete / });
-    await expect(dialog).toContainText("It is removed for good, and nobody is told.");
+    await expect(dialog).toContainText("Quest Board deletes it permanently and tells nobody. This can’t be undone.");
     // Not in a series, so it says nothing of one.
     await expect(dialog).not.toContainText("series");
     await activate(project, dialog.getByRole("button", { name: "Delete it" }));
@@ -61,7 +61,7 @@ test.describe("J8 a GM deletes an empty session", () => {
     const gone = await page.request.get(`/api/sessions/${made.id}`);
     expect(gone.status()).toBe(404);
     await page.goto(`/sessions/${made.id}`);
-    await expect(page.getByRole("heading", { name: "This session is not here" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "This session isn’t here" })).toBeVisible();
   });
 
   test("a session with an answer on it offers only Cancel", async () => {

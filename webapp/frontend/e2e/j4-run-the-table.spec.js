@@ -173,7 +173,7 @@ test.describe("J4 a live session", () => {
     if (face === "wide") {
       // The keys, which say what the board and the stage hear (D117).
       await activate(project, bar.getByRole("button", { name: "Keys" }));
-      const keys = page.getByRole("dialog", { name: "At the table, without the mouse" });
+      const keys = page.getByRole("dialog", { name: "Keys" });
       await expect(keys).toBeVisible();
       await scan(page);
       await page.keyboard.press("Escape");
@@ -341,7 +341,7 @@ test.describe("J4 a live session", () => {
       title = WIKI.title;
       await activate(
         project,
-        page.getByRole("region", { name: "From the wiki" }).getByRole("button", { name: "Show the table" }),
+        page.getByRole("region", { name: "From the wiki" }).getByRole("button", { name: "Show to the table" }),
       );
     } else {
       // The phone's list: a tap puts a card on stage (IS-009), and the stage
@@ -351,7 +351,7 @@ test.describe("J4 a live session", () => {
       await expect(row).toHaveAttribute("aria-pressed", "true");
       await expect(stage.getByRole("heading", { level: 2, name: new RegExp(`^${NPC.name}`) })).toBeVisible();
       await scan(page);
-      await activate(project, stage.getByRole("button", { name: "Show the table" }));
+      await activate(project, stage.getByRole("button", { name: "Show to the table" }));
     }
 
     const reveal = page.getByRole("dialog", { name: `Show ${title} to the table` });
@@ -417,11 +417,11 @@ test.describe("J4 a live session", () => {
 
     const bar = page.getByRole("banner");
     await expect(bar.getByRole("heading", { level: 1, name: label })).toBeVisible();
-    await expect(bar.getByText("Being recorded", { exact: true })).toBeVisible();
+    await expect(bar.getByText("The bot is recording", { exact: true })).toBeVisible();
     // A player has none of the GM's controls.
     await expect(page.getByRole("button", { name: /recording$/ })).toHaveCount(0);
 
-    const onTable = page.getByRole("region", { name: "On the table" });
+    const onTable = page.getByRole("region", { name: "Shown to the table" });
     const card = onTable.getByRole("article", { name: title });
     await expect(card).toBeVisible();
     await expect(card).toContainText(SHOWN[face]);
@@ -531,7 +531,7 @@ test.describe("J4 a live session", () => {
     // The sweep has one name wherever it is reached (#1020, IS-476): the bar's
     // on a desktop, the foot of the phone face's.
     await activate(project, page.getByRole("button", { name: "Sweep the shelf…" }));
-    const sweep = page.getByRole("dialog", { name: "What to keep from tonight" });
+    const sweep = page.getByRole("dialog", { name: "Sweep the shelf" });
     await expect(sweep).toBeVisible();
     const rows = sweep.getByRole("listitem");
     await expect(rows).toHaveCount(face === "wide" ? 4 : 3);

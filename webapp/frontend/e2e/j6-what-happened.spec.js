@@ -238,7 +238,7 @@ test.describe("J6 a player finds out what happened", () => {
     // would mean a second campaign that exists only to have no history.)
     await page.route("**/api/sessions/*/shelf/cold-open", (route) => route.abort("failed"));
     await page.reload();
-    await expect(page.getByText(/recap would not load/)).toBeVisible();
+    await expect(page.getByText(/recap wouldn’t load/)).toBeVisible();
     await expect(page.getByText("The rest of this page is fine.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
     // Hiding an error is not hiding the recap, so Hide is not offered here.

@@ -157,7 +157,7 @@ test.describe("J1 a GM's first campaign", () => {
     await expect(main.getByRole("heading", { name: "Your campaigns" })).toBeVisible();
     await expect(
       main.getByText(
-        "You are not in a campaign yet. Start one, or join with a link or code.",
+        "You aren’t in a campaign yet. Start one, or join with a link or code.",
       ),
     ).toBeVisible();
     await expect(main.getByRole("link", { name: "Start a campaign" })).toHaveAttribute(
@@ -458,7 +458,7 @@ test.describe("J1 a GM's first campaign", () => {
   }) => {
     await signInAs("priya");
     await page.goto("/admin");
-    await expect(page.getByRole("heading", { level: 1, name: "You have strayed from the path" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "This page is for the GM" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Back to Home" })).toHaveAttribute("href", "/dashboard");
     await axe();
   });
@@ -558,7 +558,7 @@ test.describe("J1 a GM's first campaign", () => {
         /* ── 1. The table's clock, and the reminders (Settings → General) ── */
 
         await todo(/Set the campaign.s timezone/)
-          .getByRole("link", { name: "Set timezone" })
+          .getByRole("link", { name: "Set the time zone" })
           .press("Enter");
         await page.waitForURL(/\/settings\/general$/);
 
@@ -706,7 +706,7 @@ test.describe("J1 a GM's first campaign", () => {
         // …and the campaign carries it (#369): the failure is stored, and
         // This week puts it at the top where the GM will see it.
         await goVia("This week", thisWeek);
-        await expect(page.getByText("Discord is not receiving notices")).toBeVisible();
+        await expect(page.getByText("Discord isn’t receiving notices")).toBeVisible();
         await expect(page.getByText(refusal)).toBeVisible();
         await expect(todo("Connect Discord")).toContainText("Done");
         await expect(page.getByText("About the campaign")).toBeVisible();
@@ -720,7 +720,7 @@ test.describe("J1 a GM's first campaign", () => {
         await expect(page.getByText("Sent — check the channel you pointed it at.")).toBeVisible();
         await goVia("This week", thisWeek);
         await expect(page.getByText("About the campaign")).toBeVisible();
-        await expect(page.getByText("Discord is not receiving notices")).toHaveCount(0);
+        await expect(page.getByText("Discord isn’t receiving notices")).toHaveCount(0);
 
         /* ── 4. The first session: a vote (the session form) ─────────────── */
 

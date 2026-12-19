@@ -299,7 +299,7 @@ test.describe("J4b Dana tests the bot before the evening", () => {
       expect(asked.body).not.toHaveProperty("channel_id");
 
       await expect(
-        page.getByText("Recording — but I couldn’t post the announcement.", { exact: true }),
+        page.getByText("Recording, but the bot couldn’t post the announcement", { exact: true }),
       ).toBeVisible();
       await expect(page.getByText("Tell the table it’s being recorded.", { exact: true })).toBeVisible();
       const now = await api(page, "GET", `/api/sessions/${session.id}`);

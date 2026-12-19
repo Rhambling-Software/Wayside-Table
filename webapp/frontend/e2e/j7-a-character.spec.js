@@ -312,14 +312,14 @@ test.describe("J7 a character", () => {
       const card = page.getByRole("region", { name: "The board" }).getByRole("article", { name: new RegExp(`^${BLOCK.title}`) });
       await expect(card).toBeVisible();
       await scan(page);
-      await activate(project, card.getByRole("button", { name: "Show the table", exact: true }));
+      await activate(project, card.getByRole("button", { name: "Show to the table", exact: true }));
     } else {
       // The phone's list: a tap puts the card on stage, and the stage shows it.
       await activate(project, row);
       const stage = page.getByRole("region", { name: "The stage" });
       await expect(stage.getByRole("heading", { level: 2, name: new RegExp(`^${BLOCK.title}`) })).toBeVisible();
       await scan(page);
-      await activate(project, stage.getByRole("button", { name: "Show the table" }));
+      await activate(project, stage.getByRole("button", { name: "Show to the table" }));
     }
 
     // ── By field: the definition's groups, and where it goes ──────────────
@@ -380,7 +380,7 @@ test.describe("J7 a character", () => {
     await activate(project, live);
     await page.waitForURL(new RegExp(`/sessions/${session.id}/table$`));
     await shown;
-    const onTable = page.getByRole("region", { name: "On the table" });
+    const onTable = page.getByRole("region", { name: "Shown to the table" });
     const card = onTable.getByRole("article", { name: BLOCK.title });
     await expect(card).toBeVisible();
     for (const phrase of BLOCK.shown) await expect(card).toContainText(phrase);
@@ -401,7 +401,7 @@ test.describe("J7 a character", () => {
       await expect(page.getByRole("main").first()).not.toContainText(phrase);
     }
     // A player has none of the GM's row.
-    await expect(page.getByRole("button", { name: "Show the table…" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Show to the table…" })).toHaveCount(0);
     await settled(page);
     await scan(page);
 
@@ -553,7 +553,7 @@ test.describe("J7 a character", () => {
 
     await page.goto(`/campaigns/${campaignId}/wiki/${odile.id}`);
     const block = page.getByRole("region", { name: "The block" });
-    await activate(project, block.getByRole("button", { name: "Show the table…" }));
+    await activate(project, block.getByRole("button", { name: "Show to the table…" }));
     const reveal = page.getByRole("dialog", { name: `Show ${BLOCK.title} to the table` });
     for (const group of BLOCK.show) {
       await expect(reveal.getByRole("checkbox", { name: group, exact: true })).toBeChecked();
