@@ -200,7 +200,7 @@ test.describe("J7 a character", () => {
     await expect(grid).toBeVisible();
     await expect(page.getByRole("button", { name: /roll/i })).toHaveCount(0);
     const toSkills = page.getByRole("button", { name: "Next: skills" });
-    await expect(toSkills).toHaveAccessibleDescription("Place the ancestry's boosts first.");
+    await expect(toSkills).toHaveAccessibleDescription("Place the ancestry’s boosts first.");
     await scan(page);
 
     for (const [source, attributes] of Object.entries(HERO.boosts)) {
