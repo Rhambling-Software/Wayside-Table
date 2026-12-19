@@ -60,7 +60,7 @@ describe("AddToShelf", () => {
   it("points at the campaign when it knows which one", () => {
     renderPicker(PAST_ONLY, { campaignId: "campaign-1" });
 
-    expect(screen.getByRole("link", { name: "schedule one first" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Schedule one first" })).toHaveAttribute(
       "href",
       "/campaigns/campaign-1",
     );
@@ -70,7 +70,7 @@ describe("AddToShelf", () => {
     renderPicker([]);
 
     expect(
-      screen.getByText(/No upcoming session to add this to; schedule one first\./),
+      screen.getByText(/No upcoming session to add this to\. Schedule one first\./),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });

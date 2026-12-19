@@ -59,7 +59,7 @@ function Start({ campaignId, onDraft, onCopied }) {
   if (presets.status === "idle" || presets.busy) return <Busy>Loading the calendars…</Busy>;
   if (presets.failed) {
     return (
-      <Banner kind="warn" title="This didn't load" actions={<Button onClick={presets.retry}>Try again</Button>}>
+      <Banner kind="warn" title="Quest Board couldn’t load the calendars" actions={<Button onClick={presets.retry}>Try again</Button>}>
         Nothing has changed.
       </Banner>
     );
@@ -74,7 +74,7 @@ function Start({ campaignId, onDraft, onCopied }) {
     try {
       onCopied(await copyCalendarFrom(campaignId, other));
     } catch (err) {
-      setError(err?.message ?? "That didn't copy.");
+      setError(err?.message ?? "Quest Board couldn’t copy that calendar.");
     } finally {
       setBusy(false);
     }
@@ -92,7 +92,7 @@ function Start({ campaignId, onDraft, onCopied }) {
 
   return (
     <div className="calstart">
-      <Section first title="Start from a shape">
+      <Section first title="Start from a ready-made calendar">
         <Form onSubmit={() => chosen && onDraft({ definition: chosen.definition, source: chosen.key })}>
           <Choices
             legend="Choose one to begin with"
@@ -103,7 +103,7 @@ function Start({ campaignId, onDraft, onCopied }) {
           />
           <FormActions>
             <Button type="submit" variant="primary" why={chosen ? undefined : "Choose one first."}>
-              Look at it
+              Preview the calendar
             </Button>
           </FormActions>
         </Form>
@@ -159,7 +159,7 @@ function CalendarSettings({ campaignId }) {
   if (load.status === "idle" || load.busy) return <Busy>Loading the calendar…</Busy>;
   if (load.failed) {
     return (
-      <Banner kind="warn" title="This didn't load" actions={<Button onClick={load.retry}>Try again</Button>}>
+      <Banner kind="warn" title="Quest Board couldn’t load the calendar" actions={<Button onClick={load.retry}>Try again</Button>}>
         Nothing has changed.
       </Banner>
     );

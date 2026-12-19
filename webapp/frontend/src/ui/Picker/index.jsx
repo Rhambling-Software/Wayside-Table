@@ -64,7 +64,7 @@ export function Picker({
         {chosen && renderCard ? (
           <div className="picker__card">{renderCard(chosen)}</div>
         ) : renderCard ? (
-          <p className="picker__empty faint">Choose one to see it here</p>
+          <p className="picker__empty faint">Choose one to see it here.</p>
         ) : null}
         {footer ? <div className="picker__foot">{footer}</div> : null}
       </div>

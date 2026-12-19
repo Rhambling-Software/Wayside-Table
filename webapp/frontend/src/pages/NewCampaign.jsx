@@ -49,7 +49,7 @@ import "./NewCampaign.css";
 
 /** The four ways in, each with the one line that says what it means. */
 const START = [
-  { value: "blank", title: "Start from nothing", description: "A name, a game, and you are in." },
+  { value: "blank", title: "Start from nothing", description: "A name, a game, and you’re in." },
   {
     value: "template",
     title: "From a template",
@@ -58,7 +58,7 @@ const START = [
   {
     value: "oneshot",
     title: "A one-shot",
-    description: "One session, pencilled in, with lighter reminders and no arcs.",
+    description: "1 session, penciled in, with lighter reminders and no arcs.",
   },
   {
     value: "file",
@@ -83,12 +83,12 @@ const TEMPLATES = [
     value: "weekly",
     title: "A weekly campaign",
     description:
-      "The same night every week as a series, with reminders a day before and two hours before.",
+      "The same night every week as a series, with reminders a day before and 2 hours before.",
   },
   {
     value: "biweekly_vote",
     title: "Every other week, voted",
-    description: "Each session starts as a vote on two to five times; reminders the day before.",
+    description: "Each session starts as a vote on 2 to 5 times; reminders the day before.",
   },
   {
     value: "from",
@@ -129,7 +129,7 @@ function GameSystemPicker({ systems, loading, systemId, onSystemId, freeText, on
         placeholder="Which game? Type it"
         value={freeText}
         onChange={(e) => onFreeText(e.target.value)}
-        hint="No game systems are configured. This is for reference only."
+        hint="This server has no game systems. What you type here is for reference only."
       />
     );
   }
@@ -148,7 +148,7 @@ function GameSystemPicker({ systems, loading, systemId, onSystemId, freeText, on
           ) : undefined
         }
       >
-        <option value={FREE_TEXT}>Something else — I will type it</option>
+        <option value={FREE_TEXT}>Something else: I’ll type it</option>
         {systems.map((s) => (
           <option key={s.id} value={s.id}>
             {s.short_name}
@@ -197,7 +197,7 @@ function OneShotWhen({ value, onChange, zone }) {
           {zone}, the campaign’s own clock
           {instant ? ` · ${formatSessionTime(instant, zone)}` : ""}.
           <br />
-          Pencilled in: the date and time are not yet fixed.
+          Penciled in: the date and time aren’t fixed yet.
         </>
       }
     />
@@ -300,7 +300,7 @@ export default function NewCampaign() {
   };
 
   const submitLabel =
-    fromYours ? "Choose what to take" : start === "import" ? "Import" : start === "file" ? "Start the campaign" : start === "oneshot" ? "Create the one-shot" : "Create the campaign";
+    fromYours ? "Choose what to take" : start === "import" ? "Import the campaign" : start === "file" ? "Start the campaign" : start === "oneshot" ? "Create the one-shot" : "Create the campaign";
   const busy = create.busy || runImport.sending;
   const busyLabel = fromFile ? (start === "file" ? "Starting…" : "Importing…") : "Creating…";
   /* What the submit is waiting for, in the order the form asks for it — so the
@@ -349,7 +349,7 @@ export default function NewCampaign() {
             <Textarea
               label={
                 <>
-                  What it is about{" "}
+                  What it’s about{" "}
                   <span className="faint qb-new__opt">· optional, and the players see it</span>
                 </>
               }
@@ -379,7 +379,7 @@ export default function NewCampaign() {
                 onChange={(e) => setFromCampaign(e.target.value)}
                 hint={
                   yours.length === 0
-                    ? "You do not run a campaign yet, so there is no setup to copy."
+                    ? "You don’t run a campaign yet, so there’s no setup to copy."
                     : undefined
                 }
               >
@@ -424,7 +424,7 @@ export default function NewCampaign() {
 
         {fromFile && runImport.failed && <ImportFailedBanner error={runImport.error} />}
         {!fromFile && create.failed && (
-          <Banner kind="warn" title="The campaign was not created">
+          <Banner kind="warn" title="Quest Board couldn’t create the campaign">
             Something went wrong on our side. Nothing was saved — try again.
           </Banner>
         )}

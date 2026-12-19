@@ -34,7 +34,7 @@ import "./SaveState.css";
    depends on nothing that changes. h23 because the kit's headers are drawn in
    24-hour time (lane 5, lane 9), and because "21:14" is unambiguous at a
    glance in a line nobody is meant to stop and read. */
-const TIME = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const TIME = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" });
 
 export function SaveState({ state = "saved", at, who, when, onRetry, onSee, note, blank = false, className, ...rest }) {
   const warn = state === "failed" || state === "conflict";

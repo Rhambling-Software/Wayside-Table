@@ -507,7 +507,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
               label: SUGGESTED_WIKI_UPDATES,
               href: at("/wiki/proposals"),
               count: wikiWaiting === "failed" ? "?" : wikiWaiting || undefined,
-              ...(wikiWaiting === "failed" ? { countTitle: "Couldn’t count the suggestions. They are still there." } : {}),
+              ...(wikiWaiting === "failed" ? { countTitle: "Quest Board couldn’t count the suggestions. They’re still there." } : {}),
             },
           ]
         : [],
@@ -545,7 +545,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
     // unchanged either way — it already says the fuller thing a GM is.
     metaLines: [
       campaign?.game_system,
-      gm ? "You run it" : campaign?.is_owner ? "You're a player, and you own this campaign." : "You're a player",
+      gm ? "You run it" : campaign?.is_owner ? "You’re a player, and you own this campaign." : "You’re a player",
     ].filter(Boolean),
     groups: toGroups(
       defs,

@@ -113,7 +113,7 @@ const KIND_ICON = { session: "sessions", person: "people", wiki: "wiki", rule: "
 
 const TRANSCRIPT_LABEL = "Look inside transcripts";
 const TRANSCRIPT_HINT =
-  "What people actually said, not just the summaries. Yours alone — a player's results never reach them.";
+  "What people said, not only the summaries. Only you see these results: a player’s search never includes them.";
 
 const ROW = ".sr__row button";
 /* The kit shows three of a group and offers the rest. */
@@ -336,14 +336,14 @@ export function Search({
   });
   const More = LinkAs ?? "a";
   let said;
-  if (short) said = "One more letter";
-  else if (error) said = "Search is not answering";
+  if (short) said = "1 more letter";
+  else if (error) said = "Search isn’t answering";
   else if (!results.length) said = "Nothing found";
   else said = all === 1 ? "1 result" : `${all} results`;
 
   let body;
   if (short) {
-    body = <p className="menu__empty">One more letter. A single one matches most of the campaign.</p>;
+    body = <p className="menu__empty">Type 1 more letter. A single letter matches most of the campaign.</p>;
   } else if (loading) {
     body = (
       /* A div, not the kit's <p>: Busy is a paragraph of its own. */
@@ -354,7 +354,7 @@ export function Search({
   } else if (error) {
     body = (
       <div className="menu__empty sr__err">
-        <p>Search is not answering.</p>
+        <p>Search isn’t answering.</p>
         <Button size="sm" onClick={onRetry}>
           Try again
         </Button>

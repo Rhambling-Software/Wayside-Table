@@ -119,7 +119,7 @@ describe("InvitePanel", () => {
     expect(within(spent).getByText("Used up")).toBeInTheDocument();
     expect(within(old).getByText("Expired")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Remove link" })).toHaveLength(2);
   });
 
   it("creates a link with a seven-day expiry and unlimited uses by default", async () => {
@@ -180,7 +180,7 @@ describe("InvitePanel", () => {
     invitesApi.revokeCampaignInvite.mockResolvedValue(null);
     render(<InvitePanel campaignId="campaign-1" />);
 
-    await user.click(await screen.findByRole("button", { name: "Revoke" }));
+    await user.click(await screen.findByRole("button", { name: "Revoke link" }));
 
     expect(window.confirm).toHaveBeenCalled();
     expect(invitesApi.revokeCampaignInvite).toHaveBeenCalledWith("campaign-1", "invite-1");
@@ -192,7 +192,7 @@ describe("InvitePanel", () => {
     vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<InvitePanel campaignId="campaign-1" />);
 
-    await user.click(await screen.findByRole("button", { name: "Revoke" }));
+    await user.click(await screen.findByRole("button", { name: "Revoke link" }));
 
     expect(invitesApi.revokeCampaignInvite).not.toHaveBeenCalled();
     expect(screen.getByTestId("invite-row")).toBeInTheDocument();

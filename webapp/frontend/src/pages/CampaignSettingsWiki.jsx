@@ -69,7 +69,7 @@ const EDIT_MODES = [
   {
     value: "everyone",
     title: "Players write anything",
-    description: "Any member can edit any page. Every change is kept, so nothing is lost to a bad edit.",
+    description: "Any member can edit any page. Quest Board keeps every change, so a bad edit loses nothing.",
   },
   {
     value: "suggest",
@@ -115,7 +115,7 @@ function WhoMayEdit({ campaignId, initial, onDirty }) {
       setMode(out.edit_mode);
       setDone(true);
     } catch (err) {
-      setError(err.message ?? "That didn't save.");
+      setError(err.message ?? "Quest Board couldn’t save that.");
     } finally {
       setBusy(false);
     }
@@ -128,7 +128,7 @@ function WhoMayEdit({ campaignId, initial, onDirty }) {
         {error && <InlineError>{error}</InlineError>}
         <FormActions>
           <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
-            Save
+            Save setting
           </Button>
           <Button type="button" disabled={!dirty} onClick={() => setMode(saved)}>
             Cancel
@@ -161,7 +161,7 @@ function WhoCanAdd({ campaignId, initial, onDirty }) {
       setMode(out.media_add_mode);
       setDone(true);
     } catch (err) {
-      setError(err.message ?? "That didn't save.");
+      setError(err.message ?? "Quest Board couldn’t save that.");
     } finally {
       setBusy(false);
     }
@@ -180,7 +180,7 @@ function WhoCanAdd({ campaignId, initial, onDirty }) {
         {error && <InlineError>{error}</InlineError>}
         <FormActions>
           <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
-            Save
+            Save setting
           </Button>
           <Button type="button" disabled={!dirty} onClick={() => setMode(saved)}>
             Cancel
@@ -223,7 +223,7 @@ function Templates({ campaignId, initial, onDirty }) {
       setText(out.text);
       setDone(true);
     } catch (err) {
-      setError(err.message ?? "That didn't save.");
+      setError(err.message ?? "Quest Board couldn’t save that.");
     } finally {
       setBusy(false);
     }
@@ -238,7 +238,7 @@ function Templates({ campaignId, initial, onDirty }) {
             key={t}
             pressed={t === kind}
             disabled={dirty && t !== kind}
-            title={dirty && t !== kind ? "Save or cancel this one first" : undefined}
+            title={dirty && t !== kind ? "Save or cancel this one first." : undefined}
             onClick={() => pick(t)}
           >
             {ENTRY_TYPE_LABELS[t] ?? t}
@@ -265,21 +265,21 @@ function Templates({ campaignId, initial, onDirty }) {
             }}
           />
           <p className="form__hint">
-            {current?.is_default ? "Quest Board’s own." : "This campaign’s own."} A <code>:::gm</code> block in it is
-            left out of a player’s copy.
+            {current?.is_default ? "Quest Board’s own." : "This campaign’s own."} Quest Board leaves a <code>:::gm</code> block in it
+            out of a player’s copy.
           </p>
         </div>
         {error && <InlineError>{error}</InlineError>}
         <FormActions>
           <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
-            Save
+            Save template
           </Button>
           <Button type="button" disabled={!dirty} onClick={() => setText(current?.text ?? "")}>
             Cancel
           </Button>
           {!current?.is_default && (
             <Button type="button" variant="ghost" disabled={busy} onClick={() => run(() => resetWikiTemplate(campaignId, kind))}>
-              Back to Quest Board’s
+              Reset to Quest Board’s template
             </Button>
           )}
           {done && !dirty && <span className="faint">Saved.</span>}
@@ -316,7 +316,7 @@ function Reputation({ campaignId, initial, onDirty }) {
     try {
       take(await updateWikiSettings(campaignId, body));
     } catch (err) {
-      setError(err.message ?? "That didn't save.");
+      setError(err.message ?? "Quest Board couldn’t save that.");
     } finally {
       setBusy(false);
     }
@@ -334,8 +334,7 @@ function Reputation({ campaignId, initial, onDirty }) {
   return (
     <Section title="Reputation" className="wikiset__rep">
       <p className="muted wikiset__lead">
-        How the party stands with each group, best first. It shows on every group’s page, and each change is recorded
-        against the session it happened in.
+        How the party stands with each group, best first. It shows on every group’s page, and Quest Board records each change against the session it happened in.
       </p>
       <Form
         onSubmit={() =>
@@ -398,19 +397,19 @@ function Reputation({ campaignId, initial, onDirty }) {
           </Button>
           {!saved.reputation_levels_are_default && (
             <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => run({ reputation_levels: null })}>
-              Back to Pathfinder’s
+              Reset to Pathfinder’s levels
             </Button>
           )}
         </div>
         <p className="form__hint">
           {saved.reputation_levels_are_default
-            ? "Pathfinder’s seven, to begin with. Rename them, add your own, or take some away."
+            ? "Pathfinder’s 7, to begin with. Rename them, add your own, or take some away."
             : "This campaign’s own levels."}
         </p>
         {error && <InlineError>{error}</InlineError>}
         <FormActions>
           <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
-            Save
+            Save levels
           </Button>
           <Button type="button" disabled={!dirty} onClick={() => setLevels(withKeys(saved.reputation_levels))}>
             Cancel
@@ -443,7 +442,7 @@ function WikiSettings({ campaignId, campaign }) {
   if (load.status === "idle" || load.busy) return <Busy>Loading the wiki’s settings…</Busy>;
   if (load.failed) {
     return (
-      <Banner kind="warn" title="This didn't load" actions={<Button onClick={load.retry}>Try again</Button>}>
+      <Banner kind="warn" title="Quest Board couldn’t load the wiki’s settings" actions={<Button onClick={load.retry}>Try again</Button>}>
         Nothing has changed.
       </Banner>
     );

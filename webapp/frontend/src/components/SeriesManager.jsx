@@ -181,7 +181,7 @@ function SeriesEdit({ series, occurrences, timezone, onSaved, onCancel, onStop }
           hint={
             timezone
               ? `In the campaign’s time, ${ruleZoneLabel({ ...series, time_of_day: time }, timezone) || timezone}, whatever the clocks do.`
-              : "In UTC, because this campaign has no timezone."
+              : "In UTC, because this campaign has no time zone."
           }
         />
         <Select
@@ -232,7 +232,7 @@ function SeriesEdit({ series, occurrences, timezone, onSaved, onCancel, onStop }
           { value: "future_unmaterialized", title: "Only ones not made yet", description: keepAll },
           {
             value: "future_all",
-            title: "Every upcoming one you have not changed by hand",
+            title: "Every upcoming one you haven’t changed by hand",
             description: moveSome,
           },
         ]}
@@ -240,14 +240,14 @@ function SeriesEdit({ series, occurrences, timezone, onSaved, onCancel, onStop }
 
       {save.failed && (
         <p className="form__err" role="alert">
-          <Icon name="warning" /> The change was not saved —{" "}
-          {save.error?.message ?? "the server did not answer"}. The series is as it was.
+          <Icon name="warning" /> Quest Board didn’t save the change:{" "}
+          {save.error?.message ?? "the server didn’t answer"}. The series is as it was.
         </p>
       )}
 
       <FormActions>
         <Button type="submit" variant="primary" busy={save.busy}>
-          {save.busy ? "Saving…" : "Save"}
+          {save.busy ? "Saving…" : "Save changes"}
         </Button>
         {/* Cancel closes the form and asks the server for nothing: a change
             that was never saved is not a change to reload. */}
@@ -296,7 +296,7 @@ function StopSeries({ series, occurrences, onClose, onDone }) {
         </>
       }
     >
-      <p>No more sessions will be made. The ones already made stay, unless you say otherwise.</p>
+      <p>The series won’t make any more sessions. The ones it already made stay, unless you say otherwise.</p>
       {could.length > 0 && (
         <Check
           label={`Also cancel the upcoming sessions it made (${names(could)})`}
@@ -307,8 +307,8 @@ function StopSeries({ series, occurrences, onClose, onDone }) {
       )}
       {stop.failed && (
         <p className="form__err" role="alert">
-          <Icon name="warning" /> It did not stop —{" "}
-          {stop.error?.message ?? "the server did not answer"}. The series is still running.
+          <Icon name="warning" /> Quest Board didn’t stop the series:{" "}
+          {stop.error?.message ?? "the server didn’t answer"}. The series is still running.
         </p>
       )}
     </Modal>
@@ -348,8 +348,8 @@ export function TakeOut({ session, name, onClose, onDone }) {
       </p>
       {take.failed && (
         <p className="form__err" role="alert">
-          <Icon name="warning" /> It was not taken out —{" "}
-          {take.error?.message ?? "the server did not answer"}. It is still in the series.
+          <Icon name="warning" /> Quest Board didn’t take it out of the series:{" "}
+          {take.error?.message ?? "the server didn’t answer"}. It’s still in the series.
         </p>
       )}
     </Modal>

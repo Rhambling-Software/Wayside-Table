@@ -81,7 +81,7 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
   if (read.failed) {
     return (
       <p className="form__hint qb-ideas__said">
-        <Icon name="warning" /> Couldn’t fetch title ideas.{" "}
+        <Icon name="warning" /> Quest Board couldn’t fetch title ideas.{" "}
         <button type="button" className="linkish" onClick={read.retry}>
           Try again
         </button>
@@ -92,7 +92,7 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
   if (rewriting) {
     return (
       <p className="form__hint qb-ideas__said">
-        Generating… check back in a moment.{" "}
+        Generating title ideas. Check back in a moment.{" "}
         <button type="button" className="linkish" onClick={refresh}>
           Refresh
         </button>
@@ -132,20 +132,20 @@ export default function TitleIdeas({ campaignId, isGm, onSelect }) {
         ))}
         {isGm && (
           <Button variant="ghost" size="sm" busy={ask.busy} onClick={() => ask.run(campaignId)}>
-            {ask.busy ? "Requesting…" : "↻ Regenerate"}
+            {ask.busy ? "Requesting…" : "↻ Regenerate title ideas"}
           </Button>
         )}
       </div>
 
       {tip?.description && (
         <div className="tipbub" aria-hidden="true">
-          <b>{tip.title}</b> — {tip.description}
+          <b>{tip.title}</b>: {tip.description}
         </div>
       )}
 
       {ask.failed ? (
         <p className="form__err qb-ideas__said">
-          <Icon name="warning" /> The model did not answer; these are the earlier ideas.
+          <Icon name="warning" /> The model didn’t answer. These are the earlier ideas.
         </p>
       ) : (
         ideas.length > 0 && <p className="form__hint qb-ideas__said">{IDEAS_HINT}</p>

@@ -48,7 +48,7 @@ export function Modal({
   tier = "ask",
   consequence,
   typedName,
-  confirmLabel = "Confirm",
+  confirmLabel = "{verb and object, matching the dialog title}",
   confirmVariant = "primary",
   onConfirm,
   busy = false,

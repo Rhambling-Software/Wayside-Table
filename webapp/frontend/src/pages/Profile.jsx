@@ -160,7 +160,7 @@ function Saved({ save, note, onRetry }) {
   if (save.failed) {
     return (
       <InlineError onRetry={onRetry}>
-        Not saved: the server did not answer. {note}
+        Quest Board didn’t answer, so it didn’t save. {note}
       </InlineError>
     );
   }
@@ -241,7 +241,7 @@ function YouSection({ user, refreshUser }) {
       </FormTwo>
       <div style={{ maxWidth: "22rem" }}>
         <Select label="Time zone" value={form.timezone} onChange={set("timezone")}>
-          <option value="">{`My browser's — ${browserZone()}`}</option>
+          <option value="">{`My browser’s: ${browserZone()}`}</option>
           {COMMON_TIMEZONES.map((tz) => (
             <option key={tz} value={tz}>
               {tz}
@@ -251,7 +251,7 @@ function YouSection({ user, refreshUser }) {
       </div>
       <FormActions>
         <Button variant="primary" busy={save.busy} onClick={() => save.run()}>
-          Save
+          Save profile
         </Button>
         <Saved
           save={save}
@@ -307,13 +307,13 @@ function WhenSection({ zone }) {
   const onAdd = () => {
     setAwayError(null);
     if (!away.start_date || !away.end_date) {
-      setAwayError("Both dates are needed.");
+      setAwayError("Enter both dates.");
       return;
     }
     // Checked here rather than sent and refused: the answer is already known,
     // and a round trip to be told so is a round trip wasted (SH-142).
     if (away.end_date < away.start_date) {
-      setAwayError("Until is before From.");
+      setAwayError("The Until date is before the From date. Choose a later Until date.");
       return;
     }
     addAway.run({
@@ -462,19 +462,19 @@ function WhenSection({ zone }) {
       <div style={{ maxWidth: "36rem" }}>
         <Field
           label="A note"
-          hint="Optional — where you are, or why."
+          hint="Optional: where you are, or why."
           value={away.note}
           onChange={(e) => setAway((f) => ({ ...f, note: e.target.value }))}
         />
       </div>
       <FormActions>
         <Button size="sm" variant="primary" busy={addAway.busy} onClick={onAdd}>
-          {addAway.busy ? "Adding…" : "Add"}
+{addAway.busy ? "Adding…" : "Add dates"}          {addAway.busy ? "Adding…" : "Add"}
         </Button>
         {awayError && <InlineError>{awayError}</InlineError>}
         {addAway.failed && !awayError && (
           <InlineError onRetry={onAdd}>
-            Not added: the server did not answer. Your dates are still here.
+            Quest Board didn’t answer, so it didn’t add your dates. They’re still here.
           </InlineError>
         )}
       </FormActions>
@@ -486,7 +486,7 @@ function WhenSection({ zone }) {
 
 const DISCORD_WORDS = {
   verified: "Linked and verified through the Discord bot.",
-  unverified: "Linked. Bot features stay off until the bot has confirmed it is you.",
+  unverified: "Linked. Bot features stay off until the bot has confirmed it’s you.",
 };
 
 function AccountsSection() {
@@ -538,7 +538,7 @@ function AccountsSection() {
 
   return (
     <>
-      <p className="form__hint">Linking Discord lets the bot know it is you.</p>
+      <p className="form__hint">Linking Discord lets the bot know it’s you.</p>
       <List style={{ maxWidth: "40rem" }}>
         <ListRow
           title={
@@ -628,18 +628,18 @@ function AccountsSection() {
           onChange={(e) => setHandle(e.target.value)}
         />
         <Button size="sm" busy={link.busy} onClick={onLink}>
-          Link
+          Link account
         </Button>
       </div>
       {linkError === "matrix" ? (
         <InlineError>
-          <b>That is not a Matrix ID.</b> It looks like <code>@name:server</code>.
+          <b>That isn’t a Matrix ID.</b> It looks like <code>@name:server</code>.
         </InlineError>
       ) : linkError ? (
         <InlineError>{linkError}</InlineError>
       ) : link.failed ? (
         <InlineError onRetry={onLink}>
-          {link.error?.message || "It was not linked."}
+          {link.error?.message || "Quest Board couldn’t link the account."}
         </InlineError>
       ) : (
         <p className="form__hint">The bot will ask you to confirm it there.</p>
@@ -721,7 +721,7 @@ function CalendarSection({ mail }) {
             </p>
           ) : (
             <Button size="sm" onClick={copy}>
-              Copy
+              Copy link
             </Button>
           )}
           <Button size="sm" variant="ghost" onClick={() => setAsk("regen")}>
@@ -740,12 +740,12 @@ function CalendarSection({ mail }) {
       )}
       {remakeFailed && (
         <InlineError>
-          <b>A new link could not be made.</b> The old one still works.
+          <b>Quest Board couldn’t make a new link.</b> The old one still works.
         </InlineError>
       )}
       {make.failed && !remakeFailed && (
         <InlineError onRetry={() => make.run({})}>
-          A calendar link could not be made. Nothing has changed.
+          Quest Board couldn’t make a calendar link. Nothing has changed.
         </InlineError>
       )}
       <p className="form__hint">
@@ -835,7 +835,7 @@ function DataSection({ displayName, campaigns }) {
     <>
       <h3>Download your data first</h3>
       {gm.length === 0 ? (
-        <p className="muted">You do not run a campaign, so there is nothing to export.</p>
+        <p className="muted">You don’t run a campaign, so there’s nothing to export.</p>
       ) : (
         <List style={{ maxWidth: "40rem" }}>
           {gm.map((c) => (
@@ -857,9 +857,7 @@ function DataSection({ displayName, campaigns }) {
         </List>
       )}
       <p className="muted" style={{ maxWidth: "60ch" }}>
-        Deleting your account removes you from every campaign. What you said in recorded
-        sessions stays in their transcripts. Your sign-in account itself is not deleted:
-        signing in again starts a new, empty Quest Board account.
+        Deleting your account removes you from every campaign. What you said in recorded sessions stays in their transcripts. Quest Board doesn’t delete your sign-in account itself: signing in again starts a new, empty Quest Board account.
       </p>
       <Button size="lg" onClick={() => setOpen(true)}>
         Delete my account…
@@ -873,8 +871,7 @@ function DataSection({ displayName, campaigns }) {
           actions={<Button onClick={close}>Close</Button>}
         >
           <p>
-            An account that owns a campaign cannot be deleted, or the campaign would have
-            no owner. Hand it on first:
+            Quest Board can’t delete an account that owns a campaign, or the campaign would have no owner. Hand it on first:
           </p>
           <List>
             {blocked.map((c) => (
@@ -888,16 +885,16 @@ function DataSection({ displayName, campaigns }) {
                   <Link
                     className="btn btn--sm"
                     to={`/campaigns/${c.id}`}
-                    aria-label={`Go there — ${c.name}`}
+                    aria-label={`Go to ${c.name}`}
                   >
-                    Go there
+                    Open ownership settings
                   </Link>
                 }
               />
             ))}
           </List>
           <p className="form__hint">
-            A campaign in the bin has to be restored before it can be handed on.
+            Restore a campaign from the trash before you hand it on.
           </p>
         </Modal>
       ) : (
@@ -908,17 +905,17 @@ function DataSection({ displayName, campaigns }) {
           title="Delete your account?"
           consequence={
             phrase
-              ? `This takes you out of ${phrase} and cannot be undone.`
-              : "This cannot be undone."
+              ? `This takes you out of ${phrase} and can’t be undone.`
+              : "This can’t be undone."
           }
           typedName={displayName}
-          confirmLabel="Delete permanently"
+          confirmLabel="Delete my account"
           confirmVariant="danger"
           busy={run.busy}
           onConfirm={() => run.run()}
         >
           {failed && (
-            <Banner kind="warn" title="Your account was not deleted">
+            <Banner kind="warn" title="Quest Board couldn’t delete your account">
               Something went wrong on our side. Nothing has changed.
             </Banner>
           )}
@@ -960,7 +957,7 @@ export default function Profile() {
     <Doc className="qb qb-you" label={YOU} title={PROFILE}>
       {linked === "discord" && (
         <Banner kind="quiet" title="Discord linked">
-          The bot knows it is you now.
+          The bot knows it’s you now.
         </Banner>
       )}
 

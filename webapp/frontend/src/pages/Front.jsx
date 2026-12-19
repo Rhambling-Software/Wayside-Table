@@ -69,7 +69,7 @@ const GETS = [
   [
     "record",
     "A recording that knows who spoke",
-    "One track per person, transcribed on your own server or one you choose.",
+    "1 track per person, transcribed on your own server or one you choose.",
   ],
   [
     "lore",
@@ -84,7 +84,7 @@ const GETS = [
   [
     "lock",
     "Yours, on your server",
-    "Free software. What is kept and for how long is set by whoever runs it, and written down on the privacy page.",
+    "Free software. Whoever runs it decides what’s kept and for how long, and writes it down on the privacy page.",
   ],
   [
     "members",
@@ -123,7 +123,7 @@ function OnThisServer({ numbers }) {
     <section aria-label="On this server">
       <h2 className="label">On this server</h2>
       {running === 0 && played === 0 ? (
-        <p className="pub__small">The first campaign has not started yet.</p>
+        <p className="pub__small">The first campaign hasn’t started yet.</p>
       ) : (
         <div className="stats">
           <div className="stat">
@@ -190,7 +190,7 @@ function ThisServer({ site }) {
             Something to ask? Write to <a href={reach.href}>{reach.label}</a>.
           </>
         ) : (
-          "Whoever runs it has not said how to reach them yet."
+          "Whoever runs it hasn’t said how to reach them yet."
         )}{" "}
         Quest Board itself is <a href={PROJECT_URL}>free software</a>.
       </p>

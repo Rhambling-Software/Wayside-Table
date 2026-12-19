@@ -51,7 +51,7 @@ export default function PronounField({ id, label = "Pronouns", value, onChange, 
       )}
       {open && !disabled && (
         <fieldset className="stack-2">
-          <legend className="form__lab">Another set, in all five forms</legend>
+          <legend className="form__lab">Another set, in all 5 forms</legend>
           <span className="row-wrap">
             {FIVE_FORMS.map((f, i) => (
               <Field

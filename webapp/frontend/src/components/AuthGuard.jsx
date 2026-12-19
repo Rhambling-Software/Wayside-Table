@@ -16,7 +16,7 @@ export default function AuthGuard({ children }) {
   // server error is not a sign-out.
   if (loading) {
     return (
-      <LoadingScreen>{retrying ? "Quest Board can’t reach its server just now. Trying again…" : "Signing you in…"}</LoadingScreen>
+      <LoadingScreen>{retrying ? "Quest Board can’t reach its server. Trying again…" : "Signing you in…"}</LoadingScreen>
     );
   }
 

@@ -117,7 +117,7 @@ import { fetchPublicPolicies } from "../api/policies.js";
 
 const SECTION = settingsSection("recording");
 const LEAD =
-  "What the bot records, what gets made from it afterwards, and how long any of it is kept.";
+  "What the bot records, what gets made from it afterward, and how long any of it is kept.";
 
 const DAY_MS = 86_400_000;
 /** The app bar's `SEARCH_DEBOUNCE` (`shell/AppFrame.jsx`), for the same reason:
@@ -126,14 +126,11 @@ const PREVIEW_DEBOUNCE = 250;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-const WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-/** "three", "eleven" stays "11" — the drawing's counts are words up to ten. */
-const say = (n) => WORDS[n - 1] ?? String(n);
-const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const say = String;
 /** "Three sessions", "One session". */
-const sessionsWord = (n) => capital(`${say(n)} session${n === 1 ? "" : "s"}`);
+const sessionsWord = (n) => `${say(n)} session${n === 1 ? "" : "s"}`;
 /** "Three sessions’", "One session’s" — the possessive the drawing uses. */
-const sessionsOf = (n) => capital(`${say(n)} ${n === 1 ? "session’s" : "sessions’"}`);
+const sessionsOf = (n) => `${say(n)} ${n === 1 ? "session’s" : "sessions’"}`;
 
 /** How many sessions a confirmation names before it says "and N more". */
 const NAMED = 6;
@@ -182,15 +179,15 @@ export function retentionProposal(form) {
 
 /** How long this pair keeps audio, as a phrase following "keeps recordings". */
 export function describeAudio(mode, days) {
-  if (mode === "trash_after_approval") return "only until the summary is approved";
+  if (mode === "trash_after_approval") return "only until a GM approves the summary";
   if (mode === "retain_days") return plural(Number(days), "day");
-  return "for good";
+  return "forever";
 }
 
 /** The same for the words, following "keeps transcripts". */
 export function describeTranscripts(mode, months) {
   if (mode === "retain_months") return plural(Number(months), "month");
-  return "for good";
+  return "forever";
 }
 
 /**
@@ -304,7 +301,7 @@ function AudioRetention({ form, set, caps, fallback }) {
     // CA-073's fourth choice. Only where the instance sets no cap: offering
     // "keep it for good" under a cap would be offering something the server
     // is about to refuse.
-    ...(hasCap ? [] : [{ value: "retain_indefinitely", label: "Keep it" }]),
+    ...(hasCap ? [] : [{ value: "retain_indefinitely", label: "Keep forever" }]),
   ];
 
   const theirs = fallback ? describeAudio(fallback.audio_mode, fallback.audio_days) : null;
@@ -357,8 +354,8 @@ function AudioRetention({ form, set, caps, fallback }) {
           </>
         ) : (
           <b>It allows a campaign no longer than that</b>
-        )}{" "}
-        — an administrator can raise that.
+        )}
+        . An administrator can raise that.
       </>
     );
   } else {
@@ -402,7 +399,7 @@ function AudioRetention({ form, set, caps, fallback }) {
       <p className="form__hint">
         {hint}{" "}
         {form.audioMode === "retain_indefinitely" ? null : (
-          <>Audio that goes spends a week in a bin first, and you are told three days before it goes for good.</>
+          <>Quest Board moves audio to the trash for a week first, and tells you 3 days before it deletes it permanently.</>
         )}
       </p>
     </div>
@@ -423,7 +420,7 @@ function TranscriptRetention({ form, set, caps, fallback }) {
     { value: "", label: "The instance’s" },
     // The same rule as audio's "Keep it": keeping the words for good is
     // offered only where the instance allows it.
-    ...(hasCap ? [] : [{ value: "retain_indefinitely", label: "Keep them" }]),
+    ...(hasCap ? [] : [{ value: "retain_indefinitely", label: "Keep forever" }]),
     { value: "retain_months", label: "Keep for" },
   ];
 
@@ -465,7 +462,7 @@ function TranscriptRetention({ form, set, caps, fallback }) {
         ) : null}
         {state === "cap" ? (
           <>
-            <Icon name="warning" /> <b>{room} is as long as it allows</b> — an administrator can
+            <Icon name="warning" /> <b>{room} is as long as it allows</b>. An administrator can
             raise that.{" "}
           </>
         ) : hasCap ? (
@@ -475,8 +472,7 @@ function TranscriptRetention({ form, set, caps, fallback }) {
         ) : (
           <>It sets no limit on how long a campaign may keep its own.{" "}</>
         )}
-        A transcript that goes waits in a bin first, as audio does, and you are told three days
-        before it goes for good.
+        Quest Board moves a transcript to the trash first, as it does audio, and tells you 3 days before it deletes it permanently.
       </p>
     </div>
   );
@@ -514,7 +510,7 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
         ? `Keep transcripts for ${plural(Number(transcripts.quantity), "month")}?`
         : "Change how long transcripts are kept?"
       : binning
-        ? "Bin recordings once they are approved?"
+        ? "Trash recordings once they’re approved?"
         : days
           ? `Keep recordings for ${plural(Number(audio.days), "day")}?`
           : "Change how long recordings are kept?";
@@ -525,12 +521,12 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
     : transcripts
       ? months
         ? `Keep for ${plural(Number(transcripts.quantity), "month")}`
-        : "Save it"
+        : "Save the change"
       : binning
         ? "Bin them once approved"
         : days
           ? `Keep for ${plural(Number(audio.days), "day")}`
-          : "Save it";
+          : "Save the change";
   // "Older than that" only where there is a "that": a window. Binning on
   // success is said as what happens to the audio instead.
   const audioN = audio?.sessions.length ?? 0;
@@ -560,17 +556,15 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
               the only record of what was said. */}
           <p>
             <b>
-              Transcripts: {sessionsOf(trN).toLowerCase()} {trN === 1 ? "goes" : "go"} to the bin
-            </b>{" "}
-            — {namesOf(transcripts.sessions)}.
+              Transcripts: {sessionsOf(trN).toLowerCase()} {trN === 1 ? "goes" : "go"} to the trash
+            </b>
+            : {namesOf(transcripts.sessions)}.
           </p>
           <p>
             <b>Recordings: {sessionsOf(audioN).toLowerCase()} audio goes to the bin</b> as well.
           </p>
           <p>
-            Both stay in the bin {stay}, and you are told three days before they go for good. Until
-            then nobody can read or search a transcript in the bin, and a GM can restore it from
-            its session’s Review tab.
+            Both stay in the trash {stay}, and Quest Board tells you 3 days before it deletes them permanently. Until then nobody can read or search a transcript in the trash, and a GM can restore it from its session’s Review tab.
           </p>
         </>
       ) : transcripts ? (
@@ -579,27 +573,26 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
             <b>
               {sessionsWord(trN)} {trN === 1 ? "has a transcript" : "have transcripts"} older than
               that
-            </b>{" "}
-            — {namesOf(transcripts.sessions)}. {trN === 1 ? "It goes" : "They go"} to the bin the
+            </b>
+            : {namesOf(transcripts.sessions)}. {trN === 1 ? "It goes" : "They go"} to the trash the
             next time the nightly clean-up runs.
           </p>
           <p>
-            {trN === 1 ? "It stays" : "They stay"} in the bin {stay}, and you are told three days
-            before {trN === 1 ? "it goes" : "they go"} for good. Until then nobody can read or
+            {trN === 1 ? "It stays" : "They stay"} in the trash {stay}, and Quest Board tells you 3 days
+            before it deletes {trN === 1 ? "it" : "them"} permanently. Until then nobody can read or
             search {trN === 1 ? "it" : "them"}, and a GM can restore{" "}
-            {trN === 1 ? "it" : "one"} from its session’s Review tab. The summaries are not
-            touched.
+            {trN === 1 ? "it" : "one"} from its session’s Review tab. Quest Board doesn’t touch
+            the summaries.
           </p>
         </>
       ) : (
         <>
           <p>
-            <b>{audioHead}</b> — {namesOf(audio.sessions)}.{" "}
+            <b>{audioHead}</b>: {namesOf(audio.sessions)}.{" "}
             {days ? "It goes to the bin" : "It goes"} the next time the nightly clean-up runs.
           </p>
           <p>
-            It stays in the bin {stay}, and you are told three days before it goes for good. The
-            transcripts are not touched.
+            It stays in the trash {stay}, and Quest Board tells you 3 days before it deletes it permanently. Quest Board doesn’t touch the transcripts.
           </p>
         </>
       )}
@@ -608,7 +601,7 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
       {transcripts && (
         <div className="modal__take">
           <div>
-            <b>Take a copy first?</b>
+            <b>Export the campaign first?</b>
             <span className="form__hint">An export carries every transcript this campaign holds.</span>
           </div>
           <Button size="sm" busy={exporting.busy} onClick={() => exporting.run()}>
@@ -618,7 +611,7 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
       )}
       {exporting.failed && (
         <InlineError onRetry={exporting.retry}>
-          That export did not start. Nothing has been changed.
+          Quest Board couldn’t start the export. Nothing changed.
         </InlineError>
       )}
     </Modal>
@@ -685,7 +678,7 @@ function ProbeVerdict({ status }) {
   if (!status.ok) {
     return (
       <span className="bad qb-set__verdict" role="alert">
-        <Icon name="warning" /> {status.error || "It would not answer."}
+        <Icon name="warning" /> {status.error || "The provider didn’t answer."}
       </span>
     );
   }
@@ -706,7 +699,7 @@ function ProbeVerdict({ status }) {
     <span className="qb-set__verdict qb-set__gaps" role="status">
       <Icon name="warning" /> {head} ·{" "}
       <b>
-        {plural(gaps.length, "thing")} this campaign asks for it cannot do
+        {plural(gaps.length, "thing")} this campaign asks for it can’t do
       </b>
       <ul>
         {gaps.map((g) => (
@@ -778,7 +771,7 @@ function AiPanel({ campaignId, loaded, wasOff }) {
     } catch (e) {
       setProbe((p) => ({
         ...p,
-        [side]: { ok: false, error: plainError(e, "The test could not run — the server did not answer.") },
+        [side]: { ok: false, error: plainError(e, "Quest Board couldn’t run the test: the server didn’t answer.") },
       }));
     } finally {
       setTesting(null);
@@ -807,7 +800,7 @@ function AiPanel({ campaignId, loaded, wasOff }) {
                 setNoted(false);
               }}
             >
-              Got it
+              Hide this note
             </Button>
           }
         >
@@ -816,9 +809,7 @@ function AiPanel({ campaignId, loaded, wasOff }) {
       )}
 
       <p className="muted qb-set__say">
-        Leave these alone and this campaign uses the instance’s models. Fill them in and it uses
-        yours, and the bill is yours too. The two halves are separate: you can use your own
-        summariser with the instance’s transcriber.
+        Leave these alone and this campaign uses the instance’s models. Fill them in and it uses yours, and the bill is yours too. The 2 halves are separate: you can use your own summarizer with the instance’s transcriber.
       </p>
 
       {/* One form, two halves. They are saved together because the endpoint
@@ -836,7 +827,7 @@ function AiPanel({ campaignId, loaded, wasOff }) {
         </div>
         <div className="qb-set__aiform">
           <Field
-            label="Where the summariser runs"
+            label="Where the summarizer runs"
             type="url"
             value={form.llm_endpoint_url}
             placeholder="Using the instance’s"
@@ -845,13 +836,13 @@ function AiPanel({ campaignId, loaded, wasOff }) {
           />
           <FormTwo>
             <Field
-              label="Summariser model"
+              label="Summarizer model"
               value={form.llm_model}
               placeholder="Using the instance’s"
               onChange={(e) => set({ llm_model: e.target.value })}
             />
             <Select
-              label="Kind of summariser"
+              label="Kind of summarizer"
               value={form.llm_provider}
               onChange={(e) => set({ llm_provider: e.target.value })}
             >
@@ -864,18 +855,18 @@ function AiPanel({ campaignId, loaded, wasOff }) {
             </Select>
           </FormTwo>
           <Field
-            label="Summariser key"
+            label="Summarizer key"
             type="password"
             autoComplete="new-password"
             value={form.llm_api_key}
-            placeholder={keys.llm ? "A key is set — leave blank to keep it" : "No key set"}
+            placeholder={keys.llm ? "A key is set: leave blank to keep it" : "No key set"}
             onChange={(e) => set({ llm_api_key: e.target.value })}
             hint={
               <>
                 <Icon name="lock" />{" "}
                 {keys.llm
-                  ? "A key is set. It is never shown again, and nobody else can read it — not another member, not an administrator."
-                  : "Never shown again once saved."}
+                  ? "A key is set. Quest Board never shows it again, and nobody else can read it: not another member, not an administrator."
+                  : "Quest Board never shows it again once saved."}
               </>
             }
           />
@@ -887,12 +878,12 @@ function AiPanel({ campaignId, loaded, wasOff }) {
                 busy={busy}
                 onClick={() => save.run({ clear_llm_key: true, llm_api_key: "" })}
               >
-                Remove the key
+                Remove the summarizer key
               </Button>
             </div>
           )}
           <Field
-            label="How much the summariser can read at once"
+            label="How much the summarizer can read at once"
             type="number"
             min="0"
             inputMode="numeric"
@@ -902,8 +893,8 @@ function AiPanel({ campaignId, loaded, wasOff }) {
             hint={
               <>
                 Tokens. On llama.cpp this is <code>--ctx-size</code> divided by{" "}
-                <code>--parallel</code>, not <code>--ctx-size</code> itself — the commonest reason a
-                long session comes back cut short.
+                <code>--parallel</code>, not <code>--ctx-size</code> itself. That mistake is the most common reason a
+                long session comes back incomplete.
               </>
             }
           />
@@ -913,10 +904,10 @@ function AiPanel({ campaignId, loaded, wasOff }) {
               <Button
                 size="sm"
                 busy={testing === "llm"}
-                why={dirty ? "Save first — a test reads what is stored." : undefined}
+                why={dirty ? "Save first: a test reads what’s stored." : undefined}
                 onClick={() => test.run("llm")}
               >
-                Test it
+                Test the summarizer
               </Button>
               <ProbeVerdict status={probe.llm} />
             </div>
@@ -972,12 +963,12 @@ function AiPanel({ campaignId, loaded, wasOff }) {
             type="password"
             autoComplete="new-password"
             value={form.asr_api_key}
-            placeholder={keys.asr ? "A key is set — leave blank to keep it" : "No key set"}
+            placeholder={keys.asr ? "A key is set: leave blank to keep it" : "No key set"}
             onChange={(e) => set({ asr_api_key: e.target.value })}
             hint={
               <>
                 <Icon name="lock" />{" "}
-                {keys.asr ? "A key is set. It is never shown again." : "Never shown again once saved."}
+                {keys.asr ? "A key is set. Quest Board never shows it again." : "Quest Board never shows it again once saved."}
               </>
             }
           />
@@ -1000,7 +991,7 @@ function AiPanel({ campaignId, loaded, wasOff }) {
               <Button
                 size="sm"
                 busy={testing === "asr"}
-                why={dirty ? "Save first — a test reads what is stored." : undefined}
+                why={dirty ? "Save first: a test reads what’s stored." : undefined}
                 onClick={() => test.run("asr")}
               >
                 Test the transcriber
@@ -1014,12 +1005,12 @@ function AiPanel({ campaignId, loaded, wasOff }) {
       {/* CA-091. */}
       {failed && (
         <InlineError>
-          Not saved — {(save.error || clearBoth.error)?.message || "the server did not answer."}{" "}
-          Nothing was changed.
+          Quest Board couldn’t save the models: {(save.error || clearBoth.error)?.message || "the server didn’t answer."}{" "}
+          Nothing changed.
         </InlineError>
       )}
       {!failed && !dirty && (save.status === "done" || clearBoth.status === "done") && (
-        <Banner kind="quiet" title="Saved">
+        <Banner kind="quiet" title="Quest Board saved the models">
           The next session this campaign records uses these.
         </Banner>
       )}
@@ -1104,8 +1095,8 @@ function Models({ campaignId, ai, wasOff }) {
           </Button>
         </div>
         <p className="muted qb-set__say">
-          This campaign’s AI settings could not be read just now. <b>Anything set here is kept</b>{" "}
-          — the address, the model and the key are untouched — and this campaign goes on using
+          Quest Board couldn’t read this campaign’s AI settings. <b>Anything set here is kept</b>:{" "}
+          the address, the model and the key are untouched, and this campaign goes on using
           whatever is configured.
         </p>
       </Panel>
@@ -1133,7 +1124,7 @@ function Models({ campaignId, ai, wasOff }) {
         </p>
         <ul className="qb-set__kept">
           <StoredSide
-            label="Summariser"
+            label="Summarizer"
             endpoint={settings.llm_endpoint_url}
             model={settings.llm_model}
             keySet={settings.llm_api_key_set}
@@ -1326,7 +1317,7 @@ function AfterSession({ form, set, languages }) {
         />
         <Toggle
           label="Open the next session with “previously on”"
-          hint="Skipped until a session has been approved."
+          hint="Quest Board skips this until a GM approves a session."
           checked={form.previously}
           onChange={(previously) => set({ previously })}
         />
@@ -1346,8 +1337,7 @@ function AfterSession({ form, set, languages }) {
             onChange={(attendance) => set({ attendance })}
           />
           <p className="form__hint">
-            Worked out from who spoke. “Fill it in” never overwrites attendance you set
-            yourself.
+            Quest Board works it out from who spoke. “Fill it in” never overwrites attendance you set yourself.
           </p>
         </div>
 
@@ -1373,7 +1363,7 @@ function AfterSession({ form, set, languages }) {
             inputMode="numeric"
             value={form.quotes}
             onChange={(e) => set({ quotes: e.target.value })}
-            hint="Up to 20. Zero turns quotes off."
+            hint="Up to 20. 0 turns quotes off."
           />
         </FormTwo>
 
@@ -1515,8 +1505,8 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
         !shorter
           ? null
           : binning
-            ? "No approved recording is still being kept, so nothing goes."
-            : "Nothing this campaign holds is that old yet, so nothing goes.",
+            ? "No approved recording is still being kept, so nothing goes to the trash."
+            : "Nothing this campaign holds is that old yet, so nothing goes to the trash.",
       );
       await save.run();
       return;
@@ -1548,8 +1538,8 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
           <AfterSession form={form} set={set} languages={languages} />
         </SectionBoundary>
 
-        <SectionBoundary name="How long it is kept">
-          <Section title={<><Icon name="clock" /> How long it is kept</>}>
+        <SectionBoundary name="How long it’s kept">
+          <Section title={<><Icon name="clock" /> How long it’s kept</>}>
             <div className="qb-set__rows">
               <AudioRetention form={form} set={set} caps={caps} fallback={fallback} />
               <TranscriptRetention form={form} set={set} caps={caps} fallback={fallback} />
@@ -1559,8 +1549,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
               {refusal && <InlineError>{refusal}</InlineError>}
               {policies.failed && (
                 <p className="form__hint">
-                  <Icon name="warning" /> This server’s own retention could not be read just now,
-                  so the lines above name the limit but not what it keeps by default.
+                  <Icon name="warning" /> Quest Board couldn’t read this server’s own retention, so the lines above name the limit but not what it keeps by default.
                 </p>
               )}
             </div>
@@ -1569,25 +1558,23 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
 
         {save.failed && (
           <InlineError>
-            Not saved — {plainError(save.error, "the server did not answer.")} Your changes are
-            still here; try again.
+            Quest Board couldn’t save the recording settings: {plainError(…, "the server didn’t answer.")} Your changes are still here. Try again.
           </InlineError>
         )}
         {submit.failed && !save.failed && (
           <InlineError onRetry={submit.retry}>
-            Nothing has been changed — the server did not say what this would take, so it has not
-            been saved.
+            Nothing changed: the server didn’t say what this would take, so Quest Board didn’t save it.
           </InlineError>
         )}
         {save.status === "done" && !dirty && (
-          <Banner kind="quiet" title="Saved">
+          <Banner kind="quiet" title="Quest Board saved the recording settings">
             {nothingWent ?? "The next session this campaign records uses these."}
           </Banner>
         )}
 
         <FormActions>
           <Button type="submit" variant="primary" busy={submit.busy || save.busy}>
-            {submit.busy || save.busy ? "Saving…" : "Save"}
+            {submit.busy || save.busy ? "Saving…" : "Save recording settings"}
           </Button>
           <Button disabled={submit.busy || save.busy} onClick={() => setForm(start)}>
             Cancel

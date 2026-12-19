@@ -54,20 +54,20 @@ export default function AddToShelf({
   if (options.length === 0) {
     return (
       <p className="text-xs text-gray-500 dark:text-gray-600">
-        No upcoming session to add this to
+        No upcoming session to add this to.
         {campaignId ? (
           <>
-            {" — "}
+            {" "}
             <Link
               to={`/campaigns/${campaignId}`}
               className="text-indigo-400 transition hover:text-indigo-300"
             >
-              schedule one first
+              Schedule one first
             </Link>
             .
           </>
         ) : (
-          "; schedule one first."
+          " Schedule one first."
         )}
       </p>
     );
@@ -79,7 +79,7 @@ export default function AddToShelf({
     setStatus(null);
     try {
       await addShelfCard(sessionId, card);
-      setStatus({ kind: "ok", msg: "Added to the session's shelf." });
+      setStatus({ kind: "ok", msg: "Added to the session’s shelf." });
     } catch (e) {
       setStatus({ kind: "err", msg: e.message });
     } finally {

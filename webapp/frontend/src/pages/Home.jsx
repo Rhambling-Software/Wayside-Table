@@ -94,15 +94,15 @@ const FRESHLY_MADE = 60 * MINUTE;
  */
 const KINDS = {
   in_progress: { icon: "live", label: "Being played now", cta: "Join the table" },
-  vote: { icon: "vote", label: "Vote on a time", cta: "Vote" },
-  rsvp: { icon: "attendance", label: "Are you in?", cta: "Answer" },
-  approve_transcript: { icon: "recap", label: "A transcript to review", cta: "Review" },
-  wiki_suggestions: { icon: "suggestions", label: SUGGESTED_WIKI_UPDATES, cta: "Review" },
-  question_for_you: { icon: "discussions", label: "A question for you", cta: "Answer" },
-  question_for_party: { icon: "discussions", label: "A question for the party", cta: "Answer" },
-  rumours_to_decide: { icon: "quests", label: "Rumours to decide on", cta: "Decide" },
-  questions_waiting: { icon: "discussions", label: "Questions waiting", cta: "Answer" },
-  archive_one_shot: { icon: "shelf", label: "Archive it?", cta: "Archive" },
+  vote: { icon: "vote", label: "Vote on a time", cta: "Vote on a time" },
+  rsvp: { icon: "attendance", label: "Are you in?", cta: "Say if you’re in" },
+  approve_transcript: { icon: "recap", label: "A transcript to review", cta: "Review transcript" },
+  wiki_suggestions: { icon: "suggestions", label: SUGGESTED_WIKI_UPDATES, cta: "Review suggestions" },
+  question_for_you: { icon: "discussions", label: "A question for you", cta: "Answer question" },
+  question_for_party: { icon: "discussions", label: "A question for the party", cta: "Answer question" },
+  rumours_to_decide: { icon: "quests", label: "Rumors to decide on", cta: "Decide on rumors" },
+  questions_waiting: { icon: "discussions", label: "Questions waiting", cta: "Answer questions" },
+  archive_one_shot: { icon: "shelf", label: "Archive it?", cta: "Archive one-shot" },
 };
 
 /**
@@ -144,7 +144,7 @@ function needTitle(item, meta) {
   }
   // "2 rumours to decide on" (lane1b's words); "3 questions waiting".
   if (item.kind === "rumours_to_decide" && item.count) {
-    return `${item.count} ${item.count === 1 ? "rumour" : "rumours"} to decide on`;
+    return `${item.count} ${item.count === 1 ? "rumor" : "rumors"} to decide on`;
   }
   if (item.kind === "questions_waiting" && item.count) {
     return `${item.count} ${item.count === 1 ? "question" : "questions"} waiting`;
@@ -311,7 +311,7 @@ function StarWish({ prompt, many = false, onDone }) {
         label="Sign it with my name"
         checked={signed}
         onChange={setSigned}
-        hint={`Off, ${gm} cannot see whose they are.`}
+        hint={`Off, ${gm} can’t see whose they are.`}
       />
       {send.failed && (
         <InlineError onRetry={send.retry}>Your star and wish were not sent.</InlineError>
@@ -324,7 +324,7 @@ function StarWish({ prompt, many = false, onDone }) {
           why={star.trim() || wish.trim() ? undefined : "Write a line in one of the two."}
           onClick={() => send.run()}
         >
-          Send
+          Send star and wish
         </Button>
         <Button variant="ghost" size="sm" busy={dismiss.busy} onClick={() => dismiss.run()}>
           Not this time
@@ -366,21 +366,21 @@ function JoinForm({ onClose, onJoined, routed }) {
       {outcome?.outcome === "joined" && (
         <Banner
           kind="quiet"
-          title={`You are in ${outcome.campaign_name}`}
+          title={`You’re in ${outcome.campaign_name}`}
           actions={open(outcome.campaign_id)}
         >
           It is in your campaigns.
         </Banner>
       )}
       {outcome?.outcome === "requested" && (
-        <Banner kind="quiet" title={`Asked to join ${outcome.campaign_name}`}>
+        <Banner kind="quiet" title={`You asked to join ${outcome.campaign_name}`}>
           It appears here once its GM approves.
         </Banner>
       )}
       {outcome?.outcome === "already_member" && (
         <Banner
           kind="quiet"
-          title={`You are already in ${outcome.campaign_name}`}
+          title={`You’re already in ${outcome.campaign_name}`}
           actions={open(outcome.campaign_id)}
         >
           Nothing has changed.
@@ -415,7 +415,7 @@ function JoinForm({ onClose, onJoined, routed }) {
               why={code.trim() ? undefined : "Paste the link or code first."}
               onClick={() => join.run(code)}
             >
-              {join.busy ? "Joining…" : "Join"}
+{join.busy ? "Joining…" : "Join the campaign"}              {join.busy ? "Joining…" : "Join"}
             </Button>
             <Button variant="ghost" size="sm" onClick={onClose}>
               Cancel
@@ -547,7 +547,7 @@ function Campaign({ campaign, now, routed }) {
         ) : (
           <>
             <Button size="sm" {...routed(at)}>
-              Open
+              Open campaign
             </Button>
             {campaign.this_week?.vote ? (
               <Button
@@ -574,7 +574,7 @@ function Campaign({ campaign, now, routed }) {
 function binWhen(row, now) {
   const deleted = dayText(row.deleted_at);
   const left = row.purge_at ? gap(row.purge_at, now) : null;
-  return `Deleted ${deleted} · ${left ? `gone for good in ${left}` : "waiting for the next clear-out"}`;
+  return `Deleted ${deleted} · ${left ? `deleted permanently in ${left}` : "deleted permanently at the next cleanup"}`;
 }
 
 function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
@@ -592,7 +592,7 @@ function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
 
   const summary = [
     archived.length ? `${archived.length} archived` : null,
-    bin.length ? `${bin.length} in the bin` : null,
+    bin.length ? `${trash.length} in the trash` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -618,7 +618,7 @@ function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
                 actions={
                   <>
                     <Button size="sm" {...routed(`/campaigns/${c.id}`)}>
-                      Open
+                      Open campaign
                     </Button>
                     {c.can_unarchive && (
                       <Button
@@ -640,7 +640,7 @@ function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
 
       {bin.length > 0 && (
         <>
-          <h3>In the bin</h3>
+          <h3>In the trash</h3>
           <List>
             {bin.map((row) => (
               <ListRow
@@ -659,7 +659,7 @@ function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
                   ) : (
                     `Only ${row.owner_name ?? "its owner"}, the owner, can restore it`
                   )
-                }
+                }{work.busy && pending === row.id ? "Restoring…" : "Restore campaign"}
               />
             ))}
           </List>

@@ -588,7 +588,7 @@ function LiveClock({ since }) {
   return hms(now * 1000 - Date.parse(since));
 }
 
-const clock = (at) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const clock = (at) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 
 function minutesAgo(at) {
   const n = Math.max(1, Math.round((Date.now() - Date.parse(at)) / 60_000));
@@ -622,15 +622,15 @@ function liveBar(live) {
       state: "stale",
       meta: live.recording.last_heard_at
         ? `Last heard from the bot ${minutesAgo(live.recording.last_heard_at)} ago`
-        : "The bot has not been heard from in a while",
+        : "Quest Board hasn’t heard from the bot in a while",
     };
   }
   return {
     ...props,
     state: "playing",
     meta: session.started_at
-      ? `In progress since ${clock(session.started_at)} — start the bot from the table`
-      : "In progress — start the bot from the table",
+      ? `In progress since ${clock(session.started_at)}. Start the bot from the table`
+      : "In progress. Start the bot from the table",
   };
 }
 
@@ -940,7 +940,7 @@ export default function AppFrame() {
           role="alert"
           className="qb fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md bg-red-700 px-4 py-2 text-sm text-white shadow-lg"
         >
-          You are still signed in. Try again.
+          Quest Board couldn’t sign you out. Try again.
         </p>
       )}
 

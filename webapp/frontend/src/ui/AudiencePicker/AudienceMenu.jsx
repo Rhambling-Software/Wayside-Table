@@ -49,13 +49,13 @@ function choicesFor({ gm, roster, byChars }) {
   const outside = roster?.outsideParty ?? [];
   const partyHere =
     outside.length > 0 && outside.length <= 3
-      ? ` Here that is everyone but ${outside.length === 1 ? outside[0] : `${outside.slice(0, -1).join(", ")} and ${outside[outside.length - 1]}`}.`
+      ? ` Here that’s everyone but {names}.`
       : "";
   const total = roster?.total ?? 0;
   const me = roster?.me?.user_id ?? null;
   const gms = roster?.gms ?? [];
   return [
-    ["table", "Everyone at the table", total > 1 ? `All ${count(total)} of you.` : "Everyone in this campaign."],
+    ["table", "Everyone at the table", total > 1 ? `All ${total} of you.` : "Everyone in this campaign."],
     ["party", "The party", `Whoever plays one of the party’s characters.${partyHere}`],
     gm
       ? null
@@ -289,7 +289,7 @@ export function AudienceMenu({
                 </ul>
               ) : (
                 <p className="faint audmenu__none">
-                  {byChars ? "Nobody is playing a character yet." : "There is nobody else to choose yet."}
+                  {byChars ? "Nobody is playing a character yet." : "There’s nobody else to choose yet."}
                 </p>
               )}
             </fieldset>

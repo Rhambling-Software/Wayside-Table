@@ -108,7 +108,7 @@ function CopyButton({ value, label = "Copy link" }) {
       onClick={copy}
       className="shrink-0 rounded border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
     >
-      {copied ? "Copied!" : label}
+      {copied ? "Link copied" : label}
     </button>
   );
 }
@@ -151,7 +151,7 @@ function InviteRow({ invite, onRevoke, busy }) {
           disabled={busy}
           className={`${buttonClass} text-gray-600 dark:text-gray-400`}
         >
-          {live ? "Revoke" : "Remove"}
+          {live ? "Revoke link" : "Remove link"}
         </button>
       </div>
     </li>
@@ -266,7 +266,7 @@ export default function InvitePanel({
     async (invite) => {
       if (
         invite.is_live &&
-        !confirm("Revoke this invite link? Anyone who hasn't used it yet won't be able to.")
+        !confirm("Revoke this invite link? Anyone who hasn’t used it yet can’t join with it, and this can’t be undone.")
       ) {
         return;
       }
@@ -373,7 +373,7 @@ export default function InvitePanel({
         <NewInviteForm onCreate={create} onCancel={() => setShowForm(false)} busy={busy} />
       ) : (
         <button type="button" onClick={() => setShowForm(true)} className={buttonClass}>
-          New invite link
+          Create an invite link
         </button>
       )}
 

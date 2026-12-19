@@ -116,7 +116,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     expect(screen.getByText("Archive, export & delete")).toBeInTheDocument();
     expect(screen.queryByText("General")).toBeNull();
     expect(screen.queryByText("Content packs")).toBeNull();
-    expect(screen.getByText(/Two sections\./)).toBeInTheDocument();
+    expect(screen.getByText(/2 sections\./)).toBeInTheDocument();
   });
 });
 

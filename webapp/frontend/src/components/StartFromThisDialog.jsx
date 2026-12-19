@@ -38,7 +38,7 @@ function sayWhy(error, mode) {
   }
   if (error?.status === 403) return "Only a GM of this campaign can do this.";
   if (typeof error?.message === "string" && error.fromJob) return error.message;
-  return mode === "clone" ? "The campaign was not started. Nothing was changed." : "The file was not made.";
+  return mode === "clone" ? "Quest Board didn’t start the campaign and changed nothing. Try again." : "Quest Board didn’t make the file. Try again.";
 }
 
 export function StartFromThisDialog({ open, onClose, campaign, mode }) {
@@ -180,7 +180,7 @@ export function StartFromThisDialog({ open, onClose, campaign, mode }) {
     <>
       <Button onClick={onClose}>{working && clone ? "Close" : "Cancel"}</Button>
       <Button variant="primary" busy={working} onClick={go} why={why}>
-        {phase === "saving" ? "Making it…" : working ? "Starting…" : clone ? "Start the campaign" : "Save the file"}
+        {phase === "saving" ? "Making the file…" : working ? "Starting…" : clone ? "Start the campaign" : "Save the file"}
       </Button>
     </>
   );
@@ -188,7 +188,7 @@ export function StartFromThisDialog({ open, onClose, campaign, mode }) {
   return (
     <Modal open={open} onClose={onClose} title={title} actions={actions} stickyFoot className="qb-start">
       {!setup && !loadFailed && <Busy>Loading the choices…</Busy>}
-      {loadFailed && <InlineError>The choices could not be loaded. Close this and try again.</InlineError>}
+      {loadFailed && <InlineError>Quest Board couldn’t load the choices. Close this and try again.</InlineError>}
       {setup && (
         <div className="qb-start__body">
           {clone && (

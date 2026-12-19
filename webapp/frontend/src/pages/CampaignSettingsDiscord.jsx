@@ -112,7 +112,7 @@ export function channelIdError(value) {
 export function guildIdError(value) {
   const v = (value ?? "").trim();
   if (v === "" || /^\d+$/.test(v)) return null;
-  return "A server ID is digits and nothing else — not the server’s name.";
+  return "A server ID is digits and nothing else, not the server’s name.";
 }
 
 /* ── The values, in and out ───────────────────────────────────────────────── */
@@ -154,7 +154,7 @@ function PickerSelect({ label, value, onChange, list, noneLabel, hint, gone }) {
   const options = [
     ...(noneLabel ? [{ value: "", label: noneLabel }] : []),
     ...list.map((o) => ({ value: o.id, label: o.label })),
-    ...(value && !known ? [{ value, label: `Can’t see it any more (${value})` }] : []),
+    ...(value && !known ? [{ value, label: `Can’t see it anymore (${value})` }] : []),
   ];
   return (
     <Select
@@ -165,7 +165,7 @@ function PickerSelect({ label, value, onChange, list, noneLabel, hint, gone }) {
       hint={value && !known ? undefined : hint}
       error={
         value && !known
-          ? `The bot can’t see that ${gone} any more, so it isn’t being used. Choose another, or give the Quest Board role access to it again.`
+          ? `The bot can’t see that ${gone} anymore, so it isn’t being used. Choose another, or give the Quest Board role access to it again.`
           : undefined
       }
     />
@@ -189,13 +189,13 @@ function Verdict({ state, busy }) {
   if (state.ok) {
     return (
       <span className="faint qb-set__verdict">
-        <Icon name="good" /> Sent — check the channel you pointed it at.
+        <Icon name="good" /> Quest Board sent the test. Check the channel you chose.
       </span>
     );
   }
   return (
     <span className="bad qb-set__verdict" role="alert">
-      <Icon name="warning" /> {state.error || "Discord would not take it."}
+      <Icon name="warning" /> {state.error || "Discord didn’t accept the test."}
     </span>
   );
 }
@@ -319,9 +319,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
           D67 means nothing anywhere is going to cover for it. */}
       {!willHaveServer && !willHaveHook && (
         <Banner kind="warn" title="Nothing is posted anywhere" className="qb-set__lead">
-          This campaign has no Discord server and no webhook of its own, so its reminders, recaps
-          and votes go nowhere. There is no server-wide fallback: an instance’s Discord settings
-          never post for a campaign.
+          This campaign has no Discord server and no webhook of its own, so its reminders, recaps and votes go nowhere. There’s no server-wide fallback: an instance’s Discord settings never post for a campaign.
         </Banner>
       )}
 
@@ -338,7 +336,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
         )}
         {guilds.failed && (
           <InlineError onRetry={guilds.retry}>
-            Could not get your server list from the bot. Type the IDs below, or try again.
+            Quest Board couldn’t get your server list from the bot. Type the IDs below, or try again.
           </InlineError>
         )}
         {linked && guildList.length === 0 && !guilds.busy && (
@@ -361,7 +359,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
               value={form.guild}
               onChange={(e) => set({ guild: e.target.value })}
               list={guildList}
-              noneLabel="None — post by webhook only"
+              noneLabel="None (post by webhook only)"
               hint="Your own Discord servers that the bot is in. The recording bot joins voice channels here."
               gone="server"
             />
@@ -375,7 +373,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
           <Field
             label="Server"
             value={form.guild}
-            placeholder="None — post by webhook only"
+            placeholder="None (post by webhook only)"
             inputMode="numeric"
             onChange={(e) => set({ guild: e.target.value })}
             error={guildErr}
@@ -415,7 +413,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
           </div>
         ) : showPicker && guildKnown && channels.failed ? (
           <InlineError onRetry={channels.retry}>
-            Could not get that server’s channels from the bot. Type the ID below, or try again.
+            Quest Board couldn’t get that server’s channels from the bot. Type the ID below, or try again.
           </InlineError>
         ) : channelsReady ? (
           <PickerSelect
@@ -443,8 +441,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
             hint={
               chanErr ? undefined : (
                 <>
-                  Turn on Developer Mode in Discord, right-click the channel, and Copy Channel ID. It
-                  is 17 to 20 digits and nothing else.
+                  Turn on Developer Mode in Discord, right-click the channel, and Copy Channel ID. It’s 17 to 20 digits and nothing else.
                 </>
               )
             }
@@ -457,7 +454,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
               chanErr
                 ? "Fix the channel ID first."
                 : form.channel.trim() === ""
-                  ? "There is no channel to send to yet."
+                  ? "There’s no channel to send to yet."
                   : undefined
             }
             onClick={() => test.run("channel")}
@@ -507,7 +504,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
             <>
               Webhook{" "}
               <span className="faint qb-set__opt">
-                · optional, and only if you are not using the bot
+                · optional, and only if you aren’t using the bot
               </span>
             </>
           }
@@ -518,7 +515,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
             form.removeHook
               ? "Removed when you save"
               : hookSet
-                ? "A webhook is set — leave blank to keep it"
+                ? "A webhook is set: leave blank to keep it"
                 : "No webhook"
           }
           onChange={(e) => {
@@ -527,8 +524,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
           }}
           hint={
             <>
-              <Icon name="lock" /> A webhook is a key: anyone holding it can post to your channel as
-              Quest Board. It is not shown again once saved, and only you can see that one is set.
+              <Icon name="lock" /> Anyone with the webhook can post to your channel as Quest Board. Quest Board doesn’t show it again once saved, and only you can see that one is set.
             </>
           }
         />
@@ -539,12 +535,12 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
               form.removeHook
                 ? "This webhook is being removed."
                 : !willHaveHook
-                  ? "There is no webhook to test yet."
+                  ? "There’s no webhook to test yet."
                   : undefined
             }
             onClick={() => test.run("webhook")}
           >
-            Test it
+            Test the webhook
           </Button>
           {(hookSet || form.webhook.trim() !== "") && (
             <Button
@@ -555,7 +551,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
                 setVerdict((v) => ({ ...v, webhook: null }));
               }}
             >
-              {form.removeHook ? "Keep it" : "Remove it"}
+              {form.removeHook ? "Keep the webhook" : "Remove the webhook"}
             </Button>
           )}
           <Verdict state={verdict.webhook} busy={testing === "webhook"} />
@@ -570,30 +566,29 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
             label="Post when someone votes on a time"
           />
           <p className="form__hint">
-            “Every vote” is five posts for a five-person table. Most groups want the last one.
+            “Every vote” is 5 posts for a 5-person table. Most groups want the last one.
           </p>
         </div>
 
         {test.failed && (
           <InlineError onRetry={test.retry}>
-            That test did not run: the server did not answer.
+            Quest Board couldn’t run that test: the server didn’t answer.
           </InlineError>
         )}
         {save.failed && (
           <InlineError>
-            Not saved — {plainError(save.error, "the server did not answer.")} Your changes are still
-            here; try again.
+            Quest Board couldn’t save the Discord settings: {plainError(…, "the server didn’t answer.")} Your changes are still here. Try again.
           </InlineError>
         )}
         {save.status === "done" && !dirty && (
-          <Banner kind="quiet" title="Saved">
+          <Banner kind="quiet" title="Quest Board saved the Discord settings">
             The next reminder this campaign sends goes here.
           </Banner>
         )}
 
         <FormActions>
           <Button type="submit" variant="primary" busy={save.busy}>
-            {save.busy ? "Saving…" : "Save"}
+            {save.busy ? "Saving…" : "Save Discord settings"}
           </Button>
           <Button disabled={save.busy} onClick={() => setForm(start)}>
             Cancel
