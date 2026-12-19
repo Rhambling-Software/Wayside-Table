@@ -277,7 +277,7 @@ describe("JoinCampaign", () => {
     await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
     const said = await screen.findByRole("alert");
-    expect(said).toHaveTextContent("That did not go through.");
+    expect(said).toHaveTextContent("Quest Board couldn’t update the session.");
     expect(said).toHaveTextContent("This invite link is no longer valid.");
     expect(said).toHaveTextContent("Nothing has changed");
     expect(screen.getByRole("button", { name: "Join the campaign" })).toBeEnabled();
@@ -295,7 +295,7 @@ describe("JoinCampaign", () => {
     await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "That did not go through: the server did not answer. Nothing has changed — try again.",
+      "Quest Board couldn’t update the session: the server didn’t answer. Nothing has changed — try again.",
     );
   });
 

@@ -64,7 +64,7 @@ describe("at risk", () => {
     expect(atRiskTitle(detail, true)).toBe("At risk — below the four you set");
     expect(atRiskTitle(detail, false)).toBe("At risk — below the four this campaign needs");
     expect(atRiskBody(rsvpsFrom({ "u-priya": "yes" }))).toBe(
-      "One has said yes. Nothing has been cancelled and nobody has to do anything.",
+      "1 has said yes. Nothing has been canceled and nobody has to do anything.",
     );
     expect(atRiskBody(rsvpsFrom({}))).toMatch(/^Nobody has said yes yet\./);
   });
@@ -80,7 +80,7 @@ describe("just confirmed (D50)", () => {
     const roster = rsvpsFrom({ "u-dana": "yes", "u-priya": "yes", "u-tomas": "no" }, "2026-09-15T00:00:00Z");
     expect(carriedOver(fromPencilled, roster, NOW)).toBe(2);
     expect(carriedWords(2)).toBe(
-      "The two answers you had while it was pencilled in carry over. Everyone else is asked now.",
+      "The two answers you had while it was penciled in carry over. Everyone else is asked now.",
     );
   });
 

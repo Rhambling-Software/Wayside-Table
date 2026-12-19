@@ -1,6 +1,6 @@
 /**
  * Moving a table note (#811, #730): the one way, shared by the Sessions list
- * and a cancelled session's page.
+ * and a canceled session's page.
  */
 
 import { moveTableNote } from "./moveNotes.js";

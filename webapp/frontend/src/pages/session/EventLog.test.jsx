@@ -56,7 +56,7 @@ it("marks the GM's struck moment and does not count it", async () => {
   expect(within(log).getByText("struck by you · only you see it")).toBeInTheDocument();
 });
 
-it("draws nothing when the log would not load", async () => {
+it("draws nothing when the log wouldn’t load", async () => {
   sessionsApi.fetchSessionEventLog.mockRejectedValue(new Error("down"));
   const { container } = render(<EventLog session={playedSession()} />);
   await waitFor(() => expect(sessionsApi.fetchSessionEventLog).toHaveBeenCalled());

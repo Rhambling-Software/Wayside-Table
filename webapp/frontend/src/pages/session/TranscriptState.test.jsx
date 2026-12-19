@@ -33,7 +33,7 @@ it("says still working as a busy line with how long it usually takes", () => {
         icon: null,
         title: "Still working",
         busy: {
-          text: "Transcribing and summarising",
+          text: "Transcribing and summarizing",
           since: Date.now() - 6 * 60_000 - 20_000,
           usually: "usually two to five minutes",
         },
@@ -42,7 +42,7 @@ it("says still working as a busy line with how long it usually takes", () => {
     />,
   );
   const busy = screen.getByRole("status");
-  expect(busy).toHaveTextContent("Transcribing and summarising");
+  expect(busy).toHaveTextContent("Transcribing and summarizing");
   expect(busy).toHaveTextContent("6:20");
   expect(busy).toHaveTextContent("usually two to five minutes");
   expect(screen.getByText("You can leave this page.")).toBeInTheDocument();

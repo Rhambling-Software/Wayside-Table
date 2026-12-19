@@ -25,13 +25,13 @@ it("heads a titled session by its title, and says what it is about", () => {
   render(
     <SessionHead
       session={{ number: 14, title: "The Coast Road", description: "Bring the ledger." }}
-      chip={{ kind: "warn", word: "Pencilled in" }}
+      chip={{ kind: "warn", word: "Penciled in" }}
     />,
   );
   expect(screen.getByRole("heading", { level: 1, name: "The Coast Road" })).toBeInTheDocument();
   expect(screen.getByText("Session 14")).toBeInTheDocument();
   expect(screen.getByText("Bring the ledger.")).toBeInTheDocument();
-  expect(screen.getByText("Pencilled in")).toBeInTheDocument();
+  expect(screen.getByText("Penciled in")).toBeInTheDocument();
 });
 
 it("opens Manage as a menu, and runs what is chosen", async () => {

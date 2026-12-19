@@ -76,7 +76,7 @@ it("says everyone else's answers in words, and silence as not answered", () => {
 it("scores each time in points, and says what a point is", () => {
   draw();
   expect(heads()[0]).toHaveTextContent("7 pts");
-  expect(within(heads()[0]).getByTitle("two for a yes, one for a maybe")).toHaveTextContent("pts");
+  expect(within(heads()[0]).getByTitle("2 for a yes, 1 for a maybe")).toHaveTextContent("pts");
 });
 
 it("stars the time ahead so far, and says so in words", () => {

@@ -119,7 +119,7 @@ describe("while it records", () => {
   it("says nothing has been heard when nobody has spoken (SE-038)", async () => {
     sessionsApi.fetchRecordingLive.mockResolvedValue({ ...LIVE, speakers: [], uncaptured_members: [] });
     renderPanel();
-    expect(await screen.findByText("No audio captured yet — waiting for speakers.")).toBeInTheDocument();
+    expect(await screen.findByText("No audio captured yet. The bot is waiting for speakers.")).toBeInTheDocument();
   });
 
   it("names a track falling behind (SE-035)", async () => {
@@ -143,8 +143,8 @@ describe("while it records", () => {
     await act(async () => {
       eventSources[0].onerror();
     });
-    expect(await screen.findByText("Connection lost — retrying")).toBeInTheDocument();
-    expect(screen.getByText(/Showing the last reading, from under a minute ago/)).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board lost the connection and is retrying")).toBeInTheDocument();
+    expect(screen.getByText(/Showing the last reading, from less than 1 minute ago/)).toBeInTheDocument();
     // Still recording, as far as anyone knows.
     expect(screen.getByText("Recording")).toBeInTheDocument();
   });
@@ -152,7 +152,7 @@ describe("while it records", () => {
   it("warns when nobody could be told the recording had started (D171)", async () => {
     sessionsApi.fetchRecordingLive.mockResolvedValue({ ...LIVE, announced_in: null });
     renderPanel();
-    expect(await screen.findByText("Recording — but I couldn’t post the announcement.")).toBeInTheDocument();
+    expect(await screen.findByText("Recording, but the bot couldn’t post the announcement")).toBeInTheDocument();
     expect(screen.getByText("Tell the table it’s being recorded.")).toBeInTheDocument();
   });
 
@@ -253,7 +253,7 @@ describe("before it starts", () => {
     );
     renderPanel();
     await userEvent.click(await screen.findByRole("button", { name: /Start recording/ }));
-    expect(await screen.findByText("Recording did not start")).toBeInTheDocument();
+    expect(await screen.findByText("The bot didn’t start recording")).toBeInTheDocument();
     expect(screen.getByText("Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT.")).toBeInTheDocument();
     // A refusal is not something another press would change.
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
@@ -264,7 +264,7 @@ describe("before it starts", () => {
     sessionsApi.startRecording.mockRejectedValue(new ApiError("Could not reach the bot: timed out", 503));
     renderPanel();
     await userEvent.click(await screen.findByRole("button", { name: /Start recording/ }));
-    expect(await screen.findByText("The bot did not answer. Nothing is being recorded.")).toBeInTheDocument();
+    expect(await screen.findByText("The bot didn’t answer. Nothing is being recorded.")).toBeInTheDocument();
     sessionsApi.startRecording.mockResolvedValue({ started: true });
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(sessionsApi.startRecording).toHaveBeenCalledTimes(2));
@@ -279,7 +279,7 @@ describe("before it starts", () => {
     });
     renderPanel({ session: { ...SESSION, status: "confirmed", confirmed_time: new Date().toISOString() } });
     expect(await screen.findByText("The bot is recording Session 9 for Tomás’s campaign")).toBeInTheDocument();
-    expect(screen.getByText("It can only record one at a time.")).toBeInTheDocument();
+    expect(screen.getByText("The bot can record only 1 session at a time.")).toBeInTheDocument();
     expect(screen.getByText("Not recording")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Start recording/ })).toBeDisabled();
   });
@@ -288,7 +288,7 @@ describe("before it starts", () => {
     sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
     campaignsApi.fetchCampaign.mockResolvedValue({ ...CAMPAIGN, guild_id: null });
     renderPanel();
-    expect(await screen.findByText("No Discord server is set up for this campaign.")).toBeInTheDocument();
+    expect(await screen.findByText("This campaign has no Discord server set up.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Start recording/ })).toBeDisabled();
     expect(screen.queryByText(/Join a voice channel/)).not.toBeInTheDocument();
   });

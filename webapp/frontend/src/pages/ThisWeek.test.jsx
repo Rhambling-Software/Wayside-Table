@@ -1,6 +1,6 @@
 /**
  * This week (CAMP-1). Every state the page has to survive, including the three
- * that are easiest to skip: the recap that would not load, the campaign that
+ * that are easiest to skip: the recap that wouldn’t load, the campaign that
  * has nothing scheduled, and the campaign that has been put away.
  *
  * The fiction is the prototype's: Dana Whitlock runs The Amberwake Accord;
@@ -319,7 +319,7 @@ describe("This week · when", () => {
     expect(screen.getAllByText(/no title yet/i)).toHaveLength(1);
     expect(screen.getByText("No title yet")).toBeInTheDocument();
     expect(screen.getByText("4 ideas are waiting")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Name it" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Name the session" })).toHaveAttribute(
       "href",
       "/sessions/s-14",
     );
@@ -473,7 +473,7 @@ describe("This week · remind who hasn't answered", () => {
 
     expect(
       await screen.findByText(
-        "None of them has linked Discord, so they were reminded in Quest Board.",
+        "None of them has linked Discord, so Quest Board reminded them in the app.",
       ),
     ).toBeInTheDocument();
   });
@@ -557,7 +557,7 @@ describe("This week · answering", () => {
 
     await user.click(await screen.findByRole("button", { name: "Maybe" }));
 
-    expect(await screen.findByText("That did not save")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t save your answer")).toBeInTheDocument();
     expect(screen.getByText(/It still says what it said before\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
@@ -634,14 +634,14 @@ describe("This week · previously on", () => {
     );
   });
 
-  it("says so, with a retry, when it would not load — and the page carries on", async () => {
+  it("says so, with a retry, when it wouldn’t load — and the page carries on", async () => {
     shelfApi.fetchShelfColdOpen.mockRejectedValue(new Error("network down"));
     renderPage();
 
-    expect(await screen.findByText("Last time’s recap would not load")).toBeInTheDocument();
+    expect(await screen.findByText("Last time’s recap wouldn’t load")).toBeInTheDocument();
     expect(screen.getByText("The rest of this page is fine.")).toBeInTheDocument();
     // No Hide on a failure: hiding an error is not hiding the recap.
-    expect(screen.queryByRole("button", { name: "Hide this" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide the recap" })).not.toBeInTheDocument();
     expect(screen.getByText("4 of 5 players have answered.")).toBeInTheDocument();
   });
 
@@ -661,7 +661,7 @@ describe("This week · previously on", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Hide this" }));
+    await user.click(await screen.findByRole("button", { name: "Hide the recap" }));
 
     expect(screen.queryByRole("heading", { name: /Previously on/ })).not.toBeInTheDocument();
     expect(localStorage.getItem("qb:thisweek:recapHidden:s-13")).toBe("1");
@@ -677,7 +677,7 @@ describe("This week · the doing", () => {
 
     const prep = (await screen.findByText("Prep sheet in progress")).closest("li");
     expect(prep).toHaveTextContent("beat notes written · 3 generated · 5 cards on the shelf");
-    expect(within(prep).getByRole("link", { name: "Continue" })).toHaveAttribute(
+    expect(within(prep).getByRole("link", { name: "Continue prep" })).toHaveAttribute(
       "href",
       "/sessions/s-14/prep",
     );
@@ -706,7 +706,7 @@ describe("This week · the doing", () => {
 
     const prep = (await screen.findByText("Nothing prepped yet")).closest("li");
     expect(prep).toHaveTextContent("The sheet is empty");
-    expect(within(prep).getByRole("link", { name: "Start" })).toBeInTheDocument();
+    expect(within(prep).getByRole("link", { name: "Start prep" })).toBeInTheDocument();
   });
 
   it("counts down beside the chip rather than under the time", async () => {
@@ -736,7 +736,7 @@ describe("This week · the doing", () => {
 
     await screen.findByText("4 of 5 players have answered.");
     expect(screen.queryByText("Prep sheet in progress")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Name it" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Name the session" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Change the time" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /prep/i })).not.toBeInTheDocument();
     // Everything else is the same page, which is the point.
@@ -883,10 +883,10 @@ describe("This week · nothing scheduled", () => {
     expect(
       await screen.findByRole("heading", { name: "Nothing scheduled yet", level: 1 }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /Getting this campaign going/ })).toHaveTextContent(
+    expect(screen.getByRole("heading", { name: /Setting up this campaign/ })).toHaveTextContent(
       "4 left",
     );
-    expect(screen.getByRole("link", { name: "Set timezone" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Set the time zone" })).toHaveAttribute(
       "href",
       "/campaigns/campaign-1/settings/general",
     );
@@ -917,10 +917,10 @@ describe("This week · nothing scheduled", () => {
 
     // The zone and Discord are set on the fixture; two of the four remain.
     expect(
-      await screen.findByRole("heading", { name: /Getting this campaign going/ }),
+      await screen.findByRole("heading", { name: /Setting up this campaign/ }),
     ).toHaveTextContent("2 left");
-    expect(screen.queryByRole("link", { name: "Set timezone" })).not.toBeInTheDocument();
-    expect(screen.getAllByText("Done")).toHaveLength(2);
+    expect(screen.queryByRole("link", { name: "Set the time zone" })).not.toBeInTheDocument();
+    expect(screen.getAllByText("Close")).toHaveLength(2);
   });
 
   it("goes when it is hidden, and stays gone", async () => {
@@ -928,10 +928,10 @@ describe("This week · nothing scheduled", () => {
     fresh();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Hide this" }));
+    await user.click(await screen.findByRole("button", { name: "Hide the recap" }));
 
     expect(
-      screen.queryByRole("heading", { name: /Getting this campaign going/ }),
+      screen.queryByRole("heading", { name: /Setting up this campaign/ }),
     ).not.toBeInTheDocument();
     expect(localStorage.getItem("qb:firstRunDismissed:campaign-1")).toBe("1");
     // The page says what it will become either way.
@@ -945,7 +945,7 @@ describe("This week · nothing scheduled", () => {
 
     await screen.findByRole("heading", { name: "Nothing scheduled yet", level: 1 });
     expect(
-      screen.queryByRole("heading", { name: /Getting this campaign going/ }),
+      screen.queryByRole("heading", { name: /Setting up this campaign/ }),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /New session/ })).not.toBeInTheDocument();
   });
@@ -972,7 +972,7 @@ describe("This week · an archived campaign", () => {
     // Nothing to answer, nothing to prep, no checklist.
     expect(screen.queryByRole("heading", { name: "Are you in?" })).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: /Getting this campaign going/ }),
+      screen.queryByRole("heading", { name: /Setting up this campaign/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -1006,7 +1006,7 @@ describe("This week · when it will not load", () => {
     campaignsApi.fetchThisWeek.mockRejectedValue(new Error("network down"));
     renderPage();
 
-    expect(await screen.findByText("This campaign could not be loaded")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load this campaign")).toBeInTheDocument();
     expect(screen.getByText("Nothing in it has changed.")).toBeInTheDocument();
 
     campaignsApi.fetchThisWeek.mockResolvedValue(week());
@@ -1036,7 +1036,7 @@ describe("This week · when it will not load", () => {
     );
     renderPage();
 
-    expect(await screen.findByText("Discord is not receiving notices")).toBeInTheDocument();
+    expect(await screen.findByText("Discord isn’t receiving notices")).toBeInTheDocument();
     expect(screen.getByText("Unknown channel.")).toBeInTheDocument();
   });
 });
@@ -1075,8 +1075,8 @@ describe("This week - an ownership offer addressed to you", () => {
       await screen.findByText("Dana Whitlock has offered you this campaign"),
     ).toBeInTheDocument();
 
-    const accept = screen.getByRole("button", { name: "Accept" });
-    expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument();
+    const accept = screen.getByRole("button", { name: "Accept the campaign" });
+    expect(screen.getByRole("button", { name: "Decline the campaign" })).toBeInTheDocument();
     await userEvent.click(accept);
 
     await waitFor(() => expect(campaignsApi.acceptOwnershipOffer).toHaveBeenCalledWith("campaign-1"));
@@ -1088,7 +1088,7 @@ describe("This week - an ownership offer addressed to you", () => {
     campaignsApi.declineOwnershipOffer.mockResolvedValue(undefined);
     renderPage();
 
-    const decline = await screen.findByRole("button", { name: "Decline" });
+    const decline = await screen.findByRole("button", { name: "Decline the campaign" });
     await userEvent.click(decline);
 
     await waitFor(() =>

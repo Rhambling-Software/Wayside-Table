@@ -87,7 +87,7 @@ beforeEach(() => {
 it("heads it by number and title, says it is cancelled, and when it would have been", async () => {
   renderPage();
   const h1 = await screen.findByRole("heading", { level: 1, name: "A Civil Matter" });
-  expect(h1.parentElement).toHaveTextContent("Cancelled");
+  expect(h1.parentElement).toHaveTextContent("Canceled");
   expect(screen.getByText("Session 9")).toBeInTheDocument();
   expect(screen.getByText(/^Would have been Monday/)).toHaveTextContent(/8:00\s?PM \S+\.$/);
 });
@@ -127,7 +127,7 @@ it("words its parts from whatever is known", () => {
     "Cancelled by Dana.",
   );
   expect(cancelledLead({ confirmed_time: null, time_slots: [{}, {}] })).toBe(
-    "It was called off before a time was agreed.",
+    "It was canceled before a time was agreed.",
   );
   expect(cancelledSections(cancelledSession(), true).map((s) => s.label)).toEqual([
     "Why",
@@ -149,7 +149,7 @@ describe("the notes from it", () => {
       within(notes).getByRole("button", { name: "Move these notes into another session…" }),
     ).toBeInTheDocument();
     expect(
-      within(notes).queryByRole("button", { name: "Put it back on the calendar" }),
+      within(notes).queryByRole("button", { name: "Put it back on the calendar on the calendar on the calendar" }),
     ).not.toBeInTheDocument();
   });
 
@@ -161,7 +161,7 @@ describe("the notes from it", () => {
     await waitFor(() => expect(sessionsApi.fetchSessionNotes).toHaveBeenCalledWith("s-9"));
     expect(screen.queryByRole("heading", { name: "The notes from it" })).not.toBeInTheDocument();
     // The GM's way back is still there, under the lead.
-    expect(screen.getByRole("button", { name: "Put it back on the calendar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Put it back on the calendar on the calendar on the calendar" })).toBeInTheDocument();
   });
 
   it("moves them into another session, replacing its table note, as the Sessions list does", async () => {
@@ -228,7 +228,7 @@ describe("the notes from it", () => {
     );
     const move = within(dialog).getByRole("button", { name: "Move the notes" });
     expect(move).toHaveAttribute("aria-disabled", "true");
-    expect(dialog).toHaveTextContent("There is nothing to move.");
+    expect(dialog).toHaveTextContent("There’s nothing to move.");
     await userEvent.click(move);
     expect(sessionsApi.saveSessionNote).not.toHaveBeenCalled();
   });
@@ -254,7 +254,7 @@ describe("the notes from it", () => {
     ).toBe("Session 15 · finding a time");
     expect(
       targetName({ number: 15, title: null, status: "proposed", scheduling_mode: "tentative", confirmed_time: null }),
-    ).toBe("Session 15 · pencilled in");
+    ).toBe("Session 15 · penciled in");
   });
 });
 
@@ -266,17 +266,17 @@ describe("putting it back on the calendar", () => {
     sessionsApi.uncancelSession.mockResolvedValue({});
     renderPage();
     const notes = await section("The notes from it");
-    await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar" }));
+    await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar on the calendar on the calendar" }));
     const dialog = screen.getByRole("dialog", { name: "Put Session 9 back on the calendar?" });
     expect(dialog).toHaveTextContent(
-      "It goes back to Upcoming as it was, and everyone is told. Why it was cancelled stays in its history.",
+      "It goes back to Upcoming as it was, and Quest Board tells everyone. Why it was canceled stays in its history.",
     );
     sessionsApi.fetchSession.mockResolvedValue(
       confirmedSession({ id: "s-9", number: 9, title: "A Civil Matter", my_role: "gm" }),
     );
     sessionsApi.fetchRsvps.mockResolvedValue([]);
     sessionsApi.fetchVotes.mockResolvedValue([]);
-    await userEvent.click(within(dialog).getByRole("button", { name: "Put it back" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Put it back on the calendar on the calendar" }));
     expect(sessionsApi.uncancelSession).toHaveBeenCalledWith("s-9");
     expect(await screen.findByRole("heading", { level: 2, name: "When" })).toBeInTheDocument();
   });
@@ -285,9 +285,9 @@ describe("putting it back on the calendar", () => {
     asGm();
     renderPage();
     const notes = await section("The notes from it");
-    await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar" }));
+    await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar on the calendar on the calendar" }));
     await userEvent.click(
-      within(screen.getByRole("dialog")).getByRole("button", { name: "Leave it cancelled" }),
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Leave it canceled" }),
     );
     expect(sessionsApi.uncancelSession).not.toHaveBeenCalled();
   });
@@ -297,10 +297,10 @@ describe("putting it back on the calendar", () => {
     sessionsApi.uncancelSession.mockRejectedValue(new ApiError("Nope", 500));
     renderPage();
     const notes = await section("The notes from it");
-    await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Put it back" }));
+    await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar on the calendar on the calendar" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Put it back on the calendar on the calendar" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Session 9 was not put back on the calendar");
-    expect(alert).toHaveTextContent("It is still cancelled, and nobody has been told — try again.");
+    expect(alert).toHaveTextContent("It’s still canceled, and Quest Board hasn’t told anyone. Try again.");
   });
 });

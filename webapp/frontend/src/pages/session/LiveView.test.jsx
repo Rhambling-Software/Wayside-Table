@@ -75,7 +75,7 @@ it("says when play actually began, once the server has stamped it (D116)", () =>
 
 it("takes a player to the table first, and asks nobody whether they are in", async () => {
   renderPage();
-  const go = await screen.findByRole("link", { name: "At the table" });
+  const go = await screen.findByRole("link", { name: "Open the table" });
   expect(go).toHaveAttribute("href", "/sessions/s-14/table");
   expect(screen.queryByRole("heading", { name: "Are you in?" })).not.toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Are you in?" })).not.toBeInTheDocument();

@@ -181,10 +181,10 @@ describe("the dispatcher", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Times to vote on" })).toBeInTheDocument();
   });
 
-  it("draws pencilled in for a proposed session in tentative mode", async () => {
+  it("draws penciled in for a proposed session in tentative mode", async () => {
     sessionsApi.fetchSession.mockResolvedValue(pencilledSession());
     renderPage();
-    expect(await screen.findByText("Pencilled in")).toBeInTheDocument();
+    expect(await screen.findByText("Penciled in")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "When" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Could you make it?" })).toBeInTheDocument();
   });
@@ -202,13 +202,13 @@ describe("the dispatcher", () => {
     sessionsApi.fetchSession.mockResolvedValue(liveSession());
     renderPage();
     await chipSays("Being played now");
-    expect(screen.getByRole("link", { name: "At the table" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the table" })).toBeInTheDocument();
   });
 
-  it("draws a cancelled session", async () => {
+  it("draws a canceled session", async () => {
     sessionsApi.fetchSession.mockResolvedValue(cancelledSession());
     renderPage("/sessions/s-9");
-    await chipSays("Cancelled");
+    await chipSays("Canceled");
     expect(screen.getByRole("heading", { level: 1, name: "A Civil Matter" })).toBeInTheDocument();
   });
 
@@ -224,19 +224,19 @@ describe("the dispatcher", () => {
       voteSession({ status: "archived", scheduling_mode: "direct", confirmed_time: MON }),
     );
     renderPage();
-    expect(await screen.findByRole("heading", { level: 1, name: "This session could not be loaded" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Quest Board couldn’t load this session" })).toBeInTheDocument();
     expect(screen.getByText("Nothing in it has changed.")).toBeInTheDocument();
     expect(screen.queryByText("Finding a time")).not.toBeInTheDocument();
   });
 
-  it("draws a proposed session nobody put to a vote as pencilled in", async () => {
+  it("draws a proposed session nobody put to a vote as penciled in", async () => {
     // A "direct" session is confirmed when it is made; a proposed one comes
     // only from an import, with its one time waiting to be confirmed.
     sessionsApi.fetchSession.mockResolvedValue(
       pencilledSession({ scheduling_mode: "direct" }),
     );
     renderPage();
-    expect(await screen.findByText("Pencilled in")).toBeInTheDocument();
+    expect(await screen.findByText("Penciled in")).toBeInTheDocument();
   });
 
   it("names the drawings by status and mode", () => {
@@ -311,7 +311,7 @@ describe("the Review tab", () => {
     expect(screen.getByRole("heading", { level: 1, name: "The Drowned Halls" })).toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "This session" });
     expect(within(tabs).getByRole("link", { name: "Review" })).toHaveAttribute("aria-current", "page");
-    expect(within(tabs).getByRole("link", { name: "Read" })).toHaveAttribute("href", "/sessions/s-13");
+    expect(within(tabs).getByRole("link", { name: "Read the recap" })).toHaveAttribute("href", "/sessions/s-13");
     // Read is not drawn under it.
     expect(screen.queryByRole("heading", { level: 2, name: "What happened" })).not.toBeInTheDocument();
   });
@@ -323,7 +323,7 @@ describe("the Review tab", () => {
     // A player's bar is Read and Talk (IS-202); Review is the GM's.
     const tabs = screen.getByRole("navigation", { name: "This session" });
     expect(within(tabs).queryByRole("link", { name: /Review/ })).not.toBeInTheDocument();
-    expect(within(tabs).getByRole("link", { name: "Read" })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: "Read the recap" })).toHaveAttribute("aria-current", "page");
     expect(within(tabs).getByRole("link", { name: "Talk" })).toHaveAttribute("href", "/sessions/s-13/talk");
   });
 });
@@ -406,10 +406,10 @@ describe("the page's states", () => {
     sessionsApi.fetchSession.mockRejectedValue(new ApiError("Nope", code));
     renderPage();
     expect(
-      await screen.findByRole("heading", { level: 1, name: "This session is not here" }),
+      await screen.findByRole("heading", { level: 1, name: "This session isn’t here" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("It may have been deleted, or the link is from another campaign."),
+      screen.getByText("Someone may have deleted it, or the link is from another campaign."),
     ).toBeInTheDocument();
     // Arrived from outside (an email, a bookmark): there is no list to go
     // back to that the server would name, so it goes to the reader's
@@ -540,7 +540,7 @@ describe("Manage, for the GM", () => {
     expect(groups[1]).toHaveTextContent("Start the vote againCancel the session");
   });
 
-  it("holds pencilled in's, with letting the table vote among the everyday ones", async () => {
+  it("holds penciled in's, with letting the table vote among the everyday ones", async () => {
     sessionsApi.fetchSession.mockResolvedValue(pencilledSession({ my_role: "gm" }));
     renderPage();
     const menu = await openManage();
@@ -556,7 +556,7 @@ describe("Manage, for the GM", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Edit the title and description" }));
     const dialog = screen.getByRole("dialog", { name: "Edit the title and description" });
     await userEvent.type(within(dialog).getByLabelText("Title"), "The Coast Road");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save the session" }));
 
     await waitFor(() =>
       expect(sessionsApi.updateSession).toHaveBeenCalledWith("s-14", {
@@ -574,7 +574,7 @@ describe("Manage, for the GM", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Edit the title and description" }));
     const dialog = screen.getByRole("dialog", { name: "Edit the title and description" });
     await userEvent.type(within(dialog).getByLabelText("Title"), "The Coast Road");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save the session" }));
 
     expect(
       await within(dialog).findByText("Someone else changed this session while you were editing"),
@@ -590,8 +590,8 @@ describe("Manage, for the GM", () => {
     // A vote has no day yet, so it is asked by number.
     const dialog = screen.getByRole("dialog", { name: "Cancel Session 14?" });
     expect(dialog).toHaveTextContent("The notes and times stay");
-    const why = within(dialog).getByLabelText("Why, for the people you are telling");
-    expect(why).toHaveAttribute("placeholder", "Three of us are out and I have no voice");
+    const why = within(dialog).getByLabelText("Why, for the people you’re telling");
+    expect(why).toHaveAttribute("placeholder", "3 of us are out and I have no voice");
     await userEvent.type(why, "Three of us are out");
 
     sessionsApi.fetchSession.mockResolvedValue(
@@ -602,7 +602,7 @@ describe("Manage, for the GM", () => {
     await waitFor(() =>
       expect(sessionsApi.cancelSession).toHaveBeenCalledWith("s-14", "Three of us are out"),
     );
-    await chipSays("Cancelled");
+    await chipSays("Canceled");
     expect(screen.getByRole("heading", { level: 2, name: "Why" }).closest("section")).toHaveTextContent(
       "Three of us are out",
     );
@@ -633,9 +633,9 @@ describe("Manage, for the GM", () => {
     const menu = await openManage();
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Delete the session…" }));
     const dialog = screen.getByRole("dialog", { name: "Delete Session 14?" });
-    expect(dialog).toHaveTextContent("It is removed for good, and nobody is told.");
-    expect(dialog).toHaveTextContent("The series will not make it again.");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete it" }));
+    expect(dialog).toHaveTextContent("Quest Board deletes it permanently and tells nobody. This can’t be undone.");
+    expect(dialog).toHaveTextContent("The series won’t make it again.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete highlight" }));
 
     await waitFor(() => expect(sessionsApi.deleteSession).toHaveBeenCalledWith("s-14"));
     expect(await screen.findByText("The Sessions list")).toBeInTheDocument();
@@ -664,7 +664,7 @@ describe("Manage, for the GM", () => {
     const menu = await openManage();
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Delete the session…" }));
     const dialog = screen.getByRole("dialog", { name: "Delete Session 14?" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete highlight" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "it can only be cancelled",
     );
@@ -744,7 +744,7 @@ describe("a GM action that failed", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Session 14 was not confirmed");
     expect(alert).toHaveTextContent(
-      "Something went wrong on our side. The vote is still open and nothing changed — try again.",
+      "Something went wrong on our side. The vote is still open, and nothing changed. Try again.",
     );
     expect(screen.getByRole("table")).toBeInTheDocument();
 

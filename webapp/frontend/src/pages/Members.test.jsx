@@ -1419,7 +1419,7 @@ describe("the words this page computes", () => {
 
   it("measures a wait against a given now, never the clock", () => {
     expect(agoText(ago(30_000), NOW)).toBe("just now");
-    expect(agoText(ago(90_000), NOW)).toBe("a minute ago");
+    expect(agoText(ago(90_000), NOW)).toBe("1 minute ago");
     expect(agoText(ago(2 * HOUR), NOW)).toBe("2 hours ago");
     expect(agoText(ago(30 * HOUR), NOW)).toBe("yesterday");
     expect(agoText(ago(72 * HOUR), NOW)).toBe("3 days ago");
@@ -1496,14 +1496,14 @@ describe("Members · the sheet and starting a character (IS-416, Q7)", () => {
     ]);
     renderPage();
     const marcus = await rowFor("Marcus Vane");
-    const carry = await within(marcus).findByRole("link", { name: "Carry on with Tam Ridley" });
+    const carry = await within(marcus).findByRole("link", { name: "Continue with Tam Ridley" });
     expect(carry).toHaveAttribute("href", `/campaigns/${CAMPAIGN}/sheets/s-tam/start`);
     const ade = await rowFor("Ade Bankole");
-    expect(within(ade).getByRole("link", { name: "Carry on with a new character" })).toBeInTheDocument();
+    expect(within(ade).getByRole("link", { name: "Continue with a new character" })).toBeInTheDocument();
     expect(within(await rowFor("Priya Raghunathan")).queryByRole("link", { name: /^Carry on/ })).not.toBeInTheDocument();
   });
 
-  it("still draws the page when the waiting list would not load", async () => {
+  it("still draws the page when the waiting list wouldn’t load", async () => {
     sheetsApi.fetchCreations.mockRejectedValue(new Error("no"));
     renderPage();
     expect(await screen.findByText("Marcus Vane")).toBeInTheDocument();
@@ -1516,7 +1516,7 @@ describe("Members · Carry on sits under the character it is for", () => {
       { sheet_id: "s-wren", name: "Wren Halloway", for_user_id: "u-marcus", character_id: "ch-wren", lore_entry_id: null },
     ]);
     renderPage();
-    const carry = await screen.findByRole("link", { name: "Carry on with Wren Halloway" });
+    const carry = await screen.findByRole("link", { name: "Continue with Wren Halloway" });
     const block = carry.closest(".chars > div");
     expect(within(block).getByText("Wren Halloway", { selector: ".char__name" })).toBeInTheDocument();
     expect(within(block).queryByText("Hessa Dunn")).not.toBeInTheDocument();
@@ -1541,7 +1541,7 @@ describe("Members · Start a character on an existing character", () => {
     ]);
     renderPage();
     await screen.findByText("Marcus Vane");
-    await screen.findByRole("link", { name: "Carry on with Wren Halloway" });
+    await screen.findByRole("link", { name: "Continue with Wren Halloway" });
     expect(screen.queryByRole("link", { name: "Start a character for Ossian Vale" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Start a character for Wren Halloway" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Start a character for Hessa Dunn" })).not.toBeInTheDocument();

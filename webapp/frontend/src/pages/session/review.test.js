@@ -73,7 +73,7 @@ describe("one approval (D95)", () => {
       "Quest Board starts looking for suggested wiki updates from it.",
       "Players are no longer asked whether it looks right.",
     ]);
-    expect(q.confirm).toBe("Approve");
+    expect(q.confirm).toBe("Approve session");
     expect(approvalQuestion(reviewSession({ audio_bin_days: 14 })).lines[0]).toContain("restored for 14 days");
   });
 });
@@ -153,7 +153,7 @@ describe("versions (D51)", () => {
       "Put back by you",
     );
     expect(versionWhat({ source: "rewrite", correction_count: 0 }, "u-dana")).toBe("Rewritten from the events");
-    expect(versionWhat({ source: "legacy" }, "u-dana")).toBe("From before versions were kept");
+    expect(versionWhat({ source: "legacy" }, "u-dana")).toBe("From before Quest Board kept versions");
   });
 
   it("are named in the question that puts one back", () => {

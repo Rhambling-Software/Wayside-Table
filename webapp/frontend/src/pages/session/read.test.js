@@ -55,9 +55,9 @@ describe("is it ready? — the nine states", () => {
       content_approved_at: null,
     });
     expect(s.title).toBe("Still working");
-    expect(s.busy.text).toBe("Transcribing and summarising");
+    expect(s.busy.text).toBe("Transcribing and summarizing");
     expect(s.busy.since).toBe(Date.parse("2026-09-10T16:54:00Z"));
-    expect(s.busy.usually).toBe("a three-hour session usually takes two to five minutes");
+    expect(s.busy.usually).toBe("a 3-hour session usually takes 2 to 5 minutes");
     expect(s.body).toBe("You can leave this page.");
   });
 
@@ -72,14 +72,14 @@ describe("is it ready? — the nine states", () => {
     );
   });
 
-  it("Could not be transcribed: the reason, and who can try again", () => {
+  it("Quest Board couldn’t transcribe the recording: the reason, and who can try again", () => {
     const failed = {
       audio_processing_status: "failed",
       audio_processing_error: "The transcriber refused four of Ade’s spans",
       summary: null,
       content_approved_at: null,
     };
-    expect(state(failed).title).toBe("Could not be transcribed");
+    expect(state(failed).title).toBe("Quest Board couldn’t transcribe the recording");
     expect(state(failed).body).toBe("The transcriber refused four of Ade’s spans. Dana can try again.");
     expect(state(failed, asGm).body).toBe(
       "The transcriber refused four of Ade’s spans. The recording is safe; try again, or ask an admin to look at the transcriber.",
@@ -91,7 +91,7 @@ describe("is it ready? — the nine states", () => {
       audio_processing_status: "trashed",
       audio_permanent_deletion_at: "2026-09-21T15:00:00Z",
     });
-    expect(s.title).toBe("Approved — the recording is in the bin");
+    expect(s.title).toBe("Approved. The recording is in the trash");
     // Approved on Tuesday, two days ago: the weekday is how a person says it.
     expect(s.body).toBe(
       "Approved by Dana on Tuesday. The audio is deleted for good on Mon, Sep 21; an admin can restore it before then.",
@@ -106,7 +106,7 @@ describe("is it ready? — the nine states", () => {
       content_approved_at: null,
       audio_permanent_deletion_at: "2026-09-21T15:00:00Z",
     });
-    expect(s.title).toBe("Could not be transcribed — the recording is in the bin");
+    expect(s.title).toBe("Quest Board couldn’t transcribe it. The recording is in the trash.");
     expect(s.body).toBe(
       "It is deleted for good on Mon, Sep 21, and it is the only copy of what was said. An admin can restore it before then.",
     );
@@ -142,7 +142,7 @@ describe("is it ready? — the nine states", () => {
     const s = state({ pre_timeline_fix: true, audio_processing_status: "approved" });
     expect(s.title).toBe("Recorded before a timeline fix");
     expect(s.body).toBe(
-      "Some lines may sit slightly out of order. The audio is gone, so it cannot be transcribed again.",
+      "Some lines may be slightly out of order. The audio is deleted, so Quest Board can’t transcribe it again.",
     );
   });
 

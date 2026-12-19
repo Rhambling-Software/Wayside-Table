@@ -233,7 +233,7 @@ describe("the draft", () => {
       report: { ...DRAFT.report, converted: [], entries: [] },
     });
     draft();
-    expect(await screen.findAllByText("Nothing from the old sheet fit, so there is nothing to convert.")).not.toHaveLength(0);
+    expect(await screen.findAllByText("Nothing from the old sheet fit, so there’s nothing to convert.")).not.toHaveLength(0);
   });
 });
 

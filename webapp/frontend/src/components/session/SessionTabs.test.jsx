@@ -9,14 +9,14 @@ import userEvent from "@testing-library/user-event";
 import SessionTabs from "./SessionTabs.jsx";
 
 const TABS = [
-  { id: "read", label: "Read", icon: "recap", href: "/sessions/s-13" },
+  { id: "read", label: "Read the recap", icon: "recap", href: "/sessions/s-13" },
   { id: "review", label: "Review", icon: "edit", href: "/sessions/s-13/review", count: "3 to do" },
 ];
 
 it("is a named navigation of links, the current one marked as the page", () => {
   render(<SessionTabs tabs={TABS} active="read" />);
   const nav = screen.getByRole("navigation", { name: "This session" });
-  const read = within(nav).getByRole("link", { name: "Read" });
+  const read = within(nav).getByRole("link", { name: "Read the recap" });
   expect(read).toHaveAttribute("href", "/sessions/s-13");
   expect(read).toHaveAttribute("aria-current", "page");
   const review = within(nav).getByRole("link", { name: "Review 3 to do" });
@@ -36,7 +36,7 @@ it("takes another view as one more entry", () => {
       active="read"
     />,
   );
-  expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Read", "Review 3 to do", "Talk"]);
+  expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Read the recap", "Review 3 to do", "Talk"]);
 });
 
 it("routes a plain click through the page's router", async () => {

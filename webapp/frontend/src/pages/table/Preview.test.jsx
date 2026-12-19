@@ -125,7 +125,7 @@ describe("Preview", () => {
     fetchLoreEntry.mockResolvedValue(article({ entry_type: "creature", title: "Blackfen adder", summary: "" }));
     addShelfCard.mockResolvedValue(ADDER_CARD);
     const { onShowTable } = renderPreview();
-    await userEvent.click(await screen.findByRole("button", { name: "Show the table" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Show to the table" }));
     await waitFor(() => expect(onShowTable).toHaveBeenCalledWith(ADDER_CARD));
   });
 
@@ -148,7 +148,7 @@ describe("Preview", () => {
   it("says a rule that could not load, with Try again", async () => {
     fetchReferenceEntry.mockRejectedValueOnce(new Error("boom"));
     renderPreview({ target: { kind: "rule", id: "ref-viper" } });
-    expect(await screen.findByText("This would not load")).toBeInTheDocument();
+    expect(await screen.findByText("This wouldn’t load")).toBeInTheDocument();
     fetchReferenceEntry.mockResolvedValueOnce({ name: "Marsh viper", kind: "creature", summary: "", traits: [] });
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Marsh viper")).toBeInTheDocument();
@@ -251,6 +251,6 @@ describe("Add another (D318)", () => {
     addShelfCard.mockRejectedValue(new Error("no"));
     renderPreview({ target: { kind: "rule", id: "ref-gob" }, cards: [GOBLIN] });
     await userEvent.click(screen.getByRole("button", { name: "Add another Goblin" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("It was not added to the shelf");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Quest Board couldn’t add the highlight to the shelf");
   });
 });

@@ -189,7 +189,7 @@ describe("the board's cards", () => {
     expect(within(odile).getByText("Generated")).toBeInTheDocument();
     expect(within(odile).getByRole("button", { name: "Spotlight (or press 1)" })).toBeInTheDocument();
     const warrant = cardNamed("Surveyor’s warrant");
-    expect(within(warrant).getByText("Note · On the table")).toBeInTheDocument();
+    expect(within(warrant).getByText("Note · Shown to the table")).toBeInTheDocument();
     expect(within(warrant).getByText("Carried")).toBeInTheDocument();
     expect(within(warrant).getByRole("button", { name: /Pinned/ })).toHaveAttribute("aria-pressed", "true");
     expect(within(warrant).getByRole("button", { name: /Shown to the table/ })).toBeInTheDocument();
@@ -208,7 +208,7 @@ describe("the board's cards", () => {
     expect(within(cardNamed("Marsh viper")).getByText("Creature 2 · Hidden")).toBeInTheDocument();
     await userEvent.click(within(cardNamed("Marsh viper")).getByRole("button", { name: /^Spotlight/ }));
     const stage = screen.getByRole("region", { name: "The stage" });
-    expect(await within(stage).findByText(/Creature 2 · Hidden from players/)).toBeInTheDocument();
+    expect(await within(stage).findByText(/Creature 2 · Hidden/)).toBeInTheDocument();
   });
 
   it("keeps an NPC's secret for Show more (TB-095), with tonight's notes", async () => {
@@ -380,7 +380,7 @@ describe("Move and Resize without a mouse (D117)", () => {
     shelfApi.updateShelfCard.mockImplementation((_s, _c, patch) => Promise.resolve({ ...ODILE, ...patch }));
     renderBoard();
     await loaded();
-    const odile = await start("Odile Marsh", "Move");
+    const odile = await start("Odile Marsh", "Move card");
     await userEvent.keyboard("{ArrowRight}{ArrowRight}");
     await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
     expect(screen.getByText("Odile Marsh: 32 across, 56 down.")).toBeInTheDocument();
@@ -398,7 +398,7 @@ describe("Move and Resize without a mouse (D117)", () => {
   it("puts it back where it was with Escape, and saves nothing", async () => {
     renderBoard();
     await loaded();
-    const odile = await start("Odile Marsh", "Move");
+    const odile = await start("Odile Marsh", "Move card");
     await userEvent.keyboard("{ArrowLeft}{ArrowUp}");
     await userEvent.keyboard("{Escape}");
     expect(odile.style.left).toBe("1rem");
@@ -411,7 +411,7 @@ describe("Move and Resize without a mouse (D117)", () => {
     shelfApi.updateShelfCard.mockImplementation((_s, _c, patch) => Promise.resolve({ ...ODILE, ...patch }));
     renderBoard();
     await loaded();
-    await start("Odile Marsh", "Resize");
+    await start("Odile Marsh", "Resize card");
     await userEvent.keyboard("{Shift>}{ArrowLeft}{ArrowLeft}{ArrowLeft}{/Shift}");
     expect(screen.getByText("Odile Marsh: 180 wide, 280 tall.")).toBeInTheDocument();
     await userEvent.keyboard("{Enter}");
@@ -423,7 +423,7 @@ describe("Move and Resize without a mouse (D117)", () => {
   it("does not put a card on stage with the number keys while it is being moved", async () => {
     renderBoard();
     await loaded();
-    await start("Blackfen adder", "Move");
+    await start("Blackfen adder", "Move card");
     await userEvent.keyboard("1");
     expect(screen.getByText(/Nothing on stage/)).toBeInTheDocument();
   });
@@ -432,7 +432,7 @@ describe("Move and Resize without a mouse (D117)", () => {
     shelfApi.updateShelfCard.mockRejectedValueOnce(new ApiError("Boom", 500));
     renderBoard();
     await loaded();
-    await start("Odile Marsh", "Move");
+    await start("Odile Marsh", "Move card");
     await userEvent.keyboard("{ArrowRight}{Enter}");
     expect(await screen.findByText("Where you put Odile Marsh did not save")).toBeInTheDocument();
     expect(screen.getByText(/Reloading before it saves puts it back/)).toBeInTheDocument();
@@ -495,8 +495,8 @@ describe("the keys", () => {
   it("are written down behind the ?", async () => {
     renderBoard();
     await loaded();
-    await userEvent.click(screen.getByRole("button", { name: "Keys" }));
-    const sheet = screen.getByRole("dialog", { name: "At the table, without the mouse" });
+    await userEvent.click(screen.getByRole("button", { name: "Show keys" }));
+    const sheet = screen.getByRole("dialog", { name: "Show keys" });
     expect(within(sheet).getByText("Put that card on stage")).toBeInTheDocument();
     expect(within(sheet).getByText(/work on the board or the stage/)).toBeInTheDocument();
     expect(within(sheet).getByText(/Move or Resize/)).toBeInTheDocument();
@@ -571,7 +571,7 @@ describe("the scenes panel", () => {
     await userEvent.clear(field);
     await userEvent.type(field, "Kettlebridge assay yard{Enter}");
     expect(scenesApi.updateScene).toHaveBeenCalledWith("camp-1", "sc-kettle", { name: "Kettlebridge assay yard" });
-    await userEvent.click(within(panel).getByRole("button", { name: "Done" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
     expect(await screen.findByRole("tab", { name: "Kettlebridge assay yard empty" })).toBeInTheDocument();
   });
 
@@ -595,7 +595,7 @@ describe("the scenes panel", () => {
     await userEvent.type(within(panel).getByRole("textbox", { name: "New scene name" }), "The assay yard{Enter}");
     expect(scenesApi.createScene).toHaveBeenCalledWith("camp-1", { name: "The assay yard" });
     expect(await within(panel).findByRole("textbox", { name: "Scene name: The assay yard" })).toBeInTheDocument();
-    await userEvent.click(within(panel).getByRole("button", { name: "Done" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
     expect(screen.getByRole("tab", { name: "The assay yard empty" })).toBeInTheDocument();
   });
 
@@ -635,7 +635,7 @@ describe("the scenes panel", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Delete Sallow Reach ferry" }));
     expect(scenesApi.deleteScene).toHaveBeenCalledWith("camp-1", "sc-ferry");
     expect(await within(panel).findByText("Sallow Reach ferry is deleted")).toBeInTheDocument();
-    expect(within(panel).getByText("Its one card is in Unfiled.")).toBeInTheDocument();
+    expect(within(panel).getByText("Its 1 card is in Unfiled.")).toBeInTheDocument();
     expect(within(panel).queryByRole("textbox", { name: /Sallow Reach ferry/ })).not.toBeInTheDocument();
     // Its Delete has gone with it: focus is on the way back, not lost.
     await waitFor(() => expect(within(panel).getByRole("button", { name: "Undo" })).toHaveFocus());
@@ -655,7 +655,7 @@ describe("the scenes panel", () => {
     const panel = await openPanel();
     await userEvent.click(within(panel).getByRole("button", { name: "Delete Sallow Reach ferry" }));
     await within(panel).findByText("Sallow Reach ferry is deleted");
-    await userEvent.click(within(panel).getByRole("button", { name: "Done" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Close" }));
     expect(screen.getByText("Sallow Reach ferry is deleted")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
   });
@@ -775,7 +775,7 @@ describe("a scene and its Foundry map", () => {
     mapsApi.fetchSceneOffer.mockResolvedValue({ offer });
     renderBoard({ scenes: PAIRED });
     await loaded();
-    await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Don’t archive it" }));
     expect(screen.queryByText(/Foundry is showing the players/)).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /Everything/ })).toHaveAttribute("aria-selected", "true");
   });
@@ -787,7 +787,7 @@ describe("a scene and its Foundry map", () => {
     renderBoard({ scenes: PAIRED });
     await loaded();
     await userEvent.click(await screen.findByRole("button", { name: "Show The coast road" }));
-    expect(screen.queryByRole("button", { name: "Not now" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Don’t archive it" })).not.toBeInTheDocument();
   });
 
   it("offers nothing for a scene that is gone", async () => {
@@ -863,7 +863,7 @@ describe("a scene and its Foundry map", () => {
     );
     expect(within(chooser).getAllByRole("radio")).toHaveLength(3);
     expect(within(chooser).getByText("Paired with Kettlebridge. Choosing it here moves it.")).toBeInTheDocument();
-    const pair = within(chooser).getByRole("button", { name: "Pair" });
+    const pair = within(chooser).getByRole("button", { name: "Pair the map" });
     expect(pair).toBeDisabled();
     await userEvent.click(within(chooser).getByRole("radio", { name: /Drowned Halls — upper/ }));
     await userEvent.click(pair);
@@ -879,7 +879,7 @@ describe("a scene and its Foundry map", () => {
     await userEvent.click(await within(panel).findByRole("button", { name: "Pair a Foundry map" }));
     const chooser = await screen.findByRole("dialog", { name: "Pair a Foundry map with Sallow Reach ferry" });
     await userEvent.click(within(chooser).getByRole("radio", { name: /Kettlebridge — assay yard/ }));
-    await userEvent.click(within(chooser).getByRole("button", { name: "Pair" }));
+    await userEvent.click(within(chooser).getByRole("button", { name: "Pair the map" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /Pair a Foundry map with/ })).not.toBeInTheDocument());
     // Two scenes pair now: the coast road and the ferry. Kettlebridge has none.
     await waitFor(() => expect(within(panel).getAllByRole("button", { name: "Unpair" })).toHaveLength(2));
@@ -903,9 +903,9 @@ describe("a scene and its Foundry map", () => {
     await userEvent.click(await within(panel).findByRole("button", { name: "Pair a Foundry map" }));
     const chooser = await screen.findByRole("dialog", { name: "Pair a Foundry map with Sallow Reach ferry" });
     await userEvent.click(within(chooser).getByRole("radio", { name: /Drowned Halls/ }));
-    await userEvent.click(within(chooser).getByRole("button", { name: "Pair" }));
-    expect(await within(chooser).findByRole("alert")).toHaveTextContent("It was not saved. Try again.");
-    expect(within(chooser).getByRole("button", { name: "Pair" })).toBeEnabled();
+    await userEvent.click(within(chooser).getByRole("button", { name: "Pair the map" }));
+    expect(await within(chooser).findByRole("alert")).toHaveTextContent("Quest Board couldn’t save the name. Try again.");
+    expect(within(chooser).getByRole("button", { name: "Pair the map" })).toBeEnabled();
   });
 });
 
@@ -1025,7 +1025,7 @@ describe("Add a card", () => {
     const dialog = screen.getByRole("dialog", { name: "Write a note" });
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Title" }), "Ask about the heron");
     await userEvent.type(within(dialog).getByRole("textbox", { name: /What it says/ }), "Twice.");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Put it on the shelf" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add to the shelf" }));
     expect(shelfApi.addShelfCard).toHaveBeenCalledWith("s-14", {
       card_kind: "note",
       title: "Ask about the heron",
@@ -1046,7 +1046,7 @@ describe("Add a card", () => {
     const dialog = screen.getByRole("dialog", { name: "Write a note" });
     expect(within(dialog).getByText("It goes in Kettlebridge.")).toBeInTheDocument();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Title" }), "Scales");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Put it on the shelf" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add to the shelf" }));
     expect(shelfApi.addShelfCard).toHaveBeenCalledWith("s-14", { card_kind: "note", title: "Scales", scene_id: "sc-kettle" });
   });
 
@@ -1090,7 +1090,7 @@ describe("Add a card", () => {
     await userEvent.click(screen.getByRole("button", { name: /Add a card/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Write a note" }));
     const dialog = screen.getByRole("dialog", { name: "Write a note" });
-    const add = within(dialog).getByRole("button", { name: "Put it on the shelf" });
+    const add = within(dialog).getByRole("button", { name: "Add to the shelf" });
     expect(add).toHaveAttribute("aria-disabled", "true");
     expect(within(dialog).getByText("Give it a title or some text.")).toBeInTheDocument();
   });
@@ -1108,7 +1108,7 @@ describe("Add a card", () => {
 
 describe("showing a card to the table", () => {
   const openReveal = async () => {
-    await userEvent.click(within(cardNamed("Odile Marsh")).getByRole("button", { name: "Show the table" }));
+    await userEvent.click(within(cardNamed("Odile Marsh")).getByRole("button", { name: "Show to the table" }));
     return screen.getByRole("dialog", { name: /Show Odile Marsh to the table/ });
   };
 
@@ -1132,7 +1132,7 @@ describe("showing a card to the table", () => {
     await loaded();
     const dialog = await openReveal();
     expect(within(dialog).getByRole("checkbox", { name: /Discord/ })).toBeChecked();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Show it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Show to the table" }));
     expect(shelfApi.revealShelfCard).toHaveBeenCalledWith("s-14", "c-odile", {
       playerText: null,
       targets: ["players", "discord"],
@@ -1147,7 +1147,7 @@ describe("showing a card to the table", () => {
     renderBoard();
     await loaded();
     const dialog = await openReveal();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Show it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Show to the table" }));
     expect(await within(dialog).findByText(/Nothing here for the players yet/)).toBeInTheDocument();
   });
 
@@ -1157,7 +1157,7 @@ describe("showing a card to the table", () => {
     const dialog = await openReveal();
     await userEvent.click(within(dialog).getByRole("checkbox", { name: /Players’ screens/ }));
     await userEvent.click(within(dialog).getByRole("checkbox", { name: /Discord/ }));
-    expect(within(dialog).getByRole("button", { name: "Show it" })).toHaveAttribute("aria-disabled", "true");
+    expect(within(dialog).getByRole("button", { name: "Show to the table" })).toHaveAttribute("aria-disabled", "true");
     expect(within(dialog).getByText("Choose where to show it.")).toBeInTheDocument();
   });
 });
@@ -1172,7 +1172,7 @@ describe("what is shown", () => {
     renderBoard({ reveals: REVEALS });
     await loaded();
     const shown = await screen.findByRole("region", { name: "Shown to the table" });
-    expect(within(shown).getByText("Players · its card has been removed")).toBeInTheDocument();
+    expect(within(shown).getByText("Players · its card is off the shelf")).toBeInTheDocument();
   });
 
   it("takes one back, and the card is hidden again", async () => {
@@ -1197,7 +1197,7 @@ describe("what is shown", () => {
 /* ── The shelf's states ───────────────────────────────────────────────── */
 
 describe("the shelf's states", () => {
-  it("says it would not load, keeps nothing lost, and tries again", async () => {
+  it("says it wouldn’t load, keeps nothing lost, and tries again", async () => {
     shelfApi.fetchShelf.mockRejectedValueOnce(new ApiError("Boom", 500));
     shelfApi.fetchSessionReveals.mockResolvedValue([]);
     scenesApi.fetchScenes.mockResolvedValue([]);
@@ -1206,7 +1206,7 @@ describe("the shelf's states", () => {
       initialEntries: ["/sessions/s-14/table"],
     });
     render(<RouterProvider router={router} />);
-    expect(await screen.findByText("The shelf would not load")).toBeInTheDocument();
+    expect(await screen.findByText("The shelf wouldn’t load")).toBeInTheDocument();
     expect(screen.getByText("Nothing on it has been lost.")).toBeInTheDocument();
     shelfApi.fetchShelf.mockResolvedValueOnce(CARDS);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -1226,7 +1226,7 @@ describe("the shelf's states", () => {
 
   it("opens the sweep from ?sweep=1, once the shelf is in", async () => {
     renderBoard({ path: "/sessions/s-14/table?sweep=1" });
-    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
+    const sweep = await screen.findByRole("dialog", { name: "Sweep the shelf" });
     expect(within(sweep).getByText("Odile Marsh")).toBeInTheDocument();
   });
 
@@ -1236,7 +1236,7 @@ describe("the shelf's states", () => {
     );
     shelfApi.pinShelfCard.mockResolvedValue({ ...ODILE, pinned: true });
     renderBoard({ path: "/sessions/s-14/table?sweep=1" });
-    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
+    const sweep = await screen.findByRole("dialog", { name: "Sweep the shelf" });
     await userEvent.click(within(sweep).getAllByRole("button", { name: "Keep in the wiki" })[0]);
     expect(await within(sweep).findByText("This wiki entry already has an open draft.")).toBeInTheDocument();
     expect(within(sweep).getByRole("link", { name: "Open it" })).toHaveAttribute(
@@ -1245,7 +1245,7 @@ describe("the shelf's states", () => {
     );
     // The row's own way on: bring it back next time instead.
     const row = within(sweep).getByText("Odile Marsh").closest("li");
-    await userEvent.click(within(row).getByRole("button", { name: "Next time" }));
+    await userEvent.click(within(row).getByRole("button", { name: "Carry to the next session" }));
     expect(await within(row).findByText(/Carried to/)).toBeInTheDocument();
   });
 });
@@ -1256,7 +1256,7 @@ describe("the sweep", () => {
   const openSweep = async (sessions) => {
     if (sessions) sessionsApi.fetchSessions.mockResolvedValue(sessions);
     renderBoard({ path: "/sessions/s-14/table?sweep=1" });
-    return screen.findByRole("dialog", { name: "What to keep from tonight" });
+    return screen.findByRole("dialog", { name: "Sweep the shelf" });
   };
   const rowOf = (sweep, name) => within(sweep).getByText(name).closest("li");
 
@@ -1265,28 +1265,28 @@ describe("the sweep", () => {
     await loaded();
     expect(screen.queryByRole("button", { name: /End of session/ })).not.toBeInTheDocument();
     await userEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Sweep the shelf…" }));
-    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
+    const sweep = await screen.findByRole("dialog", { name: "Sweep the shelf" });
     // Each row settles on its own; Done is the only way out, and changes nothing.
-    await userEvent.click(within(sweep).getByRole("button", { name: "Done" }));
-    expect(screen.queryByRole("dialog", { name: "What to keep from tonight" })).not.toBeInTheDocument();
+    await userEvent.click(within(sweep).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Sweep the shelf" })).not.toBeInTheDocument();
   });
 
   it("takes ?sweep=1 off the address when it closes, in place, so a reload or Back does not reopen it", async () => {
     const router = renderBoard({ path: "/sessions/s-14/table?sweep=1&view=gm" });
     const before = router.state.historyAction;
-    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
-    await userEvent.click(within(sweep).getByRole("button", { name: "Done" }));
+    const sweep = await screen.findByRole("dialog", { name: "Sweep the shelf" });
+    await userEvent.click(within(sweep).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(router.state.location.search).toBe("?view=gm"));
     expect(router.state.location.pathname).toBe("/sessions/s-14/table");
     // Replaced, not pushed: there is no entry behind it that still says sweep.
     expect(before).toBe("POP");
     expect(router.state.historyAction).toBe("REPLACE");
-    expect(screen.queryByRole("dialog", { name: "What to keep from tonight" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Sweep the shelf" })).not.toBeInTheDocument();
   });
 
   it("takes it off on Escape too", async () => {
     const router = renderBoard({ path: "/sessions/s-14/table?sweep=1" });
-    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
+    const sweep = await screen.findByRole("dialog", { name: "Sweep the shelf" });
     fireEvent(sweep, new Event("cancel", { cancelable: true }));
     await waitFor(() => expect(router.state.location.search).toBe(""));
     expect(router.state.historyAction).toBe("REPLACE");
@@ -1297,9 +1297,9 @@ describe("the sweep", () => {
     expect(within(sweep).getByText(/Every card you touched/)).toBeInTheDocument();
     expect(within(rowOf(sweep, "Blackfen adder")).getByText("Creature")).toBeInTheDocument();
     expect(within(sweep).getAllByRole("button", { name: "Keep in the wiki" })).toHaveLength(3);
-    expect(within(sweep).getAllByRole("button", { name: "Let it go" })).toHaveLength(3);
+    expect(within(sweep).getAllByRole("button", { name: "Discard it" })).toHaveLength(3);
     // Done comes first, so it is where focus lands.
-    expect(within(sweep).getAllByRole("button")[0]).toHaveAccessibleName("Done");
+    expect(within(sweep).getAllByRole("button")[0]).toHaveAccessibleName("Close");
   });
 
   it("keeps a card in the wiki, and links the draft (TB-058)", async () => {
@@ -1325,7 +1325,7 @@ describe("the sweep", () => {
       { id: "s-15", number: 15, status: "confirmed" },
     ]);
     const row = rowOf(sweep, "Blackfen adder");
-    await userEvent.click(within(row).getByRole("button", { name: "Next time" }));
+    await userEvent.click(within(row).getByRole("button", { name: "Carry to the next session" }));
     expect(await within(row).findByText("Carried to Session 15")).toBeInTheDocument();
   });
 
@@ -1333,7 +1333,7 @@ describe("the sweep", () => {
     shelfApi.pinShelfCard.mockResolvedValue({ ...ADDER, pinned: true });
     const sweep = await openSweep();
     const row = rowOf(sweep, "Blackfen adder");
-    await userEvent.click(within(row).getByRole("button", { name: "Next time" }));
+    await userEvent.click(within(row).getByRole("button", { name: "Carry to the next session" }));
     expect(await within(row).findByText("Carried to the next session")).toBeInTheDocument();
   });
 
@@ -1342,11 +1342,11 @@ describe("the sweep", () => {
     shelfApi.restoreShelfCard.mockResolvedValue(ADDER);
     const sweep = await openSweep();
     const row = rowOf(sweep, "Blackfen adder");
-    await userEvent.click(within(row).getByRole("button", { name: "Let it go" }));
-    expect(await within(row).findByText("Let go")).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: "Discard it" }));
+    expect(await within(row).findByText("Discarded")).toBeInTheDocument();
     await userEvent.click(within(row).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(shelfApi.restoreShelfCard).toHaveBeenCalledWith("s-14", "c-adder"));
-    expect(await within(row).findByRole("button", { name: "Let it go" })).toBeInTheDocument();
+    expect(await within(row).findByRole("button", { name: "Discard it" })).toBeInTheDocument();
   });
 
   it("says a failure that is not the card's once, at the top, with Try again", async () => {
@@ -1354,11 +1354,11 @@ describe("the sweep", () => {
     shelfApi.promoteShelfCard.mockResolvedValueOnce({ entry_id: "e-1" });
     const sweep = await openSweep();
     await userEvent.click(within(rowOf(sweep, "Odile Marsh")).getByRole("button", { name: "Keep in the wiki" }));
-    expect(await within(sweep).findByText("The wiki could not be reached")).toBeInTheDocument();
+    expect(await within(sweep).findByText("Quest Board couldn’t reach the wiki")).toBeInTheDocument();
     expect(within(sweep).getByText("Nothing was changed. The cards are all still here.")).toBeInTheDocument();
     await userEvent.click(within(sweep).getByRole("button", { name: "Try again" }));
     expect(await within(sweep).findByRole("link", { name: "review it" })).toBeInTheDocument();
-    expect(within(sweep).queryByText("The wiki could not be reached")).not.toBeInTheDocument();
+    expect(within(sweep).queryByText("Quest Board couldn’t reach the wiki")).not.toBeInTheDocument();
   });
 
   it("says when there is nothing to sweep (TB-062)", async () => {
@@ -1370,7 +1370,7 @@ describe("the sweep", () => {
       initialEntries: ["/sessions/s-14/table?sweep=1"],
     });
     render(<RouterProvider router={router} />);
-    const sweep = await screen.findByRole("dialog", { name: "What to keep from tonight" });
+    const sweep = await screen.findByRole("dialog", { name: "Sweep the shelf" });
     expect(within(sweep).getByText("Nothing on the shelf tonight.")).toBeInTheDocument();
   });
 });
@@ -1451,7 +1451,7 @@ describe("the recording in the bar", () => {
     renderBoard();
     await loaded();
     await within(bar()).findByText("Recording");
-    expect(await screen.findByText("Recording — but I couldn’t post the announcement.")).toBeInTheDocument();
+    expect(await screen.findByText("Recording, but the bot couldn’t post the announcement")).toBeInTheDocument();
     expect(screen.getByText("Tell the table it’s being recorded.")).toBeInTheDocument();
   });
 
@@ -1496,7 +1496,7 @@ describe("the recording in the bar", () => {
     await loaded();
     await within(bar()).findByText("Not recording");
     await userEvent.click(within(bar()).getByRole("button", { name: /Start recording/ }));
-    expect(await screen.findByText("Recording did not start")).toBeInTheDocument();
+    expect(await screen.findByText("The bot didn’t start recording")).toBeInTheDocument();
     expect(screen.getByText(/Recording opens at 6:30 PM CDT/)).toBeInTheDocument();
   });
 
@@ -1573,7 +1573,7 @@ describe("on a phone", () => {
     );
     await userEvent.click(within(stage).getByRole("button", { name: "Next card" }));
     expect(within(stage).getByRole("heading", { name: /Surveyor’s warrant/ })).toBeInTheDocument();
-    await userEvent.click(within(stage).getByRole("button", { name: "Show the table" }));
+    await userEvent.click(within(stage).getByRole("button", { name: "Show to the table" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
@@ -1594,9 +1594,9 @@ describe("on a phone", () => {
     // The glance face, not the desk stage's whole card: no secret on a phone
     // held where the table can see it.
     expect(stage).not.toHaveTextContent("She stamped the split-key herself.");
-    await userEvent.click(within(stage).getByRole("button", { name: "Show the table" }));
+    await userEvent.click(within(stage).getByRole("button", { name: "Show to the table" }));
     const dialog = screen.getByRole("dialog", { name: "Show Odile Marsh to the table" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Show it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Show to the table" }));
     expect(shelfApi.revealShelfCard).toHaveBeenCalledWith("s-14", "c-odile", {
       playerText: null,
       targets: ["players", "discord"],
@@ -1620,19 +1620,19 @@ describe("on a phone", () => {
       expect(screen.queryByRole("button", { name: "Take it back" })).not.toBeInTheDocument();
       await userEvent.click(within(list).getByRole("button", { name: /Odile Marsh/ }));
       const stage = screen.getByRole("region", { name: "The stage" });
-      expect(within(stage).getByRole("button", { name: "Show the table" })).toBeInTheDocument();
+      expect(within(stage).getByRole("button", { name: "Show to the table" })).toBeInTheDocument();
       expect(within(stage).queryByRole("button", { name: "Take it back" })).not.toBeInTheDocument();
     });
 
-    it("is offered beside Show the table when the card on stage is shown, and takes it back", async () => {
+    it("is offered beside Show to the table when the card on stage is shown, and takes it back", async () => {
       shelfApi.revokeSessionReveal.mockResolvedValue({});
       renderBoard({ reveals: UP });
       const stage = await stageOf("Surveyor’s warrant");
-      expect(within(stage).getByRole("button", { name: "Show the table" })).toBeInTheDocument();
+      expect(within(stage).getByRole("button", { name: "Show to the table" })).toBeInTheDocument();
       await userEvent.click(within(stage).getByRole("button", { name: "Take it back" }));
       expect(shelfApi.revokeSessionReveal).toHaveBeenCalledWith("s-14", "r-w");
       await waitFor(() => expect(within(stage).queryByRole("button", { name: "Take it back" })).not.toBeInTheDocument());
-      expect(within(stage).getByRole("button", { name: "Show the table" })).toBeInTheDocument();
+      expect(within(stage).getByRole("button", { name: "Show to the table" })).toBeInTheDocument();
       expect(within(screen.getByRole("list")).getByRole("button", { name: /Surveyor’s warrant/ })).not.toHaveTextContent(
         "Shown",
       );
@@ -1766,7 +1766,7 @@ describe("turning the phone over", () => {
       listeners.forEach((fn) => fn());
     });
 
-  it("swaps the face, keeps the card on stage, and keeps an open Show the table", async () => {
+  it("swaps the face, keeps the card on stage, and keeps an open Show to the table", async () => {
     renderBoard();
     await loaded();
     fireEvent.keyDown(board(), { key: "1" });
@@ -1775,7 +1775,7 @@ describe("turning the phone over", () => {
     const stage = await screen.findByRole("region", { name: "The stage" });
     expect(screen.queryByRole("region", { name: "The board" })).not.toBeInTheDocument();
     expect(within(stage).getByRole("heading", { name: /Odile Marsh/ })).toBeInTheDocument();
-    await userEvent.click(within(stage).getByRole("button", { name: "Show the table" }));
+    await userEvent.click(within(stage).getByRole("button", { name: "Show to the table" }));
     expect(screen.getByRole("dialog", { name: "Show Odile Marsh to the table" })).toBeInTheDocument();
     await turn(false);
     expect(await screen.findByRole("region", { name: "The board" })).toBeInTheDocument();
@@ -1817,7 +1817,7 @@ describe("a card with a block", () => {
     },
   });
 
-  it("is shown by field, not by a text (Show the table…, D206)", async () => {
+  it("is shown by field, not by a text (Show to the table…, D206)", async () => {
     const sheetsApi = await import("../../api/sheets.js");
     sheetsApi.fetchSheetReveal.mockResolvedValue({
       groups: [{ id: "identity", label: "Name, level and traits", shown: false, gm_only: false }],
@@ -1829,10 +1829,10 @@ describe("a card with a block", () => {
     renderBoard({ cards: [BLOCK_CARD] });
     const odile = await screen.findByRole("article", { name: /Odile Marsh/ });
     expect(within(odile).getByRole("group", { name: "HP" })).toHaveTextContent("44");
-    await userEvent.click(within(odile).getByRole("button", { name: "Show the table" }));
+    await userEvent.click(within(odile).getByRole("button", { name: "Show to the table" }));
     const dialog = await screen.findByRole("dialog", { name: /Show Odile Marsh to the table/ });
     await userEvent.click(await within(dialog).findByRole("checkbox", { name: "Name, level and traits" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Show it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Show to the table" }));
     await waitFor(() =>
       expect(sheetsApi.showSheetToTable).toHaveBeenCalledWith("camp-1", "sheet-odile", {
         groups: ["identity"],

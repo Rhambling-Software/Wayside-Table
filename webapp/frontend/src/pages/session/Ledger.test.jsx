@@ -38,10 +38,10 @@ it("draws only the tables that have something in them", () => {
   expect(screen.getAllByRole("table")).toHaveLength(1);
 });
 
-it("says when it would not load, and tries again", async () => {
+it("says when it wouldn’t load, and tries again", async () => {
   const retry = vi.fn();
   render(<Ledger read={{ status: "failed", retry }} members={MEMBERS} campaignId="c-1" routed={routed} />);
-  expect(screen.getByText("Loot and XP would not load")).toBeInTheDocument();
+  expect(screen.getByText("Quest Board couldn’t load loot and XP")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(retry).toHaveBeenCalled();
 });

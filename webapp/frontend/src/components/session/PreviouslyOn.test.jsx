@@ -44,7 +44,7 @@ it("counts a failure as something to show, and a first session as nothing", () =
 it("asks for itself when not handed a read, and says one card was carried", async () => {
   shelfApi.fetchShelfColdOpen.mockResolvedValue(COLD);
   render(<PreviouslyOn variant="page" sessionId="s-14" me="u-dana" routed={routed} id="prev" />);
-  expect(await screen.findByText("One card carried forward from last time.")).toBeInTheDocument();
+  expect(await screen.findByText("1 card carried forward from last time.")).toBeInTheDocument();
   expect(shelfApi.fetchShelfColdOpen).toHaveBeenCalledWith("s-14");
   expect(screen.getByRole("link", { name: "Read all of Session 13" })).toBeInTheDocument();
 });

@@ -41,9 +41,9 @@ it("draws the list, and not the sentence, once anybody is marked there", () => {
   expect(screen.getByRole("list")).toBeInTheDocument();
 });
 
-it("says it is loading, and when it would not load", () => {
+it("says it is loading, and when it wouldn’t load", () => {
   const { rerender } = render(<WhoWasThere read={{ status: "busy" }} members={MEMBERS} />);
   expect(screen.getByText("Loading who was there…")).toBeInTheDocument();
   rerender(<WhoWasThere read={{ status: "failed", retry: () => {} }} members={MEMBERS} />);
-  expect(screen.getByText("Who was there would not load")).toBeInTheDocument();
+  expect(screen.getByText("Who was there wouldn’t load")).toBeInTheDocument();
 });

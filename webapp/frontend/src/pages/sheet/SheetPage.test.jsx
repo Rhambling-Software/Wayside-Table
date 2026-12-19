@@ -3,7 +3,7 @@
  * of the backend's own builtin definitions and fixtures (`sheetFixtures.js`) —
  * Ossian Vale for Pathfinder 2e, Tam Ridley for 5e, the generic sheet — so one
  * renderer is shown to draw all three, page by page, and to say what it should
- * when the sheet is not there, would not load, or is not the reader's to change.
+ * when the sheet is not there, wouldn’t load, or is not the reader's to change.
  */
 
 import { readFileSync } from "node:fs";
@@ -751,7 +751,7 @@ describe("the generic sheet", () => {
 
 /* ── The states (IS-404, IS-426) ──────────────────────────────────────────── */
 
-describe("loading, would not load", () => {
+describe("loading, wouldn’t load", () => {
   it("says it is loading, then draws the sheet", async () => {
     serve({ with: ossian() });
     open();
@@ -760,24 +760,24 @@ describe("loading, would not load", () => {
     expect(screen.queryByText("Loading the sheet…")).toBeNull();
   });
 
-  it("keeps the title and the way back when the sheet would not load, and Try again works", async () => {
+  it("keeps the title and the way back when the sheet wouldn’t load, and Try again works", async () => {
     serve({ with: ossian() });
     sheets.fetchSheet.mockRejectedValueOnce(new Error("boom"));
     open();
-    expect(await screen.findByText("The sheet would not load")).toBeInTheDocument();
+    expect(await screen.findByText("The sheet wouldn’t load")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Ossian Vale" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the page" })).toHaveAttribute("href", "/campaigns/campaign-1/wiki/entry-1");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { name: "Hit Points" })).toBeInTheDocument();
-    expect(screen.queryByText("The sheet would not load")).toBeNull();
+    expect(screen.queryByText("The sheet wouldn’t load")).toBeNull();
   });
 
-  it("says the same when the page itself would not load", async () => {
+  it("says the same when the page itself wouldn’t load", async () => {
     serve({ with: ossian() });
     api.fetchLoreEntry.mockReset();
     api.fetchLoreEntry.mockRejectedValueOnce(new Error("boom")).mockResolvedValue({ entry: ENTRY });
     open();
-    expect(await screen.findByText("The sheet would not load")).toBeInTheDocument();
+    expect(await screen.findByText("The sheet wouldn’t load")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { name: "Hit Points" })).toBeInTheDocument();
   });

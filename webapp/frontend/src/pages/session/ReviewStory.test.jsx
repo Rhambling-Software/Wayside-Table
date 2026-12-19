@@ -53,9 +53,9 @@ describe("the review's row about the story", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
-  it("opens the full form for 'Other day…'", async () => {
+  it("opens the full form for 'Pick another day…'", async () => {
     setup();
-    await userEvent.click(await screen.findByRole("button", { name: "Other day…" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Pick another day…" }));
     expect(await screen.findByRole("dialog", { name: "In the story" })).toBeInTheDocument();
   });
 
@@ -70,7 +70,7 @@ describe("the review's row about the story", () => {
     setup();
     api.updateSession.mockRejectedValue(new Error("no"));
     await userEvent.click(await screen.findByRole("button", { name: /^Save, started on/ }));
-    expect(await screen.findByText("That did not save. Try again.")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t save the story dates. Try again.")).toBeInTheDocument();
   });
 
   it("is not there for a dated session, a player, or a campaign with no calendar", async () => {
@@ -117,9 +117,9 @@ describe("the span Foundry's clock moved (#1382, D388)", () => {
     expect(screen.getByText(/Foundry’s clock moved 1 hour during/)).toBeInTheDocument();
   });
 
-  it("'Other day…' opens the full form, starting from Foundry's span", async () => {
+  it("'Pick another day…' opens the full form, starting from Foundry's span", async () => {
     setup({ ...SESSION, ...moved(3, "days") });
-    await userEvent.click(await screen.findByRole("button", { name: "Other day…" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Pick another day…" }));
     const dialog = await screen.findByRole("dialog", { name: "In the story" });
     expect(within(dialog).getByLabelText("Covered")).toHaveValue(3);
   });

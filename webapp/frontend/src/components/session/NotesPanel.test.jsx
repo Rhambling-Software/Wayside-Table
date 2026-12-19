@@ -121,7 +121,7 @@ describe("a player", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Everyone at the table" }));
     await userEvent.clear(box());
     await userEvent.type(box(), "Ledger, and the wren.");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save the session" }));
 
     await waitFor(() =>
       expect(sessionsApi.saveSessionNote).toHaveBeenCalledWith(
@@ -132,7 +132,7 @@ describe("a player", () => {
       ),
     );
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument(),
+      expect(screen.queryByRole("button", { name: "Save the session" })).not.toBeInTheDocument(),
     );
   });
 
@@ -149,7 +149,7 @@ describe("a player", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Everyone at the table" }));
     await userEvent.clear(box());
     await userEvent.type(box(), "My own words.");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save the session" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Marcus saved this note while you were writing");
@@ -246,14 +246,14 @@ describe("a GM", () => {
   });
 });
 
-it("says the notes would not load, and tries again", async () => {
+it("says the notes wouldn’t load, and tries again", async () => {
   sessionsApi.fetchSessionNotes
     .mockRejectedValueOnce(new ApiError("Server error", 500))
     .mockResolvedValue(PLAYER_NOTES);
   renderAs("u-priya");
 
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("The notes would not load");
+  expect(alert).toHaveTextContent("The notes wouldn’t load");
   await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(box()).toHaveValue("Ask Dana about the split-key mark."));
 });

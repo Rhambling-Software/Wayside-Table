@@ -16,7 +16,7 @@ describe("removing a time", () => {
       "The four answers already given for it are deleted. The other times keep theirs.",
     );
     expect(removeCost(1)).toBe(
-      "The one answer already given for it is deleted. The other times keep theirs.",
+      "Quest Board deletes the 1 answer already given for it. The other times keep theirs.",
     );
     expect(removeCost(0)).toBe("Nobody has answered for it yet. The other times keep their answers.");
   });
@@ -26,7 +26,7 @@ describe("adding a time", () => {
   it("asks for a whole time before it adds anything", async () => {
     const onAdd = vi.fn();
     render(<AddTime timeZone="America/Chicago" near={MON} onAdd={onAdd} onCancel={() => {}} />);
-    await userEvent.click(screen.getByRole("button", { name: "Add it" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add the time" }));
     expect(onAdd).not.toHaveBeenCalled();
     expect(screen.getByText("Pick a day and a time.")).toBeInTheDocument();
   });
@@ -62,18 +62,18 @@ describe("putting it to a vote", () => {
     expect(within(dialog).getByText("Offer at least two times.")).toBeInTheDocument();
 
     for (let i = 0; i < 3; i += 1) {
-      await userEvent.click(within(dialog).getByRole("button", { name: "Another time" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Add another time" }));
     }
     // Five rows, and no way to a sixth.
     expect(within(dialog).getAllByRole("group", { name: /^Time \d/ })).toHaveLength(5);
-    expect(within(dialog).queryByRole("button", { name: "Another time" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Add another time" })).not.toBeInTheDocument();
   });
 
   it("offers adding a time instead, which keeps every answer", async () => {
     const onAddInstead = vi.fn();
     draw({ onAddInstead });
     expect(screen.getByRole("dialog")).toHaveTextContent("that keeps every answer");
-    await userEvent.click(screen.getByRole("button", { name: "add one instead" }));
+    await userEvent.click(screen.getByRole("button", { name: "add a time instead" }));
     expect(onAddInstead).toHaveBeenCalled();
   });
 });

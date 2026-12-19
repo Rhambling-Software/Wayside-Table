@@ -491,7 +491,7 @@ describe("versions (D69, D74)", () => {
     expect(await screen.findByText("This sheet changed somewhere else.")).toBeInTheDocument();
   });
 
-  it("says the versions would not load, and Try again reads them", async () => {
+  it("says the versions wouldn’t load, and Try again reads them", async () => {
     serve({ with: ossian() });
     sheets.fetchSheetVersions.mockRejectedValueOnce(new Error("no")).mockResolvedValue(VERSIONS);
     open();

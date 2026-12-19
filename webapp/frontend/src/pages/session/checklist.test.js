@@ -29,10 +29,10 @@ describe("the five rows", () => {
 
   it("reads as the drawing's, once the night's work is done", () => {
     const s = reviewSession({ content_approved_at: "2026-09-09T14:00:00Z" });
-    expect(says(row(s, "summary"))).toEqual(["Done", "Approved September 9"]);
-    expect(says(row(s, "lore"))).toEqual(["Done", "3 suggested wiki updates ready"]);
-    expect(row(s, "lore").action).toEqual({ kind: "review", label: "Review them" });
-    expect(says(row(s, "campaign_storyline"))).toEqual(["Done", "Updated September 8"]);
+    expect(says(row(s, "summary"))).toEqual(["Close", "Approved September 9"]);
+    expect(says(row(s, "lore"))).toEqual(["Close", "3 suggested wiki updates ready"]);
+    expect(row(s, "lore").action).toEqual({ kind: "review", label: "Review the updates" });
+    expect(says(row(s, "campaign_storyline"))).toEqual(["Close", "Updated September 8"]);
     expect(says(row(s, "title_suggestions"))).toEqual(["Queued", "Waiting its turn"]);
     // SE-101: the email is Sent, and to how many.
     expect(says(row(s, "recap_email"))).toEqual(["Sent", "To four people, September 8"]);
@@ -49,7 +49,7 @@ describe("the transcript and the summary", () => {
   it("is running, queued or failed on its way there", () => {
     expect(says(row(reviewSession({ audio_processing_status: "processing", summary: null }), "summary"))).toEqual([
       "Running…",
-      "Transcribing and summarising",
+      "Transcribing and summarizing",
     ]);
     expect(
       says(row(reviewSession({ audio_processing_status: "processing", processing_wait: { position: 2 } }), "summary")),
@@ -81,21 +81,21 @@ describe("the wiki-updates row, in each of its states (SE-053, SE-055, SE-063)",
   });
 
   it("offers to review what is ready, with how many", () => {
-    expect(says(at({ wiki_suggestion_count: 1 }))).toEqual(["Done", "1 suggested wiki update ready"]);
-    expect(says(at({ wiki_suggestion_count: 0 }))).toEqual(["Done", "None left to review"]);
+    expect(says(at({ wiki_suggestion_count: 1 }))).toEqual(["Close", "1 suggested wiki update ready"]);
+    expect(says(at({ wiki_suggestion_count: 0 }))).toEqual(["Close", "None left to review"]);
     expect(at({ wiki_suggestion_count: 0 }).action).toBeNull();
   });
 
   it("says the model did not answer, and offers to look again", () => {
     const r = at({ lore_generation_status: "failed", lore_generation_error: null });
-    expect(says(r)).toEqual(["Failed", "The model did not answer."]);
+    expect(says(r)).toEqual(["Failed", "The model didn’t answer."]);
     expect(r.action.label).toBe("Look for wiki updates again");
   });
 
   it("says a run that has shown nothing for forty minutes looks stuck", () => {
     const r = at({ lore_generation_status: "matching", lore_generation_progress_at: "2026-09-10T16:20:00Z" });
     expect(says(r)).toEqual(["Running…", "No progress for 40 minutes"]);
-    expect(r.action.label).toBe("Looks stuck — run again");
+    expect(r.action.label).toBe("Look for wiki updates again");
     expect(loreStuckFor(reviewSession({ lore_generation_status: "matching", lore_generation_progress_at: "2026-09-10T16:50:00Z" }), LATER)).toBeNull();
   });
 

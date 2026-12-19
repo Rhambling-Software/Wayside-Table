@@ -55,12 +55,12 @@ describe("one session, approved", () => {
     expect(screen.getByText("one at the table")).toBeInTheDocument();
   });
 
-  it("offers the GM “Run it again”, and a player nothing to do", () => {
+  it("offers the GM “Run the one-shot again”, and a player nothing to do", () => {
     const { unmount } = page({ sessions: [played()], played_by: null });
-    expect(screen.getByRole("link", { name: /Run it again/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Run the one-shot again/ })).toBeInTheDocument();
     unmount();
     page({ sessions: [played()], played_by: null }, { isGm: false });
-    expect(screen.queryByRole("link", { name: /Run it again/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Run the one-shot again/ })).not.toBeInTheDocument();
   });
 });
 
@@ -69,13 +69,13 @@ describe("before the GM approves", () => {
 
   it("tells a player the recap is on its way", () => {
     page({ sessions: [waiting], played_by: null }, { isGm: false });
-    expect(screen.getByText("The recap is on its way. Dana is reviewing it.")).toBeInTheDocument();
+    expect(screen.getByText("The recap isn’t ready yet. Dana is reviewing it.")).toBeInTheDocument();
     expect(screen.queryByText("Line of the night")).not.toBeInTheDocument();
   });
 
   it("sends the GM to the review", () => {
     page({ sessions: [waiting], played_by: null });
-    expect(screen.getByText("The recording is transcribed and the summary is ready for you.")).toBeInTheDocument();
+    expect(screen.getByText("Quest Board has transcribed the recording, and the summary is ready for you.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Review the session/ })).toBeInTheDocument();
   });
 });

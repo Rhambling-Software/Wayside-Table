@@ -1,7 +1,7 @@
 /**
  * The session form (CAMP-3, #729, lane 3) — a page at two addresses, and every
  * branch the drawing gives it: the three ways of deciding a time, the series
- * that removes "What it is about", a campaign with no timezone, fewer than two
+ * that removes "What it’s about", a campaign with no timezone, fewer than two
  * times, a creation that failed, and the same form editing one.
  *
  * **The clock is the thing to read carefully here.** The form *authors*
@@ -144,7 +144,7 @@ describe("the session form · a page of its own", () => {
     expect(await screen.findByRole("heading", { name: "A new session", level: 1 })).toBeInTheDocument();
     expect(screen.getByText("Sessions · New")).toBeInTheDocument();
     expect(
-      screen.getByText("Pick a time yourself, or put two to five up and let the table choose."),
+      screen.getByText("Pick a time yourself, or offer 2 to 5 and let the table choose."),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Cancel" })).toHaveAttribute(
       "href",
@@ -170,7 +170,7 @@ describe("the session form · a page of its own", () => {
         <SessionForm />
       </MemoryRouter>,
     );
-    expect(await screen.findByText("The page isn’t loading.")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load this page.")).toBeInTheDocument();
 
     campaignsApi.fetchCampaign.mockResolvedValue(CAMPAIGN);
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -183,7 +183,7 @@ describe("the session form · a page of its own", () => {
   it("tells a player whose page this is", async () => {
     setup({ role: "player" });
 
-    expect(await screen.findByText("You have strayed from the path")).toBeInTheDocument();
+    expect(await screen.findByText("This page is for the GM")).toBeInTheDocument();
     expect(
       screen.getByText("Creating a session is the GM’s job."),
     ).toBeInTheDocument();
@@ -202,19 +202,19 @@ describe("the session form · how the time gets picked", () => {
     expect(mode("Let them vote")).toHaveAttribute("aria-checked", "true");
     expect(
       screen.getByText(
-        "Two to five options. Everyone picks what works, and the vote stays open until you confirm one.",
+        "2 to 5 options. Everyone picks what works, and the vote stays open until you confirm one.",
       ),
     ).toBeInTheDocument();
 
     await user.click(mode("I know the time"));
     expect(
-      screen.getByText("Confirmed straight away. Everyone is asked whether they are in."),
+      screen.getByText("Confirmed right away. Quest Board asks everyone whether they’re in."),
     ).toBeInTheDocument();
 
     await user.click(mode("Pencil it in"));
     expect(
       screen.getByText(
-        "A time with a question mark. People’s availability may change, and the session won’t be put on the calendar yet.",
+        "A time that isn’t final. People’s availability may change, and Quest Board won’t put the session on the calendar yet.",
       ),
     ).toBeInTheDocument();
   });
@@ -286,7 +286,7 @@ describe("the session form · the times", () => {
     await screen.findByRole("group", { name: "The times they choose between, number 1" });
     expect(screen.getAllByRole("group", { name: /The times they choose between/ })).toHaveLength(2);
     // Two is the fewest a vote can have, so neither can be removed yet.
-    expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove the time" })).not.toBeInTheDocument();
 
     const add = screen.getByRole("button", { name: "+ Add another time (up to 5)" });
     await user.click(add);
@@ -295,7 +295,7 @@ describe("the session form · the times", () => {
     expect(screen.getAllByRole("group", { name: /The times they choose between/ })).toHaveLength(5);
     expect(screen.queryByRole("button", { name: /Add another time/ })).not.toBeInTheDocument();
 
-    await user.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "Remove the time" })[0]);
     expect(screen.getAllByRole("group", { name: /The times they choose between/ })).toHaveLength(4);
   });
 
@@ -316,7 +316,7 @@ describe("the session form · the times", () => {
     expect(await screen.findByText("2 unavailable — Ade, Ines")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Warnings come from the availability people set on their profile. They are a nudge, not a block.",
+        "Warnings come from the availability people set on their profiles. They don’t stop you from picking a time.",
       ),
     ).toBeInTheDocument();
   });
@@ -375,7 +375,7 @@ describe("the session form · which clock these times are on", () => {
     expect(await screen.findByText(/the campaign has none yet/)).toHaveTextContent(
       "your device’s timezone, America/Chicago — the campaign has none yet",
     );
-    expect(screen.getByRole("link", { name: "Set the campaign’s timezone" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Set the campaign’s time zone" })).toHaveAttribute(
       "href",
       "/campaigns/campaign-1/settings/general",
     );
@@ -479,7 +479,7 @@ describe("the session form · creating one", () => {
   it("says nothing was saved when it was not created (CA-141)", async () => {
     const user = userEvent.setup();
     setup();
-    sessionsApi.createSession.mockRejectedValue(new Error("the server did not answer"));
+    sessionsApi.createSession.mockRejectedValue(new Error("the server didn’t answer"));
 
     await screen.findByRole("group", { name: "The times they choose between, number 1" });
     await setTime("The times they choose between, number 1", "2026-09-22", "8");
@@ -488,7 +488,7 @@ describe("the session form · creating one", () => {
 
     expect(
       await screen.findByText(
-        /The session was not created — the server did not answer\. Nothing was saved; try again\./,
+        /The session was not created — the server didn’t answer\. Nothing was saved; try again\./,
       ),
     ).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
@@ -504,17 +504,17 @@ describe("the session form · making a series", () => {
     await user.click(screen.getByRole("switch", { name: "Make this a recurring series" }));
   };
 
-  it("takes What it is about away, because a template cannot describe fifty evenings (CA-129)", async () => {
+  it("takes What it’s about away, because a template cannot describe fifty evenings (CA-129)", async () => {
     const user = userEvent.setup();
     setup();
 
     await screen.findByRole("radiogroup", { name: "How the time gets picked" });
-    expect(screen.getByLabelText(/What it is about/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/What it’s about/)).toBeInTheDocument();
     expect(screen.getByLabelText("Title")).toBeInTheDocument();
 
     await openSeries(user);
 
-    expect(screen.queryByLabelText(/What it is about/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/What it’s about/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Title template")).toBeInTheDocument();
     expect(screen.getByText(/^Every session it makes is called this\. Without one, each is called by its number, like Session 16\.$/)).toBeInTheDocument();
   });
@@ -674,7 +674,7 @@ describe("the session form · making a series", () => {
   it("says nothing was saved when the series was not made", async () => {
     const user = userEvent.setup();
     setup();
-    seriesApi.createSeries.mockRejectedValue(new Error("the server did not answer"));
+    seriesApi.createSeries.mockRejectedValue(new Error("the server didn’t answer"));
     await openSeries(user);
 
     await setTime("Starting", "2026-09-21", "8");
@@ -682,7 +682,7 @@ describe("the session form · making a series", () => {
 
     expect(
       await screen.findByText(
-        /The series was not made — the server did not answer\. Nothing was saved; try again\./,
+        /The series was not made — the server didn’t answer\. Nothing was saved; try again\./,
       ),
     ).toBeInTheDocument();
   });
@@ -699,9 +699,9 @@ describe("the session form · making a series", () => {
   });
 });
 
-/* ── Reused from a cancelled session (`CA-148`) ───────────────────────────── */
+/* ── Reused from a canceled session (`CA-148`) ───────────────────────────── */
 
-describe("the session form · reused from a cancelled session", () => {
+describe("the session form · reused from a canceled session", () => {
   it("arrives with its title and description, and says where they came from", async () => {
     setup({ entry: "/campaigns/campaign-1/sessions/new?reuse=s-9", session: CANCELLED });
 
@@ -740,7 +740,7 @@ describe("the session form · editing one", () => {
     expect(screen.getByDisplayValue("The Drowned Halls")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The title and what it is about. You can move or reschedule it on the session page.",
+        "The title and what it’s about. You can change its time on the session page.",
       ),
     ).toBeInTheDocument();
   });
@@ -775,7 +775,7 @@ describe("the session form · editing one", () => {
     const title = await screen.findByDisplayValue("The Drowned Halls");
     await user.clear(title);
     await user.type(title, "The Drowned Halls II");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save the session" }));
 
     await waitFor(() => expect(sessionsApi.updateSession).toHaveBeenCalled());
     expect(sessionsApi.updateSession).toHaveBeenCalledWith("s-14", {
@@ -789,14 +789,14 @@ describe("the session form · editing one", () => {
   it("says nothing was saved when the edit did not go through", async () => {
     const user = userEvent.setup();
     setup(editing);
-    sessionsApi.updateSession.mockRejectedValue(new Error("the server did not answer"));
+    sessionsApi.updateSession.mockRejectedValue(new Error("the server didn’t answer"));
 
     await screen.findByDisplayValue("The Drowned Halls");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save the session" }));
 
     expect(
       await screen.findByText(
-        /The session was not saved — the server did not answer\. Nothing was saved; try again\./,
+        /The session was not saved — the server didn’t answer\. Nothing was saved; try again\./,
       ),
     ).toBeInTheDocument();
   });
@@ -829,14 +829,14 @@ describe("the session form · the title ideas", () => {
 
     await user.click(await screen.findByRole("button", { name: "The Coast Road" }));
     expect(screen.getByLabelText("Title")).toHaveValue("The Coast Road");
-    expect(screen.getByLabelText(/What it is about/)).toHaveValue(
+    expect(screen.getByLabelText(/What it’s about/)).toHaveValue(
       "The fog road north, and a bell somewhere ahead of them.",
     );
 
     // An idea never overwrites something somebody wrote.
     await user.click(screen.getByRole("button", { name: "What the Surveyors Want" }));
     expect(screen.getByLabelText("Title")).toHaveValue("What the Surveyors Want");
-    expect(screen.getByLabelText(/What it is about/)).toHaveValue(
+    expect(screen.getByLabelText(/What it’s about/)).toHaveValue(
       "The fog road north, and a bell somewhere ahead of them.",
     );
   });

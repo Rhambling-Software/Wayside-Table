@@ -1,5 +1,5 @@
 /**
- * The block, Show the table and Make a block (lane 11 PR 12, #737; IS-419 to
+ * The block, Show to the table and Make a block (lane 11 PR 12, #737; IS-419 to
  * IS-421, D206): each state the drawing has.
  */
 
@@ -162,7 +162,7 @@ describe("BlockSection (IS-419)", () => {
 
   it("gives the GM the drawing's row, what the block is, the legend and the marked block", () => {
     renderSection({ entry: ODILE_PAGE, isGm: true });
-    expect(screen.getByRole("button", { name: "Show the table…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show to the table…" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Edit the block" })).toHaveAttribute(
       "href",
       "/campaigns/camp1/wiki/entry-odile/sheet",
@@ -194,7 +194,7 @@ describe("BlockSection (IS-419)", () => {
     fetchLoreEntry.mockResolvedValue({ entry: { stats: { ...ODILE_STATS, definition_name: "Fresh read" } } });
     const user = userEvent.setup();
     renderSection({ entry: ODILE_PAGE, isGm: true });
-    await user.click(screen.getByRole("button", { name: "Show the table…" }));
+    await user.click(screen.getByRole("button", { name: "Show to the table…" }));
     await user.click(await screen.findByRole("checkbox", { name: "Perception and senses" }));
     await user.click(screen.getByRole("button", { name: "Show it" }));
     expect(await screen.findByText("Block: Fresh read, definition v1")).toBeInTheDocument();
@@ -310,7 +310,7 @@ describe("RevealByField (IS-420, D206)", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("says when the list would not load, with Try again", async () => {
+  it("says when the list wouldn’t load, with Try again", async () => {
     fetchSheetReveal.mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce(REVEAL);
     const user = userEvent.setup();
     renderDialog();

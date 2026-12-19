@@ -18,7 +18,7 @@ function renderPage(props = {}, children = <p>The page</p>) {
     <MemoryRouter initialEntries={["/login"]}>
       <Routes>
         <Route path="/login" element={<PublicPage {...props}>{children}</PublicPage>} />
-        <Route path="/" element={<div>The front door</div>} />
+        <Route path="/" element={<div>The front page</div>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -61,7 +61,7 @@ describe("PublicPage", () => {
 
     await userEvent.click(screen.getByRole("link", { name: "Quest Board, home" }));
 
-    expect(await screen.findByText("The front door")).toBeInTheDocument();
+    expect(await screen.findByText("The front page")).toBeInTheDocument();
   });
 
   it("carries the version and all six doors, in the drawing's order", async () => {
@@ -74,7 +74,7 @@ describe("PublicPage", () => {
       "Help",
       "Accessibility",
       "Privacy",
-      "Licences & notices",
+      "Licenses & notices",
     ]);
     // The three that have nowhere else to be reached from (PUB-10, PUB-12,
     // PUB-6). Their pages landed with this PR, so the links are real.
@@ -87,7 +87,7 @@ describe("PublicPage", () => {
       "href",
       "/privacy",
     );
-    expect(within(foot).getByRole("link", { name: "Licences & notices" })).toHaveAttribute(
+    expect(within(foot).getByRole("link", { name: "Licenses & notices" })).toHaveAttribute(
       "href",
       "/licences",
     );

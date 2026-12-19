@@ -191,7 +191,7 @@ describe("Home · Needs you", () => {
     renderAt();
     expect(await screen.findByText("The Salt Chapel was a one-shot. Archive it?")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Archive" })).toHaveAttribute("href", "/campaigns/c5/settings/archive");
-    await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+    await userEvent.click(screen.getByRole("button", { name: "Don’t archive it" }));
     expect(api.dismissArchiveSuggestion).toHaveBeenCalledWith("c5");
     await waitFor(() => expect(screen.queryByText(/was a one-shot/)).toBeNull());
   });
@@ -415,7 +415,7 @@ describe("Home · Needs you", () => {
     api.fetchHome.mockResolvedValue({ ...EMPTY, campaigns: [AMBERWAKE] });
     renderAt();
 
-    expect(await screen.findByText("What needs you could not be loaded")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load what needs you")).toBeInTheDocument();
     expect(screen.getByText("Your campaigns are below.")).toBeInTheDocument();
     expect(
       within(doc()).getByRole("heading", { name: "The Amberwake Accord" }),
@@ -610,7 +610,7 @@ describe("Home · your campaigns", () => {
     api.fetchHome.mockRejectedValueOnce(new Error("nope"));
     renderAt();
 
-    expect(await screen.findByText("Your campaigns could not be loaded")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load your campaigns")).toBeInTheDocument();
     expect(screen.getByText("Nothing has changed in them.")).toBeInTheDocument();
 
     api.fetchHome.mockResolvedValue({ ...EMPTY, campaigns: [AMBERWAKE] });
@@ -638,7 +638,7 @@ describe("Home · your campaigns", () => {
     renderAt();
 
     expect(
-      await screen.findByText("No active campaigns. Put-away ones are below."),
+      await screen.findByText("No active campaigns. Archived ones and the trash are below."),
     ).toBeInTheDocument();
     // The fold holds all there is, so it is open.
     expect(document.querySelector("details.fold")).toHaveAttribute("open");
@@ -675,7 +675,7 @@ describe("Home · joining a campaign", () => {
 
     expect(api.joinCampaign).toHaveBeenCalledWith("HX7-KQ2");
     expect(await screen.findByText("You are in Hollow & Ash")).toBeInTheDocument();
-    expect(screen.getByText("It is in your campaigns.")).toBeInTheDocument();
+    expect(screen.getByText("It’s in your campaigns.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "/campaigns/c2");
     expect(api.fetchHome).toHaveBeenCalledTimes(2);
   });
@@ -803,7 +803,7 @@ describe("Home · the campaigns put away", () => {
     renderAt();
 
     expect(await screen.findByText(/gone for good in 5 days, 3 hours/)).toBeInTheDocument();
-    expect(screen.getByText(/waiting for the next clear-out/)).toBeInTheDocument();
+    expect(screen.getByText(/deleted permanently at the next cleanup/)).toBeInTheDocument();
   });
 
   it("restores from the bin and re-fetches the list (SH-070)", async () => {
@@ -848,12 +848,12 @@ describe("Home · the campaigns put away", () => {
     renderAt();
 
     await userEvent.click(await screen.findByRole("button", { name: /Restore/ }));
-    expect(await screen.findByText("The bin could not be loaded")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load the trash")).toBeInTheDocument();
     expect(screen.getByText("Nothing in it has been lost.")).toBeInTheDocument();
   });
 });
 
-/* ── One star, one wish (IS-213) ──────────────────────────────────────────── */
+/* ── 1 star, 1 wish (IS-213) ──────────────────────────────────────────── */
 
 const PROMPT = {
   prompt: {
@@ -883,7 +883,7 @@ describe("Home · one star, one wish", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Optional.")).toBeInTheDocument();
     // Nothing written yet, so Send says what it is waiting for.
-    expect(screen.getByText("Write a line in one of the two.")).toBeInTheDocument();
+    expect(screen.getByText("Write a star or a wish first.")).toBeInTheDocument();
 
     await userEvent.type(screen.getByLabelText("A star: what shone"), "The gate.");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -926,7 +926,7 @@ describe("Home · one star, one wish", () => {
     api.fetchHome.mockResolvedValue({ ...EMPTY, campaigns: [AMBERWAKE] });
     renderAt();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Not this time" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Skip the star and wish" }));
     await waitFor(() => expect(api.dismissStarWish).toHaveBeenCalledWith("s13"));
     await waitFor(() => expect(screen.queryByText(/one star, one wish/)).toBeNull());
     expect(within(doc()).getByRole("heading", { name: /The Amberwake Accord/ })).toBeInTheDocument();
@@ -940,7 +940,7 @@ describe("Home · one star, one wish", () => {
     await userEvent.type(await screen.findByLabelText("A star: what shone"), "The gate.");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
 
-    expect(await screen.findByText("Your star and wish were not sent.")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t send your star and wish.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
@@ -966,7 +966,7 @@ describe("Home · one star, one wish", () => {
       name: "The Tide-Gate in The Amberwake Accord, last night: one star, one wish?",
     });
 
-    await userEvent.click(within(tide).getByRole("button", { name: "Not this time" }));
+    await userEvent.click(within(tide).getByRole("button", { name: "Skip the star and wish" }));
     await waitFor(() => expect(api.dismissStarWish).toHaveBeenCalledWith("s-rr"));
     await waitFor(() => expect(tide).not.toBeInTheDocument());
     expect(amber).toBeInTheDocument();

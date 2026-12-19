@@ -55,7 +55,7 @@ describe("NotFound", () => {
     mockAuth = { user: null, loading: false };
     renderPage();
 
-    expect(stop().getByRole("link", { name: "The front door" })).toHaveAttribute("href", "/");
+    expect(stop().getByRole("link", { name: "The front page" })).toHaveAttribute("href", "/");
     expect(stop().queryByRole("link", { name: /Go to Home/ })).not.toBeInTheDocument();
   });
 
@@ -67,7 +67,7 @@ describe("NotFound", () => {
       "href",
       "/dashboard",
     );
-    expect(stop().queryByRole("link", { name: "The front door" })).not.toBeInTheDocument();
+    expect(stop().queryByRole("link", { name: "The front page" })).not.toBeInTheDocument();
   });
 
   it("offers Help either way", () => {
@@ -81,7 +81,7 @@ describe("NotFound", () => {
     renderPage();
 
     expect(screen.getByText(LOST_VOICE)).toBeInTheDocument();
-    expect(stop().queryByRole("link", { name: "The front door" })).not.toBeInTheDocument();
+    expect(stop().queryByRole("link", { name: "The front page" })).not.toBeInTheDocument();
     expect(stop().queryByRole("link", { name: "Go to Home" })).not.toBeInTheDocument();
   });
 });

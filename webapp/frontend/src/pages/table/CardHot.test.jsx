@@ -131,7 +131,7 @@ describe("a wiki card with a block (IS-422)", () => {
   });
 
   it("says when a write did not land, and keeps the card", async () => {
-    postSheetResources.mockRejectedValue(new Error("That didn't reach the server. Try again."));
+    postSheetResources.mockRejectedValue(new Error("That didn’t reach Quest Board. Try again."));
     const user = userEvent.setup();
     atTheTable(<CardFace card={ODILE_CARD} />);
     await user.click(screen.getByRole("button", { name: "−1 HP" }));

@@ -2,7 +2,7 @@
  * The sessions list (CAMP-2). Every row state, every tab, both roles, and the
  * three states the old panel had that are easy to lose in a rewrite: an empty
  * tab worded for whoever is reading it, a filter that matches nothing, and a
- * list that would not load.
+ * list that wouldn’t load.
  *
  * The fiction is the prototype's: Dana Whitlock runs The Amberwake Accord;
  * Priya Raghunathan plays Ossian Vale.
@@ -168,8 +168,8 @@ describe("Sessions · the tabs", () => {
 
     await screen.findByRole("tab", { name: /Upcoming/ });
     expect(tab("Upcoming")).toHaveTextContent("4");
-    expect(tab("Completed")).toHaveTextContent("1");
-    expect(tab("Cancelled")).toHaveTextContent("1");
+    expect(tab("Played")).toHaveTextContent("1");
+    expect(tab("Canceled")).toHaveTextContent("1");
     expect(screen.getByText("1 played, 1 cancelled, 4 coming up.")).toBeInTheDocument();
   });
 
@@ -231,7 +231,7 @@ describe("Sessions · a row per status", () => {
     expect(voting).toHaveTextContent("Session 15");
     expect(voting).toHaveTextContent("3 times");
 
-    expect(await rowFor("A Bell, Slowly Rung")).toHaveTextContent("Pencilled in");
+    expect(await rowFor("A Bell, Slowly Rung")).toHaveTextContent("Penciled in");
 
     const confirmed = await rowFor("Ninety Miles of Fog");
     expect(confirmed).toHaveTextContent(/8:00\s?PM/);
@@ -299,7 +299,7 @@ describe("Sessions · a row per status", () => {
     await user.click(await screen.findByRole("tab", { name: /Cancelled/ }));
 
     const row = await rowFor("A Civil Matter");
-    expect(row).toHaveTextContent("Cancelled");
+    expect(row).toHaveTextContent("Canceled");
     expect(row.className).toContain("slist--x");
   });
 
@@ -319,7 +319,7 @@ describe("Sessions · a row per status", () => {
     );
   });
 
-  it("keeps a cancelled session's number in its row: the gap is not closed up", async () => {
+  it("keeps a canceled session's number in its row: the gap is not closed up", async () => {
     const user = userEvent.setup();
     setup();
 
@@ -359,7 +359,7 @@ describe("Sessions · the GM's row actions", () => {
 
     expect(sessionsApi.completeSession).toHaveBeenCalledWith("s-14");
     // The row leaves Upcoming and the counts follow it.
-    await waitFor(() => expect(tab("Completed")).toHaveTextContent("2"));
+    await waitFor(() => expect(tab("Played")).toHaveTextContent("2"));
   });
 
   it("asks before putting a played session back, and says what stays (CA-147)", async () => {
@@ -392,19 +392,19 @@ describe("Sessions · the GM's row actions", () => {
     expect(sessionsApi.uncompleteSession).not.toHaveBeenCalled();
   });
 
-  it("reinstates a cancelled session, and reuses one (CA-148, CA-150)", async () => {
+  it("reinstates a canceled session, and reuses one (CA-148, CA-150)", async () => {
     const user = userEvent.setup();
     setup();
     sessionsApi.uncancelSession.mockResolvedValue({ ...CANCELLED, status: "confirmed" });
 
     await user.click(await screen.findByRole("tab", { name: /Cancelled/ }));
     const row = await rowFor("A Civil Matter");
-    expect(within(row).getByRole("link", { name: "Reuse" })).toHaveAttribute(
+    expect(within(row).getByRole("link", { name: "Reuse the session" })).toHaveAttribute(
       "href",
       "/campaigns/campaign-1/sessions/new?reuse=s-9",
     );
 
-    await user.click(within(row).getByRole("button", { name: "Reinstate" }));
+    await user.click(within(row).getByRole("button", { name: "Put back on the calendar" }));
     expect(sessionsApi.uncancelSession).toHaveBeenCalledWith("s-9");
   });
 
@@ -416,19 +416,19 @@ describe("Sessions · the GM's row actions", () => {
     const live = await rowFor("The Coast Road");
     await user.click(within(live).getByRole("button", { name: "Mark as played" }));
 
-    expect(await screen.findByText("That did not go through")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t update the session")).toBeInTheDocument();
     expect(screen.getByText("The session is as it was.")).toBeInTheDocument();
     expect(screen.getByText("The Coast Road")).toBeInTheDocument();
   });
 });
 
-/* ── Moving a cancelled session's notes (CA-149, CA-194, CA-195, CA-197) ──── */
+/* ── Moving a canceled session's notes (CA-149, CA-194, CA-195, CA-197) ──── */
 
-describe("Sessions · moving a cancelled session's notes", () => {
+describe("Sessions · moving a canceled session's notes", () => {
   const openMerge = async (user) => {
     await user.click(await screen.findByRole("tab", { name: /Cancelled/ }));
     const row = await rowFor("A Civil Matter");
-    await user.click(within(row).getByRole("button", { name: "Merge notes" }));
+    await user.click(within(row).getByRole("button", { name: "Move the notes" }));
   };
 
   it("fetches the note it is about to move, and will not move until it has", async () => {
@@ -442,7 +442,7 @@ describe("Sessions · moving a cancelled session's notes", () => {
     await openMerge(user);
 
     expect(await screen.findByText("Loading note…")).toBeInTheDocument();
-    expect(screen.getByText("The note is still being fetched.")).toBeInTheDocument();
+    expect(screen.getByText("Quest Board is still loading the note.")).toBeInTheDocument();
     release({ mine: null, table: null });
   });
 
@@ -594,7 +594,7 @@ describe("Sessions · empty", () => {
     setup({ role: "player", items: [] });
 
     expect(
-      await screen.findByText("Nothing scheduled yet. The GM will put the next one up."),
+      await screen.findByText("Nothing scheduled yet. The GM will schedule the next one."),
     ).toBeInTheDocument();
   });
 
@@ -604,7 +604,7 @@ describe("Sessions · empty", () => {
 
     await user.click(await screen.findByRole("tab", { name: /Completed/ }));
     expect(
-      screen.getByText("No sessions played yet. Once one is marked as played, its recap turns up here."),
+      screen.getByText("No sessions played yet. Once you mark one as played, its recap shows here."),
     ).toBeInTheDocument();
     expect(screen.getByText("Nothing played yet. 1 coming up.")).toBeInTheDocument();
   });
@@ -614,7 +614,7 @@ describe("Sessions · empty", () => {
     setup({ items: [CONFIRMED] });
 
     await user.click(await screen.findByRole("tab", { name: /Cancelled/ }));
-    expect(screen.getByText("Nothing has been cancelled.")).toBeInTheDocument();
+    expect(screen.getByText("No session has been canceled.")).toBeInTheDocument();
   });
 });
 
@@ -637,7 +637,7 @@ describe("Sessions · loading the rest", () => {
       limit: 50,
       offset: 6,
     });
-    await waitFor(() => expect(tab("Completed")).toHaveTextContent("2"));
+    await waitFor(() => expect(tab("Played")).toHaveTextContent("2"));
   });
 
   it("says so, and keeps what is already here, when the rest will not load", async () => {
@@ -649,9 +649,9 @@ describe("Sessions · loading the rest", () => {
     await user.click(more);
 
     expect(
-      await screen.findByText("The rest of the list could not be loaded"),
+      await screen.findByText("Quest Board couldn’t load the rest of the list"),
     ).toBeInTheDocument();
-    expect(screen.getByText("What is already here is unchanged.")).toBeInTheDocument();
+    expect(screen.getByText("What’s already here is unchanged.")).toBeInTheDocument();
     expect(screen.getByText("The Coast Road")).toBeInTheDocument();
   });
 
@@ -684,7 +684,7 @@ describe("Sessions · loading the rest", () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText("The sessions could not be loaded")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load the sessions")).toBeInTheDocument();
     expect(screen.getByText("Nothing has changed.")).toBeInTheDocument();
 
     sessionsApi.fetchSessionsPage.mockResolvedValue({ items: ALL, total: ALL.length });
@@ -783,7 +783,7 @@ describe("Sessions · a recurring series", () => {
 
     expect(await screen.findByText("Series made")).toBeInTheDocument();
     expect(
-      screen.getByText("Its sessions appear here by themselves, two ahead at a time."),
+      screen.getByText("Quest Board adds its sessions here, 2 ahead at a time."),
     ).toBeInTheDocument();
   });
 

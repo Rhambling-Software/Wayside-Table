@@ -135,7 +135,7 @@ describe("the head", () => {
     await section("When");
     expect(screen.queryByRole("link", { name: /Prep this session/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Manage/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Move it" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Move the session" })).not.toBeInTheDocument();
   });
 
   it("tells the GM which series made it, with the way to manage it, and Prep", async () => {
@@ -163,7 +163,7 @@ describe("the head", () => {
 
 /* ── Just confirmed (D50) ─────────────────────────────────────────────────── */
 
-describe("just confirmed from pencilled in", () => {
+describe("just confirmed from penciled in", () => {
   const justConfirmed = {
     scheduling_mode: "tentative",
     time_slots: [{ id: "t-pen", proposed_time: MON }],
@@ -179,7 +179,7 @@ describe("just confirmed from pencilled in", () => {
     expect(await screen.findByText("Confirmed", { selector: ".banner__t" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The three answers you had while it was pencilled in carry over. Everyone else is asked now.",
+        "The three answers you had while it was penciled in carry over. Everyone else is asked now.",
       ),
     ).toBeInTheDocument();
   });
@@ -193,7 +193,7 @@ describe("just confirmed from pencilled in", () => {
     renderPage();
     expect(
       await screen.findByText(
-        "The one answer you had while it was pencilled in carries over. Everyone else is asked now.",
+        "The 1 answer you had while it was penciled in carries over. Quest Board is asking everyone else now.",
       ),
     ).toBeInTheDocument();
   });
@@ -224,7 +224,7 @@ describe("at risk", () => {
     expect(alert).toHaveTextContent("At risk — below the four this campaign needs");
     await waitFor(() =>
       expect(alert).toHaveTextContent(
-        "Three have said yes. Nothing has been cancelled and nobody has to do anything.",
+        "Three have said yes. Nothing has been canceled and nobody has to do anything.",
       ),
     );
   });
@@ -313,11 +313,11 @@ describe("when", () => {
     asGm();
     sessionsApi.updateSession.mockResolvedValue({});
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Move it" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Move the session" }));
     const form = screen.getByRole("form", { name: "Move it to" });
-    expect(form).toHaveTextContent("Everyone who has answered is told, and asked again.");
+    expect(form).toHaveTextContent("Quest Board tells everyone who has answered and asks them again.");
     fireEvent.change(within(form).getByLabelText("Day"), { target: { value: "2026-09-22" } });
-    await userEvent.click(within(form).getByRole("button", { name: "Move it" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Move the session" }));
     await waitFor(() =>
       expect(sessionsApi.updateSession).toHaveBeenCalledWith("s-14", {
         reschedule_time: "2026-09-23T01:00:00.000Z",
@@ -336,11 +336,11 @@ describe("are you in?", () => {
     const who = await section("Are you in?");
     const group = await within(who).findByRole("group", { name: "Are you in?" });
     expect(within(group).getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(who).getByText("Saved — you are in.")).toBeInTheDocument();
+    expect(within(who).getByText("Saved. You’re in.")).toBeInTheDocument();
 
     await userEvent.click(within(group).getByRole("button", { name: "Maybe" }));
     expect(sessionsApi.setMyRsvp).toHaveBeenCalledWith("s-14", "maybe");
-    expect(await within(who).findByText("Saved — a maybe.")).toBeInTheDocument();
+    expect(await within(who).findByText("Saved. You’re a maybe.")).toBeInTheDocument();
   });
 
   it("says it did not save, and keeps what the server has", async () => {
@@ -350,7 +350,7 @@ describe("are you in?", () => {
     const group = await within(who).findByRole("group", { name: "Are you in?" });
     await userEvent.click(within(group).getByRole("button", { name: "No" }));
     const alert = await within(who).findByRole("alert");
-    expect(alert).toHaveTextContent("That did not save");
+    expect(alert).toHaveTextContent("Quest Board couldn’t save your answer");
     expect(alert).toHaveTextContent("It still says what it said before.");
     expect(within(group).getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
@@ -368,11 +368,11 @@ describe("are you in?", () => {
     expect(rows.find((r) => r.textContent.includes("Sister Quill"))).toHaveTextContent("No answer");
   });
 
-  it("says who is coming would not load, and the rest is fine", async () => {
+  it("says who is coming wouldn’t load, and the rest is fine", async () => {
     sessionsApi.fetchRsvps.mockRejectedValue(new ApiError("Nope", 500));
     renderPage();
     const who = await section("Are you in?");
-    expect(await within(who).findByText("Who is coming would not load")).toBeInTheDocument();
+    expect(await within(who).findByText("Quest Board couldn’t load who is coming")).toBeInTheDocument();
     expect(within(who).getByText("The rest of this page is fine.")).toBeInTheDocument();
   });
 });
@@ -398,7 +398,7 @@ describe("previously on", () => {
   it("hides to its heading, remembered for this session and this reader, and shows again", async () => {
     renderPage();
     const prev = await section("Previously on");
-    await userEvent.click(within(prev).getByRole("button", { name: "Hide" }));
+    await userEvent.click(within(prev).getByRole("button", { name: "Hide “Previously on”" }));
     expect(prev).not.toHaveTextContent("The flooded halls");
     expect(localStorage.getItem(pageKey("s-14", "u-priya"))).toBe("1");
     await userEvent.click(within(prev).getByRole("button", { name: "Show" }));
@@ -406,13 +406,13 @@ describe("previously on", () => {
     expect(localStorage.getItem(pageKey("s-14", "u-priya"))).toBeNull();
   });
 
-  it("says it would not load, with Try again and no Hide", async () => {
+  it("says it wouldn’t load, with Try again and no Hide", async () => {
     shelfApi.fetchShelfColdOpen.mockRejectedValueOnce(new ApiError("Nope", 500));
     renderPage();
     const prev = await section("Previously on");
-    expect(prev).toHaveTextContent("Last time’s recap would not load");
+    expect(prev).toHaveTextContent("Last time’s recap wouldn’t load");
     expect(prev).toHaveTextContent("The rest of this page is fine.");
-    expect(within(prev).queryByRole("button", { name: "Hide" })).not.toBeInTheDocument();
+    expect(within(prev).queryByRole("button", { name: "Hide “Previously on”" })).not.toBeInTheDocument();
     shelfApi.fetchShelfColdOpen.mockResolvedValue(COLD);
     await userEvent.click(within(prev).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/The flooded halls gave up/)).toBeInTheDocument();
@@ -477,7 +477,7 @@ describe("Manage, for the GM", () => {
       "Take it out of the series",
     ]);
     expect(within(groups[1]).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
-      "Back to voting",
+      "Put it back on the calendar on the calendar to a vote",
       "Cancel the session",
     ]);
   });
@@ -497,7 +497,7 @@ describe("Manage, for the GM", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Mark as played" }));
     const dialog = screen.getByRole("dialog", { name: "Mark Session 14 as played?" });
     expect(dialog).toHaveTextContent(
-      "It moves to Completed and stops asking who is in. Anything recorded is processed as usual.",
+      "It moves to Played, and Quest Board stops asking who’s in. Quest Board processes any recording as usual.",
     );
     sessionsApi.fetchSession.mockResolvedValue(confirmedSession({ status: "completed", my_role: "gm" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Mark as played" }));
@@ -519,7 +519,7 @@ describe("Manage, for the GM", () => {
     const alerts = await screen.findAllByRole("alert");
     const failed = alerts.find((a) => a.textContent.includes("was not marked as played"));
     expect(failed).toHaveTextContent("Session 14 was not marked as played");
-    expect(failed).toHaveTextContent("It is still confirmed and nothing changed — try again.");
+    expect(failed).toHaveTextContent("It’s still confirmed, and nothing changed. Try again.");
   });
 
   it("takes it out of the series after asking", async () => {
@@ -534,17 +534,17 @@ describe("Manage, for the GM", () => {
     await waitFor(() => expect(seriesApi.detachSeriesFromSession).toHaveBeenCalledWith("s-14"));
   });
 
-  it("goes back to voting, saying the answers go, with no 'add one instead'", async () => {
+  it("goes back to voting, saying the answers go, with no 'add a time instead'", async () => {
     asGm();
     sessionsApi.reopenForVoting.mockResolvedValue({});
     renderPage();
     await screen.findByText("Monday, in five days. Three in, one maybe.");
     const menu = await openManage();
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Back to voting" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Put it back on the calendar on the calendar to a vote" }));
     const dialog = screen.getByRole("dialog", { name: "Put this back to a vote?" });
     // Five answered, Dana among them.
     expect(dialog).toHaveTextContent("The five answers you already have are deleted");
-    expect(within(dialog).queryByRole("button", { name: "add one instead" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "add a time instead" })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Start the vote" }));
     await waitFor(() => expect(sessionsApi.reopenForVoting).toHaveBeenCalled());
   });

@@ -161,12 +161,12 @@ describe("opening a character being started", () => {
     expect(await screen.findByText(/already finished/)).toBeInTheDocument();
   });
 
-  it("offers Try again when it would not load, and loads on the second go", async () => {
+  it("offers Try again when it wouldn’t load, and loads on the second go", async () => {
     const built = pf2e({ data: PF2E_READY, at: 4 });
     serve(built);
     sheets.fetchCreation.mockRejectedValueOnce(Object.assign(new Error("boom"), { status: 500 }));
     open();
-    expect(await screen.findByText("The character would not load")).toBeInTheDocument();
+    expect(await screen.findByText("The character wouldn’t load")).toBeInTheDocument();
     sheets.fetchCreation.mockImplementation(async () => ({ sheet: built.sheet, steps: [] }));
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Attributes" })).toBeInTheDocument();
@@ -837,10 +837,10 @@ describe("throwing a character away", () => {
     sheets.deleteStartedCharacter.mockResolvedValue(undefined);
     open();
     await screen.findByRole("heading", { level: 1, name: "Attributes" });
-    await userEvent.click(screen.getByRole("button", { name: "Throw this character away" }));
+    await userEvent.click(screen.getByRole("button", { name: "Discard this character" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/Everything chosen for this character so far goes/)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Throw this character away" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Discard this character" }));
     await waitFor(() => expect(sheets.deleteStartedCharacter).toHaveBeenCalledWith("campaign-1", "sheet-new"));
     expect(await screen.findByTestId("where")).toHaveTextContent("/campaigns/campaign-1/members");
   });
@@ -901,7 +901,7 @@ describe("the sheet page of a character still being started", () => {
   it("offers Carry on instead of the sheet, and reads no sheet", async () => {
     api.fetchLoreEntry.mockResolvedValue({ entry: ENTRY() });
     open("/campaigns/campaign-1/wiki/entry-1/sheet");
-    const link = await screen.findByRole("link", { name: "Carry on with Ossian Vale" });
+    const link = await screen.findByRole("link", { name: "Continue with Ossian Vale" });
     expect(link).toHaveAttribute("href", "/campaigns/campaign-1/sheets/sheet-new/start");
     expect(sheets.fetchSheet).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: "Open the page" })).toBeInTheDocument();

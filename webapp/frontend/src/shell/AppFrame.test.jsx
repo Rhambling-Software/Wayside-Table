@@ -336,7 +336,7 @@ describe("Home", () => {
       "Help",
       "Accessibility",
       "Privacy",
-      "Licences & notices",
+      "Licenses & notices",
     ]);
     expect(within(foot).getByRole("link", { name: "Help" })).toHaveAttribute("href", "/help");
     expect(within(foot).getByRole("link", { name: "The project" })).toHaveAttribute(

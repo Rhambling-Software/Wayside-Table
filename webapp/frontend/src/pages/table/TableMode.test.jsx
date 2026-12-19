@@ -268,7 +268,7 @@ describe("/sessions/:id/table (D111)", () => {
   it("says the session is not here on a 404, with the way out", async () => {
     sessionsApi.fetchSession.mockRejectedValue(new ApiError("Not found", 404));
     renderAt("/sessions/s-14/table");
-    expect(await screen.findByText("This session is not here.")).toBeInTheDocument();
+    expect(await screen.findByText("This session isn’t here.")).toBeInTheDocument();
   });
 
   it("says it would not open on anything else, and tries again", async () => {
@@ -312,7 +312,7 @@ describe("the players' face (TABLE-2)", () => {
     expect(cards[1]).toHaveAccessibleName("The coast road");
     expect(cards[1]).toHaveTextContent("Fog to the knee.");
     expect(screen.getByText("2 shown")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "On the table" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Shown to the table" })).toBeInTheDocument();
   });
 
   it("says the session is being recorded, from the live read", async () => {
@@ -321,7 +321,7 @@ describe("the players' face (TABLE-2)", () => {
       recording: { state: "recording", since: "2026-09-26T00:00:00Z" },
     });
     renderAt("/sessions/s-14/table");
-    expect(await screen.findByText("Being recorded")).toBeInTheDocument();
+    expect(await screen.findByText("The bot is recording")).toBeInTheDocument();
     // The GM's stream is not a player's to open.
     expect(sessionsApi.fetchRecordingLive).not.toHaveBeenCalled();
   });
@@ -334,7 +334,7 @@ describe("the players' face (TABLE-2)", () => {
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
-    expect(await screen.findByText("Connection lost — retrying.")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board lost the connection and is trying again.")).toBeInTheDocument();
     expect(screen.getByText(/What you see is from a few seconds ago/)).toBeInTheDocument();
     expect(screen.getAllByRole("article")).toHaveLength(2);
   });
@@ -343,7 +343,7 @@ describe("the players' face (TABLE-2)", () => {
     shelfApi.fetchSessionReveals.mockRejectedValue(new ApiError("down", 502));
     renderAt("/sessions/s-14/table");
     expect(
-      await screen.findByText(/Could not reach Quest Board. Nothing has loaded yet — trying again./),
+      await screen.findByText(/This page couldn’t reach Quest Board. Nothing has loaded yet, and it’s trying again./),
     ).toBeInTheDocument();
   });
 
@@ -351,19 +351,19 @@ describe("the players' face (TABLE-2)", () => {
     shelfApi.fetchShelfColdOpen.mockResolvedValue(RECAP);
     renderAt("/sessions/s-14/table");
     expect(await screen.findByText(/onto a shore none of them knew/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+    await userEvent.click(screen.getByRole("button", { name: "Hide “Previously on”" }));
     expect(screen.queryByText(/onto a shore none of them knew/)).not.toBeInTheDocument();
     expect(localStorage.getItem("qb.coldopen.collapsed.s-14")).toBe("1");
-    await userEvent.click(screen.getByRole("button", { name: /Previously on — show/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Show “Previously on”/ }));
     expect(screen.getByText(/onto a shore none of them knew/)).toBeInTheDocument();
   });
 
-  it("says the recap would not load, with Try again and no Hide (TB-101)", async () => {
+  it("says the recap wouldn’t load, with Try again and no Hide (TB-101)", async () => {
     shelfApi.fetchShelfColdOpen.mockRejectedValueOnce(new ApiError("down", 502));
     shelfApi.fetchShelfColdOpen.mockResolvedValueOnce(RECAP);
     renderAt("/sessions/s-14/table");
-    expect(await screen.findByText(/Last session’s recap would not load/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Hide" })).not.toBeInTheDocument();
+    expect(await screen.findByText(/Last session’s recap wouldn’t load/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide “Previously on”" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/onto a shore none of them knew/)).toBeInTheDocument();
   });

@@ -1,6 +1,6 @@
 /**
- * A session pencilled in (SESS-1, D50; #730): the one time, the soft answer,
- * and the GM's Confirm it and Move it. The GM is not asked.
+ * A session penciled in (SESS-1, D50; #730): the one time, the soft answer,
+ * and the GM's Confirm the session and Move it. The GM is not asked.
  */
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -78,8 +78,8 @@ beforeEach(() => {
 
 it("leads with the reader's own day, and says it is not fixed", async () => {
   renderPage();
-  expect(await screen.findByText("Pencilled in for Monday. Not fixed yet.")).toBeInTheDocument();
-  expect(pencilledLead(pencilledSession({ time_slots: [] }))).toBe("Pencilled in, with no time yet.");
+  expect(await screen.findByText("Penciled in for Monday. Not fixed yet.")).toBeInTheDocument();
+  expect(pencilledLead(pencilledSession({ time_slots: [] }))).toBe("Penciled in, with no time yet.");
 });
 
 it("gives the one time, in the reader's zone and with its abbreviation (D17)", async () => {
@@ -128,11 +128,11 @@ describe("a player", () => {
     expect(rows.find((r) => r.textContent.includes("Nix Tallow"))).toHaveTextContent("Out");
   });
 
-  it("has no Confirm it, Move it or Manage", async () => {
+  it("has no Confirm the session, Move it or Manage", async () => {
     renderPage();
     await section("When");
-    expect(screen.queryByRole("button", { name: "Confirm it" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Move it" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm the session" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Move the session" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Manage/ })).not.toBeInTheDocument();
   });
 });
@@ -150,7 +150,7 @@ describe("the GM", () => {
     asGm();
     sessionsApi.confirmSession.mockResolvedValue({});
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Confirm it" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Confirm the session" }));
     expect(sessionsApi.confirmSession).toHaveBeenCalledWith("s-14", null);
   });
 
@@ -158,11 +158,11 @@ describe("the GM", () => {
     asGm();
     sessionsApi.updateSession.mockResolvedValue({});
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Move it" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Move the session" }));
     const form = screen.getByRole("form", { name: "Move it to" });
-    expect(form).toHaveTextContent("The answers so far were about the old time, so they are cleared.");
+    expect(form).toHaveTextContent("The answers so far were about the old time, so Quest Board clears them.");
     fireEvent.change(within(form).getByLabelText("Day"), { target: { value: "2026-09-22" } });
-    await userEvent.click(within(form).getByRole("button", { name: "Move it" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Move the session" }));
 
     // Tuesday 22 Sep, still 8:00 PM at the table.
     await waitFor(() =>
@@ -188,13 +188,13 @@ describe("the GM", () => {
       stopped_at: { session_id: "s-17", number: 17, title: null, when: "2026-11-03T02:00:00Z", reason: "moved_by_hand" },
     });
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Move it" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Move the session" }));
     const form = screen.getByRole("form", { name: "Move it to" });
     fireEvent.change(within(form).getByLabelText("Day"), { target: { value: "2026-09-22" } });
 
     expect(await within(form).findByText(/^Two later sessions move with it: Session 15,/)).toBeInTheDocument();
     expect(form).toHaveTextContent(
-      "It stops at Session 17, which was moved by hand; that one stays where it is.",
+      "It stops at Session 17, which the GM moved by hand; that one stays where it is.",
     );
     expect(sessionsApi.fetchReschedulePreview).toHaveBeenLastCalledWith("s-14", "2026-09-23T01:00:00.000Z");
   });
