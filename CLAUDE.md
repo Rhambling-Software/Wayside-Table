@@ -194,6 +194,13 @@ the GM plainly — on the recording panel and privately in Discord — to tell t
 (D171; the owner's choice over refusing to record). The announcement is always attempted
 first; it is not a gate. Do not add consent gates.
 
+## Wording
+
+Every word Quest Board shows (app, emails, the bot's posts, Help, error responses) follows
+**`docs/design/wording/FRAMEWORK.md`** (D391): brief, literal, one name per thing,
+contractions, American spelling, numerals, and Quest Board by name, never "we". New
+wording that follows it needs no separate approval from the owner.
+
 ## What NOT to do
 - Do not call the Discord API from the backend — route all Discord actions through the bot
 - Do not hardcode reminder timing values — read reminder_offsets_minutes from the campaign
