@@ -76,14 +76,14 @@ export function approvalQuestion(session, { drafts = 0 } = {}) {
     const days = session.audio_bin_days;
     lines.push(
       days
-        ? `The audio moves to the bin; it can be restored for ${countWord(days)} ${plural(days, "day", "days")}, then it is deleted for good. The transcript and the summary stay.`
-        : "The audio moves to the bin, where it can be restored for a while before it is deleted for good. The transcript and the summary stay.",
+        ? `The audio moves to the trash. You can restore it for ${days} ${plural(days, "day", "days")}, then Quest Board deletes it permanently. The transcript and the summary stay.`
+        : "The audio moves to the trash. You can restore it until Quest Board deletes it permanently. The transcript and the summary stay.",
     );
   }
   // A server from before the field is one that always posted.
   const posts = session.posts_to_discord !== false;
   const hl = drafts
-    ? `${countWord(drafts)} ${plural(drafts, "highlight is", "highlights are")} published to the players`
+    ? `${drafts} ${plural(drafts, "highlight is", "highlights are")} published to the players`
     : null;
   if (posts && hl) lines.push(`The summary is posted to Discord and its ${hl}.`);
   else if (posts) lines.push("The summary is posted to Discord.");
@@ -95,7 +95,7 @@ export function approvalQuestion(session, { drafts = 0 } = {}) {
   return {
     title: "Approve this session?",
     lines,
-    confirm: posts ? "Approve and post" : "Approve",
+    confirm: posts ? "Approve and post" : "Approve session",
   };
 }
 
@@ -110,7 +110,7 @@ export function tallyParts(counts) {
   return [
     accurate > 0 && { icon: "yes", text: `${accurate} ${plural(accurate, "says", "say")} it looks right` },
     issues > 0 && { icon: "warning", text: `${issues} flagged a problem` },
-    wrong > 0 && { icon: "no", text: `${wrong} ${plural(wrong, "says", "say")} it is wrong` },
+    wrong > 0 && { icon: "no", text: `${wrong} ${plural(wrong, "says", "say")} it’s wrong` },
   ].filter(Boolean);
 }
 
@@ -147,20 +147,20 @@ export function madeWhen(iso, now = Date.now()) {
  */
 export function pendingWords({ count, updatedAt, by, fresh, stale, now = Date.now() }) {
   const one = count === 1;
-  const discard = one ? "Discard it" : `Discard the ${countWord(count)}`;
+  const discard = one ? "Discard it" : `Discard the ${count}`;
   if (stale) {
     return {
-      title: `${countWordCap(count)} ${plural(count, "change was", "changes were")} made to an older summary`,
-      body: `The summary was written again since, so ${one ? "it" : "they"} can no longer be applied.`,
+      title: `${count} ${plural(count, "change was", "changes were")} made to an older summary`,
+      body: `The summary was rewritten since then, so ${one ? "it" : "they"} can no longer be applied.`,
       discard,
     };
   }
   const rest = "Nothing changes in the summary until you rewrite it.";
   const made = fresh
-    ? `Saved as you made ${one ? "it" : "them"} — ${one ? "it" : "they"} will still be here if you close this.`
+    ? `Saved as you made ${one ? "it" : "them"}. ${one ? "It’ll" : "They’ll"} still be here if you close this.`
     : `Made${by ? ` by ${by}` : ""}${updatedAt ? ` ${madeWhen(updatedAt, now)}` : ""}.`;
   return {
-    title: `${countWordCap(count)} ${plural(count, "change", "changes")} waiting to be applied`,
+    title: `${count} ${plural(count, "change", "changes")} waiting to be applied`,
     body: `${made} ${rest}`,
     discard,
   };
@@ -199,7 +199,7 @@ export function versionWhat(v, me) {
     case "rewrite": {
       const n = v.correction_count ?? 0;
       return n > 0
-        ? `Rewritten after ${countWord(n)} ${plural(n, "correction", "corrections")}`
+        ? `Rewritten after ${n} ${plural(n, "correction", "corrections")}`
         : "Rewritten from the events";
     }
     case "gm_edit":
@@ -317,7 +317,7 @@ export function speakersSub(rows) {
   const n = rows.length;
   const thin = rows.filter((r) => r.thin).length;
   const voices = `${n} ${plural(n, "voice", "voices")}`;
-  return thin ? `${voices} · ${countWord(thin)} ${plural(thin, "looks", "look")} thin` : voices;
+  return thin ? `${voices} · ${thin} ${plural(thin, "looks", "look")} thin` : voices;
 }
 
 /* ── The transcript ───────────────────────────────────────────────────────── */

@@ -25,7 +25,7 @@ export function ShownStrip({ reveals, cardIds, cardTitles, takingId, failed, onT
         </span>
         <Banner
           kind="warn"
-          title="Could not load what is shown"
+          title="Quest Board couldn’t load what’s shown"
           actions={
             <Button size="sm" onClick={onRetry}>
               Try again
@@ -51,12 +51,12 @@ export function ShownStrip({ reveals, cardIds, cardTitles, takingId, failed, onT
               <span id={`shown-${r.id}`}>{(r.shelf_card_id && cardTitles?.get(r.shelf_card_id)) || r.title}</span>
               <span className="faint">
                 {targetsLine(r.targets)}
-                {gone && " · its card has been removed"}
+                {gone && " · its card is off the shelf"}
               </span>
               <span className="shown__act">
                 {takingId === r.id ? (
                   <span className="faint" role="status">
-                    <span className="spin" aria-hidden="true" /> Taking down…
+                    <span className="spin" aria-hidden="true" /> Taking it back…
                   </span>
                 ) : (
                   <button

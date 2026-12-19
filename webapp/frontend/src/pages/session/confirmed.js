@@ -22,9 +22,9 @@ export function tallyWords(roster, me) {
   const players = playersOf(roster);
   const t = tallyOf(players);
   const parts = [
-    t.yes && `${countWord(t.yes)} in`,
-    t.maybe && `${countWord(t.maybe)} maybe`,
-    t.no && `${countWord(t.no)} out`,
+    t.yes && `${t.yes} in`,
+    t.maybe && `${t.maybe} maybe`,
+    t.no && `${t.no} out`,
   ].filter(Boolean);
   if (!parts.length) {
     if (!players.length) return "";
@@ -51,16 +51,16 @@ export function confirmedLead(session, roster, now, me) {
 
 /** "At risk — below the four you set" (the GM) / "…this campaign needs". */
 export function atRiskTitle(detail, isGm) {
-  const q = countWord(detail.quorum_min_players);
-  return isGm ? `At risk — below the ${q} you set` : `At risk — below the ${q} this campaign needs`;
+  const q = detail.quorum_min_players;
+  return isGm ? `At risk: below the ${q} you set` : `At risk: below the ${q} this campaign needs`;
 }
 
 /** "Three have said yes. Nothing has been cancelled and nobody has to do anything." */
 export function atRiskBody(roster) {
   const yes = tallyOf(playersOf(roster)).yes;
   const said =
-    yes === 0 ? "Nobody has said yes yet." : yes === 1 ? "One has said yes." : `${countWordCap(yes)} have said yes.`;
-  return `${said} Nothing has been cancelled and nobody has to do anything.`;
+    yes === 0 ? "Nobody has said yes yet." : yes === 1 ? "1 has said yes." : `${yes} have said yes.`;
+  return `${said} Nothing has been canceled and nobody has to do anything.`;
 }
 
 /** How long "just confirmed" lasts: three days, then it is simply confirmed. */
@@ -90,6 +90,6 @@ export function carriedOver(session, roster, now) {
 /** "The three answers you had while it was pencilled in carry over." */
 export function carriedWords(n) {
   return n === 1
-    ? "The one answer you had while it was pencilled in carries over. Everyone else is asked now."
-    : `The ${countWord(n)} answers you had while it was pencilled in carry over. Everyone else is asked now.`;
+    ? "The 1 answer you had while it was penciled in carries over. Quest Board is asking everyone else now."
+    : `The ${n} answers you had while it was penciled in carry over. Quest Board is asking everyone else now.`;
 }

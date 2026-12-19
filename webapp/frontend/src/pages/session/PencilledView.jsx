@@ -37,7 +37,7 @@ export const pencilledAt = (session) => session.time_slots?.[0]?.proposed_time ?
 /** "Pencilled in for Monday. Not fixed yet." — the reader's Monday (D17). */
 export function pencilledLead(session) {
   const at = pencilledAt(session);
-  return at ? `Pencilled in for ${weekdayOf(at)}. Not fixed yet.` : "Pencilled in, with no time yet.";
+  return at ? `Penciled in for ${weekdayOf(at)}. Not confirmed yet.` : "Penciled in, with no time yet.";
 }
 
 export default function PencilledView({
@@ -112,15 +112,15 @@ export default function PencilledView({
           <div className="row-wrap sess__acts">
             {at ? (
               <Button variant="primary" onClick={() => manage.confirm(null)}>
-                Confirm it
+                Confirm the session
               </Button>
             ) : (
               <Button variant="primary" why="It needs a time first.">
-                Confirm it
+                Confirm the session
               </Button>
             )}
             {!moving && (
-              <Button onClick={() => setMoving(true)}>{at ? "Move it" : "Give it a time"}</Button>
+              <Button onClick={() => setMoving(true)}>{at ? "Move the session" : "Give it a time"}</Button>
             )}
             <span className="sess__manageat">
               <ManageMenu groups={manage.groups} />
@@ -144,7 +144,7 @@ export default function PencilledView({
               <Banner
                 kind="warn"
                 className="sess__said"
-                title="That did not save"
+                title="Quest Board couldn’t save your answer"
                 actions={
                   <Button size="sm" onClick={answer.retry}>
                     Try again
@@ -155,7 +155,7 @@ export default function PencilledView({
               </Banner>
             ) : pick ? (
               <p className="form__hint">
-                <Icon name="good" /> Noted. {gmName || "The GM"} sees it before deciding.
+                <Icon name="good" /> Answer saved. {gmName || "The GM"} sees it before deciding.
               </p>
             ) : null}
           </>
@@ -165,7 +165,7 @@ export default function PencilledView({
           <Banner
             kind="warn"
             className="sess__said"
-            title="Who could make it would not load"
+            title="Quest Board couldn’t load who could make it"
             actions={
               <Button size="sm" onClick={() => load.retry().then((r) => r && setRsvps(r))}>
                 Try again

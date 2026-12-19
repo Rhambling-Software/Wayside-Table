@@ -123,7 +123,7 @@ export default function VoteGrid({
                   awayClass="vg__away"
                 />
                 <span className="vg__score">
-                  {scores.get(slot.id)} <abbr title="two for a yes, one for a maybe">pts</abbr>
+                  {scores.get(slot.id)} <abbr title="2 for a yes, 1 for a maybe">pts</abbr>
                 </span>
                 {clashes[slot.id]?.length > 0 && (
                   <span className="vg__clash">

@@ -42,7 +42,7 @@ function Waiting({ isGm, gmName, session, routed }) {
   if (isGm) {
     return (
       <>
-        {session.has_summary && <p>The recording is transcribed and the summary is ready for you.</p>}
+        {session.has_summary && <p>Quest Board has transcribed the recording, and the summary is ready for you.</p>}
         <Button variant="primary" size="sm" className="qb-week__after" {...routed(`/sessions/${session.session_id}`)}>
           <Icon name="suggestions" />
           Review the session
@@ -52,7 +52,7 @@ function Waiting({ isGm, gmName, session, routed }) {
   }
   return (
     <p className="muted">
-      The recap is on its way.{gmName ? ` ${gmName} is reviewing it.` : ""}
+      The recap isn’t ready yet.{gmName ? ` ${gmName} is reviewing it.` : ""}
     </p>
   );
 }
@@ -75,7 +75,7 @@ export default function OneShotPlayed({ one, roster, campaign, gmName, isGm, rou
     (r) => r.role === "player" && (one.played_by == null || one.played_by.includes(r.user_id)),
   );
   const when = multi
-    ? `over ${countWord(sessions.length)} sessions, ${playedDay(first.played_at)} to ${playedDay(last.played_at)}`
+    ? `over ${sessions.length} sessions, ${playedDay(first.played_at)} to ${playedDay(last.played_at)}`
     : playedDay(last.played_at);
   const lines = sessions.filter((s) => s.line_of_the_night);
   const highlights = sessions.flatMap((s) => s.highlights);
@@ -90,7 +90,7 @@ export default function OneShotPlayed({ one, roster, campaign, gmName, isGm, rou
         {players.length > 0 && (
           <>
             <span aria-hidden="true">·</span>
-            <span>{countWord(players.length)} at the table</span>
+            <span>{players.length} at the table</span>
           </>
         )}
       </div>
@@ -142,7 +142,7 @@ export default function OneShotPlayed({ one, roster, campaign, gmName, isGm, rou
                     {s.approved && (
                       <Button variant="ghost" size="sm" {...routed(`/sessions/${s.session_id}`)}>
                         <Icon name="recap" />
-                        Read
+                        Read the recap
                       </Button>
                     )}
                   </li>
@@ -193,7 +193,7 @@ export default function OneShotPlayed({ one, roster, campaign, gmName, isGm, rou
             <section className="sec">
               <Button variant="ghost" size="sm" {...routed(`/campaigns/${campaign.id}/sessions/new`)}>
                 <Icon name="add" />
-                Run it again
+                Run the one-shot again
               </Button>
             </section>
           )}

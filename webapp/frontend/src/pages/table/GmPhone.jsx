@@ -64,7 +64,7 @@ export function GmPhone({
     body = (
       <Banner
         kind="warn"
-        title="The shelf would not load"
+        title="The shelf wouldn’t load"
         actions={
           <Button size="sm" onClick={onRetry}>
             Try again
@@ -117,7 +117,7 @@ export function GmPhone({
               </div>
               <div className="row-wrap spot__actions">
                 <Button variant="primary" onClick={() => onReveal(card)}>
-                  <Icon name="reveal" /> Show the table
+                  <Icon name="reveal" /> Show to the table
                 </Button>
                 {up.length > 0 && (
                   <Button busy={taking} onClick={() => onTakeBack(card, up)}>
@@ -138,7 +138,7 @@ export function GmPhone({
               {takeBackFailed?.cardId === card.id && (
                 <Banner
                   kind="warn"
-                  title={`${displayTitle(card)} is still up on the table`}
+                  title={`${displayTitle(card)} is still shown to the table`}
                   actions={
                     <Button size="sm" onClick={() => onTakeBack(card, up)}>
                       Try again

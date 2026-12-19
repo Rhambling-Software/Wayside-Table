@@ -24,12 +24,12 @@ export default function ReviewSpeakers({ read, members }) {
             ›
           </span>
           <span className="log__sum">Who the recording heard</span>
-          <span className="log__sub">would not load</span>
+          <span className="log__sub">wouldn’t load</span>
         </summary>
         <div className="log__body">
           <Banner
             kind="warn"
-            title="Who the recording heard would not load"
+            title="Who the recording heard wouldn’t load"
             actions={
               <Button size="sm" onClick={read.load}>
                 Try again
@@ -79,7 +79,7 @@ export default function ReviewSpeakers({ read, members }) {
                   {r.lines.toLocaleString()}
                   {r.thin && (
                     <span className="sess-thin">
-                      <Icon name="warning" /> far fewer than their talking suggests — their track
+                      <Icon name="warning" /> far fewer than their talking time suggests: their track
                       may not have transcribed well
                     </span>
                   )}

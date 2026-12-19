@@ -49,11 +49,11 @@ export function voteLead({ slots, asked, answered }) {
   if (slots === 0) return "No time yet, and nothing to vote on.";
   if (asked === 0) return "No time yet.";
   const need =
-    asked === 1 ? "One person needs to answer" : `${countWordCap(asked)} people need to answer`;
+    asked === 1 ? "1 person needs to answer" : `${asked} people need to answer`;
   let got;
   if (answered === 0) got = "and nobody has yet";
-  else if (answered === asked) got = asked === 1 ? "and has" : `and all ${countWord(asked)} have`;
-  else got = `and ${countWord(answered)} ${answered === 1 ? "has" : "have"}`;
+  else if (answered === asked) got = asked === 1 ? "and has" : `and all ${asked} have`;
+  else got = `and ${answered} ${answered === 1 ? "has" : "have"}`;
   return `No time yet. ${need}, ${got}.`;
 }
 
@@ -172,7 +172,7 @@ export default function VoteView({
       await addTimeslot(session.id, iso);
     } catch (e) {
       setSlateError({
-        title: `${slotDay(iso)} was not added`,
+        title: `Quest Board couldn’t add ${slotDay(iso)}`,
         body: "Nothing in the vote changed.",
         again: { what: "add", arg: iso },
         detail: e?.message,
@@ -189,7 +189,7 @@ export default function VoteView({
     } catch (e) {
       setRemoving(null);
       setSlateError({
-        title: `${slotDay(slot.proposed_time)} was not removed`,
+        title: `Quest Board couldn’t remove ${slotDay(slot.proposed_time)}`,
         body: "Nothing in the vote changed.",
         again: { what: "remove", arg: slot },
         detail: e?.message,
@@ -239,21 +239,21 @@ export default function VoteView({
       <Section first id="times" title={<><Icon name="clock" /> {TIMES_TO_VOTE_ON}</>}>
         {empty ? (
           <p className="muted sess__empty">
-            No times to vote on yet.{!isGm && gmName ? ` ${gmName} has not put any up.` : ""}
+            No times to vote on yet.{!isGm && gmName ? ` ${gmName} hasn’t added any.` : ""}
           </p>
         ) : votes == null && !loadVotes.failed ? (
           <Busy>Loading the answers…</Busy>
         ) : votes == null ? (
           <Banner
             kind="warn"
-            title="The answers would not load"
+            title="Quest Board couldn’t load the answers"
             actions={
               <Button size="sm" onClick={() => loadVotes.retry().then((v) => v && setVotes(v))}>
                 Try again
               </Button>
             }
           >
-            The times are here; who said what is not, yet.
+            The times are shown, but the answers aren’t yet.
           </Banner>
         ) : (
           <div className="qb-vote">
@@ -274,7 +274,7 @@ export default function VoteView({
                 <Banner
                   kind="warn"
                   className="qb-vote__failed"
-                  title={`Your answer for ${slotDay(failedSlot.proposed_time)} did not save`}
+                  title={`Quest Board couldn’t save your answer for ${slotDay(failedSlot.proposed_time)}`}
                   actions={
                     <Button size="sm" onClick={() => answer(failedSlot, failed.next)}>
                       {failed.next

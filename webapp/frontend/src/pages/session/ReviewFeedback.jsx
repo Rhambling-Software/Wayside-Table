@@ -11,7 +11,7 @@ import { Busy, InlineError, List } from "../../ui/index.js";
 
 export default function ReviewFeedback({ read }) {
   if (read.status === "failed") {
-    return <InlineError onRetry={read.load}>Stars and wishes did not load.</InlineError>;
+    return <InlineError onRetry={read.load}>Stars and wishes didn’t load.</InlineError>;
   }
   if (read.status !== "done") return <Busy>Loading…</Busy>;
   const items = read.value?.items ?? [];

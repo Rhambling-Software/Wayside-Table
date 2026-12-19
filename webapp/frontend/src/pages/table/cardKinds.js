@@ -41,7 +41,7 @@ const ENTRY_KINDS = {
 const TOOL_KINDS = {
   instant_npc: "NPC",
   npc_voice: "Voice cues",
-  rumor: "Rumours",
+  rumor: "Rumors",
   random_table: "Random table",
   loot_parcel: "Loot",
   session_prep: "Prep",
@@ -53,7 +53,7 @@ const TOOL_KINDS = {
 
 const capital = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ") : "");
 
-/** "NPC", "Place", "Rumours", "Creature", "Note" … */
+/** "NPC", "Place", "Rumors", "Creature", "Note" … */
 export function kindOf(card) {
   const s = card?.snapshot ?? {};
   switch (s.kind) {
@@ -62,7 +62,7 @@ export function kindOf(card) {
     case "generation": {
       const o = s.output ?? {};
       // A read-aloud with only its flavour line is flavour (TB-096).
-      if (s.tool_id === "description" && !o.paragraph && !o.one_liner && o.flavor) return "Flavour";
+      if (s.tool_id === "description" && !o.paragraph && !o.one_liner && o.flavor) return "Flavor";
       return TOOL_KINDS[s.tool_id] ?? "Generated";
     }
     case "rule": {

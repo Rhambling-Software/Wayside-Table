@@ -135,7 +135,7 @@ export function eventRows(log, run) {
         actors: beat.actors ?? [],
         what: beat.summary,
         kind: beat.kind,
-        failed: (beat.problems ?? []).join(" ") || "It did not match the transcript.",
+        failed: (beat.problems ?? []).join(" ") || "It didn’t match the transcript.",
         cite: first,
         event: { beat_id: beat.id, summary: beat.summary, kind: beat.kind, emphasised: false },
       });
@@ -161,7 +161,7 @@ export function eventsHead(rows, run, log) {
   const n = fromRun ?? rows.length;
   const checked = `${n} ${plural(n, "event", "events")} checked against the transcript`;
   if (!failed) return checked;
-  return `${checked} · ${countWord(failed)} did not check out`;
+  return `${checked} · ${failed} didn’t match the transcript`;
 }
 
 /** "7 table notes" */
@@ -196,9 +196,9 @@ export function tagsFor(pending, what) {
       undo: pending.relabel === TABLE_ADMIN ? "making it a table note" : "the change of kind",
     });
   }
-  if (pending.emphasis === true) tags.push({ key: "emphasis", word: "→ emphasised", undo: "the emphasis" });
+  if (pending.emphasis === true) tags.push({ key: "emphasis", word: "→ emphasized", undo: "the emphasis" });
   if (pending.emphasis === false) {
-    tags.push({ key: "emphasis", word: "→ not emphasised", undo: "taking the emphasis off" });
+    tags.push({ key: "emphasis", word: "→ not emphasized", undo: "taking the emphasis off" });
   }
   return tags;
 }

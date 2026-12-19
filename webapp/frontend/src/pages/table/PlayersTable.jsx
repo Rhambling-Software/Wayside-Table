@@ -68,12 +68,12 @@ export function agoWords(ms) {
   if (s < 10) return "a few seconds ago";
   if (s < 60) return `${Math.floor(s / 10) * 10} seconds ago`;
   const m = Math.floor(s / 60);
-  return m === 1 ? "a minute ago" : `${m} minutes ago`;
+  return m === 1 ? "1 minute ago" : `${m} minutes ago`;
 }
 
 const shownAt = (iso) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 };
 
 /** The state line under the bar when polls have started failing (TB-104). */
@@ -84,7 +84,7 @@ function Stale({ since }) {
       <Icon name="warning" />
       {/* Only the fact is a live region; the age ticks, and is not re-read. */}
       <span>
-        <span role="status">Connection lost — retrying.</span> What you see is from{" "}
+        <span role="status">Quest Board lost the connection and is trying again.</span> What you see is from{" "}
         {agoWords(now * 1000 - since)}.
       </span>
     </div>
@@ -107,7 +107,7 @@ function Recap({ sessionId }) {
           <Icon name="recap" /> Previously on
         </span>
         <p>
-          <Icon name="warning" /> Last session’s recap would not load.
+          <Icon name="warning" /> Last session’s recap wouldn’t load.
         </p>
         <div>
           <Button size="sm" onClick={cold.retry}>
@@ -125,7 +125,7 @@ function Recap({ sessionId }) {
     return (
       <div>
         <button type="button" className="linkish linkish--block coldfold" aria-expanded="false" onClick={() => fold(false)}>
-          <Icon name="recap" /> Previously on — show
+          <Icon name="recap" /> Show “Previously on”
         </button>
       </div>
     );
@@ -140,7 +140,7 @@ function Recap({ sessionId }) {
       </p>
       <div>
         <Button size="sm" variant="ghost" aria-expanded="true" onClick={() => fold(true)}>
-          Hide
+          Hide “Previously on”
         </Button>
       </div>
     </section>
@@ -213,7 +213,7 @@ export function PlayersTable({ session, name, live, routed, title }) {
       </span>
     ) : null;
   const sub =
-    state === "recording" ? "Being recorded" : state === "stale" ? "Recording, not heard from lately" : null;
+    state === "recording" ? "The bot is recording" : state === "stale" ? "Recording, but the bot hasn’t sent an update lately" : null;
 
   const bar = (
     <TableBar className="tm__bar--players" sessionId={sessionId} name={name} sub={sub} status={status} routed={routed} />
@@ -225,7 +225,7 @@ export function PlayersTable({ session, name, live, routed, title }) {
   } else if (reveals === null) {
     list = (
       <p className="stale stale--block" role="status">
-        <Icon name="warning" /> Could not reach Quest Board. Nothing has loaded yet — trying again.
+        <Icon name="warning" /> This page couldn’t reach Quest Board. Nothing has loaded yet, and it’s trying again.
       </p>
     );
   } else if (reveals.length === 0) {
@@ -257,7 +257,7 @@ export function PlayersTable({ session, name, live, routed, title }) {
         <Recap sessionId={sessionId} />
         <section aria-labelledby="ontable-head">
           <div className="tmp__head">
-            <h2 id="ontable-head">On the table</h2>
+            <h2 id="ontable-head">Shown to the table</h2>
             {reveals && <span className="faint">{reveals.length} shown</span>}
           </div>
           {list}

@@ -40,7 +40,7 @@ export function NoteModal({ sceneName, onAdd, onClose }) {
             Cancel
           </Button>
           <Button variant="primary" busy={busy} why={empty ? "Give it a title or some text." : undefined} onClick={add}>
-            {busy ? "Adding…" : "Put it on the shelf"}
+            {busy ? "Adding…" : "Add to the shelf"}
           </Button>
         </>
       }
@@ -97,7 +97,7 @@ export function CopyFromModal({ sessions, onCopy, onClose }) {
       <Select
         label="From"
         value={source}
-        hint="Its cards are added to this shelf. Nothing here is replaced."
+        hint="Quest Board adds its cards to this shelf and replaces nothing here."
         error={error}
         onChange={(e) => setSource(e.target.value)}
         options={sessions.map((s) => ({
@@ -123,10 +123,10 @@ export function KeysSheet({ onClose }) {
       open
       onClose={onClose}
       className="modal--wide"
-      title="At the table, without the mouse"
+      title="Keys"
       actions={
         <Button variant="primary" onClick={onClose}>
-          Done
+          Close
         </Button>
       }
     >

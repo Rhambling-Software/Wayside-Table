@@ -163,7 +163,7 @@ export function Peek({
       {loadFailed ? (
         <Banner
           kind="warn"
-          title="This would not load"
+          title="This wouldn’t load"
           actions={
             <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
               Try again
@@ -254,7 +254,7 @@ export function Preview({
       onAdded(card);
       setSaid(`${displayTitle(card)} added to the shelf.`);
     } catch {
-      setActError("It was not added to the shelf. Try again.");
+      setActError("Quest Board couldn’t add it to the shelf. Try again.");
     } finally {
       setBusy(null);
     }
@@ -267,7 +267,7 @@ export function Preview({
       const card = await ensure();
       after?.(card);
     } catch {
-      setActError("It was not added to the shelf. Try again.");
+      setActError("Quest Board couldn’t add it to the shelf. Try again.");
     } finally {
       setBusy(null);
     }
@@ -292,7 +292,7 @@ export function Preview({
               <Icon name="spotlight" /> Spotlight
             </Button>
             <Button size="sm" busy={busy === "show"} onClick={act("show", onShowTable)}>
-              <Icon name="reveal" /> {isBlock(snapshot.stats) ? SHOW_THE_TABLE : "Show the table"}
+              <Icon name="reveal" /> {isBlock(snapshot.stats) ? SHOW_THE_TABLE : "Show to the table"}
             </Button>
             {already ? (
               <>

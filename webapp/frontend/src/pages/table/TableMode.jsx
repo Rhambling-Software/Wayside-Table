@@ -117,7 +117,7 @@ export default function TableMode() {
       <TableFrame bar={bar} title={pageTitle("Not here")}>
         <div className="fb fb--state">
           <div className="fb__empty">
-            <b>This session is not here.</b>
+            <b>This session isn’t here.</b>
             <span>It may have been deleted, or the link is from another campaign.</span>
             <div className="row-wrap">
               <Button
@@ -143,7 +143,7 @@ export default function TableMode() {
         {error ? (
           <Banner
             kind="warn"
-            title="The table would not open"
+            title="The table wouldn’t open"
             actions={
               <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
                 Try again

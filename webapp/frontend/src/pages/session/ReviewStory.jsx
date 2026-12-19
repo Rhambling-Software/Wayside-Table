@@ -76,7 +76,7 @@ export default function ReviewStory({ session, onSaved }) {
               </Button>
             ) : (
               <Button size="sm" variant="ghost" onClick={() => setOther(true)}>
-                Other day…
+                Pick another day…
               </Button>
             )}
           </span>
@@ -106,7 +106,7 @@ export default function ReviewStory({ session, onSaved }) {
             </Button>
           )}
           <Button size="sm" variant="ghost" onClick={() => setOther(true)}>
-            {def ? "Other day…" : "Pick the day…"}
+            {def ? "Pick another day…" : "Pick the day…"}
           </Button>
         </span>
         {save.failed && <span className="form__err">That did not save. Try again.</span>}

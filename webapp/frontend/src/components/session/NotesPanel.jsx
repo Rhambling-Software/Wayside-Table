@@ -132,7 +132,7 @@ export default function NotesPanel({ sessionId, isGm, me, members = [], placehol
     return (
       <Banner
         kind="warn"
-        title="The notes would not load"
+        title="The notes wouldn’t load"
         actions={
           <Button size="sm" onClick={() => load.retry().then((r) => r && setNotes(r))}>
             Try again
@@ -231,15 +231,15 @@ export default function NotesPanel({ sessionId, isGm, me, members = [], placehol
             </Button>
           }
         >
-          What you have typed is still here and has not been sent. Read {whose.of} version first,
-          then decide — loading it will replace what is in the box.
+          What you’ve typed is still here and hasn’t been sent. Read {whose.of} version first,
+          then decide. Loading it replaces what’s in the box.
         </Banner>
       )}
       {save.failed && savedFor === audience && !clash && (
         <Banner
           kind="warn"
           className="notes__said"
-          title="Your note did not save"
+          title="Quest Board couldn’t save your note"
           actions={
             <Button size="sm" onClick={save.retry}>
               Try again

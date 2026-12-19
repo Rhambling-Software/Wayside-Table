@@ -28,7 +28,7 @@ const tonight = (n) => (n === 0 ? "Empty" : `${n} ${n === 1 ? "card" : "cards"} 
 /** Why a name was refused, in the server's words where it has them. */
 function refused(e) {
   if ((e?.status === 409 || e?.status === 422) && e.message) return e.message;
-  return "It was not saved. Try again.";
+  return "Quest Board couldn’t save the name. Try again.";
 }
 
 /**
@@ -380,7 +380,7 @@ export function ScenesPanel({
       await Promise.all(changed.map((s) => updateScene(campaignId, s.id, { sort: s.sort })));
     } catch {
       setScenes(before);
-      setMoveError(`${scene.name} was not moved. The order is as it was — try again.`);
+      setMoveError(`Quest Board couldn’t move ${scene.name}. The order is as it was. Try again.`);
     }
   };
 
@@ -393,11 +393,11 @@ export function ScenesPanel({
       className="modal--wide"
       actions={
         <Button variant="primary" onClick={onClose}>
-          Done
+          Close
         </Button>
       }
     >
-      <p className="muted scn__intro">A scene lasts beyond tonight.</p>
+      <p className="muted scn__intro">A scene stays in the campaign after this session.</p>
       {/* A delete, with its Undo, or what did not work — the page's own
           banner, shown here too because this dialog covers the page. */}
       {notice && (
@@ -420,7 +420,7 @@ export function ScenesPanel({
         </Banner>
       )}
       {moveError && (
-        <Banner kind="warn" title="The scenes were not reordered">
+        <Banner kind="warn" title="Quest Board couldn’t reorder the scenes">
           {moveError}
         </Banner>
       )}

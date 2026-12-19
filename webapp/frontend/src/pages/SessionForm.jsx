@@ -69,7 +69,7 @@ import { fetchCampaign, fetchCampaigns } from "../api/campaigns.js";
 import { fetchCampaignAvailability } from "../api/availability.js";
 import { createSession, fetchSession, updateSession } from "../api/sessions.js";
 import { createSeries } from "../api/series.js";
-import { browserZone, zonedNaiveToUtcIso } from "../utils/datetime.js";
+import { browserZone, zonedNaiveToUtcIso, zoneShortLabel } from "../utils/datetime.js";
 import { useDeclareCampaign } from "../components/CampaignContext.jsx";
 import TitleIdeas from "../components/TitleIdeas.jsx";
 /* The same words the series says everywhere else it is read (CAMP-4). A rule
@@ -95,10 +95,10 @@ const MODES = [
 ];
 
 const MODE_HINT = {
-  vote: "Two to five options. Everyone picks what works, and the vote stays open until you confirm one.",
-  direct: "Confirmed straight away. Everyone is asked whether they are in.",
+  vote: "2 to 5 options. Everyone picks what works, and the vote stays open until you confirm one.",
+  direct: "Confirmed right away. Quest Board asks everyone whether they’re in.",
   tentative:
-    "A time with a question mark. People’s availability may change, and the session won’t be put on the calendar yet.",
+    "A time that isn’t final. People’s availability may change, and Quest Board won’t put the session on the calendar yet.",
 };
 
 const CADENCES = [
@@ -117,7 +117,7 @@ const MIN_VOTE_TIMES = 2;
  * they are one rule said in two places. The session page's "Back to voting"
  * says it in its own words (`pages/session/forms.jsx`), in its own chunk.
  */
-export const TOO_FEW_TIMES = "Offer at least two times, or choose “I know the time”.";
+export const TOO_FEW_TIMES = "Offer at least 2 times, or choose “I know the time”.";
 
 /**
  * Why a minute looks odd (`CA-215`).
@@ -128,14 +128,14 @@ export const TOO_FEW_TIMES = "Offer at least two times, or choose “I know the 
  * half is saying so, and that sentence is this page's because the component
  * cannot know a quarter-hour was never chosen.
  */
-export function offGridNote(value) {
+export function offGridNote(value, zone = "") {
   const m = /T(\d{2}):(\d{2})/.exec(typeof value === "string" ? value : "");
   if (!m) return null;
   const minute = Number(m[2]);
   if (minute % 15 === 0) return null;
   const h24 = Number(m[1]);
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `Kept at ${h12}:${m[2]} ${h24 >= 12 ? "PM" : "AM"} — it was set before the picker offered quarter hours. Choose another minute to change it.`;
+  return `Kept at ${h12}:${m[2]} ${h24 >= 12 ? "PM" : "AM"}${zone ? ` ${zone}` : ""}, a time set before the picker offered quarter hours. Choose another minute to change it.`;
 }
 
 /** What a session is called when it has no title. There is no numbering (#760). */
@@ -154,8 +154,9 @@ const NO_CLASHES = { about: "", byIndex: {} };
  * after the second: with three options a GM may want rid of the first one, and
  * a control that only ever removes from the end is a puzzle.
  */
-function TimeSlot({ index, total, value, label, clash, onChange, onRemove, hint }) {
-  const note = hint ?? offGridNote(value);
+function TimeSlot({ index, total, value, label, clash, onChange, onRemove, hint, timezone }) {
+  const zoneName = value ? zoneShortLabel(zonedNaiveToUtcIso(value, timezone), timezone) : "";
+  const note = hint ?? offGridNote(value, zoneName);
   return (
     /* One time has no number: there is nothing to tell it apart from, and an
        empty gutter left the row and its hint indented under nothing. */
@@ -173,12 +174,12 @@ function TimeSlot({ index, total, value, label, clash, onChange, onRemove, hint 
       />
       {clash?.length > 0 && (
         <span className="slot__warn">
-          <Icon name="warning" /> {clash.length} unavailable — {clash.join(", ")}
+          <Icon name="warning" /> {clash.length} unavailable: {clash.join(", ")}
         </span>
       )}
       {total > MIN_VOTE_TIMES && (
         <Button variant="ghost" size="sm" onClick={onRemove}>
-          Remove
+          Remove the time
         </Button>
       )}
       {note && <span className="form__hint slot__hint">{note}</span>}
@@ -482,7 +483,7 @@ export default function SessionForm({ editing = false }) {
       <Doc className="qb qb-sform" label={SESSIONS}>
         <Stop
           label={SESSIONS}
-          voice="The page isn’t loading."
+          voice="Quest Board couldn’t load this page."
           plain="Nothing has changed. Try again in a moment."
           said={(session.error ?? campaign.error ?? mine.error)?.message}
           actions={
@@ -513,7 +514,7 @@ export default function SessionForm({ editing = false }) {
       <Doc className="qb qb-sform" label={SESSIONS}>
         <Stop
           label={SESSIONS}
-          voice="You have strayed from the path"
+          voice="This page is for the GM"
           plain="Creating a session is the GM’s job."
           actions={
             <>
@@ -554,18 +555,18 @@ export default function SessionForm({ editing = false }) {
       ? "The times they choose between"
       : "When";
   const whenZone = timezone ? (
-    <span className="faint qb-sform__zone"> · {timezone}, the campaign’s own clock</span>
+    <span className="faint qb-sform__zone"> · {timezone}, the campaign’s time zone</span>
   ) : (
     <span className="slot__warn qb-sform__zone">
       {" "}
-      <Icon name="warning" /> your device’s timezone, {zone} — the campaign has none yet
+      <Icon name="warning" /> your device’s time zone, {zone}. The campaign has no time zone yet.
     </span>
   );
 
   const submitLabel = editing
     ? save.busy
       ? "Saving…"
-      : "Save"
+      : "Save the session"
     : save.busy
       ? "Creating…"
       : series
@@ -589,13 +590,13 @@ export default function SessionForm({ editing = false }) {
       }
       lead={
         editing
-          ? "The title and what it is about. You can move or reschedule it on the session page."
-          : "Pick a time yourself, or put two to five up and let the table choose."
+          ? "The title and what it’s about. You can change its time on the session page."
+          : "Pick a time yourself, or offer 2 to 5 and let the table choose."
       }
     >
       {!editing && reused.status === "done" && reused.result && (
         <p className="faint qb-sform__from">
-          <Icon name="recap" /> From {titleOf(reused.result) ?? "a cancelled session"}: its
+          <Icon name="recap" /> From {titleOf(reused.result) ?? "a canceled session"}: its
           title and what it was about. The time is yours to pick again.
         </p>
       )}
@@ -608,7 +609,7 @@ export default function SessionForm({ editing = false }) {
           onChange={mark((e) => setTitle(e.target.value))}
           hint={
             series
-              ? "Every session it makes is called this. Without one, each is called by its number, like Session 16."
+              ? "The series gives every session it makes this title. Without one, Quest Board names each by its number, like Session 16."
               : undefined
           }
         />
@@ -632,7 +633,7 @@ export default function SessionForm({ editing = false }) {
           <Textarea
             label={
               <>
-                What it is about{" "}
+                What it’s about{" "}
                 <span className="faint qb-sform__opt">· optional, and the players see it</span>
               </>
             }
@@ -664,7 +665,7 @@ export default function SessionForm({ editing = false }) {
               <Toggle
                 className="qb-sform__series"
                 label="Make this a recurring series"
-                hint={`${ruleWords}, until you stop it. Sessions appear on their own.`}
+                hint={`${ruleWords}, until you stop it. Quest Board adds each session by itself.`}
                 checked={recurring}
                 onChange={mark(setRecurring)}
               />
@@ -718,6 +719,7 @@ export default function SessionForm({ editing = false }) {
                 {slots.map((t, i) => (
                   <TimeSlot
                     key={i}
+                    timezone={timezone}
                     index={i}
                     total={slots.length}
                     value={t}
@@ -747,8 +749,8 @@ export default function SessionForm({ editing = false }) {
               )}
               {mode === "vote" && (
                 <p className="form__hint">
-                  Warnings come from the availability people set on their profile. They are a
-                  nudge, not a block.
+                  Warnings come from the availability people set on their profiles. They don’t
+                  stop you from picking a time.
                 </p>
               )}
               {/* `CA-137`. A single session is an instant, and its reader will
@@ -763,7 +765,7 @@ export default function SessionForm({ editing = false }) {
                   CDT — and with it the promise that the rule keeps it. */}
               {series && ruleZone && (
                 <p className="form__hint">
-                  In the campaign’s time, {ruleZone}, whatever the clocks do.
+                  In the campaign’s time zone, {ruleZone}, even when the clocks change.
                 </p>
               )}
               {!timezone && (
@@ -772,7 +774,7 @@ export default function SessionForm({ editing = false }) {
                     className="linkish"
                     {...routed(`/campaigns/${campaignId}/settings/general`)}
                   >
-                    Set the campaign’s timezone
+                    Set the campaign’s time zone
                   </a>{" "}
                   so that a Monday is the same day to everyone.
                 </p>
@@ -820,9 +822,9 @@ export default function SessionForm({ editing = false }) {
           <p className="form__err" role="alert">
             <Icon name="warning" />{" "}
             {said ??
-              `${editing ? "The session was not saved" : series ? "The series was not made" : "The session was not created"} — ${
-                plainClause(save.error, "the server did not answer")
-              }. Nothing was saved; try again.`}
+              `${editing ? "Quest Board couldn’t save the session" : series ? "Quest Board couldn’t make the series" : "Quest Board couldn’t create the session"}: ${
+                plainClause(save.error, "the server didn’t answer")
+              }.${editing ? "" : " Nothing was saved."} Try again.`}
           </p>
         )}
 

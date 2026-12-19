@@ -127,9 +127,9 @@ export const TableCard = forwardRef(function TableCard(
   const pronouns = pronounsOf(card);
   const source = sourceOf(card);
   const more = hasMore(card) || Boolean(card.tonight_notes);
-  const shownWord = card.revealed ? "On the table" : "Hidden";
+  const shownWord = card.revealed ? "Shown" : "Hidden";
   const spotLabel = number ? `Spotlight (or press ${number})` : "Spotlight";
-  const revealLabel = card.revealed ? "Shown to the table — show it again to update it" : "Show the table";
+  const revealLabel = card.revealed ? "Shown to the table. Show it again to update it" : "Show to the table";
 
   const closeMenu = () => {
     setCreating(false);
@@ -220,7 +220,7 @@ export const TableCard = forwardRef(function TableCard(
             aria-pressed={Boolean(card.pinned)}
             aria-describedby={titleId}
             aria-busy={pinBusy || undefined}
-            title={card.pinned ? "Pinned: it comes with you to later sessions" : "Pin: carry it to later sessions"}
+            title={card.pinned ? "Pinned: Quest Board carries it to later sessions" : "Pin to carry it to later sessions"}
             onClick={() => !pinBusy && onTogglePin(card)}
           >
             {pinBusy && <span className="spin" aria-hidden="true" />} {card.pinned ? "Pinned" : "Pin"}
@@ -229,7 +229,7 @@ export const TableCard = forwardRef(function TableCard(
             open={menuOpen}
             onOpen={() => onMenu(true)}
             onClose={closeMenu}
-            label={`${displayTitle(card)}: its scene, moving it, taking it off`}
+            label={`${displayTitle(card)}: its scene, moving it, taking it off the shelf`}
             trigger={({ ref: triggerRef, props }) => (
               <button
                 ref={triggerRef}
@@ -287,8 +287,8 @@ export const TableCard = forwardRef(function TableCard(
               )}
             </MenuGroup>
             <MenuGroup last>
-              <MenuItem onSelect={() => onMove(card)}>Move</MenuItem>
-              <MenuItem onSelect={() => onResize(card)}>Resize</MenuItem>
+              <MenuItem onSelect={() => onMove(card)}>Move card</MenuItem>
+              <MenuItem onSelect={() => onResize(card)}>Resize card</MenuItem>
             </MenuGroup>
             <MenuGroup last>
               <MenuItem className="menu__danger" onSelect={() => onRemove(card)}>

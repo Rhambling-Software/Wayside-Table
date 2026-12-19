@@ -190,11 +190,11 @@ export const liveSections = ({ isGm }) => [
 
 /** What the GM is told stayed as it was when an action did not go through. */
 const STILL = {
-  vote: "The vote is still open and nothing changed — try again.",
-  pencilled: "It is still pencilled in and nothing changed — try again.",
-  confirmed: "It is still confirmed and nothing changed — try again.",
-  live: "It is still being played and nothing changed — try again.",
-  cancelled: "It is still cancelled and nothing changed — try again.",
+  vote: "The vote is still open, and nothing changed. Try again.",
+  pencilled: "It’s still penciled in, and nothing changed. Try again.",
+  confirmed: "It’s still confirmed, and nothing changed. Try again.",
+  live: "It’s still being played, and nothing changed. Try again.",
+  cancelled: "It’s still canceled, and nothing changed. Try again.",
 };
 
 /* ── The page's own states ────────────────────────────────────────────────── */
@@ -219,8 +219,8 @@ function NotHere() {
   const cameFromHere = location.key !== "default";
   return (
     <Doc className="qb qb-sess" label="Session">
-      <h1>This session is not here</h1>
-      <p className="prose">It may have been deleted, or the link is from another campaign.</p>
+      <h1>This session isn’t here</h1>
+      <p className="prose">Someone may have deleted it, or the link is from another campaign.</p>
       <div className="row-wrap sess__acts">
         <Button
           variant="primary"
@@ -251,7 +251,7 @@ function NotHere() {
 function CouldNotLoad({ onRetry }) {
   return (
     <Doc className="qb qb-sess" label="Session">
-      <h1>This session could not be loaded</h1>
+      <h1>Quest Board couldn’t load this session</h1>
       <Banner
         kind="warn"
         title="Something went wrong on our side"
@@ -464,7 +464,7 @@ export default function SessionPage({ tab = "read" }) {
         setVoteError(
           e?.status === 422
             ? e.message
-            : "That did not work. The times and the answers are as they were — try again.",
+            : "Quest Board couldn’t start the vote. The times and the answers are as they were. Try again.",
         );
         return;
       }
@@ -500,7 +500,7 @@ export default function SessionPage({ tab = "read" }) {
           ? [{ label: "Take it out of the series", onSelect: ask("detach") }]
           : []),
       ],
-      [{ label: "Back to voting", danger: true, onSelect: ask("vote") }, CANCEL, ...canDelete],
+      [{ label: "Put it back to a vote", danger: true, onSelect: ask("vote") }, CANCEL, ...canDelete],
     ],
     live: [[EDIT, STORY, PLAYED], [CANCEL]],
     cancelled: [],
@@ -513,7 +513,7 @@ export default function SessionPage({ tab = "read" }) {
       act(
         "confirm",
         {
-          title: `${label} was not confirmed`,
+          title: `Quest Board couldn’t confirm ${label}`,
           body: `Something went wrong on our side. ${still}`,
         },
         () => confirmSession(session.id, slot?.id ?? null),
@@ -522,8 +522,8 @@ export default function SessionPage({ tab = "read" }) {
       act(
         "move",
         {
-          title: `${label} was not moved`,
-          body: "It is where it was, and every answer is kept — try again.",
+          title: `Quest Board couldn’t move ${label}`,
+          body: "It’s where it was, and every answer is kept. Try again.",
         },
         () =>
           at
@@ -670,8 +670,8 @@ export default function SessionPage({ tab = "read" }) {
             await act(
               "cancel",
               {
-                title: `${label} was not cancelled`,
-                body: "It is still on, and nobody has been told — try again.",
+                title: `Quest Board couldn’t cancel ${label}`,
+                body: "It’s still on, and Quest Board hasn’t told anyone. Try again.",
               },
               () => cancelSession(session.id, reason),
             );
@@ -701,7 +701,7 @@ export default function SessionPage({ tab = "read" }) {
               setDeleteError(
                 e?.status === 409
                   ? e.message
-                  : "That did not work. The session is still here — try again.",
+                  : "Quest Board couldn’t delete the session. It’s still here. Try again.",
               );
               setBusy(null);
               return;
@@ -720,7 +720,7 @@ export default function SessionPage({ tab = "read" }) {
           onMark={async () => {
             await act(
               "played",
-              { title: `${label} was not marked as played`, body: still },
+              { title: `Quest Board couldn’t mark ${label} as played`, body: still },
               () => completeSession(session.id),
             );
             setAsking(null);
@@ -737,8 +737,8 @@ export default function SessionPage({ tab = "read" }) {
             await act(
               "putback",
               {
-                title: `${label} was not put back on the calendar`,
-                body: "It is still cancelled, and nobody has been told — try again.",
+                title: `Quest Board couldn’t put ${label} back on the calendar`,
+                body: "It’s still canceled, and Quest Board hasn’t told anyone. Try again.",
               },
               () => uncancelSession(session.id),
             );

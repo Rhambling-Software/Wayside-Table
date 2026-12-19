@@ -22,7 +22,7 @@ import { RECORDABLE, opensAt, opensSentence, otherSentence, useWhenPassed } from
 
 /** Why Start waits, in a sentence, or null if it does not. */
 export function startHeld({ rec, session, campaign }) {
-  if (campaign && !campaign.guild_id) return "No Discord server is set up for this campaign.";
+  if (campaign && !campaign.guild_id) return "This campaign has no Discord server set up.";
   if (rec.other) return `${otherSentence(rec.other, campaign?.name ?? null)}.`;
   const opens = opensAt(session, campaign);
   if (opens != null) return opensSentence(opens);

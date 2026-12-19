@@ -25,16 +25,16 @@ const wouldHaveBeen = (session) =>
 /** "Would have been Monday, July 14 at 8:00 PM CDT." — the reader's own (D17). */
 export function cancelledLead(session) {
   const at = wouldHaveBeen(session);
-  return at ? `Would have been ${longWhen(at)}.` : "It was called off before a time was agreed.";
+  return at ? `Would have been ${longWhen(at)}.` : "It was canceled before a time was agreed.";
 }
 
 /** "Cancelled by Dana, July 14." — whichever halves are known. */
 export function cancelledBy(session) {
   const who = session.cancelled_by?.name?.split(" ")[0] ?? null;
   const when = session.cancelled_at ? dayOfYear(session.cancelled_at) : null;
-  if (who && when) return `Cancelled by ${who}, ${when}.`;
-  if (who) return `Cancelled by ${who}.`;
-  if (when) return `Cancelled on ${when}.`;
+  if (who && when) return `Canceled by ${who}, ${when}.`;
+  if (who) return `Canceled by ${who}.`;
+  if (when) return `Canceled on ${when}.`;
   return null;
 }
 
@@ -96,8 +96,8 @@ export default function CancelledView({ session, isGm, head, notes, onPutBack, r
           title={<><Icon name="note" /> {THE_NOTES_FROM_IT}</>}
         >
           <p className="muted sess__empty">
-            Somebody wrote half a page before it was called off. It can go into another session
-            rather than sitting here on one that never happened.
+            This session has notes from before it was canceled. You can move them into another
+            session.
           </p>
           <div className="row-wrap sess__acts">
             <Button onClick={() => setMoving(true)}>Move these notes into another session…</Button>

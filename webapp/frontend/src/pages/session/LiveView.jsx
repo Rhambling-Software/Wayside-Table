@@ -37,7 +37,7 @@ export default function LiveView({ session, members, me, isGm, head, manage, rou
 
       <div className="row-wrap sess__acts">
         <Button variant="primary" {...routed(`/sessions/${session.id}/table`)}>
-          {isGm ? "Open the table" : "At the table"} <span aria-hidden="true">→</span>
+          {isGm ? "Open the table" : "Open the table"} <span aria-hidden="true">→</span>
         </Button>
         {isGm && (
           <span className="sess__manageat">

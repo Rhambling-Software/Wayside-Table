@@ -56,7 +56,7 @@ function RewriteLine({ rewrite }) {
       <Busy
         className="sess-rev__busy"
         since={Date.parse(recompose?.requested_at ?? "") || undefined}
-        usually="usually a minute or two"
+        usually="usually 1 or 2 minutes"
       >
         {rewrite.events ? `Rewriting from ${rewrite.events} events` : "Rewriting the summary"}
       </Busy>
@@ -79,7 +79,7 @@ function RewriteLine({ rewrite }) {
           </Button>
         }
       >
-        The summary has not changed. It can be started again.
+        The summary hasn’t changed. You can start the rewrite again.
       </Banner>
     );
   }
@@ -96,7 +96,7 @@ function RewriteLine({ rewrite }) {
           </Button>
         }
       >
-        {why ? `The model answered with an error: ${why} ` : ""}The summary was not changed.
+        {why ? `The model answered with an error: ${why} ` : ""}The summary didn’t change.
       </Banner>
     );
   }
@@ -107,7 +107,7 @@ function RewriteLine({ rewrite }) {
         className="sess-rev__failed"
         title={rewrite.doneHere.corrected ? "Rewritten from the corrected events" : "Rewritten from the events"}
       >
-        The version before is in Versions, and can be put back.
+        The earlier version is in Versions, and you can put it back.
       </Banner>
     );
   }
@@ -153,7 +153,7 @@ export default function ReviewSummary({
         <Banner
           kind="warn"
           className="sess-rev__failed"
-          title="The rewrite did not start"
+          title="Quest Board couldn’t start the rewrite"
           actions={
             <Button size="sm" busy={rewrite.busy} onClick={rewrite.again}>
               Try again
@@ -176,7 +176,7 @@ export default function ReviewSummary({
             <Banner
               kind="warn"
               className="sess-rev__failed"
-              title={conflict ? "The summary changed while you were editing" : "The summary was not saved"}
+              title={conflict ? "The summary changed while you were editing" : "Quest Board couldn’t save the summary"}
               actions={
                 conflict ? (
                   <Button size="sm" onClick={saveAnyway}>
@@ -190,8 +190,8 @@ export default function ReviewSummary({
               }
             >
               {conflict
-                ? "Your edit is not saved. Saving replaces what is there now, which stays in Versions."
-                : "Your edit is still here — try again."}
+                ? "Your edit isn’t saved. Saving replaces what’s there now, which stays in Versions."
+                : "Your edit is still here. Try again."}
             </Banner>
           )}
           <FormActions>
@@ -201,7 +201,7 @@ export default function ReviewSummary({
               why={draft.trim() ? busyWhy : "Write the summary first."}
               onClick={() => save.run(session.updated_at)}
             >
-              Save
+              Save the summary
             </Button>
             <Button
               variant="ghost"
@@ -222,7 +222,7 @@ export default function ReviewSummary({
 
       {approve.place === "summary" && approve.failed && !editing && (
         <ApprovalFailed approve={approve}>
-          The summary is still waiting for you, and nothing was posted or published.
+          The summary is still waiting for you, and Quest Board hasn’t posted or published anything.
         </ApprovalFailed>
       )}
 

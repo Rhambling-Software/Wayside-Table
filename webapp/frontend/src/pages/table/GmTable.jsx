@@ -452,7 +452,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       const updated = await updateShelfCard(sessionId, card.id, { tonight_notes: notes });
       setCards((prev) => prev.map((c) => (c.id === card.id ? { ...updated, position: c.position } : c)));
     } catch {
-      failed(`Your notes on ${displayTitle(card)} did not save`, () => saveNotes(card, notes));
+      failed(`Quest Board couldn’t save your notes on ${displayTitle(card)}`, () => saveNotes(card, notes));
     }
   }
 
@@ -462,7 +462,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       const updated = card.pinned ? await unpinShelfCard(sessionId, card.id) : await pinShelfCard(sessionId, card.id);
       setCards((prev) => prev.map((c) => (c.id === card.id ? { ...updated, position: c.position } : c)));
     } catch {
-      failed(`${displayTitle(card)} was not ${card.pinned ? "unpinned" : "pinned"}`, () => togglePin(card));
+      failed(`Quest Board couldn’t ${card.pinned ? "unpin" : "pin"} ${displayTitle(card)}`, () => togglePin(card));
     } finally {
       setPinBusyId(null);
     }
@@ -473,7 +473,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       const updated = await updateShelfCard(sessionId, card.id, { scene_id: sceneId });
       setCards((prev) => prev.map((c) => (c.id === card.id ? { ...updated, position: c.position } : c)));
     } catch {
-      failed(`${displayTitle(card)} was not filed`, () => file(card, sceneId));
+      failed(`Quest Board couldn’t file ${displayTitle(card)}`, () => file(card, sceneId));
     }
   };
 
@@ -486,7 +486,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       // The name is taken: file into the scene that has it (PR 1's 409).
       if (e?.status === 409 && e.body?.scene) made = e.body.scene;
       else if (e?.status === 422) return e.message;
-      else return "The scene was not made. Try again.";
+      else return "Quest Board couldn’t make the scene. Try again.";
     }
     setScenes((prev) => (prev.some((s) => s.id === made.id) ? prev : [...prev, made]));
     await file(card, made.id);
@@ -505,8 +505,8 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     } catch {
       setNotice({
         kind: "warn",
-        title: `${s.name} was not deleted`,
-        text: "It is still there, with its cards in it.",
+        title: `Quest Board couldn’t delete ${s.name}`,
+        text: "It’s still there, with its cards in it.",
         retry: () => removeScene(s),
         scenes: true,
       });
@@ -521,7 +521,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     setNotice({
       kind: "quiet",
       title: `${s.name} is deleted`,
-      text: n === 1 ? "Its one card is in Unfiled." : n ? `Its ${countWord(n)} cards are in Unfiled.` : null,
+      text: n === 1 ? "Its 1 card is in Unfiled." : n ? `Its ${n} cards are in Unfiled.` : null,
       undoScene: s,
       scenes: true,
     });
@@ -539,11 +539,11 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     } catch (e) {
       setNotice({
         kind: "warn",
-        title: `${s.name} did not come back`,
+        title: `Quest Board couldn’t undo deleting ${s.name}`,
         text:
           e?.status === 409 && e.message
             ? `${e.message} Rename that one in Scenes…, then try again.`
-            : "It is still deleted, and its cards are still in Unfiled.",
+            : "It’s still deleted, and its cards are still in Unfiled.",
         retry: () => undoRemoveScene(s),
         scenes: true,
       });
@@ -581,8 +581,8 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     } catch {
       setNotice({
         kind: "warn",
-        title: `${displayTitle(card)} did not come back`,
-        text: "It is still off the shelf.",
+        title: `Quest Board couldn’t put ${displayTitle(card)} back on the shelf`,
+        text: "It’s still off the shelf.",
         retry: () => undo(card),
       });
     } finally {
@@ -620,7 +620,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
 
   const takeBack = async (reveal) => {
     if (!(await revoke(reveal))) {
-      failed(`${reveal.title} is still up on the table`, () => takeBack(reveal));
+      failed(`${reveal.title} is still shown to the table`, () => takeBack(reveal));
     }
   };
 
@@ -655,7 +655,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       setCards((prev) => [...prev, card]);
       return null;
     } catch (e) {
-      return e?.status === 422 ? e.message : "The note was not added. What you wrote is still here — try again.";
+      return e?.status === 422 ? e.message : "Quest Board couldn’t add the note. What you wrote is still here. Try again.";
     }
   };
 
@@ -665,7 +665,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       setCards(Array.isArray(merged) ? merged : []);
       return null;
     } catch (e) {
-      return e?.status === 422 ? e.message : "Nothing was copied. Try again.";
+      return e?.status === 422 ? e.message : "Quest Board couldn’t copy the cards. Try again.";
     }
   };
 
@@ -708,7 +708,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       <div className="fb fb--state">
         <Banner
           kind="warn"
-          title="The shelf would not load"
+          title="The shelf wouldn’t load"
           actions={
             <Button
               size="sm"
@@ -735,7 +735,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
             <Button
               size="sm"
               onClick={() => setDialog({ kind: "copy" })}
-              why={others.length ? undefined : "There is no other session in this campaign to copy from."}
+              why={others.length ? undefined : "There’s no other session in this campaign to copy from."}
             >
               Copy from another session…
             </Button>
@@ -844,7 +844,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   // Recording, but nobody at the table has been told (D171): the announcement
   // couldn't be posted anywhere, and the bot recorded anyway rather than refuse.
   const recUnannounced = rec.isLive && rec.unannounced && (
-    <Banner kind="warn" className="tm__recproblem" title="Recording — but I couldn’t post the announcement.">
+    <Banner kind="warn" className="tm__recproblem" title="Recording, but the bot couldn’t post the announcement">
       Tell the table it’s being recorded.
     </Banner>
   );
@@ -952,7 +952,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           {positionError && (
             <Banner
               kind="warn"
-              title={`Where you put ${positionCard ? displayTitle(positionCard) : "that card"} did not save`}
+              title={`Quest Board couldn’t save where you put ${positionCard ? displayTitle(positionCard) : "that card"}`}
               actions={
                 <Button size="sm" onClick={() => savePosition(positionError.cardId)}>
                   Try again
@@ -1074,7 +1074,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
             </SectionBoundary>
           )}
           {(revealsFailed || reveals.length > 0) && (
-            <SectionBoundary name="What is shown">
+            <SectionBoundary name="Shown to the table">
               <ShownStrip
                 reveals={reveals}
                 cardIds={cardIds}

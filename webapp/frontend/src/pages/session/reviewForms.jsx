@@ -39,7 +39,7 @@ export function ApproveQuestion({ open, session, drafts, busy, onKeep, onApprove
       title={q.title}
       actions={
         <>
-          <Button onClick={onKeep}>Not yet</Button>
+          <Button onClick={onKeep}>Don’t approve yet</Button>
           <Button variant="primary" busy={busy} onClick={onApprove}>
             {q.confirm}
           </Button>
@@ -63,7 +63,7 @@ export function WithdrawQuestion({ open, busy, error, onKeep, onWithdraw }) {
         <>
           <Button onClick={onKeep}>Keep it approved</Button>
           <Button variant="primary" busy={busy} onClick={onWithdraw}>
-            Withdraw
+            Withdraw approval
           </Button>
         </>
       }
@@ -73,8 +73,8 @@ export function WithdrawQuestion({ open, busy, error, onKeep, onWithdraw }) {
         approve it again.
       </p>
       {error && (
-        <Failed title="It was not withdrawn">
-          {refusal(error, "It is still approved, and nothing changed — try again.")}
+        <Failed title="Quest Board couldn’t withdraw the approval">
+          {refusal(error, "It’s still approved, and nothing changed. Try again.")}
         </Failed>
       )}
     </Modal>
@@ -92,7 +92,7 @@ export function RewriteQuestion({ open, session, count, mine, busy, error, onKee
   const posted = Boolean(session.content_approved_at) && session.posts_to_discord !== false;
   const which = mine ? "Your" : "The";
   const changes =
-    count === 1 ? `${which} one change is` : `${which} ${countWord(count)} changes are`;
+    count === 1 ? `${which} 1 change is` : `${which} ${count} changes are`;
   return (
     <Modal
       open={open}
@@ -104,7 +104,7 @@ export function RewriteQuestion({ open, session, count, mine, busy, error, onKee
       }
       actions={
         <>
-          <Button onClick={onKeep}>Not now</Button>
+          <Button onClick={onKeep}>Don’t rewrite yet</Button>
           <Button variant="primary" busy={busy} onClick={onRewrite}>
             Rewrite it
           </Button>
@@ -112,17 +112,17 @@ export function RewriteQuestion({ open, session, count, mine, busy, error, onKee
       }
     >
       <p>
-        {corrected ? `${changes} applied.` : "It is written again from the same events."} The
+        {corrected ? `${changes} applied.` : "Quest Board rewrites it from the same events."} The
         summary you have now is kept in Versions.
       </p>
       {posted && (
         <p>
-          It is already approved and posted: the Discord post will not change unless you withdraw
+          It’s already approved and posted. The Discord post won’t change unless you withdraw
           approval and approve again.
         </p>
       )}
       {error && (
-        <Failed title="The rewrite did not start">
+        <Failed title="Quest Board couldn’t start the rewrite">
           {refusal(error, "Something went wrong on our side. The summary was not changed — try again.")}
         </Failed>
       )}
@@ -131,7 +131,7 @@ export function RewriteQuestion({ open, session, count, mine, busy, error, onKee
 }
 
 export function DiscardQuestion({ open, count, busy, error, onKeep, onDiscard }) {
-  const them = count === 1 ? "the change" : `the ${countWord(count)} changes`;
+  const them = count === 1 ? "the change" : `the ${count} changes`;
   return (
     <Modal
       open={open}
@@ -147,11 +147,11 @@ export function DiscardQuestion({ open, count, busy, error, onKeep, onDiscard })
       }
     >
       <p>
-        {count === 1 ? "It is" : "They are"} deleted for every GM of this campaign. The summary
+        {count === 1 ? "It’s" : "They’re"} deleted for every GM of this campaign. The summary
         stays as it is.
       </p>
       {error && (
-        <Failed title="Nothing was discarded">
+        <Failed title="Quest Board couldn’t discard the changes">
           Something went wrong on our side. The changes are still saved — try again.
         </Failed>
       )}
@@ -161,9 +161,9 @@ export function DiscardQuestion({ open, count, busy, error, onKeep, onDiscard })
 
 const PUT_BACK_409 = {
   summary:
-    "The summary changed, or is being rewritten, since this page read it. It has been read again — look at Versions, then try again.",
+    "The summary changed, or is being rewritten, since this page loaded it. Quest Board has loaded it again. Look at Versions, then try again.",
   transcript:
-    "The transcript changed, or the recording is being processed, since this page read it. It has been read again — look at Versions, then try again.",
+    "The transcript changed, or the recording is being processed, since this page loaded it. Quest Board has loaded it again. Look at Versions, then try again.",
 };
 
 export function PutBackQuestion({ open, title, busy, error, onKeep, onPutBack, what = "summary" }) {
@@ -183,7 +183,7 @@ export function PutBackQuestion({ open, title, busy, error, onKeep, onPutBack, w
     >
       <p>It replaces the {what} you have now, which stays in Versions.</p>
       {error && (
-        <Failed title="It was not put back">
+        <Failed title="Quest Board couldn’t put it back">
           {error.status === 409
             ? PUT_BACK_409[what]
             : `Something went wrong on our side. The ${what} is as it was — try again.`}

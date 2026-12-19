@@ -46,11 +46,11 @@ import { clockOf, firstName } from "./read.js";
 import { BestMark, LINE_OF_THE_NIGHT, bestFirst, closesText, shortOf, useLineOfTheNight, votesText } from "./lineOfTheNight.jsx";
 
 const EMPTY = { kind: "quote", speaker: "", timestamp_ref: "", text: "" };
-const DRAFT = "Draft — publishes when the summary is approved";
+const DRAFT = "Draft: published when you approve the summary";
 
-/** "One of these is still a draft." */
+/** "1 of these is still a draft." */
 export const draftsLine = (n) =>
-  n === 1 ? "One of these is still a draft." : `${countWordCap(n)} of these are still drafts.`;
+  n === 1 ? "1 of these is still a draft." : `${n} of these are still drafts.`;
 
 const payload = (f) => ({
   kind: f.kind,
@@ -125,7 +125,7 @@ function HighlightForm({ start, names, submit, busy, error, onSubmit, onCancel }
         onChange={set("text")}
       />
       {error && (
-        <Banner kind="warn" className="sess-rev__failed" title={submit === "Add it" ? "It was not added" : "It was not saved"}>
+        <Banner kind="warn" className="sess-rev__failed" title={submit === "Add it" ? "Quest Board couldn’t add the highlight" : "Quest Board couldn’t save the highlight"}>
           {error.status === 422 && error.message ? error.message : "Something went wrong on our side — try again."}
         </Banner>
       )}
@@ -223,7 +223,7 @@ export default function ReviewHighlights({ session, members, read }) {
     return (
       <Banner
         kind="warn"
-        title="The highlights would not load"
+        title="The highlights wouldn’t load"
         actions={
           <Button size="sm" onClick={read.load}>
             Try again
@@ -286,7 +286,7 @@ export default function ReviewHighlights({ session, members, read }) {
         setAdding(true);
       }}
     >
-      <Icon name="add" /> Add one
+      <Icon name="add" /> Add a highlight
     </Button>
   );
 
@@ -314,7 +314,7 @@ export default function ReviewHighlights({ session, members, read }) {
           {lotn.total_votes ? "It was a tie." : "No one voted."} Pick the line of the night.
         </p>
       )}
-      {line.failed && <InlineError>That did not go through — try again.</InlineError>}
+      {line.failed && <InlineError>Quest Board couldn’t save that change. Try again.</InlineError>}
       {bestFirst(items, bestId).map((h) =>
         editing === h.id ? (
           <HighlightForm
@@ -326,7 +326,7 @@ export default function ReviewHighlights({ session, members, read }) {
               text: h.text,
             }}
             names={names}
-            submit="Save"
+            submit="Save the highlight"
             busy={save.busy}
             error={save.failed ? save.error : null}
             onSubmit={(data) => save.run(h.id, data)}
@@ -370,18 +370,18 @@ export default function ReviewHighlights({ session, members, read }) {
             <>
               <Button onClick={() => setDeleting(null)}>Keep it</Button>
               <Button variant="danger" busy={remove.busy} onClick={() => remove.run(deleting.id)}>
-                Delete it
+                Delete highlight
               </Button>
             </>
           }
         >
           <p>
             {deleting.approved === false
-              ? `“${short(deleting.text)}” is taken off this session. It was never published, so the players have not seen it.`
+              ? `“${short(deleting.text)}” is taken off this session. It was never published, so the players haven’t seen it.`
               : `“${short(deleting.text)}” is taken off this session and off Highlights. The players stop seeing it.`}
           </p>
           {remove.failed && (
-            <Banner kind="warn" className="sess-q__failed" title="It was not deleted">
+            <Banner kind="warn" className="sess-q__failed" title="Quest Board couldn’t delete the highlight">
               Something went wrong on our side. It is still there — try again.
             </Banner>
           )}

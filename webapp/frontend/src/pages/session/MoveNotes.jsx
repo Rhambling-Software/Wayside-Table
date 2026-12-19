@@ -26,9 +26,9 @@ const STATE_WORDS = {
   completed: "played",
 };
 
-/** "finding a time", "pencilled in", "confirmed", "played". */
+/** "finding a time", "penciled in", "confirmed", "played". */
 function stateOf(s) {
-  if (s.status === "proposed") return s.scheduling_mode === "tentative" ? "pencilled in" : "finding a time";
+  if (s.status === "proposed") return s.scheduling_mode === "tentative" ? "penciled in" : "finding a time";
   return STATE_WORDS[s.status] ?? s.status;
 }
 
@@ -93,10 +93,10 @@ export default function MoveNotes({ source, note, onClose, onMoved }) {
 
   const why = !target
     ? list.busy || list.status === "idle"
-      ? "The sessions are still being fetched."
-      : "There is no other session to move it into."
+      ? "Quest Board is still loading the sessions."
+      : "There’s no other session to move it into."
     : !text.trim()
-      ? "There is nothing to move."
+      ? "There’s nothing to move."
       : undefined;
 
   return (
@@ -119,7 +119,7 @@ export default function MoveNotes({ source, note, onClose, onMoved }) {
       {list.failed ? (
         <Banner
           kind="warn"
-          title="The other sessions would not load"
+          title="Quest Board couldn’t load the other sessions"
           actions={
             <Button size="sm" onClick={() => list.retry()}>
               Try again
@@ -158,14 +158,14 @@ export default function MoveNotes({ source, note, onClose, onMoved }) {
         (hasOne ? (
           <p className="form__hint">
             <Icon name="warning" /> <b>This replaces the table note on {sessionLabel(into)}.</b> It
-            does not add to it.
+            doesn’t add to it.
           </p>
         ) : (
           <p className="form__hint">{sessionLabel(into)} has no table note yet.</p>
         ))}
       {move.failed && (
         <p className="form__err">
-          <Icon name="warning" /> The notes did not move. Nothing was changed — try again.
+          <Icon name="warning" /> Quest Board couldn’t move the notes. Nothing changed. Try again.
         </p>
       )}
     </Modal>

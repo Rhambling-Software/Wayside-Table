@@ -75,7 +75,7 @@ export default function LooksRight({ session, gmName, onChanged }) {
         <Banner
           kind="warn"
           className="sess__said"
-          title="That did not save"
+          title="Quest Board couldn’t save your answer"
           actions={
             <Button size="sm" onClick={answer.retry}>
               Try again
@@ -87,7 +87,7 @@ export default function LooksRight({ session, gmName, onChanged }) {
       ) : (
         pick && (
           <p className="sess__said">
-            <Icon name="good" /> Noted. {gmName ?? "The GM"} sees it before approving.
+            <Icon name="good" /> Answer saved. {gmName ?? "The GM"} sees it before approving.
           </p>
         )
       )}

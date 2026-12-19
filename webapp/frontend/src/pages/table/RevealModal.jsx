@@ -57,7 +57,7 @@ export function RevealModal({ card, sessionId, campaign, onRevealed, onFailed, o
       if (e?.status === 422) {
         setProblem(
           !text.trim()
-            ? "Nothing here for the players yet. Write what they see; it is shown instead of the card."
+            ? "There’s nothing for the players to see yet. Write what they see, and Quest Board shows it instead of the card."
             : e.message,
         );
       } else {
@@ -88,7 +88,7 @@ export function RevealModal({ card, sessionId, campaign, onRevealed, onFailed, o
             why={targets.length === 0 ? "Choose where to show it." : undefined}
             onClick={show}
           >
-            {busy ? "Showing…" : "Show it"}
+            {busy ? "Showing…" : "Show to the table"}
           </Button>
         </>
       }
@@ -113,7 +113,7 @@ export function RevealModal({ card, sessionId, campaign, onRevealed, onFailed, o
               <Icon name="warning" /> <b>{problem}</b>
             </>
           ) : (
-            "Only this. The rest of the card and your notes stay on your side."
+            "Players see only this. They don’t see the rest of the card or your notes."
           )}
         </p>
       </div>
@@ -128,7 +128,7 @@ export function RevealModal({ card, sessionId, campaign, onRevealed, onFailed, o
         <Target can={discord}>
           <Check
             label="Discord"
-            hint="Posted in the campaign’s Discord channel."
+            hint="The bot posts it in the campaign’s Discord channel."
             checked={targets.includes(DISCORD)}
             onChange={(on) => toggle(DISCORD, on)}
           />

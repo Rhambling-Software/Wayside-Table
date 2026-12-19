@@ -79,11 +79,13 @@ const tabOf = (s) =>
 /** What a row is called: its title. Its number sits beside it (#760, D86). */
 const titleOf = (s) => s.title || null;
 
+const STATUS_WORD = { confirmed: "Confirmed", completed: "Played", cancelled: "Canceled" };
+
 const statusLabel = (s) =>
   s.status === "in_progress"
     ? "Being played now"
     : s.status === "proposed" && s.scheduling_mode === "tentative"
-      ? "Pencilled in"
+      ? "Penciled in"
       : s.status === "proposed"
         ? "Voting"
         : null;
@@ -112,7 +114,7 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, ser
 
   const line = cancelled ? (
     <span className="slist__line faint">
-      <Icon name="no" /> Cancelled
+      <Icon name="no" /> Canceled
     </span>
   ) : played ? (
     <span className="slist__line">
@@ -159,10 +161,10 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, ser
       <Button key="reuse" variant="ghost" size="sm" {...routed(
         `/campaigns/${campaignId}/sessions/new?reuse=${session.id}`,
       )}>
-        Reuse
+        Reuse the session
       </Button>,
       <Button key="merge" variant="ghost" size="sm" onClick={() => onAct("merge", session)}>
-        Merge notes
+        Move the notes
       </Button>,
       <Button
         key="reinstate"
@@ -171,7 +173,7 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, ser
         busy={busy}
         onClick={() => onAct("uncancel", session)}
       >
-        Reinstate
+        Put back on the calendar
       </Button>,
     );
   }
@@ -259,11 +261,11 @@ function MergeNotes({ source, targets, onClose, onDone }) {
   const loading = note.status === "idle" || note.busy;
   const into = targets.find((t) => t.id === target);
   const why = loading
-    ? "The note is still being fetched."
+    ? "Quest Board is still loading the note."
     : !target
       ? "Choose a session to move it into."
       : !text.trim()
-        ? "There is nothing to move."
+        ? "There’s nothing to move."
         : undefined;
 
   return (
@@ -283,7 +285,7 @@ function MergeNotes({ source, targets, onClose, onDone }) {
       }
     >
       <p className="faint qb-sessions__source">
-        Cancelled. Its table note is below.
+        Canceled. Its table note is below.
       </p>
       {loading ? (
         <Busy>Loading note…</Busy>
@@ -305,20 +307,20 @@ function MergeNotes({ source, targets, onClose, onDone }) {
         <option value="">Choose a session</option>
         {targets.map((t) => (
           <option key={t.id} value={t.id}>
-            {`${titleOf(t) ?? sessionLabel(t)} (${t.status === "completed" ? "played" : t.status})`}
+            {`${titleOf(t) ?? sessionLabel(t)} (${statusLabel(t) ?? STATUS_WORD[t.status] ?? t.status})`}
           </option>
         ))}
       </Select>
       {move.failed ? (
         <p className="form__err">
-          <Icon name="warning" /> The notes did not move. Nothing was changed — try again.
+          <Icon name="warning" /> Quest Board couldn’t move the notes. Nothing changed. Try again.
         </p>
       ) : (
         !loading &&
         target && (
           <p className="form__hint">
             <Icon name="warning" />{" "}
-            <b>This replaces {titleOf(into) ?? "that session"}’s table note.</b> It is not added
+            <b>This replaces {titleOf(into) ?? "that session"}’s table note.</b> It doesn’t add
             to it.
           </p>
         )
@@ -332,13 +334,13 @@ function MergeNotes({ source, targets, onClose, onDone }) {
 const EMPTY = {
   upcoming: {
     gm: "Nothing scheduled. Make one, or let the table vote on a few times.",
-    player: "Nothing scheduled yet. The GM will put the next one up.",
+    player: "Nothing scheduled yet. The GM will schedule the next one.",
   },
   completed: {
-    gm: "No sessions played yet. Once one is marked as played, its recap turns up here.",
+    gm: "No sessions played yet. Once you mark one as played, its recap shows here.",
     player: "No sessions played yet.",
   },
-  cancelled: { gm: "Nothing has been cancelled.", player: "Nothing has been cancelled." },
+  cancelled: { gm: "No session has been canceled.", player: "No session has been canceled." },
 };
 
 export default function Sessions() {
@@ -460,8 +462,8 @@ export default function Sessions() {
 
   const tabs = [
     { id: "upcoming", label: "Upcoming", count: buckets.upcoming.length },
-    { id: "completed", label: "Completed", count: buckets.completed.length },
-    ...(isGm ? [{ id: "cancelled", label: "Cancelled", count: buckets.cancelled.length }] : []),
+    { id: "completed", label: "Played", count: buckets.completed.length },
+    ...(isGm ? [{ id: "cancelled", label: "Canceled", count: buckets.cancelled.length }] : []),
   ];
   // A player never has the Cancelled tab; landing on it would be a blank page.
   const active = tabs.some((t) => t.id === tab) ? tab : "upcoming";
@@ -479,7 +481,7 @@ export default function Sessions() {
     : shown;
 
   const lead = buckets.completed.length
-    ? `${buckets.completed.length} played, ${buckets.cancelled.length} cancelled, ${buckets.upcoming.length} coming up.`
+    ? `${buckets.completed.length} played, ${buckets.cancelled.length} canceled, ${buckets.upcoming.length} coming up.`
     : buckets.upcoming.length
       ? `Nothing played yet. ${buckets.upcoming.length} coming up.`
       : "Nothing yet.";
@@ -509,7 +511,7 @@ export default function Sessions() {
       {list.failed && (
         <Banner
           kind="warn"
-          title="The sessions could not be loaded"
+          title="Quest Board couldn’t load the sessions"
           actions={
             <Button size="sm" onClick={() => runList(id)}>
               Try again
@@ -550,7 +552,7 @@ export default function Sessions() {
                 is a thing said once and not a state of this list. */}
             {seriesMade && (
               <Banner kind="quiet" title="Series made">
-                Its sessions appear here by themselves, two ahead at a time.
+                Quest Board adds its sessions here, 2 ahead at a time.
               </Banner>
             )}
 
@@ -570,7 +572,7 @@ export default function Sessions() {
             {act.failed && (
               <Banner
                 kind="warn"
-                title="That did not go through"
+                title="Quest Board couldn’t update the session"
                 actions={
                   <Button size="sm" onClick={act.retry}>
                     Try again
@@ -623,14 +625,14 @@ export default function Sessions() {
             {more.failed && (
               <Banner
                 kind="warn"
-                title="The rest of the list could not be loaded"
+                title="Quest Board couldn’t load the rest of the list"
                 actions={
                   <Button size="sm" onClick={more.retry}>
                     Try again
                   </Button>
                 }
               >
-                What is already here is unchanged.
+                What’s already here is unchanged.
               </Banner>
             )}
           </TabPanel>

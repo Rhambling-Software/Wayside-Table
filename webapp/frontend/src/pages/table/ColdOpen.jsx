@@ -50,7 +50,7 @@ export function ColdOpen({ sessionId, routed }) {
           <Icon name="recap" /> Previously on
         </span>
         <p>
-          <Icon name="warning" /> Last session’s recap would not load.
+          <Icon name="warning" /> Last session’s recap wouldn’t load.
         </p>
         <div>
           <Button size="sm" onClick={cold.retry}>
@@ -105,7 +105,7 @@ export function ColdOpen({ sessionId, routed }) {
         size="sm"
         variant="ghost"
         className="coldopen__x"
-        aria-label="Hide for this session"
+        aria-label="Hide “Previously on” for this session"
         onClick={() => {
           setHidden(true);
           writeFlag(dismissKey(sessionId));

@@ -31,9 +31,9 @@ export default function PendingBanner({ pending, fresh, me, now, applied, onRewr
       <Banner
         kind="quiet"
         className="sess-pending"
-        title={`${countWordCap(applied)} ${applied === 1 ? "change" : "changes"} applied`}
+        title={`${applied} ${applied === 1 ? "change" : "changes"} applied`}
       >
-        The summary was rewritten from {applied === 1 ? "it" : "them"} just now. The version before
+        Quest Board rewrote the summary from {applied === 1 ? "it" : "them"}. The version before
         is in Versions.
       </Banner>
     );

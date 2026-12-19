@@ -222,10 +222,10 @@ export function tracksOf(speakers) {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} tracks`;
 }
 
-/** "under a minute ago", "2 minutes ago": whole minutes, so a live region is not re-read every second. */
+/** "less than 1 minute ago", "2 minutes ago": whole minutes, so a live region is not re-read every second. */
 export function minutesAgo(ms, now = Date.now()) {
   const m = Math.floor(Math.max(0, now - ms) / 60_000);
-  if (m < 1) return "under a minute ago";
+  if (m < 1) return "less than 1 minute ago";
   return m === 1 ? "1 minute ago" : `${m} minutes ago`;
 }
 
@@ -234,11 +234,11 @@ const unreachable = (e) => e?.status === 503 && /^Could not reach the bot/.test(
 
 /** What went wrong with a Start, in the drawing's words (SE-039). */
 export function startProblem(e) {
-  const title = "Recording did not start";
+  const title = "The bot didn’t start recording";
   if (e?.status == null) {
-    return { title, text: "Quest Board could not be reached. Nothing is being recorded.", retry: true };
+    return { title, text: "This page couldn’t reach Quest Board. Nothing is being recorded.", retry: true };
   }
-  if (unreachable(e)) return { title, text: "The bot did not answer. Nothing is being recorded.", retry: true };
+  if (unreachable(e)) return { title, text: "The bot didn’t answer. Nothing is being recorded.", retry: true };
   // D123's refusal, D10's, "not connected to a Discord server", the bot's own
   // reason: the server's sentence is the one to read.
   return { title, text: e.message || "Nothing is being recorded.", retry: e.status >= 500 };
@@ -246,11 +246,11 @@ export function startProblem(e) {
 
 /** …and with a Stop. */
 export function stopProblem(e) {
-  const title = "Recording did not stop";
+  const title = "The bot didn’t stop recording";
   if (e?.status == null) {
-    return { title, text: "Quest Board could not be reached. The bot may still be recording.", retry: true };
+    return { title, text: "This page couldn’t reach Quest Board. The bot may still be recording.", retry: true };
   }
-  if (unreachable(e)) return { title, text: "The bot did not answer. It may still be recording.", retry: true };
+  if (unreachable(e)) return { title, text: "The bot didn’t answer. It may still be recording.", retry: true };
   return { title, text: e.message || "It may still be recording.", retry: true };
 }
 
@@ -290,7 +290,7 @@ export function useRecordingActions(sessionId, { onChanged } = {}) {
     } catch {
       setProblem({
         title: "The recording stopped, but the session is still open",
-        text: "It has not been marked played.",
+        text: "Quest Board hasn’t marked it played.",
         retry: "finish",
       });
     } finally {
@@ -316,7 +316,7 @@ export function useRecordingActions(sessionId, { onChanged } = {}) {
         } catch {
           setProblem({
             title: "The recording stopped, but the session is still open",
-            text: "It has not been marked played.",
+            text: "Quest Board hasn’t marked it played.",
             retry: "finish",
           });
           setBusy(null);

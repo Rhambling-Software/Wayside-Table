@@ -143,7 +143,7 @@ export const MEMBERS = "Members & characters";
  */
 export const SETTINGS = "Settings";
 /** The signed-out front page (D62). `Sign in` is the page behind it. */
-export const FRONT_DOOR = "The front door";
+export const FRONT_DOOR = "The front page";
 /** The way in. Never "Login" or "Log in" to a person. */
 export const SIGN_IN = "Sign in";
 /** The way out. */
@@ -179,7 +179,7 @@ export const ACCESSIBILITY = "Accessibility";
 /** What this server keeps, for how long, and who can see it (PUB-12, D63). */
 export const PRIVACY = "Privacy";
 /** Where a rightsholder writes about content used here (PUB-6, D64). */
-export const LICENCES_AND_NOTICES = "Licences & notices";
+export const LICENCES_AND_NOTICES = "Licenses & notices";
 
 // ── The sheet (lane 11; `character-sheets-spec.md`) ───────────────────────────
 
@@ -189,12 +189,12 @@ export const THE_SHEET = "The sheet";
 export const OPEN_THE_SHEET = "Open the sheet";
 export const OPEN_THE_PAGE = "Open the page";
 /** The sheet's export menu (IS-428): Quest Board JSON, and paper. */
-export const EXPORT_THE_SHEET = "Export…";
+export const EXPORT_THE_SHEET = "Export the sheet…";
 export const QUEST_BOARD_JSON = "Quest Board JSON";
 export const PRINT_THE_SHEET = "Print the sheet";
 /** The sheet while it loads, and when it will not (IS-404). */
 export const LOADING_THE_SHEET = "Loading the sheet…";
-export const SHEET_WOULD_NOT_LOAD = "The sheet would not load";
+export const SHEET_WOULD_NOT_LOAD = "The sheet wouldn’t load";
 /** A creature's numbers, on its wiki page (D74). */
 export const THE_BLOCK = "The block";
 /** The seams into other lanes (lane 11 PR 14; IS-430, IS-432, IS-433). */
@@ -225,7 +225,7 @@ export const LEVELS_BY_XP = "Levels by XP";
 export const LEVELS_BY_MILESTONE = "Levels by milestone";
 
 /** Editing a sheet (lane 11 PR 10; IS-406 to IS-408, IS-425). */
-export const EDIT_THE_SHEET = "Edit";
+export const EDIT_THE_SHEET = "Edit the sheet";
 export const DONE_EDITING = "Done editing";
 export const ADD_A_ROW = "Add a row";
 export const REMOVE_A_ROW = "Remove this row";
@@ -255,14 +255,14 @@ export const EXPENDED = "expended";
 /** Start a character (lane 11 PR 15; IS-403, IS-416, IS-417; Q7). */
 export const START_A_CHARACTER = "Start a character";
 export const NEW_CHARACTER = "New character";
-export const CARRY_ON_WITH = "Carry on with";
+export const CARRY_ON_WITH = "Continue with";
 export const CHOOSE_FROM_THE_LOADED_CONTENT = "Choose from the loaded content";
-export const FINISH_THE_CHARACTER = "Finish";
-export const THROW_IT_AWAY = "Throw this character away";
+export const FINISH_THE_CHARACTER = "Finish the character";
+export const THROW_IT_AWAY = "Discard this character";
 export const WRITE_THE_PAGE = "Write the page";
 
 /** The block, the reveal, and the table (lane 11 PR 12; IS-419 to IS-422, D206, D207). */
-export const SHOW_THE_TABLE = "Show the table…";
+export const SHOW_THE_TABLE = "Show to the table…";
 export const SHOW_IT = "Show it";
 export const TAKE_IT_BACK = "Take it back";
 export const EDIT_THE_BLOCK = "Edit the block";
@@ -277,7 +277,7 @@ export const GM_SIDE = "GM side";
 /** Converting a sheet saved for another game (#958; IS-424, D5). */
 export const convertTitle = (from) => `This sheet is for ${from}`;
 export const convertBody = (to) =>
-  `The campaign plays ${to}. Convert it into a ${to} sheet, a draft for you to check made by the campaign's AI from what is here, or keep it as it is.`;
+  `The campaign plays ${to}. Convert this sheet into a ${to} draft, written by the campaign’s AI from what’s here for you to check, or keep it as it is.`;
 export const convertInto = (to) => `Convert into ${to}, as a draft`;
 export const convertIntoMenu = (to) => `Convert into ${to}…`;
 export const KEEP_IT_AS_IT_IS = "Keep it as it is";
@@ -285,13 +285,13 @@ export const ASKING_THE_AI = "Asking the AI to convert the sheet…";
 export const convertHeading = (name, to) => `Convert ${name} into ${to}`;
 export const CONVERT_THE_SHEET = "Convert the sheet";
 export const convertConsequence = (from, to) =>
-  `Converting replaces this page's ${from} sheet with a ${to} one. The ${from} sheet stays in its history, but can't be put back onto the new one.`;
+  `Converting replaces this page’s ${from} sheet with a ${to} one. The ${from} sheet stays in its history, but you can’t put it back onto the new one.`;
 export const CONVERTED = "Converted";
 export const LEFT_AS_LOCKED = "Kept as the GM locked it";
 export const NOT_CONVERTED = "Not converted";
 export const LEFT_OUT = "Leave out";
 export const KEPT_AS_TEXT = "kept as text";
-export const NOTHING_TO_CONVERT = "Nothing from the old sheet fit, so there is nothing to convert.";
+export const NOTHING_TO_CONVERT = "Nothing from the old sheet fit, so there’s nothing to convert.";
 
 // ── Things the app produces ───────────────────────────────────────────────────
 
@@ -316,20 +316,20 @@ export const WIKI_HEALTH = "Wiki health";
  */
 export const TOOL_LABELS = {
   names: "Names",
-  description: "Read-Aloud Description",
-  rumor: "Rumor Mill",
-  random_table: "Random Table",
-  loot_parcel: "Loot Parcel",
+  description: "Read-aloud description",
+  rumor: "Rumor mill",
+  random_table: "Random table",
+  loot_parcel: "Loot parcel",
   // D39: what the tool writes is the prep sheet's generated section, and that
   // section is what it is called. "Session Prep" was the tool, the tab and the
   // page all at once.
   session_prep: THE_PLAN,
   instant_npc: "Instant NPC",
-  npc_voice: "NPC Voice Cues",
-  series_titles: "Series Titles",
-  arc_suggester: "Arc Suggester",
+  npc_voice: "NPC voice cues",
+  series_titles: "Series titles",
+  arc_suggester: "Arc suggester",
 
-  arcs: "Arc Board",
+  arcs: "Arc board",
   // D38: the stand-alone planner is folded into the prep sheet as Beats.
   beats: BEATS,
   threads: QUESTS,
@@ -366,15 +366,15 @@ export function sessionLabel(session) {
 //
 // What a session's state is called, in the chip that is always a word as well
 // as a colour (the lane 3 drawing: the chip names the mode, so `SE-014`'s mode
-// badge goes). "Finding a time" is a vote; "Pencilled in" is D50's tentative.
+// badge goes). "Finding a time" is a vote; "Penciled in" is D50's tentative.
 export const FINDING_A_TIME = "Finding a time";
-export const PENCILLED_IN = "Pencilled in";
+export const PENCILLED_IN = "Penciled in";
 // A time that was simply set is "Confirmed" from the start; one being played
 // is the one status that matters while it is happening, and today's badge gave
 // it no colour at all (SE-013); one called off is a fact, not a workspace (D9).
 export const CONFIRMED = "Confirmed";
 export const BEING_PLAYED_NOW = "Being played now";
-export const CANCELLED = "Cancelled";
+export const CANCELLED = "Canceled";
 // Once it has been played: the one status that no longer changes (SESS-3).
 export const PLAYED = "Played";
 
@@ -406,9 +406,9 @@ export const WHY = "Why";
 export const NOTE_VERSION_WORDS = {
   edit: "An edit",
   put_back: "Put back",
-  legacy: "From before versions were kept",
+  legacy: "From before Quest Board kept versions",
   migrated: "Brought together from the old notes",
-  moved: "Moved from a cancelled session",
+  moved: "Moved from a canceled session",
   quick_note: "Quick notes at the table",
 };
 /** A version's word, or "An edit" for a source this page does not know yet. */

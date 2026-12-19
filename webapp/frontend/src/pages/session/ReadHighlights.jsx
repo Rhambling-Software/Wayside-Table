@@ -25,7 +25,7 @@ export default function ReadHighlights({ read, sessionId }) {
     return (
       <Banner
         kind="warn"
-        title="The highlights would not load"
+        title="Quest Board couldn’t load the highlights"
         actions={
           <Button size="sm" onClick={read.retry}>
             Try again
@@ -72,7 +72,7 @@ export default function ReadHighlights({ read, sessionId }) {
           Vote for the line of the night · closes {closesText(lotn.closes_at)}
         </p>
       )}
-      {failed && <InlineError>Your vote did not go through — try again.</InlineError>}
+      {failed && <InlineError>Quest Board couldn’t save your vote. Try again.</InlineError>}
       {bestFirst(items, bestId).map((h) => {
         const draft = h.approved === false;
         const mark = h.id === bestId ? <BestMark votes={closed ? lotn.vote_counts?.[h.id] : undefined} /> : null;
@@ -95,7 +95,7 @@ export default function ReadHighlights({ read, sessionId }) {
                     {at && `at ${at}`}
                     {draft && (
                       <Chip kind="warn" className="hl__draft">
-                        Draft — publishes when the summary is approved
+                        Draft until a GM approves the summary
                       </Chip>
                     )}
                   </span>
@@ -114,7 +114,7 @@ export default function ReadHighlights({ read, sessionId }) {
                   {h.speaker && `— ${h.speaker}`}
                   {draft && (
                     <Chip kind="warn" className="hl__draft">
-                      Draft — publishes when the summary is approved
+                      Draft until a GM approves the summary
                     </Chip>
                   )}
                 </cite>

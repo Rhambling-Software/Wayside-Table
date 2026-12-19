@@ -20,8 +20,8 @@ export const onDayAt = (iso) => {
   const d = new Date(iso);
   const part = (opts) => d.toLocaleDateString(undefined, opts);
   const time = d
-    .toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-    .replace(/\s?(AM|PM)$/, (_, m) => " " + m.toLowerCase());
+    .toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" })
+    .replace(/\s?(AM|PM)(?=\s|$)/, (_, m) => " " + m.toLowerCase());
   return `${part({ weekday: "long" })} ${part({ day: "numeric" })} ${part({ month: "long" })} at ${time}`;
 };
 
@@ -41,6 +41,7 @@ export const slotName = (iso) =>
     month: "short",
     hour: "numeric",
     minute: "2-digit",
+    timeZoneName: "short",
   });
 
 /** "Monday", in the reader's zone. */
@@ -84,7 +85,7 @@ export function daysAway(iso, now = Date.now()) {
   if (n < 0) return null;
   if (n === 0) return "today";
   if (n === 1) return "tomorrow";
-  return `in ${countWord(n)} days`;
+  return `in ${n} days`;
 }
 
 /** "Monday, July 14 at 8:00 PM CDT" — a whole time, in the reader's zone (D17). */

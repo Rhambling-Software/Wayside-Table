@@ -18,16 +18,22 @@ import "./session.css";
 /** The 12-hour limit, mirrored from the server only to explain the button. */
 export const NUDGE_INTERVAL_MS = 12 * 60 * 60 * 1000;
 
-const clock = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const clock = (d) =>
+  d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 const dayAndClock = (d) =>
-  d.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  d.toLocaleString(undefined, {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
 
 /** "Reminded 5 people at 8:02 pm." — in the reader's own zone. */
 export const remindedLine = (count, at) =>
   `Reminded ${count} ${count === 1 ? "person" : "people"} at ${clock(new Date(at))}.`;
 
 /** Nothing was posted: none of them has linked Discord, so Quest Board is the reminder. */
-export const NOBODY_LINKED = "None of them has linked Discord, so they were reminded in Quest Board.";
+export const NOBODY_LINKED = "None of them has linked Discord, so Quest Board reminded them in the app.";
 
 /** When the limit lets the next one go, or null if it already does. */
 export function nextAllowed(nudgedAt, now = Date.now()) {
@@ -71,7 +77,7 @@ export default function RemindUnanswered({
       setSentAt(result.at);
       await onSent?.();
     } catch (err) {
-      setFailure(err?.message || "That did not send. Try again in a minute.");
+      setFailure(err?.message || "Quest Board couldn’t send the reminder. Try again in 1 minute.");
     } finally {
       setBusy(false);
     }

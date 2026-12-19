@@ -50,7 +50,7 @@ export function ShelfHead({ count, shown, onFind, onWrite, onCopy, canCopy, over
       </h2>
       <span className="faint">
         {count === 1 ? "1 card" : `${count} cards`}
-        {count > 0 && ` · ${shown} on the table`}
+        {count > 0 && ` · ${shown} shown`}
       </span>
       <span className="grow" />
       {count > 0 && onWholeBoard && (
@@ -79,7 +79,7 @@ export function ShelfHead({ count, shown, onFind, onWrite, onCopy, canCopy, over
         <MenuGroup>
           <MenuItem
             onSelect={onCopy}
-            why={canCopy ? undefined : "There is no other session in this campaign to copy from."}
+            why={canCopy ? undefined : "There’s no other session in this campaign to copy from."}
           >
             Copy from another session…
           </MenuItem>

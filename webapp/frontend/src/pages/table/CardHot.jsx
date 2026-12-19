@@ -139,7 +139,7 @@ export function CardHot({ card, readOnly = false }) {
       table.onCardResources?.(card.id, answer.resources);
       return answer;
     } catch (e) {
-      setError(e?.message || "That didn't reach the server. Try again.");
+      setError(e?.message || "That didn’t reach Quest Board. Try again.");
       return null;
     } finally {
       setBusy(false);

@@ -44,10 +44,10 @@ export function nextSessionAfter(session, others) {
 }
 
 const FAILED = {
-  promote: "The wiki could not be reached",
-  carry: "The shelf could not be reached",
-  discard: "The shelf could not be reached",
-  undo: "The shelf could not be reached",
+  promote: "Quest Board couldn’t reach the wiki",
+  carry: "Quest Board couldn’t reach the shelf",
+  discard: "Quest Board couldn’t reach the shelf",
+  undo: "Quest Board couldn’t reach the shelf",
 };
 
 export function SweepPanel({ cards, sessionId, campaignId, next, routed, setCards, onClose }) {
@@ -96,11 +96,11 @@ export function SweepPanel({ cards, sessionId, campaignId, next, routed, setCard
   );
 
   return (
-    <Modal open onClose={onClose} className="modal--wide sw" title={<><Icon name="prep" /> What to keep from tonight</>}>
+    <Modal open onClose={onClose} className="modal--wide sw" title={<><Icon name="prep" /> Sweep the shelf</>}>
       {/* The drawing's Done sits beside the heading: the first thing focus
           meets, and the way out that never changes anything. */}
       <Button variant="primary" size="sm" className="sw__done-btn" onClick={onClose}>
-        Done
+        Close
       </Button>
 
       {pageError && (
@@ -122,7 +122,7 @@ export function SweepPanel({ cards, sessionId, campaignId, next, routed, setCard
       ) : (
         <>
           <p className="faint sw__lead">
-            Every card you touched. Keep it in the wiki, bring it back next time, or let it go.
+            Every card you touched. Keep it in the wiki, carry it to the next session, or discard it.
           </p>
           <ul className="sw__list">
             {rows.map((card) => {
@@ -138,7 +138,7 @@ export function SweepPanel({ cards, sessionId, campaignId, next, routed, setCard
               } else if (st.done === "promoted") {
                 acts = (
                   <span className="sw__done">
-                    <Icon name="good" /> Draft made — {draftLink(st.entryId, "review it")}
+                    <Icon name="good" /> Quest Board made a draft. {draftLink(st.entryId, "Review it")}
                   </span>
                 );
               } else if (st.done === "carried") {
@@ -150,7 +150,7 @@ export function SweepPanel({ cards, sessionId, campaignId, next, routed, setCard
               } else if (st.done === "discarded") {
                 acts = (
                   <span className="sw__done">
-                    <span className="faint">Let go</span>
+                    <span className="faint">Discarded</span>
                     <Button size="sm" variant="ghost" busy={st.busy === "undo"} onClick={() => run(card, "undo")}>
                       Undo
                     </Button>
@@ -167,7 +167,7 @@ export function SweepPanel({ cards, sessionId, campaignId, next, routed, setCard
                       </span>
                     </span>
                     <Button size="sm" variant="ghost" busy={st.busy === "carry"} onClick={() => run(card, "carry")}>
-                      Next time
+                      Carry to the next session
                     </Button>
                   </>
                 );
@@ -178,7 +178,7 @@ export function SweepPanel({ cards, sessionId, campaignId, next, routed, setCard
                       Keep in the wiki
                     </Button>
                     <Button size="sm" busy={st.busy === "carry"} disabled={Boolean(st.busy)} onClick={() => run(card, "carry")}>
-                      Next time
+                      Carry to the next session
                     </Button>
                     <Button
                       size="sm"
@@ -187,7 +187,7 @@ export function SweepPanel({ cards, sessionId, campaignId, next, routed, setCard
                       disabled={Boolean(st.busy)}
                       onClick={() => run(card, "discard")}
                     >
-                      Let it go
+                      Discard it
                     </Button>
                   </>
                 );

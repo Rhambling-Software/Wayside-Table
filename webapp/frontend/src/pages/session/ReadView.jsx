@@ -115,10 +115,10 @@ export const leadFor = (session, members, data) =>
  * The summary-note wording, one constant each so a wording change is one line
  * (#1187; provisional, the owner chooses the final words).
  */
-export const PARTS_TITLE = "Summarised in parts";
+export const PARTS_TITLE = "Summarized in parts";
 export const PARTS_BODY = "Expected with this AI setup. An admin can see why under Bot settings.";
 export const TRUNCATED_WARNING =
-  "The start of this session's transcript was cut off before the AI read it, so the summary may miss early events or name people wrongly. An admin can fix this under Bot settings.";
+  "The start of this session’s transcript was cut off before the AI read it, so the summary may miss early events or name people wrongly. An admin can fix this under Bot settings.";
 
 function Summary({ text, links }) {
   const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);

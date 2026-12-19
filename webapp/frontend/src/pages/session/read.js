@@ -110,9 +110,9 @@ export function thereWords(rows) {
   const there = players.filter((r) => r.attended).length;
   if (!players.length) return null;
   if (there === players.length) {
-    return players.length === 1 ? "the one player there" : `all ${countWord(players.length)} there`;
+    return players.length === 1 ? "the one player there" : `all ${players.length} there`;
   }
-  return `${countWord(there)} of ${countWord(players.length)} there`;
+  return `${there} of ${players.length} there`;
 }
 
 /**
@@ -141,10 +141,10 @@ export function queuedWords(wait) {
   const ahead = position - 1;
   const where =
     ahead > 0
-      ? `Queued behind ${countWord(ahead)} other ${ahead === 1 ? "session" : "sessions"}`
+      ? `Queued behind ${ahead} other ${ahead === 1 ? "session" : "sessions"}`
       : "Next in the queue";
-  if (seconds >= 90) return `${where} — about ${Math.round(seconds / 60)} minutes`;
-  if (seconds > 0) return `${where} — about a minute`;
+  if (seconds >= 90) return `${where}, about ${Math.round(seconds / 60)} minutes`;
+  if (seconds > 0) return `${where}, about 1 minute`;
   return where;
 }
 
@@ -189,7 +189,7 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
         look: "processing",
         icon: "spin",
         title: "Waiting its turn",
-        body: `${queuedWords(session.processing_wait)}. Nothing is stuck; there is no need to try again.`,
+        body: `${queuedWords(session.processing_wait)}. Nothing is stuck, and you don’t need to try again.`,
       };
     }
     return {
@@ -198,9 +198,9 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
       icon: null,
       title: "Still working",
       busy: {
-        text: "Transcribing and summarising",
+        text: "Transcribing and summarizing",
         since: Date.parse(session.audio_processing_started_at ?? session.updated_at) || null,
-        usually: "a three-hour session usually takes two to five minutes",
+        usually: "a 3-hour session usually takes 2 to 5 minutes",
       },
       body: "You can leave this page.",
     };
@@ -211,7 +211,7 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
       key: "failed",
       look: "failed",
       icon: "warning",
-      title: "Could not be transcribed",
+      title: "Quest Board couldn’t transcribe the recording",
       body: isGm
         ? `${error ? `${error} ` : ""}The recording is safe; try again, or ask an admin to look at the transcriber.`
         : `${error ? `${error} ` : ""}${gmName} can try again.`,
@@ -224,21 +224,21 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
       look: "gone",
       icon: "lock",
       title: "Recorded before a timeline fix",
-      body: "Some lines may sit slightly out of order. The audio is gone, so it cannot be transcribed again.",
+      body: "Some lines may be slightly out of order. The audio is deleted, so Quest Board can’t transcribe it again.",
     };
   }
 
   const until = deletionDay
-    ? `deleted for good on ${deletionDay}`
-    : "to be deleted for good";
+    ? `deleted permanently on ${deletionDay}`
+    : "to be deleted permanently";
 
   if (status === "trashed" && !summary && session.audio_processing_error) {
     return {
       key: "trashFailed",
       look: "failed",
       icon: "warning",
-      title: "Could not be transcribed — the recording is in the bin",
-      body: `It is ${until}, and it is the only copy of what was said. An admin can restore it before then.`,
+      title: "Quest Board couldn’t transcribe it. The recording is in the trash",
+      body: `It’s ${until}, and it’s the only copy of what was said. An admin can restore it before then.`,
     };
   }
 
@@ -247,7 +247,7 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
   // it; approving is what reaches Discord and the highlights.
   if (isGm && !approved && (summary || status === "ready")) {
     const when = session.transcript_updated_at
-      ? `Transcribed and summarised ${lateWhen(session.transcript_updated_at, now)}. `
+      ? `Transcribed and summarized ${lateWhen(session.transcript_updated_at, now)}. `
       : "";
     return {
       key: "review",
@@ -264,7 +264,7 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
         key: "trash",
         look: "ready",
         icon: "good",
-        title: "Approved — the recording is in the bin",
+        title: "Approved. The recording is in the trash",
         body: `Approved by ${approver} on ${whichDay(session.content_approved_at, now)}. The audio is ${until}; an admin can restore it before then.`,
       };
     }
@@ -273,7 +273,7 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
       look: "ready",
       icon: "clock",
       title: "The recording is in the bin",
-      body: `It is ${until}; an admin can restore it before then.`,
+      body: `It’s ${until}. An admin can restore it before then.`,
     };
   }
 
@@ -306,14 +306,14 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
     // A player, reading a summary the GM has not approved yet (D96): it is
     // theirs to read now, and the line says so without pretending it is final.
     const when = session.transcript_updated_at
-      ? `Summarised ${lateWhen(session.transcript_updated_at, now)}. `
+      ? `Summarized ${lateWhen(session.transcript_updated_at, now)}. `
       : "";
     return {
       key: "unapproved",
       look: "ready",
       icon: "good",
       title: "Ready",
-      body: `${when}${gmName} has not approved it yet.`,
+      body: `${when}${gmName} hasn’t approved it yet.`,
     };
   }
 

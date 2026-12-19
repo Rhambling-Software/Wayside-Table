@@ -48,13 +48,13 @@ import { useRead } from "./useRead.js";
 
 const plural = (n, one, many) => (n === 1 ? one : many);
 
-/** "about ninety seconds", "under a minute", "about four minutes". */
+/** "about 90 seconds", "under a minute", "about four minutes". */
 export function aboutFor(seconds) {
   const s = Math.round(Number(seconds) || 0);
   if (s < 60) return "under a minute";
-  if (s >= 75 && s < 105) return "about ninety seconds";
+  if (s >= 75 && s < 105) return "about 90 seconds";
   const m = Math.round(s / 60);
-  return `about ${countWord(m)} ${plural(m, "minute", "minutes")}`;
+  return `about ${m} ${plural(m, "minute", "minutes")}`;
 }
 
 /**
@@ -63,14 +63,14 @@ export function aboutFor(seconds) {
  */
 export function proposalsLine(proposals, unmatched, secondsFor) {
   const n = proposals.length;
-  const seen = n ? `${countWordCap(n)} ${plural(n, "was", "were")} heard or seen.` : "Nobody was matched to a member.";
+  const seen = n ? `${n} ${plural(n, "was", "were")} heard or seen.` : "Nobody was matched to a member.";
   if (!unmatched.length) return seen;
   if (unmatched.length === 1) {
     const s = secondsFor(unmatched[0]);
     const long = s != null ? ` for ${aboutFor(s)}` : "";
-    return `${seen} One more voice spoke${long} and matched nobody — usually someone on a guest’s account.`;
+    return `${seen} 1 more voice spoke${long} and matched nobody. It’s usually someone on a guest’s account.`;
   }
-  return `${seen} ${countWordCap(unmatched.length)} more voices spoke and matched nobody — usually someone on a guest’s account.`;
+  return `${seen} ${unmatched.length} more voices spoke and matched nobody. It’s usually someone on a guest’s account.`;
 }
 
 /** "Four there and one not. Change anyone below." — the players; the GM ran it. */
@@ -78,8 +78,8 @@ export function filledLine(rows) {
   const players = rows.filter((r) => r.role !== "gm");
   const there = players.filter((r) => r.attended).length;
   const not = players.length - there;
-  const t = `${countWordCap(there)} there`;
-  return `${not ? `${t} and ${countWord(not)} not` : t}. Change anyone below.`;
+  const t = `${there} there`;
+  return `${not ? `${t} and ${not} not` : t}. Change anyone below.`;
 }
 
 const SOURCE = { spoke: "spoke", in_channel_silent: "in channel, silent" };
@@ -152,7 +152,7 @@ export default function ReviewWho({ session, members, attendance, speakers, onCh
     return (
       <Banner
         kind="warn"
-        title="Who was there would not load"
+        title="Who was there wouldn’t load"
         actions={
           <Button size="sm" onClick={attendance.load}>
             Try again
@@ -197,7 +197,7 @@ export default function ReviewWho({ session, members, attendance, speakers, onCh
           {proposalsLine(list, unmatched, secondsFor)}
         </Banner>
         {(use.failed || leave.failed) && (
-          <Banner kind="warn" className="sess-rev__failed" title={use.failed ? "Nothing was filled in" : "They were not put away"}>
+          <Banner kind="warn" className="sess-rev__failed" title={use.failed ? "Quest Board couldn’t fill in attendance" : "Quest Board couldn’t leave attendance as it was"}>
             Something went wrong on our side. Attendance is as it was — try again.
           </Banner>
         )}
@@ -237,14 +237,14 @@ export default function ReviewWho({ session, members, attendance, speakers, onCh
       {proposals.status === "failed" && (
         <Banner
           kind="warn"
-          title="Could not read who was in the channel"
+          title="Quest Board couldn’t read who was in the channel"
           actions={
             <Button size="sm" onClick={proposals.load}>
               Try again
             </Button>
           }
         >
-          That is not the same as nobody being there. Try again.
+          That isn’t the same as nobody being there. Try again.
         </Banner>
       )}
       {filled && taken && (
@@ -295,8 +295,8 @@ export default function ReviewWho({ session, members, attendance, speakers, onCh
                   {failed?.userId === row.user_id && (
                     <span className="form__err sess-who__err" role="alert">
                       {failed.what === "pin"
-                        ? "Who they played was not changed — try again."
-                        : "That was not saved — try again."}
+                        ? "Quest Board couldn’t change who they played. Try again."
+                        : "Quest Board couldn’t save that. Try again."}
                     </span>
                   )}
                 </>

@@ -98,7 +98,7 @@ export default function ReviewTranscript({ session, members, canEdit, draft, set
                 title={
                   conflict
                     ? "The session changed while you were editing"
-                    : "The transcript was not saved"
+                    : "Quest Board couldn’t save the transcript"
                 }
                 actions={
                   conflict ? (
@@ -113,8 +113,8 @@ export default function ReviewTranscript({ session, members, canEdit, draft, set
                 }
               >
                 {conflict
-                  ? "Your edit is not saved. Saving replaces what is there now."
-                  : "Your edit is still here — try again."}
+                  ? "Your edit isn’t saved. Saving replaces what’s there now."
+                  : "Your edit is still here. Try again."}
               </Banner>
             )}
             <FormActions>

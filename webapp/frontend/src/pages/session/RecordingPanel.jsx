@@ -91,7 +91,7 @@ export default function RecordingPanel({ session, onChanged, routed }) {
         <span className="grow" />
         {rec.isLive ? (
           <Button className="btn--stop" busy={actions.busy === "stop"} onClick={() => actions.stop({ end })}>
-            <Icon name="record" /> Stop
+            <Icon name="record" /> Stop recording
           </Button>
         ) : (
           <Button
@@ -126,14 +126,14 @@ export default function RecordingPanel({ session, onChanged, routed }) {
 
       {!rec.known && (
         <p className="form__hint recp__line">
-          Nothing heard from the recorder yet. This clears when it answers.
+          Quest Board hasn’t heard from the recorder yet. This message clears when it answers.
         </p>
       )}
 
       {rec.lost && rec.known && (
-        <Banner kind="warn" title="Connection lost — retrying">
-          <LastReading at={rec.lastGoodAt} /> This page lost touch with the recorder; stopping it here may not
-          work until it is back.
+        <Banner kind="warn" title="Quest Board lost the connection and is retrying">
+          <LastReading at={rec.lastGoodAt} /> This page lost its connection to the recorder. Stopping it here may not
+          work until the connection is back.
         </Banner>
       )}
 
@@ -161,37 +161,37 @@ export default function RecordingPanel({ session, onChanged, routed }) {
 
       {noDiscord && !rec.isLive && (
         <p className="form__hint recp__line">
-          <Icon name="warning" /> <b>No Discord server is set up for this campaign.</b> The bot lives there.
+          <Icon name="warning" /> <b>No Discord server is set up for this campaign.</b> The bot records only in a Discord server.
         </p>
       )}
 
       {rec.other && (
         <Banner kind="warn" title={otherSentence(rec.other, campaign?.name ?? null)}>
-          It can only record one at a time.
+          The bot can record only 1 session at a time.
         </Banner>
       )}
 
       {rec.unannounced && (
-        <Banner kind="warn" title="Recording — but I couldn’t post the announcement.">
+        <Banner kind="warn" title="Recording, but the bot couldn’t post the announcement">
           Tell the table it’s being recorded.
         </Banner>
       )}
 
       {rec.garbled && (
         <Banner kind="warn" title="The audio isn’t coming through clearly">
-          Most of the last minute couldn’t be decoded, so the transcript will be poor. Stop, then run Test the
+          The bot couldn’t decode most of the last minute, so the transcript will be poor. Stop, then run Test the
           bot before starting again.
         </Banner>
       )}
 
       {rec.lagging.length > 0 && (
         <Banner kind="warn" title={`${tracksOf(rec.lagging)} ${rec.lagging.length === 1 ? "is" : "are"} falling behind`}>
-          About {behindBy(worst)} behind the others. The recording is still good; their lines may land late in
+          About {behindBy(worst)} behind the others. The recording is still good, but their lines may appear late in
           the transcript.
         </Banner>
       )}
 
-      {nobody && <p className="muted recp__line">No audio captured yet — waiting for speakers.</p>}
+      {nobody && <p className="muted recp__line">No audio captured yet. The bot is waiting for speakers.</p>}
 
       {rec.isLive && !nobody && (
         <ul className="recp__who" aria-label="Who is being recorded">

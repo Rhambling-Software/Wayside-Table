@@ -70,14 +70,14 @@ export function Stage({ card, position, total, sceneName, statLabel, onPrev, onN
         )}
       </h2>
       <span className={card.revealed ? "tag tag--on" : "tag"}>
-        {kindOf(card)} · {card.revealed ? "Shown to the players" : "Hidden from players"}
+        {kindOf(card)} · {card.revealed ? "Shown to the table" : "Hidden"}
       </span>
       <div className="spot__body tc__body">
         <CardFace card={card} stage statLabel={statLabel} />
       </div>
       <div className="spot__actions">
         <Button variant="primary" size="lg" onClick={() => onReveal(card)}>
-          <Icon name="reveal" /> Show the table
+          <Icon name="reveal" /> Show to the table
         </Button>
         {many && (
           <Button size="lg" onClick={onNext}>

@@ -137,7 +137,7 @@ export default function ConfirmedView({
 
       {risk && (
         <Banner kind="warn" className="sess__risk" title={atRiskTitle(risk, isGm)}>
-          {rsvps ? atRiskBody(rsvps) : "Nothing has been cancelled and nobody has to do anything."}
+          {rsvps ? atRiskBody(rsvps) : "Nothing has been canceled and nobody has to do anything."}
         </Banner>
       )}
 
@@ -159,7 +159,7 @@ export default function ConfirmedView({
           {toCome && (
             <CalendarMenu session={session} minutes={series?.default_duration_minutes} />
           )}
-          {isGm && !moving && <Button onClick={() => setMoving(true)}>Move it</Button>}
+          {isGm && !moving && <Button onClick={() => setMoving(true)}>Move the session</Button>}
           {isGm && (
             <span className="sess__manageat">
               <ManageMenu groups={manage.groups} />
@@ -177,7 +177,7 @@ export default function ConfirmedView({
           <Banner
             kind="warn"
             className="sess__said"
-            title="Who is coming would not load"
+            title="Quest Board couldn’t load who is coming"
             actions={
               <Button size="sm" onClick={() => load.retry().then((r) => r && setRsvps(r))}>
                 Try again

@@ -70,13 +70,13 @@ function summaryRow(session) {
   if (status === "processing") {
     return session.processing_wait
       ? { ...row, pill: "queued", note: "Waiting its turn", todo: true }
-      : { ...row, pill: "running", note: "Transcribing and summarising", todo: true };
+      : { ...row, pill: "running", note: "Transcribing and summarizing", todo: true };
   }
   if (status === "failed") {
     return {
       ...row,
       pill: "failed",
-      note: sentence(session.audio_processing_error) || "It could not be transcribed.",
+      note: sentence(session.audio_processing_error) || "Quest Board couldn’t transcribe it.",
       todo: true,
     };
   }
@@ -89,7 +89,7 @@ function summaryRow(session) {
     return {
       ...row,
       pill: "failed",
-      note: "Could not be transcribed — the recording is in the bin",
+      note: "Quest Board couldn’t transcribe it. The recording is in the trash.",
       todo: false,
     };
   }
@@ -108,7 +108,7 @@ function wikiRow(session, now) {
       ...row,
       pill: "running",
       note: `No progress for ${stuck} minutes`,
-      action: { kind: "again", label: "Looks stuck — run again" },
+      action: { kind: "again", label: "Look for wiki updates again" },
       todo: true,
     };
   }
@@ -129,7 +129,7 @@ function wikiRow(session, now) {
           n == null
             ? "Suggested wiki updates ready"
             : `${n} suggested wiki ${n === 1 ? "update" : "updates"} ready`,
-        action: { kind: "review", label: "Review them" },
+        action: { kind: "review", label: "Review the updates" },
         todo: false,
       };
     }
@@ -137,7 +137,7 @@ function wikiRow(session, now) {
       return {
         ...row,
         pill: "failed",
-        note: sentence(session.lore_generation_error) || "The model did not answer.",
+        note: sentence(session.lore_generation_error) || "The model didn’t answer.",
         action: canLook ? { kind: "again", label: "Look for wiki updates again" } : null,
         todo: true,
       };
@@ -164,7 +164,7 @@ const TASKS = [
   {
     key: "title_suggestions",
     label: "Next-session titles",
-    running: "Thinking of some…",
+    running: "Suggesting titles…",
     done: (e) => `Suggested ${on(e.at)}`,
   },
   {
@@ -177,7 +177,7 @@ const TASKS = [
     done: (e) => {
       if (e.error) return sentence(e.error);
       const who =
-        e.sent != null ? `To ${countWord(e.sent)} ${e.sent === 1 ? "person" : "people"}` : "Sent";
+        e.sent != null ? `To ${e.sent} ${e.sent === 1 ? "person" : "people"}` : "Sent";
       return e.at ? `${who}, ${on(e.at)}` : who;
     },
   },
@@ -201,7 +201,7 @@ function taskRow(session, task) {
     case "skipped":
       return { ...row, pill: "skipped", note: sentence(entry.error) || null, todo: false };
     case "failed":
-      return { ...row, pill: "failed", note: sentence(entry.error) || "It did not finish.", todo: true };
+      return { ...row, pill: "failed", note: sentence(entry.error) || "It didn’t finish.", todo: true };
     default:
       // The recap email alone has something truthful to say before it has a
       // record at all (D162, #871): it no longer fires until the GM
@@ -211,7 +211,7 @@ function taskRow(session, task) {
       if (task.key === "recap_email" && session.recap_email_forecast) {
         const { skip_reason: skipReason, recipient_count: n } = session.recap_email_forecast;
         if (skipReason) return { ...row, pill: "skipped", note: sentence(skipReason), todo: false };
-        const who = n != null ? `To ${countWord(n)} ${n === 1 ? "person" : "people"}` : "Sent";
+        const who = n != null ? `To ${n} ${n === 1 ? "person" : "people"}` : "Sent";
         return { ...row, pill: "waiting", note: `${who}, once you approve`, todo: false };
       }
       return { ...row, pill: "none", note: null, todo: false };

@@ -141,13 +141,13 @@ function Hero({ session, timezone, isGm, live, routed }) {
       {theirs && (
         <p className="hero__alt">
           <Icon name="warning" /> The table calls this <b>{theirs}’s</b> session
-          {shift ? ` — you are ${shift}.` : "."}
+          {shift ? `. You’re ${shift}.` : "."}
         </p>
       )}
       {session.vote && (
         <p className="hero__alt">
           The table is voting on{" "}
-          {session.vote.options === 1 ? "one time" : `${session.vote.options} times`}.
+          {session.vote.options === 1 ? "1 time" : `${session.vote.options} times`}.
         </p>
       )}
 
@@ -192,7 +192,7 @@ function StillNeeded({ session, roster, gm, routed }) {
   if (undecided.length > 0) {
     const named = undecided
       .slice(0, 2)
-      .map((r) => `${nameOf(r)} ${r.status === "maybe" ? "said maybe" : "has not answered"}`)
+      .map((r) => `${nameOf(r)} ${r.status === "maybe" ? "said maybe" : "hasn’t answered"}`)
       .join(", ");
     rows.push({
       key: "undecided",
@@ -208,9 +208,9 @@ function StillNeeded({ session, roster, gm, routed }) {
       icon: "edit",
       title: "No title yet",
       sub: gm.title_suggestions > 0
-        ? `${gm.title_suggestions === 1 ? "An idea is" : `${gm.title_suggestions} ideas are`} waiting`
+        ? `${gm.title_suggestions === 1 ? "1 idea is" : `${gm.title_suggestions} ideas are`} waiting`
         : "Nothing has been suggested yet",
-      cta: { label: "Name it", href: `/sessions/${session.id}` },
+      cta: { label: "Name the session", href: `/sessions/${session.id}` },
     });
   }
 
@@ -229,7 +229,7 @@ function StillNeeded({ session, roster, gm, routed }) {
         .filter(Boolean)
         .join(" · ") || "The sheet is empty",
       cta: {
-        label: started ? "Continue" : "Start",
+        label: started ? "Continue prep" : "Start prep",
         href: `/sessions/${session.id}/prep`,
       },
     });
@@ -285,10 +285,10 @@ function TableCard({ session, live, recording, isGm, routed }) {
         </span>
         <p>
           {recording === "recording"
-            ? `${what} is being recorded right now.`
+            ? `The bot is recording ${what}.`
             : recording === "stale"
-              ? `${what} is in progress. The recording has gone quiet.`
-              : `${what} is in progress. Nothing is being recorded.`}
+              ? `${what} is in progress. The bot hasn’t received any audio for a while.`
+              : `${what} is in progress. The bot isn’t recording.`}
         </p>
         <Button variant="primary" block {...routed(`/sessions/${session.id}/table`)}>
           <Icon name="table" />
@@ -410,10 +410,10 @@ export function checklistItems({ campaign, members, hasAnySession }) {
   return [
     {
       id: "timezone",
-      label: "Set the campaign’s timezone",
-      hint: "Until it is set, “Monday” can mean two different days to two people",
+      label: "Set the campaign’s time zone",
+      hint: "Until it’s set, “Monday” can mean 2 different days to 2 people",
       done: Boolean(campaign?.timezone),
-      action: "Set timezone",
+      action: "Set the time zone",
     },
     {
       id: "invite",
@@ -432,7 +432,7 @@ export function checklistItems({ campaign, members, hasAnySession }) {
     {
       id: "session",
       label: "Schedule your first session",
-      hint: "Pick a time, or let the table vote on three",
+      hint: "Pick a time, or let the table vote on 3",
       done: Boolean(hasAnySession),
       action: "New session",
     },
@@ -459,7 +459,7 @@ function Checklist({ campaign, members, hasAnySession, first, routed }) {
       first={first}
       title={
         <>
-          <Icon name="good" /> Getting this campaign going{" "}
+          <Icon name="good" /> Setting up this campaign{" "}
           <span className="faint qb-week__left">· {left} left</span>
         </>
       }
@@ -489,7 +489,7 @@ function Checklist({ campaign, members, hasAnySession, first, routed }) {
         ))}
       </ul>
       <Button variant="ghost" size="sm" className="qb-week__after" onClick={hide}>
-        Hide this
+        Hide the checklist
       </Button>
     </Section>
   );
@@ -519,8 +519,8 @@ function campaignBanners({ campaign, canRestore, restore, offer, me, answer }) {
       name: "an offer of this campaign",
       title: `${offer.from_user?.display_name ?? "The owner"} has offered you this campaign`,
       desc: answer.error
-        ? "That didn't go through. Nothing has changed — try again."
-        : "If you accept, you own it: its settings, who is in it, and whether it is kept.",
+        ? "Quest Board couldn’t send your answer. Nothing has changed. Try again."
+        : "If you accept, you own it: its settings, who’s in it, and whether it’s kept.",
       actions: (
         <>
           <Button
@@ -529,10 +529,10 @@ function campaignBanners({ campaign, canRestore, restore, offer, me, answer }) {
             busy={answer.busy === "accept"}
             onClick={() => answer.run("accept")}
           >
-            Accept
+            Accept the campaign
           </Button>
           <Button size="sm" busy={answer.busy === "decline"} onClick={() => answer.run("decline")}>
-            Decline
+            Decline the campaign
           </Button>
         </>
       ),
@@ -547,8 +547,8 @@ function campaignBanners({ campaign, canRestore, restore, offer, me, answer }) {
       name: "this campaign is archived",
       title: "This campaign is archived",
       desc: canRestore
-        ? "Nothing can be scheduled and reminders have stopped. Everything is kept and readable."
-        : `Nothing can be scheduled and reminders have stopped. Only ${campaign.owner?.display_name ?? "its owner"} or an instance administrator can restore it.`,
+        ? "No one can schedule sessions, and Quest Board has stopped sending reminders. Quest Board keeps everything, and it stays readable."
+        : `No one can schedule sessions, and Quest Board has stopped sending reminders. Only ${campaign.owner?.display_name ?? "its owner"} or an instance administrator can restore it.`,
       actions: canRestore ? (
         <Button size="sm" busy={restore.busy} onClick={() => restore.run()}>
           Restore campaign
@@ -569,11 +569,11 @@ function campaignBanners({ campaign, canRestore, restore, offer, me, answer }) {
     items.push({
       id: "discord",
       kind: "warn",
-      name: "Discord is not receiving notices",
-      title: "Discord is not receiving notices",
+      name: "Discord isn’t receiving notices",
+      title: "Discord isn’t receiving notices",
       desc:
         campaign.discord_delivery_status.message ||
-        "The bot could not post to this campaign’s notification channel. Everything else is working.",
+        "The bot couldn’t post to this campaign’s notification channel. Everything else is working.",
     });
   }
   return items;
@@ -700,7 +700,7 @@ export default function ThisWeek() {
         <h1>This week</h1>
         <Banner
           kind="warn"
-          title="This campaign could not be loaded"
+          title="Quest Board couldn’t load this campaign"
           actions={
             <Button size="sm" onClick={() => { runWeek(id); runCamp(id); }}>
               Try again
@@ -741,7 +741,7 @@ export default function ThisWeek() {
         <span className="label">{THIS_WEEK}</span>
         <h1>Nothing this week</h1>
         <p className="doc__lead">
-          Nothing can be scheduled. What happened is here to read.
+          No one can schedule sessions. What happened is here to read.
         </p>
         <div className="doc__grid">
           <div>
@@ -817,7 +817,7 @@ export default function ThisWeek() {
           {/* It cannot promise a day: nothing is scheduled, so "before Monday"
               names a Monday this campaign has never had. */}
           <p className="muted qb-week__say">
-            Once there is a session, this page shows its time, who is coming and what is left to do.
+            Once there’s a session, this page shows its time, who’s coming and what’s left to do.
           </p>
           {isGm && (
             <Button variant="primary" {...routed(`/campaigns/${id}/sessions/new`)}>
@@ -873,7 +873,7 @@ export default function ThisWeek() {
           Confirmed
         </Chip>
       ) : (
-        <Chip icon="maybe">Pencilled in</Chip>
+        <Chip icon="maybe">Penciled in</Chip>
       )}
       {until && <span>in {until}</span>}
       <span>
@@ -893,9 +893,9 @@ export default function ThisWeek() {
         <Banner
           kind="warn"
           className="qb-week__risk"
-          title={`At risk — below the ${isGm ? "quorum you set" : "minimum the campaign needs"}`}
+          title={`At risk: below the ${isGm ? "minimum you set" : "minimum the campaign needs"}`}
         >
-          {`${data.at_risk.likely_attendance} ${data.at_risk.likely_attendance === 1 ? "person is" : "are"} likely to come and this campaign needs ${data.at_risk.quorum_min_players}. It has not been cancelled; nothing to do yet.`}
+          {`${data.at_risk.likely_attendance} ${data.at_risk.likely_attendance === 1 ? "person is" : "are"} likely to come, and this campaign needs ${data.at_risk.quorum_min_players}. It hasn’t been canceled, and nobody needs to do anything yet.`}
         </Banner>
       )}
 

@@ -82,7 +82,7 @@ function StoryForm({ definition, session, suggest, onClose, onSaved }) {
     try {
       await updateSession(session.id, patch);
     } catch (err) {
-      setFailed(err?.message ?? "That did not save.");
+      setFailed(err?.message ?? "Quest Board couldn’t save the story dates.");
       return false;
     }
     await onSaved?.();
@@ -116,7 +116,7 @@ function StoryForm({ definition, session, suggest, onClose, onSaved }) {
             Cancel
           </Button>
           <Button variant="primary" busy={save.busy} why={why} onClick={submit}>
-            Save
+            Save the dates
           </Button>
         </>
       }
@@ -168,7 +168,7 @@ function StoryForm({ definition, session, suggest, onClose, onSaved }) {
         </p>
       )}
       {failed && (
-        <Banner kind="warn" title="That did not save">
+        <Banner kind="warn" title="Quest Board couldn’t save the story dates">
           {failed}
         </Banner>
       )}
@@ -199,7 +199,7 @@ export function StoryDates({ session, suggest, onClose, onSaved }) {
           </>
         }
       >
-        <Banner kind="warn" title="The calendar didn't load">
+        <Banner kind="warn" title="Quest Board couldn’t load the calendar">
           Nothing has changed.
         </Banner>
       </Modal>

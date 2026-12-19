@@ -100,7 +100,7 @@ const KINDS = {
   wiki_suggestions: { icon: "suggestions", label: SUGGESTED_WIKI_UPDATES, cta: "Review" },
   question_for_you: { icon: "discussions", label: "A question for you", cta: "Answer" },
   question_for_party: { icon: "discussions", label: "A question for the party", cta: "Answer" },
-  rumours_to_decide: { icon: "quests", label: "Rumours to decide on", cta: "Decide" },
+  rumours_to_decide: { icon: "quests", label: "Rumors to decide on", cta: "Decide" },
   questions_waiting: { icon: "discussions", label: "Questions waiting", cta: "Answer" },
   archive_one_shot: { icon: "shelf", label: "Archive it?", cta: "Archive" },
 };
@@ -144,7 +144,7 @@ function needTitle(item, meta) {
   }
   // "2 rumours to decide on" (lane1b's words); "3 questions waiting".
   if (item.kind === "rumours_to_decide" && item.count) {
-    return `${item.count} ${item.count === 1 ? "rumour" : "rumours"} to decide on`;
+    return `${item.count} ${item.count === 1 ? "rumor" : "rumors"} to decide on`;
   }
   if (item.kind === "questions_waiting" && item.count) {
     return `${item.count} ${item.count === 1 ? "question" : "questions"} waiting`;
@@ -161,7 +161,7 @@ function needHref(item) {
   return item.kind === "in_progress" ? `${item.href}/table` : item.href;
 }
 
-/** "Not now" on the suggestion to archive a played one-shot (#125). */
+/** "Don’t archive it" on the suggestion to archive a played one-shot (#125). */
 function NotNow({ item, onGone }) {
   const dismiss = useAsync(async () => {
     await dismissArchiveSuggestion(item.campaign_id);
@@ -184,7 +184,7 @@ function NeedsYou({ items: all, failed, onRetry, routed, now }) {
         <h1 id="needs-you">{NEEDS_YOU}</h1>
         <Banner
           kind="warn"
-          title="What needs you could not be loaded"
+          title="Quest Board couldn’t load what needs you"
           actions={
             <Button size="sm" onClick={onRetry}>
               Try again
@@ -292,7 +292,7 @@ function StarWish({ prompt, many = false, onDone }) {
   return (
     <Card className="qb-home__starwish" role="group" aria-labelledby={askId}>
       <div>
-        <b id={askId}>{`${session}${where}, last night: one star, one wish?`}</b>
+        <b id={askId}>{`${session}${where}, last night: 1 star, 1 wish?`}</b>
         <p className="form__hint">Optional.</p>
       </div>
       <Field
@@ -311,23 +311,23 @@ function StarWish({ prompt, many = false, onDone }) {
         label="Sign it with my name"
         checked={signed}
         onChange={setSigned}
-        hint={`Off, ${gm} cannot see whose they are.`}
+        hint={`When this is off, ${gm} can’t see who wrote them.`}
       />
       {send.failed && (
-        <InlineError onRetry={send.retry}>Your star and wish were not sent.</InlineError>
+        <InlineError onRetry={send.retry}>Quest Board couldn’t send your star and wish.</InlineError>
       )}
       <FormActions>
         <Button
           variant="primary"
           size="sm"
           busy={send.busy}
-          why={star.trim() || wish.trim() ? undefined : "Write a line in one of the two."}
+          why={star.trim() || wish.trim() ? undefined : "Write a star or a wish first."}
           onClick={() => send.run()}
         >
           Send
         </Button>
         <Button variant="ghost" size="sm" busy={dismiss.busy} onClick={() => dismiss.run()}>
-          Not this time
+          Skip the star and wish
         </Button>
       </FormActions>
     </Card>
@@ -366,10 +366,10 @@ function JoinForm({ onClose, onJoined, routed }) {
       {outcome?.outcome === "joined" && (
         <Banner
           kind="quiet"
-          title={`You are in ${outcome.campaign_name}`}
+          title={`You’re in ${outcome.campaign_name}`}
           actions={open(outcome.campaign_id)}
         >
-          It is in your campaigns.
+          It’s in your campaigns.
         </Banner>
       )}
       {outcome?.outcome === "requested" && (
@@ -380,7 +380,7 @@ function JoinForm({ onClose, onJoined, routed }) {
       {outcome?.outcome === "already_member" && (
         <Banner
           kind="quiet"
-          title={`You are already in ${outcome.campaign_name}`}
+          title={`You’re already in ${outcome.campaign_name}`}
           actions={open(outcome.campaign_id)}
         >
           Nothing has changed.
@@ -574,7 +574,7 @@ function Campaign({ campaign, now, routed }) {
 function binWhen(row, now) {
   const deleted = dayText(row.deleted_at);
   const left = row.purge_at ? gap(row.purge_at, now) : null;
-  return `Deleted ${deleted} · ${left ? `gone for good in ${left}` : "waiting for the next clear-out"}`;
+  return `Deleted ${deleted} · ${left ? `deleted permanently in ${left}` : "deleted permanently at the next cleanup"}`;
 }
 
 function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
@@ -669,7 +669,7 @@ function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
       {work.failed && (
         <Banner
           kind="warn"
-          title="The bin could not be loaded"
+          title="Quest Board couldn’t load the trash"
           actions={
             <Button size="sm" onClick={work.retry}>
               Try again
@@ -782,7 +782,7 @@ export default function Home() {
       </SectionBoundary>
 
       {prompts.length > 0 && (
-        <SectionBoundary name="One star, one wish">
+        <SectionBoundary name="1 star, 1 wish">
           {prompts.map((p) => (
             <StarWish
               key={p.session_id}
@@ -807,7 +807,7 @@ export default function Home() {
           {home.failed && (
             <Banner
               kind="warn"
-              title="Your campaigns could not be loaded"
+              title="Quest Board couldn’t load your campaigns"
               actions={
                 <Button size="sm" onClick={home.retry}>
                   Try again
@@ -821,7 +821,7 @@ export default function Home() {
           {nothingAnywhere && (
             <>
               <p className="muted">
-                You are not in a campaign yet. Start one, or join with a link or code.
+                You aren’t in a campaign yet. Start one, or join with a link or code.
               </p>
               <div className="row-wrap">
                 <Button variant="primary" {...routed("/campaigns/new")}>
@@ -835,7 +835,7 @@ export default function Home() {
 
           {data && campaigns.length === 0 && !nothingAnywhere && (
             <p className="muted">
-              No active campaigns. Put-away ones are below.
+              No active campaigns. Archived ones and the trash are below.
             </p>
           )}
 
@@ -849,7 +849,7 @@ export default function Home() {
         </SectionBoundary>
       </Section>
 
-      <SectionBoundary name="The campaigns you have put away">
+      <SectionBoundary name="Archived campaigns and the trash">
         <PutAway
           archived={archived}
           bin={bin}

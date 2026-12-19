@@ -27,7 +27,7 @@ export default function ShelfLeft({ session, shelf, routed, className }) {
     <p className={cx("sess__meta sess-shelf", className)}>
       {left > 0 && (
         <span>
-          {countWordCap(left)} {left === 1 ? "card" : "cards"} from this session{" "}
+          {left} {left === 1 ? "card" : "cards"} from this session{" "}
           {left === 1 ? "is" : "are"} still on the shelf.
         </span>
       )}

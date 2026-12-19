@@ -189,8 +189,8 @@ function EventRow({ row, sessionId, pending, blocked, canCite, onCite, work, not
   if (!isNote && pending?.emphasis == null) {
     more.push(
       event.emphasised
-        ? { label: "Unemphasise", run: () => change({ emphasis: false }) }
-        : { label: "Emphasise", run: () => change({ emphasis: true }) },
+        ? { label: "Unemphasize", run: () => change({ emphasis: false }) }
+        : { label: "Emphasize", run: () => change({ emphasis: true }) },
     );
   }
 
@@ -212,9 +212,9 @@ function EventRow({ row, sessionId, pending, blocked, canCite, onCite, work, not
       </span>
       <span className="evx__what">
         {event.emphasised && pending?.emphasis !== false && (
-          <span className="evx__star" title="Emphasised by you">
+          <span className="evx__star" title="Emphasized by you">
             <Icon name="good" />
-            <span className="sr-only">Emphasised by you. </span>
+            <span className="sr-only">Emphasized by you. </span>
           </span>
         )}
         {editing ? (
@@ -257,7 +257,7 @@ function EventRow({ row, sessionId, pending, blocked, canCite, onCite, work, not
         {wasFor(event) && <span className="evx__wasnote">{wasFor(event)}</span>}
         {row.failed && (
           <span className="evx__bad">
-            <Icon name="warning" /> Did not check out: {row.failed}
+            <Icon name="warning" /> Didn’t pass the check: {row.failed}
           </span>
         )}
         {(original || originalPeople) && !editing && (
@@ -421,7 +421,7 @@ export default function ReviewEvents({ sessionId, log, run, pending, blocked, ca
         [row.key]: said
           ? { message: e.message }
           : {
-              message: "That was not saved, and nothing changed.",
+              message: "Quest Board couldn’t save that, and nothing changed.",
               again: () => save(row, next, { done }),
             },
       }));
@@ -436,7 +436,7 @@ export default function ReviewEvents({ sessionId, log, run, pending, blocked, ca
     return (
       <Banner
         kind="warn"
-        title="The events would not load"
+        title="The events wouldn’t load"
         actions={
           <Button size="sm" onClick={log.load}>
             Try again

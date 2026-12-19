@@ -94,7 +94,7 @@ function Failed({ onRetry, id, first }) {
     <Section id={id} first={first} title={heading}>
       <Banner
         kind="warn"
-        title="Last time’s recap would not load"
+        title="Last time’s recap wouldn’t load"
         actions={
           <Button size="sm" onClick={onRetry}>
             Try again
@@ -128,7 +128,7 @@ function WeekRecap({ recap, routed }) {
           Read the full recap
         </Button>
         <Button variant="ghost" size="sm" onClick={hide}>
-          Hide this
+          Hide the recap
         </Button>
       </div>
     </Section>
@@ -139,8 +139,8 @@ function WeekRecap({ recap, routed }) {
 
 function carriedLine(n) {
   return n === 1
-    ? "One card carried forward from last time."
-    : `${countWordCap(n)} cards carried forward from last time.`;
+    ? "1 card carried forward from last time."
+    : `${n} cards carried forward from last time.`;
 }
 
 function PageRecap({ cold, sessionId, me, routed, id }) {

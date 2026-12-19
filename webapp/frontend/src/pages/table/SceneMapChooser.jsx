@@ -37,7 +37,7 @@ export function SceneMapChooser({ scene, world, maps, onCancel, onPair }) {
             Cancel
           </Button>
           <Button variant="primary" busy={busy} disabled={!chosen} onClick={pair}>
-            Pair
+            Pair the map
           </Button>
         </>
       }

@@ -32,9 +32,9 @@ import "./session.css";
 
 /** What was saved, said back in words — one sentence per answer. */
 export const SAID = {
-  yes: "Saved — you are in.",
-  maybe: "Saved — a maybe.",
-  no: "Saved — you are out.",
+  yes: "Saved. You’re in.",
+  maybe: "Saved. You’re a maybe.",
+  no: "Saved. You’re out.",
 };
 
 export default function AreYouIn({ session, roster, me, onSaved, layout = "inline", saidClass }) {
@@ -76,7 +76,7 @@ export default function AreYouIn({ session, roster, me, onSaved, layout = "inlin
           ) : answer.failed ? (
             <Banner
               kind="warn"
-              title="That did not save"
+              title="Quest Board couldn’t save your answer"
               className={saidClass}
               actions={
                 <Button size="sm" onClick={answer.retry}>
@@ -93,7 +93,7 @@ export default function AreYouIn({ session, roster, me, onSaved, layout = "inlin
                   <Icon name="good" /> {SAID[pick]}
                 </>
               ) : (
-                "Nobody has heard from you yet."
+                "You haven’t answered yet."
               )}
               {layout === "inline" && count && (
                 <>

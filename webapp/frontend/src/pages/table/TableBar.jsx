@@ -66,13 +66,13 @@ export function TableBar({
             <Button size="sm" onClick={onSweep}>
               <Icon name="prep" /> {SWEEP_THE_SHELF}…
             </Button>
-            <Button size="sm" aria-label="Keys" onClick={onKeys}>
+            <Button size="sm" aria-label="Show keys" onClick={onKeys}>
               ?
             </Button>
           </>
         )}
         <Button size="sm" className="tm__leave" {...routed(`/sessions/${sessionId}`)}>
-          <Icon name="leave" /> <span className="tm__word">Leave</span>
+          <Icon name="leave" /> <span className="tm__word">Leave the table</span>
         </Button>
       </div>
     </header>

@@ -49,7 +49,7 @@ export function SceneMapOffer({ offer, onShow, onDismiss }) {
             Show {offer.scene_name}
           </Button>
           <Button size="sm" variant="ghost" onClick={onDismiss}>
-            Not now
+            Dismiss
           </Button>
         </>
       }

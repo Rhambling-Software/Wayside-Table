@@ -81,7 +81,7 @@ export function AddTime({ timeZone, near, full, busy, onAdd, onCancel }) {
       />
       {full && (
         <p className="form__hint addtime__cap" id={capId}>
-          <Icon name="warning" /> <b>A vote can offer at most five times.</b> Remove one first.
+          <Icon name="warning" /> <b>A vote can offer at most 5 times.</b> Remove one first.
         </p>
       )}
       <FormActions>
@@ -92,7 +92,7 @@ export function AddTime({ timeZone, near, full, busy, onAdd, onCancel }) {
           aria-disabled={full || undefined}
           aria-describedby={full ? capId : undefined}
         >
-          Add it
+          Add the time
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           Cancel
@@ -105,11 +105,11 @@ export function AddTime({ timeZone, near, full, busy, onAdd, onCancel }) {
 /* ── Moving a pencilled-in time (D99, #804) ───────────────────────────────── */
 
 const STOPPED = {
-  moved_by_hand: "which was moved by hand",
-  cancelled: "which is cancelled",
+  moved_by_hand: "which the GM moved by hand",
+  cancelled: "which is canceled",
   played: "which has been played",
   voting: "which is still being voted on",
-  pencilled: "which is only pencilled in",
+  pencilled: "which is only penciled in",
 };
 
 /**
@@ -134,7 +134,7 @@ export function RippleNote({ preview }) {
       ))}
       {moves.length > 0 && (
         <p>
-          {countWordCap(moves.length)} later {moves.length === 1 ? "session moves" : "sessions move"}{" "}
+          {moves.length} later {moves.length === 1 ? "session moves" : "sessions move"}{" "}
           with it:{" "}
           {moves
             .map((m) => `${sessionLabel(m)}, ${slotDay(m.from ?? m.to)} → ${slotDay(m.to)}`)
@@ -144,7 +144,7 @@ export function RippleNote({ preview }) {
       )}
       {stop && (
         <p>
-          It stops at {sessionLabel(stop)}, {STOPPED[stop.reason] ?? "which cannot move"}; that one
+          It stops at {sessionLabel(stop)}, {STOPPED[stop.reason] ?? "which can’t move"}; that one
           stays where it is.
         </p>
       )}
@@ -154,8 +154,8 @@ export function RippleNote({ preview }) {
 
 /** What a move costs, said under the time (D99). */
 const MOVE_COST = {
-  pencilled: "The answers so far were about the old time, so they are cleared.",
-  confirmed: "Everyone who has answered is told, and asked again.",
+  pencilled: "The answers so far were about the old time, so Quest Board clears them.",
+  confirmed: "Quest Board tells everyone who has answered and asks them again.",
 };
 
 /**
@@ -205,7 +205,7 @@ export function MoveIt({ session, busy, onMove, onCancel }) {
       <p className="form__hint">{cost}</p>
       <FormActions>
         <Button type="submit" variant="primary" busy={busy}>
-          Move it
+          Move the session
         </Button>
         <Button variant="ghost" onClick={onCancel}>
           Cancel
@@ -271,7 +271,7 @@ export function EditDetails({ open, session, onClose, onSaved, onReload }) {
               if (ok) onClose();
             }}
           >
-            Save
+            Save the title and description
           </Button>
         </>
       }
@@ -284,7 +284,7 @@ export function EditDetails({ open, session, onClose, onSaved, onReload }) {
         onChange={(e) => setTitle(e.target.value)}
       />
       <Textarea
-        label="What it is about"
+        label="What it’s about"
         rows={3}
         value={description}
         maxLength={5000}
@@ -296,7 +296,7 @@ export function EditDetails({ open, session, onClose, onSaved, onReload }) {
           title="Someone else changed this session while you were editing"
           actions={
             <Button size="sm" onClick={loadTheirs}>
-              Load theirs
+              Load their changes
             </Button>
           }
         >
@@ -304,7 +304,7 @@ export function EditDetails({ open, session, onClose, onSaved, onReload }) {
         </Banner>
       )}
       {save.failed && (
-        <Banner kind="warn" title="That did not save">
+        <Banner kind="warn" title="Quest Board couldn’t save your changes">
           What you typed is still here. Try Save again.
         </Banner>
       )}
@@ -317,8 +317,8 @@ export function EditDetails({ open, session, onClose, onSaved, onReload }) {
 /** What removing a time costs, in numbers. */
 export function removeCost(answers) {
   if (answers === 0) return "Nobody has answered for it yet. The other times keep their answers.";
-  if (answers === 1) return "The one answer already given for it is deleted. The other times keep theirs.";
-  return `The ${countWord(answers)} answers already given for it are deleted. The other times keep theirs.`;
+  if (answers === 1) return "Quest Board deletes the 1 answer already given for it. The other times keep theirs.";
+  return `Quest Board deletes the ${answers} answers already given for it. The other times keep theirs.`;
 }
 
 export function RemoveTime({ slot, answers, busy, onKeep, onRemove }) {
@@ -329,9 +329,9 @@ export function RemoveTime({ slot, answers, busy, onKeep, onRemove }) {
       title={slot ? `Remove ${slotDay(slot.proposed_time)} from the vote?` : ""}
       actions={
         <>
-          <Button onClick={onKeep}>Keep it</Button>
+          <Button onClick={onKeep}>Keep the time</Button>
           <Button variant="danger" busy={busy} onClick={onRemove}>
-            Remove it
+            Remove the time
           </Button>
         </>
       }
@@ -356,7 +356,7 @@ export function CancelSession({ open, day, label, busy, onKeep, onCancel }) {
       title={day ? `Cancel ${day}’s session?` : `Cancel ${label}?`}
       actions={
         <>
-          <Button onClick={onKeep}>Keep it</Button>
+          <Button onClick={onKeep}>Keep the session</Button>
           <Button variant="danger" busy={busy} onClick={() => onCancel(reason)}>
             Cancel the session
           </Button>
@@ -364,14 +364,14 @@ export function CancelSession({ open, day, label, busy, onKeep, onCancel }) {
       }
     >
       <p>
-        Everyone at the table is told, on Discord and by email if they asked. The notes and times
-        stay, so you can put it back later.
+        Quest Board tells everyone at the table, on Discord and by email if they asked for it. The
+        notes and times stay, so you can put it back on the calendar later.
       </p>
       <Field
-        label="Why, for the people you are telling"
+        label="Why, for the people you’re telling"
         value={reason}
         maxLength={500}
-        placeholder="Three of us are out and I have no voice"
+        placeholder="3 of us are out and I have no voice"
         onChange={(e) => setReason(e.target.value)}
       />
     </Modal>
@@ -394,16 +394,16 @@ export function DeleteSession({ open, label, inSeries, busy, error, onKeep, onDe
       title={`Delete ${label}?`}
       actions={
         <>
-          <Button onClick={onKeep}>Keep it</Button>
+          <Button onClick={onKeep}>Keep the session</Button>
           <Button variant="danger" busy={busy} onClick={onDelete}>
-            Delete it
+            Delete the session
           </Button>
         </>
       }
     >
       <p>
-        It is removed for good, and nobody is told.
-        {inSeries ? " The series will not make it again." : ""}
+        Quest Board deletes it permanently and tells nobody. This can’t be undone.
+        {inSeries ? " The series won’t make it again." : ""}
       </p>
       {error && (
         <p className="form__err" role="alert">
@@ -457,8 +457,8 @@ export function StartVote({ open, session, from, answers, busy, error, onClose, 
     answers === 0
       ? null
       : from === "pencilled"
-        ? `The ${answers === 1 ? "answer" : `${countWord(answers)} answers`} so far ${answers === 1 ? "is" : "are"} cleared: the vote replaces ${answers === 1 ? "it" : "them"}.`
-        : `The ${answers === 1 ? "answer" : `${countWord(answers)} answers`} you already have ${answers === 1 ? "is" : "are"} deleted`;
+        ? `The vote replaces the ${answers === 1 ? "answer" : `${answers} answers`} so far.`
+        : `Quest Board deletes the ${answers === 1 ? "answer" : `${answers} answers`} you already have`;
 
   return (
     <Modal
@@ -477,29 +477,29 @@ export function StartVote({ open, session, from, answers, busy, error, onClose, 
     >
       {from === "pencilled" ? (
         <p>
-          {lost ? <b className="modal__danger">{lost}</b> : "Nobody has answered yet."} Everyone is
-          asked to vote on the times below.
+          {lost ? <b className="modal__danger">{lost}</b> : "Nobody has answered yet."} Quest Board
+          asks everyone to vote on the times below.
         </p>
       ) : (
         <>
           <p>
             {lost ? (
               <>
-                <b className="modal__danger">{lost}</b> and everyone is asked again from scratch.
+                <b className="modal__danger">{lost}</b>, and Quest Board asks everyone again.
               </>
             ) : (
-              "Nobody has answered yet; everyone is asked again from scratch."
+              "Nobody has answered yet. Quest Board asks everyone again."
             )}
           </p>
           {/* Only where there is a vote to add a time to: a confirmed
               session going back to voting has none yet. */}
           {onAddInstead && (
             <p>
-              If you only want to offer another time,{" "}
+              To offer another time and keep every answer,{" "}
               <Button variant="ghost" size="sm" onClick={onAddInstead}>
-                add one instead
-              </Button>{" "}
-              — that keeps every answer.
+                add a time instead
+              </Button>
+              .
             </p>
           )}
         </>
@@ -521,7 +521,7 @@ export function StartVote({ open, session, from, answers, busy, error, onClose, 
                 aria-label={`Remove time ${i + 1}`}
                 onClick={() => setTimes((prev) => prev.filter((_, j) => j !== i))}
               >
-                Remove
+                Remove the time
               </Button>
             )}
           </div>
@@ -529,12 +529,12 @@ export function StartVote({ open, session, from, answers, busy, error, onClose, 
       </div>
       {times.length < MAX_TIMES && (
         <Button variant="ghost" size="sm" onClick={() => setTimes((prev) => [...prev, ""])}>
-          <Icon name="add" /> Another time
+          <Icon name="add" /> Add another time
         </Button>
       )}
       {tooFew && (
         <p className="form__err">
-          <Icon name="warning" /> <b>Offer at least two times.</b> One is not a vote; to set a time,
+          <Icon name="warning" /> <b>Offer at least 2 times.</b> 1 time isn’t a vote. To set a time,
           move the session instead.
         </p>
       )}
@@ -562,7 +562,7 @@ export function MarkPlayed({ open, label, busy, onKeep, onMark }) {
       title={`Mark ${label} as played?`}
       actions={
         <>
-          <Button onClick={onKeep}>Not yet</Button>
+          <Button onClick={onKeep}>Leave it unplayed</Button>
           <Button variant="primary" busy={busy} onClick={onMark}>
             Mark as played
           </Button>
@@ -570,8 +570,8 @@ export function MarkPlayed({ open, label, busy, onKeep, onMark }) {
       }
     >
       <p>
-        It moves to Completed and stops asking who is in. Anything recorded is processed as
-        usual.
+        It moves to Played, and Quest Board stops asking who’s in. Quest Board processes any
+        recording as usual.
       </p>
     </Modal>
   );
@@ -588,16 +588,16 @@ export function PutBack({ open, label, busy, onKeep, onPutBack }) {
       title={`Put ${label} back on the calendar?`}
       actions={
         <>
-          <Button onClick={onKeep}>Leave it cancelled</Button>
+          <Button onClick={onKeep}>Leave it canceled</Button>
           <Button variant="primary" busy={busy} onClick={onPutBack}>
-            Put it back
+            Put it back on the calendar
           </Button>
         </>
       }
     >
       <p>
-        It goes back to Upcoming as it was, and everyone is told. Why it was cancelled stays in
-        its history.
+        It goes back to Upcoming as it was, and Quest Board tells everyone. Why it was canceled stays
+        in its history.
       </p>
     </Modal>
   );
