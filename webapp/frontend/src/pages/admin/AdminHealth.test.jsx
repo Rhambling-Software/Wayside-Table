@@ -110,7 +110,7 @@ describe("AdminHealth", () => {
       campaign_keys_undecryptable: 0,
     });
     renderPage();
-    expect(await screen.findByText("Campaigns' own keys (3)")).toBeVisible();
+    expect(await screen.findByText("Campaigns’ own keys (3)")).toBeVisible();
     expect(screen.queryByText(": can’t be read")).not.toBeInTheDocument();
   });
 
@@ -125,7 +125,7 @@ describe("AdminHealth", () => {
       campaign_keys_undecryptable: 1,
     });
     renderPage();
-    const row = await screen.findByText("Campaigns' own keys (2)");
+    const row = await screen.findByText("Campaigns’ own keys (2)");
     expect(row.closest("li")).toHaveTextContent("cannot be read");
     expect(
       screen.getByText(/1 campaign key in each campaign's own AI settings/),
@@ -136,6 +136,6 @@ describe("AdminHealth", () => {
     api.fetchAiQueue.mockResolvedValue([]);
     renderPage();
     await screen.findByText("The bot’s key for Quest Board");
-    expect(screen.queryByText(/Campaigns' own keys/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Campaigns’ own keys/)).not.toBeInTheDocument();
   });
 });

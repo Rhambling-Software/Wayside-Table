@@ -121,7 +121,7 @@ it("opens a creature as a stat block and makes it ours (GM)", async () => {
   expect(screen.getByText(/Monster Core · p\. 312 · Pathfinder 2e Core/)).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Make it ours" }));
-  const dialog = await screen.findByRole("dialog", { name: "Make “Marsh viper” ours" });
+  const dialog = await screen.findByRole("dialog", { name: "Copy “Marsh viper” into the wiki" });
   const name = within(dialog).getByLabelText("Its name here");
   await user.clear(name);
   await user.type(name, "Blackfen adder");

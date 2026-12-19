@@ -400,7 +400,7 @@ describe("on a phone", () => {
 
     await user.click(within(panel).getByRole("button", { name: /^Arcane/ }));
     await waitFor(() => expect(here).toContain("f_tradition=occult%2Carcane"));
-    await user.click(screen.getByRole("button", { name: "Done" }));
+    await user.click(screen.getByRole("button", { name: "Close filters" }));
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveFocus();
     expect(screen.queryByRole("button", { name: /^Occult/ })).not.toBeInTheDocument();

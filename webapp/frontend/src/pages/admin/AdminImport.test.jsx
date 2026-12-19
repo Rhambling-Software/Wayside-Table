@@ -172,7 +172,7 @@ describe("AdminImport — the largest import (IS-486)", () => {
     expect(field).toHaveAttribute("min", "100");
     expect(field).toHaveAttribute("max", "4096");
     expect(field).toHaveAccessibleDescription(
-      "In megabytes, from 100 to 4,096. A bigger export file is refused, here and on Home's import. Now 1,024 MB (1 GB).",
+      "In megabytes, from 100 to 4,096. A bigger export file is refused, here and on Home’s import. Now 1,024 MB (1 GB).",
     );
   });
 

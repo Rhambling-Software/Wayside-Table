@@ -126,7 +126,7 @@ describe("the flag, in Table mode", () => {
         sessionId: "s-14",
       }),
     );
-    expect(await screen.findByRole("dialog", { name: "Sent" })).toHaveTextContent(/a spoken word counts/);
+    expect(await screen.findByRole("dialog", { name: "Sent" })).toHaveTextContent(/A spoken word counts/);
     // The GM's count is the GM's: a player's face never asks.
     expect(safetyApi.fetchSafetyWaiting).not.toHaveBeenCalled();
   });
@@ -268,7 +268,7 @@ describe("/sessions/:id/table (D111)", () => {
   it("says the session is not here on a 404, with the way out", async () => {
     sessionsApi.fetchSession.mockRejectedValue(new ApiError("Not found", 404));
     renderAt("/sessions/s-14/table");
-    expect(await screen.findByText("This session isn’t here.")).toBeInTheDocument();
+    expect(await screen.findByText("This session is not here.")).toBeInTheDocument();
   });
 
   it("says it would not open on anything else, and tries again", async () => {

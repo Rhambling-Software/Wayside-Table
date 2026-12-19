@@ -42,7 +42,7 @@ describe("a pin, in words (D39)", () => {
   it("says what Unpin kept and what it stopped", () => {
     expect(unpinWords("Pike", ref(11), S14)).toEqual({
       title: "Unpinned Pike",
-      body: "Pike stays on Sessions 11 to 14 and will not be carried to Session 15.",
+      body: "Pike stays on Sessions 11 to 14 and won’t be carried to Session 15.",
     });
     expect(spanWords(ref(14), S14)).toBe("Session 14");
   });

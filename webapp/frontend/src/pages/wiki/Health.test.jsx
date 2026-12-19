@@ -295,8 +295,8 @@ describe("Pictures still on other sites (#1181)", () => {
     renderIt();
     await userEvent.click(await screen.findByRole("button", BRING_IT));
     const line = await screen.findByText(/Brought in 1 picture on/);
-    expect(line).toHaveTextContent("One is still on other sites.");
-    expect(line).toHaveTextContent("One could not be brought in: That site would not give the picture.");
+    expect(line).toHaveTextContent("1 is still on other sites.");
+    expect(line).toHaveTextContent("1 couldn’t be brought in: That site would not give the picture.");
   });
 
   it("puts the page back with Undo, only if it is still at the version it made", async () => {

@@ -98,7 +98,7 @@ describe("the rows", () => {
     expect(within(first).getByText("2 new")).toBeInTheDocument();
 
     const rumour = screen.getByRole("link", { name: "Someone saw Quill at the assay office" }).closest("li");
-    expect(within(rumour).getByText("Rumour")).toBeInTheDocument();
+    expect(within(rumour).getByText("Rumor")).toBeInTheDocument();
     expect(rumour).toHaveTextContent("Where Sister Quill has been");
   });
 
@@ -106,7 +106,7 @@ describe("the rows", () => {
     renderBoard();
     const mine = (await screen.findByRole("link", { name: "Ossian’s debt: how much, and to whom?" })).closest("li");
     expect(mine).toHaveTextContent(/^.*You · /);
-    expect(within(mine).getByText("Only you and the GM")).toBeInTheDocument();
+    expect(within(mine).getByText("Just you and the GM")).toBeInTheDocument();
     // A table-wide thread wears no pill.
     const open = screen.getByRole("link", { name: "Did anyone actually keep the brass split-key?" }).closest("li");
     expect(open.querySelector(".audpill")).toBeNull();
@@ -143,7 +143,7 @@ describe("the filters", () => {
     await waitFor(() =>
       expect(api.fetchThreads).toHaveBeenCalledWith(CAMPAIGN, { kind: "rumour", state: "open" }, expect.anything()),
     );
-    expect(screen.getByRole("button", { name: "Rumours" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Rumors" })).toHaveAttribute("aria-pressed", "true");
   });
 });
 
