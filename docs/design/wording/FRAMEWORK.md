@@ -53,6 +53,22 @@ identifiers, and the names other products give their own things (Foundry's
 16. **Numerals for numbers.** "4 at the table", "3 cards".
 17. **Quest Board speaks by name, never "we".**
 
+## Names (rule 3)
+
+One name per thing, chosen by the owner on 2026-12-19. Use these words and no synonyms.
+
+| Thing | Name | Not |
+|---|---|---|
+| Where deleted things wait before they're gone for good | **trash** ("Moved to the trash", "Restore from the trash") | bin |
+| A session that has happened | **played** (including the Sessions tab) | completed |
+| A wiki page | **page** | lore entry, entry |
+| Anything Quest Board proposes for the GM to accept | **suggestion** | proposal |
+| A campaign put out of use | **archived** ("Archive") | put away |
+
+**The players' own voice is not Quest Board's.** Table headings that speak as
+the group ("Where we left it", "What we carry") keep their "we"; rule 17 is about
+Quest Board speaking of itself.
+
 ## How it is used
 
 - **Writing new text:** whoever writes it applies these rules. No approval round
