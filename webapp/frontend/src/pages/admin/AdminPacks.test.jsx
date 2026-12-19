@@ -180,7 +180,7 @@ describe("sheet definitions", () => {
     sheetsApi.fetchAdminSheetDefinitions.mockRejectedValueOnce(new Error("boom")).mockResolvedValue(DEFINITIONS);
     const user = userEvent.setup();
     renderPage();
-    expect(await screen.findByText("The sheet definitions would not load.")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load the sheet definitions.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Try again/ }));
     expect(await screen.findByText("Built in")).toBeInTheDocument();
   });

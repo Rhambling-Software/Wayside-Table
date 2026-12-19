@@ -66,7 +66,7 @@ it("searches the campaign's rules, each hit tagged as rules, with the licence li
   // D64: the pack's licence and its notice, once, for this game system's pack only.
   expect(screen.getByText(/used under the ORC licence: “This product uses material/)).toBeInTheDocument();
   expect(screen.getAllByText(/used under the ORC licence/)).toHaveLength(1);
-  expect(screen.getByRole("link", { name: "Licences & notices" })).toHaveAttribute("href", "/licences");
+  expect(screen.getByRole("link", { name: "Licenses & notices" })).toHaveAttribute("href", "/licences");
   // House rules are ordinary pages.
   expect(screen.getByRole("heading", { name: "House rules" })).toBeInTheDocument();
   // A player makes nothing ours.
@@ -134,7 +134,7 @@ it("says so when the chapter does not load", async () => {
   api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "gm" }]);
   api.fetchCampaign.mockRejectedValue(new Error("boom"));
   renderPage();
-  expect(await screen.findByText("The rules did not load")).toBeInTheDocument();
+  expect(await screen.findByText("The rules didn’t load")).toBeInTheDocument();
 });
 
 /* ── Add to a sheet ▾ (IS-433, lane 11 PR 14) ─────────────────────────── */

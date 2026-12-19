@@ -211,7 +211,7 @@ describe("AdminAi", () => {
     renderPage();
     await screen.findByText(/Wiki suggestions/);
 
-    await user.click(screen.getByRole("radio", { name: /One pass/ }));
+    await user.click(screen.getByRole("radio", { name: /1 pass/ }));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(sessionsApi.setLorePipelineMode).toHaveBeenCalledWith("single_pass"));
@@ -223,7 +223,7 @@ describe("AdminAi", () => {
     renderPage();
     await screen.findByText(/Wiki suggestions/);
 
-    await user.click(screen.getByRole("radio", { name: /One pass/ }));
+    await user.click(screen.getByRole("radio", { name: /1 pass/ }));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(screen.getByText("Not saved")).toBeVisible());

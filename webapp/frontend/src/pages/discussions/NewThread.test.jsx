@@ -58,7 +58,7 @@ afterEach(() => vi.clearAllMocks());
 
 it("starts a player at the narrowest audience, and says what that means", async () => {
   renderForm();
-  expect(await screen.findByRole("button", { name: "Who can see this: Just you and the GM" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Who can see this: Only you and the GM" })).toBeInTheDocument();
   expect(
     screen.getByText("The narrowest, to start. You or the GM can widen it later; narrowing it later hides what was already said."),
   ).toBeInTheDocument();

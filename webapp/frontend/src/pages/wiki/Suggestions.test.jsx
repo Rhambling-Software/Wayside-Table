@@ -113,7 +113,7 @@ it("counts the whole queue, and says where each session's suggestions stand (IS-
   const stages = await screen.findByRole("list", { name: "Where each session’s suggestions stand" });
   expect(within(stages).getByText("Ready · 2")).toBeInTheDocument();
   expect(within(stages).getByText("All reviewed")).toBeInTheDocument();
-  expect(within(stages).getByText("Not yet: it has not been played")).toBeInTheDocument();
+  expect(within(stages).getByText("Not yet: it hasn’t been played")).toBeInTheDocument();
 });
 
 it("names where each button goes before it is pressed (#385)", async () => {
@@ -171,7 +171,7 @@ it("says on the row that failed that it was not added (WK-195)", async () => {
   renderIt();
   const row = (await screen.findByText("Hollow Tom")).closest("li");
   await userEvent.click(within(row).getByRole("button", { name: "Add it" }));
-  expect(await within(row).findByText("It was not added. The suggestion is still here; try again.")).toBeInTheDocument();
+  expect(await within(row).findByText("Quest Board couldn’t add it. The suggestion is still here. Try again.")).toBeInTheDocument();
   expect(screen.getByText("Hollow Tom")).toBeInTheDocument();
 });
 
@@ -216,7 +216,7 @@ it("says so when the edits were not saved", async () => {
   const row = (await screen.findByText("Hollow Tom")).closest("li");
   await userEvent.click(within(row).getByRole("button", { name: "Edit first" }));
   await userEvent.click(within(row).getByRole("button", { name: "Save" }));
-  expect(await within(row).findByText("Your changes were not saved. Try again.")).toBeInTheDocument();
+  expect(await within(row).findByText("Quest Board couldn’t save your changes. Try again.")).toBeInTheDocument();
 });
 
 it("adds a relationship", async () => {
@@ -240,16 +240,16 @@ it("says nothing is waiting (WK-186)", async () => {
 it("says the suggestions did not load, and tries again (WK-180)", async () => {
   api.fetchLoreProposals.mockRejectedValueOnce(new Error("down"));
   renderIt();
-  expect(await screen.findByText("The suggestions did not load")).toBeInTheDocument();
+  expect(await screen.findByText("The suggestions didn’t load")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText("Hollow Tom")).toBeInTheDocument();
 });
 
 describe("stageOf", () => {
   it.each([
-    [{ status: "confirmed", has_summary: false }, "Not yet: it has not been played"],
+    [{ status: "confirmed", has_summary: false }, "Not yet: it hasn’t been played"],
     [{ status: "completed", summary: "x", lore_generation_status: "extracting" }, "Being read"],
-    [{ status: "completed", summary: "x", lore_generation_status: "failed" }, "It did not finish"],
+    [{ status: "completed", summary: "x", lore_generation_status: "failed" }, "It didn’t finish"],
     [{ status: "completed", summary: "x", lore_generation_status: "ready", wiki_suggestion_count: 0 }, "All reviewed"],
     [{ status: "completed", summary: "x", lore_generation_status: null }, "Not looked for yet"],
   ])("%o reads %s", (session, text) => {

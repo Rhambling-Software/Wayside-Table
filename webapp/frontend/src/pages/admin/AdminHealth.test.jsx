@@ -78,9 +78,9 @@ describe("AdminHealth", () => {
   it("lists the readable secrets", async () => {
     api.fetchAiQueue.mockResolvedValue([]);
     renderPage();
-    expect(await screen.findByText("The transcriber's key")).toBeVisible();
-    expect(screen.getByText("The summariser's key")).toBeVisible();
-    expect(screen.getByText("The bot's key for Quest Board")).toBeVisible();
+    expect(await screen.findByText("The transcriber’s key")).toBeVisible();
+    expect(screen.getByText("The summarizer’s key")).toBeVisible();
+    expect(screen.getByText("The bot’s key for Quest Board")).toBeVisible();
   });
 
   it("warns when a secret cannot be read", async () => {
@@ -92,9 +92,9 @@ describe("AdminHealth", () => {
       needs_attention: true,
     });
     renderPage();
-    expect(await screen.findByText("The mail server's password")).toBeVisible();
-    expect(screen.getByText("— cannot be read")).toBeVisible();
-    expect(screen.getByText(/One or more saved secrets cannot be read/)).toBeVisible();
+    expect(await screen.findByText("The mail server’s password")).toBeVisible();
+    expect(screen.getByText(": can’t be read")).toBeVisible();
+    expect(screen.getByText(/1 or more saved secrets can’t be read/)).toBeVisible();
   });
 
   // #879 item 2: campaigns' own keys join the secrets list, real rather than
@@ -111,7 +111,7 @@ describe("AdminHealth", () => {
     });
     renderPage();
     expect(await screen.findByText("Campaigns' own keys (3)")).toBeVisible();
-    expect(screen.queryByText("— cannot be read")).not.toBeInTheDocument();
+    expect(screen.queryByText(": can’t be read")).not.toBeInTheDocument();
   });
 
   it("warns when a campaign's own key cannot be read, even with every instance secret fine", async () => {
@@ -135,7 +135,7 @@ describe("AdminHealth", () => {
   it("says nothing about campaign keys when no campaign has brought its own", async () => {
     api.fetchAiQueue.mockResolvedValue([]);
     renderPage();
-    await screen.findByText("The bot's key for Quest Board");
+    await screen.findByText("The bot’s key for Quest Board");
     expect(screen.queryByText(/Campaigns' own keys/)).not.toBeInTheDocument();
   });
 });

@@ -107,7 +107,7 @@ describe("Editor — suggested facts", () => {
     setup();
     const s = await facts();
     expect(within(s).getByText("Suggested for an NPC in Pathfinder 2e")).toBeInTheDocument();
-    expect(within(s).getByText("Empty facts aren't shown.")).toBeInTheDocument();
+    expect(within(s).getByText("Empty facts aren’t shown.")).toBeInTheDocument();
     const labels = within(s).getAllByRole("textbox", { name: "Fact" }).map((i) => i.value);
     expect(labels).toEqual(["Role", "Ancestry", "First met"]);
     expect(within(s).getAllByRole("textbox", { name: /^Value/ })[0]).toHaveValue("Captain");

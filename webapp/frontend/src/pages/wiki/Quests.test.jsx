@@ -85,7 +85,7 @@ it("says No quests yet, with A new quest for the GM (CA-156)", async () => {
 it("says the log did not load, rather than showing nothing (PR-080)", async () => {
   api.fetchQuestPages.mockRejectedValue(new Error("no"));
   renderPage();
-  expect(await screen.findByText("The quest log did not load")).toBeInTheDocument();
+  expect(await screen.findByText("The quest log didn’t load")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
 });
 

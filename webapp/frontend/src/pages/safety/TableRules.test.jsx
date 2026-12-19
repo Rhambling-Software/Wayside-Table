@@ -163,7 +163,7 @@ describe("a player's page", () => {
     safetyApi.fetchSafety.mockRejectedValueOnce(new ApiError("Boom", 500));
     safetyApi.fetchSafety.mockResolvedValueOnce({ lines: LINES, veils: VEILS, can_edit: false, waiting: null });
     renderPage();
-    expect(await screen.findByText("Table rules & safety could not be loaded")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load Table rules & safety")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Harm to children")).toBeInTheDocument();
   });

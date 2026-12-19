@@ -106,7 +106,7 @@ describe("the rows", () => {
     renderBoard();
     const mine = (await screen.findByRole("link", { name: "Ossian’s debt: how much, and to whom?" })).closest("li");
     expect(mine).toHaveTextContent(/^.*You · /);
-    expect(within(mine).getByText("Just you and the GM")).toBeInTheDocument();
+    expect(within(mine).getByText("Only you and the GM")).toBeInTheDocument();
     // A table-wide thread wears no pill.
     const open = screen.getByRole("link", { name: "Did anyone actually keep the brass split-key?" }).closest("li");
     expect(open.querySelector(".audpill")).toBeNull();
@@ -174,7 +174,7 @@ it("says the board did not load, with Try again", async () => {
   const user = userEvent.setup();
   api.fetchThreads.mockRejectedValueOnce(new Error("boom"));
   renderBoard();
-  expect(await screen.findByRole("alert")).toHaveTextContent("The discussions could not be loaded");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Quest Board couldn’t load the discussions");
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("link", { name: "Did anyone actually keep the brass split-key?" })).toBeInTheDocument();
 });

@@ -84,7 +84,7 @@ describe("AdminCampaigns", () => {
     expect(within(r).getByText("Dana, Marcus")).toBeVisible();
     expect(within(r).getByText("2 GMs")).toBeVisible();
     expect(within(r).getByText(/6 · 14/)).toBeVisible();
-    expect(within(r).getByText("The instance's")).toBeVisible();
+    expect(within(r).getByText("The instance’s")).toBeVisible();
   });
 
   it.each([
@@ -176,11 +176,11 @@ describe("AdminCampaigns", () => {
   });
 
   it("says so, and tries again, when the campaigns would not load", async () => {
-    api.fetchAdminCampaigns.mockRejectedValueOnce(new Error("The campaigns would not load"));
+    api.fetchAdminCampaigns.mockRejectedValueOnce(new Error("Quest Board couldn’t load the campaigns"));
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText("The campaigns would not load")).toBeVisible();
+    expect(await screen.findByText("Quest Board couldn’t load the campaigns")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("The Amberwake Accord")).toBeVisible();
   });

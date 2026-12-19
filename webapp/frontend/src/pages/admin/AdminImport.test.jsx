@@ -256,7 +256,7 @@ describe("AdminImport — the largest import (IS-486)", () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText("The limit could not be loaded")).toBeVisible();
+    expect(await screen.findByText("Quest Board couldn’t load the limit")).toBeVisible();
     expect(screen.getByLabelText("The export file")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByLabelText("Largest import")).toHaveValue(1024);

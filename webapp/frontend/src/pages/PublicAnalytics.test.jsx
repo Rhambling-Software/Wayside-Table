@@ -100,7 +100,7 @@ describe("PublicAnalytics", () => {
     renderPage();
 
     const said = await screen.findByRole("alert");
-    expect(said).toHaveTextContent("It would not load");
+    expect(said).toHaveTextContent("Quest Board couldn’t load this page");
     expect(said).toHaveTextContent("Ask whoever shared it");
 
     await user.click(within(said).getByRole("button", { name: "Try again" }));

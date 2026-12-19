@@ -203,7 +203,7 @@ describe("Highlights · nothing, waiting, and a read that failed", () => {
     renderPage();
 
     const banner = await screen.findByRole("alert");
-    expect(banner).toHaveTextContent("The highlights could not be loaded");
+    expect(banner).toHaveTextContent("Quest Board couldn’t load the highlights");
     expect(banner).toHaveTextContent("Nothing is lost.");
 
     api.fetchCampaignQuotes.mockResolvedValue(LINES);

@@ -107,7 +107,7 @@ it("says there is nothing to tidy", async () => {
 it("says it did not load, and tries again", async () => {
   api.fetchWikiHealth.mockRejectedValueOnce(new Error("down"));
   renderIt();
-  expect(await screen.findByText("Wiki health did not load")).toBeInTheDocument();
+  expect(await screen.findByText("Wiki health didn’t load")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("heading", { name: /Wanted pages/ })).toBeInTheDocument();
 });

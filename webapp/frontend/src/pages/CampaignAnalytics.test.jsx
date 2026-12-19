@@ -116,7 +116,7 @@ describe("Analytics · the numbers (CA-238, CA-239)", () => {
 
     expect(await screen.findByText("between sessions")).toBeInTheDocument();
     expect(
-      screen.getByText("The gap between sessions needs at least two played."),
+      screen.getByText("The gap between sessions needs at least 2 played."),
     ).toBeInTheDocument();
   });
 });
@@ -234,7 +234,7 @@ describe("Analytics · the share link (CA-233 to CA-237)", () => {
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: "Make a link" }));
-    expect(await screen.findByText("The link was not made.")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t make the link.")).toBeInTheDocument();
   });
 
   it("copies it, and says Copied (CA-235)", async () => {
@@ -308,7 +308,7 @@ describe("Analytics · waiting, and a read that failed", () => {
     api.fetchCampaignAnalytics.mockRejectedValueOnce(broke());
     renderPage();
 
-    const banner = (await screen.findByText("The numbers could not be loaded")).closest(".banner");
+    const banner = (await screen.findByText("Quest Board couldn’t load the numbers")).closest(".banner");
     expect(banner).toHaveTextContent("Try again in a moment.");
 
     api.fetchCampaignAnalytics.mockResolvedValue(NUMBERS);
