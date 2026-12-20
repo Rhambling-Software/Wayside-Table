@@ -39,7 +39,7 @@ import { formatZoned } from "../utils/datetime.js";
 import { StartFromThisDialog } from "../components/StartFromThisDialog.jsx";
 
 const SECTION = settingsSection("archive");
-const LEAD = "Take a copy of the campaign, put it away, or end it.";
+const LEAD = "Export, archive or delete the campaign.";
 
 /** Fallback only: used before the campaign has loaded and carries its own
  * `trash_retention_days` (`settings_service.get_trash_retention_days`,
@@ -58,25 +58,23 @@ function TakeACopy({ campaign }) {
       first
       title={
         <>
-          <Icon name="lore" /> A copy of everything
+          <Icon name="lore" /> Export the campaign
         </>
       }
     >
       <p className="muted qb-set__lead">
-        One file with every session — its transcript, summary and notes — and the wiki, the timeline, the ledger and
-        who played. Yours to keep, and what you would load into another Quest Board.
+        1 file with the wiki, the timeline, the ledger, who played, and every session’s transcript, summary and notes. You can keep it, or import it into another Quest Board.
       </p>
       <div className="row-wrap qb-set__acts">
         <Button busy={copy.busy} onClick={() => copy.run()}>
-          {copy.busy ? "Making it…" : "Export the campaign"}
+          {copy.busy ? "Exporting…" : "Export the campaign"}
         </Button>
       </div>
       {copy.failed && (
-        <InlineError onRetry={copy.retry}>The copy was not made. Nothing changed.</InlineError>
+        <InlineError onRetry={copy.retry}>Quest Board couldn’t export the campaign. Nothing changed.</InlineError>
       )}
       <p className="form__hint">
-        <Icon name="warning" /> Recordings and content packs are not in it. A pack exports on its own, from Content
-        packs.
+        <Icon name="warning" /> Recordings and content packs aren’t in it. Export a pack on its own from Content packs.
       </p>
     </Section>
   );
@@ -130,18 +128,18 @@ function PutItAway({ campaign, owner, admin, first, onChanged }) {
       first={first}
       title={
         <>
-          <Icon name="shelf" /> Put it away
+          <Icon name="shelf" /> Archive
         </>
       }
     >
       {campaign.is_archived ? (
         <>
           <p className="muted qb-set__lead">
-            <b>{campaign.archived_at ? `Put away on ${onDay(campaign.archived_at)}.` : "Put away."}</b> Nothing can be
-            scheduled in it and its reminders have stopped. Everyone can still read it.
+            <b>{campaign.archived_at ? `Archived on ${onDay(campaign.archived_at)}.` : "Archived."}</b> Nobody can
+            schedule anything in it, and its reminders have stopped. Everyone can still read it.
           </p>
           {silenced > 0 && (
-            <Banner kind="quiet" title="Archived">
+            <Banner kind="quiet" title={`You archived ${campaign.name}`}>
               The {plural(silenced, "session")} already on the calendar stay there, and nobody is reminded of them.
             </Banner>
           )}
@@ -151,18 +149,17 @@ function PutItAway({ campaign, owner, admin, first, onChanged }) {
             </Button>
           </div>
           {restore.failed && (
-            <InlineError onRetry={restore.retry}>It was not restored. It is still archived.</InlineError>
+            <InlineError onRetry={restore.retry}>Quest Board couldn’t restore the campaign. It’s still archived.</InlineError>
           )}
         </>
       ) : (
         <>
           <p className="muted qb-set__lead">
-            Archiving moves the campaign out of everyone’s active list and stops its reminders. Nothing is deleted,
-            everyone keeps their access, and you can bring it back any time.
+            Archiving moves the campaign out of everyone’s active list and stops its reminders. Nothing is deleted, everyone keeps their access, and you can restore it any time.
           </p>
           <div className="row-wrap qb-set__acts">
             <Button busy={archive.busy} onClick={() => setAsking(true)}>
-              {archive.busy ? "Archiving…" : "Archive it"}
+              {archive.busy ? "Archiving…" : "Archive campaign"}
             </Button>
           </div>
         </>
@@ -174,15 +171,14 @@ function PutItAway({ campaign, owner, admin, first, onChanged }) {
         onClose={() => !archive.busy && setAsking(false)}
         tier="confirm"
         title={`Archive ${campaign.name}?`}
-        confirmLabel="Archive it"
+        confirmLabel="Archive campaign"
         busy={archive.busy}
         onConfirm={() => archive.run()}
       >
         <p>
-          It leaves everyone’s active list, nothing more can be scheduled in it, and its reminders stop. Nothing is
-          deleted, everyone can still read it, and you can bring it back any time.
+          It leaves everyone’s active list, nobody can schedule anything more in it, and its reminders stop. Nothing is deleted, everyone can still read it, and you can restore it any time.
         </p>
-        {archive.failed && <InlineError>It was not archived. Nothing changed; try again.</InlineError>}
+        {archive.failed && <InlineError>Quest Board couldn’t archive the campaign. Nothing changed. Try again.</InlineError>}
       </Modal>
     </Section>
   );
@@ -207,13 +203,12 @@ function EndIt({ campaign }) {
       className="sec--danger"
       title={
         <>
-          <Icon name="warning" /> End it
+          <Icon name="warning" /> Delete the campaign
         </>
       }
     >
       <p className="muted qb-set__lead">
-        Deleting takes the campaign and everything in it. If you are not sure, archive it instead — that is
-        reversible, and after {trashDays} days this is not.
+        Deleting removes the campaign and everything in it. If you aren’t sure, archive it instead: you can restore an archived campaign, but a deleted one is gone after {trashDays} days.
       </p>
       <div className="row-wrap qb-set__acts">
         <Button
@@ -235,7 +230,7 @@ function EndIt({ campaign }) {
         tier="typed"
         typedName={campaign.name}
         title={`Delete ${campaign.name}?`}
-        confirmLabel={del.busy ? "Deleting…" : "Delete it"}
+        confirmLabel={del.busy ? "Deleting…" : "Delete campaign"}
         confirmVariant="danger"
         busy={del.busy}
         onConfirm={() => del.run()}
@@ -245,18 +240,18 @@ function EndIt({ campaign }) {
           every note; every loot and XP entry; and the campaign itself. Everyone in it loses access at once.
         </p>
         <p>
-          <b>You have {trashDays} days to change your mind.</b> Until then it waits in the bin on Home, and you can
-          put it back. After that it is gone for good.
+          <b>You have {trashDays} days to change your mind.</b> Until then it stays in the trash on Home, and you can
+          restore it. After that, Quest Board deletes it permanently.
         </p>
         {/* `CA-200`: the one moment the offer of a copy is actually useful. */}
         <div className="modal__take">
           <div>
-            <b>Take a copy first?</b>
-            <span className="form__hint">One file with everything in it.</span>
+            <b>Export the campaign first?</b>
+            <span className="form__hint">1 file with everything in it.</span>
           </div>
           <Button size="sm" busy={copy.busy} onClick={() => copy.run()}>
             {copy.busy ? (
-              "Making it…"
+              "Exporting…"
             ) : (
               <>
                 <Icon name="lore" /> Export the campaign
@@ -264,12 +259,12 @@ function EndIt({ campaign }) {
             )}
           </Button>
         </div>
-        {copy.failed && <InlineError onRetry={copy.retry}>The copy was not made.</InlineError>}
+        {copy.failed && <InlineError onRetry={copy.retry}>Quest Board couldn’t export the campaign.</InlineError>}
         {del.failed && (
           <InlineError>
             {del.error?.status === 400
-              ? "It was not deleted — the name did not match. Nothing has changed."
-              : "It was not deleted — the server did not answer. Nothing has changed."}
+              ? "Quest Board didn’t delete the campaign: the name didn’t match. Nothing changed."
+              : "Quest Board couldn’t delete the campaign: the server didn’t answer. Nothing changed. Try again."}
           </InlineError>
         )}
       </Modal>
@@ -287,7 +282,7 @@ function Archive({ campaign: loaded, gm, owner }) {
   return (
     <>
       {gm && (
-        <SectionBoundary name="A copy of everything">
+        <SectionBoundary name="Export the campaign">
           <TakeACopy campaign={campaign} />
         </SectionBoundary>
       )}
@@ -311,7 +306,7 @@ function Archive({ campaign: loaded, gm, owner }) {
         </p>
       )}
 
-      <SectionBoundary name="Put it away">
+      <SectionBoundary name="Archive">
         <PutItAway
           campaign={campaign}
           owner={owner}
@@ -322,7 +317,7 @@ function Archive({ campaign: loaded, gm, owner }) {
       </SectionBoundary>
 
       {owner && (
-        <SectionBoundary name="End it">
+        <SectionBoundary name="Delete the campaign">
           <EndIt campaign={campaign} />
         </SectionBoundary>
       )}

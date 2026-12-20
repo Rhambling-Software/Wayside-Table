@@ -62,7 +62,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
 
     const general = (await screen.findByText("General")).closest("a");
     expect(general).toHaveAttribute("href", `/campaigns/${CAMPAIGN}/settings/general`);
-    expect(general).toHaveTextContent("The name, the system, the timezone, and when reminders go out.");
+    expect(general).toHaveTextContent("The name, the system, the time zone, and when reminders go out.");
     expect(general).toHaveTextContent("GM · members read it on This week");
 
     const invites = screen.getByText("Invites & joining").closest("a");
@@ -76,7 +76,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     asGm();
     renderIndex();
     expect(
-      await screen.findByText("Eleven sections. Each says whose it is."),
+      await screen.findByText("11 sections. Each says whose it is."),
     ).toBeInTheDocument();
   });
 
@@ -89,16 +89,16 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     expect(screen.queryByText("Ownership")).toBeNull();
     // Archive, export & delete stays: its export is any GM's.
     expect(screen.getByText("Archive, export & delete")).toBeInTheDocument();
-    expect(screen.getByText(/Ten sections\./)).toBeInTheDocument();
+    expect(screen.getByText(/10 sections\./)).toBeInTheDocument();
   });
 
   it("gives a plain player no sections and says whose it is", async () => {
     api.fetchCampaign.mockResolvedValue({ ...CAMPAIGN_ROW, is_owner: false });
     renderIndex();
 
-    expect(await screen.findByText("The GM keeps this one behind the screen.")).toBeInTheDocument();
+    expect(await screen.findByText("Only the GM can open this section.")).toBeInTheDocument();
     expect(
-      screen.getByText(/Members read the name, the game and what it is about on This week\./),
+      screen.getByText(/Members read the name, the game and what it’s about on This week\./),
     ).toBeInTheDocument();
     expect(screen.queryByText("General")).toBeNull();
     expect(screen.getByRole("link", { name: "Back to the campaign" })).toHaveAttribute(
@@ -116,7 +116,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     expect(screen.getByText("Archive, export & delete")).toBeInTheDocument();
     expect(screen.queryByText("General")).toBeNull();
     expect(screen.queryByText("Content packs")).toBeNull();
-    expect(screen.getByText(/Two sections\./)).toBeInTheDocument();
+    expect(screen.getByText(/2 sections\./)).toBeInTheDocument();
   });
 });
 
@@ -147,8 +147,8 @@ describe("Settings · waiting, and a read that failed", () => {
     api.fetchCampaign.mockRejectedValue(broke());
     renderIndex();
 
-    const banner = (await screen.findByText("This campaign could not be loaded")).closest(".banner");
-    expect(banner).toHaveTextContent("Nothing has been changed.");
+    const banner = (await screen.findByText("Quest Board couldn’t load this campaign")).closest(".banner");
+    expect(banner).toHaveTextContent("Nothing changed.");
     expect(within(banner).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });
@@ -177,7 +177,7 @@ describe("Settings · the way back out (IS-310)", () => {
 
   it("stops a player at the door rather than drawing an empty form", () => {
     renderSection({ ...ready, gm: false, owner: false });
-    expect(screen.getByText("The GM keeps this one behind the screen.")).toBeInTheDocument();
+    expect(screen.getByText("Only the GM can open this section.")).toBeInTheDocument();
     expect(screen.queryByText("The form")).toBeNull();
   });
 
@@ -227,14 +227,14 @@ describe("Settings · the way back out (IS-310)", () => {
     expect(screen.getByText("Loading…")).toBeInTheDocument();
     unmount();
     archive({ ...ready, gm: false, owner: false });
-    expect(screen.getByText("The GM keeps this one behind the screen.")).toBeInTheDocument();
+    expect(screen.getByText("Only the GM can open this section.")).toBeInTheDocument();
     expect(screen.queryByText("The form")).toBeNull();
   });
 
   it("waits rather than guessing while the answer that governs it is still out", () => {
     renderSection({ ...ready, gmKnown: false });
     expect(screen.getByText("Loading…")).toBeInTheDocument();
-    expect(screen.queryByText("The GM keeps this one behind the screen.")).toBeNull();
+    expect(screen.queryByText("Only the GM can open this section.")).toBeNull();
   });
 });
 

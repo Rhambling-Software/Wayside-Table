@@ -34,7 +34,7 @@ describe("AuthGuard", () => {
   it("says the server can't be reached while the sign-in check is retried (#1239)", () => {
     mockAuth = { user: null, loading: true, retrying: true };
     renderGuarded();
-    expect(screen.getByText("Quest Board can’t reach its server just now. Trying again…")).toBeInTheDocument();
+    expect(screen.getByText("Quest Board can’t reach its server. Trying again…")).toBeInTheDocument();
     expect(screen.queryByText("Login page")).toBeNull();
   });
 

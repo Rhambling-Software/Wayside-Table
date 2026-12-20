@@ -42,20 +42,20 @@ describe("ImportedBanner", () => {
     // The import itself is still said to have worked.
     expect(
       screen.getByText(
-        "4 members are waiting to be claimed. Each is asked to link up when they next sign in.",
+        "4 members are waiting to be claimed. Quest Board asks each of them to link their account when they next sign in.",
       ),
     ).toBeInTheDocument();
 
     const alert = screen.getByRole("alert");
-    expect(within(alert).getByText("1 sheet did not come over")).toBeInTheDocument();
+    expect(within(alert).getByText("1 sheet didn’t come over")).toBeInTheDocument();
     expect(
       within(alert).getByText(
-        "Its page came over, with the stat block it printed. The sheet needs rules this server does not have. Once an administrator has loaded them as a content pack, import the file again and the sheet comes with it.",
+        "Its page came over, with the stat block it printed. The sheet needs rules this server doesn’t have. Once an administrator has loaded them as a content pack, import the file again and the sheet comes with it.",
       ),
     ).toBeInTheDocument();
 
     const rows = within(
-      screen.getByRole("list", { name: "Sheets that did not come over" }),
+      screen.getByRole("list", { name: "Sheets that didn’t come over" }),
     ).getAllByRole("listitem");
     expect(rows).toHaveLength(1);
     expect(within(rows[0]).getByText("The harbour pilot")).toBeInTheDocument();
@@ -76,14 +76,14 @@ describe("ImportedBanner", () => {
         }}
       />,
     );
-    expect(screen.getByText("3 sheets did not come over")).toBeInTheDocument();
+    expect(screen.getByText("3 sheets didn’t come over")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Their pages came over, each with the stat block it printed. The sheets need rules this server does not have. Once an administrator has loaded them as a content pack, import the file again and the sheets come with it.",
+        "Their pages came over, each with the stat block it printed. The sheets need rules this server doesn’t have. Once an administrator has loaded them as a content pack, import the file again and the sheets come with it.",
       ),
     ).toBeInTheDocument();
     const rows = within(
-      screen.getByRole("list", { name: "Sheets that did not come over" }),
+      screen.getByRole("list", { name: "Sheets that didn’t come over" }),
     ).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
       "The harbour pilotNeeds Saltmaw creature, version 2",
@@ -119,13 +119,13 @@ describe("ImportedBanner: the files that did not come (#991 part 2, IS-488)", ()
     // The import itself is still said to have worked.
     expect(screen.getByText("Imported “The Amberwake Accord”")).toBeInTheDocument();
     const alert = screen.getByRole("alert");
-    expect(within(alert).getByText("1 file did not come over")).toBeInTheDocument();
+    expect(within(alert).getByText("1 file didn’t come over")).toBeInTheDocument();
     expect(
       within(alert).getByText(
         "Everything else came over: the page or map below is here, without the file. An administrator can raise a server’s import limit in Admin, under Import a campaign.",
       ),
     ).toBeInTheDocument();
-    const rows = within(screen.getByRole("list", { name: "Files that did not come over" })).getAllByRole("listitem");
+    const rows = within(screen.getByRole("list", { name: "Files that didn’t come over" })).getAllByRole("listitem");
     expect(rows).toHaveLength(1);
     expect(within(rows[0]).getByText("The Amber Coast")).toBeInTheDocument();
     expect(
@@ -150,8 +150,8 @@ describe("ImportedBanner: the files that did not come (#991 part 2, IS-488)", ()
         }}
       />,
     );
-    expect(screen.getByText("4 files did not come over")).toBeInTheDocument();
-    const rows = within(screen.getByRole("list", { name: "Files that did not come over" })).getAllByRole("listitem");
+    expect(screen.getByText("4 files didn’t come over")).toBeInTheDocument();
+    const rows = within(screen.getByRole("list", { name: "Files that didn’t come over" })).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
       "Sister QuillThis page’s picture. The export left it out, to stay within the import limit of the server that made it.",
       "The harbourmaster’s letterA file on this page (7.0 MB). The export left it out, to stay within the import limit of the server that made it.",
@@ -185,8 +185,8 @@ describe("ImportedBanner: the files that did not come (#991 part 2, IS-488)", ()
         }}
       />,
     );
-    expect(screen.getByRole("list", { name: "Sheets that did not come over" })).toBeInTheDocument();
-    expect(screen.getByRole("list", { name: "Files that did not come over" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Sheets that didn’t come over" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Files that didn’t come over" })).toBeInTheDocument();
     expect(screen.getAllByRole("alert")).toHaveLength(2);
   });
 
@@ -203,9 +203,9 @@ describe("ImportedBanner: the files that did not come (#991 part 2, IS-488)", ()
         }}
       />,
     );
-    const rows = within(screen.getByRole("list", { name: "Files that did not come over" })).getAllByRole("listitem");
+    const rows = within(screen.getByRole("list", { name: "Files that didn’t come over" })).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual([
-      "The harbourmaster’s letterA file on this page (9.0 MB). It is larger than a server takes for one file of its kind.",
+      "The harbourmaster’s letterA file on this page (9.0 MB). It’s larger than a server takes for 1 file of its kind.",
       "Map 201This map’s picture. The export file holds more of these than one import brings.",
       "Sister QuillThis page’s picture (4 KB). It has more pixels than this server checks.",
     ]);
@@ -224,7 +224,7 @@ describe("ImportFailedBanner (#991 part 2)", () => {
     const detail =
       "This file is larger than the 1,024 MB limit on imports. An administrator can raise it in Admin → Import a campaign.";
     render(<ImportFailedBanner error={new ApiError(detail, 413, { detail })} />);
-    expect(screen.getByText("The file was not imported")).toBeInTheDocument();
+    expect(screen.getByText("Quest Board didn’t import the file")).toBeInTheDocument();
     expect(screen.getByText(detail)).toBeInTheDocument();
     expect(screen.queryByText(OURS)).toBeNull();
   });
@@ -233,7 +233,7 @@ describe("ImportFailedBanner (#991 part 2)", () => {
     // A proxy in front of Quest Board answers with a page, not with JSON.
     render(<ImportFailedBanner error={new ApiError("Import failed", 413, {})} />);
     expect(
-      screen.getByText("The file is larger than this server accepts. Nothing was imported."),
+      screen.getByText("The file is larger than this server accepts, so Quest Board imported nothing."),
     ).toBeInTheDocument();
   });
 
@@ -261,7 +261,7 @@ describe("ImportFailedBanner (#991 part 2)", () => {
       "This file has 80,000 sessions; the most taken in one import is 5,000. Nothing was imported.";
     const error = Object.assign(new Error(detail), { status: 422, body: { detail }, fromJob: true });
     render(<ImportFailedBanner error={error} />);
-    expect(screen.getByText("The file was not imported")).toBeInTheDocument();
+    expect(screen.getByText("Quest Board didn’t import the file")).toBeInTheDocument();
     expect(screen.getByText(detail)).toBeInTheDocument();
     expect(screen.queryByText(OURS)).toBeNull();
   });
@@ -314,10 +314,10 @@ describe("what became of the rules (#1070, IS-491)", () => {
   it("says when a linked rule found another version of its pack", () => {
     expect(ruleLinksNote({ ...none, relinked: 4, other_version: 1 }).lines).toEqual([
       "Each opens its entry in the pack, as it did before.",
-      "1 linked rule found a pack that is not known to be the version this campaign used, so its entry may read differently.",
+      "1 linked rule found a pack that isn’t known to be the version this campaign used, so its entry may read differently.",
     ]);
     expect(ruleLinksNote({ ...none, relinked: 4, other_version: 4 }).lines[1]).toBe(
-      "4 linked rules found a pack that is not known to be the version this campaign used, so their entries may read differently.",
+      "4 linked rules found a pack that isn’t known to be the version this campaign used, so their entries may read differently.",
     );
   });
 
@@ -328,10 +328,10 @@ describe("what became of the rules (#1070, IS-491)", () => {
       />,
     );
     const alert = screen.getByRole("alert");
-    expect(within(alert).getByText("1 rule is not linked to a content pack")).toBeInTheDocument();
+    expect(within(alert).getByText("1 rule isn’t linked to a content pack")).toBeInTheDocument();
     expect(
       within(alert).getByText(
-        "It came over with its own copy of the rule, and reads as it did. It cannot open the pack’s entry. This server does not have the content pack for it. Once an administrator has loaded it, import the file again and the rule is linked.",
+        "It came over with its own copy of the rule, and reads as it did. It can’t open the pack’s entry. This server doesn’t have the content pack for it. Once an administrator has loaded it, import the file again and Quest Board links the rule.",
       ),
     ).toBeInTheDocument();
     // The import itself is still said to have worked.
@@ -341,9 +341,9 @@ describe("what became of the rules (#1070, IS-491)", () => {
   it("says a rule stands alone because the pack here has no such entry", () => {
     expect(ruleLinksNote({ ...none, left_alone: 2, no_entry: 2 })).toEqual({
       kind: "warn",
-      title: "2 rules are not linked to a content pack",
+      title: "2 rules aren’t linked to a content pack",
       lines: [
-        "Each came over with its own copy of the rule, and reads as it did. They cannot open the pack’s entry.",
+        "Each came over with its own copy of the rule, and reads as it did. They can’t open the pack’s entry.",
         "The content pack here has no entry by the name of these rules.",
       ],
     });
@@ -359,17 +359,17 @@ describe("what became of the rules (#1070, IS-491)", () => {
       />,
     );
     const alert = screen.getByRole("alert");
-    expect(within(alert).getByText("4 rules are not linked to a content pack")).toBeInTheDocument();
+    expect(within(alert).getByText("4 rules aren’t linked to a content pack")).toBeInTheDocument();
     expect(
       within(alert).getByText(
-        "Each came over with its own copy of the rule, and reads as it did. They cannot open the pack’s entry. This server does not have the content pack for 3 rules. Once an administrator has loaded it, import the file again and the rules are linked. The content pack here has no entry by the name of 1 rule. 5 other rules are linked to their content packs again. 2 linked rules found a pack that is not known to be the version this campaign used, so their entries may read differently.",
+        "Each came over with its own copy of the rule, and reads as it did. They can’t open the pack’s entry. This server doesn’t have the content pack for 3 rules. Once an administrator has loaded it, import the file again and Quest Board links the rules. The content pack here has no entry by the name of 1 rule. 5 other rules are linked to their content packs again. 2 linked rules found a pack that isn’t known to be the version this campaign used, so their entries may read differently.",
       ),
     ).toBeInTheDocument();
   });
 
   it("gives no reason for a rule left alone for neither (a second card of one rule on a shelf)", () => {
     expect(ruleLinksNote({ ...none, relinked: 1, left_alone: 1 }).lines).toEqual([
-      "It came over with its own copy of the rule, and reads as it did. It cannot open the pack’s entry.",
+      "It came over with its own copy of the rule, and reads as it did. It can’t open the pack’s entry.",
       "1 other rule is linked to its content pack again.",
     ]);
   });
@@ -386,9 +386,9 @@ describe("what became of the rules (#1070, IS-491)", () => {
       />,
     );
     expect(screen.getAllByRole("alert")).toHaveLength(3);
-    expect(screen.getByText("1 sheet did not come over")).toBeInTheDocument();
-    expect(screen.getByText("1 file did not come over")).toBeInTheDocument();
-    expect(screen.getByText("1 rule is not linked to a content pack")).toBeInTheDocument();
+    expect(screen.getByText("1 sheet didn’t come over")).toBeInTheDocument();
+    expect(screen.getByText("1 file didn’t come over")).toBeInTheDocument();
+    expect(screen.getByText("1 rule isn’t linked to a content pack")).toBeInTheDocument();
   });
 });
 
@@ -415,9 +415,9 @@ describe("ImportUnderWay — the server stopped answering (#1054)", () => {
     const onRetry = vi.fn();
     render(<ImportUnderWay phase="reading" lost onRetry={onRetry} />);
     const alert = screen.getByRole("alert");
-    expect(within(alert).getByText("The import could not be checked")).toBeInTheDocument();
+    expect(within(alert).getByText("Quest Board couldn’t check the import")).toBeInTheDocument();
     expect(
-      within(alert).getByText("The server did not answer. The import carries on without this page."),
+      within(alert).getByText("The server didn’t answer. The import carries on without this page."),
     ).toBeInTheDocument();
     // Not the line that says it is being read: the form does not know that.
     expect(screen.queryByText(/Reading the file/)).toBeNull();

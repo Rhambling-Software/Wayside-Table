@@ -132,7 +132,7 @@ describe("TitleIdeas · asking for new ones", () => {
 
     await user.click(await screen.findByRole("button", { name: /Regenerate/ }));
 
-    expect(await screen.findByText(/Generating… check back in a moment\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Generating title ideas\. Check back in a moment\./)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "The Coast Road" })).not.toBeInTheDocument();
   });
 
@@ -158,7 +158,7 @@ describe("TitleIdeas · asking for new ones", () => {
     await user.click(await screen.findByRole("button", { name: /Regenerate/ }));
 
     expect(
-      await screen.findByText("The model did not answer; these are the earlier ideas."),
+      await screen.findByText("The model didn’t answer. These are the earlier ideas."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "The Coast Road" })).toBeInTheDocument();
     expect(screen.queryByText(IDEAS_HINT)).not.toBeInTheDocument();
@@ -173,7 +173,7 @@ describe("TitleIdeas · the LLM is not answering", () => {
     campaignsApi.fetchSessionTitleSuggestions.mockRejectedValue(new Error("network down"));
     render(<TitleIdeas campaignId="campaign-1" isGm onSelect={vi.fn()} />);
 
-    expect(await screen.findByText(/Couldn’t fetch title ideas\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Quest Board couldn’t fetch title ideas\./)).toBeInTheDocument();
 
     campaignsApi.fetchSessionTitleSuggestions.mockResolvedValue({ suggestions: IDEAS });
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -185,6 +185,6 @@ describe("TitleIdeas · the LLM is not answering", () => {
     campaignsApi.fetchSessionTitleSuggestions.mockRejectedValue(new Error("network down"));
     render(<TitleIdeas campaignId="campaign-1" isGm={false} onSelect={vi.fn()} />);
 
-    expect(await screen.findByText(/Couldn’t fetch title ideas\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Quest Board couldn’t fetch title ideas\./)).toBeInTheDocument();
   });
 });

@@ -205,12 +205,12 @@ describe("Invites · two tiers (D12)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Revoke Autumn table" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("Stop “Autumn table” working?");
+    expect(dialog).toHaveTextContent("Revoke “Autumn table”?");
     expect(dialog).toHaveTextContent(
-      "including the 2 people it has already let in — they stay, this only stops new ones",
+      "including the 2 people it already let in, won’t be able to join with it. Those already in stay.",
     );
 
-    await user.click(within(dialog).getByRole("button", { name: "Stop it working" }));
+    await user.click(within(dialog).getByRole("button", { name: "Revoke link" }));
     await waitFor(() => expect(api.revokeCampaignInvite).toHaveBeenCalledWith(CAMPAIGN, "i1"));
     await waitFor(() => expect(screen.queryByText("Autumn table")).toBeNull());
   });
@@ -223,8 +223,8 @@ describe("Invites · two tiers (D12)", () => {
     await waitFor(() => expect(api.revokeCampaignInvite).toHaveBeenCalledWith(CAMPAIGN, "i2"));
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    expect(await screen.findByText("Removed “Summer one-shot”")).toBeInTheDocument();
-    expect(screen.getByText("It had expired and was not letting anyone in.")).toBeInTheDocument();
+    expect(await screen.findByText("You removed “Summer one-shot”")).toBeInTheDocument();
+    expect(screen.getByText("It had expired and wasn’t letting anyone in.")).toBeInTheDocument();
     expect(screen.queryByText("Summer one-shot")).toBeNull();
   });
 
@@ -235,7 +235,7 @@ describe("Invites · two tiers (D12)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Remove Summer one-shot" }));
     expect(
-      await screen.findByText("That link was not removed, and it is still listed."),
+      await screen.findByText("Quest Board couldn’t remove that link. It’s still listed."),
     ).toBeInTheDocument();
     expect(screen.getByText("Summer one-shot")).toBeInTheDocument();
   });
@@ -248,7 +248,7 @@ describe("Invites · nothing yet, loading, and would not load (CA-224, CA-226)",
 
     expect(
       await screen.findByText(
-        /No invite links yet\. Make one and send it to whoever you want at the table — they do not need an account first\./,
+        /No invite links yet\. Make one and send it to whoever you want at the table\. They don’t need an account first\./,
       ),
     ).toBeInTheDocument();
   });
@@ -264,7 +264,7 @@ describe("Invites · nothing yet, loading, and would not load (CA-224, CA-226)",
     api.listCampaignInvites.mockRejectedValueOnce(broke());
     renderPage();
 
-    const banner = (await screen.findByText("The links would not load")).closest(".banner");
+    const banner = (await screen.findByText("Quest Board couldn’t load the links")).closest(".banner");
     expect(banner).toHaveTextContent("Nothing has changed: the links that were working still work.");
 
     api.listCampaignInvites.mockResolvedValue([LIVE]);
@@ -285,7 +285,7 @@ describe("Invites · making one (CA-223)", () => {
     );
     renderPage();
 
-    await user.type(await screen.findByLabelText(/What it is for/), "For Ade");
+    await user.type(await screen.findByLabelText(/What it’s for/), "For Ade");
     await user.click(screen.getByRole("radio", { name: "30 days" }));
     await user.click(screen.getByRole("radio", { name: "Any number" }));
     await user.click(screen.getByRole("button", { name: "Make the link" }));
@@ -297,7 +297,7 @@ describe("Invites · making one (CA-223)", () => {
         max_uses: null,
       }),
     );
-    expect(await screen.findByRole("button", { name: /Creating…/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Making the link…/ })).toBeInTheDocument();
 
     release();
     expect(await screen.findByText("For Ade")).toBeInTheDocument();
@@ -349,7 +349,7 @@ describe("Invites · making one (CA-223)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Make the link" }));
     expect(
-      await screen.findByText("The link was not made."),
+      await screen.findByText("Quest Board couldn’t make the link."),
     ).toBeInTheDocument();
   });
 });
@@ -362,7 +362,7 @@ describe("Invites · who may join (CA-218, CA-032)", () => {
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(
       screen.getByText(
-        "They wait in the member list, seeing nothing, until you say yes.",
+        "They wait in the member list, seeing nothing, until you approve them.",
       ),
     ).toBeInTheDocument();
   });
@@ -376,7 +376,7 @@ describe("Invites · who may join (CA-218, CA-032)", () => {
     await user.click(toggle);
     await waitFor(() => expect(api.setJoinApproval).toHaveBeenCalledWith(CAMPAIGN, false));
     expect(
-      await screen.findByText("That was not saved; joining works as before."),
+      await screen.findByText("Quest Board couldn’t save that. Joining works as before."),
     ).toBeInTheDocument();
     expect(toggle).toHaveAttribute("aria-checked", "true");
   });

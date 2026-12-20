@@ -37,7 +37,7 @@ export const SETTINGS_SECTIONS = [
     id: "general",
     label: "General",
     icon: "settings",
-    summary: "The name, the system, the timezone, and when reminders go out.",
+    summary: "The name, the system, the time zone, and when reminders go out.",
     who: "GM · members read it on This week",
     built: true,
   },
@@ -71,7 +71,7 @@ export const SETTINGS_SECTIONS = [
     id: "recording",
     label: "Recording, retention & AI",
     icon: "record",
-    summary: "What is recorded, how long it is kept, and which models do the work.",
+    summary: "What’s recorded, how long it’s kept, and which models do the work.",
     who: "GM",
     built: true,
   },
@@ -126,7 +126,7 @@ export const SETTINGS_SECTIONS = [
     id: "archive",
     label: "Archive, export & delete",
     icon: "lock",
-    summary: "Take a copy, put it away, or end it.",
+    summary: "Export it, archive it, or delete it.",
     who: "GM exports · owner archives and deletes",
     // Split down the middle, so it is open to either: a GM who is not the
     // owner finds the export, and an owner who is not a GM (#644) finds

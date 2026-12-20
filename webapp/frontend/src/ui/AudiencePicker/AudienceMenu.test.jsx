@@ -107,7 +107,7 @@ describe("AudienceMenu", () => {
     expect(screen.getByRole("radio", { name: /GMs only/ })).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: /Just you/ })).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Everyone at the table/ })).toHaveAccessibleName(
-      /All four of you/,
+      /All 4 of you/,
     );
   });
 

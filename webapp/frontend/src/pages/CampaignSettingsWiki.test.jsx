@@ -57,7 +57,7 @@ describe("Settings → Wiki", () => {
     expect(within(group).getAllByRole("radio")).toHaveLength(4);
 
     await userEvent.click(within(group).getByRole("radio", { name: /Players suggest/ }));
-    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+    await userEvent.click(screen.getAllByRole("button", { name: "Save setting" })[0]);
     await waitFor(() => expect(api.updateWikiSettings).toHaveBeenCalledWith("c1", { edit_mode: "suggest" }));
   });
 
@@ -68,10 +68,10 @@ describe("Settings → Wiki", () => {
     expect(within(group).getByRole("radio", { name: /Everyone who can edit/ })).toBeChecked();
     expect(within(group).getAllByRole("radio")).toHaveLength(2);
     const section = group.closest("section");
-    expect(within(section).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(within(section).getByRole("button", { name: "Save setting" })).toBeDisabled();
 
     await userEvent.click(within(group).getByRole("radio", { name: /GMs only/ }));
-    await userEvent.click(within(section).getByRole("button", { name: "Save" }));
+    await userEvent.click(within(section).getByRole("button", { name: "Save setting" }));
     await waitFor(() => expect(api.updateWikiSettings).toHaveBeenCalledWith("c1", { media_add_mode: "gm_only" }));
     expect(await within(section).findByText("Saved.")).toBeInTheDocument();
     expect(within(group).getByRole("radio", { name: /GMs only/ })).toBeChecked();
@@ -90,7 +90,7 @@ describe("Settings → Wiki", () => {
     expect(box).toHaveValue("## Appearance\n\n## Wants\n\n:::gm\n## Secrets\n\n:::");
     fireEvent.change(box, { target: { value: "## Appearance" } });
     const section = box.closest("section");
-    await userEvent.click(within(section).getByRole("button", { name: "Save" }));
+    await userEvent.click(within(section).getByRole("button", { name: "Save template" }));
     await waitFor(() => expect(api.setWikiTemplate).toHaveBeenCalledWith("c1", "npc", "## Appearance"));
     expect(api.updateWikiSettings).not.toHaveBeenCalled();
   });
@@ -100,7 +100,7 @@ describe("Settings → Wiki", () => {
     renderPage();
     await screen.findByRole("textbox", { name: "A new NPC starts with" });
     await userEvent.click(screen.getByRole("button", { name: "Settlement" }));
-    await userEvent.click(screen.getByRole("button", { name: "Back to Quest Board’s" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reset to Quest Board’s template" }));
     await waitFor(() => expect(api.resetWikiTemplate).toHaveBeenCalledWith("c1", "settlement"));
     expect(await screen.findByRole("textbox", { name: "A new Settlement starts with" })).toHaveValue(
       "## Who lives there\n\n## Trade",
@@ -115,7 +115,7 @@ describe("Settings → Wiki", () => {
     await userEvent.click(screen.getByRole("button", { name: "Move Hunted up" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove Ignored" }));
     const section = first.closest("section");
-    await userEvent.click(within(section).getByRole("button", { name: "Save" }));
+    await userEvent.click(within(section).getByRole("button", { name: "Save levels" }));
     await waitFor(() => expect(api.updateWikiSettings).toHaveBeenCalledTimes(1));
     expect(api.updateWikiSettings.mock.calls[0][1].reputation_levels.map((l) => l.name)).toEqual([
       "Beloved",
@@ -129,7 +129,7 @@ describe("Settings → Wiki", () => {
 
   it("stops a player at the door", async () => {
     renderPage({ role: "player" });
-    expect(await screen.findByText(/The GM keeps this one behind the screen/)).toBeInTheDocument();
+    expect(await screen.findByText(/Only the GM can open this section/)).toBeInTheDocument();
     expect(api.fetchWikiSettings).not.toHaveBeenCalled();
   });
 });

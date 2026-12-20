@@ -30,7 +30,7 @@ describe("StatusBanners", () => {
   it("says so while offline (EX-053)", () => {
     online.value = false;
     render(<StatusBanners />);
-    expect(screen.getByRole("alert")).toHaveTextContent("You are offline");
+    expect(screen.getByRole("alert")).toHaveTextContent("You’re offline");
   });
 
   it("keeps the banner back for half an hour, then offers a quiet Reload (UP3, D13, EX-054)", () => {
@@ -42,7 +42,7 @@ describe("StatusBanners", () => {
     expect(screen.queryByText("Quest Board has been updated")).toBeNull();
     act(() => vi.advanceTimersByTime(BANNER_AFTER_MS));
     expect(screen.getByText("Quest Board has been updated")).toBeInTheDocument();
-    act(() => screen.getByRole("button", { name: "Reload" }).click());
+    act(() => screen.getByRole("button", { name: "Reload the page" }).click());
     expect(update.reload).toHaveBeenCalled();
     withdraw();
   });
@@ -53,7 +53,7 @@ describe("StatusBanners", () => {
     update.ready = true;
     render(<StatusBanners />);
     act(() => vi.advanceTimersByTime(BANNER_AFTER_MS));
-    expect(screen.getByRole("alert")).toHaveTextContent("You are offline");
+    expect(screen.getByRole("alert")).toHaveTextContent("You’re offline");
     expect(screen.getByText("Quest Board has been updated")).toBeInTheDocument();
   });
 
@@ -61,10 +61,10 @@ describe("StatusBanners", () => {
     vi.useFakeTimers();
     window.sessionStorage.setItem(UPDATED_FLAG, "1");
     const { unmount } = render(<StatusBanners />);
-    expect(screen.getByRole("status")).toHaveTextContent("Quest Board was updated.");
+    expect(screen.getByRole("status")).toHaveTextContent("Quest Board was updated");
     expect(window.sessionStorage.getItem(UPDATED_FLAG)).toBeNull();
     act(() => vi.advanceTimersByTime(UPDATED_NOTICE_MS));
-    expect(screen.queryByText("Quest Board was updated.")).toBeNull();
+    expect(screen.queryByText("Quest Board was updated")).toBeNull();
     unmount();
     const again = render(<StatusBanners />);
     expect(again.container).toBeEmptyDOMElement();

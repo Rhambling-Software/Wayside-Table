@@ -33,20 +33,20 @@ describe("Sign-in failed", () => {
   it("opens in the world's voice (SH-079)", () => {
     renderAt();
 
-    expect(screen.getByRole("heading", { name: "The gate stayed shut." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign-in failed" })).toBeInTheDocument();
   });
 
   it("says what the provider said, when it said anything (SH-078)", () => {
     renderAt("?message=The+sign-in+provider+said%3A+access_denied.");
 
     expect(screen.getByText("The sign-in provider said: access_denied.")).toBeInTheDocument();
-    expect(screen.queryByText(/we were not told why/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Quest Board doesn’t know why/)).not.toBeInTheDocument();
   });
 
   it("says the plain thing when it did not", () => {
     renderAt();
 
-    expect(screen.getByText(/we were not told why/)).toBeInTheDocument();
+    expect(screen.getByText(/Quest Board doesn’t know why/)).toBeInTheDocument();
     expect(screen.getByText(/tell whoever runs this server/)).toBeInTheDocument();
   });
 
@@ -62,6 +62,6 @@ describe("Sign-in failed", () => {
   it("is a stop, so it is announced", () => {
     renderAt();
 
-    expect(screen.getByRole("alert")).toHaveTextContent("The gate stayed shut.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Sign-in failed");
   });
 });

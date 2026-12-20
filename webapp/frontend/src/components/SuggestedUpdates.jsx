@@ -32,13 +32,13 @@ export const SAYS = {
   moved: (s) =>
     `${s.name} moved ${s.from_character_name ? `from ${s.from_character_name} ` : ""}to ${s.character_name ?? "another character"} in Foundry.`,
   add: "Add to the ledger",
-  notTreasure: "Not treasure",
+  notTreasure: "Mark as not treasure",
   remove: "Remove from the ledger",
   pool: "Give to the party",
   move: "Move on the ledger",
   leave: "Leave it",
   problem: (text) => `Foundry didn’t take the last ledger change: ${text}`,
-  failed: "Could not do that just now. Try again in a moment.",
+  failed: "Quest Board couldn’t do that. Try again in a moment.",
   ledgerTitle: "From the party ledger",
   ledgerNote: "Edited on the party ledger",
 };

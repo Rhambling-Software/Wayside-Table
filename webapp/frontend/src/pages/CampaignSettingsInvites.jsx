@@ -144,7 +144,7 @@ function InviteRow({ invite, onRevoke, onRemove, removing }) {
               </span>
             ) : (
               <Button size="sm" aria-label={`Copy ${invite.label || "the invite link"}`} onClick={copy}>
-                Copy
+                Copy link
               </Button>
             )}
             <Button
@@ -153,7 +153,7 @@ function InviteRow({ invite, onRevoke, onRemove, removing }) {
               aria-label={`Revoke ${invite.label || "the invite link"}`}
               onClick={() => onRevoke(invite)}
             >
-              Revoke
+              Revoke link
             </Button>
           </>
         ) : (
@@ -194,7 +194,7 @@ function NewLink({ onCreate, busy, failed, onRetry }) {
       <Field
         label={
           <>
-            What it is for <span className="faint">· optional</span>
+            What it’s for <span className="faint">· optional</span>
           </>
         }
         maxLength={100}
@@ -219,12 +219,12 @@ function NewLink({ onCreate, busy, failed, onRetry }) {
       </FormTwo>
       {failed && (
         <InlineError onRetry={onRetry}>
-          The link was not made.
+          Quest Board couldn’t make the link.
         </InlineError>
       )}
       <FormActions>
         <Button type="submit" variant="primary" busy={busy}>
-          {busy ? "Creating…" : "Make the link"}
+          {busy ? "Making the link…" : "Make the link"}
         </Button>
       </FormActions>
     </Form>
@@ -299,7 +299,7 @@ function Invites({ campaignId, campaign }) {
         <Section first>
           <Toggle
             label="New members need my approval"
-            hint="They wait in the member list, seeing nothing, until you say yes."
+            hint="They wait in the member list, seeing nothing, until you approve them."
             checked={approval}
             onChange={(next) => approve.run(next)}
           />
@@ -313,7 +313,7 @@ function Invites({ campaignId, campaign }) {
           )}
           {approve.failed && (
             <InlineError onRetry={approve.retry}>
-              That was not saved; joining works as before.
+              Quest Board couldn’t save that. Joining works as before.
             </InlineError>
           )}
         </Section>
@@ -332,19 +332,19 @@ function Invites({ campaignId, campaign }) {
               would hand back a different address. So it says what went and
               why it had stopped working, and stays until the next removal. */}
           {removed && (
-            <Banner kind="quiet" title={`Removed “${removed.label}”`}>
+            <Banner kind="quiet" title={`You removed “${removed.label}”`}>
               {removed.reason === "Used up"
-                ? "It had run out of uses and was not letting anyone in."
+                ? "It had run out of uses and wasn’t letting anyone in."
                 : removed.reason === "Expired"
-                  ? "It had expired and was not letting anyone in."
-                  : "It had stopped working and was not letting anyone in."}
+                  ? "It had expired and wasn’t letting anyone in."
+                  : "It had stopped working and wasn’t letting anyone in."}
             </Banner>
           )}
           {invites === null && !links.failed && <Busy>Loading the links…</Busy>}
           {links.failed && (
             <Banner
               kind="warn"
-              title="The links would not load"
+              title="Quest Board couldn’t load the links"
               actions={
                 <Button size="sm" onClick={links.retry}>
                   Try again
@@ -369,13 +369,12 @@ function Invites({ campaignId, campaign }) {
           )}
           {invites?.length === 0 && (
             <p className="muted qb-set__say">
-              No invite links yet. Make one and send it to whoever you want at the table — they do
-              not need an account first.
+              No invite links yet. Make one and send it to whoever you want at the table. They don’t need an account first.
             </p>
           )}
           {remove.failed && (
             <InlineError onRetry={remove.retry}>
-              That link was not removed, and it is still listed.
+              Quest Board couldn’t remove that link. It’s still listed.
             </InlineError>
           )}
         </Section>
@@ -404,20 +403,20 @@ function Invites({ campaignId, campaign }) {
         open={Boolean(asking)}
         onClose={() => setAsking(null)}
         tier="confirm"
-        title={`Stop “${asking?.label || "this link"}” working?`}
+        title={`Revoke “${asking?.label || "this link"}”?`}
         consequence={
           asking?.use_count > 0
-            ? `Anyone who still has this link will not be able to join with it, including the ${
+            ? `Anyone who still has this link, including the ${
                 asking.use_count === 1 ? "person" : `${asking.use_count} people`
-              } it has already let in — they stay, this only stops new ones. You cannot turn it back on; make a new link instead.`
-            : "Anyone who still has this link will not be able to join with it. You cannot turn it back on; make a new link instead."
+              } it already let in, won’t be able to join with it. Those already in stay. You can’t turn it back on: make a new link instead.`
+            : "Anyone who still has this link won’t be able to join with it. You can’t turn it back on: make a new link instead."
         }
-        confirmLabel="Stop it working"
+        confirmLabel="Revoke link"
         busy={revoke.busy}
         onConfirm={() => revoke.run(asking)}
       >
         {revoke.failed && (
-          <InlineError>That link was not stopped, and it still works.</InlineError>
+          <InlineError>Quest Board couldn’t revoke that link. It still works.</InlineError>
         )}
       </Modal>
     </>

@@ -154,7 +154,7 @@ it("ends the crumb at the page when it has no sheet: there is no Sheet to be on"
 it("says the count could not be read rather than showing nothing (WK-017)", () => {
   const entry = campaignItems({ wikiWaiting: "failed" }).find((i) => i.id === "suggestions");
   expect(entry.count).toBe("?");
-  expect(entry.countTitle).toMatch(/Couldn’t count the suggestions/);
+  expect(entry.countTitle).toMatch(/Quest Board couldn’t count the suggestions/);
 });
 
 it("draws no list of pages for a sheet that has one (the generic sheet)", () => {

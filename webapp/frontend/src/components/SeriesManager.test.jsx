@@ -213,7 +213,7 @@ describe("the series card · changing the rule", () => {
     expect(keep.closest("label")).toHaveTextContent(
       "Ninety Miles of Fog and A Bell, Slowly Rung stay as they are.",
     );
-    const move = screen.getByRole("radio", { name: /Every upcoming one you have not changed by hand/ });
+    const move = screen.getByRole("radio", { name: /Every upcoming one you haven’t changed by hand/ });
     expect(move.closest("label")).toHaveTextContent(
       "Ninety Miles of Fog moves too. A Bell, Slowly Rung stays as you left it.",
     );
@@ -240,9 +240,9 @@ describe("the series card · changing the rule", () => {
 
     await user.selectOptions(screen.getByLabelText("How long"), "240");
     await user.click(
-      screen.getByRole("radio", { name: /Every upcoming one you have not changed by hand/ }),
+      screen.getByRole("radio", { name: /Every upcoming one you haven’t changed by hand/ }),
     );
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(await screen.findByRole("button", { name: "Saving…" })).toBeInTheDocument();
     expect(seriesApi.updateSeries).toHaveBeenCalledWith("series-1", {
@@ -263,7 +263,7 @@ describe("the series card · changing the rule", () => {
 
     await user.clear(screen.getByLabelText("Time"));
     await user.type(screen.getByLabelText("Time"), "19:30");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => expect(seriesApi.updateSeries).toHaveBeenCalled());
     const sent = seriesApi.updateSeries.mock.calls[0][1];
@@ -282,7 +282,7 @@ describe("the series card · changing the rule", () => {
     await user.click(screen.getByRole("radio", { name: /After a number of sessions/ }));
     await user.clear(screen.getByLabelText("How many sessions"));
     await user.type(screen.getByLabelText("How many sessions"), "12");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() =>
       expect(seriesApi.updateSeries).toHaveBeenCalledWith(
@@ -298,10 +298,10 @@ describe("the series card · changing the rule", () => {
     seriesApi.updateSeries.mockRejectedValue(new Error("network down"));
     await open(user);
 
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(
-      await screen.findByText(/The change was not saved — network down\. The series is as it was\./),
+      await screen.findByText(/Quest Board didn’t save the change: network down\. The series is as it was\./),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Time")).toBeInTheDocument();
   });
@@ -335,7 +335,7 @@ describe("the series card · stopping it", () => {
 
     const dialog = await stopIt(user);
     expect(dialog).toHaveTextContent(
-      "No more sessions will be made. The ones already made stay, unless you say otherwise.",
+      "The series won’t make any more sessions. The ones it already made stay, unless you say otherwise.",
     );
     expect(
       within(dialog).getByLabelText(
@@ -401,7 +401,7 @@ describe("the series card · stopping it", () => {
     await user.click(within(dialog).getByRole("button", { name: "Stop the series" }));
 
     expect(
-      await screen.findByText(/It did not stop — network down\. The series is still running\./),
+      await screen.findByText(/Quest Board didn’t stop the series: network down\. The series is still running\./),
     ).toBeInTheDocument();
   });
 });
@@ -458,7 +458,7 @@ describe("taking a session out of its series", () => {
     await user.click(within(dialog).getByRole("button", { name: "Take it out" }));
 
     expect(
-      await screen.findByText(/It was not taken out — network down\. It is still in the series\./),
+      await screen.findByText(/Quest Board didn’t take it out of the series: network down\. It’s still in the series\./),
     ).toBeInTheDocument();
   });
 });

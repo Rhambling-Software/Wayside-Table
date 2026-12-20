@@ -153,11 +153,11 @@ describe("New campaign · how do you want to start", () => {
     expect(radios).toHaveLength(5);
     expect(radios.map((r) => r.value)).toEqual(["blank", "template", "oneshot", "file", "import"]);
     expect(
-      within(choices).getByRole("radio", { name: /A name, a game, and you are in\./ }),
+      within(choices).getByRole("radio", { name: /A name, a game, and you’re in\./ }),
     ).toBeChecked();
     expect(
       within(choices).getByRole("radio", {
-        name: /One session, pencilled in, with lighter reminders and no arcs\./,
+        name: /1 session, penciled in, with lighter reminders and no arcs\./,
       }),
     ).toBeInTheDocument();
   });
@@ -183,7 +183,7 @@ describe("New campaign · from nothing", () => {
     await userEvent.type(await screen.findByLabelText(/^Name/), "Tidewater Nights");
     await userEvent.selectOptions(screen.getByLabelText("Game"), "sys-pf2e");
     await userEvent.type(
-      screen.getByLabelText(/What it is about/),
+      screen.getByLabelText(/What it’s about/),
       "Smugglers, and the tide.",
     );
     await userEvent.click(screen.getByRole("button", { name: "Create the campaign" }));
@@ -214,7 +214,7 @@ describe("New campaign · from nothing", () => {
     await userEvent.type(await screen.findByLabelText(/^Name/), "Tidewater Nights");
     await userEvent.click(screen.getByRole("button", { name: "Create the campaign" }));
 
-    expect(await screen.findByText("The campaign was not created")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t create the campaign")).toBeInTheDocument();
     expect(
       screen.getByText("Something went wrong on our side. Nothing was saved — try again."),
     ).toBeInTheDocument();
@@ -256,7 +256,7 @@ describe("New campaign · the game", () => {
     renderNew();
 
     expect(
-      await screen.findByText("No game systems are configured. This is for reference only."),
+      await screen.findByText("This server has no game systems. What you type here is for reference only."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Game" })).toBeNull();
   });
@@ -297,7 +297,7 @@ describe("New campaign · a one-shot", () => {
     // The zone it is in, as the session form says it (D17).
     expect(screen.getByText(/America\/Chicago, the campaign’s own clock/)).toBeInTheDocument();
     expect(
-      screen.getByText(/Pencilled in: the date and time are not yet fixed./),
+      screen.getByText(/Penciled in: the date and time aren’t fixed yet./),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create the one-shot" })).toBeInTheDocument();
   });
@@ -437,7 +437,7 @@ describe("New campaign · importing a file", () => {
     await chooseImport();
     expect(screen.getByText(/An import is a new campaign that you own/)).toBeInTheDocument();
     expect(screen.getByText("Choose a .zip file first.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await userEvent.click(screen.getByRole("button", { name: "Import the campaign" }));
     expect(api.importCampaign).not.toHaveBeenCalled();
   });
 
@@ -449,17 +449,17 @@ describe("New campaign · importing a file", () => {
 
     const file = new File(["zip"], "amberwake-accord-2026-09-18.zip", { type: "application/zip" });
     await userEvent.upload(screen.getByLabelText("The export file"), file);
-    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await userEvent.click(screen.getByRole("button", { name: "Import the campaign" }));
 
     expect(await screen.findByText("Imported “The Amberwake Accord”")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "4 members are waiting to be claimed. Each is asked to link up when they next sign in.",
+        "4 members are waiting to be claimed. Quest Board asks each of them to link their account when they next sign in.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "/campaigns/c7");
     // The form is done with: there is nothing left to submit.
-    expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Import the campaign" })).toBeNull();
   });
 
   it("says one member in the singular", async () => {
@@ -472,11 +472,11 @@ describe("New campaign · importing a file", () => {
       screen.getByLabelText("The export file"),
       new File(["zip"], "a.zip", { type: "application/zip" }),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await userEvent.click(screen.getByRole("button", { name: "Import the campaign" }));
 
     expect(
       await screen.findByText(
-        "1 member is waiting to be claimed. They are asked to link up when they next sign in.",
+        "1 member is waiting to be claimed. Quest Board asks them to link their account when they next sign in.",
       ),
     ).toBeInTheDocument();
   });
@@ -492,10 +492,10 @@ describe("New campaign · importing a file", () => {
       screen.getByLabelText("The export file"),
       new File(["zip"], "a.zip", { type: "application/zip" }),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await userEvent.click(screen.getByRole("button", { name: "Import the campaign" }));
 
     expect(await screen.findByText(detail)).toBeInTheDocument();
-    expect(screen.getByText("The file was not imported")).toBeInTheDocument();
+    expect(screen.getByText("Quest Board didn’t import the file")).toBeInTheDocument();
     expect(screen.queryByText(/Something went wrong on our side/)).toBeNull();
   });
 
@@ -507,9 +507,9 @@ describe("New campaign · importing a file", () => {
       screen.getByLabelText("The export file"),
       new File(["zip"], "a.zip", { type: "application/zip" }),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await userEvent.click(screen.getByRole("button", { name: "Import the campaign" }));
 
-    expect(await screen.findByText("The file was not imported")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board didn’t import the file")).toBeInTheDocument();
   });
 });
 
@@ -522,7 +522,7 @@ describe("New campaign · an import the server is still reading", () => {
     renderNew();
     await userEvent.click(await screen.findByRole("radio", { name: /Import a campaign/ }));
     await userEvent.upload(screen.getByLabelText("The export file"), zip);
-    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await userEvent.click(screen.getByRole("button", { name: "Import the campaign" }));
   }
 
   it("says the file is waiting to be read, with nothing left to submit", async () => {
@@ -534,7 +534,7 @@ describe("New campaign · an import the server is still reading", () => {
     expect(line).toHaveTextContent(
       "The file is in, and waiting to be read. You can leave this page: the import carries on.",
     );
-    expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Import the campaign" })).toBeNull();
     expect(screen.queryByLabelText("The export file")).toBeNull();
     expect(screen.queryByText(/%/)).toBeNull();
   });
@@ -567,9 +567,9 @@ describe("New campaign · an import the server is still reading", () => {
     api.fetchImportJob.mockResolvedValue(importJob("failed", { status_code: 422, detail }));
     await sendAFile();
     expect(await screen.findByText(detail, {}, { timeout: 4000 })).toBeInTheDocument();
-    expect(screen.getByText("The file was not imported")).toBeInTheDocument();
+    expect(screen.getByText("Quest Board didn’t import the file")).toBeInTheDocument();
     expect(screen.getByLabelText("The export file")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Import" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import the campaign" })).toBeInTheDocument();
   });
 
   it("opens on the import when one was left under way, and says where it is", async () => {
@@ -596,7 +596,7 @@ describe("New campaign · an import the server is still reading", () => {
     );
     renderNew();
     expect(await screen.findByText("Imported “The Amberwake Accord”")).toBeInTheDocument();
-    expect(screen.getByText("1 file did not come over")).toBeInTheDocument();
+    expect(screen.getByText("1 file didn’t come over")).toBeInTheDocument();
   });
 });
 

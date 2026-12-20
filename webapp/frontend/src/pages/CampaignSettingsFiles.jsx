@@ -47,7 +47,7 @@ import { PictureViewer, Preview, fileName, fileTitle, kindWord, when, whyUnused 
 import "./filesShared.css";
 
 const SECTION = settingsSection("files");
-const LEAD = "Every picture, map and file stored for this campaign, and what is using it.";
+const LEAD = "Every picture, map and file stored for this campaign, and what’s using it.";
 
 const SORTS = {
   newest: { sort: "date", order: "desc", label: "Newest first" },
@@ -232,7 +232,7 @@ function RemoveDialog({ campaignId, file, onClose, onRemoved }) {
       onRemoved(file);
     } catch (err) {
       if (err?.status === 404) onRemoved(file);
-      else setProblem({ id: file.id, message: err?.message || "It was not removed. Try again." });
+      else setProblem({ id: file.id, message: err?.message || "Quest Board couldn’t remove the file. Try again." });
     } finally {
       setBusy(false);
     }
@@ -246,18 +246,18 @@ function RemoveDialog({ campaignId, file, onClose, onRemoved }) {
       tier="confirm"
       title={file ? `Remove ${fileName(file).toLowerCase()}?` : "Remove"}
       consequence={inUse ? "A page uses this file. Removing it breaks the lines below." : undefined}
-      confirmLabel="Remove it"
+      confirmLabel="Remove file"
       confirmVariant="danger"
       busy={busy}
       onConfirm={remove}
     >
       {file && (
         <p>
-          {kindWord(file)}, {fileSize(file.bytes)}. It is removed for good.
+          {kindWord(file)}, {fileSize(file.bytes)}. You can’t get it back.
         </p>
       )}
       {inUse && !loadFailed && excerpts === null && <Busy>Finding the lines that use it…</Busy>}
-      {inUse && loadFailed && <p className="faint">The lines that use it could not be read.</p>}
+      {inUse && loadFailed && <p className="faint">Quest Board couldn’t read the lines that use it.</p>}
       {excerpts && (
         <ul className="files__excerpts" aria-label="Pages that use this file">
           {excerpts.map((page) => (
@@ -333,8 +333,8 @@ function Files({ campaignId }) {
   if (state.status === "loading") return <Busy>Counting the campaign’s files…</Busy>;
   if (state.status === "failed" && !state.data) {
     return (
-      <Banner kind="warn" title="The files would not load" actions={<Button onClick={load}>Try again</Button>}>
-        Nothing has been changed.
+      <Banner kind="warn" title="Quest Board couldn’t load the files" actions={<Button onClick={load}>Try again</Button>}>
+        Nothing changed.
       </Banner>
     );
   }
@@ -357,7 +357,7 @@ function Files({ campaignId }) {
       ) : null}
 
       {data.file_count === 0 ? (
-        <p className="muted">Nothing has been added yet.</p>
+        <p className="muted">Nobody has added a file yet.</p>
       ) : (
         <>
           <div className="files__bar">
@@ -406,8 +406,8 @@ function Files({ campaignId }) {
             </div>
           </Fold>
           {state.status === "failed" && (
-            <Banner kind="warn" title="The list could not be refreshed" actions={<Button onClick={load}>Try again</Button>}>
-              What is shown may be out of date.
+            <Banner kind="warn" title="Quest Board couldn’t refresh the list" actions={<Button onClick={load}>Try again</Button>}>
+              What’s shown may be out of date.
             </Banner>
           )}
           <p className="sr-only" role="status">
@@ -459,7 +459,7 @@ function Files({ campaignId }) {
         onClose={() => setRemoving(null)}
         onRemoved={(f) => {
           setRemoving(null);
-          setSaid(`${fileName(f)} was removed.`);
+          setSaid(`You removed ${fileName(f)}.`);
           load();
         }}
       />

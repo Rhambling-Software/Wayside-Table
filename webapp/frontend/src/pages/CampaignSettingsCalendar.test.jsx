@@ -79,7 +79,7 @@ describe("Settings → Calendar, with no calendar", () => {
     api.saveCalendar.mockResolvedValue({ ...SAVED, revision: 1, source: "twelve_thirty_festivals" });
     renderPage();
     await userEvent.click(await screen.findByRole("radio", { name: /Twelve months and festival days/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Look at it" }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview the calendar" }));
     expect(await screen.findByRole("textbox", { name: "Name of month 1" })).toHaveValue("Hammer");
     expect(api.saveCalendar).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Use this calendar" }));
@@ -246,7 +246,7 @@ describe("Settings → Calendar, with a calendar", () => {
 
   it("stops a player at the door", async () => {
     renderPage({ role: "player", calendar: SAVED });
-    expect(await screen.findByText(/The GM keeps this one behind the screen/)).toBeInTheDocument();
+    expect(await screen.findByText(/Only the GM can open this section/)).toBeInTheDocument();
     expect(api.fetchCalendar).not.toHaveBeenCalled();
   });
 });

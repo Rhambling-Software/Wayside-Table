@@ -95,7 +95,7 @@ describe("AdminImport", () => {
     await user.upload(screen.getByLabelText("The export file"), file);
     await user.click(screen.getByRole("button", { name: "Import it" }));
 
-    await waitFor(() => expect(screen.getByText("The file was not imported")).toBeVisible());
+    await waitFor(() => expect(screen.getByText("Quest Board didn’t import the file")).toBeVisible());
     expect(screen.getByText(/Something went wrong on our side/)).toBeVisible();
     expect(screen.getByLabelText("The export file")).toBeVisible();
   });
@@ -111,7 +111,7 @@ describe("AdminImport", () => {
     await user.click(screen.getByRole("button", { name: "Import it" }));
 
     expect(await screen.findByText(detail)).toBeVisible();
-    expect(screen.getByText("The file was not imported")).toBeVisible();
+    expect(screen.getByText("Quest Board didn’t import the file")).toBeVisible();
     expect(screen.queryByText(/Something went wrong on our side/)).toBeNull();
     expect(screen.getByLabelText("The export file")).toBeVisible();
   });
@@ -151,7 +151,7 @@ describe("AdminImport — the file is read after the upload (#1054, IS-492)", ()
     await user.click(screen.getByRole("button", { name: "Import it" }));
 
     expect(await screen.findByText(detail, {}, { timeout: 4000 })).toBeVisible();
-    expect(screen.getByText("The file was not imported")).toBeVisible();
+    expect(screen.getByText("Quest Board didn’t import the file")).toBeVisible();
     expect(screen.getByLabelText("The export file")).toBeVisible();
   });
 

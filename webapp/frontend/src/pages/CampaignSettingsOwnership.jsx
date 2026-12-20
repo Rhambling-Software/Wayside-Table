@@ -56,7 +56,7 @@ import { MEMBERS } from "../vocabulary.js";
 
 const SECTION = settingsSection("ownership");
 const LEAD =
-  "The owner is responsible for the campaign. It is not the same thing as running the table — you can own a campaign you play in.";
+  "The owner is responsible for the campaign. It isn’t the same as running the table: you can own a campaign you play in.";
 
 /**
  * When an offer runs out, as a date.
@@ -144,14 +144,14 @@ function Ownership({ campaignId, campaign }) {
           {members.failed ? (
             <Banner
               kind="warn"
-              title="The campaign’s people could not be loaded"
+              title="Quest Board couldn’t load the campaign’s members"
               actions={
                 <Button size="sm" onClick={members.retry}>
                   Try again
                 </Button>
               }
             >
-              Who owns it has not changed. Try again in a moment.
+              Who owns it hasn’t changed. Try again in a moment.
             </Banner>
           ) : (
             <>
@@ -161,7 +161,7 @@ function Ownership({ campaignId, campaign }) {
                     "Owned by",
                     <>
                       <b>{campaign.owner?.display_name ?? "Nobody"}</b>
-                      {campaign.is_owner && " — you"}
+                      {campaign.is_owner && " (you)"}
                     </>,
                   ],
                   ["Run by", members.busy || members.status === "idle" ? "…" : runBy],
@@ -169,7 +169,7 @@ function Ownership({ campaignId, campaign }) {
                 ]}
               />
               <p className="form__hint">
-                Who runs the table is set beside each person on{" "}
+                You set who runs the table beside each person on{" "}
                 <Link className="textlink" to={`/campaigns/${campaignId}/members`}>{MEMBERS}</Link>.
                 {canStepDown && (
                   <>
@@ -185,12 +185,12 @@ function Ownership({ campaignId, campaign }) {
         </Section>
       </SectionBoundary>
 
-      <SectionBoundary name="Handing it on">
+      <SectionBoundary name="Offer ownership">
         {offer === undefined ? (
           <Section
             title={
               <>
-                <Icon name="clock" /> Hand it on
+                <Icon name="clock" /> Offer ownership
               </>
             }
           >
@@ -202,7 +202,7 @@ function Ownership({ campaignId, campaign }) {
           <Section
             title={
               <>
-                <Icon name="clock" /> An offer is out
+                <Icon name="clock" /> Your ownership offer
               </>
             }
           >
@@ -217,11 +217,11 @@ function Ownership({ campaignId, campaign }) {
               }
             >
               Nothing changes until they accept.
-              {offer.expires_at ? ` The offer runs out on ${offerExpiry(offer.expires_at)}.` : ""}
+              {offer.expires_at ? ` The offer expires on ${offerExpiry(offer.expires_at)}.` : ""}
             </Banner>
             {cancel.failed && (
               <InlineError onRetry={cancel.retry}>
-                The offer was not cancelled, and it is still out.
+                Quest Board couldn’t cancel the offer. It’s still open.
               </InlineError>
             )}
           </Section>
@@ -229,19 +229,17 @@ function Ownership({ campaignId, campaign }) {
           <Section
             title={
               <>
-                <Icon name="members" /> Hand it on
+                <Icon name="members" /> Offer ownership
               </>
             }
           >
             <p className="muted qb-set__say">
-              The person you choose has seven days to accept. Nothing changes until they do.
-              Then they can archive it, delete it and hand it on, and you cannot; everything
-              else stays the same.
+              The person you choose has 7 days to accept. Nothing changes until they do. Then they can archive it, delete it and offer ownership to someone else, and you can’t. Everything else stays the same.
               {hosted && (
                 <>
                   {" "}
-                  <b>On this server a campaign takes one of its owner’s campaign slots</b>, so
-                  whoever you choose may be asked to add one before they can accept.
+                  <b>On this server a campaign takes 1 of its owner’s campaign slots</b>, so
+                  Quest Board may ask whoever you choose to add one before they can accept.
                 </>
               )}
             </p>
@@ -255,8 +253,7 @@ function Ownership({ campaignId, campaign }) {
                 hint={
                   candidates.length === 0 ? (
                     <>
-                      <Icon name="warning" /> Add someone to the campaign first. There is nobody to
-                      offer it to.
+                      <Icon name="warning" /> There’s nobody to offer it to. Add someone to the campaign first.
                     </>
                   ) : undefined
                 }
@@ -276,7 +273,7 @@ function Ownership({ campaignId, campaign }) {
               </Select>
               {make.failed && (
                 <InlineError onRetry={make.retry}>
-                  The offer was not made, and you still own the campaign.
+                  Quest Board couldn’t make the offer. You still own the campaign.
                 </InlineError>
               )}
               <FormActions>
@@ -288,7 +285,7 @@ function Ownership({ campaignId, campaign }) {
                      than sitting there greyed and silent. */
                   why={
                     candidates.length === 0
-                      ? "There is nobody else in this campaign to offer it to."
+                      ? "There’s nobody else in this campaign to offer it to."
                       : !chosen
                         ? "Choose who to offer it to."
                         : undefined

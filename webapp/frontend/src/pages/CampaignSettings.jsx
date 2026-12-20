@@ -40,9 +40,7 @@ import { mayOpen, settingsFor } from "../shell/settingsSections.js";
 import { SETTINGS } from "../vocabulary.js";
 import "./CampaignSettings.css";
 
-/** Small numbers read better as words in a sentence, and eleven is the most. */
-const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven"];
-const count = (n) => `${WORDS[n] ?? n} section${n === 1 ? "" : "s"}`;
+const count = (n) => `${n} section${n === 1 ? "" : "s"}`;
 
 /**
  * Who is reading, and the campaign they are reading about.
@@ -114,14 +112,14 @@ function CouldNotLoad({ onRetry }) {
   return (
     <Banner
       kind="warn"
-      title="This campaign could not be loaded"
+      title="Quest Board couldn’t load this campaign"
       actions={
         <Button size="sm" onClick={onRetry}>
           Try again
         </Button>
       }
     >
-      Nothing has been changed. Try again in a moment.
+      Nothing changed. Try again in a moment.
     </Banner>
   );
 }
@@ -131,11 +129,11 @@ function NotYours({ campaignId, owner = false }) {
   return (
     <Stop
       label="Not for you"
-      voice={owner ? "This one is the owner’s to decide." : "The GM keeps this one behind the screen."}
+      voice={owner ? "This one is the owner’s to decide." : "Only the GM can open this section."}
       plain={
         owner
           ? "Only the person who owns this campaign can open this section."
-          : "Settings is for whoever runs this campaign. Members read the name, the game and what it is about on This week."
+          : "Settings is for whoever runs this campaign. Members read the name, the game and what it’s about on This week."
       }
       actions={
         <Link className="btn btn--primary" to={`/campaigns/${campaignId}`}>

@@ -185,7 +185,7 @@ describe("JoinCampaign", () => {
     renderPage();
 
     expect(
-      await screen.findByRole("heading", { name: "This invitation has run its course." }),
+      await screen.findByRole("heading", { name: "This invitation no longer works." }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/used up, withdrawn, run out, or its campaign gone/),
@@ -211,7 +211,7 @@ describe("JoinCampaign", () => {
     );
     // The provider's, not a route: the frame must not swallow the click.
     expect(link).toHaveAttribute("rel", "external");
-    expect(screen.getByText("You will come straight back here.")).toBeInTheDocument();
+    expect(screen.getByText("You’ll come straight back here.")).toBeInTheDocument();
   });
 
   it("offers Join to a signed-in visitor who is not a member (SH-083)", async () => {
@@ -277,7 +277,7 @@ describe("JoinCampaign", () => {
     await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
     const said = await screen.findByRole("alert");
-    expect(said).toHaveTextContent("That did not go through.");
+    expect(said).toHaveTextContent("Quest Board couldn’t add you to the campaign.");
     expect(said).toHaveTextContent("This invite link is no longer valid.");
     expect(said).toHaveTextContent("Nothing has changed");
     expect(screen.getByRole("button", { name: "Join the campaign" })).toBeEnabled();
@@ -295,11 +295,11 @@ describe("JoinCampaign", () => {
     await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "That did not go through: the server did not answer. Nothing has changed — try again.",
+      "Quest Board didn’t answer, so you haven’t joined the campaign. Try again.",
     );
   });
 
-  it("names the GM who has been asked when a campaign approves joins (SH-088)", async () => {
+  it("names the GM who to let you join when a campaign approves joins (SH-088)", async () => {
     const user = userEvent.setup();
     signedIn();
     invitesApi.fetchInvite.mockResolvedValue(invite());
@@ -308,7 +308,7 @@ describe("JoinCampaign", () => {
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
-    expect(await screen.findByText("Dana has been asked")).toBeInTheDocument();
+    expect(await screen.findByText("You asked Dana to let you join")).toBeInTheDocument();
     expect(screen.getByText(/Its GM approves who joins/)).toBeInTheDocument();
     // Not a member yet, so there is no campaign to send them to.
     expect(mockNavigate).not.toHaveBeenCalled();
@@ -323,9 +323,9 @@ describe("JoinCampaign", () => {
 
     renderPage("/join/ABC123?requested=1");
 
-    expect(await screen.findByText("The GM has been asked")).toBeInTheDocument();
+    expect(await screen.findByText("You asked the GM to let you join")).toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "This invitation has run its course." }),
+      screen.queryByRole("heading", { name: "This invitation no longer works." }),
     ).not.toBeInTheDocument();
     expect(campaignsApi.joinCampaign).not.toHaveBeenCalled();
     expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/dashboard");
@@ -337,7 +337,7 @@ describe("JoinCampaign", () => {
     renderPage("/join/ABC123?requested=1");
 
     expect(await screen.findByRole("link", { name: "Sign in to join" })).toBeInTheDocument();
-    expect(screen.queryByText(/has been asked/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/to let you join/)).not.toBeInTheDocument();
   });
 
   it("says so, with a way in, when you are already a member (SH-084)", async () => {
@@ -347,7 +347,7 @@ describe("JoinCampaign", () => {
 
     renderPage();
 
-    expect(await screen.findByText("You are already in this campaign.")).toBeInTheDocument();
+    expect(await screen.findByText("You’re already in this campaign.")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Open The Amberwake Accord" }),
     ).toHaveAttribute("href", "/campaigns/campaign-1");
@@ -365,7 +365,7 @@ describe("JoinCampaign", () => {
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
-    expect(await screen.findByText("You are already in this campaign.")).toBeInTheDocument();
+    expect(await screen.findByText("You’re already in this campaign.")).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
@@ -382,6 +382,6 @@ describe("JoinCampaign", () => {
     // what is said. Home's Join box calls the same function the same way.
     expect(campaignsApi.joinCampaign).toHaveBeenCalledTimes(1);
     expect(campaignsApi.joinCampaign).toHaveBeenCalledWith("ABC123");
-    expect(await screen.findByText("Dana has been asked")).toBeInTheDocument();
+    expect(await screen.findByText("You asked Dana to let you join")).toBeInTheDocument();
   });
 });

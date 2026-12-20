@@ -49,11 +49,11 @@ import "./CampaignSettingsFoundry.css";
 
 // ac-030, approved: what unpairing does. Shown in the band and in its confirm.
 const UNPAIR_SAYS =
-  "Every GM’s pairing goes, and Foundry stops hearing from Quest Board until the world is paired again. Nothing in Foundry is deleted.";
+  "Quest Board removes every GM’s pairing and sends nothing to Foundry until a GM pairs the world again. Nothing in Foundry is deleted.";
 
 const SECTION = settingsSection("foundry");
 const LEAD =
-  "Pair a Foundry world with this campaign, so what you prepare here can go straight to your table there.";
+  "Pair a Foundry world with this campaign, so you can send what you prepare here to that world.";
 const POLL_MS = 15000;
 
 // What the sending adds to this page (#9, D343 to D345). Proposed wording
@@ -66,9 +66,9 @@ const SAYS = {
   queued: "Waiting",
   sent: "Sending",
   cancel: "Cancel",
-  failed: (name, error) => `${name} couldn\u2019t be added: ${error}`,
+  failed: (name, error) => `Foundry couldn\u2019t add ${name}: ${error}`,
   expired:
-    "Waited 14 days for the world to open, so it wasn\u2019t sent. Send it again from its page.",
+    "Quest Board waited 14 days for the world to open, so it didn\u2019t send it. Send it again from its page.",
   mismatch: (game, system) =>
     `This campaign plays ${game}, but the paired world runs ${system}. Sending to Foundry is off until they match.`,
 };
@@ -111,9 +111,7 @@ function Install({ url }) {
       }
     >
       <p className="muted fdy__say">
-        In Foundry’s setup screen, open Add-on Modules, choose Install Module, and paste this link
-        into Manifest URL. It is this server’s own copy, so it always matches this version of Quest
-        Board.
+        In Foundry’s setup screen, open Add-on Modules, choose Install Module, and paste this link into Manifest URL. It’s this server’s own copy, so it always matches this version of Quest Board.
       </p>
       <div className="row-wrap" style={{ marginTop: "var(--sp-2)" }}>
         <input
@@ -124,7 +122,7 @@ function Install({ url }) {
           onFocus={(e) => e.target.select()}
         />
         <Button aria-label="Copy the manifest link" onClick={() => copyText(url)}>
-          Copy
+          Copy link
         </Button>
       </div>
       <p className="faint fdy__note">
@@ -141,7 +139,7 @@ function Code({ campaignId, again, first = false }) {
   const code = make.status === "done" ? make.result?.code : null;
   const failure = plainError(
     make.error,
-    "Could not make a pairing code just now. Try again in a moment.",
+    "Quest Board couldn’t make a pairing code. Try again in a moment.",
   );
 
   return (
@@ -167,7 +165,7 @@ function Code({ campaignId, again, first = false }) {
           </p>
           <div className="row-wrap" style={{ marginTop: "var(--sp-2)" }}>
             <Button aria-label="Copy the code" onClick={() => copyText(code)}>
-              Copy
+              Copy code
             </Button>
             <Button variant="ghost" busy={make.busy} onClick={() => make.run()}>
               Make a new code
@@ -309,7 +307,7 @@ function WaitingList({ campaignId, count, refresh }) {
   });
 
   if (failed && !commands) {
-    return <InlineError onRetry={() => setAgain((n) => n + 1)}>Could not load the list just now. Try again in a moment.</InlineError>;
+    return <InlineError onRetry={() => setAgain((n) => n + 1)}>Quest Board couldn’t load the list. Try again in a moment.</InlineError>;
   }
   if (!commands) return <Busy>Loading…</Busy>;
   return (
@@ -335,7 +333,7 @@ function WaitingList({ campaignId, count, refresh }) {
         ))}
       </ul>
       {cancel.failed && (
-        <InlineError>{plainError(cancel.error, "Could not cancel that just now. Try again in a moment.")}</InlineError>
+        <InlineError>{plainError(cancel.error, "Quest Board couldn’t cancel that. Try again in a moment.")}</InlineError>
       )}
     </>
   );
@@ -434,11 +432,11 @@ function Paired({ campaignId, data, me, refresh, gameName }) {
         </ul>
         {remove.failed && (
           <InlineError>
-            {plainError(remove.error, "Could not remove that GM just now. Try again in a moment.")}
+            {plainError(remove.error, "Quest Board couldn’t remove that GM. Try again in a moment.")}
           </InlineError>
         )}
         <p className="faint fdy__note">
-          Only one GM’s browser holds the link at a time. When it closes, the next one takes over.
+          Only 1 GM’s browser holds the link at a time. When it closes, the next one takes over.
         </p>
       </Section>
 
@@ -462,7 +460,7 @@ function Paired({ campaignId, data, me, refresh, gameName }) {
                 setAsking(true);
               }}
             >
-              Unpair…
+              Unpair this world…
             </Button>
           </div>
           <Modal
@@ -470,7 +468,7 @@ function Paired({ campaignId, data, me, refresh, gameName }) {
             onClose={() => !unpair.busy && setAsking(false)}
             tier="confirm"
             title="Unpair this world?"
-            confirmLabel="Unpair"
+            confirmLabel="Unpair world"
             confirmVariant="danger"
             busy={unpair.busy}
             onConfirm={() => unpair.run()}
@@ -479,7 +477,7 @@ function Paired({ campaignId, data, me, refresh, gameName }) {
             <p>{UNPAIR_SAYS}</p>
             {unpair.failed && (
               <InlineError>
-                {plainError(unpair.error, "Could not unpair just now. Try again in a moment.")}
+                {plainError(unpair.error, "Quest Board couldn’t unpair the world. Try again in a moment.")}
               </InlineError>
             )}
           </Modal>
@@ -547,7 +545,7 @@ function Foundry({ campaignId, gameName }) {
   if (!data) {
     return failed ? (
       <InlineError onRetry={refresh}>
-        Could not load the Foundry pairing just now. Try again in a moment.
+        Quest Board couldn’t load the Foundry pairing. Try again in a moment.
       </InlineError>
     ) : (
       <Busy>Loading…</Busy>

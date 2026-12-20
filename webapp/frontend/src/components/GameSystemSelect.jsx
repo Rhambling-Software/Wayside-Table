@@ -50,14 +50,14 @@ export default function GameSystemSelect({
           onChange={(e) => onSystemIdChange(e.target.value)}
           className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
         >
-          <option value={FREE_TEXT_VALUE}>Free text / Other</option>
+          <option value={FREE_TEXT_VALUE}>Other (free text)</option>
           {(systems ?? []).map((s) => (
             <option key={s.id} value={s.id}>{s.short_name}</option>
           ))}
         </select>
         {loading && <p className="mt-1 text-xs text-gray-500">Loading game systems…</p>}
         {!loading && (systems ?? []).length === 0 && (
-          <p className="mt-1 text-xs text-gray-500">No registry systems available — use free text.</p>
+          <p className="mt-1 text-xs text-gray-500">No game systems to choose from. Type the game system instead.</p>
         )}
       </div>
       {isFreeText && (

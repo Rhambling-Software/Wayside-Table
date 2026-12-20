@@ -52,7 +52,7 @@ export default function Login() {
   if (loading) {
     return (
       <PublicPage footer={false}>
-        <Busy>Checking whether you are signed in…</Busy>
+        <Busy>Checking whether you’re signed in…</Busy>
       </PublicPage>
     );
   }
@@ -66,7 +66,7 @@ export default function Login() {
       )}
       {reason === DELETED && (
         <Banner kind="quiet" title="Your account is gone">
-          Everything of yours has been deleted. Nothing is kept.
+          Quest Board deleted everything of yours and kept nothing.
         </Banner>
       )}
 
@@ -81,7 +81,7 @@ export default function Login() {
         </Button>
       </div>
       <p className="pub__small">
-        New here? Start at <a href="/">the front door</a>, or read{" "}
+        New here? Start at <a href="/">the front page</a>, or read{" "}
         <a href="/help/player">joining a campaign</a>.
       </p>
     </PublicPage>

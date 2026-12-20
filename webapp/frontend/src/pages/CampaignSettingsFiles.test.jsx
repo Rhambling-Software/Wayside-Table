@@ -124,7 +124,7 @@ beforeEach(() => vi.clearAllMocks());
 describe("Settings → Files", () => {
   it("says nothing has been added yet for a campaign with no files, and offers no controls", async () => {
     renderPage({ list: LIST({ items: [], orphans: [], total_bytes: 0, orphan_bytes: 0, file_count: 0 }) });
-    expect(await screen.findByText("Nothing has been added yet.")).toBeInTheDocument();
+    expect(await screen.findByText("Nobody has added a file yet.")).toBeInTheDocument();
     expect(screen.getByText(/0 bytes/)).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "Table" })).not.toBeInTheDocument();
   });
@@ -254,7 +254,7 @@ describe("Settings → Files", () => {
     expect(within(dialog).getByRole("list", { name: "Pages that use this file" })).toHaveTextContent("The Heron Stairs");
     // Nothing is removed until it is confirmed.
     expect(api.removeCampaignFile).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remove it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove file" }));
     await waitFor(() => expect(api.removeCampaignFile).toHaveBeenCalledWith("c1", "att-1", { confirm: true }));
     // The list is read again.
     await waitFor(() => expect(api.fetchCampaignFiles.mock.calls.length).toBeGreaterThan(1));
@@ -267,7 +267,7 @@ describe("Settings → Files", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByText(/Removing it breaks/)).not.toBeInTheDocument();
     expect(api.fetchCampaignFile).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remove it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove file" }));
     await waitFor(() => expect(api.removeCampaignFile).toHaveBeenCalledWith("c1", "att-9", { confirm: true }));
   });
 
@@ -276,7 +276,7 @@ describe("Settings → Files", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: /^Remove Picture on Old Draft/ }));
     const dialog = await screen.findByRole("dialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remove it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove file" }));
     expect(await within(dialog).findByText("The file could not be removed just now.")).toBeInTheDocument();
   });
 
@@ -289,7 +289,7 @@ describe("Settings → Files", () => {
 
   it("gives a player nothing and reads no files", async () => {
     renderPage({ role: "player" });
-    expect(await screen.findByText("The GM keeps this one behind the screen.")).toBeInTheDocument();
+    expect(await screen.findByText("Only the GM can open this section.")).toBeInTheDocument();
     expect(api.fetchCampaignFiles).not.toHaveBeenCalled();
   });
 
@@ -300,6 +300,6 @@ describe("Settings → Files", () => {
     await userEvent.click(screen.getByText("Filters"));
     await userEvent.selectOptions(screen.getByLabelText("Kind"), "pdf");
     // The list on screen stays, and says it may be out of date.
-    expect(await screen.findByText("The list could not be refreshed")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t refresh the list")).toBeInTheDocument();
   });
 });

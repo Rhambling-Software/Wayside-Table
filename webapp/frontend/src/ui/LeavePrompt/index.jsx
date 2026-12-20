@@ -51,7 +51,7 @@ export function LeavePrompt({ children }) {
           onClose={() => answer(false)}
           actions={
             <>
-              <Button onClick={() => answer(false)}>Stay</Button>
+              <Button onClick={() => answer(false)}>Stay on this page</Button>
               <Button variant="primary" onClick={() => answer(true)}>
                 Leave without saving
               </Button>

@@ -139,16 +139,16 @@ export const DND5E_RULES_OPTIONS = [
 ];
 
 export const DND5E_RULES_HINT =
-  "A change applies to what is looked up and sent from now on. Nothing already on a sheet or in Foundry changes.";
+  "A change applies to what’s looked up and sent from now on. Nothing already on a sheet or in Foundry changes.";
 
 /* ── The line of the night (#1191) ────────────────────────────────────────── */
 
 const LINE_OPTIONS = [
-  { value: "gm", title: "Chosen by the GM", description: "You mark one highlight from each session." },
+  { value: "gm", title: "Chosen by the GM", description: "You mark 1 highlight from each session." },
   {
     value: "vote",
     title: "Voted by the table",
-    description: "Everyone votes for three days after you approve the summary.",
+    description: "Everyone votes for 3 days after you approve the summary.",
   },
 ];
 
@@ -181,7 +181,7 @@ function zoneLabel(tz) {
     const name = new Intl.DateTimeFormat("en", { timeZone: tz, timeZoneName: "longGeneric" })
       .formatToParts(new Date())
       .find((p) => p.type === "timeZoneName")?.value;
-    return name && name !== tz && !/^(GMT|UTC)/.test(name) ? `${tz} — ${name}` : tz;
+    return name && name !== tz && !/^(GMT|UTC)/.test(name) ? `${tz} (${name})` : tz;
   } catch {
     return tz;
   }
@@ -248,7 +248,7 @@ function GameSystem({ campaignId, systems, loading, value, onChange }) {
         label="Game system"
         value={value.freeText}
         onChange={(e) => onChange({ freeText: e.target.value })}
-        hint="The rules registry has no systems yet, so this is plain text. It can be linked later."
+        hint="The rules registry has no systems yet, so this is plain text. You can link it later."
       />
     );
   }
@@ -263,8 +263,7 @@ function GameSystem({ campaignId, systems, loading, value, onChange }) {
         hint={
           linked ? (
             <>
-              <Icon name="good" /> Linked to the rules registry, so stat blocks and conditions can be
-              looked up at the table.
+              <Icon name="good" /> Linked to the rules registry, so you can look up stat blocks and conditions at the table.
             </>
           ) : undefined
         }
@@ -293,8 +292,7 @@ function GameSystem({ campaignId, systems, loading, value, onChange }) {
           <div className="nudge__body">
             <b>This looks like {match.short_name}.</b>
             <span className="form__hint">
-              Linking it lets stat blocks and conditions be looked up at the table, and lets anything
-              written for another system be converted.
+              Linking it lets you look up stat blocks and conditions at the table, and convert anything written for another system.
             </span>
           </div>
           <div className="row-wrap">
@@ -307,7 +305,7 @@ function GameSystem({ campaignId, systems, loading, value, onChange }) {
                  lands with Save, like everything else here. */
               onClick={() => onChange({ systemId: match.id })}
             >
-              Link it
+              Link system
             </Button>
             <Button
               variant="ghost"
@@ -322,7 +320,7 @@ function GameSystem({ campaignId, systems, loading, value, onChange }) {
                 setDismissed(true);
               }}
             >
-              No thanks
+              Don’t link
             </Button>
           </div>
         </div>
@@ -398,7 +396,7 @@ function Reminders({ rows, onChange }) {
         </Button>
       )}
       <p className="form__hint">
-        Up to four. They go to Discord, and by email to anyone who asked for it.
+        Up to 4. They go to Discord, and by email to anyone who asked for it.
       </p>
     </div>
   );
@@ -496,7 +494,7 @@ function Conversion({ campaignId, system }) {
       ) : queue.failed ? (
         <Banner
           kind="warn"
-          title="The list would not load"
+          title="Quest Board couldn’t load the list"
           actions={
             <Button size="sm" onClick={queue.retry}>
               Try again
@@ -514,8 +512,8 @@ function Conversion({ campaignId, system }) {
         <>
           <p className="muted qb-set__say">
             {items.length === 1
-              ? "One article carries stat blocks from a system this campaign is not using."
-              : `${items.length} articles carry stat blocks from a system this campaign is not using.`}{" "}
+              ? "1 article carries stat blocks from a system this campaign isn’t using."
+              : `${items.length} articles carry stat blocks from a system this campaign isn’t using.`}{" "}
             Converting one writes a draft for you to read before anything changes.
           </p>
           <ul className="conv">
@@ -544,11 +542,11 @@ function Conversion({ campaignId, system }) {
           </ul>
           {convert.failed && (
             <InlineError onRetry={convert.retry}>
-              That conversion did not start, and nothing was changed.
+              Quest Board couldn’t start that conversion. Nothing changed.
             </InlineError>
           )}
           <p className="form__hint">
-            You can also convert a single article from its own page, or the lot of them from Prep.
+            You can also convert a single article from its own page, or all of them from Prep.
           </p>
         </>
       )}
@@ -663,14 +661,14 @@ function GeneralForm({ campaignId, campaign }) {
           )}
 
           <Textarea
-            label="What it is about"
+            label="What it’s about"
             rows={3}
             value={form.description}
             onChange={(e) => set({ description: e.target.value })}
           />
 
           <Select
-            label="The campaign’s timezone"
+            label="The campaign’s time zone"
             value={form.timezone}
             onChange={(e) => set({ timezone: e.target.value })}
             hint={
@@ -679,13 +677,13 @@ function GeneralForm({ campaignId, campaign }) {
                    session is *set* in, which is a different thing and is the
                    commonest thing to get wrong here. */
                 <>
-                  Session times are set in this timezone, and are converted to the user’s timezone.
+                  Session times are set in this time zone. Quest Board shows each person the time in their own time zone.
                 </>
               ) : (
                 <>
-                  <Icon name="warning" /> <b>No timezone yet.</b> Until there is one, a session is
-                  set in the zone of whoever schedules it, and “Monday” can mean two different days
-                  to two people.
+                  <Icon name="warning" /> <b>No time zone yet.</b> Until there is one, a session is
+                  set in the zone of whoever schedules it, and “Monday” can mean 2 different days
+                  to 2 people.
                 </>
               )
             }
@@ -710,7 +708,7 @@ function GeneralForm({ campaignId, campaign }) {
               inputMode="numeric"
               value={form.quorum}
               onChange={(e) => set({ quorum: e.target.value })}
-              hint="Below this, the session is marked at risk. Leave it blank and nothing is ever marked."
+              hint="Below this, Quest Board marks the session at risk. Leave it blank and Quest Board never marks one."
             />
             <Field
               label="Close a time vote after"
@@ -744,18 +742,18 @@ function GeneralForm({ campaignId, campaign }) {
 
           {save.failed && (
             <InlineError>
-              Not saved — the server did not answer. Your changes are still here; try again.
+              Quest Board couldn’t save the settings: the server didn’t answer. Your changes are still here. Try again.
             </InlineError>
           )}
           {save.status === "done" && !dirty && (
-            <Banner kind="quiet" title="Saved">
+            <Banner kind="quiet" title="Quest Board saved the settings">
               Members read this on This week.
             </Banner>
           )}
 
           <FormActions>
             <Button type="submit" variant="primary" busy={save.busy}>
-              {save.busy ? "Saving…" : "Save"}
+              {save.busy ? "Saving…" : "Save settings"}
             </Button>
             <Button disabled={save.busy} onClick={() => setForm(start)}>
               Cancel

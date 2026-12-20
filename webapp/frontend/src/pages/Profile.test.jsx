@@ -203,7 +203,7 @@ describe("Profile", () => {
     await open("/profile?linked=discord");
 
     expect(await screen.findByText("Discord linked")).toBeInTheDocument();
-    expect(screen.getByText("The bot knows it is you now.")).toBeInTheDocument();
+    expect(screen.getByText("The bot knows it’s you now.")).toBeInTheDocument();
   });
 });
 
@@ -234,7 +234,7 @@ describe("You", () => {
     await user.click(within(section).getByRole("button", { name: "they/them" }));
     expect(within(section).getByLabelText("Pronouns")).toHaveValue("they/them");
 
-    await user.click(within(section).getByRole("button", { name: "Save" }));
+    await user.click(within(section).getByRole("button", { name: "Save profile" }));
     await waitFor(() =>
       expect(api.updateMe).toHaveBeenCalledWith(
         expect.objectContaining({ pronouns: "they/them" }),
@@ -250,9 +250,9 @@ describe("You", () => {
 
     const section = document.getElementById("p-you");
     const zone = within(section).getByLabelText("Time zone");
-    expect(zone.options[0].text).toMatch(/^My browser's — /);
+    expect(zone.options[0].text).toMatch(/^My browser’s: /);
 
-    await user.click(within(section).getByRole("button", { name: "Save" }));
+    await user.click(within(section).getByRole("button", { name: "Save profile" }));
     await waitFor(() =>
       expect(api.updateMe).toHaveBeenCalledWith(expect.objectContaining({ timezone: null })),
     );
@@ -281,10 +281,10 @@ describe("You", () => {
     const name = within(section).getByLabelText("Display name");
     await user.clear(name);
     await user.type(name, "Dana W");
-    await user.click(within(section).getByRole("button", { name: "Save" }));
+    await user.click(within(section).getByRole("button", { name: "Save profile" }));
 
     expect(
-      await within(section).findByText(/Not saved: the server did not answer/),
+      await within(section).findByText(/Quest Board didn’t answer, so it didn’t save/),
     ).toBeInTheDocument();
     expect(within(section).getByText(/Your changes are still here/)).toBeInTheDocument();
     expect(name).toHaveValue("Dana W");
@@ -329,9 +329,9 @@ describe("When you can play", () => {
     const section = document.getElementById("p-when");
     await user.type(within(section).getByLabelText("From"), "2026-10-19");
     await user.type(within(section).getByLabelText("Until"), "2026-10-11");
-    await user.click(within(section).getByRole("button", { name: "Add" }));
+    await user.click(within(section).getByRole("button", { name: "Add dates" }));
 
-    expect(await within(section).findByText("Until is before From.")).toBeInTheDocument();
+    expect(await within(section).findByText("The Until date is before the From date. Choose a later Until date.")).toBeInTheDocument();
     expect(api.createMyAbsence).not.toHaveBeenCalled();
   });
 
@@ -349,7 +349,7 @@ describe("When you can play", () => {
     await user.type(within(section).getByLabelText("From"), "2026-10-11");
     await user.type(within(section).getByLabelText("Until"), "2026-10-19");
     await user.type(within(section).getByLabelText("A note"), "Lisbon");
-    await user.click(within(section).getByRole("button", { name: "Add" }));
+    await user.click(within(section).getByRole("button", { name: "Add dates" }));
 
     expect(await within(section).findByText("2026-10-11 – 2026-10-19")).toBeInTheDocument();
     expect(within(section).getByText("Lisbon")).toBeInTheDocument();
@@ -382,7 +382,7 @@ describe("Connected accounts", () => {
     expect(await within(section).findByText("not verified yet")).toBeInTheDocument();
     expect(within(section).getByText("184552903117440512")).toBeInTheDocument();
     expect(
-      within(section).getByText(/Bot features stay off until the bot has confirmed it is you/),
+      within(section).getByText(/Bot features stay off until the bot has confirmed it’s you/),
     ).toBeInTheDocument();
     expect(within(section).getByRole("button", { name: "Unlink Discord" })).toBeInTheDocument();
   });
@@ -411,9 +411,9 @@ describe("Connected accounts", () => {
 
     const section = document.getElementById("p-accounts");
     await user.type(within(section).getByLabelText("Your user ID there"), "dana:amberwake");
-    await user.click(within(section).getByRole("button", { name: "Link" }));
+    await user.click(within(section).getByRole("button", { name: "Link account" }));
 
-    expect(await within(section).findByText("That is not a Matrix ID.")).toBeInTheDocument();
+    expect(await within(section).findByText("That isn’t a Matrix ID.")).toBeInTheDocument();
     expect(api.addPlatformLink).not.toHaveBeenCalled();
   });
 
@@ -433,7 +433,7 @@ describe("Connected accounts", () => {
       within(section).getByLabelText("Your user ID there"),
       "@dana:amberwake.chat",
     );
-    await user.click(within(section).getByRole("button", { name: "Link" }));
+    await user.click(within(section).getByRole("button", { name: "Link account" }));
 
     await waitFor(() =>
       expect(api.addPlatformLink).toHaveBeenCalledWith("matrix", "@dana:amberwake.chat"),
@@ -500,7 +500,7 @@ describe("Calendar", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Make a new link" }));
 
-    expect(await within(section).findByText("A new link could not be made.")).toBeInTheDocument();
+    expect(await within(section).findByText("Quest Board couldn’t make a new link.")).toBeInTheDocument();
     expect(within(section).getByText(/The old one still works/)).toBeInTheDocument();
   });
 
@@ -556,15 +556,15 @@ describe("Your data and leaving", () => {
     );
     const dialog = await screen.findByRole("dialog");
     expect(
-      within(dialog).getByText("This takes you out of both your campaigns and cannot be undone."),
+      within(dialog).getByText("This takes you out of both your campaigns and can’t be undone."),
     ).toBeInTheDocument();
 
-    const confirm = within(dialog).getByRole("button", { name: "Delete permanently" });
+    const confirm = within(dialog).getByRole("button", { name: "Delete my account" });
     await user.click(confirm);
     expect(api.deleteMe).not.toHaveBeenCalled();
 
     await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
-    await user.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+    await user.click(within(dialog).getByRole("button", { name: "Delete my account" }));
     await waitFor(() => expect(api.deleteMe).toHaveBeenCalledOnce());
     // The session is ended by a POST (#1163), not by navigating to a GET.
     await waitFor(() => expect(api.signOutAndLeave).toHaveBeenCalledOnce());
@@ -582,7 +582,7 @@ describe("Your data and leaving", () => {
     await user.click(await screen.findByRole("button", { name: "Delete my account…" }));
     let dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
-    await user.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+    await user.click(within(dialog).getByRole("button", { name: "Delete my account" }));
 
     dialog = await screen.findByRole("dialog");
     expect(
@@ -590,7 +590,7 @@ describe("Your data and leaving", () => {
     ).toBeInTheDocument();
     expect(within(dialog).getByText("Settings › Ownership")).toBeInTheDocument();
     expect(
-      within(dialog).getByRole("link", { name: "Go there — The Amberwake Accord" }),
+      within(dialog).getByRole("link", { name: "Go to The Amberwake Accord" }),
     ).toHaveAttribute("href", "/campaigns/c1");
     expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
@@ -603,10 +603,10 @@ describe("Your data and leaving", () => {
     await user.click(await screen.findByRole("button", { name: "Delete my account…" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
-    await user.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+    await user.click(within(dialog).getByRole("button", { name: "Delete my account" }));
 
     expect(
-      await within(dialog).findByText("Your account was not deleted"),
+      await within(dialog).findByText("Quest Board couldn’t delete your account"),
     ).toBeInTheDocument();
     expect(
       within(dialog).getByText("Something went wrong on our side. Nothing has changed."),

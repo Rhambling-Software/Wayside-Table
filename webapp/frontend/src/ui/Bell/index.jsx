@@ -237,7 +237,7 @@ export function Bell({
       <div className="notes__state">
         <Banner
           kind="warn"
-          title="Your notifications did not load."
+          title="Quest Board couldn’t load your notifications."
           actions={
             <Button size="sm" onClick={onRetry}>
               Try again
@@ -264,7 +264,7 @@ export function Bell({
         </ul>
         {onMore && (
           <div className="notes__more">
-            {moreError && <InlineError>The older notifications could not be loaded.</InlineError>}
+            {moreError && <InlineError>Quest Board couldn’t load the older notifications. Select Show older to try again.</InlineError>}
             <Button size="sm" busy={moreBusy} onClick={showOlder}>
               {moreBusy ? "Loading…" : "Show older"}
             </Button>

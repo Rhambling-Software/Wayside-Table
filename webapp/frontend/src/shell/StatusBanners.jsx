@@ -50,23 +50,23 @@ export function StatusBanners({ className, pathname, liveSessionId }) {
   return (
     <div className={className}>
       {!online && (
-        <Banner kind="warn" title="You are offline">
-          Nothing can load or be saved until you&rsquo;re back. What you see was already on
+        <Banner kind="warn" title="You’re offline">
+          Quest Board can’t load or save anything until you’re back online. What you see was already on
           screen.
         </Banner>
       )}
-      {justUpdated && <Banner kind="quiet" title="Quest Board was updated." />}
+      {justUpdated && <Banner kind="quiet" title="Quest Board was updated" />}
       {showBanner && (
         <Banner
           kind="quiet"
           title="Quest Board has been updated"
           actions={
             <Button size="sm" onClick={reload}>
-              Reload
+              Reload the page
             </Button>
           }
         >
-          Reload to use the new version. Nothing you have typed is lost.
+          Reload to use the new version. Nothing you’ve typed is lost.
         </Banner>
       )}
     </div>

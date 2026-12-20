@@ -124,8 +124,6 @@ import { plainError } from "../utils/plainError.js";
 
 /* ── Saying it in words ───────────────────────────────────────────────────── */
 
-const WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-const say = (n) => WORDS[n - 1] ?? String(n);
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
@@ -138,14 +136,14 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
  */
 export function leadFor({ total, playing, past, alone }) {
   if (alone) {
-    return "Just you so far. Invite the people you play with, or add someone with an account.";
+    return "Only you so far. Invite the people you play with, or add someone with an account.";
   }
-  const parts = [`${cap(say(total))} ${total === 1 ? "person" : "people"}`];
-  if (playing > 0) parts.push(`${say(playing)} of them playing a character`);
+  const parts = [`${total} ${total === 1 ? "person" : "people"}`];
+  if (playing > 0) parts.push(`${playing} of them playing a character`);
   else parts.push("none of them playing a character yet");
   if (past > 0) {
     parts.push(
-      `and ${say(past)} character${past === 1 ? "" : "s"} ${past === 1 ? "who is" : "who are"} no longer played`,
+      `and ${past} character${past === 1 ? "" : "s"} ${past === 1 ? "who is" : "who are"} no longer played`,
     );
   }
   return `${parts.join(", ")}.`;
@@ -228,7 +226,7 @@ const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
  */
 export function eraseReach(name, counted) {
   if (!counted) {
-    return "It cannot be undone, and it runs across every session this campaign has recorded.";
+    return "It can’t be undone, and it runs across every session this campaign has recorded.";
   }
   const { recordings = 0, transcripts = 0, quotes = 0 } = counted;
   const parts = [];
@@ -241,13 +239,13 @@ export function eraseReach(name, counted) {
     return `Nothing this campaign still holds has ${name} in it: no recording of their voice, no line in a transcript and no quote.`;
   }
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
-  return `It cannot be undone: it takes ${list}.`;
+  return `It can’t be undone: it takes ${list}.`;
 }
 
 /** The scope line under an empty search box (D56, `IS-382`). */
 export function scopeLine(scope) {
   return scope === "played_with"
-    ? "Finds people you have played with in another campaign. Anyone else joins with a link."
+    ? "Finds people you’ve played with in another campaign. Anyone else joins with a link."
     : "Finds anyone with an account on this server.";
 }
 
@@ -299,7 +297,7 @@ function InviteLink({ campaignId, approval, compact = false }) {
 
   if (invites === null) {
     return load.failed ? (
-      <InlineError onRetry={load.retry}>The invite links could not be read.</InlineError>
+      <InlineError onRetry={load.retry}>Quest Board couldn’t load the invite links.</InlineError>
     ) : (
       <Busy>Fetching the invite links…</Busy>
     );
@@ -320,7 +318,7 @@ function InviteLink({ campaignId, approval, compact = false }) {
         </span>
       ) : (
         <Button variant="primary" size="sm" busy={copy.busy} onClick={() => copy.run(url)}>
-          Copy
+          Copy link
         </Button>
       )}
     </div>
@@ -335,7 +333,7 @@ function InviteLink({ campaignId, approval, compact = false }) {
       <>
         {link}
         {copy.failed && <InlineError>Select the link above and copy it yourself.</InlineError>}
-        {make.failed && <InlineError onRetry={make.retry}>The link was not made.</InlineError>}
+        {make.failed && <InlineError onRetry={make.retry}>Quest Board couldn’t make the link.</InlineError>}
       </>
     );
   }
@@ -361,7 +359,7 @@ function InviteLink({ campaignId, approval, compact = false }) {
           : "Anyone with it joins straight away."}
       </p>
       {copy.failed && <InlineError>Select the link above and copy it yourself.</InlineError>}
-      {make.failed && <InlineError onRetry={make.retry}>The link was not made.</InlineError>}
+      {make.failed && <InlineError onRetry={make.retry}>Quest Board couldn’t make the link.</InlineError>}
       {url && (
         <div className="row-wrap">
           <Button size="sm" busy={make.busy} onClick={() => make.run()}>
@@ -434,7 +432,7 @@ function FindSomeone({ campaignId, label, hint, addLabel, onPick, busyFor, empty
       {key !== null && !answered && <p className="faint qb-mem__flat">Looking…</p>}
       {failed && (
         <InlineError onRetry={() => setAttempt((n) => n + 1)}>
-          The search did not answer.
+          The search didn’t answer.
         </InlineError>
       )}
       {results.length > 0 && (
@@ -475,9 +473,9 @@ const FOUNDRY_PREFIX = "Foundry:";
 const FOUNDRY_NOT_IN_WORLD = "Foundry: not in the world now";
 const FOUNDRY_BLOCK_TITLE = "Foundry characters";
 const FOUNDRY_NOT_REFRESHED = "not refreshed yet";
-const FOUNDRY_REFRESH = "Refresh";
-const FOUNDRY_ASKED = "Asked the world for its characters.";
-const FOUNDRY_REFRESH_FAILED = "The world could not be asked.";
+const FOUNDRY_REFRESH = "Refresh characters";
+const FOUNDRY_ASKED = "Quest Board asked the Foundry world for its characters.";
+const FOUNDRY_REFRESH_FAILED = "Quest Board couldn’t ask the Foundry world.";
 const FOUNDRY_LINK_TO = "Link to…";
 const FOUNDRY_LINK = "Link";
 const FOUNDRY_CHANGE = "Change";
@@ -485,7 +483,7 @@ const FOUNDRY_UNLINK = "Unlink";
 const FOUNDRY_CANCEL = "Cancel";
 const FOUNDRY_PICK_CHARACTER = "Choose a character";
 const FOUNDRY_PICK_ACTOR = "Choose a Foundry character";
-const FOUNDRY_LINK_FAILED = "The link was not changed.";
+const FOUNDRY_LINK_FAILED = "Quest Board couldn’t change the link.";
 /** "1 Foundry character isn't linked:" / "2 Foundry characters aren't linked:" */
 export const unlinkedLine = (n) =>
   n === 1 ? "1 Foundry character isn’t linked:" : `${n} Foundry characters aren’t linked:`;
@@ -494,7 +492,7 @@ export const FOUNDRY_USERS_TITLE = "Foundry users";
 export const FOUNDRY_USER_NOT_LINKED = "not linked to a member";
 export const FOUNDRY_USER_GM = "GM";
 export const FOUNDRY_PICK_MEMBER = "Choose a member";
-export const FOUNDRY_USER_LINK_FAILED = "The Foundry user was not linked.";
+export const FOUNDRY_USER_LINK_FAILED = "Quest Board couldn’t link the Foundry user.";
 /** How long to wait before asking again after a refresh was accepted. */
 const FOUNDRY_REFETCH_MS = 3000;
 export const FOUNDRY_NO_CHARACTERS =
@@ -614,7 +612,7 @@ function CharacterLine({ character, several, canEdit, onEdit, onPlay, playing, s
           )}
           {canEdit && (
             <Button size="sm" variant="ghost" onClick={onEdit}>
-              Edit
+              Edit character
             </Button>
           )}
         </span>
@@ -701,7 +699,7 @@ function CharacterForm({ fields, setFields, entries, own, whose, existing, save,
                 <option value="">Match or create one from the name</option>
                 {entries.map((entry) => (
                   <option key={entry.id} value={entry.id}>
-                    {entry.title} — player character
+                    {entry.title}, player character
                   </option>
                 ))}
               </Select>
@@ -711,10 +709,10 @@ function CharacterForm({ fields, setFields, entries, own, whose, existing, save,
             </>
           )
         )}
-        {save.failed && <InlineError>{plainError(save.error, "It did not save.")}</InlineError>}
+        {save.failed && <InlineError>{plainError(save.error, "Quest Board couldn’t save the character.")}</InlineError>}
         <FormActions>
           <Button type="submit" variant="primary" busy={save.busy}>
-            {save.busy ? "Saving…" : "Save"}
+            {save.busy ? "Saving…" : "Save character"}
           </Button>
           <Button variant="ghost" onClick={onCancel}>
             Cancel
@@ -839,7 +837,7 @@ export default function Members() {
         );
       },
       role === "gm"
-        ? `${member.display_name} was not made GM`
+        ? `Quest Board couldn’t make ${member.display_name} GM`
         : `${member.display_name} is still GM`,
     );
 
@@ -851,7 +849,7 @@ export default function Members() {
         await removeMember(campaignId, member.user_id);
         patchMembers((list) => list.filter((m) => m.user_id !== member.user_id));
       },
-      `${member.display_name} was not removed`,
+      `Quest Board couldn’t remove ${member.display_name}`,
     );
 
   const answer = (request, approve) =>
@@ -872,8 +870,8 @@ export default function Members() {
         );
       },
       approve
-        ? `${request.display_name} was not approved`
-        : `${request.display_name} was not declined`,
+        ? `Quest Board couldn’t approve ${request.display_name}`
+        : `Quest Board couldn’t decline ${request.display_name}`,
     );
 
   const add = (userId, displayName) =>
@@ -885,7 +883,7 @@ export default function Members() {
         patchMembers((list) => [...list, member]);
         setPanel(null);
       },
-      `${displayName} was not added`,
+      `Quest Board couldn’t add ${displayName}`,
     );
 
   const attach = (stub, userId, displayName) =>
@@ -901,7 +899,7 @@ export default function Members() {
         );
         setAsking(null);
       },
-      `${stub.display_name} was not attached to ${displayName}`,
+      `Quest Board couldn’t attach ${stub.display_name} to ${displayName}`,
     );
 
   const startEdit = (member, character) => {
@@ -986,7 +984,7 @@ export default function Members() {
           ),
         );
       },
-      `${character.name} is not the one being played`,
+      `${character.name} isn’t the one being played`,
     );
 
   const stepDown = useAsync(async () => {
@@ -1354,7 +1352,7 @@ export default function Members() {
             busy={busyOn(member.user_id, "remove")}
             onClick={() => setAsking({ kind: "remove", member })}
           >
-            Remove
+            Remove {member.display_name}
           </Button>,
         );
       }
@@ -1375,7 +1373,7 @@ export default function Members() {
             key="hand"
             size="sm"
             variant="ghost"
-            why={alone ? "Add another member first" : undefined}
+            why={alone ? "Add another member first." : undefined}
             onClick={() => setTransfer(true)}
           >
             Hand over ownership…
@@ -1510,19 +1508,19 @@ export default function Members() {
                   ))}
               </Select>
               <p className="form__hint qb-mem__flat">
-                Owning it means archiving, deleting, handing it on and choosing who is GM. You
+                Owning it means archiving, deleting, handing it on and choosing who’s GM. You
                 stay GM unless the new owner changes that. They have a week to accept; nothing
                 changes until they do.
               </p>
               {offer.failed && (
-                <InlineError>{plainError(offer.error, "The offer was not made.")}</InlineError>
+                <InlineError>{plainError(offer.error, "Quest Board couldn’t make the offer.")}</InlineError>
               )}
               <FormActions>
                 <Button
                   type="submit"
                   variant="primary"
                   busy={offer.busy}
-                  why={!recipient ? "Choose someone first" : undefined}
+                  why={!recipient ? "Choose someone first." : undefined}
                 >
                   {offer.busy ? "Offering…" : "Offer ownership"}
                 </Button>
@@ -1556,7 +1554,7 @@ export default function Members() {
       id: "queued",
       kind: "quiet",
       title: "Erasure queued",
-      desc: `${queued}’s voice is being removed from every recorded session. It carries on if you leave this page.`,
+      desc: `Quest Board is removing ${queued}’s voice from every recorded session. It continues if you leave this page.`,
     });
   }
   if (failure) {
@@ -1577,7 +1575,7 @@ export default function Members() {
       id: "offer",
       kind: "gm",
       icon: "owner",
-      title: `You have offered this campaign to ${data.offer.to_user?.display_name ?? "another member"}`,
+      title: `You’ve offered this campaign to ${data.offer.to_user?.display_name ?? "another member"}`,
       desc: `Waiting for them to accept. The offer expires on ${dateText(data.offer.expires_at)}.`,
       actions: (
         <Button size="sm" busy={cancelOffer.busy} onClick={() => cancelOffer.run()}>
@@ -1636,12 +1634,12 @@ export default function Members() {
         </p>
       )}
 
-      {(load.status === "idle" || load.busy) && <Busy>Reading who is at this table…</Busy>}
+      {(load.status === "idle" || load.busy) && <Busy>Reading who’s at this table…</Busy>}
 
       {load.failed && (
         <Banner
           kind="warn"
-          title="The table could not be read"
+          title="Quest Board couldn’t load who’s at this table"
           actions={
             <Button size="sm" onClick={load.retry}>
               Try again
@@ -1672,7 +1670,7 @@ export default function Members() {
                 busyFor={rowBusy?.what === "add" ? rowBusy.userId : null}
                 onPick={add}
                 empty={(q) =>
-                  `No account found for “${q}”. Send the link instead — an account can be made when it is opened.`
+                  `No account found for “${q}”. Send the link instead: they can make an account when they open it.`
                 }
                 invite={<InviteLink campaignId={campaignId} compact />}
               />
@@ -1697,7 +1695,7 @@ export default function Members() {
                       leading={<PersonDisc initial={initialOf(r.display_name)} />}
                       title={r.display_name}
                       sub={[
-                        r.invite_label ? `Used the link labelled “${r.invite_label}”` : "Used an invite link",
+                        r.invite_label ? `Used the link labeled “${r.invite_label}”` : "Used an invite link",
                         agoText(r.requested_at),
                       ]
                         .filter(Boolean)
@@ -1721,7 +1719,7 @@ export default function Members() {
                   ))}
                 </List>
                 <p className="faint qb-mem__note">
-                  They are not yet approved to view the campaign.
+                  You haven’t approved them to view the campaign yet.
                 </p>
               </Section>
             </SectionBoundary>
@@ -1811,12 +1809,12 @@ export default function Members() {
                           <FindSomeone
                             campaignId={campaignId}
                             label={`Whose account is ${stub.display_name}?`}
-                            hint={`${scopeLine(scope)} Only people who are not at this table yet.`}
+                            hint={`${scopeLine(scope)} Only people who aren’t at this table yet.`}
                             addLabel="Attach"
                             busyFor={rowBusy?.what === "attach" ? rowBusy.userId : null}
                             onPick={(userId, name) => attach(stub, userId, name)}
                             empty={() =>
-                              "Nobody by that name who is not already at this table. They may need an invite first."
+                              "Nobody by that name who isn’t already at this table. They may need an invite first."
                             }
                           />
                           <div className="row-wrap qb-mem__note">
@@ -1845,12 +1843,11 @@ export default function Members() {
                 }
               >
                 <p className="muted qb-mem__wide">
-                  You can leave this campaign at any time. You would need a new invite to come back,
-                  and what you have written stays.
+                  You can leave this campaign at any time. You’d need a new invite to come back, and what you’ve written stays.
                 </p>
                 {leave.failed && (
                   <InlineError onRetry={leave.retry}>
-                    {plainError(leave.error, "You are still in this campaign.")}
+                    {plainError(leave.error, "You’re still in this campaign.")}
                   </InlineError>
                 )}
                 <Button size="sm" onClick={() => setAsking({ kind: "leave" })}>
@@ -1893,7 +1890,7 @@ export default function Members() {
           <>
             <Button onClick={() => setAsking(null)}>Stay GM</Button>
             <Button variant="primary" busy={stepDown.busy} onClick={() => stepDown.run()}>
-              Step down
+              Step down as GM
             </Button>
           </>
         }
@@ -1906,7 +1903,7 @@ export default function Members() {
           stays GM and runs the table. You stay the owner and can make yourself GM again.
         </p>
         {stepDown.failed && (
-          <InlineError>{plainError(stepDown.error, "You are still GM.")}</InlineError>
+          <InlineError>{plainError(stepDown.error, "You’re still GM.")}</InlineError>
         )}
       </Modal>
       )}
@@ -1917,8 +1914,8 @@ export default function Members() {
         onClose={() => setAsking(null)}
         tier="confirm"
         title={`Remove ${asking.member.display_name}?`}
-        consequence="They lose access to this campaign at once, and would need a new invite to come back. What they have written stays."
-        confirmLabel="Remove them"
+        consequence="They lose access to this campaign at once, and they’d need a new invite to come back. What they’ve written stays."
+        confirmLabel={`Remove ${asking.member.display_name}`}
         confirmVariant="danger"
         onConfirm={async () => {
           const member = asking.member;
@@ -1941,7 +1938,7 @@ export default function Members() {
         onConfirm={() => drop.run(asking.member, asking.character)}
       >
         {drop.failed && (
-          <InlineError>{plainError(drop.error, "The character was not deleted.")}</InlineError>
+          <InlineError>{plainError(drop.error, "Quest Board couldn’t delete the character.")}</InlineError>
         )}
       </Modal>
       )}
@@ -1952,7 +1949,7 @@ export default function Members() {
         onClose={() => setAsking(null)}
         tier="confirm"
         title={`Leave “${campaign?.name ?? "this campaign"}”?`}
-        consequence="You would need a new invite to come back. What you have written stays."
+        consequence="You’d need a new invite to come back. What you’ve written stays."
         confirmLabel="Leave the campaign"
         confirmVariant="danger"
         busy={leave.busy}
@@ -1987,7 +1984,7 @@ export default function Members() {
         </p>
         {erase.failed && (
           <InlineError>
-            {plainError(erase.error, "The erasure did not start. Nothing has been changed — try again.")}
+            {plainError(erase.error, "Quest Board couldn’t start the erasure. Nothing has changed. Try again.")}
           </InlineError>
         )}
       </Modal>

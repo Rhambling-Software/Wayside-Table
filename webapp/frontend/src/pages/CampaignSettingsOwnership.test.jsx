@@ -86,7 +86,7 @@ describe("Ownership · as it stands (CA-040)", () => {
     renderPage();
 
     const owned = (await screen.findByText("Owned by")).nextSibling;
-    expect(owned).toHaveTextContent("Dana Whitlock — you");
+    expect(owned).toHaveTextContent("Dana Whitlock (you)");
     await waitFor(() =>
       expect(screen.getByText("Run by").nextSibling).toHaveTextContent("Dana Whitlock (you)"),
     );
@@ -100,7 +100,7 @@ describe("Ownership · as it stands (CA-040)", () => {
     // In a sentence, so underlined rather than set apart by colour alone (#367).
     expect(link).toHaveClass("textlink");
     expect(
-      screen.getByText(/Who runs the table is set beside each person on/),
+      screen.getByText(/You set who runs the table beside each person on/),
     ).toBeInTheDocument();
   });
 
@@ -144,10 +144,10 @@ describe("Ownership · handing it on (CA-030, CA-029)", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/has seven days to accept\. Nothing changes until they do\./),
+      await screen.findByText(/has 7 days to accept\. Nothing changes until they do\./),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Then they can archive it, delete it and hand it on, and you cannot/),
+      screen.getByText(/Then they can archive it, delete it and offer ownership to someone else, and you can’t/),
     ).toBeInTheDocument();
   });
 
@@ -170,12 +170,12 @@ describe("Ownership · handing it on (CA-030, CA-029)", () => {
 
     expect(await screen.findByText("Nobody else is in this campaign yet")).toBeInTheDocument();
     expect(
-      screen.getByText("Add someone to the campaign first. There is nobody to offer it to."),
+      screen.getByText("There’s nobody to offer it to. Add someone to the campaign first."),
     ).toBeInTheDocument();
     const offer = screen.getByRole("button", { name: "Offer ownership" });
     expect(offer).toHaveAttribute("aria-disabled", "true");
     expect(
-      screen.getByText("There is nobody else in this campaign to offer it to."),
+      screen.getByText("There’s nobody else in this campaign to offer it to."),
     ).toBeInTheDocument();
   });
 
@@ -188,7 +188,7 @@ describe("Ownership · handing it on (CA-030, CA-029)", () => {
     await user.click(screen.getByRole("button", { name: "Offer ownership" }));
 
     expect(
-      await screen.findByText("The offer was not made, and you still own the campaign."),
+      await screen.findByText("Quest Board couldn’t make the offer. You still own the campaign."),
     ).toBeInTheDocument();
   });
 });
@@ -204,7 +204,7 @@ describe("Ownership · an offer already out (CA-007)", () => {
     expect(
       await screen.findByText("You have offered the campaign to Priya Raghunathan"),
     ).toBeInTheDocument();
-    expect(screen.getByText(`Nothing changes until they accept. The offer runs out on ${offerExpiry(OFFER_EXPIRES)}.`)).toBeInTheDocument();
+    expect(screen.getByText(`Nothing changes until they accept. The offer expires on ${offerExpiry(OFFER_EXPIRES)}.`)).toBeInTheDocument();
     expect(screen.queryByLabelText("Offer it to")).toBeNull();
   });
 
@@ -224,7 +224,7 @@ describe("Ownership · an offer already out (CA-007)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Cancel the offer" }));
     expect(
-      await screen.findByText("The offer was not cancelled, and it is still out."),
+      await screen.findByText("Quest Board couldn’t cancel the offer. It’s still open."),
     ).toBeInTheDocument();
   });
 });
@@ -235,10 +235,10 @@ describe("Ownership · a slot, on a hosted server (IS-195)", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/On this server a campaign takes one of its owner’s campaign slots/),
+      await screen.findByText(/On this server a campaign takes 1 of its owner’s campaign slots/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/so whoever you choose may be asked to add one before they can accept/),
+      screen.getByText(/Quest Board may ask whoever you choose to add one before they can accept/),
     ).toBeInTheDocument();
   });
 

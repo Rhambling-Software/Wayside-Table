@@ -91,7 +91,7 @@ describe("InvitePanel", () => {
     await user.click(await screen.findByRole("button", { name: "Copy link" }));
 
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/join/ABC123`);
-    expect(await screen.findByText("Copied!")).toBeInTheDocument();
+    expect(await screen.findByText("Link copied")).toBeInTheDocument();
   });
 
   it("survives a browser that refuses the clipboard", async () => {
@@ -119,7 +119,7 @@ describe("InvitePanel", () => {
     expect(within(spent).getByText("Used up")).toBeInTheDocument();
     expect(within(old).getByText("Expired")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Remove link" })).toHaveLength(2);
   });
 
   it("creates a link with a seven-day expiry and unlimited uses by default", async () => {
@@ -128,7 +128,7 @@ describe("InvitePanel", () => {
     invitesApi.createCampaignInvite.mockResolvedValue(invite({ id: "new", code: "NEW999" }));
     render(<InvitePanel campaignId="campaign-1" />);
 
-    await user.click(await screen.findByRole("button", { name: "New invite link" }));
+    await user.click(await screen.findByRole("button", { name: "Create an invite link" }));
     expect(screen.getByRole("combobox", { name: "Expires after" })).toHaveValue("7");
     expect(screen.getByRole("combobox", { name: "Can be used" })).toHaveValue("");
     await user.click(screen.getByRole("button", { name: "Create link" }));
@@ -147,7 +147,7 @@ describe("InvitePanel", () => {
     invitesApi.createCampaignInvite.mockResolvedValue(invite({ id: "new" }));
     render(<InvitePanel campaignId="campaign-1" />);
 
-    await user.click(await screen.findByRole("button", { name: "New invite link" }));
+    await user.click(await screen.findByRole("button", { name: "Create an invite link" }));
     const expiry = screen.getByRole("combobox", { name: "Expires after" });
     const uses = screen.getByRole("combobox", { name: "Can be used" });
     expect(within(expiry).getAllByRole("option").map((o) => o.textContent)).toEqual([
@@ -180,7 +180,7 @@ describe("InvitePanel", () => {
     invitesApi.revokeCampaignInvite.mockResolvedValue(null);
     render(<InvitePanel campaignId="campaign-1" />);
 
-    await user.click(await screen.findByRole("button", { name: "Revoke" }));
+    await user.click(await screen.findByRole("button", { name: "Revoke link" }));
 
     expect(window.confirm).toHaveBeenCalled();
     expect(invitesApi.revokeCampaignInvite).toHaveBeenCalledWith("campaign-1", "invite-1");
@@ -192,7 +192,7 @@ describe("InvitePanel", () => {
     vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<InvitePanel campaignId="campaign-1" />);
 
-    await user.click(await screen.findByRole("button", { name: "Revoke" }));
+    await user.click(await screen.findByRole("button", { name: "Revoke link" }));
 
     expect(invitesApi.revokeCampaignInvite).not.toHaveBeenCalled();
     expect(screen.getByTestId("invite-row")).toBeInTheDocument();

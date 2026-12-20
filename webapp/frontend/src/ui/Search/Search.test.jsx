@@ -132,15 +132,15 @@ describe("Search", () => {
 
   it("waits for a second letter (CA-095)", () => {
     render(<Demo start="t" />);
-    expect(within(panel()).getByText(/One more letter/)).toBeInTheDocument();
+    expect(within(panel()).getByText(/1 more letter/)).toBeInTheDocument();
     expect(within(panel()).queryAllByRole("button")).toHaveLength(0);
-    expect(screen.getByRole("status")).toHaveTextContent("One more letter");
+    expect(screen.getByRole("status")).toHaveTextContent("1 more letter");
   });
 
   it("says when search is not answering, and offers to try again", async () => {
     const onRetry = vi.fn();
     render(<Demo start="tide" results={[]} error onRetry={onRetry} />);
-    expect(within(panel()).getByText("Search is not answering.")).toBeInTheDocument();
+    expect(within(panel()).getByText("Search isn’t answering.")).toBeInTheDocument();
     await userEvent.click(within(panel()).getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalled();
     expect(within(panel()).queryByRole("link", { name: /See all/ })).not.toBeInTheDocument();

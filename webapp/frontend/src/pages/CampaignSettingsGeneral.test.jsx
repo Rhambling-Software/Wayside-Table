@@ -91,8 +91,8 @@ describe("General · what is on the form", () => {
     // Once the registry has answered — until then the control is the line
     // that says the systems are still coming.
     await waitFor(() => expect(screen.getByLabelText("Game system")).toHaveValue(PF2E.id));
-    expect(screen.getByLabelText("What it is about")).toHaveValue(campaign().description);
-    expect(screen.getByLabelText("The campaign’s timezone")).toHaveValue("America/Chicago");
+    expect(screen.getByLabelText("What it’s about")).toHaveValue(campaign().description);
+    expect(screen.getByLabelText("The campaign’s time zone")).toHaveValue("America/Chicago");
     expect(screen.getByLabelText("Fewest players for a session to be worth it")).toHaveValue(4);
     expect(screen.getByLabelText("Close a time vote after")).toHaveValue(null);
   });
@@ -101,7 +101,7 @@ describe("General · what is on the form", () => {
     renderPage();
     expect(
       await screen.findByText(
-        /Linked to the rules registry, so stat blocks and conditions can be looked up at the table\./,
+        /Linked to the rules registry, so you can look up stat blocks and conditions at the table\./,
       ),
     ).toBeInTheDocument();
   });
@@ -109,7 +109,7 @@ describe("General · what is on the form", () => {
   it("says the zone is the table's, not yours (CA-059, D17)", async () => {
     renderPage();
     expect(
-      await screen.findByText(/Session times are set in this timezone, and are converted to the user’s timezone\./),
+      await screen.findByText(/Session times are set in this time zone\. Quest Board shows each person the time in their own time zone\./),
     ).toBeInTheDocument();
   });
 
@@ -117,11 +117,11 @@ describe("General · what is on the form", () => {
     api.fetchCampaign.mockResolvedValue(campaign({ timezone: null }));
     renderPage();
 
-    expect(await screen.findByText("No timezone yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No time zone yet.")).toBeInTheDocument();
     expect(
       screen.getByText(/a session is set in the zone of whoever schedules it/),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("The campaign’s timezone")).toHaveValue("");
+    expect(screen.getByLabelText("The campaign’s time zone")).toHaveValue("");
   });
 
   it("names each reminder and offers the next one (CA-060)", async () => {
@@ -168,7 +168,7 @@ describe("General · the game, in each of its states (CA-052, CA-216, CA-217)", 
 
     expect(
       await screen.findByText(
-        "The rules registry has no systems yet, so this is plain text. It can be linked later.",
+        "The rules registry has no systems yet, so this is plain text. You can link it later.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Game system")).toHaveValue("Pathfinder 2e");
@@ -192,7 +192,7 @@ describe("General · the registry-match nudge (CA-018)", () => {
 
     expect(await screen.findByText("This looks like Pathfinder 2e.")).toBeInTheDocument();
     expect(
-      screen.getByText(/lets anything written for another system be converted\./),
+      screen.getByText(/and convert anything written for another system\./),
     ).toBeInTheDocument();
   });
 
@@ -203,11 +203,11 @@ describe("General · the registry-match nudge (CA-018)", () => {
     );
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Link it" }));
+    await user.click(await screen.findByRole("button", { name: "Link system" }));
     expect(screen.getByLabelText("Game system")).toHaveValue(PF2E.id);
     expect(api.updateCampaign).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() =>
       expect(api.updateCampaign).toHaveBeenCalledWith(
         CAMPAIGN,
@@ -223,7 +223,7 @@ describe("General · the registry-match nudge (CA-018)", () => {
     );
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "No thanks" }));
+    await user.click(await screen.findByRole("button", { name: "Don’t link" }));
     expect(screen.queryByText("This looks like Pathfinder 2e.")).toBeNull();
     expect(localStorage.getItem(`qb:gameSystemNudgeDismissed:${CAMPAIGN}`)).toBe("1");
   });
@@ -231,7 +231,7 @@ describe("General · the registry-match nudge (CA-018)", () => {
   it("is not offered for a campaign that already links one", async () => {
     renderPage();
     await screen.findByLabelText(/^Name/);
-    expect(screen.queryByRole("button", { name: "Link it" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Link system" })).toBeNull();
   });
 });
 
@@ -249,11 +249,11 @@ describe("General · how characters level (IS-461, D204)", () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole("radio", { name: /Levels by milestone/ }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() =>
       expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ advancement: "milestone" })),
     );
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board saved the settings")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Levels by milestone/ })).toBeChecked();
   });
 
@@ -288,18 +288,18 @@ describe("General · which D&D rules a 5e game uses (D371)", () => {
     api.updateCampaign.mockImplementation(async (_id, body) => fiveE(body));
     renderPage();
     await user.click(await screen.findByRole("radio", { name: /2014 rules/ }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() =>
       expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ dnd5e_rules: "2014" })),
     );
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board saved the settings")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /2014 rules/ })).toBeChecked();
   });
 
   it("doesn't send it for another system", async () => {
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await user.click(await screen.findByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(api.updateCampaign.mock.calls[0][1]).not.toHaveProperty("dnd5e_rules");
   });
@@ -338,12 +338,12 @@ describe("General · the nudge to people who haven’t answered (D303)", () => {
       screen.getByLabelText("Nudge people who haven’t answered · unit"),
       "hours",
     );
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalledTimes(1));
     expect(api.updateCampaign.mock.calls[0][1].rsvp_nudge_minutes).toBe(720);
 
     await user.click(screen.getByRole("button", { name: "Turn off the nudge" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalledTimes(2));
     expect(api.updateCampaign.mock.calls[1][1].rsvp_nudge_minutes).toBeNull();
   });
@@ -358,7 +358,7 @@ describe("General · saving (CA-075)", () => {
     await user.clear(name);
     await user.type(name, "The Amberwake Accord, second season");
     await user.type(screen.getByLabelText("Close a time vote after"), "48");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     const [id, body] = api.updateCampaign.mock.calls[0];
@@ -392,12 +392,12 @@ describe("General · saving (CA-075)", () => {
     );
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await user.click(await screen.findByRole("button", { name: "Save settings" }));
     const busy = await screen.findByRole("button", { name: /Saving…/ });
     expect(busy).toHaveAttribute("aria-busy", "true");
 
     release();
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board saved the settings")).toBeInTheDocument();
   });
 
   it("says it was not saved, and that the changes are still here", async () => {
@@ -407,11 +407,11 @@ describe("General · saving (CA-075)", () => {
 
     const name = await screen.findByLabelText(/^Name/);
     await user.type(name, "!");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
 
     expect(
       await screen.findByText(
-        "Not saved — the server did not answer. Your changes are still here; try again.",
+        "Quest Board couldn’t save the settings: the server didn’t answer. Your changes are still here. Try again.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/^Name/)).toHaveValue("The Amberwake Accord!");
@@ -444,7 +444,7 @@ describe("General · written for another system (CA-099, CA-100, CA-101)", () =>
     renderPage();
 
     expect(
-      await screen.findByText(/6 articles carry stat blocks from a system this campaign is not using\./),
+      await screen.findByText(/6 articles carry stat blocks from a system this campaign isn’t using\./),
     ).toBeInTheDocument();
     expect(screen.getByText("Odile Marsh")).toBeInTheDocument();
     expect(screen.queryByText("Kettlebridge weighbridge")).toBeNull();
@@ -464,7 +464,7 @@ describe("General · written for another system (CA-099, CA-100, CA-101)", () =>
     api.fetchConvertStatsQueue.mockRejectedValue(broke());
     renderPage();
 
-    const banner = (await screen.findByText("The list would not load")).closest(".banner");
+    const banner = (await screen.findByText("Quest Board couldn’t load the list")).closest(".banner");
     expect(banner).toHaveTextContent("Nothing has changed, and anything already converting carries on.");
     expect(within(banner).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
@@ -506,7 +506,7 @@ describe("General · the line of the night (#1191)", () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole("radio", { name: /Voted by the table/ }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() =>
       expect(api.updateCampaign).toHaveBeenCalledWith(
         CAMPAIGN,
@@ -542,7 +542,7 @@ describe("General · optional rules (#1513)", () => {
     const toggle = await screen.findByRole("switch", { name: "Human Believability Score (disguise)" });
     expect(toggle).toHaveAttribute("aria-checked", "false");
     await user.click(toggle);
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() =>
       expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ sheet_options: { disguise: true } })),
     );
@@ -551,7 +551,7 @@ describe("General · optional rules (#1513)", () => {
   it("offers none for a game whose sheet has none, and sends none", async () => {
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Save" }));
+    await user.click(await screen.findByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(screen.queryByRole("group", { name: "Optional rules" })).not.toBeInTheDocument();
     expect(api.updateCampaign.mock.calls[0][1]).not.toHaveProperty("sheet_options");

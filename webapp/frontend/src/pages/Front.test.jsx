@@ -75,7 +75,7 @@ describe("running since", () => {
   });
 });
 
-describe("the front door", () => {
+describe("the front page", () => {
   it("names itself in the tab (#796)", () => {
     renderFront();
     expect(document.title).toBe("Quest Board");
@@ -158,7 +158,7 @@ describe("the front door", () => {
     renderFront();
 
     const here = await screen.findByRole("region", { name: "On this server" });
-    expect(here).toHaveTextContent("The first campaign has not started yet.");
+    expect(here).toHaveTextContent("The first campaign hasn’t started yet.");
     expect(here).not.toHaveTextContent("campaigns running");
   });
 
@@ -196,7 +196,7 @@ describe("the front door", () => {
 
     const who = await screen.findByRole("region", { name: "This server" });
     expect(who).toHaveTextContent("Amberwake is run by Dana, for a few groups of friends.");
-    expect(who).toHaveTextContent("Whoever runs it has not said how to reach them yet.");
+    expect(who).toHaveTextContent("Whoever runs it hasn’t said how to reach them yet.");
     expect(who).not.toHaveTextContent("Run privately");
   });
 
@@ -226,7 +226,7 @@ describe("the front door", () => {
     renderFront();
 
     const who = await screen.findByRole("region", { name: "This server" });
-    expect(who).toHaveTextContent("Run privately. Whoever runs it has not said how to reach them yet.");
+    expect(who).toHaveTextContent("Run privately. Whoever runs it hasn’t said how to reach them yet.");
     expect(who).toHaveTextContent("Quest Board itself is free software.");
   });
 
