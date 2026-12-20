@@ -242,7 +242,7 @@ describe("the GM's slate", () => {
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove the time" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/was not removed/);
+    expect(alert).toHaveTextContent(/couldn’t remove/);
     expect(alert).toHaveTextContent("Nothing in the vote changed.");
     sessionsApi.removeTimeslot.mockResolvedValue(null);
     await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));

@@ -74,7 +74,7 @@ describe("one approval (D95)", () => {
       "Players are no longer asked whether it looks right.",
     ]);
     expect(q.confirm).toBe("Approve session");
-    expect(approvalQuestion(reviewSession({ audio_bin_days: 14 })).lines[0]).toContain("restored for 14 days");
+    expect(approvalQuestion(reviewSession({ audio_bin_days: 14 })).lines[0]).toContain("restore it for 14 days");
   });
 });
 
@@ -110,7 +110,7 @@ describe("saved corrections (D31, D104)", () => {
     expect(w.body).toBe(
       "Saved as you made them. They’ll still be here if you close this. Nothing changes in the summary until you rewrite it.",
     );
-    expect(w.discard).toBe("Discard the three");
+    expect(w.discard).toBe("Discard the 3");
   });
 
   it("say when, and who, for a set found on arrival", () => {
@@ -153,7 +153,7 @@ describe("versions (D51)", () => {
       "Put back by you",
     );
     expect(versionWhat({ source: "rewrite", correction_count: 0 }, "u-dana")).toBe("Rewritten from the events");
-    expect(versionWhat({ source: "legacy" }, "u-dana")).toBe("From before Quest Board kept versions");
+    expect(versionWhat({ source: "legacy" }, "u-dana")).toBe("From before versions were kept");
   });
 
   it("are named in the question that puts one back", () => {

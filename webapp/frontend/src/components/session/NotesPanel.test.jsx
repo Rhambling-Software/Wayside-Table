@@ -155,7 +155,7 @@ describe("a player", () => {
     expect(alert).toHaveTextContent("Marcus saved this note while you were writing");
     // His, from Marcus's own pronouns.
     expect(alert).toHaveTextContent(
-      "What you have typed is still here and has not been sent. Read his version first, then decide — loading it will replace what is in the box.",
+      "What you’ve typed is still here and hasn’t been sent. Read his version first, then decide. Loading it replaces what’s in the box.",
     );
     expect(box()).toHaveValue("My own words.");
 

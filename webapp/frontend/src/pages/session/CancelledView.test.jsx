@@ -244,7 +244,7 @@ describe("the notes from it", () => {
     await within(dialog).findByText("Session 14 has no table note yet.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Move the notes" }));
     expect(
-      await within(dialog).findByText(/The notes did not move. Nothing was changed/),
+      await within(dialog).findByText(/Quest Board couldn’t move the notes. Nothing changed/),
     ).toBeInTheDocument();
   });
 

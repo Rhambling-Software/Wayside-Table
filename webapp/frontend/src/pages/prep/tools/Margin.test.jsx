@@ -656,7 +656,7 @@ describe("reading a result before inserting it (#1020, IS-472)", () => {
     await userEvent.type(within(drawer).getByRole("searchbox", { name: "Search the wiki" }), "odile");
     await userEvent.click(await within(drawer).findByRole("button", { name: "Preview Odile Marsh" }));
     const preview = within(drawer).getByRole("region", { name: "From the wiki" });
-    expect(await within(preview).findByText("This would not load")).toBeInTheDocument();
+    expect(await within(preview).findByText("This wouldn’t load")).toBeInTheDocument();
     expect(within(preview).getByText("Nothing in the sheet changed.")).toBeInTheDocument();
     await userEvent.click(within(preview).getByRole("button", { name: "Back to results" }));
     expect(within(drawer).getByRole("button", { name: "Preview Odile Marsh" })).toHaveFocus();

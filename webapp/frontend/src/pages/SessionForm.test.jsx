@@ -373,7 +373,7 @@ describe("the session form · which clock these times are on", () => {
     // It falls back to the reader's device, and says that is what it is doing:
     // without a campaign zone the form cannot mean anything by "8 PM".
     expect(await screen.findByText(/The campaign has no time zone yet/)).toHaveTextContent(
-      "your device’s timezone, America/Chicago — The campaign has no time zone yet",
+      "your device’s time zone, America/Chicago. The campaign has no time zone yet.",
     );
     expect(screen.getByRole("link", { name: "Set the campaign’s time zone" })).toHaveAttribute(
       "href",
@@ -516,7 +516,7 @@ describe("the session form · making a series", () => {
 
     expect(screen.queryByLabelText(/What it’s about/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Title template")).toBeInTheDocument();
-    expect(screen.getByText(/^Every session it makes is called this\. Without one, each is called by its number, like Session 16\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/^The series gives every session it makes this title\. Without one, Quest Board names each by its number, like Session 16\.$/)).toBeInTheDocument();
   });
 
   it("offers the three cadences, the day, the length and the three ways of ending", async () => {

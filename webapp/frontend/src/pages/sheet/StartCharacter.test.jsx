@@ -161,12 +161,12 @@ describe("opening a character being started", () => {
     expect(await screen.findByText(/already finished/)).toBeInTheDocument();
   });
 
-  it("offers Try again when it wouldn’t load, and loads on the second go", async () => {
+  it("offers Try again when it would not load, and loads on the second go", async () => {
     const built = pf2e({ data: PF2E_READY, at: 4 });
     serve(built);
     sheets.fetchCreation.mockRejectedValueOnce(Object.assign(new Error("boom"), { status: 500 }));
     open();
-    expect(await screen.findByText("The character wouldn’t load")).toBeInTheDocument();
+    expect(await screen.findByText("The character would not load")).toBeInTheDocument();
     sheets.fetchCreation.mockImplementation(async () => ({ sheet: built.sheet, steps: [] }));
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Attributes" })).toBeInTheDocument();

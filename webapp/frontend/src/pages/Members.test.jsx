@@ -1419,7 +1419,7 @@ describe("the words this page computes", () => {
 
   it("measures a wait against a given now, never the clock", () => {
     expect(agoText(ago(30_000), NOW)).toBe("just now");
-    expect(agoText(ago(90_000), NOW)).toBe("1 minute ago");
+    expect(agoText(ago(90_000), NOW)).toBe("a minute ago");
     expect(agoText(ago(2 * HOUR), NOW)).toBe("2 hours ago");
     expect(agoText(ago(30 * HOUR), NOW)).toBe("yesterday");
     expect(agoText(ago(72 * HOUR), NOW)).toBe("3 days ago");

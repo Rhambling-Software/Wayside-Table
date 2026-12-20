@@ -161,7 +161,7 @@ describe("the draft", () => {
     expect(sheets.draftSheetConversion).toHaveBeenCalledWith("c-1", "e-1");
     expect(sheets.applySheetConversion).not.toHaveBeenCalled();
     expect(
-      screen.getByText("Converting replaces this page's D&D 5e sheet with a PF2e one. The D&D 5e sheet stays in its history, but can't be put back onto the new one."),
+      screen.getByText("Converting replaces this page’s D&D 5e sheet with a PF2e one. The D&D 5e sheet stays in its history, but you can’t put it back onto the new one."),
     ).toBeInTheDocument();
     // How sure, and why where it was not sure.
     expect(screen.getAllByText("a guess", { selector: ".chip" })).toHaveLength(2);

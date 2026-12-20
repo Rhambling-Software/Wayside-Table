@@ -141,7 +141,7 @@ describe("Preview", () => {
     addShelfCard.mockRejectedValue(new Error("boom"));
     renderPreview();
     await userEvent.click(await screen.findByRole("button", { name: /Add to the shelf/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/not added/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn’t add it to the shelf/);
     expect(screen.getByRole("button", { name: /Add to the shelf/ })).toBeInTheDocument();
   });
 
@@ -251,6 +251,6 @@ describe("Add another (D318)", () => {
     addShelfCard.mockRejectedValue(new Error("no"));
     renderPreview({ target: { kind: "rule", id: "ref-gob" }, cards: [GOBLIN] });
     await userEvent.click(screen.getByRole("button", { name: "Add another Goblin" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Quest Board couldn’t add the highlight to the shelf");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Quest Board couldn’t add it to the shelf");
   });
 });

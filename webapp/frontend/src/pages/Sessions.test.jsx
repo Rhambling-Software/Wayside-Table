@@ -528,7 +528,7 @@ describe("Sessions · moving a canceled session's notes", () => {
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Move the notes" }));
 
     expect(
-      await screen.findByText(/The notes did not move\. Nothing was changed — try again\./),
+      await screen.findByText(/Quest Board couldn’t move the notes\. Nothing changed\. Try again\./),
     ).toBeInTheDocument();
   });
 });

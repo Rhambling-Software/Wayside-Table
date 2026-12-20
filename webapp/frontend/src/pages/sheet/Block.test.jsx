@@ -168,7 +168,7 @@ describe("BlockSection (IS-419)", () => {
       "/campaigns/camp1/wiki/entry-odile/sheet",
     );
     expect(screen.getByRole("button", { name: "Put on the shelf" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Export…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export the sheet…" })).toBeInTheDocument();
     expect(screen.getByText("Block: Pathfinder 2e creature (Remaster), definition v1")).toBeInTheDocument();
     expect(screen.getByText("GMs only until shown")).toBeInTheDocument();
     expect(screen.getAllByText("(GMs only)").length).toBeGreaterThan(0);

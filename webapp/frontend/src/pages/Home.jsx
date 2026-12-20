@@ -169,7 +169,7 @@ function NotNow({ item, onGone }) {
   });
   return (
     <Button size="sm" variant="ghost" busy={dismiss.busy} onClick={() => dismiss.run()}>
-      Not now
+      Don’t archive it
     </Button>
   );
 }

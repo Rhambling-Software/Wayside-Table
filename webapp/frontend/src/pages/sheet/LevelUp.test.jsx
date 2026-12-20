@@ -352,11 +352,11 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     expect(sheets.fetchLevelOptions).not.toHaveBeenCalled();
   });
 
-  it("warns, with Try again, when the level wouldn’t load", async () => {
+  it("warns, with Try again, when the level would not load", async () => {
     const user = userEvent.setup();
     sheets.previewLevelUp.mockRejectedValueOnce(refused(500, "Server error"));
     renderAt();
-    expect(await screen.findByText("The level wouldn’t load", {}, WAIT)).toBeInTheDocument();
+    expect(await screen.findByText("The level would not load", {}, WAIT)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Hit points" })).toBeInTheDocument();
   });

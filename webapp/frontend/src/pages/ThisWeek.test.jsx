@@ -531,7 +531,7 @@ describe("This week · answering", () => {
     await user.click(screen.getByRole("button", { name: "Maybe" }));
 
     expect(sessionsApi.setMyRsvp).toHaveBeenCalledWith("s-14", "maybe");
-    expect(await screen.findByText(/Saved — a maybe\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Saved\. You’re a maybe\./)).toBeInTheDocument();
   });
 
   it("says it is saving while it saves", async () => {
@@ -928,7 +928,7 @@ describe("This week · nothing scheduled", () => {
     fresh();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Hide the recap" }));
+    await user.click(await screen.findByRole("button", { name: "Hide the checklist" }));
 
     expect(
       screen.queryByRole("heading", { name: /Setting up this campaign/ }),

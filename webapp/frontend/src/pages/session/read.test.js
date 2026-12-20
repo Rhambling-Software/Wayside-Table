@@ -108,7 +108,7 @@ describe("is it ready? — the nine states", () => {
     });
     expect(s.title).toBe("Quest Board couldn’t transcribe it. The recording is in the trash");
     expect(s.body).toBe(
-      "Quest Board deletes it permanently on Mon, Sep 21, and it is the only copy of what was said. An admin can restore it before then.",
+      "It’s deleted permanently on Mon, Sep 21, and it’s the only copy of what was said. An admin can restore it before then.",
     );
     expect(s.look).toBe("failed");
   });
