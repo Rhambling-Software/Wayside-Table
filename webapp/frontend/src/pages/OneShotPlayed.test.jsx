@@ -52,7 +52,7 @@ describe("one session, approved", () => {
     page({ sessions: [played()], played_by: ["u-1"] });
     expect(screen.getByText("Nix Tallow", { selector: ".list__title" })).toBeInTheDocument();
     expect(screen.queryByText("Ossian Vale", { selector: ".list__title" })).not.toBeInTheDocument();
-    expect(screen.getByText("one at the table")).toBeInTheDocument();
+    expect(screen.getByText("1 at the table")).toBeInTheDocument();
   });
 
   it("offers the GM “Run the one-shot again”, and a player nothing to do", () => {
@@ -92,7 +92,7 @@ describe("several sessions", () => {
     const quotes = screen.getAllByRole("blockquote").map((q) => q.textContent);
     expect(quotes[0]).toContain("Eels.");
     expect(quotes[1]).toContain("It's a filing system.");
-    expect(screen.getByText(/^over two sessions, /)).toBeInTheDocument();
+    expect(screen.getByText(/^over 2 sessions, /)).toBeInTheDocument();
     expect(screen.getByText("Session 1 · The Tide Gate")).toBeInTheDocument();
   });
 });

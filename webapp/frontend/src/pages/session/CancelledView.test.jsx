@@ -87,7 +87,7 @@ beforeEach(() => {
 it("heads it by number and title, says it is cancelled, and when it would have been", async () => {
   renderPage();
   const h1 = await screen.findByRole("heading", { level: 1, name: "A Civil Matter" });
-  expect(h1.parentElement).toHaveTextContent("Cancelled");
+  expect(h1.parentElement).toHaveTextContent("Canceled");
   expect(screen.getByText("Session 9")).toBeInTheDocument();
   expect(screen.getByText(/^Would have been Monday/)).toHaveTextContent(/8:00\s?PM \S+\.$/);
 });
@@ -144,7 +144,7 @@ describe("the notes from it", () => {
   it("offers anyone a way to move them, and only the GM a way back to the calendar", async () => {
     renderPage();
     const notes = await section("The notes from it");
-    expect(notes).toHaveTextContent("Somebody wrote half a page before it was called off.");
+    expect(notes).toHaveTextContent("This session has notes from before it was canceled.");
     expect(
       within(notes).getByRole("button", { name: "Move these notes into another session…" }),
     ).toBeInTheDocument();
@@ -193,7 +193,7 @@ describe("the notes from it", () => {
     expect(
       await within(dialog).findByText("This replaces the table note on Session 14."),
     ).toBeInTheDocument();
-    expect(dialog).toHaveTextContent("It does not add to it.");
+    expect(dialog).toHaveTextContent("It doesn’t add to it.");
 
     await userEvent.clear(box);
     await userEvent.type(box, "The magistrate, and the seal.");
@@ -300,7 +300,7 @@ describe("putting it back on the calendar", () => {
     await userEvent.click(within(notes).getByRole("button", { name: "Put it back on the calendar" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Put it back on the calendar" }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Session 9 was not put back on the calendar");
+    expect(alert).toHaveTextContent("Quest Board couldn’t put Session 9 back on the calendar");
     expect(alert).toHaveTextContent("It’s still canceled, and Quest Board hasn’t told anyone. Try again.");
   });
 });

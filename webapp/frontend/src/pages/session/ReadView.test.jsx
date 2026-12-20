@@ -155,7 +155,7 @@ describe("the head", () => {
     asGm();
     shelfApi.fetchShelf.mockResolvedValue([{ id: "k1" }, { id: "k2" }]);
     renderPage();
-    expect(await screen.findByText(/Two cards from this session are still on the shelf\./)).toBeInTheDocument();
+    expect(await screen.findByText(/2 cards from this session are still on the shelf\./)).toBeInTheDocument();
     expect(shelfApi.fetchShelf).toHaveBeenCalledWith("s-13");
     expect(screen.getByRole("link", { name: /^Sweep the shelf/ })).toHaveAttribute(
       "href",
@@ -258,7 +258,7 @@ describe("what happened", () => {
     const what = await section("What happened");
     expect(within(what).getByText("Still working")).toBeInTheDocument();
     expect(within(what).getByRole("status")).toHaveTextContent("Transcribing and summarizing");
-    expect(within(what).getByText(/usually takes two to five minutes/)).toBeInTheDocument();
+    expect(within(what).getByText(/usually takes 2 to 5 minutes/)).toBeInTheDocument();
     expect(within(what).getByText("You can leave this page.")).toBeInTheDocument();
     expect(within(what).getByText("No summary yet.")).toBeInTheDocument();
     expect(within(what).queryByText(/marked passage flooded/)).not.toBeInTheDocument();
@@ -394,7 +394,7 @@ describe("does this look right?", () => {
     await waitFor(() =>
       expect(within(group).getByRole("button", { name: "Accurate" })).toHaveAttribute("aria-pressed", "true"),
     );
-    expect(await screen.findByText(/Noted\. Dana sees it before approving\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Answer saved\. Dana sees it before approving\./)).toBeInTheDocument();
   });
 
   it("shows the answer already given, and takes it back when it is pressed again", async () => {

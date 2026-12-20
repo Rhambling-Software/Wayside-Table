@@ -221,7 +221,7 @@ describe("at risk", () => {
     sessionsApi.fetchSession.mockResolvedValue(confirmedSession(risky));
     renderPage();
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("At risk: below the four this campaign needs");
+    expect(alert).toHaveTextContent("At risk: below the 4 this campaign needs");
     await waitFor(() =>
       expect(alert).toHaveTextContent(
         "Three have said yes. Nothing has been canceled and nobody has to do anything.",
@@ -392,7 +392,7 @@ describe("previously on", () => {
     const quests = within(prev).getAllByRole("listitem");
     expect(quests[0]).toHaveTextContent("The Tidewatch ledgerOpen");
     expect(quests[1]).toHaveTextContent("Where Sister Quill has beenNew last time");
-    expect(prev).toHaveTextContent("Three cards carried forward from last time.");
+    expect(prev).toHaveTextContent("3 cards carried forward from last time.");
   });
 
   it("hides to its heading, remembered for this session and this reader, and shows again", async () => {
@@ -517,8 +517,8 @@ describe("Manage, for the GM", () => {
       within(screen.getByRole("dialog")).getByRole("button", { name: "Mark as played" }),
     );
     const alerts = await screen.findAllByRole("alert");
-    const failed = alerts.find((a) => a.textContent.includes("was not marked as played"));
-    expect(failed).toHaveTextContent("Session 14 was not marked as played");
+    const failed = alerts.find((a) => a.textContent.includes("couldn’t mark Session 14 as played"));
+    expect(failed).toHaveTextContent("Quest Board couldn’t mark Session 14 as played");
     expect(failed).toHaveTextContent("It’s still confirmed, and nothing changed. Try again.");
   });
 
@@ -543,7 +543,7 @@ describe("Manage, for the GM", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Put it back to a vote" }));
     const dialog = screen.getByRole("dialog", { name: "Put this back to a vote?" });
     // Five answered, Dana among them.
-    expect(dialog).toHaveTextContent("The five answers you already have are deleted");
+    expect(dialog).toHaveTextContent("Quest Board deletes the 5 answers you already have");
     expect(within(dialog).queryByRole("button", { name: "add a time instead" })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Start the vote" }));
     await waitFor(() => expect(sessionsApi.reopenForVoting).toHaveBeenCalled());

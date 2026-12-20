@@ -496,7 +496,7 @@ describe("the keys", () => {
     renderBoard();
     await loaded();
     await userEvent.click(screen.getByRole("button", { name: "Show keys" }));
-    const sheet = screen.getByRole("dialog", { name: "Show keys" });
+    const sheet = screen.getByRole("dialog", { name: "Keys" });
     expect(within(sheet).getByText("Put that card on stage")).toBeInTheDocument();
     expect(within(sheet).getByText(/work on the board or the stage/)).toBeInTheDocument();
     expect(within(sheet).getByText(/Move or Resize/)).toBeInTheDocument();
@@ -1148,7 +1148,7 @@ describe("showing a card to the table", () => {
     await loaded();
     const dialog = await openReveal();
     await userEvent.click(within(dialog).getByRole("button", { name: "Show to the table" }));
-    expect(await within(dialog).findByText(/Nothing here for the players yet/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/There’s nothing for the players to see yet/)).toBeInTheDocument();
   });
 
   it("will not show it nowhere, and says why", async () => {
@@ -1299,7 +1299,7 @@ describe("the sweep", () => {
     expect(within(sweep).getAllByRole("button", { name: "Keep in the wiki" })).toHaveLength(3);
     expect(within(sweep).getAllByRole("button", { name: "Discard it" })).toHaveLength(3);
     // Done comes first, so it is where focus lands.
-    expect(within(sweep).getAllByRole("button")[0]).toHaveAccessibleName("Done");
+    expect(within(sweep).getAllByRole("button")[0]).toHaveAccessibleName("Close");
   });
 
   it("keeps a card in the wiki, and links the draft (TB-058)", async () => {
@@ -1343,7 +1343,7 @@ describe("the sweep", () => {
     const sweep = await openSweep();
     const row = rowOf(sweep, "Blackfen adder");
     await userEvent.click(within(row).getByRole("button", { name: "Discard it" }));
-    expect(await within(row).findByText("Let go")).toBeInTheDocument();
+    expect(await within(row).findByText("Discarded")).toBeInTheDocument();
     await userEvent.click(within(row).getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(shelfApi.restoreShelfCard).toHaveBeenCalledWith("s-14", "c-adder"));
     expect(await within(row).findByRole("button", { name: "Discard it" })).toBeInTheDocument();
@@ -1832,7 +1832,7 @@ describe("a card with a block", () => {
     await userEvent.click(within(odile).getByRole("button", { name: "Show to the table" }));
     const dialog = await screen.findByRole("dialog", { name: /Show Odile Marsh to the table/ });
     await userEvent.click(await within(dialog).findByRole("checkbox", { name: "Name, level and traits" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Show to the table" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Show it" }));
     await waitFor(() =>
       expect(sheetsApi.showSheetToTable).toHaveBeenCalledWith("camp-1", "sheet-odile", {
         groups: ["identity"],

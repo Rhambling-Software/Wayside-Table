@@ -259,7 +259,7 @@ describe("still to do", () => {
     );
     expect(row("Campaign storyline")).toHaveTextContent("Updated September 8");
     expect(row("Next-session titles")).toHaveTextContent("Queued");
-    expect(row("Recap email")).toHaveTextContent("To four people, September 8");
+    expect(row("Recap email")).toHaveTextContent("To 4 people, September 8");
     expect(row("Recap email")).toHaveTextContent("Sent");
     // No journal row (D47, D98).
     expect(within(todo).queryByText(/journal/i)).not.toBeInTheDocument();
@@ -268,7 +268,7 @@ describe("still to do", () => {
   it("points at the cards the night left on the shelf", async () => {
     renderReview();
     const todo = await section("Still to do");
-    expect(await within(todo).findByText(/Six cards from this session are still on the shelf\./)).toBeInTheDocument();
+    expect(await within(todo).findByText(/6 cards from this session are still on the shelf\./)).toBeInTheDocument();
     expect(within(todo).getByRole("link", { name: /Sweep the shelf/ })).toHaveAttribute(
       "href",
       "/sessions/s-13/table?sweep=1",
@@ -279,7 +279,7 @@ describe("still to do", () => {
     withSession({ lore_generation_status: "failed", lore_generation_error: "The model did not answer" });
     renderReview();
     const todo = await section("Still to do");
-    expect(within(todo).getByText("The model didn’t answer.")).toBeInTheDocument();
+    expect(within(todo).getByText("The model did not answer.")).toBeInTheDocument();
     const reads = sessionsApi.fetchSession.mock.calls.length;
 
     await userEvent.click(within(todo).getByRole("button", { name: "Look for wiki updates again" }));
@@ -330,7 +330,7 @@ describe("the recording", () => {
     const ask = await dialog();
     expect(within(ask).getByRole("heading", { name: "Approve this session?" })).toBeInTheDocument();
     expect(ask).toHaveTextContent(
-      "The audio moves to the bin; it can be restored for seven days, then it is deleted for good. The transcript and the summary stay.",
+      "The audio moves to the trash. You can restore it for 7 days, then Quest Board deletes it permanently. The transcript and the summary stay.",
     );
     expect(ask).toHaveTextContent(
       "The summary is posted to Discord and its three highlights are published to the players.",
@@ -556,7 +556,7 @@ describe("the summary", () => {
     const rec = await section("The recording");
     expect(within(rec).queryByRole("button", { name: "Approve session…" })).not.toBeInTheDocument();
 
-    await userEvent.click(within(summary).getByRole("button", { name: "Approve session…" }));
+    await userEvent.click(within(summary).getByRole("button", { name: "Approve…" }));
     const ask = await dialog();
     expect(ask).not.toHaveTextContent("The audio moves to the bin");
     await userEvent.click(within(ask).getByRole("button", { name: "Approve and post" }));
@@ -688,7 +688,7 @@ describe("the summary", () => {
     expect(await within(summary).findByText("The rewrite failed")).toBeInTheDocument();
     expect(
       within(summary).getByText(
-        "The model answered with an error: the session was too long for it in one piece. The summary was not changed.",
+        "The model answered with an error: the session was too long for it in one piece. The summary didn’t change.",
       ),
     ).toBeInTheDocument();
     expect(within(summary).getByRole("button", { name: "Try again" })).toBeInTheDocument();
@@ -704,7 +704,7 @@ describe("versions", () => {
     const fold = (await within(summary).findByText("Versions")).closest("details");
     expect(fold).toHaveTextContent("3 · any can be put back");
     const rows = within(fold).getAllByRole("listitem");
-    expect(rows[0]).toHaveTextContent("Rewritten after two corrections");
+    expect(rows[0]).toHaveTextContent("Rewritten after 2 corrections");
     expect(rows[0]).toHaveTextContent("Showing");
     expect(rows[1]).toHaveTextContent("Your edit");
     expect(rows[2]).toHaveTextContent("From the recording");
@@ -851,7 +851,7 @@ describe("the saved corrections", () => {
     const banner = (await screen.findByText("3 changes waiting to be applied")).closest(".banner");
     expect(banner).toHaveTextContent("Made this morning. Nothing changes in the summary until you rewrite it.");
     expect(within(banner).getByRole("button", { name: "Rewrite the summary" })).toBeInTheDocument();
-    expect(within(banner).getByRole("button", { name: "Discard the three" })).toBeInTheDocument();
+    expect(within(banner).getByRole("button", { name: "Discard the 3" })).toBeInTheDocument();
   });
 
   it("are applied by a rewrite, and say so when it is done", async () => {
@@ -861,7 +861,7 @@ describe("the saved corrections", () => {
     await userEvent.click(within(banner).getByRole("button", { name: "Rewrite the summary" }));
     const ask = await dialog();
     expect(within(ask).getByRole("heading", { name: "Rewrite the summary from the corrected events?" })).toBeInTheDocument();
-    expect(ask).toHaveTextContent("Your three changes are applied. The summary you have now is kept in Versions.");
+    expect(ask).toHaveTextContent("Your 3 changes are applied. The summary you have now is kept in Versions.");
 
     sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue({ status: "pending", stale: false, requested_at: "2026-09-10T16:59:00Z" });
     await userEvent.click(within(ask).getByRole("button", { name: "Rewrite it" }));
@@ -881,9 +881,9 @@ describe("the saved corrections", () => {
     sessionsApi.fetchPendingCorrections.mockResolvedValue(PENDING);
     renderReview();
     const banner = (await screen.findByText("3 changes waiting to be applied")).closest(".banner");
-    await userEvent.click(within(banner).getByRole("button", { name: "Discard the three" }));
+    await userEvent.click(within(banner).getByRole("button", { name: "Discard the 3" }));
     const ask = await dialog();
-    expect(within(ask).getByRole("heading", { name: "Discard the three changes?" })).toBeInTheDocument();
+    expect(within(ask).getByRole("heading", { name: "Discard the 3 changes?" })).toBeInTheDocument();
 
     sessionsApi.fetchPendingCorrections.mockResolvedValue(NO_PENDING);
     await userEvent.click(within(ask).getByRole("button", { name: "Discard them" }));
@@ -897,9 +897,9 @@ describe("the saved corrections", () => {
     sessionsApi.fetchPendingCorrections.mockResolvedValue({ ...PENDING, stale: true });
     renderReview();
     const banner = (await screen.findByText("3 changes were made to an older summary")).closest(".banner");
-    expect(banner).toHaveTextContent("The summary was written again since, so they can no longer be applied.");
+    expect(banner).toHaveTextContent("The summary was rewritten since then, so they can no longer be applied.");
     expect(within(banner).queryByRole("button", { name: "Rewrite the summary" })).not.toBeInTheDocument();
-    expect(within(banner).getByRole("button", { name: "Discard the three" })).toBeInTheDocument();
+    expect(within(banner).getByRole("button", { name: "Discard the 3" })).toBeInTheDocument();
   });
 
   it("are no banner at all when there are none", async () => {
@@ -928,7 +928,7 @@ describe("the events", () => {
     expect(rowOf(events, "Someone asked whether the ledge had ever held anyone.")).toHaveTextContent("Unclear");
     // IS-240: listed where it falls, marked, with the reason.
     const quill = rowOf(events, "Sister Quill named the assay office's clerk.");
-    expect(quill).toHaveTextContent("Did not check out: Sister Quill was not at the table; nobody said this.");
+    expect(quill).toHaveTextContent("Didn’t pass the check: Sister Quill was not at the table; nobody said this.");
     expect(within(quill).getByRole("button", { name: "At 1:09:12 in the transcript" })).toBeInTheDocument();
     // What the last rewrite struck, for its GM (SE-085).
     expect(rowOf(events, "Would not say where she had been.")).toHaveTextContent("struck by you · only you see it");
@@ -949,7 +949,7 @@ describe("the events", () => {
     expect(await within(row).findByText("Struck")).toBeInTheDocument();
     const banner = (await screen.findByText("1 change waiting to be applied")).closest(".banner");
     expect(banner).toHaveTextContent(
-      "Saved as you made it — it will still be here if you close this. Nothing changes in the summary until you rewrite it.",
+      "Saved as you made it. It’ll still be here if you close this. Nothing changes in the summary until you rewrite it.",
     );
 
     await userEvent.click(within(row).getByRole("button", { name: "Undo the strike, at 0:38:12" }));
@@ -1215,7 +1215,7 @@ describe("who was there", () => {
     const who = await section("Who was there");
     const banner = (await within(who).findByText("Worked out from the recording")).closest(".banner");
     expect(banner).toHaveTextContent(
-      "Five were heard or seen. One more voice spoke for about 90 seconds and matched nobody — usually someone on a guest’s account.",
+      "5 were heard or seen. 1 more voice spoke for about 90 seconds and matched nobody. It’s usually someone on a guest’s account.",
     );
     const row = (name) => within(who).getAllByRole("listitem").find((li) => li.textContent.includes(name));
     expect(row("Ossian Vale")).toHaveTextContent("spoke");

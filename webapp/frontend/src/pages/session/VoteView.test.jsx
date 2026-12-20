@@ -85,10 +85,10 @@ describe("the lead", () => {
       "No time yet. 5 people need to answer, and 4 have.",
     );
     expect(voteLead({ slots: 4, asked: 5, answered: 0 })).toBe(
-      "No time yet. Five people need to answer, and nobody has yet.",
+      "No time yet. 5 people need to answer, and nobody has yet.",
     );
     expect(voteLead({ slots: 4, asked: 5, answered: 5 })).toBe(
-      "No time yet. Five people need to answer, and all five have.",
+      "No time yet. 5 people need to answer, and all 5 have.",
     );
     expect(voteLead({ slots: 0, asked: 5, answered: 0 })).toBe(
       "No time yet, and nothing to vote on.",

@@ -39,7 +39,7 @@ it("sends an answer, presses it, and says who reads it", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Wrong" }));
   expect(sessionsApi.setMyTranscriptFeedback).toHaveBeenCalledWith("s-13", "wrong");
   await waitFor(() => expect(screen.getByRole("button", { name: "Wrong" })).toHaveAttribute("aria-pressed", "true"));
-  expect(screen.getByText(/Noted\. Dana sees it before approving\./)).toBeInTheDocument();
+  expect(screen.getByText(/Answer saved\. Dana sees it before approving\./)).toBeInTheDocument();
 });
 
 it("takes an answer back when it is pressed again", async () => {
