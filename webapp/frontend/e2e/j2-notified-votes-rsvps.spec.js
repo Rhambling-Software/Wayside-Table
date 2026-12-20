@@ -455,9 +455,9 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       await scan(priya.page);
 
       await answer(priya.page, project, "Could you make it?", "maybe");
-      // "Noted. Dana sees it before deciding." — the GM by her first name.
+      // "Answer saved. Dana sees it before deciding." — the GM by her first name.
       await expect(
-        priya.page.getByText(`Noted. ${people.dana.name.split(" ")[0]} sees it before deciding.`),
+        priya.page.getByText(`Answer saved. ${people.dana.name.split(" ")[0]} sees it before deciding.`),
       ).toBeVisible();
 
       // ── Dana is not asked; she decides ───────────────────────────────────

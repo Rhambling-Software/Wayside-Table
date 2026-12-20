@@ -53,7 +53,6 @@ const REWORDING =
   "Ossian pocketed the four pages, and the party slipped out through the water gate as the tide began to turn.";
 /** Highlights the fake picks out: each a draft until the summary is approved. */
 const HIGHLIGHT_COUNT = recording.highlights.quotes.length + recording.highlights.moments.length;
-const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
 
 test.describe("J5 after the session", () => {
   test.describe.configure({ mode: "serial", timeout: 180_000 });
@@ -195,7 +194,7 @@ test.describe("J5 after the session", () => {
     await expect(rec.getByText("From the table:")).toBeVisible();
     await expect(rec).toContainText("1 says it looks right");
     // D95: approving will bin the audio, so the one Approve sits here.
-    await expect(rec.getByRole("button", { name: "Approve…" })).toBeVisible();
+    await expect(rec.getByRole("button", { name: "Approve session…" })).toBeVisible();
     await expect(sectionOf(page, "The summary").getByRole("button", { name: "Approve…" })).toHaveCount(0);
 
     await reviewSettled(page);
@@ -343,15 +342,15 @@ test.describe("J5 after the session", () => {
     const page = dana.page;
     const rec = sectionOf(page, "The recording");
 
-    await activate(project, rec.getByRole("button", { name: "Approve…" }));
+    await activate(project, rec.getByRole("button", { name: "Approve session…" }));
     const ask = page.getByRole("dialog", { name: "Approve this session?" });
     await expect(ask).toBeVisible();
     // Every consequence, in its real numbers: the bin, the post, the
     // highlights, the wiki run — and the question the table stops being asked.
-    await expect(ask.getByText(/^The audio moves to the bin; it can be restored for \w+ days?, then it is deleted for good\. The transcript and the summary stay\.$/)).toBeVisible();
+    await expect(ask.getByText(/^The audio moves to the trash\. You can restore it for \d+ days?, then Quest Board deletes it permanently\. The transcript and the summary stay\.$/)).toBeVisible();
     await expect(
       ask.getByText(
-        `The summary is posted to Discord and its ${WORDS[HIGHLIGHT_COUNT]} highlights are published to the players.`,
+        `The summary is posted to Discord and its ${HIGHLIGHT_COUNT} highlights are published to the players.`,
       ),
     ).toBeVisible();
     await expect(ask.getByText("Quest Board starts looking for suggested wiki updates from it.")).toBeVisible();
@@ -420,7 +419,7 @@ test.describe("J5 after the session", () => {
     // The audio has gone to the bin already, so the one Approve is under the
     // summary now, and the question has no bin to name — nor a wiki run to
     // start, since one has been.
-    await expect(sectionOf(page, "The recording").getByRole("button", { name: "Approve…" })).toHaveCount(0);
+    await expect(sectionOf(page, "The recording").getByRole("button", { name: "Approve session…" })).toHaveCount(0);
     await activate(project, summary.getByRole("button", { name: "Approve…" }));
     const second = page.getByRole("dialog", { name: "Approve this session?" });
     await expect(second).toBeVisible();
