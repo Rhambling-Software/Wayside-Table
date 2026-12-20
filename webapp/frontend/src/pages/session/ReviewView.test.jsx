@@ -445,9 +445,9 @@ describe("the recording", () => {
   });
 });
 
-/* ── A transcript in the trash (#680) ───────────────────────────────────────── */
+/* ── A transcript in the bin (#680) ───────────────────────────────────────── */
 
-describe("a transcript in the trash", () => {
+describe("a transcript in the bin", () => {
   // What the server sends for one: no words, the stamp, and the day it goes.
   const BINNED = {
     transcript: null,
@@ -460,7 +460,7 @@ describe("a transcript in the trash", () => {
     renderReview();
     const rec = await section("The recording");
 
-    const bin = within(rec).getByText("The transcript is in the trash").closest(".banner");
+    const bin = within(rec).getByText("The transcript is in the bin").closest(".banner");
     expect(bin).toHaveTextContent(
       "It is deleted for good on Wed, Sep 16. Until then nobody can read or search it.",
     );
@@ -477,7 +477,7 @@ describe("a transcript in the trash", () => {
     renderReview();
     const rec = await section("The recording");
     expect(await within(rec).findByText("The full transcript")).toBeInTheDocument();
-    expect(within(rec).queryByText("The transcript is in the trash")).not.toBeInTheDocument();
+    expect(within(rec).queryByText("The transcript is in the bin")).not.toBeInTheDocument();
     expect(within(rec).queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
   });
 
@@ -494,7 +494,7 @@ describe("a transcript in the trash", () => {
     const done = (await within(rec).findByText("The transcript is restored")).closest(".banner");
     // The window was lengthened, so there is nothing more to say.
     expect(done).toHaveTextContent(/^The transcript is restored$/);
-    expect(within(rec).queryByText("The transcript is in the trash")).not.toBeInTheDocument();
+    expect(within(rec).queryByText("The transcript is in the bin")).not.toBeInTheDocument();
     expect(await within(rec).findByText("The full transcript")).toBeInTheDocument();
   });
 
@@ -509,13 +509,13 @@ describe("a transcript in the trash", () => {
 
     const done = (await within(rec).findByText("The transcript is restored")).closest(".banner");
     expect(done).toHaveTextContent(
-      "It is older than this campaign keeps transcripts, so the nightly clean-up puts it back in the trash unless they are kept for longer.",
+      "It is older than this campaign keeps transcripts, so the nightly clean-up puts it back in the bin unless they are kept for longer.",
     );
   });
 
   it("catches up, without an error, when it was restored somewhere else", async () => {
     withSession(BINNED);
-    sessionsApi.restoreTranscript.mockRejectedValue(new ApiError("Not in the trash", 409));
+    sessionsApi.restoreTranscript.mockRejectedValue(new ApiError("Not in the bin", 409));
     renderReview();
     const rec = await section("The recording");
     withSession();
@@ -526,7 +526,7 @@ describe("a transcript in the trash", () => {
     expect(within(rec).queryByText("The transcript was not restored")).not.toBeInTheDocument();
   });
 
-  it("says a restore that failed, with the transcript still in the trash", async () => {
+  it("says a restore that failed, with the transcript still in the bin", async () => {
     withSession(BINNED);
     sessionsApi.restoreTranscript.mockRejectedValue(new Error("offline"));
     renderReview();
@@ -535,8 +535,8 @@ describe("a transcript in the trash", () => {
     await userEvent.click(within(rec).getByRole("button", { name: "Restore" }));
 
     const failed = (await within(rec).findByText("The transcript was not restored")).closest(".banner");
-    expect(failed).toHaveTextContent("It is still in the trash — try again.");
-    expect(within(rec).getByText("The transcript is in the trash")).toBeInTheDocument();
+    expect(failed).toHaveTextContent("It is still in the bin — try again.");
+    expect(within(rec).getByText("The transcript is in the bin")).toBeInTheDocument();
 
     sessionsApi.restoreTranscript.mockResolvedValue({ returns_to_bin: false });
     withSession();

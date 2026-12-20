@@ -50,7 +50,7 @@ describe("ImportedBanner", () => {
     expect(within(alert).getByText("1 sheet didn’t come over")).toBeInTheDocument();
     expect(
       within(alert).getByText(
-        "Its page came over, with the stat block it printed. The sheet needs rules this server does not have. Once an administrator has loaded them as a content pack, import the file again and the sheet comes with it.",
+        "Its page came over, with the stat block it printed. The sheet needs rules this server doesn’t have. Once an administrator has loaded them as a content pack, import the file again and the sheet comes with it.",
       ),
     ).toBeInTheDocument();
 
@@ -79,7 +79,7 @@ describe("ImportedBanner", () => {
     expect(screen.getByText("3 sheets didn’t come over")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Their pages came over, each with the stat block it printed. The sheets need rules this server does not have. Once an administrator has loaded them as a content pack, import the file again and the sheets come with it.",
+        "Their pages came over, each with the stat block it printed. The sheets need rules this server doesn’t have. Once an administrator has loaded them as a content pack, import the file again and the sheets come with it.",
       ),
     ).toBeInTheDocument();
     const rows = within(
@@ -331,7 +331,7 @@ describe("what became of the rules (#1070, IS-491)", () => {
     expect(within(alert).getByText("1 rule isn’t linked to a content pack")).toBeInTheDocument();
     expect(
       within(alert).getByText(
-        "It came over with its own copy of the rule, and reads as it did. It can’t open the pack’s entry. This server doesn’t have the content pack for it. Once an administrator has loaded it, import the file again and Quest Board links Quest Board links the rule is linked.",
+        "It came over with its own copy of the rule, and reads as it did. It can’t open the pack’s entry. This server doesn’t have the content pack for it. Once an administrator has loaded it, import the file again and Quest Board links the rule.",
       ),
     ).toBeInTheDocument();
     // The import itself is still said to have worked.
@@ -362,7 +362,7 @@ describe("what became of the rules (#1070, IS-491)", () => {
     expect(within(alert).getByText("4 rules aren’t linked to a content pack")).toBeInTheDocument();
     expect(
       within(alert).getByText(
-        "Each came over with its own copy of the rule, and reads as it did. They can’t open the pack’s entry. This server doesn’t have the content pack for 3 rules. Once an administrator has loaded it, import the file again and Quest Board links Quest Board links the rules are linked. The content pack here has no entry by the name of 1 rule. 5 other rules are linked to their content packs again. 2 linked rules found a pack that isn’t known to be the version this campaign used, so their entries may read differently.",
+        "Each came over with its own copy of the rule, and reads as it did. They can’t open the pack’s entry. This server doesn’t have the content pack for 3 rules. Once an administrator has loaded it, import the file again and Quest Board links the rules. The content pack here has no entry by the name of 1 rule. 5 other rules are linked to their content packs again. 2 linked rules found a pack that isn’t known to be the version this campaign used, so their entries may read differently.",
       ),
     ).toBeInTheDocument();
   });

@@ -205,7 +205,7 @@ describe("Invites · two tiers (D12)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Revoke Autumn table" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("Stop “Autumn table”?");
+    expect(dialog).toHaveTextContent("Revoke “Autumn table”?");
     expect(dialog).toHaveTextContent(
       "including the 2 people it has already let in — they stay, this only stops new ones",
     );
@@ -223,7 +223,7 @@ describe("Invites · two tiers (D12)", () => {
     await waitFor(() => expect(api.revokeCampaignInvite).toHaveBeenCalledWith(CAMPAIGN, "i2"));
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    expect(await screen.findByText("Removed “Summer one-shot”")).toBeInTheDocument();
+    expect(await screen.findByText("You removed “Summer one-shot”")).toBeInTheDocument();
     expect(screen.getByText("It had expired and wasn’t letting anyone in.")).toBeInTheDocument();
     expect(screen.queryByText("Summer one-shot")).toBeNull();
   });
@@ -248,7 +248,7 @@ describe("Invites · nothing yet, loading, and would not load (CA-224, CA-226)",
 
     expect(
       await screen.findByText(
-        /No invite links yet\. Make one and send it to whoever you want at the table — they do not need an account first\./,
+        /No invite links yet\. Make one and send it to whoever you want at the table \. They don’t need an account first\./,
       ),
     ).toBeInTheDocument();
   });
@@ -297,7 +297,7 @@ describe("Invites · making one (CA-223)", () => {
         max_uses: null,
       }),
     );
-    expect(await screen.findByRole("button", { name: /Creating…/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Making the link…/ })).toBeInTheDocument();
 
     release();
     expect(await screen.findByText("For Ade")).toBeInTheDocument();

@@ -5,7 +5,7 @@
  * Moved from `pages/Admin.test.jsx`'s Users-tab and delete-user groups
  * (deleted with the legacy page, lane 9 page 4d) — the words changed (kit
  * `Modal`s rather than the old page's own dialog), but the behaviour these
- * covered (typing the exact name to enable Delete my account, and a 409
+ * covered (typing the exact name to enable Delete permanently, and a 409
  * naming the campaigns blocking it) is this page's now, so it is tested here.
  *
  * While writing this, `Modal`'s "typed" tier turned out to be untested here

@@ -329,9 +329,9 @@ describe("Recording · the language list, as the server sends it (R1-5)", () => 
     api.fetchTranscriptionLanguages.mockResolvedValue({ languages: [null] });
     renderPage();
 
-    expect(await screen.findByText("After a session ")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t show After a session")).toBeInTheDocument();
     expect(screen.getByRole("radiogroup", { name: "How long recordings are kept" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save recording settings" })).toBeInTheDocument();
     quiet.mockRestore();
   });
 });
@@ -353,7 +353,7 @@ describe("Recording · starting a recording (IS-440, D123)", () => {
     expect(field).toHaveValue(90);
     await user.clear(field);
     await user.type(field, "0");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(api.updateCampaign.mock.calls[0][1]).toMatchObject({ recording_start_window_minutes: 0 });
   });
@@ -378,7 +378,7 @@ describe("Recording · starting a recording (IS-440, D123)", () => {
     renderPage();
     await settled();
     await user.click(screen.getByRole("switch", { name: "Play a chime in the voice channel" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(api.updateCampaign.mock.calls[0][1]).toMatchObject({ recording_chime: false });
   });
@@ -419,7 +419,7 @@ describe("Recording · after a session", () => {
     renderPage();
     await settled();
     expect(
-      screen.getByText(/Skipped until a session has been approved/),
+      screen.getByText(/Quest Board skips this until a GM approves a session/),
     ).toBeInTheDocument();
   });
 
@@ -429,7 +429,7 @@ describe("Recording · after a session", () => {
 
     await user.click(await screen.findByLabelText("Email everyone a recap"));
     await user.click(screen.getByRole("radio", { name: "Fill it in" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     const [, body] = api.updateCampaign.mock.calls[0];
@@ -463,9 +463,9 @@ describe("Recording · after a session", () => {
     renderPage();
 
     await user.click(await screen.findByLabelText("Email everyone a recap"));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board saved the recording settings")).toBeInTheDocument();
     const [, body] = api.updateCampaign.mock.calls[0];
     expect(body.recap_email_enabled).toBe(false);
     expect(Object.keys(body).filter((k) => k.includes("retention"))).toEqual([]);
@@ -489,13 +489,13 @@ describe("Recording · after a session", () => {
           land = () => resolve(campaign({ recap_email_enabled: false }));
         }),
     );
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
     await waitFor(() => expect(land).toBeTypeOf("function"));
     await act(async () => land());
 
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board saved the recording settings")).toBeInTheDocument();
     await act(async () => {});
-    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.getByText("Quest Board saved the recording settings")).toBeInTheDocument();
   });
 
   it("asks nothing when nothing about retention changed", async () => {
@@ -503,7 +503,7 @@ describe("Recording · after a session", () => {
     renderPage();
 
     await user.click(await screen.findByLabelText("Email everyone a recap"));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -562,7 +562,7 @@ describe("Recording · the cap, in each of its states (IS-312)", () => {
     const hint = (await screen.findByText(/180 days is as long as it allows/)).closest(
       ".form__hint",
     );
-    expect(hint).toHaveTextContent("an administrator can raise that");
+    expect(hint).toHaveTextContent("An administrator can raise that");
     // And it is not the "room above you" wording, which would be false here.
     expect(hint.textContent).not.toContain("for up to");
   });
@@ -588,8 +588,8 @@ describe("Recording · Keep it, where there is no cap (CA-073)", () => {
     expect(audioModes().getByRole("radio", { name: "Bin it once approved" })).toBeInTheDocument();
     // Not disabled — absent. An instance with a cap must not offer keeping
     // audio for good as though it would work.
-    expect(audioModes().queryByRole("radio", { name: "Keep it" })).toBeNull();
-    expect(transcriptModes().queryByRole("radio", { name: "Keep them" })).toBeNull();
+    expect(audioModes().queryByRole("radio", { name: "Keep forever" })).toBeNull();
+    expect(transcriptModes().queryByRole("radio", { name: "Keep forever" })).toBeNull();
   });
 
   it("is the fourth choice on an instance that has never set one", async () => {
@@ -600,8 +600,8 @@ describe("Recording · Keep it, where there is no cap (CA-073)", () => {
     renderPage();
     await settled();
 
-    expect(audioModes().getByRole("radio", { name: "Keep it" })).toBeInTheDocument();
-    expect(transcriptModes().getByRole("radio", { name: "Keep them" })).toBeInTheDocument();
+    expect(audioModes().getByRole("radio", { name: "Keep forever" })).toBeInTheDocument();
+    expect(transcriptModes().getByRole("radio", { name: "Keep forever" })).toBeInTheDocument();
     expect(
       screen.getAllByText(/sets no limit on how long a campaign may keep its own/).length,
     ).toBeGreaterThan(0);
@@ -613,8 +613,8 @@ describe("Recording · Keep it, where there is no cap (CA-073)", () => {
     renderPage();
     await settled();
 
-    await user.click(audioModes().getByRole("radio", { name: "Keep it" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(audioModes().getByRole("radio", { name: "Keep forever" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(api.updateCampaign.mock.calls[0][1]).toMatchObject({
@@ -642,7 +642,7 @@ describe("Recording · the server refuses an over-cap override (D24)", () => {
 
     expect(await screen.findByText(CAP_REFUSAL)).toBeInTheDocument();
     // Saving is not tried: the answer is already on the page.
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
     await act(async () => {});
     expect(api.updateCampaign).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Days to keep recordings")).toHaveValue(365);
@@ -665,7 +665,7 @@ describe("Recording · the server refuses an over-cap override (D24)", () => {
     const days = await screen.findByLabelText("Days to keep recordings");
     await user.clear(days);
     await user.type(days, "365");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     expect(
       await screen.findByText(/A campaign cannot keep recordings longer than this instance allows/),
@@ -681,7 +681,7 @@ describe("Recording · transcripts (CA-074)", () => {
     await settled();
     expect(
       screen.getByText(
-        /A transcript that goes waits in a bin first, as audio does, and you are told three days before it goes for good\./,
+        /Quest Board moves a transcript to the trash first, as it does audio, and tells you 3 days before it deletes it permanently\./,
       ),
     ).toBeInTheDocument();
     // What it used to say, and is no longer true.
@@ -697,7 +697,7 @@ describe("Recording · transcripts (CA-074)", () => {
     const months = screen.getByLabelText("Months to keep transcripts");
     await user.clear(months);
     await user.type(months, "6");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     // A shortening from the instance's 12 months to 6, so it asks first.
     await user.click(await screen.findByRole("button", { name: "Keep for 6 months" }));
@@ -719,11 +719,11 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     const days = await screen.findByLabelText("Days to keep recordings");
     await user.clear(days);
     await user.type(days, "30");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     const ask = await screen.findByRole("dialog", { name: "Keep recordings for 30 days?" });
     expect(ask).toHaveTextContent(
-      "3 sessions have audio older than that — Kettlebridge, The assayer’s ledger and The drowned road. It goes to the bin the next time the nightly clean-up runs.",
+      "3 sessions have audio older than that: Kettlebridge, The assayer’s ledger and The drowned road. It goes to the bin the next time the nightly clean-up runs.",
     );
     expect(ask).toHaveTextContent(
       "It stays in the trash a week, and Quest Board tells you 3 days before it deletes it permanently. Quest Board doesn’t touch the transcripts.",
@@ -767,7 +767,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     const days = await screen.findByLabelText("Days to keep recordings");
     await user.clear(days);
     await user.type(days, "30");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     const ask = await screen.findByRole("dialog", { name: "Keep recordings for 30 days?" });
     expect(ask.textContent).not.toContain("Transcripts");
@@ -780,13 +780,13 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     await settled();
 
     await user.click(audioModes().getByRole("radio", { name: "Bin it once approved" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     const ask = await screen.findByRole("dialog", {
       name: "Trash recordings once they’re approved?",
     });
     expect(ask).toHaveTextContent(
-      "1 session’s audio goes to the bin — Kettlebridge. It goes the next time the nightly clean-up runs.",
+      "1 session’s audio goes to the bin: Kettlebridge. It goes the next time the nightly clean-up runs.",
     );
   });
 
@@ -797,7 +797,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     await settled();
 
     await user.click(audioModes().getByRole("radio", { name: "Bin it once approved" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -818,13 +818,13 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     const months = screen.getByLabelText("Months to keep transcripts");
     await user.clear(months);
     await user.type(months, "3");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     const ask = await screen.findByRole("dialog", { name: "Shorten both?" });
     expect(ask).toHaveTextContent(
-      "Transcripts: three sessions’ go to the trash: Kettlebridge, The assayer’s ledger and The drowned road.",
+      "Transcripts: 3 sessions’ go to the trash: Kettlebridge, The assayer’s ledger and The drowned road.",
     );
-    expect(ask).toHaveTextContent("Recordings: three sessions’ audio goes to the bin as well.");
+    expect(ask).toHaveTextContent("Recordings: 3 sessions’ audio goes to the bin as well.");
     expect(ask).toHaveTextContent(
       "Both stay in the trash a week, and Quest Board tells you 3 days before it deletes them permanently. Until then nobody can read or search a transcript in the trash, and a GM can restore it from its session’s Review tab.",
     );
@@ -849,7 +849,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     const months = screen.getByLabelText("Months to keep transcripts");
     await user.clear(months);
     await user.type(months, "3");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     const ask = await screen.findByRole("dialog", { name: "Keep transcripts for 3 months?" });
     expect(ask).toHaveTextContent(
@@ -882,14 +882,14 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     const months = screen.getByLabelText("Months to keep transcripts");
     await user.clear(months);
     await user.type(months, "3");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     const ask = await screen.findByRole("dialog", { name: "Keep transcripts for 3 months?" });
     expect(ask).toHaveTextContent(
-      "1 session has a transcript older than that — Kettlebridge. It goes to the bin the next time the nightly clean-up runs.",
+      "1 session has a transcript older than that: Kettlebridge. It goes to the trash the next time the nightly clean-up runs.",
     );
     expect(ask).toHaveTextContent(
-      "It stays in the trash 14 days, and you are told three days before it goes for good. Until then nobody can read or search it, and a GM can restore it from its session’s Review tab. The summaries are not touched.",
+      "It stays in the trash 14 days, and Quest Board tells you 3 days before it deletes it permanently. Until then nobody can read or search it, and a GM can restore it from its session’s Review tab. Quest Board doesn’t touch the summaries.",
     );
   });
 
@@ -902,7 +902,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     const months = screen.getByLabelText("Months to keep transcripts");
     await user.clear(months);
     await user.type(months, "3");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     const ask = await screen.findByRole("dialog");
     await user.click(within(ask).getByRole("button", { name: /Export the campaign/ }));
@@ -916,7 +916,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     const days = await screen.findByLabelText("Days to keep recordings");
     await user.clear(days);
     await user.type(days, "30");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     const ask = await screen.findByRole("dialog");
     expect(within(ask).queryByRole("button", { name: /Export the campaign/ })).toBeNull();
@@ -932,7 +932,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     const days = await screen.findByLabelText("Days to keep recordings");
     await user.clear(days);
     await user.type(days, "30");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     const ask = await screen.findByRole("dialog");
     await user.click(within(ask).getByRole("button", { name: "Cancel" }));
@@ -947,7 +947,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     const days = await screen.findByLabelText("Days to keep recordings");
     await user.clear(days);
     await user.type(days, "120");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -978,7 +978,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     const days = screen.getByLabelText("Days to keep recordings");
     await user.clear(days);
     await user.type(days, "9000");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -997,7 +997,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     const days = await screen.findByLabelText("Days to keep recordings");
     await user.clear(days);
     await user.type(days, "30");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -1013,7 +1013,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
 
     // No pause at all between the change and Save: the answer is asked for then.
     fireEvent.change(days, { target: { value: "30" } });
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     expect(
       await screen.findByRole("dialog", { name: "Keep recordings for 30 days?" }),
@@ -1029,10 +1029,10 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     const days = await screen.findByLabelText("Days to keep recordings");
     await user.clear(days);
     await user.type(days, "30");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save recording settings" }));
 
     expect(
-      await screen.findByText(/the server did not say what this would take/),
+      await screen.findByText(/the server didn’t say what this would take/),
     ).toBeInTheDocument();
     expect(api.updateCampaign).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -1148,8 +1148,8 @@ describe("Recording · testing a provider (CA-083, CA-089)", () => {
     renderPage();
 
     await screen.findByLabelText("Where the summarizer runs");
-    // The summariser is this campaign's own, so it has one.
-    expect(screen.getByRole("button", { name: "Test it" })).toBeInTheDocument();
+    // The summarizer is this campaign's own, so it has one.
+    expect(screen.getByRole("button", { name: "Test the summarizer" })).toBeInTheDocument();
     // The transcriber is the instance's — you cannot test somebody else's key,
     // and the route refuses it, so there is no button rather than a dead one.
     expect(screen.queryByRole("button", { name: "Test the transcriber" })).toBeNull();
@@ -1159,7 +1159,7 @@ describe("Recording · testing a provider (CA-083, CA-089)", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Test it" }));
+    await user.click(await screen.findByRole("button", { name: "Test the summarizer" }));
     expect(
       await screen.findByText(/Answered in 240 ms · llamacpp · does everything this campaign asks of it/),
     ).toBeInTheDocument();
@@ -1174,13 +1174,13 @@ describe("Recording · testing a provider (CA-083, CA-089)", () => {
     });
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Test it" }));
+    await user.click(await screen.findByRole("button", { name: "Test the summarizer" }));
     expect(
       await screen.findByText(/the connection was refused after 5 s\./),
     ).toBeInTheDocument();
   });
 
-  it("names each gap when it answered but cannot do everything", async () => {
+  it("names each gap when it answered but can’t do everything", async () => {
     const user = userEvent.setup();
     api.testCampaignLlm.mockResolvedValue({
       ok: true,
@@ -1201,7 +1201,7 @@ describe("Recording · testing a provider (CA-083, CA-089)", () => {
     });
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Test it" }));
+    await user.click(await screen.findByRole("button", { name: "Test the summarizer" }));
     expect(
       await screen.findByText(/2 things this campaign asks for it can’t do/),
     ).toBeInTheDocument();
@@ -1237,11 +1237,11 @@ describe("Recording · the keys (CA-079, CA-086)", () => {
     expect(key).toHaveAttribute("type", "password");
     expect(key).toHaveValue("");
     expect(
-      screen.getByText(/A key is set\. It is never shown again, and nobody else can read it/),
+      screen.getByText(/A key is set\. Quest Board never shows it again, and nobody else can read it/),
     ).toBeInTheDocument();
   });
 
-  it("removes the summariser's, as its own gesture", async () => {
+  it("removes the summarizer's, as its own gesture", async () => {
     const user = userEvent.setup();
     renderPage();
 
@@ -1307,7 +1307,7 @@ describe("Recording · saving the models (CA-090, CA-091)", () => {
     );
 
     release();
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board saved the models")).toBeInTheDocument();
   });
 
   it("says it was not saved, and that nothing was changed", async () => {
@@ -1316,7 +1316,7 @@ describe("Recording · saving the models (CA-090, CA-091)", () => {
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: "Save the models" }));
-    expect(await screen.findByText(/Quest Board couldn’t save the Discord settings: That endpoint was rejected\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Quest Board couldn’t save the models: That endpoint was rejected\./)).toBeInTheDocument();
   });
 
   it("clears both sides, keys included, and reads back what is left", async () => {
@@ -1341,7 +1341,7 @@ describe("Recording · saving the models (CA-090, CA-091)", () => {
       expect(screen.getByLabelText("Where the summarizer runs")).toHaveValue(""),
     );
     // Nothing of this campaign's is left to test.
-    expect(screen.queryByRole("button", { name: "Test it" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Test the summarizer" })).toBeNull();
   });
 
   it("says the AI settings could not be read, without claiming anything changed (#777)", async () => {
@@ -1350,7 +1350,7 @@ describe("Recording · saving the models (CA-090, CA-091)", () => {
     api.fetchCampaignAiSettings.mockRejectedValue(broke());
     renderPage();
 
-    const said = await screen.findByText(/This campaign’s AI settings could not be read just now/);
+    const said = await screen.findByText(/Quest Board couldn’t read this campaign’s AI settings/);
     expect(said).toHaveTextContent(/Anything set here is kept/);
     expect(said).toHaveTextContent(/the address, the model and the key are untouched/);
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();

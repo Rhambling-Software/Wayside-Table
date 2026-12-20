@@ -361,8 +361,8 @@ test.describe("J5 after the session", () => {
     await activate(project, ask.getByRole("button", { name: "Approve and post" }));
     await expect(ask).toBeHidden();
 
-    // The recording is in the trash now, and the checklist's first row is done.
-    await expect(rec).toContainText("Approved — the recording is in the trash", { timeout: 15_000 });
+    // The recording is in the bin now, and the checklist's first row is done.
+    await expect(rec).toContainText("Approved — the recording is in the bin", { timeout: 15_000 });
     const rows = sectionOf(page, "Still to do").getByRole("listitem");
     await expectRow(rows, "Transcript & summary", "Done", "Approved ");
     await expect(sectionOf(page, "The summary").getByRole("button", { name: "Withdraw approval" })).toBeVisible();
@@ -409,7 +409,7 @@ test.describe("J5 after the session", () => {
     await expect(ask).toBeHidden();
     await expect(sectionOf(page, "The recording")).toContainText("Ready for you to look over");
 
-    // Waiting for her again, on Home — with the audio already in the trash.
+    // Waiting for her again, on Home — with the audio already in the bin.
     await page.goto("/dashboard");
     const home = page.getByRole("main").first();
     await expect(needsYou(home, "A transcript to review", `${label} · ${campaign.name}`)).toHaveCount(1);
@@ -430,7 +430,7 @@ test.describe("J5 after the session", () => {
 
     await activate(project, second.getByRole("button", { name: "Approve and post" }));
     await expect(second).toBeHidden();
-    await expect(sectionOf(page, "The recording")).toContainText("Approved — the recording is in the trash");
+    await expect(sectionOf(page, "The recording")).toContainText("Approved — the recording is in the bin");
     // Approving again posts again — that is the whole point of withdrawing.
     // Counted over the whole log, not a time window: the evening is this
     // project's alone, so the count is exact, where a window with slack for
@@ -453,7 +453,7 @@ test.describe("J5 after the session", () => {
     await reads;
 
     const happened = sectionOf(page, "What happened");
-    await expect(happened).toContainText("Approved — the recording is in the trash");
+    await expect(happened).toContainText("Approved — the recording is in the bin");
     await expect(happened).toContainText(new RegExp(`Approved by ${DANA} on `));
     for (const paragraph of FIRST_RECAP) await expect(happened).toContainText(paragraph);
     // The table has been answered for.

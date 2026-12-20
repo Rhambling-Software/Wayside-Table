@@ -91,7 +91,7 @@ describe("InvitePanel", () => {
     await user.click(await screen.findByRole("button", { name: "Copy link" }));
 
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/join/ABC123`);
-    expect(await screen.findByText("Copied!")).toBeInTheDocument();
+    expect(await screen.findByText("Link copied")).toBeInTheDocument();
   });
 
   it("survives a browser that refuses the clipboard", async () => {

@@ -189,7 +189,7 @@ describe("Home · Needs you", () => {
       ],
     });
     renderAt();
-    expect(await screen.findByText("The Salt Chapel was a one-shot. Archive campaign?")).toBeInTheDocument();
+    expect(await screen.findByText("The Salt Chapel was a one-shot. Archive it?")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Archive" })).toHaveAttribute("href", "/campaigns/c5/settings/archive");
     await userEvent.click(screen.getByRole("button", { name: "Not now" }));
     expect(api.dismissArchiveSuggestion).toHaveBeenCalledWith("c5");
@@ -229,7 +229,7 @@ describe("Home · Needs you", () => {
     expect(ask).toHaveTextContent("Session 14 · The Amberwake Accord");
     expect(ask).not.toHaveTextContent("The Amberwake Council");
     expect(screen.getByText("3 wiki suggestions")).toBeInTheDocument();
-    const answer = screen.getByRole("link", { name: "Answer" });
+    const answer = screen.getByRole("link", { name: "Say if you’re in" });
     expect(answer).toHaveAttribute("href", "/sessions/s14");
     expect(answer).toHaveClass("btn--primary");
     expect(screen.getByRole("link", { name: "Review" })).toHaveAttribute(
@@ -352,7 +352,7 @@ describe("Home · Needs you", () => {
 
     const mine = (await screen.findByText("A question for you")).closest("li");
     expect(mine).toHaveTextContent("Did Bastian and Nix know each other before Lowmoor? · The Amberwake Accord");
-    expect(within(mine).getByRole("link", { name: "Answer" })).toHaveAttribute("href", "/campaigns/c1/discussions/t1");
+    expect(within(mine).getByRole("link", { name: "Answer question" })).toHaveAttribute("href", "/campaigns/c1/discussions/t1");
     expect(screen.getByText("A question for the party")).toBeInTheDocument();
     const rumours = screen.getByText("2 rumours to decide on").closest("li");
     expect(within(rumours).getByRole("link", { name: "Decide" })).toHaveAttribute(
@@ -509,7 +509,7 @@ describe("Home · your campaigns", () => {
 
     const card = await findCard();
     expect(within(card).getByText("Nothing scheduled yet")).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/campaigns/c9");
+    expect(within(card).getByRole("link", { name: "Open campaign" })).toHaveAttribute("href", "/campaigns/c9");
     expect(within(card).queryByRole("link", { name: "Schedule the first session" })).toBeNull();
     expect(within(card).queryByRole("link", { name: "Invite players" })).toBeNull();
   });
@@ -671,7 +671,7 @@ describe("Home · joining a campaign", () => {
     });
     const field = await openJoin();
     await userEvent.type(field, "https://qb.example/join/HX7-KQ2");
-    await userEvent.click(screen.getByRole("button", { name: "Join" }));
+    await userEvent.click(screen.getByRole("button", { name: "Join the campaign" }));
 
     expect(api.joinCampaign).toHaveBeenCalledWith("HX7-KQ2");
     expect(await screen.findByText("You’re in Hollow & Ash")).toBeInTheDocument();
@@ -688,7 +688,7 @@ describe("Home · joining a campaign", () => {
     });
     const field = await openJoin();
     await userEvent.type(field, "HX7-KQ2");
-    await userEvent.click(screen.getByRole("button", { name: "Join" }));
+    await userEvent.click(screen.getByRole("button", { name: "Join the campaign" }));
 
     expect(await screen.findByText("You asked to join Tidewater Nights")).toBeInTheDocument();
     expect(
@@ -707,7 +707,7 @@ describe("Home · joining a campaign", () => {
     });
     const field = await openJoin();
     await userEvent.type(field, "HX7-KQ2");
-    await userEvent.click(screen.getByRole("button", { name: "Join" }));
+    await userEvent.click(screen.getByRole("button", { name: "Join the campaign" }));
 
     expect(await screen.findByText("You’re already in Hollow & Ash")).toBeInTheDocument();
     expect(screen.getByText("Nothing has changed.")).toBeInTheDocument();
@@ -717,7 +717,7 @@ describe("Home · joining a campaign", () => {
     api.joinCampaign.mockRejectedValue(new Error("This invite link is no longer valid."));
     const field = await openJoin();
     await userEvent.type(field, "HX7-KQ2");
-    await userEvent.click(screen.getByRole("button", { name: "Join" }));
+    await userEvent.click(screen.getByRole("button", { name: "Join the campaign" }));
 
     expect(await screen.findByText("That link is no longer valid")).toBeInTheDocument();
     expect(screen.getByText("Ask the GM for a new link.")).toBeInTheDocument();
@@ -727,7 +727,7 @@ describe("Home · joining a campaign", () => {
   it("will not send an empty box, and says why", async () => {
     await openJoin();
     expect(screen.getByText("Paste the link or code first.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Join" }));
+    await userEvent.click(screen.getByRole("button", { name: "Join the campaign" }));
     expect(api.joinCampaign).not.toHaveBeenCalled();
   });
 });
@@ -803,7 +803,7 @@ describe("Home · the campaigns put away", () => {
     renderAt();
 
     expect(await screen.findByText(/deleted permanently in 5 days, 3 hours/)).toBeInTheDocument();
-    expect(screen.getByText(/waiting for the next clear-out/)).toBeInTheDocument();
+    expect(screen.getByText(/deleted permanently at the next cleanup/)).toBeInTheDocument();
   });
 
   it("restores from the bin and re-fetches the list (SH-070)", async () => {
@@ -886,7 +886,7 @@ describe("Home · one star, one wish", () => {
     expect(screen.getByText("Write a line in one of the two.")).toBeInTheDocument();
 
     await userEvent.type(screen.getByLabelText("A star: what shone"), "The gate.");
-    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send star and wish" }));
 
     await waitFor(() =>
       expect(api.sendStarWish).toHaveBeenCalledWith("s13", {
@@ -909,7 +909,7 @@ describe("Home · one star, one wish", () => {
       "More gates.",
     );
     await userEvent.click(screen.getByRole("switch", { name: "Sign it with my name" }));
-    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send star and wish" }));
 
     await waitFor(() =>
       expect(api.sendStarWish).toHaveBeenCalledWith("s13", {
@@ -938,7 +938,7 @@ describe("Home · one star, one wish", () => {
     renderAt();
 
     await userEvent.type(await screen.findByLabelText("A star: what shone"), "The gate.");
-    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send star and wish" }));
 
     expect(await screen.findByText("Your star and wish were not sent.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();

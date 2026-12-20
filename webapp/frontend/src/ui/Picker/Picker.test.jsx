@@ -62,7 +62,7 @@ describe("Picker", () => {
   it("draws no card when nothing is chosen", () => {
     setup({ selected: undefined });
     expect(screen.queryByText(/Card for/)).toBeNull();
-    expect(screen.getByText("Choose one to see it here..")).toBeInTheDocument();
+    expect(screen.getByText("Choose one to see it here.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
   });
 

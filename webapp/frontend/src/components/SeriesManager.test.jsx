@@ -242,7 +242,7 @@ describe("the series card · changing the rule", () => {
     await user.click(
       screen.getByRole("radio", { name: /Every upcoming one you haven’t changed by hand/ }),
     );
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(await screen.findByRole("button", { name: "Saving…" })).toBeInTheDocument();
     expect(seriesApi.updateSeries).toHaveBeenCalledWith("series-1", {
@@ -263,7 +263,7 @@ describe("the series card · changing the rule", () => {
 
     await user.clear(screen.getByLabelText("Time"));
     await user.type(screen.getByLabelText("Time"), "19:30");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => expect(seriesApi.updateSeries).toHaveBeenCalled());
     const sent = seriesApi.updateSeries.mock.calls[0][1];
@@ -282,7 +282,7 @@ describe("the series card · changing the rule", () => {
     await user.click(screen.getByRole("radio", { name: /After a number of sessions/ }));
     await user.clear(screen.getByLabelText("How many sessions"));
     await user.type(screen.getByLabelText("How many sessions"), "12");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() =>
       expect(seriesApi.updateSeries).toHaveBeenCalledWith(
@@ -298,7 +298,7 @@ describe("the series card · changing the rule", () => {
     seriesApi.updateSeries.mockRejectedValue(new Error("network down"));
     await open(user);
 
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(
       await screen.findByText(/Quest Board didn’t save the change: network down\. The series is as it was\./),
@@ -458,7 +458,7 @@ describe("taking a session out of its series", () => {
     await user.click(within(dialog).getByRole("button", { name: "Take it out" }));
 
     expect(
-      await screen.findByText(/Quest Board didn’t take it out of the series: network down\. It is still in the series\./),
+      await screen.findByText(/Quest Board didn’t take it out of the series: network down\. It’s still in the series\./),
     ).toBeInTheDocument();
   });
 });

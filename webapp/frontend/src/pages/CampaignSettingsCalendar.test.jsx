@@ -246,7 +246,7 @@ describe("Settings → Calendar, with a calendar", () => {
 
   it("stops a player at the door", async () => {
     renderPage({ role: "player", calendar: SAVED });
-    expect(await screen.findByText(/The GM keeps this one behind the screen/)).toBeInTheDocument();
+    expect(await screen.findByText(/Only the GM can open this section/)).toBeInTheDocument();
     expect(api.fetchCalendar).not.toHaveBeenCalled();
   });
 });

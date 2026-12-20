@@ -282,7 +282,7 @@ describe("Members · who is at this table (IS-200, CA-025)", () => {
     await screen.findByText("Dana Whitlock");
     expect(
       screen.getByText(
-        "Four people, three of them playing a character, and one character who is no longer played.",
+        "4 people, 3 of them playing a character, and 1 character who is no longer played.",
       ),
     ).toBeInTheDocument();
     // The drawing's second sentence explains the page to itself, on the
@@ -468,7 +468,7 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
     renderPage();
 
     const ossian = (await screen.findByText("Ossian Vale")).closest(".char");
-    await user.click(within(ossian).getByRole("button", { name: "Edit" }));
+    await user.click(within(ossian).getByRole("button", { name: "Edit character" }));
 
     const name = await screen.findByLabelText(/Character’s name/);
     expect(name).toHaveValue("Ossian Vale");
@@ -493,7 +493,7 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
     renderPage();
 
     const ossian = (await screen.findByText("Ossian Vale")).closest(".char");
-    await user.click(within(ossian).getByRole("button", { name: "Edit" }));
+    await user.click(within(ossian).getByRole("button", { name: "Edit character" }));
 
     expect(await screen.findByLabelText("Character sheet")).toHaveValue(
       "https://sheets.example/ossian-vale",
@@ -509,7 +509,7 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
     renderPage();
 
     const wren = (await screen.findByText("Wren Halloway")).closest(".char");
-    await user.click(within(wren).getByRole("button", { name: "Edit" }));
+    await user.click(within(wren).getByRole("button", { name: "Edit character" }));
 
     const wiki = await screen.findByLabelText("Wiki page");
     expect(wiki).toHaveValue("e-wren");
@@ -527,7 +527,7 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
 
     expect(screen.queryByRole("button", { name: "Delete character" })).toBeNull();
     await user.type(await screen.findByLabelText(/Character’s name/), "Bastian Crowe");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save character" }));
 
     await waitFor(() =>
       expect(api.createCharacter).toHaveBeenCalledWith(
@@ -544,7 +544,7 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
     renderPage();
 
     const hessa = (await screen.findByText("Hessa Dunn")).closest(".char");
-    await user.click(within(hessa).getByRole("button", { name: "Edit" }));
+    await user.click(within(hessa).getByRole("button", { name: "Edit character" }));
     await user.click(await screen.findByRole("button", { name: "Delete character" }));
 
     const dialog = await screen.findByRole("dialog");
@@ -563,7 +563,7 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
     renderPage();
 
     const quill = (await screen.findByText("Sister Quill")).closest(".char");
-    await user.click(within(quill).getByRole("button", { name: "Edit" }));
+    await user.click(within(quill).getByRole("button", { name: "Edit character" }));
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
 
     await waitFor(() => expect(screen.queryByLabelText(/Character’s name/)).toBeNull());
@@ -608,9 +608,9 @@ describe("Members · roles (CA-040, CA-042, D57, #644)", () => {
   it("never offers to remove the owner, or you", async () => {
     renderPage();
     const dana = await rowFor("Dana Whitlock");
-    expect(within(dana).queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(within(dana).queryByRole("button", { name: "Remove Dana Whitlock" })).toBeNull();
     const priya = await rowFor("Priya Raghunathan");
-    expect(within(priya).getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    expect(within(priya).getByRole("button", { name: "Remove Priya Raghunathan" })).toBeInTheDocument();
   });
 
   it("lets a GM who is not the owner remove a player but not another GM", async () => {
@@ -622,9 +622,9 @@ describe("Members · roles (CA-040, CA-042, D57, #644)", () => {
     renderPage();
 
     const priya = await rowFor("Priya Raghunathan");
-    expect(within(priya).getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    expect(within(priya).getByRole("button", { name: "Remove Priya Raghunathan" })).toBeInTheDocument();
     const dana = await rowFor("Dana Whitlock");
-    expect(within(dana).queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(within(dana).queryByRole("button", { name: "Remove Dana Whitlock" })).toBeNull();
     // Roles are the owner's, so a GM sees no Make GM / Remove GM at all.
     expect(screen.queryByRole("button", { name: "Make GM" })).toBeNull();
   });
@@ -635,11 +635,11 @@ describe("Members · roles (CA-040, CA-042, D57, #644)", () => {
     renderPage();
 
     const ade = await rowFor("Ade Bankole");
-    await user.click(within(ade).getByRole("button", { name: "Remove" }));
+    await user.click(within(ade).getByRole("button", { name: "Remove Ade Bankole" }));
     const dialog = await screen.findByRole("dialog", { name: "Remove Ade Bankole?" });
     expect(dialog).toHaveTextContent("They lose access to this campaign at once");
 
-    await user.click(within(dialog).getByRole("button", { name: "Remove ${asking.member.display_name}" }));
+    await user.click(within(dialog).getByRole("button", { name: "Remove Ade Bankole" }));
     await waitFor(() => expect(api.removeMember).toHaveBeenCalledWith(CAMPAIGN, ADE.id));
     await waitFor(() => expect(screen.queryByText("Ade Bankole")).toBeNull());
   });
@@ -666,7 +666,7 @@ describe("Members · the owner stepping down (D57, IS-383)", () => {
       "Marcus Vane stays GM and runs the table. You stay the owner and can make yourself GM again.",
     );
 
-    await user.click(within(dialog).getByRole("button", { name: "Step down" }));
+    await user.click(within(dialog).getByRole("button", { name: "Step down as GM" }));
     await waitFor(() =>
       expect(api.setMemberRole).toHaveBeenCalledWith(CAMPAIGN, DANA.id, "player"),
     );
@@ -688,7 +688,7 @@ describe("Members · the owner stepping down (D57, IS-383)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Step down as GM" }));
     const dialog = await screen.findByRole("dialog", { name: "Step down as GM?" });
-    await user.click(within(dialog).getByRole("button", { name: "Step down" }));
+    await user.click(within(dialog).getByRole("button", { name: "Step down as GM" }));
 
     expect(
       await screen.findByText("You are the only GM. Make someone else a GM first."),
@@ -736,8 +736,8 @@ describe("Members · handing the campaign over (CA-029)", () => {
     renderPage();
 
     await screen.findByText("Dana Whitlock");
-    expect(screen.getByText("Add another member first..")).toBeInTheDocument();
-    expect(screen.getByText(/Just you so far/)).toBeInTheDocument();
+    expect(screen.getByText("Add another member first.")).toBeInTheDocument();
+    expect(screen.getByText(/Only you so far/)).toBeInTheDocument();
   });
 
   it("takes the button away while an offer is out, and cancels it from the notice", async () => {
@@ -1232,7 +1232,7 @@ describe("Members · erasing a member's recordings (CA-203 to CA-206, CA-004)", 
     expect(await screen.findByText("Erasure queued")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Ade Bankole’s voice from every recorded session. It continues if you leave this page.",
+        "Quest Board is removing Ade Bankole’s voice from every recorded session. It continues if you leave this page.",
       ),
     ).toBeInTheDocument();
   });
@@ -1299,7 +1299,7 @@ describe("Members · leaving (CA-028, #644)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Leave the campaign" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("You would need a new invite to come back.");
+    expect(dialog).toHaveTextContent("You’d need a new invite to come back.");
 
     await user.click(within(dialog).getByRole("button", { name: "Leave the campaign" }));
     await waitFor(() => expect(api.leaveCampaign).toHaveBeenCalledWith(CAMPAIGN));
@@ -1317,7 +1317,7 @@ describe("Members · what a player gets", () => {
   it("is the same page with the controls gone", async () => {
     renderPage();
     await screen.findByText("Dana Whitlock");
-    for (const name of ["Make GM", "Remove", "Erase recordings", "Add someone", "Invite players"]) {
+    for (const name of ["Make GM", "Remove Ade Bankole", "Erase recordings", "Add someone", "Invite players"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
     expect(invites.listJoinRequests).not.toHaveBeenCalled();
@@ -1326,9 +1326,9 @@ describe("Members · what a player gets", () => {
   it("can still edit their own character and nobody else's", async () => {
     renderPage();
     const ossian = (await screen.findByText("Ossian Vale")).closest(".char");
-    expect(within(ossian).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(within(ossian).getByRole("button", { name: "Edit character" })).toBeInTheDocument();
     const wren = screen.getByText("Wren Halloway").closest(".char");
-    expect(within(wren).queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(within(wren).queryByRole("button", { name: "Edit character" })).toBeNull();
   });
 });
 
@@ -1341,17 +1341,17 @@ describe("Members · when it does not work (CA-003)", () => {
     renderPage();
 
     const ade = await rowFor("Ade Bankole");
-    await user.click(within(ade).getByRole("button", { name: "Remove" }));
+    await user.click(within(ade).getByRole("button", { name: "Remove Ade Bankole" }));
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Remove ${asking.member.display_name}" }));
+    await user.click(within(dialog).getByRole("button", { name: "Remove Ade Bankole" }));
 
-    const banner = (await screen.findByText("Ade Bankole ")).closest(".banner");
+    const banner = (await screen.findByText("Quest Board couldn’t remove Ade Bankole")).closest(".banner");
     expect(banner).toHaveTextContent("That member is the campaign's owner.");
     // Nothing has changed: she is still on the roster.
     expect(screen.getByText("Ade Bankole")).toBeInTheDocument();
 
     await user.click(within(banner).getByRole("button", { name: "Dismiss" }));
-    await waitFor(() => expect(screen.queryByText("Ade Bankole ")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Quest Board couldn’t remove Ade Bankole")).toBeNull());
   });
 
   it("says what it is waiting for", async () => {
@@ -1379,12 +1379,12 @@ describe("Members · when it does not work (CA-003)", () => {
 describe("the words this page computes", () => {
   it("counts the table without explaining it", () => {
     expect(leadFor({ total: 6, playing: 5, past: 1 })).toBe(
-      "Six people, five of them playing a character, and one character who is no longer played.",
+      "6 people, 5 of them playing a character, and 1 character who is no longer played.",
     );
     expect(leadFor({ total: 2, playing: 0, past: 0 })).toBe(
       "Two people, none of them playing a character yet.",
     );
-    expect(leadFor({ total: 1, playing: 0, past: 0, alone: true })).toMatch(/^Just you so far/);
+    expect(leadFor({ total: 1, playing: 0, past: 0, alone: true })).toMatch(/^Only you so far/);
   });
 
   it("turns a shared campaign into a sentence (D56, #764)", () => {
@@ -1414,7 +1414,7 @@ describe("the words this page computes", () => {
 
   it("says which instance rule is in force", () => {
     expect(scopeLine("anyone")).toMatch(/anyone with an account on this server/);
-    expect(scopeLine("played_with")).toMatch(/people you have played with/);
+    expect(scopeLine("played_with")).toMatch(/people you’ve played with/);
   });
 
   it("measures a wait against a given now, never the clock", () => {
@@ -1613,7 +1613,7 @@ describe("Members · Foundry characters (#8)", () => {
     renderPage();
     await screen.findByText(/^Foundry: Level 8/);
     expect(foundryApi.fetchFoundryActors).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refresh characters" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Unlink/ })).toBeNull();
   });
 
@@ -1623,14 +1623,14 @@ describe("Members · Foundry characters (#8)", () => {
     renderPage();
     await screen.findByText(/^Foundry: Level 8/);
     await waitFor(() => expect(foundryApi.fetchFoundryActors).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refresh characters" })).toBeNull();
   });
 
   it("shows the GM the block with when it was refreshed", async () => {
     api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
     foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
     renderPage();
-    expect(await screen.findByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Refresh characters" })).toBeInTheDocument();
     expect(screen.getByText("refreshed 5 minutes ago", { selector: ".char__meta" })).toBeInTheDocument();
   });
 
@@ -1647,7 +1647,7 @@ describe("Members · Foundry characters (#8)", () => {
     foundryApi.refreshFoundryActors.mockResolvedValue({ detail: "Quest Board asked the Foundry world for its characters." });
     renderPage();
     await screen.findByText("Ossian Vale");
-    const button = await screen.findByRole("button", { name: "Refresh" });
+    const button = await screen.findByRole("button", { name: "Refresh characters" });
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
@@ -1674,7 +1674,7 @@ describe("Members · Foundry characters (#8)", () => {
     api.fetchMembers.mockResolvedValue(withFoundry(null));
     foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
     renderPage();
-    await screen.findByRole("button", { name: "Refresh" });
+    await screen.findByRole("button", { name: "Refresh characters" });
     expect(screen.queryByText(FOUNDRY_NO_CHARACTERS)).toBeNull();
   });
 
@@ -1691,7 +1691,7 @@ describe("Members · Foundry characters (#8)", () => {
     foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
     foundryApi.refreshFoundryActors.mockResolvedValue({ detail: "Quest Board asked the Foundry world for its characters." });
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Refresh characters" }));
     expect(await screen.findByText("Quest Board asked the Foundry world for its characters.")).toBeInTheDocument();
     expect(foundryApi.refreshFoundryActors).toHaveBeenCalledWith(CAMPAIGN);
   });
@@ -1705,7 +1705,7 @@ describe("Members · Foundry characters (#8)", () => {
       }),
     );
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Refresh characters" }));
     expect(await screen.findByText(/The Foundry world isn't open/)).toBeInTheDocument();
   });
 
@@ -1793,7 +1793,7 @@ describe("Members · Foundry characters (#8)", () => {
       api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
       foundryApi.fetchFoundryActors.mockResolvedValue(WITH_USERS([]));
       renderPage();
-      await screen.findByRole("button", { name: "Refresh" });
+      await screen.findByRole("button", { name: "Refresh characters" });
       expect(screen.queryByText(FOUNDRY_USERS_TITLE)).toBeNull();
     });
 
@@ -1823,7 +1823,7 @@ describe("Members · Foundry characters (#8)", () => {
       foundryApi.linkFoundryUser.mockRejectedValue(new Error("boom"));
       renderPage();
       await userEvent.click(await screen.findByRole("button", { name: "Unlink, annie" }));
-      expect(await screen.findByText(/boom|The Foundry user was not linked/)).toBeInTheDocument();
+      expect(await screen.findByText(/boom|Quest Board couldn’t link the Foundry user/)).toBeInTheDocument();
     });
   });
 });

@@ -254,7 +254,7 @@ describe("Settings → Files", () => {
     expect(within(dialog).getByRole("list", { name: "Pages that use this file" })).toHaveTextContent("The Heron Stairs");
     // Nothing is removed until it is confirmed.
     expect(api.removeCampaignFile).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remove it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove file" }));
     await waitFor(() => expect(api.removeCampaignFile).toHaveBeenCalledWith("c1", "att-1", { confirm: true }));
     // The list is read again.
     await waitFor(() => expect(api.fetchCampaignFiles.mock.calls.length).toBeGreaterThan(1));
@@ -267,7 +267,7 @@ describe("Settings → Files", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByText(/Removing it breaks/)).not.toBeInTheDocument();
     expect(api.fetchCampaignFile).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remove it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove file" }));
     await waitFor(() => expect(api.removeCampaignFile).toHaveBeenCalledWith("c1", "att-9", { confirm: true }));
   });
 
@@ -276,7 +276,7 @@ describe("Settings → Files", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: /^Remove Picture on Old Draft/ }));
     const dialog = await screen.findByRole("dialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remove it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove file" }));
     expect(await within(dialog).findByText("The file could not be removed just now.")).toBeInTheDocument();
   });
 

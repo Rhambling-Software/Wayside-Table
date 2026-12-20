@@ -159,7 +159,7 @@ test.describe("J0 the harness works", () => {
     // heading and the page says what it is. The tagline that used to be here
     // has moved to `/`.
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    // And the wordmark is the way back to the front page, which is the whole
+    // And the wordmark is the way back to the front door, which is the whole
     // reason a stranger who lands here is not stuck.
     await expect(
       page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", {

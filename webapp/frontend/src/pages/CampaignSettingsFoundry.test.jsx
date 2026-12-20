@@ -250,7 +250,7 @@ describe("Foundry · paired", () => {
     fdy.fetchFoundry.mockResolvedValueOnce(connected());
     fdy.fetchFoundry.mockResolvedValue(status());
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Unpair…" }));
+    await user.click(await screen.findByRole("button", { name: "Unpair this world…" }));
     expect(fdy.unpairFoundry).not.toHaveBeenCalled();
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Unpair" }));
@@ -397,7 +397,7 @@ describe("Foundry · recent failures", () => {
     });
     renderPage();
     await paired();
-    expect(await screen.findByText("Aldous Pellow : The world has no such folder.")).toBeInTheDocument();
+    expect(await screen.findByText("Foundry couldn’t add Aldous Pellow: The world has no such folder.")).toBeInTheDocument();
     expect(screen.queryByText(/Old One/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Fine One/)).not.toBeInTheDocument();
     expect(fdy.fetchFoundryCommands).toHaveBeenCalledWith(CAMPAIGN, "recent");

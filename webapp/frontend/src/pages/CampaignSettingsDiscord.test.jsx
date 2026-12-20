@@ -139,7 +139,7 @@ describe("Discord · nothing anywhere (IS-395, D67)", () => {
     renderPage();
 
     const banner = (await screen.findByText("Nothing is posted anywhere")).closest(".banner");
-    expect(banner).toHaveTextContent(/There is no server-wide fallback/);
+    expect(banner).toHaveTextContent(/There’s no server-wide fallback/);
     expect(banner).toHaveTextContent(/never post for a campaign/);
   });
 
@@ -156,7 +156,7 @@ describe("Discord · nothing anywhere (IS-395, D67)", () => {
     api.fetchCampaign.mockResolvedValue(campaign({ guild_id: null }));
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Remove it" }));
+    await user.click(await screen.findByRole("button", { name: "Remove the webhook" }));
     expect(screen.getByText("Nothing is posted anywhere")).toBeInTheDocument();
   });
 });
@@ -239,7 +239,7 @@ describe("Discord · testing the channel (CA-058, EX-038)", () => {
 
     release();
     expect(
-      await screen.findByText(/Sent — check the channel you pointed it at\./),
+      await screen.findByText(/Quest Board sent the test\. Check the channel you chose\./),
     ).toBeInTheDocument();
   });
 
@@ -299,7 +299,7 @@ describe("Discord · testing the channel (CA-058, EX-038)", () => {
     // …and once it has landed, the verdict is drawn and nothing was undone.
     await act(async () => land());
     expect(screen.getByLabelText("Channel")).toHaveValue("999888777666555444");
-    expect(screen.getByText(/Sent — check the channel you pointed it at\./)).toBeInTheDocument();
+    expect(screen.getByText(/Quest Board sent the test\. Check the channel you chose\./)).toBeInTheDocument();
   });
 
   it("tests what is typed, not only what is stored", async () => {
@@ -323,10 +323,10 @@ describe("Discord · testing the channel (CA-058, EX-038)", () => {
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: "Send a test message" }));
-    await screen.findByText(/Sent — check the channel/);
+    await screen.findByText(/Quest Board sent the test/);
 
     await user.type(screen.getByLabelText("Channel"), "1");
-    expect(screen.queryByText(/Sent — check the channel/)).toBeNull();
+    expect(screen.queryByText(/Quest Board sent the test/)).toBeNull();
   });
 });
 
@@ -335,7 +335,7 @@ describe("Discord · the webhook (CA-055)", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Test it" }));
+    await user.click(await screen.findByRole("button", { name: "Test the webhook" }));
     await waitFor(() => expect(api.testCampaignDiscord).toHaveBeenCalled());
     expect(api.testCampaignDiscord).toHaveBeenCalledWith(
       CAMPAIGN,
@@ -351,7 +351,7 @@ describe("Discord · the webhook (CA-055)", () => {
     });
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Test it" }));
+    await user.click(await screen.findByRole("button", { name: "Test the webhook" }));
     expect(
       await screen.findByText(/Discord says this webhook does not exist\./),
     ).toBeInTheDocument();
@@ -362,18 +362,18 @@ describe("Discord · the webhook (CA-055)", () => {
     renderPage();
 
     await screen.findByLabelText(/^Webhook/);
-    const test = screen.getByRole("button", { name: "Test it" });
+    const test = screen.getByRole("button", { name: "Test the webhook" });
     expect(test).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("There’s no webhook to test yet.")).toBeInTheDocument();
     // Nothing to remove either, so no Remove button at all.
-    expect(screen.queryByRole("button", { name: "Remove it" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove the webhook" })).toBeNull();
   });
 
   it("removes one on Save, and can be changed back before then", async () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Remove it" }));
+    await user.click(await screen.findByRole("button", { name: "Remove the webhook" }));
     expect(screen.getByLabelText(/^Webhook/)).toHaveAttribute(
       "placeholder",
       "Removed when you save",
@@ -393,7 +393,7 @@ describe("Discord · saving (CA-061)", () => {
     renderPage();
 
     await user.click(await screen.findByRole("radio", { name: "Every vote" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save Discord settings" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     const [, body] = api.updateCampaign.mock.calls[0];
@@ -411,7 +411,7 @@ describe("Discord · saving (CA-061)", () => {
     renderPage();
 
     await user.click(await screen.findByRole("radio", { name: "Never" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save Discord settings" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(api.updateCampaign.mock.calls[0][1].vote_notification_mode).toBeNull();
@@ -422,8 +422,8 @@ describe("Discord · saving (CA-061)", () => {
     api.updateCampaign.mockResolvedValue(campaign({ discord_webhook_url: null }));
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Remove it" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(await screen.findByRole("button", { name: "Remove the webhook" }));
+    await user.click(screen.getByRole("button", { name: "Save Discord settings" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(api.updateCampaign.mock.calls[0][1].discord_webhook_url).toBeNull();
@@ -437,7 +437,7 @@ describe("Discord · saving (CA-061)", () => {
       await screen.findByLabelText(/^Webhook/),
       "https://discord.com/api/webhooks/2/zzz",
     );
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save Discord settings" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(api.updateCampaign.mock.calls[0][1].discord_webhook_url).toBe(
@@ -456,7 +456,7 @@ describe("Discord · saving (CA-061)", () => {
     renderPage();
 
     await user.click(await screen.findByRole("radio", { name: "Never" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save Discord settings" }));
     expect(await screen.findByRole("button", { name: /Saving…/ })).toHaveAttribute(
       "aria-busy",
       "true",
@@ -489,7 +489,7 @@ describe("Discord · saving (CA-061)", () => {
     const field = await screen.findByLabelText("Channel");
     await user.clear(field);
     await user.type(field, "999888777666555444");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save Discord settings" }));
 
     // A 500's own words never reach the page (SH-7, CA-003); the plain sentence does.
     expect(await screen.findByText(/Quest Board couldn’t save the Discord settings: the server did not answer\./)).toBeInTheDocument();
@@ -583,7 +583,7 @@ describe("Discord · the three pickers (D226)", () => {
 
     await waitFor(() => expect(screen.getByLabelText("Server").tagName).toBe("SELECT"));
     expect(screen.getByLabelText("Server")).toHaveValue(GUILD);
-    expect(screen.getByText(/The bot can’t see that server any more/)).toBeInTheDocument();
+    expect(screen.getByText(/The bot can’t see that server anymore/)).toBeInTheDocument();
   });
 
   it("falls back to typed IDs when the bot has none of this GM's servers (IS-458)", async () => {
@@ -601,7 +601,7 @@ describe("Discord · the three pickers (D226)", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/Could not get your server list from the bot/),
+      await screen.findByText(/Quest Board couldn’t get your server list from the bot/),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Server").tagName).toBe("INPUT");
   });

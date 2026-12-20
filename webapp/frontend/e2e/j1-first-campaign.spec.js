@@ -6,7 +6,7 @@
 //
 // **The whole of it.** Lane 1 (#727) built the two surfaces at the front of
 // this journey — the empty Home a first-time GM lands on, and New campaign —
-// and lane 2 (#728) built the three before those: the front page, sign in, and
+// and lane 2 (#728) built the three before those: the front door, sign in, and
 // setting the server up (PUB-8). Lane 3 (#729) built everything from the time
 // zone onwards — Settings' General, Invites and Discord, the session form, the
 // invitation a player opens, and This week — and the third test below walks

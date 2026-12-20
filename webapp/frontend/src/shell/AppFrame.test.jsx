@@ -468,7 +468,7 @@ describe("inside a campaign", () => {
     renderAt("/campaigns/c1/safety");
     await waitFor(() =>
       expect(within(rail()).getByRole("link", { name: /Suggested wiki updates/ })).toHaveTextContent(
-        "Couldn’t count the suggestions",
+        "Quest Board couldn’t count the suggestions",
       ),
     );
   });
@@ -816,7 +816,7 @@ describe("the search box", () => {
     const box = await screen.findByRole("searchbox", { name: "Search this campaign" });
 
     await user.type(box, "o");
-    expect(await screen.findByText(/A single one matches most of the campaign/)).toBeInTheDocument();
+    expect(await screen.findByText(/A single letter matches most of the campaign/)).toBeInTheDocument();
     expect(api.searchCampaign).not.toHaveBeenCalled();
   });
 });
@@ -1467,7 +1467,7 @@ describe("the live bar", () => {
       return el;
     });
     expect(bar).toHaveTextContent("not being recorded");
-    expect(bar).toHaveTextContent(/start the bot from the table/);
+    expect(bar).toHaveTextContent(/Start the bot from the table/);
   });
 
   it("is not there when nothing is happening", async () => {

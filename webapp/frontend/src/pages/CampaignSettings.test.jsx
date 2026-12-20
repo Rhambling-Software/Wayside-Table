@@ -76,7 +76,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     asGm();
     renderIndex();
     expect(
-      await screen.findByText("Eleven sections. Each says whose it is."),
+      await screen.findByText("11 sections. Each says whose it is."),
     ).toBeInTheDocument();
   });
 
@@ -89,7 +89,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     expect(screen.queryByText("Ownership")).toBeNull();
     // Archive, export & delete stays: its export is any GM's.
     expect(screen.getByText("Archive, export & delete")).toBeInTheDocument();
-    expect(screen.getByText(/Ten sections\./)).toBeInTheDocument();
+    expect(screen.getByText(/10 sections\./)).toBeInTheDocument();
   });
 
   it("gives a plain player no sections and says whose it is", async () => {
@@ -98,7 +98,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
 
     expect(await screen.findByText("Only the GM can open this section.")).toBeInTheDocument();
     expect(
-      screen.getByText(/Members read the name, the game and what it is about on This week\./),
+      screen.getByText(/Members read the name, the game and what it’s about on This week\./),
     ).toBeInTheDocument();
     expect(screen.queryByText("General")).toBeNull();
     expect(screen.getByRole("link", { name: "Back to the campaign" })).toHaveAttribute(

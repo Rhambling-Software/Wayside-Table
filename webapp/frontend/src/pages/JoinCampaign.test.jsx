@@ -308,7 +308,7 @@ describe("JoinCampaign", () => {
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
-    expect(await screen.findByText("Dana to let you join")).toBeInTheDocument();
+    expect(await screen.findByText("You asked Dana to let you join")).toBeInTheDocument();
     expect(screen.getByText(/Its GM approves who joins/)).toBeInTheDocument();
     // Not a member yet, so there is no campaign to send them to.
     expect(mockNavigate).not.toHaveBeenCalled();
@@ -323,7 +323,7 @@ describe("JoinCampaign", () => {
 
     renderPage("/join/ABC123?requested=1");
 
-    expect(await screen.findByText("The GM to let you join")).toBeInTheDocument();
+    expect(await screen.findByText("You asked the GM to let you join")).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "This invitation no longer works." }),
     ).not.toBeInTheDocument();
@@ -382,6 +382,6 @@ describe("JoinCampaign", () => {
     // what is said. Home's Join box calls the same function the same way.
     expect(campaignsApi.joinCampaign).toHaveBeenCalledTimes(1);
     expect(campaignsApi.joinCampaign).toHaveBeenCalledWith("ABC123");
-    expect(await screen.findByText("Dana to let you join")).toBeInTheDocument();
+    expect(await screen.findByText("You asked Dana to let you join")).toBeInTheDocument();
   });
 });

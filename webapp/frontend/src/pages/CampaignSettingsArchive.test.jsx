@@ -104,13 +104,13 @@ describe("Archive, export & delete · deleting takes the typed name", () => {
     renderPage();
     const dialog = await openDelete();
     expect(dialog).toHaveTextContent("You have 14 days to change your mind.");
-    expect(screen.getByText(/after 14 days this is not/)).toBeInTheDocument();
+    expect(screen.getByText(/a deleted one is gone after 14 days/)).toBeInTheDocument();
   });
 
   it("refuses a near miss and takes the exact name", async () => {
     renderPage();
     const dialog = await openDelete();
-    const del = () => within(dialog).getByRole("button", { name: /Delete it|Deleting…/ });
+    const del = () => within(dialog).getByRole("button", { name: /Delete campaign|Deleting…/ });
     const field = within(dialog).getByRole("textbox");
 
     for (const miss of ["The Amberwake", "the amberwake accord", "The Amberwake Accord.", "The  Amberwake Accord"]) {
@@ -135,7 +135,7 @@ describe("Archive, export & delete · deleting takes the typed name", () => {
     renderPage();
     const dialog = await openDelete();
     await userEvent.type(within(dialog).getByRole("textbox"), NAME);
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete campaign" }));
 
     expect(
       await within(dialog).findByText("Quest Board couldn’t delete the campaign: the server didn’t answer. Nothing changed. Try again."),
@@ -143,7 +143,7 @@ describe("Archive, export & delete · deleting takes the typed name", () => {
     expect(dialog).not.toHaveTextContent("IntegrityError");
     // Still on the page, and both ways out still work.
     expect(screen.queryByText("Home")).toBeNull();
-    expect(within(dialog).getByRole("button", { name: "Delete it" })).not.toHaveAttribute("aria-disabled");
+    expect(within(dialog).getByRole("button", { name: "Delete campaign" })).not.toHaveAttribute("aria-disabled");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(dialog).not.toHaveAttribute("open"));
     expect(screen.getByRole("button", { name: "Archive campaign" })).toBeInTheDocument();
@@ -156,8 +156,8 @@ describe("Archive, export & delete · deleting takes the typed name", () => {
     const dialog = await openDelete();
     await userEvent.click(within(dialog).getByRole("button", { name: "Export the campaign" }));
 
-    expect(within(dialog).getByRole("button", { name: "Making the file…" })).toHaveAttribute("aria-busy", "true");
-    expect(within(dialog).getByRole("button", { name: "Delete it" })).toHaveAttribute("aria-disabled", "true");
+    expect(within(dialog).getByRole("button", { name: "Exporting…" })).toHaveAttribute("aria-busy", "true");
+    expect(within(dialog).getByRole("button", { name: "Delete campaign" })).toHaveAttribute("aria-disabled", "true");
     expect(api.exportCampaign).toHaveBeenCalledWith(CAMPAIGN, NAME);
     done();
     expect(await within(dialog).findByRole("button", { name: "Export the campaign" })).toBeInTheDocument();
@@ -180,7 +180,7 @@ describe("Archive, export & delete · putting it away", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Archive campaign" }));
     const dialog = screen.getByRole("dialog", { name: `Archive ${NAME}?` });
-    expect(dialog).toHaveTextContent("Nothing is deleted, everyone can still read it, and you can bring it back");
+    expect(dialog).toHaveTextContent("Nothing is deleted, everyone can still read it, and you can restore it any time");
     await userEvent.click(within(dialog).getByRole("button", { name: "Archive campaign" }));
 
     expect(api.archiveCampaign).toHaveBeenCalledWith(CAMPAIGN);
@@ -217,7 +217,7 @@ describe("Archive, export & delete · a copy of everything", () => {
     api.exportCampaign.mockReturnValue(new Promise((r) => (done = r)));
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Export the campaign" }));
-    const busy = screen.getByRole("button", { name: "Making the file…" });
+    const busy = screen.getByRole("button", { name: "Exporting…" });
     expect(busy).toHaveAttribute("aria-busy", "true");
     await userEvent.click(busy);
     expect(api.exportCampaign).toHaveBeenCalledTimes(1);
@@ -227,7 +227,7 @@ describe("Archive, export & delete · a copy of everything", () => {
 
   it("says plainly what the copy leaves out", async () => {
     renderPage();
-    expect(await screen.findByText(/Recordings and content packs are not in it\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Recordings and content packs aren’t in it\./)).toBeInTheDocument();
   });
 
   it("says so when the copy is not made, with Try again", async () => {

@@ -77,7 +77,7 @@ describe("D22 · the leave prompt", () => {
     const d = screen.getByRole("dialog", { name: "Leave without saving?" });
     expect(d).toHaveAttribute("open");
     expect(d).toHaveTextContent("Your changes to General are not saved.");
-    expect(within(d).getAllByRole("button").map((b) => b.textContent)).toEqual(["Stay", "Leave without saving"]);
+    expect(within(d).getAllByRole("button").map((b) => b.textContent)).toEqual(["Stay on this page", "Leave without saving"]);
   });
 
   it("says something whole when the caller names nothing", async () => {
@@ -91,7 +91,7 @@ describe("D22 · the leave prompt", () => {
     const router = renderApp();
     await userEvent.type(screen.getByLabelText("Name"), "Amberwake");
     await userEvent.click(screen.getByRole("link", { name: "Leave" }));
-    await userEvent.click(within(dialog()).getByRole("button", { name: "Stay" }));
+    await userEvent.click(within(dialog()).getByRole("button", { name: "Stay on this page" }));
 
     expect(dialog()).not.toHaveAttribute("open");
     expect(router.state.location.pathname).toBe("/here");
@@ -117,8 +117,8 @@ describe("D22 · the leave prompt", () => {
     const link = screen.getByRole("link", { name: "Leave" });
     await userEvent.click(link);
 
-    expect(within(dialog()).getByRole("button", { name: "Stay" })).toHaveFocus();
-    await userEvent.click(within(dialog()).getByRole("button", { name: "Stay" }));
+    expect(within(dialog()).getByRole("button", { name: "Stay on this page" })).toHaveFocus();
+    await userEvent.click(within(dialog()).getByRole("button", { name: "Stay on this page" }));
     expect(link).toHaveFocus();
   });
 

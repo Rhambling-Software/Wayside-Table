@@ -230,7 +230,7 @@ describe("Search — the panel is the short list, the page the long one (#1033)"
     // Three of the wiki's, and the way into the other eleven.
     expect(rows()).toHaveLength(4);
     expect(within(panel()).getByRole("link", { name: "All 14 in Wiki" })).toHaveAttribute("href", where("wiki"));
-    // 1 session is all there is of it: nothing to offer.
+    // One session is all there is of it: nothing to offer.
     expect(within(panel()).queryByRole("link", { name: /in Sessions/ })).not.toBeInTheDocument();
     expect(within(panel()).getByRole("link", { name: "See all 15 results" })).toHaveAttribute("href", where());
     expect(screen.getByRole("status")).toHaveTextContent("15 results");

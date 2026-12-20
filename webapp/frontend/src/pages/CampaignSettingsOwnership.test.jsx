@@ -86,7 +86,7 @@ describe("Ownership · as it stands (CA-040)", () => {
     renderPage();
 
     const owned = (await screen.findByText("Owned by")).nextSibling;
-    expect(owned).toHaveTextContent("Dana Whitlock — you");
+    expect(owned).toHaveTextContent("Dana Whitlock (you)");
     await waitFor(() =>
       expect(screen.getByText("Run by").nextSibling).toHaveTextContent("Dana Whitlock (you)"),
     );
@@ -100,7 +100,7 @@ describe("Ownership · as it stands (CA-040)", () => {
     // In a sentence, so underlined rather than set apart by colour alone (#367).
     expect(link).toHaveClass("textlink");
     expect(
-      screen.getByText(/Who runs the table is set beside each person on/),
+      screen.getByText(/You set who runs the table beside each person on/),
     ).toBeInTheDocument();
   });
 
@@ -144,7 +144,7 @@ describe("Ownership · handing it on (CA-030, CA-029)", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/has seven days to accept\. Nothing changes until they do\./),
+      await screen.findByText(/has 7 days to accept\. Nothing changes until they do\./),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/Then they can archive it, delete it and hand it on, and you cannot/),
@@ -235,7 +235,7 @@ describe("Ownership · a slot, on a hosted server (IS-195)", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/On this server a campaign takes one of its owner’s campaign slots/),
+      await screen.findByText(/On this server a campaign takes 1 of its owner’s campaign slots/),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/so whoever you choose may be asked to add one before they can accept/),
