@@ -692,7 +692,7 @@ async function positionOf(page, sessionId, title) {
  */
 async function place(page, card, what, keys) {
   await card.getByRole("button", { name: "More" }).press("Enter");
-  const menu = page.getByRole("menu", { name: /: its scene, moving it, taking it off$/ });
+  const menu = page.getByRole("menu", { name: /: its scene, moving it, taking it off the shelf$/ });
   await expect(menu).toBeVisible();
   await menu.getByRole("menuitem", { name: what, exact: true }).press("Enter");
   await expect(menu).toBeHidden();
