@@ -469,7 +469,7 @@ Hooks.once("ready", () => {
     },
     // CHECK: JournalEntry.create(data) with pages, ownership and a folder id.
     createJournal: (data) => JournalEntry.create(data),
-    updateJournal: (journal, patch) => journal.update(patch),
+    updateJournal: (journal, patch, options) => journal.update(patch, options),
     // The folder is made once, by name, and only ever holds our journals.
     journalFolder: async () => {
       const found = game.folders?.find((f) => f.type === "JournalEntry" && f.name === "Quest Board");
@@ -592,6 +592,9 @@ Hooks.once("ready", () => {
     observer: CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER,
     send: (frame) => link.send(frame),
     isHolder: () => link?.isHolder === true,
+    // Core 14's "Show players" with "All players" names every other user, so a
+    // show counts as everyone's when it names every player (v5.3.0-rc1 live check).
+    playerIds: () => game.users.filter((u) => !u.isGM).map((u) => u.id),
     log,
   });
   try {

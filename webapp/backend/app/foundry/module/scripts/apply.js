@@ -169,14 +169,18 @@ export function checkShowDocument(doc) {
   return { link, default: o.default, users };
 }
 
-/** The ownership to write so exactly `wanted` holds: users no longer named are
- *  removed with Foundry's `-=id` deletion key. */
+/** The whole ownership to write so exactly `wanted` holds, for an update with
+ *  `{ recursive: false }`, which replaces the field rather than merging it.
+ *  Observers no longer named are left out; anyone above or below observer (the
+ *  GM who owns the journal, a level someone set in Foundry) is kept as it is.
+ *  Core 14 refuses the `-=id` deletion key inside ownership, which is why this
+ *  writes the whole field (v5.3.0-rc1 live check). */
 export function ownershipPatch(existing, wanted) {
-  const out = { default: wanted.default, ...wanted.users };
-  for (const k of Object.keys(isObj(existing) ? existing : {})) {
-    if (k !== "default" && !(k in wanted.users)) out[`-=${k}`] = null;
+  const out = {};
+  for (const [k, v] of Object.entries(isObj(existing) ? existing : {})) {
+    if (k !== "default" && v !== 2) out[k] = v;
   }
-  return out;
+  return { ...out, default: wanted.default, ...wanted.users };
 }
 
 /**
@@ -193,7 +197,8 @@ export function ownershipPatch(existing, wanted) {
  *   journals()                iterable of the world's journals (game.journal)
  *   fromUuid(uuid)            the document with that uuid, or null
  *   createJournal(data)       creates a JournalEntry, returns it ({ id, uuid })
- *   updateJournal(j, patch)   updates a JournalEntry, returns it
+ *   updateJournal(j, patch, options)  updates a JournalEntry, returns it;
+ *                             options go to Foundry's update as they are
  *   updateJournalPage(j, patch)  updates the first text page of the journal
  *   journalFolder()           the id of the "Quest Board" JournalEntry folder,
  *                             made on first use
@@ -380,9 +385,9 @@ export function createApplier(deps) {
       return journalRef(made, { duplicate: false, created: true, from_compendium: false });
     }
     if (revoke) {
-      await updateJournal(target, { ownership: ownershipPatch(target.ownership, want) });
+      await updateJournal(target, { ownership: ownershipPatch(target.ownership, want) }, { recursive: false });
     } else {
-      await updateJournal(target, { name: doc.name, ownership: ownershipPatch(target.ownership, want) });
+      await updateJournal(target, { name: doc.name, ownership: ownershipPatch(target.ownership, want) }, { recursive: false });
       const ours = pagesOf(target).find((p) => qbFlags(p)?.page === true) ?? pagesOf(target)[0];
       if (ours && typeof ours.update === "function") {
         await ours.update({ name: doc.name, "text.content": page.text.content });

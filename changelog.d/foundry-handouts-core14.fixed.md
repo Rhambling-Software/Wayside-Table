@@ -1,0 +1,1 @@
+- **[webapp] Foundry handouts work both ways in Foundry 14.** Taking a handout back now hides it from the players. Before, Foundry refused the change while Quest Board recorded it as done. A "Show players" to all players from Foundry's own dialog now appears under "Shown at the table". The module is updated; reinstall it from Quest Board's manifest.

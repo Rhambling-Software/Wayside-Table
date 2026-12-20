@@ -86,6 +86,15 @@ test("a path inside the world is not sent as an image address", () => {
   assert.deepEqual(sent[2].data, { kind: "image", title: "A cap", text: "", image: "https://example.test/x.png" });
 });
 
+test("core's \"All players\", which names every player, is reported", () => {
+  const sent = [];
+  const h = createHandouts({ send: (f) => sent.push(f), isHolder: () => true, log: { debug() {} }, playerIds: () => ["u1", "u2"] });
+  assert.ok(h.entry(entry([page()]), { users: ["u1", "u2", "gm2"], force: true }));
+  assert.ok(h.image("https://example.test/x.png", { users: ["u2", "u1"] }));
+  assert.equal(h.entry(entry([page()]), { users: ["u1"], force: true }), null);
+  assert.equal(sent.length, 2);
+});
+
 test("a show to some players is not reported", () => {
   const { sent, h } = reporter();
   assert.equal(h.entry(entry([page()]), { users: ["u1"] }), null);
@@ -159,7 +168,18 @@ function world() {
     journals: () => w.journals,
     journalFolder: async () => "F1",
     createJournal: async (d) => { const j = mk(d); w.journals.push(j); return j; },
-    updateJournal: async (j, patch) => { w.lastUpdate = patch; for (const [k, v] of Object.entries(patch)) { if (k === "ownership") { for (const [o, lv] of Object.entries(v)) { if (o.startsWith("-=")) delete j.ownership[o.slice(2)]; else j.ownership[o] = lv; } } else j[k] = v; } return j; },
+    // Like core 14: `recursive: false` replaces a field, otherwise it merges;
+    // a `-=` key inside ownership is refused, as core 14 refuses it.
+    updateJournal: async (j, patch, options = {}) => {
+      w.lastUpdate = patch;
+      w.lastOptions = options;
+      for (const [k, v] of Object.entries(patch)) {
+        if (k !== "ownership") { j[k] = v; continue; }
+        if (Object.keys(v).some((o) => o.startsWith("-="))) throw new Error("ownership: is not a mapping of user IDs and document permission levels");
+        j.ownership = options.recursive === false ? { ...v } : { ...j.ownership, ...v };
+      }
+      return j;
+    },
     showJournal: async (j, users) => w.shown.push({ id: j.id, users }),
     log: { debug() {} },
   });
@@ -258,8 +278,23 @@ test("ownership the server may not give is refused: owner level, other keys, bad
   assert.deepEqual(checkShowDocument(doc({ default: 2 })).users, {});
 });
 
-test("ownershipPatch removes users no longer named", () => {
-  assert.deepEqual(ownershipPatch({ default: 0, a: 2, b: 2 }, { default: 0, users: { a: 2 } }), { default: 0, a: 2, "-=b": null });
+test("ownershipPatch is the whole field: observers no longer named go, owners stay", () => {
+  assert.deepEqual(ownershipPatch({ default: 0, a: 2, b: 2 }, { default: 0, users: { a: 2 } }), { default: 0, a: 2 });
+  assert.deepEqual(ownershipPatch({ default: 2, GM: 3 }, { default: 0, users: {} }), { GM: 3, default: 0 });
+});
+
+test("taking back a handout the GM's Foundry user owns hides it and keeps the GM's ownership", async () => {
+  const w = world();
+  await w.applier.apply({ id: "c1", kind: "show_journal", payload: body() });
+  w.journals[0].ownership.GM = 3;
+  const r = await w.applier.apply({
+    id: "c2",
+    kind: "show_journal",
+    payload: body({ document_id: "J1", document: { ...doc({ default: 0, users: {} }), html: "" }, show: false, revoke: true }),
+  });
+  assert.equal(r.ok, true);
+  assert.deepEqual(w.journals[0].ownership, { GM: 3, default: 0 });
+  assert.equal(w.lastOptions.recursive, false);
 });
 
 test("an unknown player list or a world that cannot show is refused", async () => {

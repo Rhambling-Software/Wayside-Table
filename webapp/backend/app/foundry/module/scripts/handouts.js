@@ -57,12 +57,22 @@ const isOurs = (doc) => Boolean(doc?.flags?.[FLAG_SCOPE]?.link || doc?.parent?.f
  * relied on: GM-only text never reaches Quest Board.
  *
  * deps: send(frame), isHolder(), log { debug }, observer (the level of
- * CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER, 2 when not given)
+ * CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER, 2 when not given), playerIds()
+ * (the world's non-GM user ids; a show naming all of them is to everyone)
  * Each method returns the frame it sent, or null when it sent nothing.
  */
 export function createHandouts(deps) {
   const { send, isHolder, log } = deps;
   const observer = typeof deps.observer === "number" ? deps.observer : OBSERVER;
+
+  /** No users named, or every player named: core 14's "All players" names
+   *  every other user rather than none. */
+  function toEveryone(opts) {
+    const users = opts?.users;
+    if (!Array.isArray(users) || !users.length) return true;
+    const players = typeof deps.playerIds === "function" ? deps.playerIds() : [];
+    return players.length > 0 && players.every((id) => users.includes(id));
+  }
 
   function emit(data) {
     if (!isHolder()) return null;
@@ -76,7 +86,7 @@ export function createHandouts(deps) {
     /** Journal.show(doc, opts): a JournalEntry, or one page of it. */
     entry(doc, opts = {}) {
       if (!doc || isOurs(doc)) return null;
-      if (Array.isArray(opts?.users) && opts.users.length) return null;
+      if (!toEveryone(opts)) return null;
       const name = doc.documentName;
       if (name !== "JournalEntry" && name !== "JournalEntryPage") return null;
       const journal = name === "JournalEntryPage" ? doc.parent : doc;
@@ -95,7 +105,7 @@ export function createHandouts(deps) {
     },
     /** Journal.showImage(src, opts) and ImagePopout#shareImage. */
     image(src, opts = {}) {
-      if (Array.isArray(opts?.users) && opts.users.length) return null;
+      if (!toEveryone(opts)) return null;
       const title = String(opts?.title || opts?.caption || "An image").slice(0, TITLE_MAX);
       return emit({ kind: "image", title, text: "", image: httpsOnly(src) });
     },
