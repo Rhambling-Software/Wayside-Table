@@ -636,7 +636,7 @@ test.describe("J1 a GM's first campaign", () => {
         await page.getByRole("textbox", { name: /What it’s for/ }).fill(forWren);
         await page.getByRole("button", { name: "Make the link" }).press("Enter");
         const link = page.getByRole("listitem").filter({ hasText: forWren });
-        await expect(link.getByRole("button", { name: `Copy ${forWren}` })).toBeVisible();
+        await expect(link.getByRole("button", { name: `Copy link, ${forWren}` })).toBeVisible();
         const inviteUrl = ((await link.getByText(/\/join\//).textContent()) ?? "").trim();
         expect(inviteUrl).toMatch(/^https?:\/\/[^/]+\/join\/[\w-]+$/);
         await axe();

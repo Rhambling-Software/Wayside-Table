@@ -157,8 +157,8 @@ describe("Invites · the links (CA-219, CA-220, CA-221)", () => {
     renderPage();
 
     const live = (await screen.findByText("Autumn table")).closest("li");
-    expect(within(live).getByRole("button", { name: "Copy Autumn table" })).toBeInTheDocument();
-    expect(within(live).getByRole("button", { name: "Revoke Autumn table" })).toBeInTheDocument();
+    expect(within(live).getByRole("button", { name: "Copy link, Autumn table" })).toBeInTheDocument();
+    expect(within(live).getByRole("button", { name: "Revoke link, Autumn table" })).toBeInTheDocument();
 
     const dead = screen.getByText("Summer one-shot").closest("li");
     expect(within(dead).getByRole("button", { name: "Remove Summer one-shot" })).toBeInTheDocument();
@@ -169,7 +169,7 @@ describe("Invites · the links (CA-219, CA-220, CA-221)", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Copy Autumn table" }));
+    await user.click(await screen.findByRole("button", { name: "Copy link, Autumn table" }));
     expect(await screen.findByText("Copied")).toBeInTheDocument();
     expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/join/7qK2vR`);
   });
@@ -178,7 +178,7 @@ describe("Invites · the links (CA-219, CA-220, CA-221)", () => {
     const user = userEvent.setup();
     renderPage();
 
-    const copy = await screen.findByRole("button", { name: "Copy Autumn table" });
+    const copy = await screen.findByRole("button", { name: "Copy link, Autumn table" });
     vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
     await user.click(copy);
 
@@ -203,7 +203,7 @@ describe("Invites · two tiers (D12)", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Revoke Autumn table" }));
+    await user.click(await screen.findByRole("button", { name: "Revoke link, Autumn table" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Revoke “Autumn table”?");
     expect(dialog).toHaveTextContent(

@@ -143,14 +143,14 @@ function InviteRow({ invite, onRevoke, onRemove, removing }) {
                 <Icon name="good" /> Copied
               </span>
             ) : (
-              <Button size="sm" aria-label={`Copy ${invite.label || "the invite link"}`} onClick={copy}>
+              <Button size="sm" aria-label={invite.label ? `Copy link, ${invite.label}` : "Copy link"} onClick={copy}>
                 Copy link
               </Button>
             )}
             <Button
               variant="ghost"
               size="sm"
-              aria-label={`Revoke ${invite.label || "the invite link"}`}
+              aria-label={invite.label ? `Revoke link, ${invite.label}` : "Revoke link"}
               onClick={() => onRevoke(invite)}
             >
               Revoke link

@@ -308,7 +308,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       await expect(asked).toHaveCount(1);
 
       const cold = priya.page.waitForResponse((r) => r.url().endsWith(`/sessions/${session.id}/shelf/cold-open`));
-      await followBellRow(priya.page, project, new RegExp(`^${label} is on`), campaign.name);
+      await followBellRow(priya.page, project, new RegExp(`^${label} is confirmed`), campaign.name);
       await priya.page.waitForURL(new RegExp(`/sessions/${session.id}(#.*)?$`));
       await cold;
       await confirmedSettled(priya.page, { vote: true, previously: true });
@@ -569,7 +569,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       // ── Priya is told, answers, and is done ──────────────────────────────
       const cold = priya.page.waitForResponse((r) => r.url().endsWith(`/sessions/${session.id}/shelf/cold-open`));
       await priya.page.goto("/dashboard");
-      await followBellRow(priya.page, project, new RegExp(`^${label} is on`), name);
+      await followBellRow(priya.page, project, new RegExp(`^${label} is confirmed`), name);
       await priya.page.waitForURL(new RegExp(`/sessions/${session.id}(#.*)?$`));
       await cold;
       // A first session: there is nothing to recap, so no Previously on.
@@ -747,7 +747,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       await expect
         .poll(
           async () => {
-            summary = await mailFor(mail, mailMessage, session.id, people.ines.email, `${label} is on`);
+            summary = await mailFor(mail, mailMessage, session.id, people.ines.email, `${label} is confirmed`);
             return Boolean(summary);
           },
           { message: "the confirmation should reach Ines by email", timeout: 30_000 },
