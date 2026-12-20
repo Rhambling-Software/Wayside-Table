@@ -131,7 +131,7 @@ test.describe("J5 after the session", () => {
     for (const paragraph of FIRST_RECAP) await expect(happened).toContainText(paragraph);
     await expect(happened).toContainText(recording.whats_next);
     // It says it is not approved yet, without pretending it is final (D96).
-    await expect(happened).toContainText(`${DANA} has not approved it yet.`);
+    await expect(happened).toContainText(`${DANA} hasn’t approved it yet.`);
     // Highlights are drafts until then, and a player is handed none (SE-113).
     await expect(page.getByRole("heading", { level: 2, name: "Highlights" })).toHaveCount(0);
 

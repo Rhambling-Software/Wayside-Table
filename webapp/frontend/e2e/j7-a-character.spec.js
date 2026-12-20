@@ -165,7 +165,7 @@ test.describe("J7 a character", () => {
 
     // ── Left half-made, it waits on Members (D249) ────────────────────────
     await page.goto(`/campaigns/${campaignId}/members`);
-    const carryOn = page.getByRole("link", { name: `Carry on with ${name}` });
+    const carryOn = page.getByRole("link", { name: `Continue with ${name}` });
     await expect(carryOn).toBeVisible();
     // The GM sees it too, under Priya's name.
     const waiting = await api(dana.page, "GET", `/api/campaigns/${campaignId}/sheets/creations`);

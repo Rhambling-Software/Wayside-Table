@@ -324,7 +324,7 @@ test.describe("J4 a live session", () => {
     await activate(project, preview.getByRole("button", { name: "Add to the shelf" }));
     await expect(preview.getByText("On the shelf", { exact: true })).toBeVisible();
     await expect(board.getByRole("article", { name: new RegExp(`^${WIKI.title}`) })).toBeVisible();
-    await expect(page.getByText("4 cards · 0 on the table", { exact: true })).toBeVisible();
+    await expect(page.getByText("4 cards · 0 shown", { exact: true })).toBeVisible();
   });
 
   test("Dana shows a card to the table — the players' screens and Discord", async ({ botRequests }) => {
@@ -738,7 +738,7 @@ function tableReads(page, id, face) {
 async function tableSettled(page, face, cards) {
   await expect(page.getByRole("banner").getByText("Status unknown")).toHaveCount(0);
   if (face === "wide") {
-    await expect(page.getByText(new RegExp(`^${cards} cards · \\d+ on the table$`))).toBeVisible();
+    await expect(page.getByText(new RegExp(`^${cards} cards · \\d+ shown$`))).toBeVisible();
   } else {
     await expect(page.getByRole("region", { name: /^Tonight.s cards/ }).getByRole("listitem")).toHaveCount(cards);
   }

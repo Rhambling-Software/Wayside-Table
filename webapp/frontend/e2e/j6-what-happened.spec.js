@@ -175,7 +175,7 @@ test.describe("J6 a player finds out what happened", () => {
     // And into the campaign by the card's own door, not by an address. The
     // whole point of the act is that a player who was not at the table last
     // week can find out what happened without being told where to look.
-    await card.getByRole("link", { name: "Open", exact: true }).press("Enter");
+    await card.getByRole("link", { name: "Open campaign", exact: true }).press("Enter");
     await page.waitForURL(/\/campaigns\/[^/]+$/);
     const campaignId = new URL(page.url()).pathname.split("/")[2];
 

@@ -458,7 +458,7 @@ test.describe("J1 a GM's first campaign", () => {
   }) => {
     await signInAs("priya");
     await page.goto("/admin");
-    await expect(page.getByRole("heading", { level: 1, name: "This page is for the GM" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "You have strayed from the path" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Back to Home" })).toHaveAttribute("href", "/dashboard");
     await axe();
   });
@@ -552,17 +552,17 @@ test.describe("J1 a GM's first campaign", () => {
         // the Contents entry that was pressed, and not nowhere.
         await expect(nothingYet).toBeFocused();
         await expect(page.getByText("About the campaign")).toBeVisible();
-        await expect(todo(/Set the campaign.s timezone/)).toContainText("still to do");
+        await expect(todo(/Set the campaign.s time zone/)).toContainText("still to do");
         await axe();
 
         /* ── 1. The table's clock, and the reminders (Settings → General) ── */
 
-        await todo(/Set the campaign.s timezone/)
+        await todo(/Set the campaign.s time zone/)
           .getByRole("link", { name: "Set the time zone" })
           .press("Enter");
         await page.waitForURL(/\/settings\/general$/);
 
-        const zone = page.getByRole("combobox", { name: /The campaign.s timezone/ });
+        const zone = page.getByRole("combobox", { name: /The campaign.s time zone/ });
         await expect(zone).toHaveValue("");
         await expect(page.getByText("No time zone yet.")).toBeVisible();
 
@@ -587,7 +587,7 @@ test.describe("J1 a GM's first campaign", () => {
 
         // The table's zone, which is not the reader's: the field says so.
         await zone.selectOption(TABLE_ZONE);
-        await expect(page.getByText(/Session times are set in this timezone, and are converted to the user.s timezone\./)).toBeVisible();
+        await expect(page.getByText(/Session times are set in this time zone\. Quest Board shows each person the time in their own time zone\./)).toBeVisible();
 
         const general = page.waitForResponse(
           (r) =>
@@ -625,7 +625,7 @@ test.describe("J1 a GM's first campaign", () => {
         /* ── 2. A link to invite somebody (Settings → Invites & joining) ─── */
 
         await goVia("This week", thisWeek);
-        await expect(todo(/Set the campaign.s timezone/)).toContainText("Done");
+        await expect(todo(/Set the campaign.s time zone/)).toContainText("Done");
         await todo("Invite your players")
           .getByRole("link", { name: "Get the invite link" })
           .press("Enter");

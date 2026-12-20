@@ -74,7 +74,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       .filter({ hasText: "Are you in?" })
       .filter({ hasText: `Session ${campaign.next_session_number} · ${campaign.name}` });
     await expect(ask).toHaveCount(1);
-    await expect(ask.getByRole("link", { name: "Answer" })).toBeVisible();
+    await expect(ask.getByRole("link", { name: "Say if you’re in" })).toBeVisible();
 
     // Nothing a GM does is on a player's Home: the transcript to review and
     // the wiki suggestions are Dana's alone — and the seed has left Dana a

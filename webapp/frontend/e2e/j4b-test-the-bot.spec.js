@@ -307,8 +307,8 @@ test.describe("J4b Dana tests the bot before the evening", () => {
       await settled(page);
       await scan(page);
 
-      await activate(project, page.getByRole("button", { name: "Stop", exact: true }));
-      await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+      await activate(project, page.getByRole("button", { name: "Stop recording", exact: true }));
+      await expect(page.getByRole("button", { name: "Stop recording", exact: true })).toHaveCount(0);
       // Stop ends the evening (SE-040's default), so it is played now.
       await expect
         .poll(async () => (await api(page, "GET", `/api/sessions/${session.id}`)).status, {
