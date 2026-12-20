@@ -128,7 +128,7 @@ describe("InvitePanel", () => {
     invitesApi.createCampaignInvite.mockResolvedValue(invite({ id: "new", code: "NEW999" }));
     render(<InvitePanel campaignId="campaign-1" />);
 
-    await user.click(await screen.findByRole("button", { name: "New invite link" }));
+    await user.click(await screen.findByRole("button", { name: "Create an invite link" }));
     expect(screen.getByRole("combobox", { name: "Expires after" })).toHaveValue("7");
     expect(screen.getByRole("combobox", { name: "Can be used" })).toHaveValue("");
     await user.click(screen.getByRole("button", { name: "Create link" }));
@@ -147,7 +147,7 @@ describe("InvitePanel", () => {
     invitesApi.createCampaignInvite.mockResolvedValue(invite({ id: "new" }));
     render(<InvitePanel campaignId="campaign-1" />);
 
-    await user.click(await screen.findByRole("button", { name: "New invite link" }));
+    await user.click(await screen.findByRole("button", { name: "Create an invite link" }));
     const expiry = screen.getByRole("combobox", { name: "Expires after" });
     const uses = screen.getByRole("combobox", { name: "Can be used" });
     expect(within(expiry).getAllByRole("option").map((o) => o.textContent)).toEqual([

@@ -33,7 +33,7 @@ describe("Sign-in failed", () => {
   it("opens in the world's voice (SH-079)", () => {
     renderAt();
 
-    expect(screen.getByRole("heading", { name: "The gate stayed shut." })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sign-in failed" })).toBeInTheDocument();
   });
 
   it("says what the provider said, when it said anything (SH-078)", () => {
@@ -62,6 +62,6 @@ describe("Sign-in failed", () => {
   it("is a stop, so it is announced", () => {
     renderAt();
 
-    expect(screen.getByRole("alert")).toHaveTextContent("The gate stayed shut.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Sign-in failed");
   });
 });

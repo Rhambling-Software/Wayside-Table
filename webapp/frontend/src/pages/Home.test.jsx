@@ -189,7 +189,7 @@ describe("Home · Needs you", () => {
       ],
     });
     renderAt();
-    expect(await screen.findByText("The Salt Chapel was a one-shot. Archive it?")).toBeInTheDocument();
+    expect(await screen.findByText("The Salt Chapel was a one-shot. Archive campaign?")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Archive" })).toHaveAttribute("href", "/campaigns/c5/settings/archive");
     await userEvent.click(screen.getByRole("button", { name: "Not now" }));
     expect(api.dismissArchiveSuggestion).toHaveBeenCalledWith("c5");
@@ -674,7 +674,7 @@ describe("Home · joining a campaign", () => {
     await userEvent.click(screen.getByRole("button", { name: "Join" }));
 
     expect(api.joinCampaign).toHaveBeenCalledWith("HX7-KQ2");
-    expect(await screen.findByText("You are in Hollow & Ash")).toBeInTheDocument();
+    expect(await screen.findByText("You’re in Hollow & Ash")).toBeInTheDocument();
     expect(screen.getByText("It is in your campaigns.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "/campaigns/c2");
     expect(api.fetchHome).toHaveBeenCalledTimes(2);
@@ -690,7 +690,7 @@ describe("Home · joining a campaign", () => {
     await userEvent.type(field, "HX7-KQ2");
     await userEvent.click(screen.getByRole("button", { name: "Join" }));
 
-    expect(await screen.findByText("Asked to join Tidewater Nights")).toBeInTheDocument();
+    expect(await screen.findByText("You asked to join Tidewater Nights")).toBeInTheDocument();
     expect(
       screen.getByText("It appears here once its GM approves."),
     ).toBeInTheDocument();
@@ -709,7 +709,7 @@ describe("Home · joining a campaign", () => {
     await userEvent.type(field, "HX7-KQ2");
     await userEvent.click(screen.getByRole("button", { name: "Join" }));
 
-    expect(await screen.findByText("You are already in Hollow & Ash")).toBeInTheDocument();
+    expect(await screen.findByText("You’re already in Hollow & Ash")).toBeInTheDocument();
     expect(screen.getByText("Nothing has changed.")).toBeInTheDocument();
   });
 
@@ -781,7 +781,7 @@ describe("Home · the campaigns put away", () => {
     });
     renderAt();
 
-    expect(await screen.findByText("1 archived · 1 in the bin")).toBeInTheDocument();
+    expect(await screen.findByText("1 archived · 1 in the trash")).toBeInTheDocument();
     // Closed, because there are campaigns on the go.
     expect(document.querySelector("details.fold")).not.toHaveAttribute("open");
   });
@@ -791,7 +791,7 @@ describe("Home · the campaigns put away", () => {
     renderAt();
 
     expect(await screen.findByText("1 archived")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "In the bin" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "In the trash" })).toBeNull();
   });
 
   it("counts down to the clear-out, and says when it has lapsed (SH-069)", async () => {
@@ -802,7 +802,7 @@ describe("Home · the campaigns put away", () => {
     });
     renderAt();
 
-    expect(await screen.findByText(/gone for good in 5 days, 3 hours/)).toBeInTheDocument();
+    expect(await screen.findByText(/deleted permanently in 5 days, 3 hours/)).toBeInTheDocument();
     expect(screen.getByText(/waiting for the next clear-out/)).toBeInTheDocument();
   });
 

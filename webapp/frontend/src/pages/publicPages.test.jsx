@@ -132,7 +132,7 @@ afterEach(() => {
  * once the page has its data].
  */
 const PAGES = [
-  ["the front door", "/", "/", <Front key="f" />, /Amberwake/],
+  ["the front page", "/", "/", <Front key="f" />, /Amberwake/],
   ["sign in", "/login", "/login", <Login key="l" />, /Sign in/],
   ["the help index", "/help", "/help", <HelpPage key="h" />, new RegExp(GUIDES.player.title)],
   ...Object.entries(GUIDES).map(([key, g]) => [
@@ -188,7 +188,7 @@ describe("on every public page the wordmark is a way home (R1-4, D109)", () => {
   // The owner: "There's no way back to the rest of Quest Board from the
   // accessibility, privacy, or licenses & notices pages." The wordmark was a
   // link only on shared analytics and in the crumb heads.
-  it.each(PAGES)("%s, signed out: to the front door", async (_name, path, pattern, element, ready) => {
+  it.each(PAGES)("%s, signed out: to the front page", async (_name, path, pattern, element, ready) => {
     const { container } = renderAt(path, pattern, element);
     await waitFor(() => expect(container).toHaveTextContent(ready));
     expect(screen.getByRole("link", { name: "Quest Board, home" })).toHaveAttribute("href", "/");

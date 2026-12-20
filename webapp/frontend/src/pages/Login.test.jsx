@@ -63,17 +63,17 @@ describe("Sign in", () => {
     expect(screen.queryByText(/SSO/)).not.toBeInTheDocument();
   });
 
-  it("leaves the tagline on the front door (IS-386)", () => {
+  it("leaves the tagline on the front page (IS-386)", () => {
     renderLogin();
 
     expect(screen.queryByText(/Scheduling, recording and summaries/)).not.toBeInTheDocument();
     expect(screen.queryByText(/for tabletop groups that play over Discord/)).not.toBeInTheDocument();
   });
 
-  it("points a newcomer at the front door and at joining a campaign (SH-077)", () => {
+  it("points a newcomer at the front page and at joining a campaign (SH-077)", () => {
     renderLogin();
 
-    expect(screen.getByRole("link", { name: "the front door" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "the front page" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("link", { name: "joining a campaign" })).toHaveAttribute(
       "href",
       "/help/player",
@@ -93,7 +93,7 @@ describe("Sign in", () => {
     mockAuth = { user: null, loading: true };
     renderLogin();
 
-    expect(screen.getByRole("status")).toHaveTextContent("Checking whether you are signed in…");
+    expect(screen.getByRole("status")).toHaveTextContent("Checking whether you’re signed in…");
     expect(screen.queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
     expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
   });
@@ -122,7 +122,7 @@ describe("Sign in", () => {
 
     const note = screen.getByRole("status");
     expect(note).toHaveTextContent("Your account is gone");
-    expect(note).toHaveTextContent("Everything of yours has been deleted. Nothing is kept.");
+    expect(note).toHaveTextContent("Quest Board deleted everything of yours and kept nothing.");
   });
 
   it("says it once: a reload is a fresh visit", () => {

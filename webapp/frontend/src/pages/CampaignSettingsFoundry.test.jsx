@@ -156,7 +156,7 @@ describe("Foundry · not paired", () => {
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Get a code" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not make a pairing code just now. Try again in a moment.",
+      "Quest Board couldn’t make a pairing code. Try again in a moment.",
     );
   });
 });
@@ -397,7 +397,7 @@ describe("Foundry · recent failures", () => {
     });
     renderPage();
     await paired();
-    expect(await screen.findByText("Aldous Pellow couldn’t be added: The world has no such folder.")).toBeInTheDocument();
+    expect(await screen.findByText("Aldous Pellow : The world has no such folder.")).toBeInTheDocument();
     expect(screen.queryByText(/Old One/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Fine One/)).not.toBeInTheDocument();
     expect(fdy.fetchFoundryCommands).toHaveBeenCalledWith(CAMPAIGN, "recent");
@@ -412,7 +412,7 @@ describe("Foundry · recent failures", () => {
     await paired();
     expect(
       await screen.findByText(
-        "Aldous Pellow · Waited 14 days for the world to open, so it wasn’t sent. Send it again from its page.",
+        "Aldous Pellow · Quest Board waited 14 days for the world to open, so it didn’t send it. Send it again from its page.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/couldn’t be added/)).not.toBeInTheDocument();

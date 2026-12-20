@@ -91,8 +91,8 @@ describe("General · what is on the form", () => {
     // Once the registry has answered — until then the control is the line
     // that says the systems are still coming.
     await waitFor(() => expect(screen.getByLabelText("Game system")).toHaveValue(PF2E.id));
-    expect(screen.getByLabelText("What it is about")).toHaveValue(campaign().description);
-    expect(screen.getByLabelText("The campaign’s timezone")).toHaveValue("America/Chicago");
+    expect(screen.getByLabelText("What it’s about")).toHaveValue(campaign().description);
+    expect(screen.getByLabelText("The campaign’s time zone")).toHaveValue("America/Chicago");
     expect(screen.getByLabelText("Fewest players for a session to be worth it")).toHaveValue(4);
     expect(screen.getByLabelText("Close a time vote after")).toHaveValue(null);
   });
@@ -121,7 +121,7 @@ describe("General · what is on the form", () => {
     expect(
       screen.getByText(/a session is set in the zone of whoever schedules it/),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("The campaign’s timezone")).toHaveValue("");
+    expect(screen.getByLabelText("The campaign’s time zone")).toHaveValue("");
   });
 
   it("names each reminder and offers the next one (CA-060)", async () => {
@@ -168,7 +168,7 @@ describe("General · the game, in each of its states (CA-052, CA-216, CA-217)", 
 
     expect(
       await screen.findByText(
-        "The rules registry has no systems yet, so this is plain text. It can be linked later.",
+        "The rules registry has no systems yet, so this is plain text. You can link it later.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Game system")).toHaveValue("Pathfinder 2e");
@@ -411,7 +411,7 @@ describe("General · saving (CA-075)", () => {
 
     expect(
       await screen.findByText(
-        "Not saved — the server did not answer. Your changes are still here; try again.",
+        "Quest Board couldn’t save the settings: the server didn’t answer. Your changes are still here. Try again.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/^Name/)).toHaveValue("The Amberwake Accord!");
@@ -464,7 +464,7 @@ describe("General · written for another system (CA-099, CA-100, CA-101)", () =>
     api.fetchConvertStatsQueue.mockRejectedValue(broke());
     renderPage();
 
-    const banner = (await screen.findByText("The list would not load")).closest(".banner");
+    const banner = (await screen.findByText("Quest Board couldn’t load the list")).closest(".banner");
     expect(banner).toHaveTextContent("Nothing has changed, and anything already converting carries on.");
     expect(within(banner).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });

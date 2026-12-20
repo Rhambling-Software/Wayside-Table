@@ -639,7 +639,7 @@ describe("Members · roles (CA-040, CA-042, D57, #644)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Remove Ade Bankole?" });
     expect(dialog).toHaveTextContent("They lose access to this campaign at once");
 
-    await user.click(within(dialog).getByRole("button", { name: "Remove them" }));
+    await user.click(within(dialog).getByRole("button", { name: "Remove ${asking.member.display_name}" }));
     await waitFor(() => expect(api.removeMember).toHaveBeenCalledWith(CAMPAIGN, ADE.id));
     await waitFor(() => expect(screen.queryByText("Ade Bankole")).toBeNull());
   });
@@ -727,7 +727,7 @@ describe("Members · handing the campaign over (CA-029)", () => {
 
     await waitFor(() => expect(api.offerOwnership).toHaveBeenCalledWith(CAMPAIGN, PRIYA.id));
     expect(
-      await screen.findByText("You have offered this campaign to Priya Raghunathan"),
+      await screen.findByText("You’ve offered this campaign to Priya Raghunathan"),
     ).toBeInTheDocument();
   });
 
@@ -736,7 +736,7 @@ describe("Members · handing the campaign over (CA-029)", () => {
     renderPage();
 
     await screen.findByText("Dana Whitlock");
-    expect(screen.getByText("Add another member first")).toBeInTheDocument();
+    expect(screen.getByText("Add another member first..")).toBeInTheDocument();
     expect(screen.getByText(/Just you so far/)).toBeInTheDocument();
   });
 
@@ -752,7 +752,7 @@ describe("Members · handing the campaign over (CA-029)", () => {
     renderPage();
 
     expect(
-      await screen.findByText("You have offered this campaign to Priya Raghunathan"),
+      await screen.findByText("You’ve offered this campaign to Priya Raghunathan"),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Hand over ownership…" })).toBeNull();
 
@@ -776,7 +776,7 @@ describe("Members · the name search, in its four states (CA-033, D56)", () => {
     await openAdd(user);
     expect(
       screen.getByText(
-        "Finds people you have played with in another campaign. Anyone else joins with a link.",
+        "Finds people you’ve played with in another campaign. Anyone else joins with a link.",
       ),
     ).toBeInTheDocument();
   });
@@ -814,7 +814,7 @@ describe("Members · the name search, in its four states (CA-033, D56)", () => {
 
     expect(api.searchNonMembers).not.toHaveBeenCalled();
     expect(screen.queryByText("Looking…")).not.toBeInTheDocument();
-    expect(screen.queryByText("The search did not answer.")).not.toBeInTheDocument();
+    expect(screen.queryByText("The search didn’t answer.")).not.toBeInTheDocument();
   });
 
   it("asks at two letters (#702)", async () => {
@@ -917,7 +917,7 @@ describe("Members · the name search, in its four states (CA-033, D56)", () => {
 
     expect(
       await screen.findByText(
-        "No account found for “saoirse”. Send the link instead — an account can be made when it is opened.",
+        "No account found for “saoirse”. Send the link instead: they can make an account when they open it.",
       ),
     ).toBeInTheDocument();
     expect(await screen.findByTestId("invite-link")).toHaveTextContent("/join/7fk2qa-amber");
@@ -976,12 +976,12 @@ describe("Members · waiting for you to approve (CA-032)", () => {
       await screen.findByRole("heading", { name: "Waiting for you to approve · 2" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Used the link labelled “Autumn table” · 2 hours ago"),
+      screen.getByText("Used the link labeled “Autumn table” · 2 hours ago"),
     ).toBeInTheDocument();
     expect(screen.getByText("Used an invite link · yesterday")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "They are not yet approved to view the campaign.",
+        "You haven’t approved them to view the campaign yet.",
       ),
     ).toBeInTheDocument();
   });
@@ -1076,7 +1076,7 @@ describe("Members · imported, with nobody attached (CA-047 to CA-050)", () => {
 
     expect(
       await screen.findByText(
-        "Nobody by that name who is not already at this table. They may need an invite first.",
+        "Nobody by that name who isn’t already at this table. They may need an invite first.",
       ),
     ).toBeInTheDocument();
   });
@@ -1096,19 +1096,19 @@ describe("Members · imported, with nobody attached (CA-047 to CA-050)", () => {
 describe("Members · how far an erase reaches, in words (#778)", () => {
   it("names each thing it takes, and only what it takes", () => {
     expect(eraseReach("Ade", { sessions: 11, recordings: 11, transcripts: 0, quotes: 0 })).toBe(
-      "It cannot be undone: it takes Ade’s audio from 11 sessions.",
+      "It can’t be undone: it takes Ade’s audio from 11 sessions.",
     );
     expect(eraseReach("Ade", { sessions: 3, recordings: 0, transcripts: 3, quotes: 1 })).toBe(
-      "It cannot be undone: it takes Ade’s lines from 3 transcripts and 1 quote attributed to them.",
+      "It can’t be undone: it takes Ade’s lines from 3 transcripts and 1 quote attributed to them.",
     );
     expect(eraseReach("Ade", { sessions: 1, recordings: 1, transcripts: 1, quotes: 0 })).toBe(
-      "It cannot be undone: it takes Ade’s audio from 1 session and their lines from 1 transcript.",
+      "It can’t be undone: it takes Ade’s audio from 1 session and their lines from 1 transcript.",
     );
   });
 
   it("says what it always said while there is no count", () => {
     expect(eraseReach("Ade", null)).toBe(
-      "It cannot be undone, and it runs across every session this campaign has recorded.",
+      "It can’t be undone, and it runs across every session this campaign has recorded.",
     );
   });
 });
@@ -1136,7 +1136,7 @@ describe("Members · erasing a member's recordings (CA-203 to CA-206, CA-004)", 
     );
     await waitFor(() =>
       expect(dialog).toHaveTextContent(
-        "It cannot be undone: it takes Ade Bankole’s audio from 11 sessions, their lines from 9 transcripts and 2 quotes attributed to them.",
+        "It can’t be undone: it takes Ade Bankole’s audio from 11 sessions, their lines from 9 transcripts and 2 quotes attributed to them.",
       ),
     );
     expect(api.fetchMemberRecordings).toHaveBeenCalledWith(CAMPAIGN, ADE.id);
@@ -1149,7 +1149,7 @@ describe("Members · erasing a member's recordings (CA-203 to CA-206, CA-004)", 
     const dialog = await openErase(user);
 
     expect(dialog).toHaveTextContent(
-      "It cannot be undone, and it runs across every session this campaign has recorded.",
+      "It can’t be undone, and it runs across every session this campaign has recorded.",
     );
   });
 
@@ -1162,7 +1162,7 @@ describe("Members · erasing a member's recordings (CA-203 to CA-206, CA-004)", 
     await waitFor(() => expect(api.fetchMemberRecordings).toHaveBeenCalled());
     await act(async () => {});
     expect(dialog).toHaveTextContent(
-      "It cannot be undone, and it runs across every session this campaign has recorded.",
+      "It can’t be undone, and it runs across every session this campaign has recorded.",
     );
   });
 
@@ -1232,7 +1232,7 @@ describe("Members · erasing a member's recordings (CA-203 to CA-206, CA-004)", 
     expect(await screen.findByText("Erasure queued")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Ade Bankole’s voice is being removed from every recorded session. It carries on if you leave this page.",
+        "Ade Bankole’s voice from every recorded session. It continues if you leave this page.",
       ),
     ).toBeInTheDocument();
   });
@@ -1246,7 +1246,7 @@ describe("Members · erasing a member's recordings (CA-203 to CA-206, CA-004)", 
     await user.click(within(dialog).getByRole("button", { name: "Erase the recordings" }));
 
     expect(
-      await screen.findByText("The erasure did not start. Nothing has been changed — try again."),
+      await screen.findByText("Quest Board couldn’t start the erasure. Nothing has changed. Try again."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Internal server error/)).toBeNull();
     expect(screen.queryByText("Erasure queued")).toBeNull();
@@ -1343,21 +1343,21 @@ describe("Members · when it does not work (CA-003)", () => {
     const ade = await rowFor("Ade Bankole");
     await user.click(within(ade).getByRole("button", { name: "Remove" }));
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Remove them" }));
+    await user.click(within(dialog).getByRole("button", { name: "Remove ${asking.member.display_name}" }));
 
-    const banner = (await screen.findByText("Ade Bankole was not removed")).closest(".banner");
+    const banner = (await screen.findByText("Ade Bankole ")).closest(".banner");
     expect(banner).toHaveTextContent("That member is the campaign's owner.");
     // Nothing has changed: she is still on the roster.
     expect(screen.getByText("Ade Bankole")).toBeInTheDocument();
 
     await user.click(within(banner).getByRole("button", { name: "Dismiss" }));
-    await waitFor(() => expect(screen.queryByText("Ade Bankole was not removed")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Ade Bankole ")).toBeNull());
   });
 
   it("says what it is waiting for", async () => {
     api.fetchMembers.mockReturnValue(new Promise(() => {}));
     renderPage();
-    expect(await screen.findByText("Reading who is at this table…")).toBeInTheDocument();
+    expect(await screen.findByText("Reading who’s at this table…")).toBeInTheDocument();
   });
 
   it("offers Try again when the table will not load", async () => {
@@ -1365,7 +1365,7 @@ describe("Members · when it does not work (CA-003)", () => {
     api.fetchMembers.mockRejectedValueOnce(broke());
     renderPage();
 
-    const banner = (await screen.findByText("The table could not be read")).closest(".banner");
+    const banner = (await screen.findByText("Quest Board couldn’t load who’s at this table")).closest(".banner");
     expect(banner).toHaveTextContent("Try again in a moment.");
 
     api.fetchMembers.mockResolvedValue(MEMBERS);
@@ -1644,7 +1644,7 @@ describe("Members · Foundry characters (#8)", () => {
   it("reloads the members after a refresh, so a newly linked character shows its line", async () => {
     api.fetchMembers.mockResolvedValueOnce(withFoundry(null));
     foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
-    foundryApi.refreshFoundryActors.mockResolvedValue({ detail: "Asked the world for its characters." });
+    foundryApi.refreshFoundryActors.mockResolvedValue({ detail: "Quest Board asked the Foundry world for its characters." });
     renderPage();
     await screen.findByText("Ossian Vale");
     const button = await screen.findByRole("button", { name: "Refresh" });
@@ -1652,7 +1652,7 @@ describe("Members · Foundry characters (#8)", () => {
     try {
       api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
       fireEvent.click(button);
-      await screen.findByText("Asked the world for its characters.");
+      await screen.findByText("Quest Board asked the Foundry world for its characters.");
       expect(screen.queryByText(/^Foundry: Level 8/)).toBeNull();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3500);
@@ -1689,10 +1689,10 @@ describe("Members · Foundry characters (#8)", () => {
   it("says the world was asked on a 202", async () => {
     api.fetchMembers.mockResolvedValue(withFoundry(FOUNDRY));
     foundryApi.fetchFoundryActors.mockResolvedValue(ACTORS());
-    foundryApi.refreshFoundryActors.mockResolvedValue({ detail: "Asked the world for its characters." });
+    foundryApi.refreshFoundryActors.mockResolvedValue({ detail: "Quest Board asked the Foundry world for its characters." });
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Refresh" }));
-    expect(await screen.findByText("Asked the world for its characters.")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board asked the Foundry world for its characters.")).toBeInTheDocument();
     expect(foundryApi.refreshFoundryActors).toHaveBeenCalledWith(CAMPAIGN);
   });
 

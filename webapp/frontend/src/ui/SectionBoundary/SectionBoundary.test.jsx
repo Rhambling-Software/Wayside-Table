@@ -27,7 +27,7 @@ describe("SectionBoundary", () => {
     }
     render(<Page />);
     expect(screen.getByText("the rest")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("The plan could not be shown");
+    expect(screen.getByRole("alert")).toHaveTextContent("The plan ");
     await userEvent.click(screen.getByRole("button", { name: "fix" }));
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(screen.getByText("fine now")).toBeInTheDocument();

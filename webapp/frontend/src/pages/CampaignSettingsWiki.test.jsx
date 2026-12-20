@@ -100,7 +100,7 @@ describe("Settings → Wiki", () => {
     renderPage();
     await screen.findByRole("textbox", { name: "A new NPC starts with" });
     await userEvent.click(screen.getByRole("button", { name: "Settlement" }));
-    await userEvent.click(screen.getByRole("button", { name: "Back to Quest Board’s" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reset to Quest Board’s template" }));
     await waitFor(() => expect(api.resetWikiTemplate).toHaveBeenCalledWith("c1", "settlement"));
     expect(await screen.findByRole("textbox", { name: "A new Settlement starts with" })).toHaveValue(
       "## Who lives there\n\n## Trade",

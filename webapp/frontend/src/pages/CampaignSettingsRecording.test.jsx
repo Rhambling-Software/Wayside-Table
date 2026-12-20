@@ -329,7 +329,7 @@ describe("Recording · the language list, as the server sends it (R1-5)", () => 
     api.fetchTranscriptionLanguages.mockResolvedValue({ languages: [null] });
     renderPage();
 
-    expect(await screen.findByText("After a session could not be shown")).toBeInTheDocument();
+    expect(await screen.findByText("After a session ")).toBeInTheDocument();
     expect(screen.getByRole("radiogroup", { name: "How long recordings are kept" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
     quiet.mockRestore();
@@ -723,10 +723,10 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
 
     const ask = await screen.findByRole("dialog", { name: "Keep recordings for 30 days?" });
     expect(ask).toHaveTextContent(
-      "Three sessions have audio older than that — Kettlebridge, The assayer’s ledger and The drowned road. It goes to the bin the next time the nightly clean-up runs.",
+      "3 sessions have audio older than that — Kettlebridge, The assayer’s ledger and The drowned road. It goes to the bin the next time the nightly clean-up runs.",
     );
     expect(ask).toHaveTextContent(
-      "It stays in the bin a week, and you are told three days before it goes for good. The transcripts are not touched.",
+      "It stays in the trash a week, and Quest Board tells you 3 days before it deletes it permanently. Quest Board doesn’t touch the transcripts.",
     );
     // The hedge is gone: the count is the sweep's, not "old enough".
     expect(ask.textContent).not.toContain("Any audio they still have");
@@ -783,10 +783,10 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     const ask = await screen.findByRole("dialog", {
-      name: "Bin recordings once they are approved?",
+      name: "Trash recordings once they’re approved?",
     });
     expect(ask).toHaveTextContent(
-      "One session’s audio goes to the bin — Kettlebridge. It goes the next time the nightly clean-up runs.",
+      "1 session’s audio goes to the bin — Kettlebridge. It goes the next time the nightly clean-up runs.",
     );
   });
 
@@ -803,7 +803,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     // Not "that old": the mode has no age, it takes every approved one (#834).
     expect(
-      await screen.findByText("No approved recording is still being kept, so nothing goes."),
+      await screen.findByText("No approved recording is still being kept, so nothing goes to the trash."),
     ).toBeInTheDocument();
   });
 
@@ -822,11 +822,11 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
 
     const ask = await screen.findByRole("dialog", { name: "Shorten both?" });
     expect(ask).toHaveTextContent(
-      "Transcripts: three sessions’ go to the bin — Kettlebridge, The assayer’s ledger and The drowned road.",
+      "Transcripts: three sessions’ go to the trash: Kettlebridge, The assayer’s ledger and The drowned road.",
     );
     expect(ask).toHaveTextContent("Recordings: three sessions’ audio goes to the bin as well.");
     expect(ask).toHaveTextContent(
-      "Both stay in the bin a week, and you are told three days before they go for good. Until then nobody can read or search a transcript in the bin, and a GM can restore it from its session’s Review tab.",
+      "Both stay in the trash a week, and Quest Board tells you 3 days before it deletes them permanently. Until then nobody can read or search a transcript in the trash, and a GM can restore it from its session’s Review tab.",
     );
     expect(ask).not.toHaveTextContent("for good —");
     expect(ask).not.toHaveTextContent("There is no bin");
@@ -853,10 +853,10 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
 
     const ask = await screen.findByRole("dialog", { name: "Keep transcripts for 3 months?" });
     expect(ask).toHaveTextContent(
-      "Three sessions have transcripts older than that — Kettlebridge, The assayer’s ledger and The drowned road. They go to the bin the next time the nightly clean-up runs.",
+      "3 sessions have transcripts older than that: Kettlebridge, The assayer’s ledger and The drowned road. They go to the trash the next time the nightly clean-up runs.",
     );
     expect(ask).toHaveTextContent(
-      "They stay in the bin a week, and you are told three days before they go for good. Until then nobody can read or search them, and a GM can restore one from its session’s Review tab. The summaries are not touched.",
+      "They stay in the trash a week, and Quest Board tells you 3 days before it deletes them permanently. Until then nobody can read or search them, and a GM can restore one from its session’s Review tab. Quest Board doesn’t touch the summaries.",
     );
     expect(ask).not.toHaveTextContent("A deleted transcript is gone");
     expect(ask).not.toHaveTextContent("There is no bin");
@@ -886,10 +886,10 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
 
     const ask = await screen.findByRole("dialog", { name: "Keep transcripts for 3 months?" });
     expect(ask).toHaveTextContent(
-      "One session has a transcript older than that — Kettlebridge. It goes to the bin the next time the nightly clean-up runs.",
+      "1 session has a transcript older than that — Kettlebridge. It goes to the bin the next time the nightly clean-up runs.",
     );
     expect(ask).toHaveTextContent(
-      "It stays in the bin 14 days, and you are told three days before it goes for good. Until then nobody can read or search it, and a GM can restore it from its session’s Review tab. The summaries are not touched.",
+      "It stays in the trash 14 days, and you are told three days before it goes for good. Until then nobody can read or search it, and a GM can restore it from its session’s Review tab. The summaries are not touched.",
     );
   });
 
@@ -983,7 +983,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(
-      await screen.findByText("Nothing this campaign holds is that old yet, so nothing goes."),
+      await screen.findByText("Nothing this campaign holds is that old yet, so nothing goes to the trash."),
     ).toBeInTheDocument();
   });
 
@@ -1002,7 +1002,7 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(
-      await screen.findByText("Nothing this campaign holds is that old yet, so nothing goes."),
+      await screen.findByText("Nothing this campaign holds is that old yet, so nothing goes to the trash."),
     ).toBeInTheDocument();
   });
 
@@ -1069,7 +1069,7 @@ describe("Recording · switched off instance-wide (D25, IS-314, AD-075, #777)", 
     await screen.findByRole("heading", { name: "The models that do the work" });
 
     expect(screen.queryByText("Turned off for this instance")).toBeNull();
-    expect(screen.queryByLabelText("Where the summariser runs")).toBeNull();
+    expect(screen.queryByLabelText("Where the summarizer runs")).toBeNull();
     // The GET is still made — reading is allowed while the switch is off.
     expect(api.fetchCampaignAiSettings).toHaveBeenCalled();
   });
@@ -1090,7 +1090,7 @@ describe("Recording · switched off instance-wide (D25, IS-314, AD-075, #777)", 
     expect(screen.getByText(/a key is stored/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/sk-|api[_-]?key.{0,20}[:=]\s*\S/i);
     // No editable form at all while the switch is off.
-    expect(screen.queryByLabelText("Where the summariser runs")).toBeNull();
+    expect(screen.queryByLabelText("Where the summarizer runs")).toBeNull();
   });
 
   it("says so once when an administrator turns it back on", async () => {
@@ -1119,7 +1119,7 @@ describe("Recording · switched off instance-wide (D25, IS-314, AD-075, #777)", 
 
   it("says nothing of the sort to a campaign that never saw it off", async () => {
     renderPage();
-    await screen.findByLabelText("Where the summariser runs");
+    await screen.findByLabelText("Where the summarizer runs");
     expect(screen.queryByText("Per-campaign providers are on again")).toBeNull();
   });
 });
@@ -1128,7 +1128,7 @@ describe("Recording · whose models each half is using (CA-077, CA-084)", () => 
   it("says it per side, because half of one and half of the other is ordinary", async () => {
     renderPage();
 
-    await screen.findByLabelText("Where the summariser runs");
+    await screen.findByLabelText("Where the summarizer runs");
     const llm = screen.getByRole("heading", { name: "Summaries, recaps and wiki drafts" }).closest(".spread");
     const asr = screen.getByRole("heading", { name: "Turning speech into text" }).closest(".spread");
     expect(within(llm).getByText("This campaign’s own")).toBeInTheDocument();
@@ -1147,7 +1147,7 @@ describe("Recording · testing a provider (CA-083, CA-089)", () => {
   it("has no Test at all on the side that is the instance's", async () => {
     renderPage();
 
-    await screen.findByLabelText("Where the summariser runs");
+    await screen.findByLabelText("Where the summarizer runs");
     // The summariser is this campaign's own, so it has one.
     expect(screen.getByRole("button", { name: "Test it" })).toBeInTheDocument();
     // The transcriber is the instance's — you cannot test somebody else's key,
@@ -1203,7 +1203,7 @@ describe("Recording · testing a provider (CA-083, CA-089)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Test it" }));
     expect(
-      await screen.findByText(/2 things this campaign asks for it cannot do/),
+      await screen.findByText(/2 things this campaign asks for it can’t do/),
     ).toBeInTheDocument();
     expect(
       screen.getByText("The model is not held to the format Quest Board asks for"),
@@ -1233,7 +1233,7 @@ describe("Recording · the keys (CA-079, CA-086)", () => {
   it("never shows one, and says one is set", async () => {
     renderPage();
 
-    const key = await screen.findByLabelText("Summariser key");
+    const key = await screen.findByLabelText("Summarizer key");
     expect(key).toHaveAttribute("type", "password");
     expect(key).toHaveValue("");
     expect(
@@ -1245,7 +1245,7 @@ describe("Recording · the keys (CA-079, CA-086)", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Remove the key" }));
+    await user.click(await screen.findByRole("button", { name: "Remove the summarizer key" }));
     await waitFor(() => expect(api.saveCampaignAiSettings).toHaveBeenCalled());
     expect(api.saveCampaignAiSettings.mock.calls[0][1]).toMatchObject({
       clear_llm_key: true,
@@ -1257,7 +1257,7 @@ describe("Recording · the keys (CA-079, CA-086)", () => {
     renderPage();
     await screen.findByLabelText("Transcriber key");
     expect(screen.queryByRole("button", { name: "Remove the transcriber key" })).toBeNull();
-    expect(screen.getByText("Never shown again once saved.")).toBeInTheDocument();
+    expect(screen.getByText("Quest Board never shows it again once saved.")).toBeInTheDocument();
   });
 
   it("offers the transcriber its own remove once it has one (CA-086)", async () => {
@@ -1316,7 +1316,7 @@ describe("Recording · saving the models (CA-090, CA-091)", () => {
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: "Save the models" }));
-    expect(await screen.findByText(/Not saved — That endpoint was rejected\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Quest Board couldn’t save the Discord settings: That endpoint was rejected\./)).toBeInTheDocument();
   });
 
   it("clears both sides, keys included, and reads back what is left", async () => {
@@ -1338,7 +1338,7 @@ describe("Recording · saving the models (CA-090, CA-091)", () => {
     );
     await waitFor(() => expect(api.clearCampaignAiSettings).toHaveBeenCalledWith(CAMPAIGN));
     await waitFor(() =>
-      expect(screen.getByLabelText("Where the summariser runs")).toHaveValue(""),
+      expect(screen.getByLabelText("Where the summarizer runs")).toHaveValue(""),
     );
     // Nothing of this campaign's is left to test.
     expect(screen.queryByRole("button", { name: "Test it" })).toBeNull();

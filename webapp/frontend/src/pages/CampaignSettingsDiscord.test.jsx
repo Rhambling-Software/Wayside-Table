@@ -107,7 +107,7 @@ describe("Discord · what is on the form", () => {
     const hook = await screen.findByLabelText(/^Webhook/);
     expect(hook).toHaveValue("");
     expect(hook).toHaveAttribute("type", "password");
-    expect(hook).toHaveAttribute("placeholder", "A webhook is set — leave blank to keep it");
+    expect(hook).toHaveAttribute("placeholder", "A webhook is set: leave blank to keep it");
     // The URL itself is a credential and is nowhere on the page.
     expect(document.body.textContent).not.toContain("abcdef");
   });
@@ -211,12 +211,12 @@ describe("Discord · a channel ID that is not one (CA-057)", () => {
     renderPage();
 
     await user.clear(await screen.findByLabelText("Channel"));
-    expect(screen.getByText("There is no channel to send to yet.")).toBeInTheDocument();
+    expect(screen.getByText("There’s no channel to send to yet.")).toBeInTheDocument();
   });
 
   it("refuses a server name in the server box, which is an ID (CA-056)", () => {
     expect(guildIdError("Amberwake & Friends")).toBe(
-      "A server ID is digits and nothing else — not the server’s name.",
+      "A server ID is digits and nothing else, not the server’s name.",
     );
     expect(guildIdError(GUILD)).toBeNull();
     expect(guildIdError("")).toBeNull();
@@ -364,7 +364,7 @@ describe("Discord · the webhook (CA-055)", () => {
     await screen.findByLabelText(/^Webhook/);
     const test = screen.getByRole("button", { name: "Test it" });
     expect(test).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByText("There is no webhook to test yet.")).toBeInTheDocument();
+    expect(screen.getByText("There’s no webhook to test yet.")).toBeInTheDocument();
     // Nothing to remove either, so no Remove button at all.
     expect(screen.queryByRole("button", { name: "Remove it" })).toBeNull();
   });
@@ -382,7 +382,7 @@ describe("Discord · the webhook (CA-055)", () => {
     await user.click(screen.getByRole("button", { name: "Keep it" }));
     expect(screen.getByLabelText(/^Webhook/)).toHaveAttribute(
       "placeholder",
-      "A webhook is set — leave blank to keep it",
+      "A webhook is set: leave blank to keep it",
     );
   });
 });
@@ -492,7 +492,7 @@ describe("Discord · saving (CA-061)", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     // A 500's own words never reach the page (SH-7, CA-003); the plain sentence does.
-    expect(await screen.findByText(/Not saved — the server did not answer\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Quest Board couldn’t save the Discord settings: the server did not answer\./)).toBeInTheDocument();
     expect(screen.queryByText(/Server error/)).toBeNull();
     expect(screen.getByLabelText("Channel")).toHaveValue("999888777666555444");
   });
@@ -512,7 +512,7 @@ describe("Discord · the campaign itself would not load", () => {
     api.fetchCampaign.mockRejectedValue(broke());
     renderPage();
 
-    const banner = (await screen.findByText("This campaign could not be loaded")).closest(
+    const banner = (await screen.findByText("Quest Board couldn’t load this campaign")).closest(
       ".banner",
     );
     expect(within(banner).getByRole("button", { name: "Try again" })).toBeInTheDocument();

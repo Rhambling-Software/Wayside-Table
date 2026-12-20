@@ -124,7 +124,7 @@ beforeEach(() => vi.clearAllMocks());
 describe("Settings → Files", () => {
   it("says nothing has been added yet for a campaign with no files, and offers no controls", async () => {
     renderPage({ list: LIST({ items: [], orphans: [], total_bytes: 0, orphan_bytes: 0, file_count: 0 }) });
-    expect(await screen.findByText("Nothing has been added yet.")).toBeInTheDocument();
+    expect(await screen.findByText("Nobody has added a file yet.")).toBeInTheDocument();
     expect(screen.getByText(/0 bytes/)).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "Table" })).not.toBeInTheDocument();
   });
@@ -289,7 +289,7 @@ describe("Settings → Files", () => {
 
   it("gives a player nothing and reads no files", async () => {
     renderPage({ role: "player" });
-    expect(await screen.findByText("The GM keeps this one behind the screen.")).toBeInTheDocument();
+    expect(await screen.findByText("Only the GM can open this section.")).toBeInTheDocument();
     expect(api.fetchCampaignFiles).not.toHaveBeenCalled();
   });
 
@@ -300,6 +300,6 @@ describe("Settings → Files", () => {
     await userEvent.click(screen.getByText("Filters"));
     await userEvent.selectOptions(screen.getByLabelText("Kind"), "pdf");
     // The list on screen stays, and says it may be out of date.
-    expect(await screen.findByText("The list could not be refreshed")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t refresh the list")).toBeInTheDocument();
   });
 });

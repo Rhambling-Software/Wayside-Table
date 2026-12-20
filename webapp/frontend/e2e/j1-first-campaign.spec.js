@@ -6,7 +6,7 @@
 //
 // **The whole of it.** Lane 1 (#727) built the two surfaces at the front of
 // this journey — the empty Home a first-time GM lands on, and New campaign —
-// and lane 2 (#728) built the three before those: the front door, sign in, and
+// and lane 2 (#728) built the three before those: the front page, sign in, and
 // setting the server up (PUB-8). Lane 3 (#729) built everything from the time
 // zone onwards — Settings' General, Invites and Discord, the session form, the
 // invitation a player opens, and This week — and the third test below walks
@@ -170,7 +170,7 @@ test.describe("J1 a GM's first campaign", () => {
     // at all — not an empty box and not "you're all caught up" (SH-040).
     await expect(page.getByRole("heading", { name: "Needs you" })).toHaveCount(0);
     // Nor is the put-away fold: there is nothing put away (IS-367).
-    await expect(main.getByText(/in the bin/)).toHaveCount(0);
+    await expect(main.getByText(/in the trash/)).toHaveCount(0);
 
     await axe();
   });
@@ -633,7 +633,7 @@ test.describe("J1 a GM's first campaign", () => {
         await expect(page.getByText(/No invite links yet/)).toBeVisible();
 
         const forWren = `For Wren, ${run}`;
-        await page.getByRole("textbox", { name: /What it is for/ }).fill(forWren);
+        await page.getByRole("textbox", { name: /What it’s for/ }).fill(forWren);
         await page.getByRole("button", { name: "Make the link" }).press("Enter");
         const link = page.getByRole("listitem").filter({ hasText: forWren });
         await expect(link.getByRole("button", { name: `Copy ${forWren}` })).toBeVisible();
@@ -655,7 +655,7 @@ test.describe("J1 a GM's first campaign", () => {
         // first real test is the only one the bot has heard.
         const send = page.getByRole("button", { name: "Send a test message" });
         await expect(send).toHaveAttribute("aria-disabled", "true");
-        await expect(send).toHaveAccessibleDescription("There is no channel to send to yet.");
+        await expect(send).toHaveAccessibleDescription("There’s no channel to send to yet.");
         const heard = (await botRequests("/test-channel")).length;
         await send.press("Enter");
         await expect(send).toBeFocused();
@@ -671,7 +671,7 @@ test.describe("J1 a GM's first campaign", () => {
         await expect(send).not.toHaveAttribute("aria-disabled", "true");
 
         await send.press("Enter");
-        await expect(page.getByText("Sent — check the channel you pointed it at.")).toBeVisible();
+        await expect(page.getByText("Quest Board sent the test. Check the channel you chose.")).toBeVisible();
         // The bot was actually asked, about these values, with the key — and
         // it was asked once: the press above, with no channel, asked nothing.
         const asked = await botRequests("/test-channel");
@@ -717,7 +717,7 @@ test.describe("J1 a GM's first campaign", () => {
         // address, because the checklist has let go of Discord now it is done.
         await page.goto(`/campaigns/${campaignId}/settings/discord`);
         await page.getByRole("button", { name: "Send a test message" }).press("Enter");
-        await expect(page.getByText("Sent — check the channel you pointed it at.")).toBeVisible();
+        await expect(page.getByText("Quest Board sent the test. Check the channel you chose.")).toBeVisible();
         await goVia("This week", thisWeek);
         await expect(page.getByText("About the campaign")).toBeVisible();
         await expect(page.getByText("Discord is not receiving notices")).toHaveCount(0);

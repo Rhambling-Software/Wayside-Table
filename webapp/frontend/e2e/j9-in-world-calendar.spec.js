@@ -45,7 +45,7 @@ test.describe("J9 a GM dates the story", () => {
     await axe(page);
 
     await choose(project, page.getByRole("radio", { name: /^Twelve months of thirty days/ }));
-    await activate(project, page.getByRole("button", { name: "Look at it" }));
+    await activate(project, page.getByRole("button", { name: "Preview the calendar" }));
 
     const name = page.getByRole("textbox", { name: "Name of month 1", exact: true });
     await expect(name).toBeVisible();

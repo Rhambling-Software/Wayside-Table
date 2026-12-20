@@ -203,7 +203,7 @@ describe("Profile", () => {
     await open("/profile?linked=discord");
 
     expect(await screen.findByText("Discord linked")).toBeInTheDocument();
-    expect(screen.getByText("The bot knows it is you now.")).toBeInTheDocument();
+    expect(screen.getByText("The bot knows it’s you now.")).toBeInTheDocument();
   });
 });
 
@@ -331,7 +331,7 @@ describe("When you can play", () => {
     await user.type(within(section).getByLabelText("Until"), "2026-10-11");
     await user.click(within(section).getByRole("button", { name: "Add" }));
 
-    expect(await within(section).findByText("Until is before From.")).toBeInTheDocument();
+    expect(await within(section).findByText("The Until date is before the From date. Choose a later Until date.")).toBeInTheDocument();
     expect(api.createMyAbsence).not.toHaveBeenCalled();
   });
 
@@ -413,7 +413,7 @@ describe("Connected accounts", () => {
     await user.type(within(section).getByLabelText("Your user ID there"), "dana:amberwake");
     await user.click(within(section).getByRole("button", { name: "Link" }));
 
-    expect(await within(section).findByText("That is not a Matrix ID.")).toBeInTheDocument();
+    expect(await within(section).findByText("That isn’t a Matrix ID.")).toBeInTheDocument();
     expect(api.addPlatformLink).not.toHaveBeenCalled();
   });
 
@@ -556,15 +556,15 @@ describe("Your data and leaving", () => {
     );
     const dialog = await screen.findByRole("dialog");
     expect(
-      within(dialog).getByText("This takes you out of both your campaigns and cannot be undone."),
+      within(dialog).getByText("This takes you out of both your campaigns and can’t be undone."),
     ).toBeInTheDocument();
 
-    const confirm = within(dialog).getByRole("button", { name: "Delete permanently" });
+    const confirm = within(dialog).getByRole("button", { name: "Delete my account" });
     await user.click(confirm);
     expect(api.deleteMe).not.toHaveBeenCalled();
 
     await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
-    await user.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+    await user.click(within(dialog).getByRole("button", { name: "Delete my account" }));
     await waitFor(() => expect(api.deleteMe).toHaveBeenCalledOnce());
     // The session is ended by a POST (#1163), not by navigating to a GET.
     await waitFor(() => expect(api.signOutAndLeave).toHaveBeenCalledOnce());
@@ -582,7 +582,7 @@ describe("Your data and leaving", () => {
     await user.click(await screen.findByRole("button", { name: "Delete my account…" }));
     let dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
-    await user.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+    await user.click(within(dialog).getByRole("button", { name: "Delete my account" }));
 
     dialog = await screen.findByRole("dialog");
     expect(
@@ -603,10 +603,10 @@ describe("Your data and leaving", () => {
     await user.click(await screen.findByRole("button", { name: "Delete my account…" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
-    await user.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+    await user.click(within(dialog).getByRole("button", { name: "Delete my account" }));
 
     expect(
-      await within(dialog).findByText("Your account was not deleted"),
+      await within(dialog).findByText("Quest Board couldn’t delete your account"),
     ).toBeInTheDocument();
     expect(
       within(dialog).getByText("Something went wrong on our side. Nothing has changed."),

@@ -583,7 +583,7 @@ describe("inside a campaign", () => {
     });
     expect(within(toc).queryByText("Running it")).not.toBeInTheDocument();
     expect(within(toc).queryByRole("link", { name: "Prep" })).not.toBeInTheDocument();
-    expect(within(toc).getByText(/You're a player/)).toBeInTheDocument();
+    expect(within(toc).getByText(/You’re a player/)).toBeInTheDocument();
   });
 
   it("marks the wiki current for everything under it, and the crumb says where you are", async () => {
@@ -1312,7 +1312,7 @@ describe("the bell", () => {
       const panel = await openBell(user);
       await user.click(await within(panel).findByRole("button", { name: "Show older" }));
       expect(await within(panel).findByRole("alert")).toHaveTextContent(
-        "The older notifications could not be loaded.",
+        "Quest Board couldn’t load the older notifications. Select Show older to try again.",
       );
       expect(within(panel).getByText("Note 20")).toBeInTheDocument();
       await user.click(within(panel).getByRole("button", { name: "Show older" }));
@@ -1358,7 +1358,7 @@ describe("the bell", () => {
     renderAt("/dashboard");
 
     await user.click(await screen.findByRole("button", { name: "Notifications" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Your notifications did not load.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Quest Board couldn’t load your notifications.");
   });
 });
 
@@ -1406,7 +1406,7 @@ describe("the account menu", () => {
     await user.click(await screen.findByRole("button", { name: "Your account" }));
     await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("You are still signed in. Try again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Quest Board couldn’t sign you out. Try again.");
     const calls = fetchMock.mock.calls.filter(([url]) => String(url).includes("/auth/logout"));
     expect(calls).toHaveLength(1);
     expect(calls[0][1].method).toBe("POST");
@@ -2097,7 +2097,7 @@ describe("the campaign meta line", () => {
     // element, `<br/>`-joined (`meta` in `AppFrame.jsx`), so the element's own
     // text is both lines run together.
     expect(
-      within(toc).getByText(/You're a player, and you own this campaign\./),
+      within(toc).getByText(/You’re a player, and you own this campaign\./),
     ).toBeInTheDocument();
   });
 
@@ -2120,8 +2120,8 @@ describe("the campaign meta line", () => {
       return nav;
     });
     // The `$` is what tells the plain line apart from the owner's, which
-    // shares the same "You're a player" opening.
-    expect(within(toc).getByText(/You're a player$/)).toBeInTheDocument();
+    // shares the same "You’re a player" opening.
+    expect(within(toc).getByText(/You’re a player$/)).toBeInTheDocument();
     expect(within(toc).queryByText(/own this campaign/)).not.toBeInTheDocument();
   });
 });
