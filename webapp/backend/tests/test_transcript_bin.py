@@ -430,7 +430,7 @@ async def test_nothing_is_written_through_the_bin(
         f"/api/sessions/{session.id}", json={"transcript": "Somebody else's words."}
     )
     assert refused.status_code == 409
-    assert "bin" in refused.json()["detail"]
+    assert "trash" in refused.json()["detail"]
 
     # A form that sends back what it was shown — null — with another edit.
     saved = await gm_client.patch(

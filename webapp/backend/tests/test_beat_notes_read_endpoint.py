@@ -98,7 +98,7 @@ async def test_an_unknown_session_is_a_404(gm_client, campaign):
     assert r.status_code == 404
     assert (
         r.json()["detail"]
-        == "Quest Board can't find that session. Check the link and try again.."
+        == "Quest Board can't find that session. Check the link and try again."
     )
 
 
