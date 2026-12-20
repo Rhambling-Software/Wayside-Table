@@ -220,7 +220,7 @@ test.describe("J5 after the session", () => {
 
     const extracted = recording.beats.length;
     await expect(events).toContainText(
-      `${extracted} events checked against the transcript · one did not check out`,
+      `${extracted} events checked against the transcript · 1 didn’t match the transcript`,
     );
 
     // The one that did not check out is listed where it falls, with why.

@@ -894,7 +894,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       await scan(priya.page);
       await activate(project, priya.page.getByRole("button", { name: "Send it", exact: true }));
       await expect(priya.page.getByText("Sent", { exact: true })).toBeVisible();
-      await expect(priya.page.getByText(/a spoken word counts as much as this does/)).toBeVisible();
+      await expect(priya.page.getByText(/A spoken word counts as much as this does/)).toBeVisible();
       await scan(priya.page);
 
       // ── Dana sees a quiet count, and the bell's generic row ──────────────

@@ -737,7 +737,7 @@ test.describe("J1 a GM's first campaign", () => {
         // a wall clock on the *table's* clock — which the row says.
         const how = page.getByRole("radiogroup", { name: "How the time gets picked" });
         await expect(how.getByRole("radio", { name: "Let them vote" })).toBeChecked();
-        await expect(page.getByText(/Asia\/Tokyo, the campaign.s own clock/)).toBeVisible();
+        await expect(page.getByText(/Asia\/Tokyo, the campaign.s time zone/)).toBeVisible();
 
         const firstTitle = `The Tidewater crossing, ${run}`;
         await page.getByRole("textbox", { name: "Title", exact: true }).fill(firstTitle);
