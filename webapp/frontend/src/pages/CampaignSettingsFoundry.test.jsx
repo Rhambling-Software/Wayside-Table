@@ -253,7 +253,7 @@ describe("Foundry · paired", () => {
     await user.click(await screen.findByRole("button", { name: "Unpair this world…" }));
     expect(fdy.unpairFoundry).not.toHaveBeenCalled();
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Unpair" }));
+    await user.click(within(dialog).getByRole("button", { name: "Unpair world" }));
     expect(fdy.unpairFoundry).toHaveBeenCalledWith(CAMPAIGN);
     expect(await screen.findByText("1. Add the Quest Board module to Foundry")).toBeInTheDocument();
   });

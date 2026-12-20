@@ -157,7 +157,7 @@ describe("New campaign · how do you want to start", () => {
     ).toBeChecked();
     expect(
       within(choices).getByRole("radio", {
-        name: /1 session, pencilled in, with lighter reminders and no arcs\./,
+        name: /1 session, penciled in, with lighter reminders and no arcs\./,
       }),
     ).toBeInTheDocument();
   });

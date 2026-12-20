@@ -379,7 +379,7 @@ describe("Discord · the webhook (CA-055)", () => {
       "Removed when you save",
     );
 
-    await user.click(screen.getByRole("button", { name: "Keep it" }));
+    await user.click(screen.getByRole("button", { name: "Keep the webhook" }));
     expect(screen.getByLabelText(/^Webhook/)).toHaveAttribute(
       "placeholder",
       "A webhook is set: leave blank to keep it",
@@ -476,9 +476,9 @@ describe("Discord · saving (CA-061)", () => {
     await act(async () => land());
     // "Saved" once the campaign has been re-read behind it (J1, #729): it used
     // to be taken down with the form the re-read replaced, before it was seen.
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board saved the Discord settings")).toBeInTheDocument();
     await act(async () => {});
-    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.getByText("Quest Board saved the Discord settings")).toBeInTheDocument();
   });
 
   it("says it was not saved, and keeps what was typed", async () => {
@@ -492,7 +492,7 @@ describe("Discord · saving (CA-061)", () => {
     await user.click(screen.getByRole("button", { name: "Save Discord settings" }));
 
     // A 500's own words never reach the page (SH-7, CA-003); the plain sentence does.
-    expect(await screen.findByText(/Quest Board couldn’t save the Discord settings: the server did not answer\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Quest Board couldn’t save the Discord settings: the server didn’t answer\./)).toBeInTheDocument();
     expect(screen.queryByText(/Server error/)).toBeNull();
     expect(screen.getByLabelText("Channel")).toHaveValue("999888777666555444");
   });

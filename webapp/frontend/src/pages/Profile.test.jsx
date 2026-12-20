@@ -234,7 +234,7 @@ describe("You", () => {
     await user.click(within(section).getByRole("button", { name: "they/them" }));
     expect(within(section).getByLabelText("Pronouns")).toHaveValue("they/them");
 
-    await user.click(within(section).getByRole("button", { name: "Save" }));
+    await user.click(within(section).getByRole("button", { name: "Save profile" }));
     await waitFor(() =>
       expect(api.updateMe).toHaveBeenCalledWith(
         expect.objectContaining({ pronouns: "they/them" }),
@@ -252,7 +252,7 @@ describe("You", () => {
     const zone = within(section).getByLabelText("Time zone");
     expect(zone.options[0].text).toMatch(/^My browser’s: /);
 
-    await user.click(within(section).getByRole("button", { name: "Save" }));
+    await user.click(within(section).getByRole("button", { name: "Save profile" }));
     await waitFor(() =>
       expect(api.updateMe).toHaveBeenCalledWith(expect.objectContaining({ timezone: null })),
     );
@@ -281,7 +281,7 @@ describe("You", () => {
     const name = within(section).getByLabelText("Display name");
     await user.clear(name);
     await user.type(name, "Dana W");
-    await user.click(within(section).getByRole("button", { name: "Save" }));
+    await user.click(within(section).getByRole("button", { name: "Save profile" }));
 
     expect(
       await within(section).findByText(/Not saved: the server did not answer/),

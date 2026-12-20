@@ -207,7 +207,7 @@ describe("Invites · two tiers (D12)", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Revoke “Autumn table”?");
     expect(dialog).toHaveTextContent(
-      "including the 2 people it has already let in — they stay, this only stops new ones",
+      "including the 2 people it already let in, won’t be able to join with it. Those already in stay.",
     );
 
     await user.click(within(dialog).getByRole("button", { name: "Revoke link" }));
@@ -248,7 +248,7 @@ describe("Invites · nothing yet, loading, and would not load (CA-224, CA-226)",
 
     expect(
       await screen.findByText(
-        /No invite links yet\. Make one and send it to whoever you want at the table \. They don’t need an account first\./,
+        /No invite links yet\. Make one and send it to whoever you want at the table\. They don’t need an account first\./,
       ),
     ).toBeInTheDocument();
   });

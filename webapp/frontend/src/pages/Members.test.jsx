@@ -474,7 +474,7 @@ describe("Members · editing a character (CA-043 to CA-046)", () => {
     expect(name).toHaveValue("Ossian Vale");
     await user.clear(name);
     await user.type(name, "Ossian Vale the Second");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Save character" }));
 
     await waitFor(() =>
       expect(api.updateCharacter).toHaveBeenCalledWith(
@@ -1382,7 +1382,7 @@ describe("the words this page computes", () => {
       "6 people, 5 of them playing a character, and 1 character who is no longer played.",
     );
     expect(leadFor({ total: 2, playing: 0, past: 0 })).toBe(
-      "Two people, none of them playing a character yet.",
+      "2 people, none of them playing a character yet.",
     );
     expect(leadFor({ total: 1, playing: 0, past: 0, alone: true })).toMatch(/^Only you so far/);
   });

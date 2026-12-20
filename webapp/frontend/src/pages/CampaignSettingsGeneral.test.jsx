@@ -253,7 +253,7 @@ describe("General · how characters level (IS-461, D204)", () => {
     await waitFor(() =>
       expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ advancement: "milestone" })),
     );
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board saved the settings")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Levels by milestone/ })).toBeChecked();
   });
 
@@ -292,7 +292,7 @@ describe("General · which D&D rules a 5e game uses (D371)", () => {
     await waitFor(() =>
       expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ dnd5e_rules: "2014" })),
     );
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board saved the settings")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /2014 rules/ })).toBeChecked();
   });
 
@@ -397,7 +397,7 @@ describe("General · saving (CA-075)", () => {
     expect(busy).toHaveAttribute("aria-busy", "true");
 
     release();
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board saved the settings")).toBeInTheDocument();
   });
 
   it("says it was not saved, and that the changes are still here", async () => {

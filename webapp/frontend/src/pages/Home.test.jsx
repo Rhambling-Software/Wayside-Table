@@ -190,7 +190,7 @@ describe("Home · Needs you", () => {
     });
     renderAt();
     expect(await screen.findByText("The Salt Chapel was a one-shot. Archive it?")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Archive" })).toHaveAttribute("href", "/campaigns/c5/settings/archive");
+    expect(screen.getByRole("link", { name: "Archive one-shot" })).toHaveAttribute("href", "/campaigns/c5/settings/archive");
     await userEvent.click(screen.getByRole("button", { name: "Not now" }));
     expect(api.dismissArchiveSuggestion).toHaveBeenCalledWith("c5");
     await waitFor(() => expect(screen.queryByText(/was a one-shot/)).toBeNull());
@@ -232,7 +232,7 @@ describe("Home · Needs you", () => {
     const answer = screen.getByRole("link", { name: "Say if you’re in" });
     expect(answer).toHaveAttribute("href", "/sessions/s14");
     expect(answer).toHaveClass("btn--primary");
-    expect(screen.getByRole("link", { name: "Review" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Review suggestions" })).toHaveAttribute(
       "href",
       "/campaigns/c1/wiki/proposals",
     );
@@ -354,7 +354,7 @@ describe("Home · Needs you", () => {
     expect(mine).toHaveTextContent("Did Bastian and Nix know each other before Lowmoor? · The Amberwake Accord");
     expect(within(mine).getByRole("link", { name: "Answer question" })).toHaveAttribute("href", "/campaigns/c1/discussions/t1");
     expect(screen.getByText("A question for the party")).toBeInTheDocument();
-    const rumours = screen.getByText("2 rumours to decide on").closest("li");
+    const rumours = screen.getByText("2 rumors to decide on").closest("li");
     expect(within(rumours).getByRole("link", { name: "Decide" })).toHaveAttribute(
       "href",
       "/campaigns/c2/discussions?kind=rumour&state=open",

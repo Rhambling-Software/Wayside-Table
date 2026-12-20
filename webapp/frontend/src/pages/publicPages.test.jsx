@@ -143,7 +143,7 @@ const PAGES = [
     new RegExp(g.title),
   ]),
   ["not found", "/nowhere", "*", <NotFound key="n" />, /./],
-  ["a failed sign-in", "/auth-error", "/auth-error", <AuthError key="ae" />, /The gate stayed shut/],
+  ["a failed sign-in", "/auth-error", "/auth-error", <AuthError key="ae" />, /Sign-in failed/],
   ["privacy", "/privacy", "/privacy", <Privacy key="p" />, /dana@amberwake\.example/],
   ["licences & notices", "/licences", "/licences", <Licences key="li" />, /notices@amberwake\.example/],
   ["accessibility", "/accessibility", "/accessibility", <Accessibility key="a" />, /WCAG 2\.2 AA/],

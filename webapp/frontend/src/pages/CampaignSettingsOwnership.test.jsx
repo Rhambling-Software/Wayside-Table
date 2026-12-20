@@ -147,7 +147,7 @@ describe("Ownership · handing it on (CA-030, CA-029)", () => {
       await screen.findByText(/has 7 days to accept\. Nothing changes until they do\./),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Then they can archive it, delete it and hand it on, and you cannot/),
+      screen.getByText(/Then they can archive it, delete it and offer ownership to someone else, and you can’t/),
     ).toBeInTheDocument();
   });
 
@@ -238,7 +238,7 @@ describe("Ownership · a slot, on a hosted server (IS-195)", () => {
       await screen.findByText(/On this server a campaign takes 1 of its owner’s campaign slots/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/so whoever you choose may be asked to add one before they can accept/),
+      screen.getByText(/Quest Board may ask whoever you choose to add one before they can accept/),
     ).toBeInTheDocument();
   });
 
