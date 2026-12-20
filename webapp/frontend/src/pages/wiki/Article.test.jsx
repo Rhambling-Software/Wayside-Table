@@ -281,7 +281,7 @@ describe("Article — W3, a page outside the reader's audience", () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText("This page isn't shared with you")).toBeInTheDocument();
+    expect(await screen.findByText("This page isn’t shared with you")).toBeInTheDocument();
     expect(screen.queryByText("Odile Marsh")).not.toBeInTheDocument();
   });
 });

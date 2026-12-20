@@ -265,7 +265,7 @@ describe("a draft, ready", () => {
     api.approveLoreDraft.mockRejectedValue(Object.assign(new Error("boom"), { status: 500 }));
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: "Replace the page with this" }));
-    expect(await screen.findByText("The page was not changed")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board didn’t change the page")).toBeInTheDocument();
     expect(screen.queryByText("boom")).not.toBeInTheDocument();
   });
 
@@ -299,7 +299,7 @@ describe("a draft, ready", () => {
   it("says the draft did not open, and tries again (WK-154)", async () => {
     api.fetchLoreDraft.mockRejectedValueOnce(Object.assign(new Error("down"), { status: 500 }));
     renderAt();
-    expect(await screen.findByText("The draft did not open")).toBeInTheDocument();
+    expect(await screen.findByText("The draft didn’t open")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Odile Marsh, rephrased" })).toBeInTheDocument();
   });
@@ -323,7 +323,7 @@ describe("while it is written, and when it goes wrong (IS-002)", () => {
       .mockResolvedValueOnce(draftOf({ status: "generating" }))
       .mockRejectedValue(Object.assign(new Error("down"), { status: 500 }));
     renderAt();
-    expect(await screen.findByText("The last check did not get through. Still trying.", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText("The last check didn’t get through. Still trying.", {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText(/Writing the draft/)).toBeInTheDocument();
   });
 
@@ -339,7 +339,7 @@ describe("while it is written, and when it goes wrong (IS-002)", () => {
     await waitFor(() => expect(api.fetchLoreDraft.mock.calls.length).toBeGreaterThan(before), { timeout: 5000 });
     vi.setSystemTime(Date.now() + POLL_TIMEOUT_MS + 60000);
     expect(await screen.findByText("This page has stopped waiting", {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "It looks stuck — start over" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "It looks stuck: start over" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
   }, 20000);
 
@@ -349,9 +349,9 @@ describe("while it is written, and when it goes wrong (IS-002)", () => {
     );
     api.resetLoreDraft.mockResolvedValue(draftOf({ status: "failed", last_error: "reset" }));
     renderAt();
-    await userEvent.click(await screen.findByRole("button", { name: "It looks stuck — start over" }));
+    await userEvent.click(await screen.findByRole("button", { name: "It looks stuck: start over" }));
     await waitFor(() => expect(api.resetLoreDraft).toHaveBeenCalledWith("c1", "entry-1", "d-1"));
-    expect(await screen.findByText("The draft did not finish")).toBeInTheDocument();
+    expect(await screen.findByText("The draft didn’t finish")).toBeInTheDocument();
   });
 
   it("says why it is too soon to start over beside the button (WK-163)", async () => {
@@ -360,7 +360,7 @@ describe("while it is written, and when it goes wrong (IS-002)", () => {
     );
     api.resetLoreDraft.mockRejectedValue(Object.assign(new Error("wait"), { status: 409 }));
     renderAt();
-    await userEvent.click(await screen.findByRole("button", { name: "It looks stuck — start over" }));
+    await userEvent.click(await screen.findByRole("button", { name: "It looks stuck: start over" }));
     expect(await screen.findByText(/Not stuck yet: it started 16 minutes ago/)).toBeInTheDocument();
   });
 
@@ -368,7 +368,7 @@ describe("while it is written, and when it goes wrong (IS-002)", () => {
     api.fetchLoreDraft.mockResolvedValue(draftOf({ status: "failed", last_error: "httpx.ReadTimeout: upstream" }));
     api.iterateLoreDraft.mockResolvedValue(draftOf({ status: "generating", iteration_count: 1 }));
     renderAt();
-    expect(await screen.findByText("The draft did not finish")).toBeInTheDocument();
+    expect(await screen.findByText("The draft didn’t finish")).toBeInTheDocument();
     expect(screen.queryByText(/ReadTimeout/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("The text")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Replace the page with this" })).toBeDisabled();
@@ -440,7 +440,7 @@ describe("stat drafts", () => {
       draftOf({ mode: "generate_statblock", current_stats: { values: { ac: 20 }, visibility: "gm" } }),
     );
     renderAt();
-    expect(await screen.findByText(/field names did not load, so these are shown as they are stored/)).toBeInTheDocument();
+    expect(await screen.findByText(/field names didn’t load, so these are shown as they’re stored/)).toBeInTheDocument();
     expect(screen.getByText("ac")).toBeInTheDocument();
   });
 

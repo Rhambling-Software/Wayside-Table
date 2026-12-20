@@ -194,7 +194,7 @@ describe("the margin (PR-010)", () => {
     renderAt("/sessions/s-14/prep?tool=rumor");
     await screen.findByRole("heading", { level: 1, name: /Prep — Session 14/ });
     const drawer = within(margin()).getByRole("region", { name: "Improv" });
-    expect(within(drawer).getByRole("button", { name: "Rumours" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(drawer).getByRole("button", { name: "Rumors" })).toHaveAttribute("aria-pressed", "true");
   });
 });
 
@@ -250,7 +250,7 @@ describe("Improv (IS-340)", () => {
     await userEvent.click(within(drawer).getByRole("button", { name: "Random table" }));
     await userEvent.type(within(drawer).getByRole("textbox", { name: "A table of" }), "surveyors");
     await userEvent.click(within(drawer).getByRole("button", { name: "Roll it up" }));
-    expect(await within(drawer).findByText("That did not work")).toBeInTheDocument();
+    expect(await within(drawer).findByText("That didn’t work")).toBeInTheDocument();
     expect(within(drawer).getByText(/Nothing you typed is lost\./)).toBeInTheDocument();
     expect(within(drawer).getByRole("textbox", { name: "A table of" })).toHaveValue("surveyors");
   });
@@ -262,7 +262,7 @@ describe("Improv (IS-340)", () => {
     planningApi.createQuestPage.mockResolvedValue({});
     renderAt();
     const drawer = await openDrawer("Improv");
-    await userEvent.click(within(drawer).getByRole("button", { name: "Rumours" }));
+    await userEvent.click(within(drawer).getByRole("button", { name: "Rumors" }));
     await userEvent.click(within(drawer).getByRole("button", { name: "Start them" }));
     expect(await within(drawer).findByText("False")).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole("button", { name: "As a plot thread" }));
@@ -354,7 +354,7 @@ describe("NPCs", () => {
     const drawer = await openDrawer("NPCs");
     await userEvent.click(within(drawer).getByRole("button", { name: "Conjure an NPC" }));
     await userEvent.click(await within(drawer).findByRole("button", { name: "Save as a page, with a block" }));
-    expect(await within(drawer).findByText(/the block was not drafted: No AI model is set up\./)).toBeInTheDocument();
+    expect(await within(drawer).findByText(/Quest Board couldn’t draft the block: No AI model is set up\./)).toBeInTheDocument();
     await userEvent.click(within(drawer).getByRole("button", { name: "Try again" }));
     expect(await within(drawer).findByText(/a draft of the block is waiting for you/)).toBeInTheDocument();
     // One page, drafted twice.
@@ -495,7 +495,7 @@ describe("Names (IS-343, #1257)", () => {
     renderAt();
     const drawer = await openDrawer("Names");
     await userEvent.click(await within(drawer).findByRole("button", { name: "Get names" }));
-    expect(await within(drawer).findByText("That did not work")).toBeInTheDocument();
+    expect(await within(drawer).findByText("That didn’t work")).toBeInTheDocument();
     expect(within(drawer).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });

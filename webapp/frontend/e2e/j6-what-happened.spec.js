@@ -242,7 +242,7 @@ test.describe("J6 a player finds out what happened", () => {
     await expect(page.getByText("The rest of this page is fine.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
     // Hiding an error is not hiding the recap, so Hide is not offered here.
-    await expect(page.getByRole("button", { name: "Hide this" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Hide the recap" })).toHaveCount(0);
     // And the page carried on: the session, and the campaign at the foot of it.
     await expect(
       page.getByRole("heading", { level: 1, name: campaign.next_session_title }),

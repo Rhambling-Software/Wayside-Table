@@ -218,7 +218,7 @@ describe("the sheet", () => {
   it("says it would not load, and tries again (PR-006, PR-061)", async () => {
     prepApi.fetchPrepSheet.mockRejectedValueOnce(new ApiError("Server error", 500));
     renderAt();
-    expect(await screen.findByText("This sheet could not be loaded")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load this sheet")).toBeInTheDocument();
     expect(screen.getByText("Nothing on it has been lost.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await heading("Prep — Session 14")).toBeInTheDocument();
@@ -273,7 +273,7 @@ describe("saving itself (D40)", () => {
     renderAt();
     const want = await screen.findByRole("textbox", { name: "What I want from this session" });
     await userEvent.type(want, " Quickly.");
-    expect(await screen.findByText(/Quest Board cannot be reached/, {}, SAVED)).toBeInTheDocument();
+    expect(await screen.findByText(/Quest Board can’t be reached/, {}, SAVED)).toBeInTheDocument();
     expect(screen.getAllByText("Not saved yet").length).toBeGreaterThan(0);
     expect(want).toHaveValue("Get them to Kettlebridge before dusk. Quickly.");
   });
@@ -344,7 +344,7 @@ describe("the plan (D38)", () => {
       sheet({ plan_run: { id: "run-p", status: "failed", error: "timeout", created_at: "2026-09-24T08:00:00Z" } }),
     );
     renderAt();
-    expect(await screen.findByText("The plan could not be drafted")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t draft the plan")).toBeInTheDocument();
     expect(screen.getByText(/The sheet above is untouched\./)).toBeInTheDocument();
   });
 
@@ -422,7 +422,7 @@ describe("what the sheet keeps (D39)", () => {
     expect(prepApi.unpinCarried).toHaveBeenCalledWith("s-14", "pin-pike");
     expect(await screen.findByText("Unpinned Pike")).toBeInTheDocument();
     expect(
-      screen.getByText("Pike stays on Sessions 11 to 14 and will not be carried to Session 15."),
+      screen.getByText("Pike stays on Sessions 11 to 14 and won’t be carried to Session 15."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pin again" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
@@ -646,7 +646,7 @@ describe("the Shelf section (D43)", () => {
 
     const shelf = screen.getByRole("heading", { name: "Shelf" }).closest("section");
     expect(await within(shelf).findByText("The coast road is deleted")).toBeInTheDocument();
-    expect(within(shelf).getByText("Its one card is unfiled, under “No scene yet”.")).toBeInTheDocument();
+    expect(within(shelf).getByText("Its 1 card is unfiled, under “No scene yet”.")).toBeInTheDocument();
     expect(within(shelf).queryByRole("heading", { name: "The coast road" })).not.toBeInTheDocument();
     expect(within(shelf).getByRole("heading", { name: "No scene yet" })).toBeInTheDocument();
     expect(within(shelf).getByText("Odile Marsh")).toBeInTheDocument();
@@ -686,7 +686,7 @@ describe("the Shelf section (D43)", () => {
     scenesApi.deleteScene.mockResolvedValueOnce({ ...TWO_SCENES[0], deleted: true });
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: "Delete The coast road" }));
-    expect(await screen.findByText("The coast road was not deleted")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t delete The coast road")).toBeInTheDocument();
     expect(screen.getByText("It is still there, with its cards in it.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "The coast road" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -710,7 +710,7 @@ describe("the Shelf section (D43)", () => {
     renderAt();
     await userEvent.click(await screen.findByRole("button", { name: "Delete The coast road" }));
     await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
-    expect(await screen.findByText("The coast road did not come back")).toBeInTheDocument();
+    expect(await screen.findByText("The coast road didn’t come back")).toBeInTheDocument();
     expect(
       screen.getByText("There is already a scene called “The coast road”. Rename that one, then try again."),
     ).toBeInTheDocument();
@@ -727,6 +727,6 @@ describe("the Shelf section (D43)", () => {
     await userEvent.click(again);
     const back = await screen.findByRole("heading", { name: "The coast road" });
     await waitFor(() => expect(back).toHaveFocus());
-    expect(screen.queryByText("The coast road did not come back")).not.toBeInTheDocument();
+    expect(screen.queryByText("The coast road didn’t come back")).not.toBeInTheDocument();
   });
 });

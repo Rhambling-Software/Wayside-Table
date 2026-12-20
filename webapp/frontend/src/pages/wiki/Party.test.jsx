@@ -303,7 +303,7 @@ describe("The party, as the GM", () => {
     const dialog = await screen.findByRole("dialog", { name: "Add something" });
     await userEvent.type(within(dialog).getByLabelText(/What/), "Rope");
     await userEvent.click(within(dialog).getByRole("button", { name: "Add it" }));
-    expect(await within(dialog).findByText(/It did not save/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/It didn’t save/)).toBeInTheDocument();
   });
 
   it("shows XP and gold with each character's total", async () => {
@@ -507,7 +507,7 @@ describe("The party, as the GM", () => {
   it("says so when a section did not load, and keeps the rest", async () => {
     loot.fetchLoot.mockRejectedValue(new Error("no"));
     renderPage();
-    expect(await screen.findByText("What the party carries did not load")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load what the party carries")).toBeInTheDocument();
     expect(screen.getByText("480 XP")).toBeInTheDocument();
   });
 });

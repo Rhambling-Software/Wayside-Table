@@ -166,7 +166,7 @@ describe("opening a character being started", () => {
     serve(built);
     sheets.fetchCreation.mockRejectedValueOnce(Object.assign(new Error("boom"), { status: 500 }));
     open();
-    expect(await screen.findByText("The character would not load")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load the character")).toBeInTheDocument();
     sheets.fetchCreation.mockImplementation(async () => ({ sheet: built.sheet, steps: [] }));
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Attributes" })).toBeInTheDocument();
@@ -256,13 +256,13 @@ describe("Pathfinder 2e attributes", () => {
     serve(pf2e({ data: PF2E_READY, at: 4 }));
     open();
     await screen.findByRole("table", { name: "Boosts by source" });
-    for (const source of ["Ancestry", "Background", "Class", "Four free"]) {
+    for (const source of ["Ancestry", "Background", "Class", "4 free"]) {
       expect(screen.getByRole("rowheader", { name: source })).toBeInTheDocument();
     }
     const totals = within(screen.getByRole("row", { name: /Modifier/ })).getAllByRole("cell");
     expect(totals.map((c) => c.textContent)).toEqual(["+0", "+0", "+0", "+0", "+0", "+0"]);
     expect(screen.queryByRole("button", { name: /Roll/ })).not.toBeInTheDocument();
-    expect(next("skills")).toHaveAccessibleDescription("Place the ancestry's boosts first.");
+    expect(next("skills")).toHaveAccessibleDescription("Place the ancestry’s boosts first.");
   });
 
   it("gives each source its boosts and no more, and says why a toggle will not press", async () => {
@@ -290,19 +290,19 @@ describe("Pathfinder 2e attributes", () => {
     serve(pf2e({ data: PF2E_READY, at: 4 }));
     open();
     await screen.findByRole("table", { name: "Boosts by source" });
-    expect(screen.getByText(/Four free boosts are left to place/)).toBeInTheDocument();
+    expect(screen.getByText(/4 free boosts are left to place/)).toBeInTheDocument();
     const give = {
       Ancestry: ["Strength", "Dexterity"],
       Background: ["Constitution", "Intelligence"],
       Class: ["Dexterity"],
-      "Four free": ["Strength", "Wisdom", "Charisma"],
+      "4 free": ["Strength", "Wisdom", "Charisma"],
     };
     for (const [source, words] of Object.entries(give)) {
       for (const word of words) await userEvent.click(boost(source, word));
     }
-    expect(screen.getByText(/One free boost is left to place/)).toBeInTheDocument();
+    expect(screen.getByText(/1 free boost is left to place/)).toBeInTheDocument();
     expect(next("skills")).toHaveAccessibleDescription("Place the last free boost first.");
-    await userEvent.click(boost("Four free", "Constitution"));
+    await userEvent.click(boost("4 free", "Constitution"));
     const totals = within(screen.getByRole("row", { name: /Modifier/ })).getAllByRole("cell");
     expect(totals.map((c) => c.textContent)).toEqual(["+2", "+2", "+2", "+1", "+1", "+1"]);
     await waitFor(() => expect(next("skills")).not.toHaveAttribute("aria-disabled"));
@@ -669,8 +669,8 @@ describe("5e ability scores: 4d6, drop the lowest", () => {
   it("rolls on the server, shows every die with the dropped one struck, and allows no second roll", async () => {
     sheets.rollForSheet.mockImplementation(async () => kept({ roll: record, reroll_allowed: false }));
     await rollStep();
-    expect(screen.getByText(/Six rolls, each four d6 keeping the best three/)).toBeInTheDocument();
-    expect(screen.getByText(/One roll each: the method allows no re-roll/)).toBeInTheDocument();
+    expect(screen.getByText(/6 rolls, each 4 d6 keeping the best 3/)).toBeInTheDocument();
+    expect(screen.getByText(/1 roll each: the method allows no re-roll/)).toBeInTheDocument();
     expect(next("alignment")).toHaveAccessibleDescription("Roll first.");
     await userEvent.click(screen.getByRole("button", { name: "Roll the dice" }));
     expect(sheets.rollForSheet).toHaveBeenCalledWith("campaign-1", "sheet-new", { generator: ARRAY, method: "roll", step: "abilities" });
@@ -874,7 +874,7 @@ describe("starting one", () => {
     serve(built);
     sheets.startCharacter.mockRejectedValueOnce(new Error("They aren't at this table."));
     open("/campaigns/campaign-1/characters/new");
-    expect(await screen.findByText("The character was not started")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t start the character")).toBeInTheDocument();
     expect(screen.getByText("They aren't at this table.")).toBeInTheDocument();
     sheets.startCharacter.mockResolvedValue({ sheet: built.sheet, steps: [] });
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));

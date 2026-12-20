@@ -209,7 +209,7 @@ it("Priya reads what was shown to her, by session, from the server's own list, a
 
   const between = await screen.findByRole("region", { name: "Between sessions" });
   expect(within(between).getByRole("link", { name: "The ledger’s map" })).toHaveAttribute("href", "/campaigns/c1/wiki/map");
-  expect(within(between).getByText("Just you")).toBeInTheDocument();
+  expect(within(between).getByText("Only you")).toBeInTheDocument();
   const s13 = screen.getByRole("region", { name: "Session 13 · The Drowned Halls" });
   expect(within(s13).getByText("The first third")).toBeInTheDocument();
   expect(within(s13).getByText("PDF · 4 pages")).toBeInTheDocument();
@@ -243,7 +243,7 @@ it("a handout shown to Priya with no file of its own is listed as a page, not a 
   const between = await screen.findByRole("region", { name: "Between sessions" });
   expect(within(between).getByRole("link", { name: "A note left for Ossian" })).toBeInTheDocument();
   expect(within(between).getByText("Page")).toBeInTheDocument();
-  expect(within(between).getByText("Just you")).toBeInTheDocument();
+  expect(within(between).getByText("Only you")).toBeInTheDocument();
 });
 
 it("Priya's own handout is just her and the GMs'", async () => {
@@ -258,7 +258,7 @@ it("Priya's own handout is just her and the GMs'", async () => {
 
   await user.click(await screen.findByRole("button", { name: /Add one/ }));
   const dialog = await screen.findByRole("dialog", { name: "Add a handout" });
-  expect(within(dialog).getByText("Just you and the GMs can read it.")).toBeInTheDocument();
+  expect(within(dialog).getByText("Only you and the GMs can read it.")).toBeInTheDocument();
   await user.type(within(dialog).getByLabelText("Its name"), "A marker, returned");
   const file = new File(["Returned, with thanks."], "marker.txt", { type: "text/plain" });
   await user.upload(within(dialog).getByLabelText("The file"), file);
@@ -305,7 +305,7 @@ it("says so when the list does not load", async () => {
   gm();
   api.fetchLoreEntries.mockRejectedValue(new Error("boom"));
   renderPage();
-  expect(await screen.findByText("The handouts did not load")).toBeInTheDocument();
+  expect(await screen.findByText("The handouts didn’t load")).toBeInTheDocument();
 });
 
 describe("a handout's own page", () => {

@@ -312,7 +312,7 @@ describe("the AI step's context window (#1001, IS-255)", () => {
     const field = await screen.findByLabelText(LABEL);
     expect(field).toHaveValue(32768);
     expect(field).toHaveAttribute("min", "0");
-    expect(screen.getByText(/Currently in effect/)).toHaveTextContent("32,768");
+    expect(screen.getByText(/In effect/)).toHaveTextContent("32,768");
     expect(screen.getByText(/--ctx-size/)).toBeInTheDocument();
   });
 

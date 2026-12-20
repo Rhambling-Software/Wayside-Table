@@ -359,7 +359,7 @@ describe("Storyline · no story yet, three ways (WK-022, WK-023, WK-024)", () =>
 
     expect(
       await screen.findByText(
-        "No story yet. Eleven sessions have been summarised, so it can be written from them now.",
+        "No story yet. 11 sessions have been summarized, so it can be written from them now.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Write it from the recaps" })).toBeInTheDocument();
@@ -373,7 +373,7 @@ describe("Storyline · no story yet, three ways (WK-022, WK-023, WK-024)", () =>
 
     expect(
       await screen.findByText(
-        "No story yet. It is written from summarised sessions, and there are none yet.",
+        "No story yet. It’s written from summarized sessions, and there are none yet.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Write it from the recaps" })).toBeNull();
@@ -385,7 +385,7 @@ describe("Storyline · no story yet, three ways (WK-022, WK-023, WK-024)", () =>
 
     expect(
       await screen.findByText(
-        "No story yet. It starts after the first session has been played and summarised.",
+        "No story yet. It starts after the first session has been played and summarized.",
       ),
     ).toBeInTheDocument();
   });
@@ -409,7 +409,7 @@ describe("Storyline · it would not load (WK-028)", () => {
     api.fetchStoryline.mockRejectedValue(broke());
     renderPage();
 
-    const banner = await screen.findByText("The storyline could not be loaded");
+    const banner = await screen.findByText("Quest Board couldn’t load the storyline");
     expect(banner.closest(".banner")).toHaveTextContent("Nothing is lost.");
     expect(screen.queryByText(/No story yet/)).toBeNull();
     // An error in one half never takes the other with it.
@@ -421,7 +421,7 @@ describe("Storyline · it would not load (WK-028)", () => {
     api.fetchStoryline.mockRejectedValueOnce(broke()).mockResolvedValue(storyline());
     renderPage();
 
-    const banner = (await screen.findByText("The storyline could not be loaded")).closest(".banner");
+    const banner = (await screen.findByText("Quest Board couldn’t load the storyline")).closest(".banner");
     await user.click(within(banner).getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { name: /Chapter 1/ })).toBeInTheDocument();
   });
@@ -491,7 +491,7 @@ describe("Storyline · editing it (WK-019, WK-020, CA-072)", () => {
     await user.type(screen.getByLabelText("The story"), " And then.");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(await screen.findByText("The story was not saved")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t save the story")).toBeInTheDocument();
     expect(screen.getByLabelText("The story")).toHaveValue(`${STORY} And then.`);
     expect(screen.getByRole("button", { name: "Save again" })).toBeInTheDocument();
   });
@@ -521,7 +521,7 @@ describe("Storyline · adding to it (WK-014, WK-015, WK-018)", () => {
     renderPage();
 
     await user.click(await screen.findByRole("button", { name: "Add a chapter" }));
-    const banner = (await screen.findByText("Chapter 5 could not be written")).closest(".banner");
+    const banner = (await screen.findByText("Quest Board couldn’t write chapter 5")).closest(".banner");
     expect(banner).toHaveTextContent("The story is as it was.");
   });
 
@@ -653,7 +653,7 @@ describe("Storyline · the timeline, empty and unwell (CA-189)", () => {
     api.fetchTimeline.mockRejectedValueOnce(broke()).mockResolvedValue(TIMELINE);
     renderPage();
 
-    const banner = (await screen.findByText("The timeline could not be loaded")).closest(".banner");
+    const banner = (await screen.findByText("Quest Board couldn’t load the timeline")).closest(".banner");
     expect(banner).toHaveTextContent("Nothing is lost.");
     expect(screen.getByRole("heading", { name: /Chapter 1/ })).toBeInTheDocument();
 
@@ -721,7 +721,7 @@ describe("Storyline · a milestone (CA-187, CA-188, CA-192, CA-193)", () => {
     await user.type(screen.getByLabelText("Milestone"), "They reach Kettlebridge");
     await user.click(screen.getByRole("button", { name: "Add it" }));
 
-    expect(await screen.findByText("The milestone was not added")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t add the milestone")).toBeInTheDocument();
     expect(screen.getByLabelText("Milestone")).toHaveValue("They reach Kettlebridge");
   });
 
@@ -782,7 +782,7 @@ describe("Storyline · a milestone (CA-187, CA-188, CA-192, CA-193)", () => {
     const row = (await screen.findByText("The split key turns up")).closest("li");
     await user.click(within(row).getByRole("button", { name: "Remove" }));
 
-    const banner = (await screen.findByText("The milestone was not removed")).closest(".banner");
+    const banner = (await screen.findByText("Quest Board couldn’t remove the milestone")).closest(".banner");
     expect(banner).toHaveTextContent("It is still on the timeline.");
   });
 });

@@ -1129,7 +1129,7 @@ describe("This week · Table rules & safety", () => {
     // D20's own exception: the sentence is why somebody presses the button.
     expect(
       await screen.findByText(
-        "Lines and veils this table has agreed. Anything you raise here is anonymous — no name is stored, ever.",
+        "Lines and veils this table has agreed. Anything you raise here is anonymous: Quest Board never stores a name.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Flag a concern" }));
@@ -1164,7 +1164,7 @@ describe("This week · Table rules & safety", () => {
     await userEvent.type(within(dialog).getByRole("textbox"), "Something");
     await userEvent.click(within(dialog).getByRole("button", { name: "Send it" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "It was not sent. Nothing was stored — try again.",
+      "Quest Board couldn’t send it. Nothing was stored. Try again.",
     );
     expect(within(dialog).getByRole("textbox")).toHaveValue("Something");
   });

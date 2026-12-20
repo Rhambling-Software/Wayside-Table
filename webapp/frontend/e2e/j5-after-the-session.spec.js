@@ -261,7 +261,7 @@ test.describe("J5 after the session", () => {
     await expect(rewordedNow).toContainText("Hob");
 
     // ── Saved as they were made ──────────────────────────────────────────
-    const banner = page.getByText("Two changes waiting to be applied");
+    const banner = page.getByText("2 changes waiting to be applied");
     await expect(banner).toBeVisible();
     await expect(
       page.getByText(/^Saved as you made them — they will still be here if you close this\./),
@@ -288,13 +288,13 @@ test.describe("J5 after the session", () => {
     await activate(project, page.getByRole("button", { name: "Rewrite the summary" }));
     const ask = page.getByRole("dialog", { name: "Rewrite the summary from the corrected events?" });
     await expect(ask).toBeVisible();
-    await expect(ask).toContainText("Your two changes are applied.");
+    await expect(ask).toContainText("Your 2 changes are applied.");
     await scan(page);
     await activate(project, ask.getByRole("button", { name: "Rewrite it" }));
     await expect(ask).toBeHidden();
 
     // Done once the worker has written it and the page has seen it.
-    await expect(page.getByText("Two changes applied")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText("2 changes applied")).toBeVisible({ timeout: 60_000 });
     await expect(summary.getByText("Rewritten from the corrected events")).toBeVisible();
     // The struck event's paragraph is gone, and the reworded one says the new
     // words — the fake writes the recap from the events it is handed.
@@ -405,7 +405,7 @@ test.describe("J5 after the session", () => {
     await activate(project, summary.getByRole("button", { name: "Withdraw approval" }));
     const ask = page.getByRole("dialog", { name: "Withdraw approval?" });
     await expect(ask).toBeVisible();
-    await activate(project, ask.getByRole("button", { name: "Withdraw" }));
+    await activate(project, ask.getByRole("button", { name: "Withdraw approval" }));
     await expect(ask).toBeHidden();
     await expect(sectionOf(page, "The recording")).toContainText("Ready for you to look over");
 

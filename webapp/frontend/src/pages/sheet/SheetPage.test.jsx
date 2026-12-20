@@ -785,7 +785,7 @@ describe("loading, wouldn’t load", () => {
   it("says a page that is not shared is not shared, and names nothing of it", async () => {
     api.fetchLoreEntry.mockRejectedValue(Object.assign(new Error("no"), { status: 403 }));
     open();
-    expect(await screen.findByRole("heading", { name: "This page isn't shared with you" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "This page isn’t shared with you" })).toBeInTheDocument();
   });
 });
 
@@ -1026,12 +1026,12 @@ describe("a private group's pill", () => {
       access: { ...MEMBER, role, can_edit: true, can_edit_visibility: true },
     });
 
-  it("says 'Just you and the GM' to its owner, and says the label once", async () => {
+  it("says 'Only you and the GM' to its owner, and says the label once", async () => {
     serve({ with: mine("owner") });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
     const priv = await cardOf("Notes");
     expect(priv).toHaveClass("csg--gm");
-    expect(priv).toHaveTextContent("Who can see it: Just you and the GM");
+    expect(priv).toHaveTextContent("Who can see it: Only you and the GM");
     expect(priv.textContent.match(/Notes/g)).toHaveLength(1);
     expect(priv).toHaveTextContent("Owes the Survey Office 30 gp.");
   });
@@ -1043,7 +1043,7 @@ describe("a private group's pill", () => {
     serve({ with: mine("gm"), members });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
     const priv = await cardOf("Notes");
-    expect(priv).toHaveTextContent("Who can see it: Just Priya and the GM");
+    expect(priv).toHaveTextContent("Who can see it: Only Priya and the GM");
     expect(priv).not.toHaveTextContent("Raghunathan");
   });
 
@@ -1061,11 +1061,11 @@ describe("a private group's pill", () => {
     expect(priv).not.toHaveTextContent("Rivera");
   });
 
-  it("says 'Just Priya and the GM' to the GM, never naming a GM", async () => {
+  it("says 'Only Priya and the GM' to the GM, never naming a GM", async () => {
     serve({ with: mine("gm") });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=notes");
     const priv = await cardOf("Notes");
-    expect(priv).toHaveTextContent("Just Priya and the GM");
+    expect(priv).toHaveTextContent("Only Priya and the GM");
     expect(priv).not.toHaveTextContent(/Dana/);
   });
 });

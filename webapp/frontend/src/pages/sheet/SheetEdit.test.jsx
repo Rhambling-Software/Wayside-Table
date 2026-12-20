@@ -401,7 +401,7 @@ describe("the GM's locks (IS-407)", () => {
       expect(level()).toHaveValue(6);
     });
     // The line warns in words true of it, not "Saved at".
-    expect(screen.getAllByRole("alert").map((a) => a.textContent).join(" ")).toContain("Not saved. That part of the sheet is the GM's to change.");
+    expect(screen.getAllByRole("alert").map((a) => a.textContent).join(" ")).toContain("Not saved. That part of the sheet is the GM’s to change.");
     expect(screen.queryByText(/^Saved at/)).toBeNull();
   });
 });

@@ -179,7 +179,7 @@ it("a player's marker takes one of her three audiences, and goes where she put i
   const dialog = await screen.findByRole("dialog", { name: "Add a marker" });
   const who = within(dialog).getByRole("group", { name: "Who sees it" });
   expect(within(who).getAllByRole("radio").map((r) => r.value)).toEqual(["mine", "party", "table"]);
-  expect(within(who).getByRole("radio", { name: /Just you and the GMs/ })).toBeChecked();
+  expect(within(who).getByRole("radio", { name: /Only you and the GMs/ })).toBeChecked();
   await userEvent.type(within(dialog).getByLabelText(/What is here/), "Buried the spare rope here");
   await userEvent.click(within(dialog).getByRole("button", { name: "Add it" }));
   await waitFor(() =>
@@ -249,7 +249,7 @@ it("a map whose tiles failed still has its picture, and says it still shows", as
   renderPage();
   const alert = await screen.findByRole("alert");
   expect(within(alert).getByText("The map couldn’t be cut into tiles")).toBeInTheDocument();
-  expect(alert.textContent).toContain("The server couldn’t save the map’s tiles. It still shows, just more slowly.");
+  expect(alert.textContent).toContain("The server couldn’t save the map’s tiles. It still shows, more slowly.");
 });
 
 // A GM's upload is checked by the server after the upload has answered
@@ -315,12 +315,12 @@ describe("a marker's Edit", () => {
     expect(within(await screen.findByRole("group", { name: "Kettlebridge" })).queryByRole("button", { name: "Edit" })).toBeNull();
     await open("Spare rope");
     const panel = await screen.findByRole("group", { name: "Spare rope" });
-    expect(within(panel).getByText("Just you and the GMs · added by Priya")).toBeInTheDocument();
+    expect(within(panel).getByText("Only you and the GMs · added by Priya")).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("button", { name: "Edit" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit Spare rope" });
     expect(within(dialog).queryByText("The page it’s about")).toBeNull();
     expect(within(dialog).queryByLabelText("Opens this map")).toBeNull();
-    expect(within(dialog).getByRole("radio", { name: /Just you and the GMs/ })).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: /Only you and the GMs/ })).toBeChecked();
     await userEvent.type(within(dialog).getByLabelText(/What is here/), ", buried");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save it" }));
     await waitFor(() => expect(api.updateMarker).toHaveBeenCalledWith("c-1", "k-pnote", { label: "Spare rope, buried" }));

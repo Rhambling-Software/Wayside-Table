@@ -745,7 +745,7 @@ function Sheet({ sessionId }) {
       setNotice({
         where: "shelf",
         kind: "warn",
-        title: `$Quest Board couldn’t delete {scene.name}`,
+        title: `Quest Board couldn’t delete ${scene.name}`,
         body: "It is still there, with its cards in it.",
         retry: () => removeScene(scene, n),
       });

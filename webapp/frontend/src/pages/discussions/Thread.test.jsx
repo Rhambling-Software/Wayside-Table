@@ -122,7 +122,7 @@ describe("reading it", () => {
   it("does not mark a thread it could not show", async () => {
     api.fetchThread.mockRejectedValue(new ApiError("Thread not found", 404));
     renderThread();
-    await screen.findByText(/not here|not found/i);
+    await screen.findByText(/isn’t here|not found/i);
     expect(api.markThreadRead).not.toHaveBeenCalled();
   });
 
@@ -234,7 +234,7 @@ describe("reading it", () => {
   it("says a thread the reader cannot see is not here", async () => {
     api.fetchThread.mockRejectedValue(new ApiError("Thread not found", 404));
     renderThread();
-    expect(await screen.findByRole("heading", { level: 1, name: "This thread is not here" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "This thread isn’t here" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to Discussions" })).toHaveAttribute(
       "href",
       `/campaigns/${CAMPAIGN}/discussions`,
@@ -369,7 +369,7 @@ describe("the GM", () => {
     await user.click(await screen.findByRole("button", { name: "Confirm it" }));
     expect(api.setVerdict).toHaveBeenCalledWith("t1", "confirmed");
     expect(await screen.findByText("Dana confirmed this. It is true in the story.")).toBeInTheDocument();
-    expect(screen.getByText("Rumour · confirmed")).toBeInTheDocument();
+    expect(screen.getByText("Rumor · confirmed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirm it" })).not.toBeInTheDocument();
   });
 

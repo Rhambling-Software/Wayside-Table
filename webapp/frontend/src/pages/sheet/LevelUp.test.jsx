@@ -356,7 +356,7 @@ describe("Level up · Pathfinder 2e, Ossian reaches level 7", () => {
     const user = userEvent.setup();
     sheets.previewLevelUp.mockRejectedValueOnce(refused(500, "Server error"));
     renderAt();
-    expect(await screen.findByText("The level would not load", {}, WAIT)).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load the level", {}, WAIT)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Hit points" })).toBeInTheDocument();
   });
@@ -417,7 +417,7 @@ describe("Level up · Pathfinder 2e attribute boosts", () => {
     });
     renderAt();
     expect(await screen.findByRole("heading", { level: 1, name: "Attribute boosts" }, WAIT)).toBeInTheDocument();
-    expect(screen.getByText(/\+4, a partial boost: two make one/)).toBeInTheDocument();
+    expect(screen.getByText(/\+4, a partial boost: 2 make 1/)).toBeInTheDocument();
     for (const name of ["Strength", "Dexterity", "Constitution", "Wisdom"]) {
       await user.click(screen.getByRole("checkbox", { name: new RegExp(name) }));
     }
@@ -547,7 +547,7 @@ describe("Level up · D&D 5e, Tam reaches level 4", () => {
     await user.click(await screen.findByRole("button", { name: "Take 6" }, WAIT));
     await user.click(await screen.findByRole("button", { name: "Next: class features" }));
     await user.click(screen.getByRole("button", { name: "Next: improvement or feat" }));
-    expect(await screen.findByRole("radio", { name: "+2 to one, or +1 to two" })).toHaveAttribute("aria-checked", "true");
+    expect(await screen.findByRole("radio", { name: "+2 to 1, or +1 to 2" })).toHaveAttribute("aria-checked", "true");
     await user.click(screen.getByRole("button", { name: "Raise Strength" }));
     await user.click(screen.getByRole("button", { name: "Raise Strength" }));
     await waitFor(() =>

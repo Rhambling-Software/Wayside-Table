@@ -241,7 +241,7 @@ describe("Editor — one section (IS-048)", () => {
     setup({ who: "player", path: "/campaigns/campaign-1/wiki/entry-1/edit?section=1" });
     const box = await source();
     await waitFor(() => expect(box).toHaveValue("## Wants\n\nThe ledger.\n"));
-    expect(screen.getByText(/Editing one section/)).toBeInTheDocument();
+    expect(screen.getByText(/Editing 1 section/)).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: /Name/ })).not.toBeInTheDocument();
 
     fireEvent.change(box, { target: { value: "## Wants\n\nThe ledger, and a map.\n" } });
@@ -507,7 +507,7 @@ describe("Editor — a new page (WIKI-8)", () => {
 
   it("tells a player where only the GMs write, and where to go instead", async () => {
     setup({ who: "player", path: "/campaigns/campaign-1/wiki/new", settings: { viewer_may_create: null } });
-    expect(await screen.findByRole("heading", { name: "New pages are the GM's to write" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "New pages are the GM’s to write" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to the wiki" })).toHaveAttribute("href", "/campaigns/campaign-1/wiki");
   });
 
