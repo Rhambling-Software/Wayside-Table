@@ -276,8 +276,8 @@ describe("Recording · retention is a pair, not a number", () => {
     expect(capState("", "", "retain_days", 180)).toBe("default");
     expect(capState("retain_days", 90, "retain_days", 180)).toBe("own");
     expect(capState("retain_days", 180, "retain_days", 180)).toBe("cap");
-    // The cap's own mode, with nothing to compare: at it.
-    expect(capState("retain_indefinitely", null, "retain_indefinitely", null)).toBe("cap");
+    // "Keep forever" is no cap, so nothing is held at it.
+    expect(capState("retain_indefinitely", null, "retain_indefinitely", null)).toBe("own");
   });
 });
 

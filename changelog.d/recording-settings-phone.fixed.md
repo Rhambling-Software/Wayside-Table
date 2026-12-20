@@ -1,0 +1,1 @@
+- **[webapp] Recording settings read correctly again.** The retention warning no longer drops its subject ("⚠ is as long as it allows") when the instance keeps things forever, and the warning icon starts its sentence. On a phone, a test run's status and buttons go on their own line, so "Delete" is no longer cut off.

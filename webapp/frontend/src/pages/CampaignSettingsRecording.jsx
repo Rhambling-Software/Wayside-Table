@@ -254,7 +254,9 @@ export function isShorter(before, after) {
  */
 export function capState(mode, quantity, capMode, capQuantity) {
   if (!mode) return "default";
-  if (mode !== capMode) return "own";
+  // "Keep forever" is no cap: an instance that keeps things forever has
+  // nothing a campaign can be held at (v5.3.0-rc1: "⚠ is as long as it allows").
+  if (mode !== capMode || capMode === "retain_indefinitely") return "own";
   if (mode === "retain_days" || mode === "retain_months") {
     return Number(quantity) === Number(capQuantity) ? "cap" : "own";
   }
@@ -342,20 +344,13 @@ function AudioRetention({ form, set, caps, fallback }) {
   } else if (state === "cap") {
     hint = (
       <>
+        <Icon name="warning" />{" "}
         {theirs ? (
           <>
             This instance keeps recordings <b>{theirs}</b>.{" "}
           </>
         ) : null}
-        <Icon name="warning" />{" "}
-        {room ? (
-          <>
-            <b>{room} is as long as it allows</b>
-          </>
-        ) : (
-          <b>It allows a campaign no longer than that</b>
-        )}
-        . An administrator can raise that.
+        <b>{room ? `${room} is` : "This is"} as long as it allows a campaign</b>. An administrator can raise that.
       </>
     );
   } else {
@@ -455,6 +450,8 @@ function TranscriptRetention({ form, set, caps, fallback }) {
         <span className="faint">months</span>
       </div>
       <p className="form__hint">
+        {state === "cap" && <Icon name="warning" />}
+        {state === "cap" && " "}
         {theirs ? (
           <>
             This instance keeps transcripts <b>{theirs}</b>.{" "}
@@ -462,8 +459,8 @@ function TranscriptRetention({ form, set, caps, fallback }) {
         ) : null}
         {state === "cap" ? (
           <>
-            <Icon name="warning" /> <b>{room} is as long as it allows</b>. An administrator can
-            raise that.{" "}
+            <b>{room ? `${room} is` : "This is"} as long as it allows a campaign</b>. An administrator can raise
+            that.{" "}
           </>
         ) : hasCap ? (
           <>
