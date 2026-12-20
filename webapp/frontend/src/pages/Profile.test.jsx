@@ -284,7 +284,7 @@ describe("You", () => {
     await user.click(within(section).getByRole("button", { name: "Save profile" }));
 
     expect(
-      await within(section).findByText(/Not saved: the server did not answer/),
+      await within(section).findByText(/Quest Board didn’t answer, so it didn’t save/),
     ).toBeInTheDocument();
     expect(within(section).getByText(/Your changes are still here/)).toBeInTheDocument();
     expect(name).toHaveValue("Dana W");

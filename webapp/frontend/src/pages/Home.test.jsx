@@ -355,7 +355,7 @@ describe("Home · Needs you", () => {
     expect(within(mine).getByRole("link", { name: "Answer question" })).toHaveAttribute("href", "/campaigns/c1/discussions/t1");
     expect(screen.getByText("A question for the party")).toBeInTheDocument();
     const rumours = screen.getByText("2 rumors to decide on").closest("li");
-    expect(within(rumours).getByRole("link", { name: "Decide" })).toHaveAttribute(
+    expect(within(rumours).getByRole("link", { name: "Decide on rumors" })).toHaveAttribute(
       "href",
       "/campaigns/c2/discussions?kind=rumour&state=open",
     );
