@@ -307,7 +307,7 @@ test.describe("J5 after the session", () => {
     await versionsFold.press("Enter");
     const versions = summary.getByRole("listitem").filter({ has: page.getByText(/^(Rewritten|From the recording)/) });
     await expect(versions).toHaveCount(2);
-    const rewrite = versions.filter({ hasText: "Rewritten after two corrections" });
+    const rewrite = versions.filter({ hasText: "Rewritten after 2 corrections" });
     const first = versions.filter({ hasText: "From the recording" });
     await expect(rewrite).toContainText("Showing");
     await reviewSettled(page);
@@ -319,7 +319,7 @@ test.describe("J5 after the session", () => {
     await expect(putBack).toBeVisible();
     await expect(putBack).toContainText("It replaces the summary you have now, which stays in Versions.");
     await scan(page);
-    await activate(project, putBack.getByRole("button", { name: "Put it back on the calendar" }));
+    await activate(project, putBack.getByRole("button", { name: "Put it back" }));
     await expect(putBack).toBeHidden();
 
     // The first version's text, all of it, and none of the rewrite's.
@@ -330,7 +330,7 @@ test.describe("J5 after the session", () => {
     await expect(summary.locator("summary").filter({ hasText: "Versions" })).toContainText(
       "any can be put back",
     );
-    await expect(versions.filter({ hasText: "Rewritten after two corrections" })).toHaveCount(1);
+    await expect(versions.filter({ hasText: "Rewritten after 2 corrections" })).toHaveCount(1);
   });
 
   /* ── Approval (D95, D96) ───────────────────────────────────────────────── */

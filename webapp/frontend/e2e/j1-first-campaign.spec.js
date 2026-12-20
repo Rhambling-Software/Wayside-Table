@@ -983,7 +983,7 @@ test.describe("J1 a GM's first campaign", () => {
         await page.waitForURL(/\/dashboard\b/);
         wrenIsIn = false;
         await expect(
-          page.getByRole("main").first().getByText(/You are not in a campaign yet\./),
+          page.getByRole("main").first().getByText(/You aren.t in a campaign yet\./),
         ).toBeVisible();
       } finally {
         // A run that failed between joining and leaving still gives Wren back,
