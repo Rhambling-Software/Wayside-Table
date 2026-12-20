@@ -201,7 +201,7 @@ function SaveBanners({ state, onRetry, onKeepMine, onTheirs }) {
         }
       >
         {state.retryable
-          ? "Quest Board cannot be reached. What you have written is still here and saves when the connection is back."
+          ? "Quest Board can’t be reached. What you’ve written is still here and saves when the connection is back."
           : `${state.failure ?? "It was refused."} What you have written is still here.`}
       </Banner>
     );
@@ -251,7 +251,7 @@ function CouldNotLoad({ onRetry }) {
     <Doc className="qb qb-prep" label={PREP_LABEL} title={PREP_LABEL}>
       <Banner
         kind="warn"
-        title="This sheet could not be loaded"
+        title="Quest Board couldn’t load this sheet"
         actions={
           <Button size="sm" onClick={onRetry}>
             Try again
@@ -295,7 +295,7 @@ function Missing({ routed }) {
     <Doc className="qb qb-prep">
       <Stop
         label={PREP_LABEL}
-        voice="This session is not here"
+        voice="This session isn’t here"
         plain="It may have been deleted, or the link is from another campaign."
         actions={
           <Button variant="primary" {...routed("/dashboard")}>
@@ -469,7 +469,7 @@ export default function PrepSheet() {
 /** What a request that failed says, in the sheet's words. */
 function failed(e) {
   if (e?.status >= 400 && e?.status < 500 && e?.message) return e.message;
-  return "Quest Board did not answer. Nothing on the sheet changed.";
+  return "Quest Board didn’t answer. Nothing on the sheet changed.";
 }
 
 function Sheet({ sessionId }) {
@@ -582,7 +582,7 @@ function Sheet({ sessionId }) {
         setNotice(undo ? { where, kind: "quiet", ...undo(answer) } : null);
         return answer;
       } catch (e) {
-        setNotice({ where, kind: "warn", title: "That did not work", body: failed(e) });
+        setNotice({ where, kind: "warn", title: "That didn’t work", body: failed(e) });
         return null;
       } finally {
         setBusy(null);
@@ -745,7 +745,7 @@ function Sheet({ sessionId }) {
       setNotice({
         where: "shelf",
         kind: "warn",
-        title: `${scene.name} was not deleted`,
+        title: `$Quest Board couldn’t delete {scene.name}`,
         body: "It is still there, with its cards in it.",
         retry: () => removeScene(scene, n),
       });
@@ -760,7 +760,7 @@ function Sheet({ sessionId }) {
       title: `${scene.name} is deleted`,
       body:
         n === 1
-          ? "Its one card is unfiled, under “No scene yet”."
+          ? "Its 1 card is unfiled, under “No scene yet”."
           : n
             ? `Its ${countWord(n)} cards are unfiled, under “No scene yet”.`
             : null,
@@ -779,7 +779,7 @@ function Sheet({ sessionId }) {
       setNotice({
         where: "shelf",
         kind: "warn",
-        title: `${scene.name} did not come back`,
+        title: `${scene.name} didn’t come back`,
         body:
           e?.status === 409 && e.message
             ? `${e.message} Rename that one, then try again.`
@@ -899,7 +899,7 @@ function Sheet({ sessionId }) {
               className="field want prep__want"
               rows={2}
               maxLength={2000}
-              placeholder="One line steers the plan and the tools."
+              placeholder="1 line steers the plan and the tools."
               aria-label="What I want from this session"
               value={values.want}
               onChange={(e) => sheet.edit("want", e.target.value)}

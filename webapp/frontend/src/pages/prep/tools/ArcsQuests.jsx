@@ -19,7 +19,7 @@ import { useToolRun } from "./useToolRun.js";
 
 const list = (d) => (Array.isArray(d) ? d : Array.isArray(d?.items) ? d.items : []);
 const ARC_WORDS = { planned: "Planned", active: "Active", concluded: "Concluded" };
-const QUEST_WORDS = { rumored: "Rumoured", active: "Active" };
+const QUEST_WORDS = { rumored: "Rumored", active: "Active" };
 
 /** The open arcs, for the drawer and its count ("2 open"). */
 export function useOpen(campaignId, what) {
@@ -152,7 +152,7 @@ export function QuestsDrawer({ open }) {
       setState({ busy: false, error: null });
       open.reload();
     } catch (err) {
-      setState({ busy: false, error: err?.message || "It was not added. Try again." });
+      setState({ busy: false, error: err?.message || "Quest Board couldn’t add it. Try again." });
     }
   };
   return (

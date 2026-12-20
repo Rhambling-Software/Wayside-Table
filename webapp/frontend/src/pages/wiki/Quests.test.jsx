@@ -53,10 +53,10 @@ beforeEach(() => {
 it("opens with the rumours waiting for the GM, then each status", async () => {
   api.fetchQuestPages.mockResolvedValue(QUESTS);
   renderPage();
-  const rumours = await screen.findByRole("heading", { name: "Rumours waiting for the GM · 1" });
+  const rumours = await screen.findByRole("heading", { name: "Rumors waiting for the GM · 1" });
   expect(within(rumours.closest("section")).getByRole("link", { name: "The ferrymen's rumour" })).toBeInTheDocument();
   const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-  expect(headings).toEqual(["Rumours waiting for the GM · 1", "Active · 1", "Failed · 1"]);
+  expect(headings).toEqual(["Rumors waiting for the GM · 1", "Active · 1", "Failed · 1"]);
   expect(screen.getByRole("link", { name: "The Tidewatch Ledger" })).toHaveAttribute("href", "/campaigns/c-1/wiki/q-a");
   await waitFor(() => expect(screen.getByText("Started: Session 13")).toBeInTheDocument());
   // A failed quest is struck through, and says so in words too (PR-074).
@@ -71,7 +71,7 @@ it("shows a player a rumour among the rest, not as the GM's queue", async () => 
   renderPage();
   expect(await screen.findByRole("heading", { name: "Active · 1" })).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: /waiting for the GM/ })).not.toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Rumours · 1" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Rumors · 1" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "+ A new quest" })).not.toBeInTheDocument();
 });
 
@@ -85,7 +85,7 @@ it("says No quests yet, with A new quest for the GM (CA-156)", async () => {
 it("says the log did not load, rather than showing nothing (PR-080)", async () => {
   api.fetchQuestPages.mockRejectedValue(new Error("no"));
   renderPage();
-  expect(await screen.findByText("The quest log did not load")).toBeInTheDocument();
+  expect(await screen.findByText("The quest log didn’t load")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
 });
 
@@ -108,7 +108,7 @@ it("a GM confirms a rumour as a quest (IS-155)", async () => {
   api.fetchQuestPages.mockResolvedValue(QUESTS);
   api.updateQuestDetails.mockResolvedValue({});
   renderPage();
-  const rumours = await screen.findByRole("heading", { name: "Rumours waiting for the GM · 1" });
+  const rumours = await screen.findByRole("heading", { name: "Rumors waiting for the GM · 1" });
   await userEvent.click(within(rumours.closest("section")).getByRole("button", { name: "Confirm as quest" }));
   await waitFor(() => expect(api.updateQuestDetails).toHaveBeenCalledWith("c-1", "q-r", { status: "active" }));
 });
@@ -117,7 +117,7 @@ it("Not canon asks first, then deletes the rumour's page", async () => {
   api.fetchQuestPages.mockResolvedValue(QUESTS);
   api.deleteLoreEntry.mockResolvedValue(undefined);
   renderPage();
-  const rumours = await screen.findByRole("heading", { name: "Rumours waiting for the GM · 1" });
+  const rumours = await screen.findByRole("heading", { name: "Rumors waiting for the GM · 1" });
   await userEvent.click(within(rumours.closest("section")).getByRole("button", { name: "Not canon" }));
   const ask = await screen.findByRole("dialog", { name: "The ferrymen's rumour isn’t canon?" });
   expect(api.deleteLoreEntry).not.toHaveBeenCalled();

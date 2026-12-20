@@ -110,7 +110,7 @@ function Notice({ notice, where, onDismiss }) {
 }
 
 const failedWords = (e) =>
-  e?.status >= 400 && e?.status < 500 && e?.message ? e.message : "Quest Board did not answer. Nothing changed.";
+  e?.status >= 400 && e?.status < 500 && e?.message ? e.message : "Quest Board didn’t answer. Nothing changed.";
 
 export default function Planning() {
   const { id: campaignId } = useParams();
@@ -178,7 +178,7 @@ export default function Planning() {
         await load();
         setNotice(undo ? { where, kind: "quiet", ...undo(answer) } : null);
       } catch (e) {
-        setNotice({ where, kind: "warn", title: "That did not work", body: failedWords(e) });
+        setNotice({ where, kind: "warn", title: "That didn’t work", body: failedWords(e) });
       } finally {
         setBusy(null);
       }
@@ -251,7 +251,7 @@ export default function Planning() {
       <Doc className="qb qb-prep" label="Planning" title="Planning">
         <Banner
           kind="warn"
-          title="Planning could not be loaded"
+          title="Quest Board couldn’t load Planning"
           actions={
             <Button size="sm" onClick={load}>
               Try again

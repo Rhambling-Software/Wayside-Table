@@ -165,7 +165,7 @@ describe("paste or file", () => {
     await userEvent.click(screen.getByLabelText("Paste the JSON"));
     await userEvent.paste("{not json");
     await readIt();
-    expect(await screen.findByRole("alert")).toHaveTextContent("That isn't valid JSON.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("That isn’t valid JSON.");
     expect(api.importPathbuilderJson).not.toHaveBeenCalled();
   });
 

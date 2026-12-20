@@ -226,7 +226,7 @@ export default function Health() {
   if (health.failed) {
     return (
       <Doc className="qb qb-wiki" label={WIKI} title="Wiki health">
-        <Banner kind="warn" title="Wiki health did not load" actions={<Button onClick={health.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Wiki health didn’t load" actions={<Button onClick={health.retry}>Try again</Button>}>
           Nothing in the wiki has changed.
         </Banner>
       </Doc>
@@ -274,7 +274,7 @@ export default function Health() {
         message:
           e?.status === 409
             ? `${d.a.title} already has a draft. Finish or throw that one away first.`
-            : "The merge did not start. Both pages are as they were; try again.",
+            : "The merge didn’t start. Both pages are as they were. Try again.",
       });
       setMerging(null);
     }
@@ -491,12 +491,12 @@ export default function Health() {
                         <>
                           Brought in {pictures(done.brought_in.length)} on {page(p)}.
                           {done.remaining > 0 && (
-                            <> {done.remaining === 1 ? "One is" : `${done.remaining} are`} still on other sites.</>
+                            <> {done.remaining === 1 ? "1 is" : `${done.remaining} are`} still on other sites.</>
                           )}
                           {done.failed.length > 0 && (
                             <span className="faint">
                               {" "}
-                              {done.failed.length === 1 ? "One" : done.failed.length} could not be brought in:{" "}
+                              {done.failed.length === 1 ? "1" : done.failed.length} couldn’t be brought in:{" "}
                               {done.failed[0].detail}
                             </span>
                           )}
@@ -550,7 +550,7 @@ export default function Health() {
           />
           <HealthSection
             title="Possible duplicates"
-            why="Two pages that may be one thing."
+            why="2 pages that may be 1 thing."
             rows={duplicates}
             render={(d) => {
               const key = pairKey(d.a.id, d.b.id);

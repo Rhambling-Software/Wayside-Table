@@ -30,7 +30,7 @@ import { sessionLabel } from "../../vocabulary.js";
 import "./QuestFacts.css";
 
 const STATUS = {
-  rumored: { label: "Rumour", kind: "warn" },
+  rumored: { label: "Rumor", kind: "warn" },
   active: { label: "Active", kind: "on" },
   completed: { label: "Completed", kind: "default" },
   failed: { label: "Failed", kind: "default" },

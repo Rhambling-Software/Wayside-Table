@@ -109,7 +109,7 @@ export function boostSources(method, picked, keys) {
   return (method?.steps ?? []).map((source) => {
     if (source === "free") {
       const n = Number(method.free ?? 0);
-      return { id: "free", label: n === 1 ? "One free" : `${numberWord(n)} free`, count: n, options: keys, flaws: [], name: null };
+      return { id: "free", label: n === 1 ? "1 free" : `${numberWord(n)} free`, count: n, options: keys, flaws: [], name: null };
     }
     const entry = picked?.[source] ?? null;
     const fields = entry?.fields ?? {};
@@ -130,8 +130,7 @@ export function boostSources(method, picked, keys) {
   });
 }
 
-const NUMBERS = ["No", "One", "Two", "Three", "Four", "Five", "Six"];
-export const numberWord = (n) => NUMBERS[n] ?? String(n);
+export const numberWord = (n) => (n === 0 ? "No" : String(n));
 
 const listOr = (words) => (words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`);
 
@@ -182,8 +181,8 @@ export function generatorWhy({ definition, model, creation, generator, paths }) 
       if (source === "free") {
         const left = Number(method.free ?? 0) - placed;
         if (left > 0) return count(left, "Place the last free boost first.", "Place the last {n} free boosts first.");
-      } else if (source === "class" && placed < 1) return "Choose the class's boost first.";
-      else if (placed < 1) return `Place the ${source}'s boosts first.`;
+      } else if (source === "class" && placed < 1) return "Choose the class’s boost first.";
+      else if (placed < 1) return `Place the ${source}’s boosts first.`;
     }
     const counts = boostCounts(method, grid, keys);
     if (method.cap != null && Object.values(counts).some((v) => v > method.cap)) return `No attribute may pass +${method.cap}.`;

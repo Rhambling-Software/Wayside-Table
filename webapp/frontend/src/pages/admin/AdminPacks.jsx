@@ -80,7 +80,7 @@ function StarterPacks({ onLoaded }) {
         setReworded({ version: fresh.version, text: fresh.text, changed: true });
         setAffirmed(false);
       } else {
-        setError(err.message || "It was not added. Nothing changed; try again.");
+        setError(err.message || "Quest Board couldn’t add it. Nothing changed. Try again.");
       }
     } finally {
       setBusyKey(null);
@@ -91,11 +91,11 @@ function StarterPacks({ onLoaded }) {
     <SectionBoundary name="Starter packs">
       <Section title={<><Icon name="add" /> Starter packs</>}>
         <p className="muted" style={{ marginTop: 0 }}>
-          Packs built from sources whose licence permits redistribution, published with a Quest Board release.
+          Packs built from sources whose license permits redistribution, published with a Quest Board release.
           Nothing is bundled in the image.
         </p>
         {starters.failed ? (
-          <InlineError onRetry={starters.retry}>The starter packs would not load.</InlineError>
+          <InlineError onRetry={starters.retry}>Quest Board couldn’t load the starter packs.</InlineError>
         ) : starters.status !== "done" ? (
           <Busy>Loading the starter packs…</Busy>
         ) : rows.length === 0 ? (
@@ -104,7 +104,7 @@ function StarterPacks({ onLoaded }) {
           <>
             {first.failed && !reworded ? (
               <InlineError onRetry={first.retry}>
-                The affirmation would not load, so nothing can be added yet.
+                Quest Board couldn’t load the affirmation, so nothing can be added yet.
               </InlineError>
             ) : !affirmation ? (
               <Busy>Loading the affirmation…</Busy>
@@ -113,7 +113,7 @@ function StarterPacks({ onLoaded }) {
                 {reworded?.changed && (
                   <p className="form__err">
                     <Icon name="warning" /> The wording changed while this page was open. Read it again and tick it
-                    again — nothing was added.
+                    again. Nothing was added.
                   </p>
                 )}
                 <Check
@@ -228,7 +228,7 @@ export default function AdminPacks() {
       <SectionBoundary name={SHEET_DEFINITIONS}>
         <Section title={<><Icon name="lore" /> {SHEET_DEFINITIONS}</>}>
           {definitions.failed ? (
-            <InlineError onRetry={definitions.retry}>The sheet definitions would not load.</InlineError>
+            <InlineError onRetry={definitions.retry}>Quest Board couldn’t load the sheet definitions.</InlineError>
           ) : definitions.status !== "done" ? (
             <Busy>Loading the sheet definitions…</Busy>
           ) : definitionList.length === 0 ? (

@@ -166,7 +166,7 @@ export function WorldCell({ row, rows, onChange, context, entryId, isGm, campaig
               </option>
             )}
             {row.named_age.sort != null && row._after === undefined && <option value="keep">Where it is now</option>}
-            <option value="__start">The very beginning</option>
+            <option value="__start">The beginning</option>
             {choices.map((c) => (
               <option key={c.key} value={c.key}>
                 {c.label}

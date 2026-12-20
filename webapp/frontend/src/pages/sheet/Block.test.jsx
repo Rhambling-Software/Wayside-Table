@@ -329,8 +329,8 @@ describe("ProjectModal (IS-421)", () => {
     );
     expect(screen.getByRole("dialog", { name: "Make a block from Ossian Vale" })).toBeInTheDocument();
     expect(screen.getByText(/level 6, AC 23, HP 68/)).toBeInTheDocument();
-    expect(screen.getByText(/It is a copy/)).toBeInTheDocument();
-    const title = screen.getByRole("textbox", { name: /The new page's title/ });
+    expect(screen.getByText(/It’s a copy/)).toBeInTheDocument();
+    const title = screen.getByRole("textbox", { name: /The new page’s title/ });
     expect(title).toHaveValue("Ossian Vale");
     expect(title).toHaveAttribute("maxlength", "200");
     await user.clear(title);

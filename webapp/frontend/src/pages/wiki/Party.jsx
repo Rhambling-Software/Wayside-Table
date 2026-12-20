@@ -325,7 +325,7 @@ function AddLootForm({ campaignId, partyId, characters, sessions, onDone, onCanc
       <Select label="Who holds it" value={holder} onChange={(e) => setHolder(e.target.value)} options={holderOptions(characters)} />
       <SessionSelect sessions={sessions} value={session} onChange={setSession} label="Found in" />
       <Textarea label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
-      {create.failed && <InlineError onRetry={create.retry}>It did not save. {create.error?.message}</InlineError>}
+      {create.failed && <InlineError onRetry={create.retry}>It didn’t save. {create.error?.message}</InlineError>}
       <FormActions>
         <Button type="submit" variant="primary" busy={create.busy} why={!name.trim() ? "Say what it is." : undefined}>
           Add it
@@ -352,7 +352,7 @@ function GiveForm({ campaignId, item, characters, onDone, onCancel }) {
       }}
     >
       <Select label="Give it to" value={target} onChange={(e) => setTarget(e.target.value)} options={holderOptions(characters)} />
-      {give.failed && <InlineError onRetry={give.retry}>It did not save. {give.error?.message}</InlineError>}
+      {give.failed && <InlineError onRetry={give.retry}>It didn’t save. {give.error?.message}</InlineError>}
       <FormActions>
         <Button type="submit" variant="primary" busy={give.busy}>
           Give it
@@ -390,7 +390,7 @@ function EditLootForm({ campaignId, item, onDone, onCancel }) {
       <Field label="How many" type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} />
       <Field label="Worth" value={value} onChange={(e) => setValue(e.target.value)} />
       <Textarea label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
-      {save.failed && <InlineError onRetry={save.retry}>It did not save. {save.error?.message}</InlineError>}
+      {save.failed && <InlineError onRetry={save.retry}>It didn’t save. {save.error?.message}</InlineError>}
       <FormActions>
         <Button type="submit" variant="primary" busy={save.busy} why={!name.trim() ? "Say what it is." : undefined}>
           Save
@@ -416,7 +416,7 @@ function Removed({ items, onUndo }) {
         </Button>
       }
     >
-      {r.failed ? "It did not come back. Try again." : null}
+      {r.failed ? "It didn’t come back. Try again." : null}
     </Banner>
   ));
 }
@@ -435,7 +435,7 @@ function useRemoval(remove, restore, reload) {
       setRemoved((rs) => [...rs.filter((r) => r.id !== id), { id, label }]);
       await reload();
     } catch (e) {
-      setError(e?.message || "It did not save.");
+      setError(e?.message || "It didn’t save.");
     }
   };
   const undo = async (r) => {
@@ -485,7 +485,7 @@ function Ledger({ campaignId, party, rows, failed, retry, characters, sessions, 
       }
     >
       {failed && (
-        <Banner kind="warn" title="What the party carries did not load" actions={<Button onClick={retry}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load what the party carries" actions={<Button onClick={retry}>Try again</Button>}>
           Nothing in it has changed.
         </Banner>
       )}
@@ -559,7 +559,7 @@ function Ledger({ campaignId, party, rows, failed, retry, characters, sessions, 
           </>
         )
       )}
-      {error && <InlineError>It did not save. {error}</InlineError>}
+      {error && <InlineError>It didn’t save. {error}</InlineError>}
       <Removed items={removed} onUndo={undo} />
       <Modal
         open={Boolean(modal)}
@@ -612,7 +612,7 @@ function AwardForm({ campaignId, partyId, characters, sessions, onDone, onCancel
       <Field label="XP" type="number" required value={amount} onChange={(e) => setAmount(e.target.value)} />
       <SessionSelect sessions={sessions} value={session} onChange={setSession} />
       <Field label="What it was for" value={note} onChange={(e) => setNote(e.target.value)} />
-      {award.failed && <InlineError onRetry={award.retry}>It did not save. {award.error?.message}</InlineError>}
+      {award.failed && <InlineError onRetry={award.retry}>It didn’t save. {award.error?.message}</InlineError>}
       <FormActions>
         <Button type="submit" variant="primary" busy={award.busy} why={!amount ? "Say how much." : undefined}>
           Award it
@@ -665,7 +665,7 @@ function GoldForm({ campaignId, partyId, characters, sessions, onDone, onCancel 
       <Select label="Whose" value={whose} onChange={(e) => setWhose(e.target.value)} options={[{ value: "", label: "The party fund" }, ...characters.map((c) => ({ value: c.id, label: c.name }))]} />
       <SessionSelect sessions={sessions} value={session} onChange={setSession} />
       <Field label="What for" value={description} onChange={(e) => setDescription(e.target.value)} />
-      {add.failed && <InlineError onRetry={add.retry}>It did not save. {add.error?.message}</InlineError>}
+      {add.failed && <InlineError onRetry={add.retry}>It didn’t save. {add.error?.message}</InlineError>}
       <FormActions>
         <Button type="submit" variant="primary" busy={add.busy} why={!amount ? "Say how much." : undefined}>
           Add it
@@ -707,7 +707,7 @@ function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, ses
   return (
     <Section title="XP and gold">
       {failed && (
-        <Banner kind="warn" title="XP and gold did not load" actions={<Button onClick={retry}>Try again</Button>}>
+        <Banner kind="warn" title="XP and gold didn’t load" actions={<Button onClick={retry}>Try again</Button>}>
           Nothing in them has changed.
         </Banner>
       )}
@@ -737,7 +737,7 @@ function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, ses
             </p>
           )}
           {xp.length === 0 && <p className="muted">No XP yet.</p>}
-          {modal !== "xpHistory" && xpRemoval.error && <InlineError>It did not save. {xpRemoval.error}</InlineError>}
+          {modal !== "xpHistory" && xpRemoval.error && <InlineError>It didn’t save. {xpRemoval.error}</InlineError>}
           {modal !== "xpHistory" && <Removed items={xpRemoval.removed} onUndo={xpRemoval.undo} />}
         </div>
         <div>
@@ -765,7 +765,7 @@ function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, ses
             </p>
           )}
           {gold.length === 0 && <p className="muted">No gold yet.</p>}
-          {modal !== "goldHistory" && goldRemoval.error && <InlineError>It did not save. {goldRemoval.error}</InlineError>}
+          {modal !== "goldHistory" && goldRemoval.error && <InlineError>It didn’t save. {goldRemoval.error}</InlineError>}
           {modal !== "goldHistory" && <Removed items={goldRemoval.removed} onUndo={goldRemoval.undo} />}
         </div>
       </div>
@@ -797,7 +797,7 @@ function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, ses
                 </li>
               ))}
             </ul>
-            {xpRemoval.error && <InlineError>It did not save. {xpRemoval.error}</InlineError>}
+            {xpRemoval.error && <InlineError>It didn’t save. {xpRemoval.error}</InlineError>}
             <Removed items={xpRemoval.removed} onUndo={xpRemoval.undo} />
           </>
         )}
@@ -828,7 +828,7 @@ function XpAndGold({ campaignId, party, xp, gold, failed, retry, characters, ses
                 </li>
               ))}
             </ul>
-            {goldRemoval.error && <InlineError>It did not save. {goldRemoval.error}</InlineError>}
+            {goldRemoval.error && <InlineError>It didn’t save. {goldRemoval.error}</InlineError>}
             <Removed items={goldRemoval.removed} onUndo={goldRemoval.undo} />
           </>
         )}
@@ -891,7 +891,7 @@ function DowntimeForm({ campaignId, loggable, activities, sessions, onDone, onCa
       <Field label="Days" type="number" min={0} value={days} onChange={(e) => setDays(e.target.value)} />
       <SessionSelect sessions={sessions} value={session} onChange={setSession} label="After" />
       <Textarea label="Notes" value={note} onChange={(e) => setNote(e.target.value)} />
-      {log.failed && <InlineError onRetry={log.retry}>It did not save. {log.error?.message}</InlineError>}
+      {log.failed && <InlineError onRetry={log.retry}>It didn’t save. {log.error?.message}</InlineError>}
       <FormActions>
         <Button type="submit" variant="primary" busy={log.busy} why={!activity ? "Say what they did." : undefined}>
           Log it
@@ -939,7 +939,7 @@ function DowntimeEditForm({ campaignId, entry, sessions, gm, onDone, onCancel })
       <Field label="Days" type="number" min={0} value={days} onChange={(e) => setDays(e.target.value)} />
       <SessionSelect sessions={sessions} value={session} onChange={setSession} label="After" />
       <Textarea label="Notes" value={note} onChange={(e) => setNote(e.target.value)} />
-      {save.failed && <InlineError onRetry={save.retry}>It did not save. {save.error?.message}</InlineError>}
+      {save.failed && <InlineError onRetry={save.retry}>It didn’t save. {save.error?.message}</InlineError>}
       <FormActions>
         <Button type="submit" variant="primary" busy={save.busy && !approve} why={!activity.trim() ? "Say what they did." : undefined}>
           Save
@@ -1001,7 +1001,7 @@ function Downtime({ campaignId, data, failed, retry, partyCharacterIds, loggable
       await approveDowntime(campaignId, e.id);
       await reload();
     } catch (err) {
-      setError(err?.message || "It did not save.");
+      setError(err?.message || "It didn’t save.");
     } finally {
       setApproving(null);
     }
@@ -1019,7 +1019,7 @@ function Downtime({ campaignId, data, failed, retry, partyCharacterIds, loggable
       }
     >
       {failed && (
-        <Banner kind="warn" title="Downtime did not load" actions={<Button onClick={retry}>Try again</Button>}>
+        <Banner kind="warn" title="Downtime didn’t load" actions={<Button onClick={retry}>Try again</Button>}>
           Nothing in it has changed.
         </Banner>
       )}
@@ -1080,7 +1080,7 @@ function Downtime({ campaignId, data, failed, retry, partyCharacterIds, loggable
         </>
       )}
       <Removed items={removed} onUndo={undo} />
-      {(error || removeError) && <InlineError>It did not save. {error || removeError}</InlineError>}
+      {(error || removeError) && <InlineError>It didn’t save. {error || removeError}</InlineError>}
       <Modal open={open} onClose={() => setOpen(false)} title="Logging downtime">
         {open && (
           <DowntimeForm
@@ -1123,7 +1123,7 @@ function Standing({ campaignId, data, failed, retry, party, sessions }) {
   return (
     <Section title="Where we stand" first>
       {failed ? (
-        <Banner kind="warn" title="Where the party stands did not load" actions={<Button onClick={retry}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load where the party stands" actions={<Button onClick={retry}>Try again</Button>}>
           Nothing in it has changed.
         </Banner>
       ) : tracks.length === 0 ? (
@@ -1191,11 +1191,11 @@ function MoveForm({ campaignId, party, member, parties, sessions, onDone, onCanc
         label="To"
         value={to}
         onChange={(e) => setTo(e.target.value)}
-        options={[...others.map((p) => ({ value: p.id, label: p.name })), { value: "", label: "No party — they leave" }]}
+        options={[...others.map((p) => ({ value: p.id, label: p.name })), { value: "", label: "No party: they leave" }]}
       />
       <SessionSelect sessions={sessions} value={session} onChange={setSession} label="From" />
       <Select label="Why" value={reason} onChange={(e) => setReason(e.target.value)} options={LEAVE_REASONS} />
-      {move.failed && <InlineError onRetry={move.retry}>It did not save. {move.error?.message}</InlineError>}
+      {move.failed && <InlineError onRetry={move.retry}>It didn’t save. {move.error?.message}</InlineError>}
       <FormActions>
         <Button type="submit" variant="primary" busy={move.busy}>
           {to ? "Move them" : "They leave"}
@@ -1295,7 +1295,7 @@ function NewPartyForm({ campaignId, onDone, onCancel }) {
       }}
     >
       <Field label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
-      {create.failed && <InlineError onRetry={create.retry}>It did not save. {create.error?.message}</InlineError>}
+      {create.failed && <InlineError onRetry={create.retry}>It didn’t save. {create.error?.message}</InlineError>}
       <FormActions>
         <Button type="submit" variant="primary" busy={create.busy} why={!name.trim() ? "Give it a name." : undefined}>
           Make it
@@ -1344,7 +1344,7 @@ export default function Party() {
   if (!party) {
     return (
       <Doc className="qb qb-wiki" label={WIKI} title={PARTY}>
-        <Banner kind="warn" title="The party did not load" actions={<Button onClick={parties.reload}>Try again</Button>}>
+        <Banner kind="warn" title="The party didn’t load" actions={<Button onClick={parties.reload}>Try again</Button>}>
           Nothing about it has changed.
         </Banner>
       </Doc>
@@ -1464,7 +1464,7 @@ export default function Party() {
       }
     >
       {parties.failed && (
-        <Banner kind="warn" title="The party did not reload" actions={<Button onClick={parties.reload}>Try again</Button>}>
+        <Banner kind="warn" title="The party didn’t reload" actions={<Button onClick={parties.reload}>Try again</Button>}>
           What is shown is how it was a moment ago.
         </Banner>
       )}

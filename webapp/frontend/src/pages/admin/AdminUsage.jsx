@@ -91,24 +91,24 @@ function Preflight() {
   return (
     <Section first title={<><Icon name="clock" /> How fast this server is</>}>
       <p className="muted" style={{ marginTop: 0 }}>
-        Measured, not guessed: an estimate for a 3½-hour session with five players.
+        Measured, not guessed: an estimate for a 3½-hour session with 5 players.
       </p>
       {run.failed && (
-        <Banner kind="warn" title="The measurement did not finish">
-          The server did not answer. Nothing else changed.
+        <Banner kind="warn" title="The measurement didn’t finish">
+          The server didn’t answer. Nothing else changed.
         </Banner>
       )}
       {load.failed && (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       )}
       {run.busy ? (
-        <Busy>Measuring: one health check and one short generation. On a CPU-only deployment this can take a couple of minutes — that is the measurement, not a hang.</Busy>
+        <Busy>Measuring: 1 health check and 1 short generation. On a CPU-only deployment this can take a couple of minutes. That’s the measurement, not a hang.</Busy>
       ) : load.status !== "done" && !load.failed ? (
         <Busy>Loading…</Busy>
       ) : !ran ? (
         <>
           <p className="muted" style={{ margin: 0 }}>
-            Not measured yet. It takes about two minutes and sends a short prompt to each model.
+            Not measured yet. It takes about 2 minutes and sends a short prompt to each model.
           </p>
           <Button variant="primary" size="sm" onClick={() => run.run()} style={{ marginTop: "var(--sp-3)" }}>
             Measure it
@@ -145,7 +145,7 @@ function Preflight() {
               {rtf != null && ran.asr?.basis && <span className="faint"> · {ran.asr.basis}</span>}
               {health?.reachable === false && <span className="bad"> · unreachable{health.error ? ` — ${health.error}` : ""}</span>}
             </dd>
-            <dt>A 3½-hour session, five voices</dt>
+            <dt>A 3½-hour session, 5 voices</dt>
             <dd>
               {expected?.total_seconds != null ? (
                 <>
@@ -155,25 +155,25 @@ function Preflight() {
                   )}
                 </>
               ) : (
-                <span className="faint">partial — one half is not yet measured</span>
+                <span className="faint">partial: 1 half isn’t measured yet</span>
               )}
             </dd>
           </dl>
           {probe?.retried_with_reasoning_budget && (
             <p className="form__hint">
-              The first attempt spent its whole output budget thinking before it wrote anything, so the probe was
-              measured again with a larger one — which is why it took longer than usual. The rate counts those
-              reasoning tokens, because a real summarisation pays for them too.
+              The first attempt spent its whole output budget thinking before it wrote anything, so Quest Board
+              measured the probe again with a larger one. That’s why it took longer than usual. The rate counts those
+              reasoning tokens, because a real summarization pays for them too.
             </p>
           )}
           {rateWithoutAnAnswer && (
             <p className="form__hint">
-              <Icon name="warning" /> The summariser thought but never gave a visible answer, so the writing speed
+              <Icon name="warning" /> The summarizer thought but never gave a visible answer, so the writing speed
               above is from its thinking. A real summary may be slower.
             </p>
           )}
           {ran.timeouts?.effective_profile === "gpu" && ran.profile === "cpu" && (
-            <Banner kind="warn" title="This measured like a CPU, but runs with a GPU's time limits">
+            <Banner kind="warn" title="This measured like a CPU, but runs with a GPU’s time limits">
               Long sessions will time out. Set <code>QB_AI_PROFILE=cpu</code> for the worker and restart it.
             </Banner>
           )}
@@ -208,7 +208,7 @@ function Usage() {
   return (
     <Section title={<><Icon name="analytics" /> What it has used</>}>
       {load.failed ? (
-        <Banner kind="warn" title="Usage would not load" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Quest Board couldn’t load usage" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       ) : load.status !== "done" ? (
         <Busy>Loading what has been used…</Busy>
       ) : sessions.length === 0 ? (
@@ -217,7 +217,7 @@ function Usage() {
         <>
           <p className="faint" style={{ marginTop: 0 }}>
             The last {days} days. Both models run on this server, so there are no bills: what is shown is the time
-            they took. A hosted model's cost is shown as an estimate from its list prices
+            they took. A hosted model’s cost is shown as an estimate from its list prices
             {data.pricing_as_of ? ` as of ${data.pricing_as_of}` : ""}.
           </p>
 
@@ -293,7 +293,7 @@ function Usage() {
                       <th>When</th>
                       <th>How it went</th>
                       <th>Transcribing</th>
-                      <th>Summarising</th>
+                      <th>Summarizing</th>
                       <th>Used</th>
                     </tr>
                   </thead>

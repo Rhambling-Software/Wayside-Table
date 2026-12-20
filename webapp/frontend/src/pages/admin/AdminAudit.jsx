@@ -116,6 +116,7 @@ function fmtWhen(iso) {
     month: "short",
     hour: "numeric",
     minute: "2-digit",
+    timeZoneName: "short",
   });
 }
 
@@ -238,7 +239,7 @@ export default function AdminAudit() {
       </Section>
       <Section>
         {load.failed ? (
-          <Banner kind="warn" title="The log would not load" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+          <Banner kind="warn" title="Quest Board couldn’t load the log" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
         ) : load.status !== "done" ? (
           <Busy>Loading the log…</Busy>
         ) : entries.length === 0 ? (

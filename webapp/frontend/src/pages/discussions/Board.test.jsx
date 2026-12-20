@@ -98,7 +98,7 @@ describe("the rows", () => {
     expect(within(first).getByText("2 new")).toBeInTheDocument();
 
     const rumour = screen.getByRole("link", { name: "Someone saw Quill at the assay office" }).closest("li");
-    expect(within(rumour).getByText("Rumour")).toBeInTheDocument();
+    expect(within(rumour).getByText("Rumor")).toBeInTheDocument();
     expect(rumour).toHaveTextContent("Where Sister Quill has been");
   });
 
@@ -143,7 +143,7 @@ describe("the filters", () => {
     await waitFor(() =>
       expect(api.fetchThreads).toHaveBeenCalledWith(CAMPAIGN, { kind: "rumour", state: "open" }, expect.anything()),
     );
-    expect(screen.getByRole("button", { name: "Rumours" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Rumors" })).toHaveAttribute("aria-pressed", "true");
   });
 });
 
@@ -174,7 +174,7 @@ it("says the board did not load, with Try again", async () => {
   const user = userEvent.setup();
   api.fetchThreads.mockRejectedValueOnce(new Error("boom"));
   renderBoard();
-  expect(await screen.findByRole("alert")).toHaveTextContent("The discussions could not be loaded");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Quest Board couldn’t load the discussions");
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("link", { name: "Did anyone actually keep the brass split-key?" })).toBeInTheDocument();
 });

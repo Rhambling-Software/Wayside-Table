@@ -50,7 +50,7 @@ export function MakeSheetButton({ campaignId, entryId, onMade, size, variant = "
         {MAKE_A_SHEET}
       </Button>
       {make.failed && (
-        <InlineError onRetry={make.retry}>{make.error?.message || "The sheet could not be made."}</InlineError>
+        <InlineError onRetry={make.retry}>{make.error?.message || "Quest Board couldn’t make the sheet."}</InlineError>
       )}
     </span>
   );

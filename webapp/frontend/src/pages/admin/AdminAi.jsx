@@ -108,11 +108,11 @@ function CapabilityPanel() {
   return (
     <Section
       first
-      title={<><Icon name="settings" /> What your AI can and cannot do</>}
+      title={<><Icon name="settings" /> What your AI can and can’t do</>}
     >
       {load.failed ? (
         <Banner kind="warn" title="Could not work it out" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
-          The models themselves may be fine; the check did not finish.
+          The models themselves may be fine; the check didn’t finish.
         </Banner>
       ) : load.status !== "done" ? (
         <Busy>Working out what your models can do…</Busy>
@@ -206,7 +206,7 @@ function WhisperSection({ form, set, settings }) {
       value: "auto",
       label:
         settings.asr_provider_resolved && !settings.asr_provider
-          ? `Work it out from the address — currently ${ASR_PROVIDER_LABELS[settings.asr_provider_resolved] ?? settings.asr_provider_resolved}`
+          ? `Work it out from the address (now ${ASR_PROVIDER_LABELS[settings.asr_provider_resolved] ?? settings.asr_provider_resolved})`
           : "Work it out from the address",
     },
     ...(settings.asr_provider_choices ?? []).map((p) => ({ value: p, label: ASR_PROVIDER_LABELS[p] ?? p })),
@@ -230,7 +230,7 @@ function WhisperSection({ form, set, settings }) {
         value={form.asr_provider}
         onChange={(e) => set("asr_provider")(e.target.value)}
         options={asrOptions}
-        hint="Worked out from the address's name, which can be wrong. Choose one if it is."
+        hint="Worked out from the address’s name, which can be wrong. Choose one if it is."
       />
       <Field
         label="Model"
@@ -295,7 +295,7 @@ function LlmSection({ form, set, settings }) {
       value: "auto",
       label:
         settings.llm_provider_resolved && !settings.llm_provider
-          ? `Work it out from the address — currently ${settings.llm_provider_resolved}`
+          ? `Work it out from the address (now ${settings.llm_provider_resolved})`
           : "Work it out from the address",
     },
     ...(settings.llm_provider_choices ?? []).map((p) => ({ value: p, label: p })),
@@ -363,7 +363,7 @@ const SUMMARY_MODES = [
   {
     value: "prose",
     title: "Straight to prose",
-    description: "The older way, kept to fall back on for one release. About a third of the time; checks nothing.",
+    description: "The older way, kept to fall back on for 1 release. About a third of the time; checks nothing.",
   },
 ];
 
@@ -375,8 +375,8 @@ const WIKI_MODES = [
   },
   {
     value: "single_pass",
-    title: "One pass",
-    description: "One call per session. For a slow or small model that struggles with several.",
+    title: "1 pass",
+    description: "1 call per session. For a slow or small model that struggles with several.",
   },
 ];
 
@@ -405,10 +405,10 @@ function OwnModels({ form, set }) {
   const campaigns = useAsync(fetchAdminCampaigns, { immediate: true });
   const usingOwn = campaigns.status === "done" ? campaigns.result.filter((c) => c.uses_own_ai) : [];
   return (
-    <Section title={<><Icon name="campaigns" /> Campaigns' own models</>}>
+    <Section title={<><Icon name="campaigns" /> Campaigns’ own models</>}>
       <Toggle
         label="Let campaigns bring their own"
-        hint="A GM can then point their campaign at their own transcriber or summariser, in its Recording settings."
+        hint="A GM can then point their campaign at their own transcriber or summarizer, in its Recording settings."
         checked={form.allow_campaign_ai_overrides}
         onChange={set("allow_campaign_ai_overrides")}
       />
@@ -416,13 +416,13 @@ function OwnModels({ form, set }) {
         <p className="form__hint">
           {form.allow_campaign_ai_overrides ? (
             <>
-              {usingOwn.length === 1 ? "One campaign uses its own now" : `${usingOwn.length} campaigns use their own now`}:{" "}
+              {usingOwn.length === 1 ? "1 campaign uses its own now" : `${usingOwn.length} campaigns use their own now`}:{" "}
               {usingOwn.map((c) => c.name).join(", ")}.
             </>
           ) : (
             <>
               Off. <b>
-                {usingOwn.length === 1 ? "One campaign has its own" : `${usingOwn.length} campaigns have their own`} set
+                {usingOwn.length === 1 ? "1 campaign has its own" : `${usingOwn.length} campaigns have their own`} set
               </b>
               : {usingOwn.map((c) => c.name).join(", ")}. Kept, not used, and applies again if this goes back on.
             </>
@@ -485,7 +485,7 @@ function ModelsForm({ settings, summaryMode, wikiMode }) {
       <OwnModels form={form} set={set} />
       {save.status === "done" && <Banner kind="quiet" title="Saved">The next recording uses these.</Banner>}
       {save.failed && (
-        <Banner kind="warn" title="Not saved">The server did not answer, so nothing changed. Try again.</Banner>
+        <Banner kind="warn" title="Not saved">The server didn’t answer, so nothing changed. Try again.</Banner>
       )}
       <FormActions>
         <Button type="submit" variant="primary" busy={save.busy}>
@@ -512,10 +512,10 @@ export default function AdminAi() {
   return (
     <AdminDoc
       section="AI models"
-      lead="The two models every campaign uses unless it brings its own: one turns speech into text, the other writes summaries, recaps and drafts."
+      lead="The 2 models every campaign uses unless it brings its own: one turns speech into text, the other writes summaries, recaps and drafts."
     >
       {load.failed ? (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

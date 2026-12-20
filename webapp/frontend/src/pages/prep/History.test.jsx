@@ -169,7 +169,7 @@ describe("Generation history (PREP-3)", () => {
   it("says it could not load, with Try again", async () => {
     workbenchApi.fetchWorkbenchHistory.mockRejectedValueOnce(new ApiError("Server error", 500));
     renderAt();
-    expect(await screen.findByText("History could not be loaded")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load history")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/Four rumours/)).toBeInTheDocument();
   });

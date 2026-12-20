@@ -210,7 +210,7 @@ describe("Planning (PREP-4)", () => {
   it("says it would not load, with Try again", async () => {
     planningApi.fetchPlanning.mockRejectedValueOnce(new ApiError("Server error", 500));
     renderAt();
-    expect(await screen.findByText("Planning could not be loaded")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load Planning")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("The Amberwake Accord · for the GM")).toBeInTheDocument();
   });
@@ -253,7 +253,7 @@ describe("Story arcs (IS-351)", () => {
     await userEvent.type(title, "The half key");
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Where it stands" }), "active");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("The arc was not saved")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t save the arc")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("The half key");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(planningApi.updateArc).toHaveBeenLastCalledWith("c-1", "a2", { title: "The half key", status: "active", notes: null });

@@ -39,7 +39,7 @@ export function NameForm({ label, initial = "", action, onSave, onCancel }) {
     try {
       await onSave(clean);
     } catch (err) {
-      setError(err?.message || "That did not save. Try again.");
+      setError(err?.message || "Quest Board couldn’t save that. Try again.");
       setBusy(false);
     }
   };
@@ -248,7 +248,7 @@ export function ShelfSection({ session, shelf, carriedFrom, busy, routed, on, no
       {failed && (
         <Banner
           kind="warn"
-          title="The shelf would not load"
+          title="Quest Board couldn’t load the shelf"
           actions={
             <Button size="sm" onClick={on.reload}>
               Try again

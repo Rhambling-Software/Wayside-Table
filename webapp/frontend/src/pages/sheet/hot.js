@@ -127,7 +127,7 @@ export function useHotHalf({ campaignId, sheetId, rev, onHot, onRefused, enabled
             .then((answer) => answer && onHot(answer))
             .catch(() => {});
         } else {
-          setError(e?.message || "That didn't reach the server. Try again.");
+          setError(e?.message || "That didn’t reach the server. Try again.");
         }
         return null;
       } finally {

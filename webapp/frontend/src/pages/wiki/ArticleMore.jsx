@@ -38,7 +38,7 @@ const DRAFT_META = {
     heading: "Write a backstory with the LLM",
     description:
       "Drafts where they came from, from what the wiki and sessions already say. You read it first.",
-    placeholder: "For example: she grew up in Fogshore, and does not talk about it.",
+    placeholder: "For example: she grew up in Fogshore, and doesn’t talk about it.",
   },
   generate_statblock: {
     heading: "Write a stat block with the LLM",
@@ -47,7 +47,7 @@ const DRAFT_META = {
   },
   convert_stats: {
     heading: "Convert the stats",
-    description: "Maps the prose already on this page into a stat block for review — it never rewrites the body.",
+    description: "Maps the prose already on this page into a stat block for review. It never rewrites the body.",
     placeholder: "",
   },
 };
@@ -85,7 +85,7 @@ function DraftModal({ mode, onClose, onStarted, campaignId, entryId }) {
         />
       )}
       {error && (
-        <Banner kind="warn" title="The draft did not start">
+        <Banner kind="warn" title="The draft didn’t start">
           Your directions are still here; try again.
         </Banner>
       )}
@@ -95,7 +95,7 @@ function DraftModal({ mode, onClose, onStarted, campaignId, entryId }) {
 
 function ShelfModal({ open, onClose, entry, sessions, campaignId }) {
   return (
-    <Modal open={open} title={`Add ${entry.title} to a shelf`} onClose={onClose} actions={<Button onClick={onClose}>Done</Button>}>
+    <Modal open={open} title={`Add ${entry.title} to a shelf`} onClose={onClose} actions={<Button onClick={onClose}>Close</Button>}>
       <AddToShelf sessions={sessions} campaignId={campaignId} card={{ card_kind: "lore", lore_entry_id: entry.id }} />
     </Modal>
   );
@@ -116,7 +116,7 @@ function MergeModal({ open, onClose, entry, campaignId, onMerged }) {
       const other = (matches ?? []).find((m) => m.id !== entry.id && m.title.toLowerCase() === trimmed.toLowerCase())
         ?? (matches ?? []).find((m) => m.id !== entry.id);
       if (!other) {
-        setError(`No other page called "${trimmed}".`);
+        setError(`No other page called “${trimmed}”.`);
         return;
       }
       await startLoreMerge(campaignId, entry.id, other.id);
@@ -138,7 +138,7 @@ function MergeModal({ open, onClose, entry, campaignId, onMerged }) {
       busy={busy}
     >
       <Field label="Which page" value={name} onChange={(e) => setName(e.target.value)} error={error} autoFocus />
-      <p>Its name becomes another name for this one, and its links follow — reviewed as a draft before anything changes.</p>
+      <p>Its name becomes another name for this one, and its links follow. You review it as a draft before anything changes.</p>
     </Modal>
   );
 }
@@ -181,7 +181,7 @@ export function ArticleMore({ campaignId, entry, sessions, currentDraft, onDelet
       >
         <MenuGroup>
           <MenuItem icon="shelf" onSelect={() => setShelfOpen(true)}>
-            Add to a session's shelf
+            Add to a session’s shelf
           </MenuItem>
         </MenuGroup>
         <MenuGroup>

@@ -154,7 +154,7 @@ export default function CampaignHighlights() {
         {load.failed && (
           <Banner
             kind="warn"
-            title="The highlights could not be loaded"
+            title="Quest Board couldn’t load the highlights"
             actions={
               <Button size="sm" onClick={load.retry}>
                 Try again

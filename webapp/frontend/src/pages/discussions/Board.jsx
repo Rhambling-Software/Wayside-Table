@@ -29,7 +29,7 @@ import "./Discussions.css";
 
 /** T12(a)'s sentence (D176): the drawing's lead, said only while there is nothing. */
 export const BOARD_LEAD =
-  "Questions for the table, rumours about quests, and anything worth keeping out of the Discord scroll.";
+  "Questions for the table, rumors about quests, and anything worth keeping out of the Discord scroll.";
 
 export default function Board() {
   const { id: campaignId } = useParams();
@@ -72,7 +72,7 @@ export default function Board() {
       {list.status === "failed" && (
         <Banner
           kind="warn"
-          title="The discussions could not be loaded"
+          title="Quest Board couldn’t load the discussions"
           actions={
             <Button size="sm" onClick={list.retry}>
               Try again

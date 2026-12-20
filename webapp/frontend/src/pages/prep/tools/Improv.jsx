@@ -25,7 +25,7 @@ export const IMPROV_TOOLS = [
   { id: "description", label: "Read-aloud" },
   { id: "random_table", label: "Random table" },
   { id: "loot_parcel", label: "Loot" },
-  { id: "rumor", label: "Rumours" },
+  { id: "rumor", label: "Rumors" },
 ];
 
 const TONES = [
@@ -262,7 +262,7 @@ function Loot({ initialRun }) {
   return (
     <>
       <TextField label="Found on or in" value={source} onChange={setSource} error={error} placeholder="the camp in the Halls" />
-      <TextField label="Party level and size" value={party} onChange={setParty} placeholder="level 6, five of them" />
+      <TextField label="Party level and size" value={party} onChange={setParty} placeholder="level 6, 5 of them" />
       <Go run={run} label="Fill it" onGo={go} />
       <RunState run={run} onRetry={go} />
       {run.status === "done" && (

@@ -40,7 +40,7 @@ describe("the editor's model", () => {
     model.moons.push({ ...newMoon(toModel(TENDAYS)), name: "" });
     const texts = problems(model).map((p) => p.text);
     expect(texts).toContain("Every month and day needs a name.");
-    expect(texts).toContain("Two entries are called Month 3.");
+    expect(texts).toContain("2 entries are called Month 3.");
     expect(texts).toContain("Every moon needs a name.");
   });
 });

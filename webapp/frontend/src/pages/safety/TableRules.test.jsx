@@ -133,7 +133,7 @@ describe("a player's page", () => {
       expect(safetyApi.sendToTheGms).toHaveBeenCalledWith("c1", { kind: "line", text: "No spiders at all" }),
     );
     expect(await screen.findByText("Sent")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/a spoken word counts as much as this does/);
+    expect(screen.getByRole("status")).toHaveTextContent(/A spoken word counts as much as this does/);
     await waitFor(() => expect(screen.getByText("Sent")).toHaveFocus());
     await userEvent.click(screen.getByRole("button", { name: "Suggest something else" }));
     expect(screen.getByRole("textbox", { name: /Suggest something, anonymously/ })).toHaveValue("");
@@ -163,7 +163,7 @@ describe("a player's page", () => {
     safetyApi.fetchSafety.mockRejectedValueOnce(new ApiError("Boom", 500));
     safetyApi.fetchSafety.mockResolvedValueOnce({ lines: LINES, veils: VEILS, can_edit: false, waiting: null });
     renderPage();
-    expect(await screen.findByText("Table rules & safety could not be loaded")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t load Table rules & safety")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Harm to children")).toBeInTheDocument();
   });
@@ -299,7 +299,7 @@ describe("the GM's page", () => {
     );
     expect(await within(section("Veils")).findByText("Spiders, up close")).toBeInTheDocument();
     expect(field).toHaveValue("");
-    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop adding" }));
     expect(screen.getByRole("button", { name: "+ Add a veil" })).toHaveFocus();
   });
 

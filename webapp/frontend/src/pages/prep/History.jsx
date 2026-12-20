@@ -114,8 +114,8 @@ export default function History() {
     } catch (e) {
       setNotice({
         kind: "warn",
-        title: e?.status === 409 ? "It is in a sheet" : "That did not work",
-        body: e?.status === 409 && e.message ? e.message : "Quest Board did not answer. Nothing changed.",
+        title: e?.status === 409 ? "It is in a sheet" : "That didn’t work",
+        body: e?.status === 409 && e.message ? e.message : "Quest Board didn’t answer. Nothing changed.",
       });
     } finally {
       setBusy(null);
@@ -147,7 +147,7 @@ export default function History() {
       {read.status === "error" && (
         <Banner
           kind="warn"
-          title="History could not be loaded"
+          title="Quest Board couldn’t load history"
           actions={
             <Button size="sm" onClick={load}>
               Try again

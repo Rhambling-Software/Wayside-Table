@@ -66,7 +66,7 @@ it("searches the campaign's rules, each hit tagged as rules, with the licence li
   // D64: the pack's licence and its notice, once, for this game system's pack only.
   expect(screen.getByText(/used under the ORC licence: “This product uses material/)).toBeInTheDocument();
   expect(screen.getAllByText(/used under the ORC licence/)).toHaveLength(1);
-  expect(screen.getByRole("link", { name: "Licences & notices" })).toHaveAttribute("href", "/licences");
+  expect(screen.getByRole("link", { name: "Licenses & notices" })).toHaveAttribute("href", "/licences");
   // House rules are ordinary pages.
   expect(screen.getByRole("heading", { name: "House rules" })).toBeInTheDocument();
   // A player makes nothing ours.
@@ -121,7 +121,7 @@ it("opens a creature as a stat block and makes it ours (GM)", async () => {
   expect(screen.getByText(/Monster Core · p\. 312 · Pathfinder 2e Core/)).toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Make it ours" }));
-  const dialog = await screen.findByRole("dialog", { name: "Make “Marsh viper” ours" });
+  const dialog = await screen.findByRole("dialog", { name: "Copy “Marsh viper” into the wiki" });
   const name = within(dialog).getByLabelText("Its name here");
   await user.clear(name);
   await user.type(name, "Blackfen adder");
@@ -134,7 +134,7 @@ it("says so when the chapter does not load", async () => {
   api.fetchCampaigns.mockResolvedValue([{ id: "c1", my_role: "gm" }]);
   api.fetchCampaign.mockRejectedValue(new Error("boom"));
   renderPage();
-  expect(await screen.findByText("The rules did not load")).toBeInTheDocument();
+  expect(await screen.findByText("The rules didn’t load")).toBeInTheDocument();
 });
 
 /* ── Add to a sheet ▾ (IS-433, lane 11 PR 14) ─────────────────────────── */

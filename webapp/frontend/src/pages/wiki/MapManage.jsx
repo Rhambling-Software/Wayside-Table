@@ -306,7 +306,7 @@ export function BinList({ campaignId, onRestored }) {
   if (load.status === "idle" || (load.busy && !load.result)) return <Busy>Loading the bin…</Busy>;
   if (load.failed) {
     return (
-      <Banner kind="warn" title="The bin did not load" actions={<Button onClick={load.retry}>Try again</Button>}>
+      <Banner kind="warn" title="The trash didn’t load" actions={<Button onClick={load.retry}>Try again</Button>}>
         Nothing has been lost.
       </Banner>
     );

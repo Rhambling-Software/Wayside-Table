@@ -105,7 +105,7 @@ export function DrawerBrowse({ campaignId, renderRow }) {
 
   if (setup.status === "busy") return <Busy>Loading the rules…</Busy>;
   if (setup.status === "failed")
-    return <InlineError onRetry={setup.retry}>The rules did not load.</InlineError>;
+    return <InlineError onRetry={setup.retry}>The rules didn’t load.</InlineError>;
   if (!systemKey) return <p className="muted">No rules are loaded for this campaign.</p>;
 
   // The party's note shows while its range is still what is set.

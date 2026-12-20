@@ -74,7 +74,7 @@ export default function AdminPackBrowse() {
       await enablePack(packId);
       setAttempt((n) => n + 1);
     } catch (err) {
-      setOnError(err?.message || "It was not switched on. Try again.");
+      setOnError(err?.message || "Quest Board couldn’t switch it on. Try again.");
     } finally {
       setTurningOn(false);
     }
@@ -100,7 +100,7 @@ export default function AdminPackBrowse() {
   let body;
   if (pack.status === "busy") body = <Busy>Loading the pack…</Busy>;
   else if (pack.status === "failed")
-    body = <InlineError onRetry={() => setAttempt((n) => n + 1)}>The pack did not load.</InlineError>;
+    body = <InlineError onRetry={() => setAttempt((n) => n + 1)}>The pack didn’t load.</InlineError>;
   else
     body = (
       <>

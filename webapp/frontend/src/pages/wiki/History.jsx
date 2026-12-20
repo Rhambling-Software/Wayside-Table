@@ -76,7 +76,7 @@ export default function History() {
   if (entryLoad.failed) {
     const status = entryLoad.error?.status;
     return (
-      <Doc className="qb qb-wiki" label={WIKI} title={status === 403 ? "This page isn't shared with you" : "This page isn't here"}>
+      <Doc className="qb qb-wiki" label={WIKI} title={status === 403 ? "This page isn’t shared with you" : "This page isn’t here"}>
         <Link className="btn" to={`/campaigns/${campaignId}/wiki`}>
           Back to the wiki
         </Link>
@@ -90,9 +90,9 @@ export default function History() {
   if (versionsLoad.failed) {
     return (
       <Doc className="qb qb-wiki" label={type ? `${WIKI} · ${type}` : WIKI} title={`History · ${entry.title}`}>
-        <Banner kind="warn" title="History could not be loaded" actions={<Button onClick={versionsLoad.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load history" actions={<Button onClick={versionsLoad.retry}>Try again</Button>}>
           {versionsLoad.error?.status === 403
-            ? "You cannot view edit history for this page."
+            ? "You can’t view edit history for this page."
             : "Nothing about the page has changed."}
         </Banner>
       </Doc>
@@ -107,7 +107,7 @@ export default function History() {
         <ArticleTabs campaignId={campaignId} entryId={entryId} active="history" talk={talkCount} history routed={routed} />
       </div>
       {restoreError && (
-        <Banner kind="warn" title="Couldn't restore that version">
+        <Banner kind="warn" title="Quest Board couldn’t restore that version">
           {restoreError}
         </Banner>
       )}

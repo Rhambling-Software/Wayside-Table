@@ -42,6 +42,7 @@ function fmtWhen(iso) {
     weekday: "short",
     hour: "numeric",
     minute: "2-digit",
+    timeZoneName: "short",
   });
 }
 
@@ -49,7 +50,7 @@ function LastRuns({ logs, load }) {
   return (
     <Section title={<><Icon name="recap" /> The last runs</>}>
       {load.failed ? (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       ) : load.status !== "done" ? (
         <Busy>Loading…</Busy>
       ) : logs.length === 0 ? (
@@ -149,7 +150,7 @@ function BackupForm({ config: initial }) {
             label="On this machine, in"
             value={form.destination_path}
             onChange={(e) => set("destination_path")(e.target.value)}
-            hint="A folder inside the worker's container."
+            hint="A folder inside the worker’s container."
           />
           <Field
             label="Keep the last"
@@ -171,8 +172,8 @@ function BackupForm({ config: initial }) {
                 {form.remote && config.rclone_available === false && (
                   <>
                     {" "}
-                    <Icon name="warning" /> rclone is not installed in this image, so nothing will reach it. Only
-                    the copy on this machine is being made.
+                    <Icon name="warning" /> rclone isn’t installed in this image, so nothing will reach it. Quest Board is
+                    making only the copy on this machine.
                   </>
                 )}
               </>
@@ -191,13 +192,13 @@ function BackupForm({ config: initial }) {
             onChange={set("include_media")}
           />
           {save.status === "done" && (
-            <Banner kind="quiet" title="Saved">The next backup runs tonight at 3:00 AM.</Banner>
+            <Banner kind="quiet" title="Saved">The next backup runs at 3:00 AM, server time.</Banner>
           )}
           {save.failed && (
-            <Banner kind="warn" title="Not saved">The server did not answer, so nothing changed. Try again.</Banner>
+            <Banner kind="warn" title="Not saved">The server didn’t answer, so nothing changed. Try again.</Banner>
           )}
           {run.failed && (
-            <Banner kind="warn" title="It did not start">The server did not answer. Try again.</Banner>
+            <Banner kind="warn" title="The backup didn’t start">The server didn’t answer. Try again.</Banner>
           )}
           <FormActions>
             <Button type="submit" variant="primary" busy={save.busy}>
@@ -235,7 +236,7 @@ export default function AdminBackup() {
       lead="A copy of everything, made on a schedule. A backup that only lives on this machine dies with it."
     >
       {load.failed ? (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

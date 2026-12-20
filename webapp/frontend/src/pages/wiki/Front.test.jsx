@@ -113,7 +113,7 @@ describe("Front — loading, error and empty", () => {
         <Front />
       </MemoryRouter>,
     );
-    expect(await screen.findByText("The wiki did not load")).toBeInTheDocument();
+    expect(await screen.findByText("The wiki didn’t load")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 

@@ -94,7 +94,7 @@ const FILTERS = [
   ["holding", "Holdings"],
   ["portal", "Portals"],
   ["danger", "Dangers"],
-  ["trail", "The party's trail"],
+  ["trail", "The party’s trail"],
 ];
 
 const TRASH_DAYS = 30;
@@ -154,7 +154,7 @@ function rootOf(atlas, maps) {
 function audienceText(marker, me, manyParties, roster) {
   const a = marker.audience;
   if (a?.kind === "mine")
-    return marker.created_by === me ? "Just you and the GMs" : `${addedBy(marker, roster) ?? "Its owner"} and the GMs`;
+    return marker.created_by === me ? "Only you and the GMs" : `${addedBy(marker, roster) ?? "Its owner"} and the GMs`;
   if (a?.kind === "party") return manyParties && a.party?.name ? `The party: ${a.party.name}` : "The party";
   if (a?.kind === "gm") return "GMs only";
   if (a?.kind === "chosen") return "People they chose";
@@ -712,7 +712,7 @@ export default function MapPage() {
   if (load.failed && !world) {
     return (
       <Doc className="qb qb-wiki" label={WIKI} title={THE_MAP}>
-        <Banner kind="warn" title="The map did not load" actions={<Button onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="The map didn’t load" actions={<Button onClick={load.retry}>Try again</Button>}>
           Nothing on it has changed.
         </Banner>
       </Doc>
@@ -1032,7 +1032,7 @@ export default function MapPage() {
           }
         >
           {current.tiles_failure_reason || "Try its picture again."}
-          {current.has_image && " It still shows, just more slowly."}
+          {current.has_image && " It still shows, more slowly."}
         </Banner>
       )}
 

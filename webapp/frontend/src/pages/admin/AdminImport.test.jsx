@@ -172,7 +172,7 @@ describe("AdminImport — the largest import (IS-486)", () => {
     expect(field).toHaveAttribute("min", "100");
     expect(field).toHaveAttribute("max", "4096");
     expect(field).toHaveAccessibleDescription(
-      "In megabytes, from 100 to 4,096. A bigger export file is refused, here and on Home's import. Now 1,024 MB (1 GB).",
+      "In megabytes, from 100 to 4,096. A bigger export file is refused, here and on Home’s import. Now 1,024 MB (1 GB).",
     );
   });
 
@@ -256,7 +256,7 @@ describe("AdminImport — the largest import (IS-486)", () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByText("The limit could not be loaded")).toBeVisible();
+    expect(await screen.findByText("Quest Board couldn’t load the limit")).toBeVisible();
     expect(screen.getByLabelText("The export file")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByLabelText("Largest import")).toHaveValue(1024);

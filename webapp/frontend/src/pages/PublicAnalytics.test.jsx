@@ -100,7 +100,7 @@ describe("PublicAnalytics", () => {
     renderPage();
 
     const said = await screen.findByRole("alert");
-    expect(said).toHaveTextContent("It would not load");
+    expect(said).toHaveTextContent("Quest Board couldn’t load this page");
     expect(said).toHaveTextContent("Ask whoever shared it");
 
     await user.click(within(said).getByRole("button", { name: "Try again" }));
@@ -134,7 +134,7 @@ describe("PublicAnalytics", () => {
       ["Sessions", "14"],
       ["Played", "13"],
       ["Ahead", "1"],
-      ["Cancelled", "0"],
+      ["Canceled", "0"],
     ]) {
       expect(screen.getByText(label).closest(".stat")).toHaveTextContent(value);
     }
@@ -161,7 +161,7 @@ describe("PublicAnalytics", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/An average needs two played sessions/),
+      await screen.findByText(/An average needs 2 played sessions/),
     ).toBeInTheDocument();
     expect(screen.getByText(/This campaign has one/)).toBeInTheDocument();
     // No average to print, so the sentence does not pretend to one.

@@ -185,7 +185,7 @@ function Share({ campaignId, token, setToken }) {
             {make.busy ? "Making it…" : "Make a link"}
           </Button>
           {make.failed && (
-            <InlineError onRetry={make.retry}>The link was not made.</InlineError>
+            <InlineError onRetry={make.retry}>Quest Board couldn’t make the link.</InlineError>
           )}
         </>
       ) : (
@@ -217,7 +217,7 @@ function Share({ campaignId, token, setToken }) {
           )}
           {turnOff.failed && (
             <InlineError onRetry={turnOff.retry}>
-              The link was not turned off. It still works.
+              Quest Board couldn’t turn the link off. It still works.
             </InlineError>
           )}
         </>
@@ -293,7 +293,7 @@ export default function CampaignAnalytics() {
       {load.failed && (
         <Banner
           kind="warn"
-          title="The numbers could not be loaded"
+          title="Quest Board couldn’t load the numbers"
           actions={
             <Button size="sm" onClick={load.retry}>
               Try again
@@ -327,7 +327,7 @@ export default function CampaignAnalytics() {
               ]}
             />
             {played < 2 && (
-              <p className="form__hint">The gap between sessions needs at least two played.</p>
+              <p className="form__hint">The gap between sessions needs at least 2 played.</p>
             )}
           </SectionBoundary>
 
@@ -335,7 +335,7 @@ export default function CampaignAnalytics() {
             <Section title={gm ? "Who comes" : "You"}>
               {(gm ? members : mine).length === 0 ? (
                 <p className="muted">
-                  {gm ? "Nobody has been in a session yet." : "You have not been counted yet."}
+                  {gm ? "Nobody has been in a session yet." : "Quest Board hasn’t counted you yet."}
                 </p>
               ) : (
                 <WhoComes members={gm ? members : mine} label={gm ? "Who comes" : "You"} />

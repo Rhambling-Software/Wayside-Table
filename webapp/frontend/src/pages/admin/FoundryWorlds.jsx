@@ -79,7 +79,7 @@ export default function FoundryWorlds() {
         </Banner>
       )}
       {load.failed ? (
-        <Banner kind="warn" title="The worlds could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load the worlds" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

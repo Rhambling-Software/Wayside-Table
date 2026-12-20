@@ -105,7 +105,7 @@ it("hangs a rumour on a quest, and only a rumour", async () => {
   renderForm();
   await screen.findByRole("button", { name: /Who can see this/ });
   expect(screen.getByRole("searchbox", { name: /About/ })).toBeInTheDocument();
-  await user.click(screen.getByRole("radio", { name: "A rumour" }));
+  await user.click(screen.getByRole("radio", { name: "A rumor" }));
   const quest = await screen.findByRole("combobox", { name: "About which quest" });
   // D196/W10: no quest is pre-selected — choosing one is the writer's own.
   await waitFor(() => expect(quest).toHaveValue(""));
@@ -124,7 +124,7 @@ it("posts a rumour about no quest yet (D196, W10)", async () => {
   const user = userEvent.setup();
   renderForm();
   await screen.findByRole("button", { name: /Who can see this/ });
-  await user.click(screen.getByRole("radio", { name: "A rumour" }));
+  await user.click(screen.getByRole("radio", { name: "A rumor" }));
   await screen.findByRole("combobox", { name: "About which quest" });
   await user.type(screen.getByRole("textbox", { name: "Title" }), "Something in the harbour");
   await user.type(screen.getByRole("textbox", { name: "Message" }), "Heard at the ferry.");

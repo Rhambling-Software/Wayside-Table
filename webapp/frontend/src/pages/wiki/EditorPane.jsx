@@ -337,7 +337,7 @@ export default function EditorPane({
       onUploadState?.(null);
       select(at + md.length);
     } catch (err) {
-      onUploadState?.({ state: "failed", name: file.name, message: err?.message ?? "It did not upload." });
+      onUploadState?.({ state: "failed", name: file.name, message: err?.message ?? "It didn’t upload." });
     }
   };
 
@@ -356,7 +356,7 @@ export default function EditorPane({
     if (err?.status === 429) {
       return err.message || "A lot of pictures were brought in just now. Try again in a few minutes.";
     }
-    return err?.message || "That picture was not brought in.";
+    return err?.message || "Quest Board couldn’t bring that picture in.";
   };
 
   /** One address; `insertAt` puts a new picture in the text where it was asked for. */
@@ -603,8 +603,8 @@ export default function EditorPane({
       {pasted && (
         <div className="ed-pane__pasted" role="status">
           <span>
-            <b>Pasted from a document, as Markdown.</b> Its headings, bold and lists came across; its colours and fonts
-            did not.
+            <b>Pasted from a document, as Markdown.</b> Its headings, bold and lists came across; its colors and fonts
+            didn’t.
           </span>
           <Button
             size="sm"

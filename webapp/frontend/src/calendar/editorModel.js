@@ -164,14 +164,14 @@ export function problems(model) {
   for (const e of all) {
     const key = (e.name || "").trim().toLowerCase();
     if (!key) found.push({ id: e.id, text: "Every month and day needs a name." });
-    else if (names.has(key)) found.push({ id: e.id, text: `Two entries are called ${e.name.trim()}.` });
+    else if (names.has(key)) found.push({ id: e.id, text: `2 entries are called ${e.name.trim()}.` });
     names.set(key, true);
     if (kindOf(e) === "month" && !(Number.isInteger(e.days) && e.days >= 1 && e.days <= 1000)) {
       found.push({ id: e.id, text: `${e.name || "A month"} needs a whole number of days.` });
     }
   }
   if (model.months.length === 0 && !model.extras.some((e) => e.kind === "festival")) {
-    found.push({ id: "months", text: "A year needs at least one month." });
+    found.push({ id: "months", text: "A year needs at least 1 month." });
   }
   for (const x of model.extras) {
     if (x.kind === "leap") {
@@ -187,7 +187,7 @@ export function problems(model) {
   model.moons.forEach((m, i) => {
     const key = (m.name || "").trim().toLowerCase();
     if (!key) found.push({ id: `moon-${i}`, text: "Every moon needs a name." });
-    else if (moonNames.has(key)) found.push({ id: `moon-${i}`, text: `Two moons are called ${m.name.trim()}.` });
+    else if (moonNames.has(key)) found.push({ id: `moon-${i}`, text: `2 moons are called ${m.name.trim()}.` });
     moonNames.add(key);
     if (!(Number(m.cycle_days) > 0)) found.push({ id: `moon-${i}`, text: `${m.name || "A moon"} needs a cycle longer than 0 days.` });
   });
@@ -198,7 +198,7 @@ export function problems(model) {
         toSort(defn, moonDate(model, m));
       } catch (err) {
         if (!(err instanceof CalendarError)) throw err;
-        found.push({ id: `moon-${i}`, text: `${m.name || "A moon"}’s full moon falls on a day this calendar does not have.` });
+        found.push({ id: `moon-${i}`, text: `${m.name || "A moon"}’s full moon falls on a day this calendar doesn’t have.` });
       }
     });
   }

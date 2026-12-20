@@ -83,7 +83,7 @@ function PostEditor({ post, onSave, onCancel }) {
   const [error, setError] = useState(null);
   const save = async () => {
     if (!text.trim()) {
-      setError("A post cannot be empty. Delete it instead, or put something back.");
+      setError("A post can’t be empty. Delete it instead, or put something back.");
       return;
     }
     setBusy(true);
@@ -277,7 +277,7 @@ export function ReplyBox({ thread, me, gm, roster, onCheck, onPost }) {
     setRefused(null);
     if (!aud || (aud.kind === "chosen" && !(aud.people ?? []).length)) return;
     const res = await onCheck(aud);
-    if (res && !res.ok) setRefused(res.reason ?? "A note cannot reach further than its thread.");
+    if (res && !res.ok) setRefused(res.reason ?? "A note can’t reach further than its thread.");
   };
 
   const startNote = () => {
@@ -552,7 +552,7 @@ export function CanonDialog({ post, thread, campaignId, busy, error, onMake, onC
     <Modal
       open
       onClose={onCancel}
-      title={post.is_answer ? "Make this answer canon" : "Make this rumour canon"}
+      title={post.is_answer ? "Make this answer canon" : "Make this rumor canon"}
       actions={
         <>
           <Button onClick={onCancel}>Cancel</Button>

@@ -65,7 +65,7 @@ function LimitForm({ initial }) {
         style={{ maxWidth: "8rem" }}
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
-        hint={`In megabytes, from ${range}. A bigger export file is refused, here and on Home's import. Now ${inWords(limit.mb)}.`}
+        hint={`In megabytes, from ${range}. A bigger export file is refused, here and on Home’s import. Now ${inWords(limit.mb)}.`}
       />
       {save.status === "done" && (
         <Banner kind="quiet" title="Saved">
@@ -74,7 +74,7 @@ function LimitForm({ initial }) {
       )}
       {save.failed && (
         <Banner kind="warn" title="Not saved">
-          The server did not answer, so nothing changed. Try again.
+          The server didn’t answer, so nothing changed. Try again.
         </Banner>
       )}
       <FormActions>
@@ -95,7 +95,7 @@ export default function AdminImport() {
   return (
     <AdminDoc
       section="Import a campaign"
-      lead="A Quest Board export, brought in as a new campaign. Same as New campaign → Import a file on Home, but on someone else's behalf."
+      lead="A Quest Board export, brought in as a new campaign. Same as New campaign → Import a file on Home, but on someone else’s behalf."
     >
       <Section first>
         <Form onSubmit={() => file && !runImport.busy && runImport.run(file)}>
@@ -133,7 +133,7 @@ export default function AdminImport() {
         {limit.failed ? (
           <Banner
             kind="warn"
-            title="The limit could not be loaded"
+            title="Quest Board couldn’t load the limit"
             actions={
               <Button size="sm" onClick={limit.retry}>
                 Try again

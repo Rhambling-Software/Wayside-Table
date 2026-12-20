@@ -164,7 +164,7 @@ export function LinkSuggestions({ text, entries, entryId, onChange }) {
     setNote(
       fresh.length
         ? null
-        : { text, words: all.length ? "None to add: you set the rest aside." : "None to add: no other page's name is in the text." },
+        : { text, words: all.length ? "None to add: you set the rest aside." : "None to add: no other page’s name is in the text." },
     );
   };
   // A result belongs to the text it was made from; once the text changes it
@@ -291,7 +291,7 @@ export function PagePicture({ campaignId, entry, isGm, mayAdd = true, onChanged,
       const result = await fn();
       onChanged(result?.image_url ?? null);
     } catch (err) {
-      setError(err.message ?? "That didn't work.");
+      setError(err.message ?? "That didn’t work.");
     } finally {
       setBusy(false);
     }
@@ -413,7 +413,7 @@ export function OwnerManager({ campaignId, entryId, members, owners, onSaved }) 
       );
       onSaved(saved);
     } catch (err) {
-      setError(err.message ?? "That didn't save.");
+      setError(err.message ?? "That didn’t save.");
     } finally {
       setSaving(false);
     }
@@ -507,7 +507,7 @@ function RelationshipForm({ form, setForm, targets, saving, error, submitLabel, 
         required
       />
       <Field
-        label="…and it is this page's"
+        label="…and it is this page’s"
         value={form.inverse_label}
         onChange={(e) => setForm({ ...form, inverse_label: e.target.value })}
         placeholder="has member"
@@ -550,7 +550,7 @@ export function RelationshipManager({ campaignId, entryId, relationships, entrie
       setEditing(null);
       onChanged();
     } catch (err) {
-      setError(err.message ?? "That didn't save.");
+      setError(err.message ?? "That didn’t save.");
     } finally {
       setSaving(false);
     }
@@ -562,7 +562,7 @@ export function RelationshipManager({ campaignId, entryId, relationships, entrie
       await deleteRelationship(campaignId, rel.id);
       onChanged();
     } catch (err) {
-      setError(err.message ?? "That didn't delete.");
+      setError(err.message ?? "That didn’t delete.");
     }
   };
 

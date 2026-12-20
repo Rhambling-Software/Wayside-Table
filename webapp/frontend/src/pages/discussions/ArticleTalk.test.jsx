@@ -90,5 +90,5 @@ it("gives the GM a History tab that links to the article's history page", async 
 it("says an article the reader cannot see is not here", async () => {
   api.fetchLoreEntry.mockRejectedValue(new ApiError("Not found", 404));
   renderTalk();
-  expect(await screen.findByRole("heading", { level: 1, name: "This article is not here" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { level: 1, name: "This article isn’t here" })).toBeInTheDocument();
 });

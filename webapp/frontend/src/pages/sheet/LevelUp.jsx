@@ -52,7 +52,7 @@ import "./Sheet.css";
 
 const shell = "qb qb-wiki charsheet sc lu";
 const signed = (n) => (n >= 0 ? `+${n}` : `−${Math.abs(n)}`);
-const CANT_LEVEL = "This character can't level up now.";
+const CANT_LEVEL = "This character can’t level up now.";
 
 /* ── Hit points (IS-418) ──────────────────────────────────────────────────── */
 
@@ -123,7 +123,7 @@ function HpStep({ campaignId, sheetId, step, toLevel, hp, onHp }) {
           )}
         </div>
       )}
-      {roll.failed && <InlineError>{roll.error?.message ?? "The die was not rolled."}</InlineError>}
+      {roll.failed && <InlineError>{roll.error?.message ?? "Quest Board couldn’t roll the die."}</InlineError>}
       {step.done && (
         <p className="form__hint" role="status">
           {step.method === rolling?.id ? "Rolled" : "Taken"}: {signed(typeof step.gain === "number" ? step.gain : step.value)} HP.
@@ -210,7 +210,7 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
             <Button
               variant="primary"
               aria-pressed={value?.entry_id === chosen.entry_id}
-              why={chosen.eligible === false ? (chosen.why ?? "This one cannot be taken yet.") : undefined}
+              why={chosen.eligible === false ? (chosen.why ?? "This one can’t be taken yet.") : undefined}
               onClick={() => onChoose({ entry_id: chosen.entry_id })}
             >
               {value?.entry_id === chosen.entry_id ? `${chosen.name} is chosen` : `Choose ${chosen.name}`}
@@ -219,7 +219,7 @@ function FeatPicker({ campaignId, sheetId, step, toLevel, value, onChoose }) {
         }
       />
       <FitPager fit={fit} />
-      {fit.error && <InlineError onRetry={fit.retry}>{fit.error?.message ?? "The search did not answer."}</InlineError>}
+      {fit.error && <InlineError onRetry={fit.retry}>{fit.error?.message ?? "The search didn’t answer."}</InlineError>}
       <form
         className="sc__typed"
         onSubmit={(e) => {
@@ -254,7 +254,7 @@ function SkillStep({ step, value, onChoose }) {
   return (
     <>
       <p className="muted">
-        One skill goes up a rank{step.max_rank ? `, as far as ${lower(step.max_rank)} at this level` : ""}.
+        1 skill goes up a rank{step.max_rank ? `, as far as ${lower(step.max_rank)} at this level` : ""}.
       </p>
       <Choices
         legend="Which skill"
@@ -286,7 +286,7 @@ function BoostStep({ step, value, onChoose }) {
       <div className="choices">
         {(step.options ?? []).map((o) => {
           const on = picked.includes(o.key);
-          const hint = o.partial ? `${signed(o.from)}, a partial boost: two make one` : `${signed(o.from)} to ${signed(o.to)}`;
+          const hint = o.partial ? `${signed(o.from)}, a partial boost: 2 make 1` : `${signed(o.from)} to ${signed(o.to)}`;
           return (
             <Check
               key={o.key}
@@ -322,7 +322,7 @@ function AsiStep({ campaignId, sheetId, step, toLevel, value, onChoose }) {
         value={mode}
         onChange={(m) => onChoose(m === "asi" ? { mode: "asi", plus: {} } : { mode: "feat" })}
         options={[
-          { value: "asi", label: "+2 to one, or +1 to two" },
+          { value: "asi", label: "+2 to 1, or +1 to 2" },
           { value: "feat", label: "A feat from the loaded content" },
         ]}
       />
@@ -333,7 +333,7 @@ function AsiStep({ campaignId, sheetId, step, toLevel, value, onChoose }) {
               const n = plus[o.key] ?? 0;
               const score = o.score ?? 0;
               const upWhy =
-                total >= 2 ? "Both points are placed." : n >= 2 ? "+2 is the most one score takes." : score + n >= o.max ? `No score may pass ${o.max}.` : undefined;
+                total >= 2 ? "Both points are placed." : n >= 2 ? "+2 is the most 1 score takes." : score + n >= o.max ? `No score may pass ${o.max}.` : undefined;
               return (
                 <li key={o.key} className={n ? "is-on" : undefined}>
                   <span className="lu__abil-l">{o.label}</span>
@@ -511,7 +511,7 @@ export default function LevelUp() {
         {refused ? (
           <p className="muted">{error?.message ?? CANT_LEVEL}</p>
         ) : (
-          <Banner kind="warn" title="The level would not load" actions={<Button onClick={() => (load.failed ? load.retry() : ask())}>Try again</Button>}>
+          <Banner kind="warn" title="Quest Board couldn’t load the level" actions={<Button onClick={() => (load.failed ? load.retry() : ask())}>Try again</Button>}>
             The sheet is as it was.
           </Banner>
         )}
@@ -544,7 +544,7 @@ export default function LevelUp() {
         onStep={(id) => setCurrent(id)}
       />
       {previewError && (
-        <InlineError onRetry={ask}>{previewError.message ?? "The level was not worked out. Try again."}</InlineError>
+        <InlineError onRetry={ask}>{previewError.message ?? "Quest Board couldn’t work out the level. Try again."}</InlineError>
       )}
       {step && (
         <section className="sc__step" aria-labelledby="lu-step-h">
@@ -617,7 +617,7 @@ export default function LevelUp() {
         <InlineError id="lu-apply-err" onRetry={apply.error?.status === 409 ? undefined : apply.retry}>
           {apply.error?.status === 409
             ? "This sheet changed elsewhere since you opened it. Nothing was changed. Open the sheet again, then level up."
-            : (apply.error?.message ?? "The level was not reached.")}
+            : (apply.error?.message ?? "Quest Board couldn’t reach the level.")}
         </InlineError>
       )}
     </Doc>

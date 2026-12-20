@@ -459,7 +459,7 @@ function GroupPill({ ctx, said, kind }) {
   else if (k === "party") text = "The party";
   else if (sheet.entity_kind === "character") {
     k = "mine";
-    text = sheet.access?.role === "owner" ? "Just you and the GM" : `Just ${firstName(ctx.playedBy) || "the player"} and the GM`;
+    text = sheet.access?.role === "owner" ? "Only you and the GM" : `Only ${firstName(ctx.playedBy) || "the player"} and the GM`;
   } else text = "GMs only";
   return (
     <span className={cx("audpill", `audpill--${k}`, "audpill--label")}>

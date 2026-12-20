@@ -519,8 +519,8 @@ export default function Article() {
     const status = load.error?.status;
     if (status === 403) {
       return (
-        <Doc className="qb qb-wiki" label={WIKI} title="This page isn't shared with you">
-          <p className="muted">You don't have a way to see this page.</p>
+        <Doc className="qb qb-wiki" label={WIKI} title="This page isn’t shared with you">
+          <p className="muted">You don’t have a way to see this page.</p>
           <Link className="btn" to={`/campaigns/${campaignId}/wiki`}>
             Back to the wiki
           </Link>
@@ -529,7 +529,7 @@ export default function Article() {
     }
     if (status === 404) {
       return (
-        <Doc className="qb qb-wiki" label={WIKI} title="This page isn't here">
+        <Doc className="qb qb-wiki" label={WIKI} title="This page isn’t here">
           <p className="muted">It may have been deleted or never existed.</p>
           <Link className="btn" to={`/campaigns/${campaignId}/wiki`}>
             Back to the wiki
@@ -539,7 +539,7 @@ export default function Article() {
     }
     return (
       <Doc className="qb qb-wiki" label={WIKI}>
-        <Banner kind="warn" title="This page did not load" actions={<Button onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="This page didn’t load" actions={<Button onClick={load.retry}>Try again</Button>}>
           Nothing about it has changed.
         </Banner>
       </Doc>
@@ -644,7 +644,7 @@ export default function Article() {
       {deleted && <DeletedBanner campaignId={campaignId} entry={entry} onUndo={handleUndo} />}
       {viewingAs && (
         <Banner kind="info" title={`Seeing it as ${viewingAs.name}`}>
-          This is the page as {viewingAs.name} reads it — nothing here changes until you go back to your own view.
+          This is the page as {viewingAs.name} reads it. Nothing here changes until you go back to your own view.
         </Banner>
       )}
 

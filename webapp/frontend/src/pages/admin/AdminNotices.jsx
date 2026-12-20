@@ -90,13 +90,13 @@ function ContactForm({ contact }) {
       <Textarea label="Postal address" value={form.postal_address} onChange={set("postal_address")} rows={2} />
       <Textarea label="Further instructions" value={form.instructions} onChange={set("instructions")} rows={2} />
       <Toggle
-        label="Show it on Licences & notices"
-        hint="The public page anyone can read. Withdraw it and the page says to use the server's own contact instead."
+        label="Show it on Licenses & notices"
+        hint="The public page anyone can read. Withdraw it and the page says to use the server’s own contact instead."
         checked={form.published}
         onChange={(v) => setForm((f) => ({ ...f, published: v }))}
       />
       {save.status === "done" && <Banner kind="quiet" title="Saved">The public page reads this from now.</Banner>}
-      {save.failed && <Banner kind="warn" title="Not saved">The server did not answer. Try again.</Banner>}
+      {save.failed && <Banner kind="warn" title="Not saved">The server didn’t answer. Try again.</Banner>}
       <FormActions>
         <Button type="submit" variant="primary" busy={save.busy}>{save.busy ? "Saving…" : "Save"}</Button>
       </FormActions>
@@ -141,7 +141,7 @@ function RecordNoticeModal({ open, onClose, onRecorded }) {
     >
       <Field label="From" value={form.reporter_name} onChange={set("reporter_name")} placeholder="A name" required />
       <Field
-        label="Their organisation"
+        label="Their organization"
         value={form.reporter_organisation}
         onChange={set("reporter_organisation")}
         placeholder="Optional"
@@ -156,7 +156,7 @@ function RecordNoticeModal({ open, onClose, onRecorded }) {
       <Textarea label="What they say" value={form.claim} onChange={set("claim")} rows={3} required />
       <Field label="About" value={form.about} onChange={set("about")} placeholder="A pack, or which records" />
       <Field label="Received" type="date" value={form.received_at} onChange={set("received_at")} />
-      {save.failed && <InlineError>{plainError(save.error, "It was not recorded. Nothing changed; try again.")}</InlineError>}
+      {save.failed && <InlineError>{plainError(save.error, "Quest Board couldn’t record it. Nothing changed. Try again.")}</InlineError>}
     </Modal>
   );
 }
@@ -203,8 +203,8 @@ function ActOnModal({ notice, packNames, open, onClose, onDone }) {
       )}
       <Choices legend="Action" name="notice-action" options={ACT_OPS} value={op} onChange={setOp} />
       <p className="form__hint">
-        All or nothing: if any part fails, nothing changes. It goes in the audit log with this notice's number, and
-        the pack's GMs are told why.
+        All or nothing: if any part fails, nothing changes. It goes in the audit log with this notice’s number, and
+        the pack’s GMs are told why.
       </p>
       {act.failed && <InlineError>{plainError(act.error, "Nothing was applied. Nothing changed; try again.")}</InlineError>}
     </Modal>
@@ -285,7 +285,7 @@ function NoticeDetail({ notice, admins, packNames, onChanged, onAct }) {
           value={counterBody}
           onChange={(e) => setCounterBody(e.target.value)}
           rows={2}
-          placeholder="If the pack's importer disputes it, what they said."
+          placeholder="If the pack’s importer disputes it, what they said."
         />
         {save.status === "done" && <Banner kind="quiet" title="Saved" />}
         {save.failed && <InlineError>{plainError(save.error, "Not saved. Try again.")}</InlineError>}
@@ -339,7 +339,7 @@ export default function AdminNotices() {
     >
       <Section first title="Where they write to">
         {contact.failed ? (
-          <InlineError onRetry={contact.retry}>This could not be loaded.</InlineError>
+          <InlineError onRetry={contact.retry}>Quest Board couldn’t load this.</InlineError>
         ) : contact.status !== "done" ? (
           <Busy>Loading…</Busy>
         ) : (
@@ -364,7 +364,7 @@ export default function AdminNotices() {
         </div>
 
         {list.failed ? (
-          <Banner kind="warn" title="The notices would not load" actions={<Button size="sm" onClick={list.retry}>Try again</Button>} />
+          <Banner kind="warn" title="Quest Board couldn’t load the notices" actions={<Button size="sm" onClick={list.retry}>Try again</Button>} />
         ) : list.status !== "done" ? (
           <Busy>Loading…</Busy>
         ) : shown.length === 0 ? (

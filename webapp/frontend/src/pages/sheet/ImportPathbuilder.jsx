@@ -136,7 +136,7 @@ export function ImportPathbuilder({ campaignId, entryId = null, newFor = null, o
       try {
         json = JSON.parse(text);
       } catch {
-        return fail("That isn't valid JSON. Paste all of it, from the first { to the last }.");
+        return fail("That isn’t valid JSON. Paste all of it, from the first { to the last }.");
       }
       src = { kind: "json", json, code: fallback };
       setBusy(true);
@@ -148,7 +148,7 @@ export function ImportPathbuilder({ campaignId, entryId = null, newFor = null, o
     try {
       await previewFrom(src);
     } catch (e) {
-      fail(e?.message || "Quest Board could not read that. Try again.", () => readIt());
+      fail(e?.message || "Quest Board couldn’t read that. Try again.", () => readIt());
     } finally {
       setBusy(false);
     }
@@ -185,7 +185,7 @@ export function ImportPathbuilder({ campaignId, entryId = null, newFor = null, o
           await previewFrom(source);
           setStaleNote(true);
         } catch (e2) {
-          fail(e2?.message || "Quest Board could not read that. Try again.");
+          fail(e2?.message || "Quest Board couldn’t read that. Try again.");
         }
       } else if (e?.status === 409) {
         setConfirmed(false);
@@ -193,7 +193,7 @@ export function ImportPathbuilder({ campaignId, entryId = null, newFor = null, o
       } else if (e?.status === 503) {
         fail("Quest Board is busy reading other files. Try again in a moment.", save);
       } else {
-        fail(e?.message || "The import did not save. Try again.", save);
+        fail(e?.message || "The import didn’t save. Try again.", save);
       }
     } finally {
       setBusy(false);
@@ -252,7 +252,7 @@ export function ImportPathbuilder({ campaignId, entryId = null, newFor = null, o
           <TabPanel idPrefix={prefix} id="code" active={tab === "code"} className="pbi__panel">
             <Field
               label="Pathbuilder code"
-              hint="In Pathbuilder: Menu, Export, Export JSON. It gives a code of six digits."
+              hint="In Pathbuilder: Menu, Export, Export JSON. It gives a 6-digit code."
               value={code}
               inputMode="numeric"
               autoComplete="off"

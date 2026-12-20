@@ -167,7 +167,7 @@ function HowOften({ a }) {
       </p>
       {played < 2 && (
         <p className="pub__small">
-          <Icon name="warning" /> An average needs two played sessions. This campaign has{" "}
+          <Icon name="warning" /> An average needs 2 played sessions. This campaign has{" "}
           {played === 1 ? "one" : "none"}.
         </p>
       )}
@@ -194,7 +194,7 @@ export default function PublicAnalytics() {
         <span className="label">{EYEBROW}</span>
         <Banner
           kind="warn"
-          title="It would not load"
+          title="Quest Board couldn’t load this page"
           actions={
             <Button size="sm" onClick={load.retry}>
               Try again
@@ -223,7 +223,7 @@ export default function PublicAnalytics() {
     ["Sessions", a.total_sessions],
     ["Played", a.completed_sessions],
     ["Ahead", a.confirmed_sessions],
-    ["Cancelled", a.cancelled_sessions],
+    ["Canceled", a.cancelled_sessions],
   ];
 
   return (

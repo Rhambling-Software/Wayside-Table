@@ -192,7 +192,7 @@ export function settleTyped(prev, next) {
 
 /** The sentence for a failed roll: the API's own for a 4xx, ours for anything else. */
 export function rollError(err) {
-  return err?.status && err.status >= 400 && err.status < 500 ? err.message : "Couldn't roll that just now. Try again.";
+  return err?.status && err.status >= 400 && err.status < 500 ? err.message : "Quest Board couldn’t roll that. Try again.";
 }
 
 /** The rows for a fill-company result: each fact set on the row with its label (a new row where there is none). */

@@ -116,7 +116,7 @@ export function NewCharacter() {
   return (
     <Doc className={shell} label={`${MEMBERS} · ${NEW_CHARACTER}`} title={START_A_CHARACTER}>
       {start.failed ? (
-        <Banner kind="warn" title="The character was not started" actions={<Button onClick={() => retry().then(go)}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t start the character" actions={<Button onClick={() => retry().then(go)}>Try again</Button>}>
           {start.error?.message ?? "Try again in a moment."}
         </Banner>
       ) : (
@@ -192,7 +192,7 @@ function ChooseContent({ campaignId, sheetId, field, label, filter = null, onCho
           );
         }}
       />
-      {search.failed && <InlineError onRetry={search.retry}>{search.error?.message ?? "The search did not answer."}</InlineError>}
+      {search.failed && <InlineError onRetry={search.retry}>{search.error?.message ?? "The search didn’t answer."}</InlineError>}
     </Modal>
   );
 }
@@ -280,7 +280,7 @@ function EntriesField({ model, path, ed, onAddNamed }) {
         </Button>
       </form>
       {add.failed && (
-        <InlineError id={errId}>{add.error?.message ?? "It was not added. Try again."}</InlineError>
+        <InlineError id={errId}>{add.error?.message ?? "Quest Board couldn’t add it. Try again."}</InlineError>
       )}
       <Button size="sm" variant="ghost" className="sc__choosebtn" aria-label={chooseFor(label)} onClick={() => ed.addFrom(path)}>
         {CHOOSE_FROM_THE_LOADED_CONTENT}
@@ -564,7 +564,7 @@ function StartCharacterPage() {
 
   const finish = useAsync(async () => {
     const { status, version } = await editor.flush();
-    if (status === "failed" || status === "conflict") throw new Error("What you chose is not saved yet. Save it first, then finish.");
+    if (status === "failed" || status === "conflict") throw new Error("What you chose isn’t saved yet. Save it first, then finish.");
     if (status === "saving") throw new Error("What you chose is still being saved. Try again in a moment.");
     const sheet = await finishCharacter(campaignId, sheetId, version);
     forgetReached(sheetId);
@@ -575,7 +575,7 @@ function StartCharacterPage() {
   const addNamed = async (path, name) => {
     const { status, version } = await editor.flush();
     if (status === "failed" || status === "conflict" || status === "saving") {
-      throw new Error("What you chose is not saved yet. Try again in a moment.");
+      throw new Error("What you chose isn’t saved yet. Try again in a moment.");
     }
     const kind = model.spec(path)?.kinds?.[0];
     const sheet = await patchSheet(campaignId, sheetId, {
@@ -617,7 +617,7 @@ function StartCharacterPage() {
         ) : finished ? (
           <p className="muted">This character is already finished. Its sheet is on its page.</p>
         ) : (
-          <Banner kind="warn" title="The character would not load" actions={<Button onClick={load.retry}>Try again</Button>} />
+          <Banner kind="warn" title="Quest Board couldn’t load the character" actions={<Button onClick={load.retry}>Try again</Button>} />
         )}
         <Link className="btn btn--ghost btn--sm" to={members}>
           Back to {MEMBERS}
@@ -696,7 +696,7 @@ function StartCharacterPage() {
       </div>
       {finish.failed && (
         <InlineError id="sc-finish-err" onRetry={finish.retry}>
-          {finish.error?.message ?? "It was not finished."}
+          {finish.error?.message ?? "Quest Board couldn’t finish it."}
           {Array.isArray(finish.error?.body?.errors)
             ? ` ${finish.error.body.errors.map((e) => e.message).join(" ")}`
             : ""}
@@ -719,7 +719,7 @@ function StartCharacterPage() {
           onConfirm={() => drop.run()}
           onClose={() => setDropping(false)}
         >
-          {drop.failed && <InlineError>{drop.error?.message ?? "It was not thrown away."}</InlineError>}
+          {drop.failed && <InlineError>{drop.error?.message ?? "Quest Board couldn’t throw it away."}</InlineError>}
         </Modal>
       )}
       {adding && (

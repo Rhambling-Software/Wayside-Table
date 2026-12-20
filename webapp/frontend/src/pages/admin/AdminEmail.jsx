@@ -88,7 +88,7 @@ function EmailForm({ settings }) {
         <Toggle label="Use STARTTLS" checked={form.use_tls} onChange={set("use_tls")} />
 
         {save.status === "done" && <Banner kind="quiet" title="Saved" />}
-        {save.failed && <Banner kind="warn" title="Not saved">The server did not answer, so nothing changed. Try again.</Banner>}
+        {save.failed && <Banner kind="warn" title="Not saved">The server didn’t answer, so nothing changed. Try again.</Banner>}
         {test.status === "done" && (
           test.result.sent ? (
             <Banner kind="quiet" title="Sent">Check your inbox.</Banner>
@@ -97,7 +97,7 @@ function EmailForm({ settings }) {
           )
         )}
         {test.status === "done" && test.result.detail && <p className="form__hint">{test.result.detail}</p>}
-        {test.failed && <Banner kind="warn" title="Not sent">The server did not answer. Try again.</Banner>}
+        {test.failed && <Banner kind="warn" title="Not sent">The server didn’t answer. Try again.</Banner>}
 
         <FormActions>
           <Button type="submit" variant="primary" busy={save.busy}>
@@ -124,10 +124,10 @@ export default function AdminEmail() {
   return (
     <AdminDoc
       section="Email"
-      lead="The mail server Quest Board sends from: invites, reminders and recaps. Without one, nobody gets email and the option does not appear for them."
+      lead="The mail server Quest Board sends from: invites, reminders and recaps. Without one, nobody gets email and the option doesn’t appear for them."
     >
       {load.failed ? (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       ) : load.status !== "done" ? (

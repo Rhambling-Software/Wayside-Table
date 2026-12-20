@@ -24,7 +24,7 @@ const DISCORD = "discord";
 function problemText(e) {
   const errors = e?.body?.errors;
   if (Array.isArray(errors) && errors.length) return errors.map((x) => x.message).join("; ");
-  return e?.message || "That did not reach the server. Try again.";
+  return e?.message || "That didn’t reach the server. Try again.";
 }
 
 /**
@@ -157,7 +157,7 @@ export function RevealByField({ campaignId, sheetId, title, onDone, onClose }) {
       {load.state === "failed" && (
         <Banner
           kind="warn"
-          title="This would not load"
+          title="Quest Board couldn’t load this"
           actions={
             <Button size="sm" onClick={read}>
               Try again

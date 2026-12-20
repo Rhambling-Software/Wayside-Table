@@ -114,7 +114,7 @@ function RecentChanges({ campaignId, recent, members }) {
   if (recent.status === "idle" || recent.busy) return <Busy>Loading…</Busy>;
   if (recent.failed) {
     return (
-      <Banner kind="warn" title="Recent changes could not be loaded" actions={<Button size="sm" onClick={recent.retry}>Try again</Button>}>
+      <Banner kind="warn" title="Quest Board couldn’t load recent changes" actions={<Button size="sm" onClick={recent.retry}>Try again</Button>}>
         Nothing in the wiki has been lost.
       </Banner>
     );
@@ -321,7 +321,7 @@ export default function Front() {
         setSuggestions(s ?? []);
         setProposalsError(null);
       })
-      .catch(() => setProposalsError("Couldn't load suggested wiki updates."));
+      .catch(() => setProposalsError("Quest Board couldn’t load suggested wiki updates."));
     loadHealth();
   }, [campaignId, gm, loadHealth]);
 
@@ -336,7 +336,7 @@ export default function Front() {
   if (core.failed) {
     return (
       <Doc className="qb qb-wiki" label={WIKI} title={WIKI}>
-        <Banner kind="warn" title="The wiki did not load" actions={<Button onClick={core.retry}>Try again</Button>}>
+        <Banner kind="warn" title="The wiki didn’t load" actions={<Button onClick={core.retry}>Try again</Button>}>
           Something went wrong on our side, and nothing in the wiki is lost.
         </Banner>
       </Doc>

@@ -55,7 +55,7 @@ export default function NamePage() {
     }
     return (
       <Doc className="qb qb-wiki" label={WIKI} title={title}>
-        <Banner kind="warn" title="This did not load" actions={<Button onClick={load.retry}>Try again</Button>}>
+        <Banner kind="warn" title="This didn’t load" actions={<Button onClick={load.retry}>Try again</Button>}>
           Nothing has changed.
         </Banner>
       </Doc>
@@ -71,12 +71,12 @@ export default function NamePage() {
       await setLoreNameTarget(campaignId, name, entryId);
       setPointed(entryId);
     } catch (err) {
-      setError(err.message ?? "That didn't save.");
+      setError(err.message ?? "That didn’t save.");
     }
   };
 
   return (
-    <Doc className="qb qb-wiki namepage" label={WIKI} title={name} lead={`${pages.length === 2 ? "Two" : pages.length} pages share this name. Which did you mean?`}>
+    <Doc className="qb qb-wiki namepage" label={WIKI} title={name} lead={`${pages.length === 2 ? "2" : pages.length} pages share this name. Which did you mean?`}>
       <ul className="namepage__list">
         {pages.map((p) => (
           <li key={p.id} className="namepage__item">

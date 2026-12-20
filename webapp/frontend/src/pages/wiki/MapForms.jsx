@@ -144,7 +144,7 @@ export function MarkerForm({ campaignId, mapId, spot, marker, gm, roster, world,
           value={audience.kind}
           onChange={(k) => setAudience({ kind: k })}
           options={[
-            { value: "mine", title: "Just you and the GMs", description: "Nobody else, until you share it." },
+            { value: "mine", title: "Only you and the GMs", description: "Nobody else, until you share it." },
             { value: "party", title: "The party", description: "Everyone who plays in it." },
             { value: "table", title: "Everyone at the table", description: "Every player and the GMs." },
           ]}
@@ -321,7 +321,7 @@ function MarkerSearch({ label, markers, value, onChange, mapNameOf, currentMapId
           No marker matches.
         </p>
       )}
-      {more > 0 && <p className="muted">{more === 1 ? "One more." : `${more} more.`} Type to narrow it down.</p>}
+      {more > 0 && <p className="muted">{more === 1 ? "1 more." : `${more} more.`} Type to narrow it down.</p>}
     </div>
   );
 }

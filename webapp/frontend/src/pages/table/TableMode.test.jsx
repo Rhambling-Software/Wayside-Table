@@ -126,7 +126,7 @@ describe("the flag, in Table mode", () => {
         sessionId: "s-14",
       }),
     );
-    expect(await screen.findByRole("dialog", { name: "Sent" })).toHaveTextContent(/a spoken word counts/);
+    expect(await screen.findByRole("dialog", { name: "Sent" })).toHaveTextContent(/A spoken word counts/);
     // The GM's count is the GM's: a player's face never asks.
     expect(safetyApi.fetchSafetyWaiting).not.toHaveBeenCalled();
   });

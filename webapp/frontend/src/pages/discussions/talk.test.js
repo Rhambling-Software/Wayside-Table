@@ -8,9 +8,9 @@ describe("typeChip", () => {
   it("says every kind and state in words", () => {
     expect(typeChip({ kind: "question", state: "open" }).label).toBe("Question");
     expect(typeChip({ kind: "question", state: "answered" }).label).toBe("Answered");
-    expect(typeChip({ kind: "rumour", state: "open" }).label).toBe("Rumour");
-    expect(typeChip({ kind: "rumour", state: "confirmed" }).label).toBe("Rumour · confirmed");
-    expect(typeChip({ kind: "rumour", state: "denied" }).label).toBe("Rumour · denied");
+    expect(typeChip({ kind: "rumour", state: "open" }).label).toBe("Rumor");
+    expect(typeChip({ kind: "rumour", state: "confirmed" }).label).toBe("Rumor · confirmed");
+    expect(typeChip({ kind: "rumour", state: "denied" }).label).toBe("Rumor · denied");
     expect(typeChip({ kind: "discussion", state: "open" }).label).toBe("Discussion");
   });
 });

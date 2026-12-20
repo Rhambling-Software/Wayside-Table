@@ -61,7 +61,7 @@ function verdictLine(row) {
     return (
       <span>
         {wait ? `${wait} for the next. ` : ""}
-        Busy, not stuck{ago ? `: one finished ${ago}` : ""}.
+        Busy, not stuck{ago ? `: 1 finished ${ago}` : ""}.
       </span>
     );
   }
@@ -76,7 +76,7 @@ function Queue() {
   return (
     <Section first title={<><Icon name="live" /> Right now</>}>
       {load.failed ? (
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       ) : load.status !== "done" ? (
         <Busy>Loading…</Busy>
       ) : rows.length === 0 ? (
@@ -116,10 +116,10 @@ function Queue() {
 }
 
 const SECRET_LABELS = {
-  bot_api_key: "The bot's key for Quest Board",
-  whisper_config: "The transcriber's key",
-  llm_config: "The summariser's key",
-  smtp_config: "The mail server's password",
+  bot_api_key: "The bot’s key for Quest Board",
+  whisper_config: "The transcriber’s key",
+  llm_config: "The summarizer’s key",
+  smtp_config: "The mail server’s password",
 };
 
 function Secrets() {
@@ -128,7 +128,7 @@ function Secrets() {
   if (load.failed) {
     return (
       <Section title={<><Icon name="lock" /> Secrets this server can read</>}>
-        <Banner kind="warn" title="This could not be loaded" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
+        <Banner kind="warn" title="Quest Board couldn’t load this page" actions={<Button size="sm" onClick={load.retry}>Try again</Button>} />
       </Section>
     );
   }
@@ -155,7 +155,7 @@ function Secrets() {
   if (campaignKeysTotal > 0) {
     rows.push({
       key: "campaign_keys",
-      label: `Campaigns' own keys (${campaignKeysTotal})`,
+      label: `Campaigns’ own keys (${campaignKeysTotal})`,
       ok: campaignKeysUndecryptable === 0,
     });
   }
@@ -171,19 +171,19 @@ function Secrets() {
               <Icon name={r.ok ? "good" : "warning"} />
               <span>
                 {r.label}
-                {!r.ok && <span className="bad"> — cannot be read</span>}
+                {!r.ok && <span className="bad"> : can’t be read</span>}
               </span>
             </li>
           ))}
         </ul>
       )}
       {(undecryptable.length > 0 || campaignKeysUndecryptable > 0) && (
-        <Banner kind="warn" title="One or more saved secrets cannot be read">
+        <Banner kind="warn" title="1 or more saved secrets can’t be read">
           They were saved under a different <code>SECRET_KEY</code>, which usually means a backup was restored onto
-          a new server. Re-enter them where each is set — the mail password in Email, the instance's AI keys in AI
+          a new server. Re-enter each where it’s set: the mail password in Email, the instance’s AI keys in AI
           models
           {campaignKeysUndecryptable > 0 &&
-            `, and ${campaignKeysUndecryptable} campaign key${campaignKeysUndecryptable === 1 ? "" : "s"} in each campaign's own AI settings`}
+            `, and ${campaignKeysUndecryptable} campaign key${campaignKeysUndecryptable === 1 ? "" : "s"} in each campaign’s own AI settings`}
           .
         </Banner>
       )}
@@ -195,7 +195,7 @@ export default function AdminHealth() {
   return (
     <AdminDoc
       section="Instance health"
-      lead="Is anything broken? Two questions the rest of Admin cannot answer at a glance."
+      lead="Is anything broken? 2 questions the rest of Admin can’t answer at a glance."
     >
       <Queue />
       <Secrets />
