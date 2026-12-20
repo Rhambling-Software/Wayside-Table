@@ -588,7 +588,7 @@ window.QB_FILL = (function () {
       does: ["{wares} bought, sold and copied by hand.", "Sells {wares} and copies letters for those who cannot write.", "A narrow shop crammed with {wares}, and a desk at the back for the scribe.", "Makes {wares} to order, and hunts for any book that is wanted."],
       slotWords: { sign: ["Open Book", "Quiet Page", "Brass Quill", "Folded Map", "Red Ribbon", "Candle and Quill"], wares: ["books and pamphlets", "maps and charts", "psalters and prayer books", "ledgers and account books", "stories and songbooks", "legal copies and contracts", "inks, papers and pens", "illuminated manuscripts"] } },
 
-    { id: "theatre", label: "Theatre & entertainers", group: "Services", noun: "playhouse",
+    { id: "theatre", label: "Theater & entertainers", group: "Services", noun: "playhouse",
       sizes: ["small", "medium", "large"], headcount: { small: [2, 2], medium: [4, 5], large: [8, 10] },
       runBy: { small: "troupe-master", medium: "troupe-master", large: "senior-partner" },
       requires: { small: ["actor"], medium: ["manager", "actor", "musician"], large: ["manager", "junior-partner", "actor", "playwright", "costumer", "prompter"] }, needs: [],
