@@ -125,7 +125,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
     const bellRows = await everyBellRow(page);
     const sessionThree = bellRows.find(
       (row) =>
-        row.what.startsWith(`Session ${campaign.next_session_number} is on`) &&
+        new RegExp(`^Session ${campaign.next_session_number} is (on|confirmed)`).test(row.what) &&
         row.meta?.includes(campaign.name),
     );
     expect(sessionThree, "the bell holds the seeded Session 3's confirmation").toBeTruthy();
@@ -244,7 +244,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       const clashes = priya.page.waitForResponse((r) =>
         r.url().includes(`/api/campaigns/${campaignId}/availability`),
       );
-      await followBellRow(priya.page, project, `A time vote opened for ${label} — 3 options`, campaign.name);
+      await followBellRow(priya.page, project, `A time vote opened for ${label}: 3 options`, campaign.name);
       await priya.page.waitForURL(new RegExp(`/sessions/${session.id}(#.*)?$`));
       await expect(
         priya.page.getByRole("heading", { level: 2, name: "Times to vote on" }),
@@ -530,7 +530,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
 
       // ── Priya is told in Quest Board, and votes ──────────────────────────
       await priya.page.goto("/dashboard");
-      await followBellRow(priya.page, project, `A time vote opened for ${label} — 2 options`, name);
+      await followBellRow(priya.page, project, `A time vote opened for ${label}: 2 options`, name);
       await priya.page.waitForURL(new RegExp(`/sessions/${session.id}(#.*)?$`));
       await vote(priya.page, project, ["no", "yes"]);
 
@@ -557,8 +557,8 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
         })
         .toEqual(
           expect.arrayContaining([
-            `[Quest Board] A time vote opened for ${label} — 2 options`,
-            expect.stringMatching(new RegExp(`^\\[Quest Board\\] ${label} is on: `)),
+            `[Quest Board] A time vote opened for ${label}: 2 options`,
+            expect.stringMatching(new RegExp(`^\\[Quest Board\\] ${label} is confirmed: `)),
           ]),
         );
       expect(
@@ -758,7 +758,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       expect(message.To.map((to) => to.Address)).toEqual([people.ines.email]);
       expect(message.Cc ?? []).toEqual([]);
       expect(message.Bcc ?? []).toEqual([]);
-      expect(message.Subject).toMatch(new RegExp(`^\\[Quest Board\\] ${label} is on: `));
+      expect(message.Subject).toMatch(new RegExp(`^\\[Quest Board\\] ${label} is confirmed: `));
       // "Mon 22 Sep, 8:00 PM BST" — the reader's zone, named (#736).
       expect(message.Text).toMatch(/\b\d{1,2}:\d{2} (AM|PM) (BST|GMT)\b/);
       // A mail app's own Unsubscribe (RFC 8058, D154): the backend's address,

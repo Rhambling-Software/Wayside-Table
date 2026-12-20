@@ -111,7 +111,7 @@ test.describe("J9 a GM dates the story", () => {
     for (const s of [first, second]) await api(page, "POST", `/api/sessions/${s.id}/complete`);
 
     await page.goto(`/campaigns/${table.id}/sessions`);
-    await activate(project, page.getByRole("tab", { name: /^Completed/ }));
+    await activate(project, page.getByRole("tab", { name: /^Played/ }));
     await expect(page.getByText("In the story: 8–9 Frostmoon, 1")).toBeVisible();
     await expect(page.getByText("In the story: 20 Frostmoon, 1")).toBeVisible();
 

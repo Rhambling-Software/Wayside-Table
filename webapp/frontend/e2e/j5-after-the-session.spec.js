@@ -144,7 +144,7 @@ test.describe("J5 after the session", () => {
     const accurate = looks.getByRole("button", { name: "Accurate" });
     await activate(project, accurate);
     await expect(accurate).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByText(`Noted. ${DANA} sees it before approving.`)).toBeVisible();
+    await expect(page.getByText(`Answer saved. ${DANA} sees it before approving.`)).toBeVisible();
 
     // Review is the GM's: the address sends her back to Read.
     await page.goto(`/sessions/${session.id}/review`);

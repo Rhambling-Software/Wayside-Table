@@ -52,7 +52,7 @@ test.describe("J8 a GM deletes an empty session", () => {
     await expect(dialog).toContainText("Quest Board deletes it permanently and tells nobody. This can’t be undone.");
     // Not in a series, so it says nothing of one.
     await expect(dialog).not.toContainText("series");
-    await activate(project, dialog.getByRole("button", { name: "Delete it" }));
+    await activate(project, dialog.getByRole("button", { name: "Delete the session" }));
 
     await page.waitForURL(new RegExp(`/campaigns/${campaignId}/sessions$`));
     await expect(page.getByText(`J8 a session made by mistake`).first()).toHaveCount(0);

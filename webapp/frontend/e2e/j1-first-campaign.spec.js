@@ -593,7 +593,7 @@ test.describe("J1 a GM's first campaign", () => {
           (r) =>
             r.request().method() === "PATCH" && r.url().endsWith(`/api/campaigns/${campaignId}`),
         );
-        await page.getByRole("button", { name: "Save", exact: true }).press("Enter");
+        await page.getByRole("button", { name: "Save settings", exact: true }).press("Enter");
         expect((await general).ok()).toBe(true);
         await expect(page.getByText("Members read this on This week.")).toBeVisible();
 
@@ -685,7 +685,7 @@ test.describe("J1 a GM's first campaign", () => {
           (r) =>
             r.request().method() === "PATCH" && r.url().endsWith(`/api/campaigns/${campaignId}`),
         );
-        await page.getByRole("button", { name: "Save", exact: true }).press("Enter");
+        await page.getByRole("button", { name: "Save Discord settings", exact: true }).press("Enter");
         expect((await discord).ok()).toBe(true);
         await expect(page.getByText("The next reminder this campaign sends goes here.")).toBeVisible();
 

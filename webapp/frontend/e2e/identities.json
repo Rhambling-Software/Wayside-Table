@@ -630,7 +630,7 @@
         "Ancestry: Human": ["Strength", "Constitution"],
         "Background: Sailor": ["Strength", "Wisdom"],
         "Class: Fighter": ["Strength"],
-        "Four free": ["Strength", "Dexterity", "Constitution", "Wisdom"]
+        "4 free": ["Strength", "Dexterity", "Constitution", "Wisdom"]
       },
       "modifiers": ["+4", "+1", "+2", "+0", "+2", "+0"],
       "class_feat": "Sudden Charge",

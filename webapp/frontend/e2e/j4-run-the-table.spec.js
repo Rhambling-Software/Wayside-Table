@@ -364,7 +364,7 @@ test.describe("J4 a live session", () => {
     await scan(page);
 
     const since = await fakebotNow(page);
-    await activate(project, reveal.getByRole("button", { name: "Show it" }));
+    await activate(project, reveal.getByRole("button", { name: "Show to the table", exact: true }));
     await expect(reveal).toBeHidden();
 
     if (face === "wide") {

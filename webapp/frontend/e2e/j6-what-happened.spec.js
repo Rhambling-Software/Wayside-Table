@@ -690,7 +690,7 @@ test.describe("J6 a player finds out what happened", () => {
     await goVia("Handouts", /\/wiki\/handouts$/);
     const mine = page.getByRole("listitem").filter({ hasText: shown.title }).first();
     await expect(mine).toBeVisible();
-    await expect(mine.getByText("Just you")).toBeVisible();
+    await expect(mine.getByText("Only you")).toBeVisible();
     await expect(page.getByText(unshown.title)).toHaveCount(0);
     await axe();
   });
