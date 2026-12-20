@@ -700,7 +700,7 @@ async function place(page, card, what, keys) {
   await expect(card).toBeFocused();
   const said = page.getByRole("status").filter({ hasText: /across|wide|Moving|Resizing/ });
   for (const key of keys) await page.keyboard.press(key);
-  const pattern = what === "Move" ? /across, \d+ down\.$/ : /wide, \d+ tall\.$/;
+  const pattern = what === "Move card" ? /across, \d+ down\.$/ : /wide, \d+ tall\.$/;
   await expect(said).toHaveText(pattern);
   const last = await said.textContent();
   await page.keyboard.press("Enter");
