@@ -237,7 +237,7 @@ test.describe("J7 a character", () => {
     const finished = page.waitForResponse(
       (r) => r.url().endsWith(`/sheets/${sheetId}/finish`) && r.request().method() === "POST",
     );
-    await activate(project, page.getByRole("button", { name: "Finish", exact: true }));
+    await activate(project, page.getByRole("button", { name: "Finish the character", exact: true }));
     const made = await (await finished).json();
     expect(made.status).toBe("active");
     expect(made.lore_entry_id, "Finish made the character's page").toBeTruthy();

@@ -539,13 +539,13 @@ test.describe("J4 a live session", () => {
 
     // Let one go, and take it back (D12): the server keeps the card.
     const row = rows.filter({ hasText: NOTE.title });
-    await activate(project, row.getByRole("button", { name: "Let it go" }));
-    await expect(row).toContainText("Let go");
+    await activate(project, row.getByRole("button", { name: "Discard it" }));
+    await expect(row).toContainText("Discarded");
     await activate(project, row.getByRole("button", { name: "Undo" }));
-    await expect(row.getByRole("button", { name: "Let it go" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Discard it" })).toBeVisible();
     await scan(page);
 
-    await activate(project, sweep.getByRole("button", { name: "Done" }));
+    await activate(project, sweep.getByRole("button", { name: "Close" }));
     await expect(sweep).toBeHidden();
   });
 
