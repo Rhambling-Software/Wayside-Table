@@ -132,7 +132,7 @@ def session_heading(extra: dict, *, reserve: int = 0) -> str:
     is cut with an ellipsis to fit what is left of Discord's 256, so the kind and
     the number are never the part that goes.
 
-    A title that is the backend's placeholder ("Untitled Session", or
+    A title that is the backend's placeholder ("Untitled session", or
     "Session 14" from a backend that sent its fallback name) is no title. With no
     number there is nothing to put a title after: it is ``session_name`` exactly.
     """

@@ -1800,7 +1800,7 @@ async def generate_session_lore_proposals(
         f"Campaign: {campaign.name}",
         f"Game system: {system_context or 'Unknown'}",
         f"Session ID: {session.id}",
-        f"Session title: {session.title or 'Untitled Session'}",
+        f"Session title: {session.title or 'Untitled session'}",
         f"Session status: {session.status.value if hasattr(session.status, 'value') else session.status}",
     ]
     if session.confirmed_time:

@@ -31,7 +31,7 @@ def session_facts(session, campaign) -> dict:
     # The session's own title, for the embed title ("Session 14 · The
     # Lantern Market", #1184). Only the stored title, stripped: a session with none
     # sends none, so the bot can trust that a ``title`` here is the real one
-    # and never has to tell a placeholder ("Untitled Session", "Session 14")
+    # and never has to tell a placeholder ("Untitled session", "Session 14")
     # from a name. Nothing else may put a placeholder under this key.
     title = str(getattr(session, "title", None) or "").strip()
     if title:

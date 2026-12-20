@@ -10010,7 +10010,7 @@ async def build_campaign_export(
                         idx = int(sk)
                         if 0 <= idx < len(sessions):
                             session_titles.append(
-                                sessions[idx].title or "Untitled Session"
+                                sessions[idx].title or "Untitled session"
                             )
                     if session_titles:
                         lines.append(f"**Appeared in:** {', '.join(session_titles)}")
