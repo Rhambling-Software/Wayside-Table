@@ -139,7 +139,7 @@ describe("answering", () => {
 
     const alert = await within(grid()).findByRole("alert");
     expect(alert).toHaveTextContent(
-      `Your answer for ${new Date(MON).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} did not save`,
+      `Quest Board couldn’t save your answer for ${new Date(MON).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}`,
     );
     expect(alert).toHaveTextContent("It still shows what it was before. Your other answers are fine.");
     // It still shows what it was.
