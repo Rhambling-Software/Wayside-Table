@@ -629,4 +629,4 @@ async def test_failed_rename_changes_nothing_and_names_no_one(
     assert rolled_back
     detail = resp.json()["detail"]
     assert OLD not in detail and "Robert" not in detail
-    assert "nothing was changed" in detail
+    assert "so it changed nothing" in detail

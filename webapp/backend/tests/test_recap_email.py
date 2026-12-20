@@ -468,5 +468,5 @@ async def test_ask_returns_generic_error_and_logs_the_exception(
     assert detail == "Quest Board's request to the LLM failed. Try again."
     assert secret not in detail
     assert "connection refused" not in detail
-    assert "Bot /ask Quest Board's request to the LLM failed. Try again." in caplog.text
+    assert "Bot /ask LLM request failed" in caplog.text
     assert "connection refused" in caplog.text

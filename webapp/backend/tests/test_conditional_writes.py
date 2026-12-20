@@ -70,7 +70,7 @@ async def test_a_stale_laptop_save_cannot_erase_notes_typed_from_a_phone(
     )
 
     assert r.status_code == 409
-    assert "changed somewhere else" in r.json()["detail"]
+    assert "changed this note after you opened it" in r.json()["detail"]
 
     note = await _note(db, confirmed_session.id, gm_user.id)
     await db.refresh(note)
