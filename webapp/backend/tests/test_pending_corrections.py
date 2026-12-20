@@ -312,7 +312,7 @@ async def test_saving_waits_for_a_running_regenerate(gm_client, db, confirmed_se
     )
 
     assert r.status_code == 409
-    assert "being regenerated" in r.json()["detail"]
+    assert "Quest Board is regenerating the summary" in r.json()["detail"]
 
 
 # ── 3. Stale: summarised again since ─────────────────────────────────────────

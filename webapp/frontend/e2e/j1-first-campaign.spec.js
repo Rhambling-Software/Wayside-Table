@@ -564,7 +564,7 @@ test.describe("J1 a GM's first campaign", () => {
 
         const zone = page.getByRole("combobox", { name: /The campaign.s timezone/ });
         await expect(zone).toHaveValue("");
-        await expect(page.getByText("No timezone yet.")).toBeVisible();
+        await expect(page.getByText("No time zone yet.")).toBeVisible();
 
         // The reminders the campaign already has are the ones on the form —
         // read from the campaign, never assumed (repo CLAUDE.md).

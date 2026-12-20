@@ -226,7 +226,7 @@ test.describe("J5 after the session", () => {
 
     // The one that did not check out is listed where it falls, with why.
     const invented = eventRow(events, BEATS.invented.summary);
-    await expect(invented).toContainText("Did not check out:");
+    await expect(invented).toContainText("Didn’t pass the check:");
 
     // The table's own business is folded away from the story (SE-070).
     await expect(eventRow(events, BEATS.tableNote.summary)).toBeHidden();
@@ -683,7 +683,7 @@ function reviewReads(page, id) {
  */
 async function reviewSettled(page) {
   await settled(page);
-  await expect(page.getByText("Did not check out:")).toBeVisible();
+  await expect(page.getByText("Didn’t pass the check:")).toBeVisible();
   // The summary's fold, not "Transcript versions" (#1491), which starts with
   // another word.
   await expect(page.locator("summary").filter({ hasText: /^\W*Versions/ })).toBeVisible();

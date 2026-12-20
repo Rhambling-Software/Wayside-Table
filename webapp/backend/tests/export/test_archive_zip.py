@@ -637,7 +637,7 @@ async def test_a_form_with_no_file_and_a_body_that_is_no_form(spools):
             _request(_Body(_multipart(b"zip", field="other")), length=None), MB
         )
     assert refused.value.status_code == 422
-    assert "No file was uploaded" in refused.value.detail
+    assert "You didn't upload a file" in refused.value.detail
     assert spools.gone()
 
     for content_type in ("application/json", "multipart/form-data"):
@@ -1183,7 +1183,7 @@ async def test_an_upload_that_trickles_is_ended_though_it_never_stalls(spools, c
     with pytest.raises(HTTPException) as refused:
         await archive_zip.spool_upload(_request(body, length=None), 1024 * MB)
     assert refused.value.status_code == 408
-    assert "too slow to finish" in refused.value.detail
+    assert "stopped the upload because it was too slow" in refused.value.detail
     assert "Nothing was imported" in refused.value.detail
     # Ended at the second piece (200 seconds in), not when it had all come.
     assert body.taken == 200
