@@ -1,0 +1,1 @@
+- **[webapp] "Fill it in" lists the trade as "Theater & entertainers".** American spelling, under the wording framework; the trade's id is unchanged.
