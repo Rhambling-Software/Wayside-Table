@@ -8043,7 +8043,7 @@ async def create_lore_draft(
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=(
-                            "Stat conversion needs this campaign to be linked to a game system with a stat block for “{entry_type_str}” pages."
+                            f"Stat conversion needs this campaign to be linked to a game system with a stat block for “{entry_type_str}” pages."
                         ),
                     )
                 draft = await draft_service.start_convert_stats_draft(
