@@ -872,7 +872,7 @@ describe("the saved corrections", () => {
     sessionsApi.fetchPendingCorrections.mockResolvedValue(NO_PENDING);
     await tick();
     const applied = (await screen.findByText("3 changes applied")).closest(".banner");
-    expect(applied).toHaveTextContent("The summary was rewritten from them just now. The version before is in Versions.");
+    expect(applied).toHaveTextContent("Quest Board rewrote the summary from them. The version before is in Versions.");
     const summary = await section("The summary");
     expect(within(summary).getByText("Rewritten from the corrected events")).toBeInTheDocument();
   });
