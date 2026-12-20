@@ -1041,7 +1041,7 @@ async def test_approve_content_double_approve_rejected(
 
     resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
     assert resp.status_code == 409
-    assert resp.json()["detail"] == "Session content was already approved."
+    assert resp.json()["detail"] == "A GM already approved this session."
 
 
 @patch("app.tasks.reminder_tasks.generate_lore_proposals")
@@ -1230,7 +1230,7 @@ async def test_retry_failed_audio_rejects_invalid_stored_path(
 
     resp = await gm_client.post(f"/api/sessions/{failed_audio_session.id}/audio/retry")
     assert resp.status_code == 409
-    assert "Stored audio path is invalid" in resp.json()["detail"]
+    assert "stored audio path isn't valid" in resp.json()["detail"]
 
 
 # ── ICS download ───────────────────────────────────────────────────────────────

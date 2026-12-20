@@ -177,11 +177,11 @@ def _voting_closed_detail(session: Session) -> str:
     clock.
     """
     if session.status == SessionStatus.cancelled:
-        return "Voting is closed — this session was cancelled."
+        return "Voting is closed. The GM canceled this session."
     if session.confirmed_time:
         when = session.confirmed_time.strftime("%d %b %Y at %H:%M UTC")
-        return f"Voting is closed — this session is confirmed for {when}."
-    return "Voting is closed — this session is no longer open for votes."
+        return f"Voting is closed. This session is confirmed for {when}."
+    return "Voting on this session is closed."
 
 
 async def _get_guild_owned_session(
@@ -197,13 +197,15 @@ async def _get_guild_owned_session(
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
 
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign is None or campaign.guild_id != guild_id:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     return session
 
@@ -439,7 +441,7 @@ async def bot_submit_vote(
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No verified Questboard user linked to that Discord ID",
+            detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
         )
 
     # Validate availability value
@@ -450,13 +452,14 @@ async def bot_submit_vote(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid availability value: {data.availability}",
+            detail=f"Quest Board doesn't recognize the availability “{data.availability}”.",
         )
 
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     if session.status != SessionStatus.proposed:
         raise HTTPException(
@@ -467,7 +470,8 @@ async def bot_submit_vote(
     slot = await db.get(TimeSlot, slot_id)
     if slot is None or slot.session_id != session_id:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Time slot not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that time. Check the link and try again.",
         )
 
     vote = await vote_service.upsert_vote(db, slot, link.user_id, availability)
@@ -524,12 +528,12 @@ async def bot_set_attendance(
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No verified Questboard user linked to that Discord ID",
+            detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
         )
     if data.attended is None and data.rsvp is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="attended or rsvp is required",
+            detail="Send attended or rsvp.",
         )
 
     await attendance_service.set_rsvp_from_reaction(
@@ -588,7 +592,8 @@ async def bot_session_timeslots(
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
 
     campaign = await db.get(
@@ -669,7 +674,7 @@ async def bot_platform_link(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unknown platform: {platform}",
+            detail=f"Quest Board doesn't support the platform “{platform}”.",
         )
 
     row = await db.execute(
@@ -684,7 +689,8 @@ async def bot_platform_link(
     result = row.one_or_none()
     if result is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="No linked user found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No Quest Board account is linked to that account. Run /link first.",
         )
 
     link, user = result
@@ -797,7 +803,7 @@ async def bot_unlink_discord(
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No verified Questboard user linked to that Discord ID",
+            detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
         )
     await db.delete(link)
     await db.commit()
@@ -849,7 +855,7 @@ async def bot_guild_next_session(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No upcoming confirmed session for this guild",
+            detail="This Discord server has no confirmed session coming up.",
         )
     campaign = await db.get(
         Campaign, campaign.id, options=[selectinload(Campaign.game_system_ref)]
@@ -868,7 +874,7 @@ async def bot_guild_next_session(
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No upcoming confirmed session for this guild",
+            detail="This Discord server has no confirmed session coming up.",
         )
     rsvps = await attendance_service.get_session_rsvps(db, session.id, campaign.id)
     counts = RsvpCounts()
@@ -1020,7 +1026,7 @@ async def bot_guild_gms(
     if not campaign_ids:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No campaign is linked to this guild",
+            detail="No campaign is linked to this Discord server. A GM links one in the campaign's Settings → Discord.",
         )
 
     rows = await db.execute(
@@ -1385,7 +1391,8 @@ async def bot_session_summary(
     ).scalar_one_or_none()
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     campaign = await db.get(Campaign, session.campaign_id)
     return _session_summary_response(session, campaign)
@@ -1419,7 +1426,7 @@ async def bot_guild_session_by_number(
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"There is no Session {number} here. `/history` lists the numbers.",
+            detail=f"There's no Session {number} here. `/history` lists the numbers.",
         )
     session = (
         await db.execute(
@@ -1432,8 +1439,7 @@ async def bot_guild_session_by_number(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=(
-                f"There is no Session {number} in {campaign.name}. "
-                "`/history` lists the numbers."
+                f"There's no Session {number} in {campaign.name}. `/history` lists the numbers."
             ),
         )
     return _session_summary_response(session, campaign)
@@ -1467,13 +1473,14 @@ async def bot_create_note(
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No verified Questboard user linked to that Discord ID",
+            detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
         )
 
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
 
     gm = await session_note_service.is_gm(db, session.campaign_id, link.user_id)
@@ -1560,7 +1567,8 @@ async def bot_recording_started(
     state = await session_service.start_by_recording(db, session_id)
     if state is None:  # pragma: no cover — deleted between the two reads
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     return RecordingStartedResponse(
         session_id=session_id, status=state[0], started_at=state[1]
@@ -1630,11 +1638,12 @@ async def bot_upload_audio(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="session_dir must be within the audio_temp_dir",
+            detail="The session_dir must be inside audio_temp_dir.",
         )
     except Exception:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid session_dir"
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The session_dir isn't a valid path.",
         )
 
     from app.models.session import AudioProcessingStatus
@@ -1770,7 +1779,8 @@ async def bot_recording_test_audio(
     campaign = await db.get(Campaign, test.campaign_id) if test is not None else None
     if test is None or campaign is None or campaign.guild_id != data.guild_id:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Test run not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that bot test. Check the link and try again.",
         )
 
     try:
@@ -1780,7 +1790,7 @@ async def bot_recording_test_audio(
     if folder is None or folder != recording_test_service.audio_dir_for(test.id):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="path must be this test's folder under audio_temp/tests",
+            detail="The path must be this test's folder under audio_temp/tests.",
         )
 
     if test.status not in (TEST_RECORDING, TEST_HANDING_OVER):
@@ -1839,7 +1849,10 @@ async def bot_set_summary_message_id(
     """
     session = await db.get(Session, session_id)
     if session is None:
-        raise HTTPException(status_code=404, detail="Session not found.")
+        raise HTTPException(
+            status_code=404,
+            detail="Quest Board can't find that session. Check the link and try again.",
+        )
     session.summary_discord_message_id = data.message_id
     await db.commit()
     return {"detail": "ok"}
@@ -1875,7 +1888,10 @@ async def bot_set_reveal_message(
 
     reveal = await db.get(ShelfReveal, reveal_id)
     if reveal is None:
-        raise HTTPException(status_code=404, detail="Reveal not found.")
+        raise HTTPException(
+            status_code=404,
+            detail="Quest Board can't find that reveal. Check the link and try again.",
+        )
     reveal.discord_channel_id = data.channel_id
     reveal.discord_message_id = data.message_id
     await db.commit()
@@ -1915,7 +1931,10 @@ async def bot_add_reveal_dm_message(
 
     reveal = await db.get(ShelfReveal, reveal_id)
     if reveal is None:
-        raise HTTPException(status_code=404, detail="Reveal not found.")
+        raise HTTPException(
+            status_code=404,
+            detail="Quest Board can't find that reveal. Check the link and try again.",
+        )
     seen = await db.scalar(
         select(ShelfRevealMessage.id).where(
             ShelfRevealMessage.reveal_id == reveal.id,
@@ -1964,7 +1983,7 @@ async def bot_upsert_transcript_feedback(
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No verified Questboard user linked to that Discord ID",
+            detail="Your Discord account isn't linked to Quest Board yet. Run /link first.",
         )
 
     try:
@@ -1972,7 +1991,7 @@ async def bot_upsert_transcript_feedback(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid rating: {data.rating}. Must be accurate, issues, or wrong.",
+            detail=f"Quest Board doesn't recognize the rating “{data.rating}”. Use accurate, issues or wrong.",
         )
 
     existing = await db.scalar(
@@ -2056,7 +2075,8 @@ async def bot_create_lore_proposals(
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
 
     for p in proposals:
@@ -2065,7 +2085,7 @@ async def bot_create_lore_proposals(
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid entry_type '{p.entry_type}'. Must be one of: {[t.value for t in LoreType]}",
+                detail=f"“{p.entry_type}” isn't a page type. Use one of: {[t.value for t in LoreType]}.",
             )
 
     proposal_dicts = [p.model_dump() for p in proposals]
@@ -2105,7 +2125,8 @@ async def _campaign_for_concern(
         campaign = await db.get(Campaign, campaign_id)
         if campaign is None or campaign.deleted_at is not None:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Quest Board can't find that campaign. Check the link and try again.",
             )
     else:
         campaigns = (
@@ -2127,13 +2148,13 @@ async def _campaign_for_concern(
         elif not campaigns:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="You are not a member of any Quest Board campaign.",
+                detail="You aren't a member of any Quest Board campaign.",
             )
         else:
             names = ", ".join(sorted(c.name for c in campaigns))
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Which campaign? You are in more than one: {names}.",
+                detail=f"Which campaign? You're in more than one: {names}.",
             )
 
     is_member = await db.scalar(
@@ -2145,7 +2166,7 @@ async def _campaign_for_concern(
     if is_member is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not a member of that campaign.",
+            detail="You aren't a member of that campaign.",
         )
     return campaign
 
@@ -2202,8 +2223,7 @@ async def bot_safety_submission(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=(
-                "Your Discord account isn't linked to Quest Board yet. "
-                "Run /link first; it takes a minute."
+                "Your Discord account isn't linked to Quest Board yet. Run /link first."
             ),
         )
 
@@ -2222,7 +2242,7 @@ async def bot_safety_submission(
         if session_id is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"There is no Session {data.session_number} in {campaign.name}.",
+                detail=f"There's no Session {data.session_number} in {campaign.name}.",
             )
 
     await safety_service.submit(
@@ -2413,7 +2433,7 @@ async def bot_ask_question(
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+            detail="No LLM endpoint is set. An admin sets one in Admin → Bot Settings.",
         )
 
     campaign_name = campaign.name
@@ -2447,7 +2467,7 @@ async def bot_ask_question(
         logger.exception("Bot /ask LLM request failed (guild_id=%s)", guild_id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="LLM request failed",
+            detail="Quest Board's request to the LLM failed. Try again.",
         )
 
     return AskResponse(
@@ -2490,13 +2510,22 @@ async def bot_get_file(
 
     attachment = await db.get(LoreAttachment, file_id)
     if attachment is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
 
     entry = await db.get(LoreEntry, attachment.lore_entry_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     path = files_service.absolute_path(entry.campaign_id, attachment.path)
     if not path.is_file():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
 
     return FileResponse(path, filename=path.name)

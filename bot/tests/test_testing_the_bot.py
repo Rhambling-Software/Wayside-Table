@@ -372,7 +372,7 @@ async def test_a_short_stop_says_it_was_stopped_early(cog, bot, channel, tmp_pat
 @pytest.mark.parametrize(
     "failure",
     [
-        QuestBoardApiError(SimpleNamespace(status_code=404, request=None), "Test run not found"),
+        QuestBoardApiError(SimpleNamespace(status_code=404, request=None), "Quest Board can't find that bot test. Check the link and try again."),
         ConnectionError("backend down"),
     ],
     ids=["closed-by-the-gm", "backend-down"],
@@ -431,7 +431,7 @@ async def test_stopping_a_test_says_nothing_about_transcripts_and_hands_over(
 async def test_the_backend_can_stop_a_test_but_never_a_session_by_mistake(cog, channel):
     session = SimpleNamespace(test_id=None, text_channel=channel)
     cog._active[GUILD_ID] = session
-    with pytest.raises(RuntimeError, match="That test is not running."):
+    with pytest.raises(RuntimeError, match="That test isn't running."):
         await cog.stop_from_api(GUILD_ID, TEST_ID)
     assert cog._active[GUILD_ID] is session
 

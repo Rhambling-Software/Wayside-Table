@@ -112,7 +112,9 @@ async def test_a_non_member_is_refused_the_usual_way(
     s = await seeded(db, campaign, gm_user)
     resp = await player_client.get(f"/api/sessions/{s.id}/play")
     assert resp.status_code == 403
-    assert resp.json() == {"detail": "You are not a member of this campaign"}
+    assert resp.json() == {
+        "detail": "You aren't a member of this campaign. Ask its GM for an invite link."
+    }
 
 
 async def test_an_unknown_session_is_a_404(gm_client: AsyncClient):

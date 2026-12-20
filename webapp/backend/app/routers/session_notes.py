@@ -319,7 +319,7 @@ async def put_back_note_version(
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="That version does not belong to this note.",
+            detail="That version doesn't belong to this note.",
         )
     version = None
     if result.written is not None:

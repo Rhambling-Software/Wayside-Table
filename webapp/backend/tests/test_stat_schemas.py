@@ -155,7 +155,7 @@ def test_validate_stats_values_allows_partial(dnd5e_definition: dict):
 
 # ── Lore CRUD: the stat block is the sheet's (lane 11 PR 13) ────────────────
 
-SHEET_ONLY = {"detail": "Stats are edited on the sheet."}
+SHEET_ONLY = {"detail": "Edit stats on the sheet."}
 
 
 async def test_create_lore_entry_with_stats_is_refused(

@@ -397,16 +397,11 @@ def has_captured_audio(path: Path) -> bool:
 DENIED_NOT_AUTHORIZED = (
     "Only the campaign GM or a member with **Manage Server** can start or stop "
     "a recording.\n\n"
-    "If you *are* the GM: Quest Board only recognises you here once your "
-    "Discord account is linked to your Quest Board account. Run `/link`, "
+    "If you *are* the GM: Quest Board recognizes you here only once your Discord account is linked to your Quest Board account. Run `/link`, "
     "finish it in the browser, then try again."
 )
 DENIED_UNVERIFIABLE = (
-    "Could not verify your permission: Quest Board is "
-    "unreachable, or no campaign is linked to this server.\n\n"
-    "If this server has just been set up, a GM needs to put this server's ID "
-    "into the campaign's **Discord Server ID / Guild ID** field in Quest Board. "
-    "Otherwise, try again in a moment."
+    "I couldn't check your permission: either I can't reach Quest Board, or no campaign is linked to this server.\n\nIf this server is new, a GM needs to put this server's ID into the campaign's **Discord Server ID / Guild ID** field in Quest Board. Otherwise, try again in a minute."
 )
 
 
@@ -417,7 +412,7 @@ DENIED_UNVERIFIABLE = (
 # GM is warned in the same words wherever the warning shows: here, privately;
 # on the web, as a line on the recording panel while it records.
 UNANNOUNCED_WARNING = (
-    "Recording — but I couldn't post the announcement. Tell the table it's being recorded."
+    "I'm recording, but I couldn't post the announcement. Tell the table you're recording."
 )
 
 
@@ -432,8 +427,7 @@ def _unannounced_warning(session_title: str) -> str:
 # upload was attempted — hours later, with the audio already captured against
 # an id nothing would accept.
 SESSION_NOT_FOUND = (
-    "I could not find that session in Quest Board, so I have not started a "
-    "recording.\n\n"
+    "I couldn't find that session in Quest Board, so I haven't started recording.\n\n"
     "Pick the session from the list that appears as you type: `/record start` "
     "offers this server's upcoming and in-progress sessions."
 )
@@ -1077,7 +1071,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         guild = interaction.guild
         if guild is None:
             await interaction.response.send_message(
-                "This command must be used in a server.", ephemeral=True
+                "Use this command in a server.", ephemeral=True
             )
             return
 
@@ -1099,7 +1093,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             session_uuid = uuid.UUID(session_id)
         except ValueError:
             await interaction.response.send_message(
-                f"`{session_id}` is not a session ID I recognise.\n\n"
+                f"`{session_id}` isn't a session ID I recognize.\n\n"
                 "Pick the session from the list that appears as you type, "
                 "rather than typing one in.",
                 ephemeral=True,
@@ -1136,7 +1130,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             # ``interaction.channel`` below rather than ``interaction.followup``.
             await interaction.response.defer(ephemeral=True, thinking=True)
 
-            session_title = "Unknown Session"
+            session_title = "Unknown session"
             campaign_name = "Quest Board"
             game_system: str | None = None
             session_number: int | None = None
@@ -1194,13 +1188,13 @@ class RecordingCog(commands.Cog, name="Recording"):
                 vc = await voice_channel.connect(cls=voice_recv.VoiceRecvClient)
             except discord.ClientException as exc:
                 await interaction.followup.send(
-                    f"Could not join voice channel: {exc}", ephemeral=True
+                    f"I couldn't join the voice channel. Details: {exc}", ephemeral=True
                 )
                 return
             except Exception as exc:
                 log.error("Unexpected error joining voice channel: %s", exc)
                 await interaction.followup.send(
-                    "An unexpected error occurred while joining the voice channel.",
+                    "Something went wrong while I joined the voice channel. Try `/record start` again.",
                     ephemeral=True,
                 )
                 return
@@ -1365,7 +1359,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         """
         guild = self.bot.get_guild(guild_id)
         if guild is None:
-            raise RuntimeError("Bot is not in this server.")
+            raise RuntimeError("The bot isn't in this server.")
 
         if guild.id in self._active or guild.id in self._starting:
             raise RuntimeError(self._busy_sentence(guild.id))
@@ -1392,9 +1386,9 @@ class RecordingCog(commands.Cog, name="Recording"):
             try:
                 vc = await voice_channel.connect(cls=voice_recv.VoiceRecvClient)
             except discord.ClientException as exc:
-                raise RuntimeError(f"Could not join voice channel: {exc}") from exc
+                raise RuntimeError(f"I couldn't join the voice channel. Details: {exc}") from exc
 
-            session_title = "Unknown Session"
+            session_title = "Unknown session"
             campaign_name = "Quest Board"
             game_system: str | None = None
             session_number: int | None = None
@@ -1525,7 +1519,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         """
         guild = self.bot.get_guild(guild_id)
         if guild is None:
-            raise RuntimeError("The bot is not in this campaign's Discord server.")
+            raise RuntimeError("The bot isn't in this campaign's Discord server.")
         if guild.id in self._active or guild.id in self._starting:
             raise RuntimeError(self._busy_sentence(guild.id))
         seconds = max(TEST_MIN_SECONDS, min(int(seconds), TEST_MAX_SECONDS))
@@ -1545,7 +1539,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             try:
                 vc = await voice_channel.connect(cls=voice_recv.VoiceRecvClient)
             except discord.ClientException as exc:
-                raise RuntimeError(f"Could not join voice channel: {exc}") from exc
+                raise RuntimeError(f"I couldn't join the voice channel. Details: {exc}") from exc
 
             try:
                 announced = await self._announce(
@@ -1783,10 +1777,10 @@ class RecordingCog(commands.Cog, name="Recording"):
         test early must never stop somebody's session in the same server.
         """
         if guild_id not in self._active:
-            raise RuntimeError("No recording is currently active in this server.")
+            raise RuntimeError("No recording is running in this server.")
         rec = self._active[guild_id]
         if test_id is not None and rec.test_id != test_id:
-            raise RuntimeError("That test is not running.")
+            raise RuntimeError("That test isn't running.")
         text_channel = rec.text_channel
         await self._stop_recording(guild_id, text_channel)
 
@@ -1796,7 +1790,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         guild = interaction.guild
         if guild is None:
             await interaction.response.send_message(
-                "This command must be used in a server.", ephemeral=True
+                "Use this command in a server.", ephemeral=True
             )
             return
 
@@ -1812,7 +1806,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             # still holding.
             lost = await self._interrupted_recording_notice(guild.id)
             await interaction.response.send_message(
-                lost or "No recording is currently active in this server.",
+                lost or "No recording is running in this server.",
                 ephemeral=True,
             )
             return
@@ -2057,12 +2051,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         await clear_active_recording(self._redis_url(), guild_id)
         title = state.get("session_title") or "that session"
         return (
-            f"No recording is running now. The recording of **{title}**"
-            f"{_started_at_stamp(state)} was interrupted when Quest Board's bot "
-            "restarted.\n\n"
-            "Any audio it had already captured is picked up and processed "
-            "automatically when the bot comes back, so nothing has been thrown "
-            f"away. {retry_hint(self.bot, state.get('session_id'))}"
+            f"No recording is running now. The recording of **{title}**{_started_at_stamp(state)} stopped when Quest Board's bot restarted.\n\nWhen the bot comes back, it picks up and processes any audio it already captured, so nothing is lost. {retry_hint(self.bot, state.get('session_id'))}"
         )
 
     def _start_status_publisher(self, guild_id: int) -> None:
@@ -2550,7 +2539,7 @@ class _RecordingSession:
 #: /record stop's private reply: only Discord's receipt. The table hears what
 #: happened in the post that follows the handoff (EX-012).
 STOPPING_RECEIPT = (
-    "Stopping. I will post in the channel once the audio is safely handed over."
+    "Stopping. I'll post in the channel once I've handed the audio to Quest Board."
 )
 
 

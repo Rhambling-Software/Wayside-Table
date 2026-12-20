@@ -201,7 +201,7 @@ async def test_a_dm_is_one_event_with_the_bells_line_and_nothing_else(
     extra = event["extra"]
     assert extra["discord_user_id"] == discord_link.platform_user_id
     assert extra["kind"] == "session_confirmed"
-    assert extra["line"].startswith("Session 14 is on")
+    assert extra["line"].startswith("Session 14 is confirmed")
     assert extra["url"].endswith(f"/sessions/{confirmed_session.id}")
     assert extra["when"] == confirmed_session.confirmed_time.isoformat()
     assert extra["number"] == 14
@@ -653,7 +653,7 @@ async def test_the_gm_warnings_render_for_a_gm_and_not_for_a_player(
         )
         gm_seen = await notification_service.render(db, gm_row, gm_user)
         assert gm_seen.unavailable is False
-        assert gm_seen.what.startswith("Session 12")
+        assert "Session 12" in gm_seen.what
         player_seen = await notification_service.render(db, player_row, player_user)
         assert player_seen.unavailable is True
 
@@ -717,7 +717,7 @@ async def test_the_email_reaches_smtp_from_inside_the_delivery_tasks_loop(
     assert from_address == "noreply@test.example"
     assert to_address == player_user.email
     assert "Subject: [Quest Board] " in message
-    assert " is on: " in message
+    assert " is confirmed: " in message
     assert await _claims(db, notification) == {"email"}
 
 
@@ -918,7 +918,7 @@ async def test_a_reminder_says_what_you_answered_and_asks_only_if_you_have_not(
     )
 
     unanswered = await notification_service.render(db, row, player_user)
-    assert unanswered.what == "Tomorrow: Session 14 at 8:00 PM · Are you in?"
+    assert unanswered.what == "Tomorrow: Session 14 at 8:00 PM UTC · Are you in?"
     assert unanswered.href.endswith("#rsvp")
 
     db.add(
@@ -928,7 +928,7 @@ async def test_a_reminder_says_what_you_answered_and_asks_only_if_you_have_not(
     )
     await db.flush()
     answered = await notification_service.render(db, row, player_user)
-    assert answered.what == "Tomorrow: Session 14 at 8:00 PM · You said you're in"
+    assert answered.what == "Tomorrow: Session 14 at 8:00 PM UTC · You said you're in"
     assert not answered.href.endswith("#rsvp")
 
 
@@ -1134,7 +1134,7 @@ async def test_the_ask_goes_by_email_only_to_someone_who_turned_it_on(
         db, player_user, "session_feedback", "email", True
     )
     sent = await _deliver(other.id)
-    assert sent.emails[0]["line"].endswith("one star, one wish?")
+    assert sent.emails[0]["line"].endswith("what went well, and what would you change?")
     assert sent.emails[0]["url"].endswith("/dashboard")
 
 

@@ -995,7 +995,7 @@ def _normalise_item_audiences(
             if _structured_visibility(item) not in allowed:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="You cannot set that structured item visibility",
+                    detail="You can't set who sees that structured item.",
                 )
         out.append(item)
     return out
@@ -1053,7 +1053,7 @@ def _stats_for(entry, reader: _PageReader, owner_role: str | None) -> dict | Non
 
 # The page's stat block is edited on its sheet (lane 11 PR 13, D205): a
 # ``stats`` on a page save is a 422, not a value to translate.
-STATS_ON_THE_SHEET = "Stats are edited on the sheet."
+STATS_ON_THE_SHEET = "Edit stats on the sheet."
 
 
 def _refuse_stats(data) -> None:
@@ -1280,7 +1280,7 @@ async def _normalise_sidebar_fields(
         if found_entry_ids != entry_ids:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Structured sidebar fields can only link to lore entries in this campaign",
+                detail="A sidebar field can link only to pages in this campaign.",
             )
     if session_ids:
         found_session_ids = set(
@@ -1298,7 +1298,7 @@ async def _normalise_sidebar_fields(
         if found_session_ids != session_ids:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Structured sidebar fields can only reference sessions in this campaign",
+                detail="A sidebar field can refer only to sessions in this campaign.",
             )
     return [
         {
@@ -1368,7 +1368,7 @@ async def _normalise_timeline_events(
         if found_entry_ids != entry_ids:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Timeline events can only link to lore entries in this campaign",
+                detail="A timeline event can link only to pages in this campaign.",
             )
     if session_ids:
         found_session_ids = set(
@@ -1386,7 +1386,7 @@ async def _normalise_timeline_events(
         if found_session_ids != session_ids:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Timeline events can only reference sessions in this campaign",
+                detail="A timeline event can refer only to sessions in this campaign.",
             )
     if milestone_ids:
         found_milestone_ids = set(
@@ -1404,7 +1404,7 @@ async def _normalise_timeline_events(
         if found_milestone_ids != milestone_ids:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Timeline events can only reference milestones in this campaign",
+                detail="A timeline event can refer only to milestones in this campaign.",
             )
     # In-world dates (#126, C10): checked against the campaign's calendar and
     # stored with their sort number. A named age is plain text with a position.
@@ -1750,7 +1750,8 @@ async def get_import_job(
     )
     if job is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Import not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that import. Check the link and try again.",
         )
     return ImportJobResponse(**import_jobs.view(job))
 
@@ -1800,7 +1801,8 @@ async def get_campaign(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     out = await campaign_service.to_campaign_response(db, campaign, current_user)
     from app.services import world_calendar_service
@@ -1819,7 +1821,8 @@ async def update_campaign(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     try:
         campaign = await campaign_service.update_campaign(db, campaign, data)
@@ -1870,7 +1873,8 @@ async def retention_preview(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     try:
         catch = await campaign_service.preview_retention(
@@ -1941,7 +1945,8 @@ async def campaign_discord_test(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
 
     if data.target == "webhook":
@@ -2120,7 +2125,7 @@ async def campaign_discord_guilds(
     if not bot_url:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="No Discord bot URL is configured for this instance.",
+            detail="No Discord bot URL is set for this instance. An admin sets it in Admin → Bot Settings.",
         )
     bot_key = await settings_service.get_bot_api_key(db) or ""
 
@@ -2135,7 +2140,7 @@ async def campaign_discord_guilds(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Could not reach the Discord bot: {exc}",
+            detail=f"Quest Board couldn't reach the Discord bot. Check that the bot is running. Details: {exc}",
         ) from exc
 
     if resp.status_code == 404:
@@ -2149,7 +2154,7 @@ async def campaign_discord_guilds(
     if resp.status_code != 200:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"The bot returned HTTP {resp.status_code}.",
+            detail=f"The bot answered with an error. Try again. Details: HTTP {resp.status_code}",
         )
 
     body = resp.json()
@@ -2187,7 +2192,7 @@ async def campaign_discord_channels(
     if not bot_url:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="No Discord bot URL is configured for this instance.",
+            detail="No Discord bot URL is set for this instance. An admin sets it in Admin → Bot Settings.",
         )
     bot_key = await settings_service.get_bot_api_key(db) or ""
 
@@ -2202,7 +2207,7 @@ async def campaign_discord_channels(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Could not reach the Discord bot: {exc}",
+            detail=f"Quest Board couldn't reach the Discord bot. Check that the bot is running. Details: {exc}",
         ) from exc
 
     if resp.status_code == 404:
@@ -2213,7 +2218,7 @@ async def campaign_discord_channels(
     if resp.status_code != 200:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"The bot returned HTTP {resp.status_code}.",
+            detail=f"The bot answered with an error. Try again. Details: HTTP {resp.status_code}",
         )
 
     body = resp.json()
@@ -2255,7 +2260,8 @@ async def delete_campaign(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     # Exact match, only outer whitespace forgiven — a name differing by case or
     # inner spacing means the GM is looking at a different campaign than the one
@@ -2263,7 +2269,7 @@ async def delete_campaign(
     if confirm_name.strip() != campaign.name:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Type the campaign's name exactly to confirm deletion",
+            detail="Type the campaign's name exactly to delete it.",
         )
     campaign_name = campaign.name
     await campaign_service.delete_campaign(db, campaign, deleted_by=current_user.id)
@@ -2338,17 +2344,18 @@ async def undelete_campaign(
     )
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     if not (current_user.is_admin or is_campaign_owner(campaign, current_user)):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the campaign's owner or an instance admin can do this",
+            detail="Only the campaign's owner or an instance admin can do this.",
         )
     if campaign.deleted_at is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="That campaign is not in the trash",
+            detail="That campaign isn't in the trash.",
         )
 
     restored = await campaign_service.restore_deleted_campaign(db, campaign)
@@ -2384,7 +2391,8 @@ async def archive_campaign(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     silenced = await campaign_service.count_future_sessions(db, campaign_id)
     try:
@@ -2425,7 +2433,8 @@ async def restore_campaign(
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     try:
         restored = await campaign_service.restore_campaign(db, campaign)
@@ -2532,7 +2541,8 @@ async def revoke_invite(
     invite = await invite_service.get_invite(db, campaign.id, invite_id)
     if invite is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Invite not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that invite. Check the link and try again.",
         )
     await invite_service.revoke_invite(db, invite)
     await audit_service.log_event(
@@ -2606,7 +2616,8 @@ async def _get_join_request_or_404(db, campaign_id, request_id):
     join_request = await invite_service.get_join_request(db, campaign_id, request_id)
     if join_request is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Join request not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that join request. Check the link and try again.",
         )
     return join_request
 
@@ -2902,7 +2913,8 @@ async def set_member_role(
         if member.user_id == user_id:
             return member
     raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Quest Board can't find that member. Check the link and try again.",
     )
 
 
@@ -3100,7 +3112,8 @@ async def add_member(
         if m.user_id == body.user_id:
             return m
     raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail="Member not found after add"
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Quest Board added the member but can't load them. Reload the page.",
     )
 
 
@@ -3203,7 +3216,7 @@ async def assign_unlinked_member(
             return item
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
-        detail="Member not found after assignment",
+        detail="Quest Board assigned the member but can't load them. Reload the page.",
     )
 
 
@@ -3235,7 +3248,7 @@ async def update_member(
         if gm_check.scalar_one_or_none() is None:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You can only update your own member record",
+                detail="You can change only your own member record.",
             )
         # GMs may only set character assignment fields on behalf of other members.
         incoming = data.model_dump(exclude_unset=True)
@@ -3275,7 +3288,8 @@ async def update_member(
         )
     if member is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that member. Check the link and try again.",
         )
     # Re-fetch with user info to build MemberResponse
     members = await campaign_service.list_members(
@@ -3285,7 +3299,8 @@ async def update_member(
         if m.user_id == user_id:
             return m
     raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Quest Board can't find that member. Check the link and try again.",
     )
 
 
@@ -3354,7 +3369,7 @@ async def _authorise_character_action(
     if gm_check is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You can only manage your own characters",
+            detail="You can manage only your own characters.",
         )
     return True
 
@@ -3397,7 +3412,8 @@ async def _get_owned_character(
         or character.user_id != user_id
     ):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Character not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that character. Check the link and try again.",
         )
     return character
 
@@ -3564,7 +3580,7 @@ async def _authorise_member_erasure(
     if not user.is_admin and is_gm is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="GM role or admin required for this campaign",
+            detail="Only a GM of this campaign or an admin can do this.",
         )
 
     target = await db.scalar(
@@ -3576,7 +3592,7 @@ async def _authorise_member_erasure(
     if target is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Member not found in this campaign",
+            detail="That person isn't a member of this campaign.",
         )
 
 
@@ -3824,12 +3840,12 @@ async def get_campaign_availability(
     if not times:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="At least one 'times' value is required",
+            detail="Send at least 1 time.",
         )
     if len(times) > 50:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="At most 50 candidate times may be checked at once",
+            detail="Quest Board checks at most 50 times at once.",
         )
     verdicts = await availability_service.availability_for_times(db, campaign_id, times)
     return AvailabilityGridResponse(
@@ -3934,7 +3950,8 @@ async def generate_share_token(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
 
     campaign.analytics_share_token = secrets.token_urlsafe(24)
@@ -3955,7 +3972,8 @@ async def revoke_share_token(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
 
     campaign.analytics_share_token = None
@@ -4053,7 +4071,8 @@ async def update_milestone(
     )
     if milestone is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Milestone not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that milestone. Check the link and try again.",
         )
     updates = data.model_dump(exclude_unset=True)
     if not updates:
@@ -4084,7 +4103,8 @@ async def delete_milestone(
     )
     if milestone is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Milestone not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that milestone. Check the link and try again.",
         )
     await milestone_service.delete_milestone(db, milestone)
 
@@ -4119,7 +4139,7 @@ async def get_timeline(
         if unknown:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"'{sorted(unknown)[0]}' is not a kind of thing on the timeline",
+                detail=f"“{sorted(unknown)[0]}” isn't a kind of thing on the timeline.",
             )
         wanted = tuple(k for k in TIMELINE_KINDS if k in asked)
 
@@ -4156,7 +4176,8 @@ async def get_this_week(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     role = await _member_role(db, campaign_id, current_user.id)
     return await this_week_service.get_this_week(
@@ -4216,7 +4237,7 @@ async def create_npc(
     if not name:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Name must not be blank.",
+            detail="Enter a name.",
         )
     npc = await npc_service.create_npc(
         db,
@@ -4247,7 +4268,8 @@ async def update_npc(
     )
     if npc is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="NPC not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that NPC. Check the link and try again.",
         )
     updates = data.model_dump(exclude_unset=True)
     npc = await npc_service.update_npc(db, npc, campaign_id, updates)
@@ -4270,7 +4292,8 @@ async def delete_npc(
     )
     if npc is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="NPC not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that NPC. Check the link and try again.",
         )
     await npc_service.delete_npc(db, npc)
 
@@ -4347,7 +4370,7 @@ async def create_lore_entry(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Invalid entry_type. Must be one of: {[t.value for t in LoreType]}",
+            detail=f"That isn't a page type. Use one of: {[t.value for t in LoreType]}.",
         )
     reader = await _page_reader(db, campaign_id, current_user.id)
     right = wiki_edit.create_right(reader.edit_mode, reader.viewer)
@@ -4373,7 +4396,7 @@ async def create_lore_entry(
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You cannot set those fields on a new page",
+            detail="You can't set those fields on a new page.",
         )
     if data.image_map_id is not None and not await wiki_facts.check_map(
         db, campaign_id, data.image_map_id
@@ -4536,7 +4559,7 @@ async def _check_rel_sessions(
     if found != ids:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="A relationship can only start and end in this campaign's sessions",
+            detail="A relationship can start and end only in this campaign's sessions.",
         )
 
 
@@ -4631,18 +4654,18 @@ async def create_lore_relationship(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="One or both lore entries not found in this campaign",
+            detail="Quest Board can't find one or both pages in this campaign.",
         )
     if data.from_entry_id == data.to_entry_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="A lore entry cannot have a relationship with itself",
+            detail="A page can't have a relationship with itself.",
         )
     right = reader.right(from_entry)
     if right is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You cannot edit relationships for this entry",
+            detail="You can't edit this page's relationships.",
         )
     audience = _rel_audience(data.audience, reader)
     await _check_rel_sessions(
@@ -4678,7 +4701,8 @@ async def _rel_for_writer(
         or not await _rel_readable(db, rel, reader)
     ):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that relationship. Check the link and try again.",
         )
     if not reader.is_gm:
         from_entry = await lore_service.get_lore_entry(
@@ -4687,7 +4711,7 @@ async def _rel_for_writer(
         if from_entry is None or reader.right(from_entry) != wiki_edit.EDIT:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You cannot edit relationships for this entry",
+                detail="You can't edit this page's relationships.",
             )
     return rel
 
@@ -4717,7 +4741,7 @@ async def update_lore_relationship(
         if updates["to_entry_id"] == rel.from_entry_id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="A lore entry cannot have a relationship with itself",
+                detail="A page can't have a relationship with itself.",
             )
         to_entry = (
             await lore_service.get_lore_entry(db, updates["to_entry_id"], campaign_id)
@@ -4727,14 +4751,14 @@ async def update_lore_relationship(
         if to_entry is None or not wiki_audience.can_see_page(reader.viewer, to_entry):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Target lore entry not found in this campaign",
+                detail="Quest Board can't find the other page in this campaign.",
             )
     if "relation_label" in updates:
         updates["relation_label"] = (updates["relation_label"] or "").strip()
         if not updates["relation_label"]:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="relation_label must not be blank",
+                detail="Enter a label for the relationship.",
             )
     if "inverse_label" in updates and updates["inverse_label"]:
         updates["inverse_label"] = updates["inverse_label"].strip() or None
@@ -4769,7 +4793,8 @@ async def delete_lore_relationship(
         )
         if rel is None:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found"
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Quest Board can't find that relationship. Check the link and try again.",
             )
     else:
         rel = await _rel_for_writer(db, campaign_id, relationship_id, reader)
@@ -4790,12 +4815,13 @@ async def approve_relationship_proposal(
     rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
     if rel is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that relationship. Check the link and try again.",
         )
     if not rel.proposed_by_bot:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This relationship is not a proposal",
+            detail="This relationship isn't a suggestion.",
         )
     rel = await relationship_service.approve_relationship_proposal(db, rel)
     return _rel_response(rel, await load_roster(db, campaign_id))
@@ -5060,7 +5086,7 @@ async def get_wiki_recent(
     if filter is not None and filter not in wiki_feed.FILTER_KINDS:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Unknown filter",
+            detail="Quest Board doesn't recognize that filter.",
         )
     reader = await _page_reader(db, campaign_id, current_user.id)
     try:
@@ -5117,7 +5143,7 @@ async def get_suggested_facts(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Invalid type. Must be one of: {[t.value for t in LoreType]}",
+            detail=f"That isn't a page type. Use one of: {[t.value for t in LoreType]}.",
         ) from None
     reader = await _page_reader(db, campaign_id, current_user.id)
     entry = None
@@ -5225,7 +5251,7 @@ async def _fill_extras(
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You cannot set those fields on a new page",
+            detail="You can't set those fields on a new page.",
         )
     if page.image_map_id is not None and not await wiki_facts.check_map(
         db, campaign_id, page.image_map_id
@@ -5562,7 +5588,8 @@ async def get_wiki_health(
 def _template_kind(entry_type: str) -> str:
     if not wiki_settings_service.known_kind(entry_type):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="No such kind of page"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="That isn't a kind of page Quest Board has.",
         )
     return entry_type
 
@@ -5680,7 +5707,8 @@ async def _readable_entry(
     entry = _hide_pending_proposal(entry, reader.is_gm)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if not wiki_audience.can_see_page(reader.viewer, entry):
         if via_reveal and await handout_service.revealed_to(db, entry, reader.viewer):
@@ -5706,7 +5734,7 @@ async def _as_someone(
     if as_user is not None and as_character is not None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="See it as one player or one character.",
+            detail="See it as 1 player or 1 character.",
         )
     if as_character is not None:
         character = reader.roster.characters.get(as_character)
@@ -5887,7 +5915,9 @@ async def _quest_page(db, campaign_id, entry_id, reader):
     entry = await _readable_entry(db, campaign_id, entry_id, reader)
     details = await quest_service.get_details(db, entry_id)
     if details is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not a quest")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="That page isn't a quest."
+        )
     return entry, details
 
 
@@ -6162,7 +6192,7 @@ async def list_lore_versions(
     if not reader.is_gm and reader.right(entry) != wiki_edit.EDIT:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You cannot view edit history for this lore entry",
+            detail="You can't see this page's history.",
         )
     versions = await lore_service.list_lore_versions(db, entry_id)
     # A version keeps the page's true title as it was. Until the item is
@@ -6234,12 +6264,13 @@ async def list_lore_entry_owners(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if entry.entry_type != LoreType.player_character:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only player-character entries support owners",
+            detail="Only a player character's page can have owners.",
         )
 
     owners = await lore_service.list_lore_owners(db, entry.id)
@@ -6289,12 +6320,13 @@ async def replace_lore_entry_owners(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if entry.entry_type != LoreType.player_character:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only player-character entries support owners",
+            detail="Only a player character's page can have owners.",
         )
 
     seen: set[uuid.UUID] = set()
@@ -6303,7 +6335,7 @@ async def replace_lore_entry_owners(
         if item.user_id in seen:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Duplicate owner user_id",
+                detail="The same person is listed twice as an owner.",
             )
         seen.add(item.user_id)
         try:
@@ -6311,7 +6343,7 @@ async def replace_lore_entry_owners(
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Invalid owner_role",
+                detail="Quest Board doesn't recognize that owner role.",
             )
         normalized.append((item.user_id, owner_role))
 
@@ -6332,7 +6364,7 @@ async def replace_lore_entry_owners(
         if missing_ids:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Owners must be campaign members: {', '.join(missing_ids)}",
+                detail=f"Every owner must be a member of this campaign. These aren't: {', '.join(missing_ids)}.",
             )
         display_name_by_user_id = {
             member.user_id: user_obj.effective_display_name
@@ -6539,7 +6571,7 @@ async def update_lore_entry(
         if disallowed or session_appearance_ids is not None or wants_audience:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You cannot edit those fields on this lore entry",
+                detail="You can't edit those fields on this page.",
             )
         if "title" in updates and wiki_audience.is_unidentified(entry):
             # IS-122/#912: a player only ever sees the party's name for an
@@ -6587,7 +6619,7 @@ async def update_lore_entry(
         except KeyError:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="That section isn't on the page any more. Reload it.",
+                detail="That section isn't on the page anymore. Reload it.",
             ) from None
     edited: str | None = None
     if "text" in updates or legacy_keys:
@@ -6690,7 +6722,7 @@ async def update_lore_entry(
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Invalid entry_type. Must be one of: {[t.value for t in LoreType]}",
+                detail=f"That isn't a page type. Use one of: {[t.value for t in LoreType]}.",
             )
     if wants_audience:
         try:
@@ -6748,7 +6780,8 @@ async def get_lore_section(
     found = [s for s in wiki_text.sections(view) if s.index == index]
     if not found:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="No such section"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="That section isn't on this page.",
         )
     return {
         "index": index,
@@ -6807,7 +6840,8 @@ async def get_someone_elses_lore_personal_note(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     note = await wiki_notes.get_note(db, user_id, entry_id)
     return _note_out(note)
@@ -6844,12 +6878,13 @@ async def restore_lore_version(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if not reader.is_gm and not reader.roster.plays_page(current_user.id, entry.id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You cannot restore an earlier version of this lore entry",
+            detail="You can't restore an earlier version of this page.",
         )
 
     from app.models.lore_entry import LoreEntry
@@ -6862,7 +6897,8 @@ async def restore_lore_version(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id, fresh=True)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if if_version_id is not None and entry.version_id != if_version_id:
         raise HTTPException(
@@ -6875,7 +6911,8 @@ async def restore_lore_version(
     version = await lore_service.get_lore_version(db, version_id, entry_id)
     if version is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Version not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that version. Check the link and try again.",
         )
 
     if reader.is_gm:
@@ -6946,7 +6983,8 @@ async def delete_lore_entry(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     await lore_service.delete_lore_entry(db, entry, deleted_by=current_user.id)
 
@@ -7016,12 +7054,13 @@ async def restore_lore_entry(
     )
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if entry.deleted_at is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="That entry is not in the trash",
+            detail="That page isn't in the trash.",
         )
 
     entry = await lore_service.restore_lore_entry(
@@ -7126,7 +7165,10 @@ async def download_lore_image(
             db, campaign_id, entry_id, reader, via_reveal=True
         )
     except HTTPException:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     relative = image_service.private_image_relative(campaign_id, entry_id)
     if relative is not None:
         resp: Response = Response(status_code=status.HTTP_200_OK)
@@ -7139,7 +7181,8 @@ async def download_lore_image(
         legacy = image_service.legacy_image_path(campaign_id, entry_id)
         if legacy is None:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Not found"
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Quest Board can't find that. Check the link and try again.",
             )
         resp = FileResponse(legacy)
     narrower_than_table = entry.audience_kind != "table"
@@ -7190,7 +7233,8 @@ async def import_lore_image_from_url(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     await media_limits.charge_fetch(campaign_id, current_user.id)
@@ -7386,10 +7430,16 @@ async def download_lore_attachment(
     """
     attachment = await db.get(LoreAttachment, attachment_id)
     if attachment is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     entry = await lore_service.get_lore_entry(db, attachment.lore_entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
 
     roster = await load_roster(db, campaign_id)
     viewer = roster.viewer(current_user.id)
@@ -7397,7 +7447,10 @@ async def download_lore_attachment(
         # 404, not 403 — the same reasoning as a reference entry (D167):
         # confirming a file exists to someone outside its audience is itself
         # a leak.
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
 
     resp = Response(status_code=status.HTTP_200_OK)
     resp.headers["X-Accel-Redirect"] = files_service.internal_redirect_path(
@@ -7468,7 +7521,10 @@ async def create_handout_reveal(
     ``discord``, and a chosen audience is DMed instead of posted (6d:644)."""
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     if body.session_id is not None:
         # The reveal is listed on that session's page for its audience, so it
         # has to be one of this campaign's sessions — never another's.
@@ -7476,7 +7532,7 @@ async def create_handout_reveal(
         if shown_in is None or shown_in.campaign_id != campaign_id:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="That session is not one of this campaign's.",
+                detail="That session isn't one of this campaign's.",
             )
 
     roster = await load_roster(db, campaign_id)
@@ -7562,7 +7618,10 @@ async def revoke_handout_reveal(
         db, campaign_id, reveal_id, revoked_by=current_user.id
     )
     if reveal is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that. Check the link and try again.",
+        )
     await db.commit()
     roster = await load_roster(db, campaign_id)
     return _reveal_response(reveal, roster)
@@ -7682,7 +7741,8 @@ async def approve_lore_entry(
     )
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Proposal not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that suggestion. Check the link and try again.",
         )
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     try:
@@ -7836,7 +7896,8 @@ async def start_lore_merge(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if payload.from_entry_id == entry_id:
         raise HTTPException(
@@ -7846,7 +7907,8 @@ async def start_lore_merge(
     other = await lore_service.get_lore_entry(db, payload.from_entry_id, campaign_id)
     if other is None or other.proposed_by_bot:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     try:
         draft = await draft_service.start_merge_draft(
@@ -7940,12 +8002,13 @@ async def create_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if entry.proposed_by_bot:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This entry is itself a pending proposal — approve or discard it first.",
+            detail="This page is itself a waiting suggestion. Approve or discard it first.",
         )
 
     try:
@@ -7960,8 +8023,7 @@ async def create_lore_draft(
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=(
-                        "Backstory, stat block, and stat conversion are only "
-                        "available for NPC and creature entries."
+                        "Only NPC and creature pages have a backstory, stat block and stat conversion."
                     ),
                 )
             if payload.mode == "expand_backstory":
@@ -7981,9 +8043,7 @@ async def create_lore_draft(
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=(
-                            "Stat conversion requires this campaign to be linked "
-                            "to a game system whose stat block covers "
-                            f"'{entry_type_str}' entries."
+                            "Stat conversion needs this campaign to be linked to a game system with a stat block for “{entry_type_str}” pages."
                         ),
                     )
                 draft = await draft_service.start_convert_stats_draft(
@@ -8006,17 +8066,17 @@ async def create_lore_draft(
             if proposal is None:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Source proposal not found",
+                    detail="Quest Board can't find that suggestion. Check the link and try again.",
                 )
             if not proposal.proposed_by_bot:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="source_proposal_id must reference a pending bot proposal",
+                    detail="The source_proposal_id must be a waiting bot suggestion.",
                 )
             if proposal.proposed_for_entry_id != entry.id:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Proposal does not target this entry",
+                    detail="That suggestion isn't for this page.",
                 )
             draft = await draft_service.start_merge_draft(
                 db, entry, proposal, requested_by=current_user.id
@@ -8062,7 +8122,8 @@ async def create_sheet_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None or entry.proposed_by_bot:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     entry_type = str(getattr(entry.entry_type, "value", entry.entry_type))
     if sheet_definitions_service.PAGE_KINDS.get(entry_type) != "creature":
@@ -8104,13 +8165,14 @@ async def get_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft_for_entry(db, entry_id)
     if draft is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="No draft for this entry"
+            status_code=status.HTTP_404_NOT_FOUND, detail="This page has no draft."
         )
     return _draft_response(draft)
 
@@ -8133,13 +8195,15 @@ async def patch_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that draft. Check the link and try again.",
         )
 
     updates = payload.model_dump(exclude_unset=True)
@@ -8168,13 +8232,15 @@ async def iterate_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that draft. Check the link and try again.",
         )
 
     try:
@@ -8209,13 +8275,15 @@ async def approve_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that draft. Check the link and try again.",
         )
 
     try:
@@ -8252,13 +8320,15 @@ async def reset_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that draft. Check the link and try again.",
         )
 
     try:
@@ -8285,13 +8355,15 @@ async def discard_lore_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that draft. Check the link and try again.",
         )
 
     await draft_service.discard_draft(db, draft)
@@ -8334,12 +8406,13 @@ async def create_lore_append_draft(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if entry.proposed_by_bot:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This entry is itself a pending proposal — approve or discard it first.",
+            detail="This page is itself a waiting suggestion. Approve or discard it first.",
         )
 
     try:
@@ -8366,7 +8439,8 @@ async def regenerate_lore_summary(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     from app.tasks.reminder_tasks import generate_lore_entry_summary
 
@@ -8497,7 +8571,7 @@ async def regenerate_storyline(
     if latest is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="No sessions with summaries found.",
+            detail="No session in this campaign has a summary yet.",
         )
 
     from app.tasks.reminder_tasks import update_campaign_storyline
@@ -8534,7 +8608,7 @@ async def append_storyline_chapter(
     if latest is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="No sessions with summaries found.",
+            detail="No session in this campaign has a summary yet.",
         )
 
     from app.tasks.reminder_tasks import update_campaign_storyline
@@ -8574,7 +8648,8 @@ async def get_session_title_suggestions(
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     return SessionTitleSuggestionsResponse(
         suggestions=campaign.next_session_title_suggestions or [],
@@ -8821,7 +8896,8 @@ async def build_campaign_export(
     campaign = await db.scalar(sel(Campaign).where(Campaign.id == campaign_id))
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
 
     # ── Fetch all data ────────────────────────────────────────────────────────
@@ -10025,7 +10101,7 @@ async def _run_session_or_404(
     if owner != campaign_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Session not found for this campaign.",
+            detail="Quest Board can't find that session in this campaign.",
         )
     return session_id
 
@@ -10055,7 +10131,7 @@ async def list_name_styles(
     if rows is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unknown kind: {kind}",
+            detail=f"Quest Board doesn't recognize the kind “{kind}”.",
         )
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     return {
@@ -10107,7 +10183,7 @@ async def describe_name(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The AI could not write a description. Try again.",
+            detail="The AI couldn't write a description. Try again.",
         ) from exc
     return {"description": description}
 
@@ -10206,7 +10282,7 @@ async def create_arc(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid status: {data.status}",
+            detail=f"Quest Board doesn't recognize the status “{data.status}”.",
         )
     # Place new arc at end
     max_order = await db.scalar(
@@ -10246,7 +10322,8 @@ async def update_arc(
     )
     if arc is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Arc not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that arc. Check the link and try again.",
         )
     if data.title is not None:
         arc.title = data.title
@@ -10256,7 +10333,7 @@ async def update_arc(
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid status: {data.status}",
+                detail=f"Quest Board doesn't recognize the status “{data.status}”.",
             )
     if data.notes is not None:
         arc.notes = data.notes
@@ -10315,7 +10392,8 @@ async def _arc_or_404(db: AsyncSession, campaign_id: uuid.UUID, arc_id: uuid.UUI
     )
     if arc is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Arc not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that arc. Check the link and try again.",
         )
     return arc
 
@@ -10360,7 +10438,8 @@ async def get_beat_notes(
     )
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     return {"beat_notes": session.beat_notes, "updated_at": session.updated_at}
 
@@ -10383,7 +10462,8 @@ async def update_beat_notes(
     )
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     require_unmodified_since(
         session.updated_at, data.expected_updated_at, what="session's beat notes"
@@ -10517,7 +10597,7 @@ async def _require_can_add_ledger(
     if campaign is None or not campaign.players_can_add_loot:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Players are not permitted to add ledger entries in this campaign.",
+            detail="In this campaign, only GMs add ledger entries.",
         )
     return False
 
@@ -10535,7 +10615,7 @@ async def _require_can_modify_ledger(
     if created_by_id != user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You may only modify ledger entries you created.",
+            detail="You can change only the ledger entries you added.",
         )
 
 
@@ -10552,7 +10632,7 @@ async def _validate_session_in_campaign(
     if exists is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="session_id does not belong to this campaign.",
+            detail="That session isn't in this campaign.",
         )
 
 
@@ -10581,7 +10661,8 @@ async def _loot_or_404(
         or (entry.deleted_at is not None) != deleted
     ):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Loot entry not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that loot entry. Check the link and try again.",
         )
     return entry
 
@@ -10739,7 +10820,8 @@ async def list_item_page_custody(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     if not wiki_audience.can_see_page(reader.viewer, entry):
         raise _not_shared()
@@ -10775,7 +10857,8 @@ async def _alias_or_404(
     )
     if alias is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Name not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that name. Check the link and try again.",
         )
     return alias
 
@@ -10864,7 +10947,8 @@ async def set_lore_identity(
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that page. Check the link and try again.",
         )
     player_title = " ".join((body.player_title or "").split()) or None
     entry.player_title = player_title
@@ -10888,7 +10972,8 @@ async def _xp_or_404(db, campaign_id, xp_id, *, deleted: bool = False):
         or (award.deleted_at is not None) != deleted
     ):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="XP award not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that XP award. Check the link and try again.",
         )
     return award
 
@@ -10959,7 +11044,8 @@ async def _gold_or_404(db, campaign_id, gold_id, *, deleted: bool = False):
         or (entry.deleted_at is not None) != deleted
     ):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Gold entry not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that gold entry. Check the link and try again.",
         )
     return entry
 
@@ -11065,7 +11151,7 @@ async def _get_owned_generation_result(
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Generation result not found.",
+            detail="Quest Board can't find that result. Check the link and try again.",
         )
     return result
 
@@ -11216,7 +11302,7 @@ async def run_workbench_tool(
     if tool is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Unknown workbench tool: {tool_id}",
+            detail=f"Quest Board has no workbench tool “{tool_id}”.",
         )
 
     try:
@@ -11233,14 +11319,14 @@ async def run_workbench_tool(
         if session is None or session.campaign_id != campaign_id:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Session not found for this campaign.",
+                detail="Quest Board can't find that session in this campaign.",
             )
 
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     if llm_cfg is None and tool.needs_llm:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+            detail="No LLM endpoint is set. An admin sets one in Admin → Bot Settings.",
         )
 
     if tool.sync_allowed:
@@ -11292,7 +11378,7 @@ def _require_prefetchable_tool(tool_id: str):
     if tool is None or not tool.prefetchable or not tool.pool_field:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"No draw pool for tool: {tool_id}",
+            detail=f"The tool “{tool_id}” has nothing to draw from.",
         )
     return tool
 
@@ -11315,7 +11401,7 @@ async def trigger_workbench_prefetch(
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+            detail="No LLM endpoint is set. An admin sets one in Admin → Bot Settings.",
         )
     from app.tasks.planning_tasks import prefetch_workbench_pool
 
@@ -11386,7 +11472,7 @@ async def draw_workbench_item(
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+            detail="No LLM endpoint is set. An admin sets one in Admin → Bot Settings.",
         )
     campaign = await generation_service.load_campaign(db, campaign_id)
     params = tool.input_model().model_dump()
@@ -11561,9 +11647,7 @@ def _validated_ai_provider(submitted: str, known: dict, label: str) -> str:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
-                f"Unknown {label} provider '{choice}'. "
-                f"Choose one of: {', '.join(sorted(known))}, or leave it blank "
-                "to detect from the endpoint URL."
+                f"Quest Board doesn't know the {label} provider “{choice}”. Choose one of: {', '.join(sorted(known))}, or leave it blank to detect it from the endpoint URL."
             ),
         )
     return choice

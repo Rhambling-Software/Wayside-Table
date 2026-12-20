@@ -56,7 +56,8 @@ async def _scene_or_404(
     )
     if scene is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Scene not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that scene. Check the link and try again.",
         )
     return scene
 
@@ -75,7 +76,8 @@ async def list_scenes(
         session = await db.get(Session, session_id)
         if session is None or session.campaign_id != campaign_id:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Quest Board can't find that session. Check the link and try again.",
             )
     return await scene_service.list_scenes(db, campaign_id, session_id=session_id)
 
@@ -101,7 +103,8 @@ async def create_scene(
         )
         if session_campaign != campaign_id:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Quest Board can't find that session. Check the link and try again.",
             )
     try:
         scene = await scene_service.create_scene(

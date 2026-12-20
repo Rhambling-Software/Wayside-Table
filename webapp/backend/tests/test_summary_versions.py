@@ -457,7 +457,7 @@ async def test_putting_back_waits_for_a_running_regenerate(
     )
 
     assert r.status_code == 409
-    assert "being regenerated" in r.json()["detail"]
+    assert "is regenerating the summary" in r.json()["detail"]
     assert confirmed_session.summary == PROSE
     assert len(await _versions(db, confirmed_session)) == 3
     assert fanout == []
@@ -476,7 +476,7 @@ async def test_a_stale_page_cannot_put_a_version_back(
     )
 
     assert r.status_code == 409
-    assert "changed somewhere else" in r.json()["detail"]
+    assert "Someone changed this session after you opened it" in r.json()["detail"]
     assert confirmed_session.summary == PROSE
     assert fanout == []
 

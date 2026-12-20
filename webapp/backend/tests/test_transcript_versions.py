@@ -325,7 +325,7 @@ async def test_a_binned_transcripts_versions_are_not_read(
 
     assert r.status_code == 409
     assert r.json()["detail"] == (
-        "The transcript is in the bin. Take it out of the bin to see its versions."
+        "The transcript is in the trash. Restore it to see its versions."
     )
 
 

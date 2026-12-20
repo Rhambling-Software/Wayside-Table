@@ -793,7 +793,7 @@ async def test_import_needs_a_file_or_a_url(admin_client: AsyncClient, game_syst
         data={"system_key": "dnd5e", **AFFIRMED},
     )
     assert resp.status_code == 400
-    assert "file or a url" in resp.json()["detail"]
+    assert "file or a URL" in resp.json()["detail"]
 
 
 async def test_an_unknown_system_key_is_refused(
@@ -977,7 +977,7 @@ async def test_listing_every_campaign_pack_needs_an_id_for_a_non_admin(
 ):
     resp = await gm_client.get("/api/content-packs", params={"scope": "campaign"})
     assert resp.status_code == 400
-    assert "campaign_id is required" in resp.json()["detail"]
+    assert "Send a campaign_id" in resp.json()["detail"]
 
 
 async def test_listing_every_campaign_pack_is_allowed_for_an_admin(

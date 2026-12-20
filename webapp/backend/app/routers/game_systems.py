@@ -100,7 +100,7 @@ async def get_game_system_schema(
     if schema is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No stat schema for this game system",
+            detail="This game system has no stat schema.",
         )
     system = await db.get(GameSystem, system_id)
     return GameSystemSchemaResponse(

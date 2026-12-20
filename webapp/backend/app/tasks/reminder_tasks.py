@@ -38,7 +38,7 @@ def _named_by_number(post_extra: dict | None) -> str:
     the number the post carries (D300). Callers send a title already; this is
     for one queued before they did."""
     number = (post_extra or {}).get("number")
-    return f"Session {number}" if isinstance(number, int) else "Untitled Session"
+    return f"Session {number}" if isinstance(number, int) else "Untitled session"
 
 
 # The channel-wide backends: a campaign's own Discord webhook. Email is not one
@@ -354,18 +354,16 @@ def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") 
             organizer_email = cfg.from_address
 
             title = display_title(session)
-            verb = "Cancelled" if method == "CANCEL" else "Confirmed"
+            verb = "canceled" if method == "CANCEL" else "Confirmed"
             # The number in the subject (D86, O8): a mailbox with several
             # campaigns' worth of "Session Confirmed" lines needs it at a
             # glance as much as the calendar grid does.
-            subject = f"[Quest Board] Session {session.number} {verb} — {title}"
+            subject = f"[Quest Board] Session {session.number} {verb}: {title}"
             if method == "CANCEL":
-                heading = "❌ Session Cancelled"
-                action = (
-                    "This session has been cancelled and removed from your calendar."
-                )
+                heading = "❌ Session canceled"
+                action = "The GM canceled this session. This email removes it from your calendar."
             else:
-                heading = "📅 Calendar Invite"
+                heading = "📅 Calendar invite"
                 # No reply-asking here (O8): the invite's own RSVP=FALSE says
                 # the same thing to the calendar client. A "Yes" pressed in
                 # Gmail or Outlook would go to Quest Board's own from-address,
@@ -1784,7 +1782,7 @@ def send_vote_notification(
             )
 
     if mode == "all_voted":
-        message = f"🗳️ All players have voted on **{title}** in **{campaign_name}**!"
+        message = f"🗳️ All players have voted on **{title}** in **{campaign_name}**."
     else:
         voter = voter_name or "Someone"
         message = f"🗳️ **{voter}** voted on **{title}** in **{campaign_name}**."

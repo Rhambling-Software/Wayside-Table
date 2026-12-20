@@ -227,15 +227,15 @@ test("the character kinds are refused when the module cannot apply them", async 
 });
 
 test("system paths: ownership, flags of others, hp and unknown skills are refused", () => {
-  assert.throws(() => checkSystem({ attributes: { hp: { value: 1 } } }, true), /not Quest Board's/);
-  assert.throws(() => checkSystem({ skills: { madeup: { rank: 1 } } }, true), /not Quest Board's/);
+  assert.throws(() => checkSystem({ attributes: { hp: { value: 1 } } }, true), /Quest Board can't write/);
+  assert.throws(() => checkSystem({ skills: { madeup: { rank: 1 } } }, true), /Quest Board can't write/);
   assert.throws(() => checkSystem({ details: { level: { value: 99 } } }, true), /level/);
   assert.throws(() => checkSystem({ skills: { athletics: { rank: 9 } } }, true), /rank/);
   assert.deepEqual(checkSystem({ skills: { athletics: { rank: 2 } } }, false), { "system.skills.athletics.rank": 2 });
 });
 
 test("items: overlay keys are an allow-list, references are shaped", () => {
-  assert.throws(() => checkItem({ ...feat, system: { description: "x" } }), /not Quest Board's/);
+  assert.throws(() => checkItem({ ...feat, system: { description: "x" } }), /Quest Board can't write/);
   assert.throws(() => checkItem({ ...feat, compendium: { pack: "../x", id: "A" } }), /malformed/);
   assert.throws(() => checkItem({ ...feat, type: "action" }), /allowed/);
   assert.throws(() => checkItem({ row: "r", type: "feat", name: "x", compendium: null }), /compendium/);

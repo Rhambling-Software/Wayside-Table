@@ -211,7 +211,9 @@ async def test_another_campaigns_scene_is_not_found(
         await gm_client.delete(f"{base}/{uuid.uuid4()}"),
     ):
         assert resp.status_code == 404
-        assert resp.json() == {"detail": "Scene not found"}
+        assert resp.json() == {
+            "detail": "Quest Board can't find that scene. Check the link and try again."
+        }
 
 
 # ── Renaming ─────────────────────────────────────────────────────────────────

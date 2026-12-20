@@ -456,11 +456,11 @@ def _day(moment: datetime, zone: ZoneInfo) -> str:
 
 
 def _clock(moment: datetime, zone: ZoneInfo) -> str:
-    """ "8:00 PM" in the reader's own time."""
+    """ "8:00 PM CET" in the reader's own time, with the zone's abbreviation."""
     local = moment.astimezone(zone)
     hour = local.hour % 12 or 12
     meridiem = "AM" if local.hour < 12 else "PM"
-    return f"{hour}:{local.minute:02d} {meridiem}"
+    return f"{hour}:{local.minute:02d} {meridiem} {local.tzname()}"
 
 
 def _relative_day(moment: datetime, ctx: "_Context") -> str:
@@ -823,7 +823,7 @@ def _invitation_sentence(
     if invite.revoked_at is not None:
         return f"{line} The invitation was withdrawn.", None
     if invite.max_uses is not None and invite.use_count >= invite.max_uses:
-        return f"{line} The invitation has been used.", None
+        return f"{line} Someone has already used the invitation.", None
     if not invite_is_live(invite):
         return f"{line} The invitation has expired.", None
     if campaign is None or campaign.deleted_at is not None or campaign.is_archived:
@@ -856,18 +856,18 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         if when is None:
             return f"{title} is on", session_href
         return (
-            f"{title} is on: {_day(when, ctx.zone)}, {_clock(when, ctx.zone)}",
+            f"{title} is confirmed: {_day(when, ctx.zone)}, {_clock(when, ctx.zone)}",
             session_href,
         )
 
     if kind is NotificationKind.session_cancelled:
-        return f"{title} is cancelled", session_href
+        return f"{title} is canceled", session_href
 
     if kind is NotificationKind.vote_opened:
         options = ctx.slot_counts.get(notification.subject_id, 0)
         noun = "option" if options == 1 else "options"
         return (
-            f"A time vote opened for {title} — {options} {noun}",
+            f"A time vote opened for {title}: {options} {noun}",
             f"{session_href}#vote",
         )
 
@@ -890,7 +890,7 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         # the sentence only has to say that there is something to do there
         # (D96). A session that is not played yet is sent on to its page.
         return (
-            f"A recording could not be transcribed · {title}",
+            f"Quest Board couldn't transcribe a recording · {title}",
             f"{session_href}/review",
         )
 
@@ -998,13 +998,13 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
 
     if kind is NotificationKind.audio_deletion_pending:
         return (
-            f"{title}'s {_deletion_pending_what(session)} will be deleted soon",
+            f"Quest Board will delete {title}'s {_deletion_pending_what(session)} soon",
             f"{session_href}/review",
         )
 
     if kind is NotificationKind.feedback_requested:
         # Home's own ask (IS-213), where it is answered. Never in the bell.
-        return f"{title}: one star, one wish?", "/dashboard"
+        return f"{title}: what went well, and what would you change?", "/dashboard"
 
     if kind is NotificationKind.reveal_taken_back:
         # For the campaign's other GMs (O10; D238, #896): the one who took

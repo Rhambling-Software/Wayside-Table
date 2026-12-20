@@ -418,7 +418,9 @@ async def test_a_non_member_may_not_read_it(
     resp = await player_client.get(_url(theirs))
 
     assert resp.status_code == 403
-    assert resp.json() == {"detail": "You are not a member of this campaign"}
+    assert resp.json() == {
+        "detail": "You aren't a member of this campaign. Ask its GM for an invite link."
+    }
 
 
 # ── A played one-shot (#1529, D381) ─────────────────────────────────────────

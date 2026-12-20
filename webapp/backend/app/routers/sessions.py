@@ -216,7 +216,8 @@ async def get_session(
     session = await session_service.get_session_with_slots(db, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     # The reader's role in the campaign: GM-only fields are stripped for anyone
     # else (transcript visibility gating), and the page draws from it (#730).
@@ -361,7 +362,7 @@ async def update_session(
     if transcript_in_bin(session) and data.transcript is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="This transcript is in the bin. Restore it before changing it.",
+            detail="This transcript is in the trash. Restore it before you change it.",
         )
     try:
         updated, plan = await session_service.update_session_with_plan(
@@ -703,7 +704,7 @@ async def generate_lore_proposals(
     if not (session.summary or readable_transcript(session)):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This session does not have a summary or transcript to analyse yet.",
+            detail="This session doesn't have a summary or transcript to analyze yet.",
         )
 
     if session.lore_generation_status in LORE_GENERATION_IN_PROGRESS:
@@ -721,7 +722,7 @@ async def generate_lore_proposals(
         if fresh:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Lore generation is already in progress for this session.",
+                detail="Quest Board is already generating lore for this session.",
             )
 
     session.lore_generation_status = LoreGenerationStatus.pending
@@ -753,7 +754,7 @@ async def generate_lore_proposals(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
-                "Could not queue lore generation. Nothing was lost; try again shortly."
+                "Quest Board couldn't start lore generation. Nothing was lost. Try again in a few minutes."
             ),
         ) from exc
 
@@ -862,7 +863,8 @@ async def select_canonical_name(
     refreshed = await session_service.get_session_with_slots(db, session.id)
     if refreshed is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     return await session_service.build_session_response(refreshed, is_gm=True)
 
@@ -1030,8 +1032,7 @@ async def upsert_my_note(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "This note was changed somewhere else since you opened it. "
-                "Reload to see the current version before saving."
+                "Someone changed this note after you opened it. Reload to see the current version before you save."
             ),
         ) from exc
     return _legacy_response(note)
@@ -1078,7 +1079,7 @@ async def create_session_feedback(
     except session_feedback_service.AlreadyAnswered:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="You have already answered this one.",
+            detail="You've already answered this one.",
         )
     return {"ok": True}
 
@@ -1273,7 +1274,7 @@ async def set_attendance(
     if not member:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="User is not a member of this campaign",
+            detail="That person isn't a member of this campaign.",
         )
 
     record = await attendance_service.upsert_attendance(
@@ -1366,7 +1367,7 @@ async def set_my_rsvp(
     if not _rsvp_is_open(session):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="RSVPs are only open on confirmed or tentative sessions",
+            detail="RSVPs are open only on confirmed or tentative sessions.",
         )
 
     record = await attendance_service.upsert_rsvp(
@@ -1543,7 +1544,7 @@ async def approve_session_content(
     if session.content_approved_at is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Session content was already approved.",
+            detail="A GM already approved this session.",
         )
 
     session.content_approved_at = datetime.now(timezone.utc)
@@ -1783,7 +1784,7 @@ async def unapprove_session_content(
     if session.content_approved_at is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Session content is not approved.",
+            detail="A GM hasn't approved this session yet.",
         )
 
     from sqlalchemy import update as _update
@@ -1875,7 +1876,7 @@ async def restore_transcript(
     if not transcript_in_bin(session):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="This session's transcript is not in the bin.",
+            detail="This session's transcript isn't in the trash.",
         )
 
     session.transcript_trashed_at = None
@@ -2018,7 +2019,8 @@ async def update_session_highlight(
     )
     if highlight is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Highlight not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that highlight. Check the link and try again.",
         )
     if data.kind is not None:
         highlight.kind = data.kind
@@ -2055,7 +2057,8 @@ async def delete_session_highlight(
     )
     if highlight is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Highlight not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that highlight. Check the link and try again.",
         )
     await db.delete(highlight)
     await db.commit()
@@ -2096,7 +2099,8 @@ async def _approved_highlight_or_error(
     )
     if highlight is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Highlight not found."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that highlight. Check the link and try again.",
         )
     if not highlight.approved and not allow_draft:
         raise HTTPException(
@@ -2224,7 +2228,7 @@ async def vote_line_of_the_night(
     if lotn.state_of(campaign, session) != lotn.STATE_OPEN:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Voting for the line of the night is not open.",
+            detail="Voting for the line of the night isn't open.",
         )
     await _approved_highlight_or_error(db, session_id, data.highlight_id)
     stmt = pg_insert(LineOfTheNightVote).values(
@@ -2266,7 +2270,7 @@ async def withdraw_line_of_the_night_vote(
     if lotn.state_of(campaign, session) != lotn.STATE_OPEN:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Voting for the line of the night is not open.",
+            detail="Voting for the line of the night isn't open.",
         )
     await db.execute(
         delete(LineOfTheNightVote).where(
@@ -2297,7 +2301,7 @@ async def close_line_of_the_night_vote(
     if lotn.state_of(campaign, session) != lotn.STATE_OPEN:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Voting for the line of the night is not open.",
+            detail="Voting for the line of the night isn't open.",
         )
     await lotn.finalise(db, session, closed_at=datetime.now(timezone.utc))
     await db.commit()
@@ -2323,14 +2327,13 @@ async def retry_audio(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                f"Session audio is in '{session.audio_processing_status}' state; "
-                "only 'failed' sessions can be retried."
+                f"Quest Board retries only audio that failed to process. This session's audio is {session.audio_processing_status}."
             ),
         )
     if not session.audio_file_path:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="No audio file path recorded — cannot retry.",
+            detail="Quest Board has no audio file for this session, so it can't retry.",
         )
     from app.services.audio_path_service import validate_audio_path
 
@@ -2343,7 +2346,7 @@ async def retry_audio(
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Stored audio path is invalid: {exc}",
+            detail=f"This session's stored audio path isn't valid, so Quest Board can't retry. Details: {exc}",
         )
 
     from datetime import datetime, timezone
@@ -2480,7 +2483,7 @@ async def download_ics(
     if session.confirmed_time is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Calendar download is only available once a session has a scheduled time",
+            detail="You can download a session to your calendar once it has a time.",
         )
     campaign = await db.get(Campaign, session.campaign_id)
     campaign_name = campaign.name if campaign else "Campaign"
@@ -2716,12 +2719,12 @@ async def session_record_start(
     if not campaign or not campaign.guild_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This campaign is not connected to a Discord server.",
+            detail="This campaign isn't connected to a Discord server. A GM connects it in Settings → Discord.",
         )
     if not bot_url:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Bot URL is not configured.",
+            detail="No bot URL is set. An admin sets it in Admin → Bot Settings.",
         )
 
     # The campaign's channel, only if it has one (#839). This used to send "0"
@@ -2765,7 +2768,7 @@ async def session_record_start(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Could not reach the bot: {exc}",
+            detail=f"Quest Board couldn't reach the bot. Check that the bot is running. Details: {exc}",
         ) from exc
 
     # The bot is recording: the session is being played (D116).
@@ -2795,12 +2798,12 @@ async def session_record_stop(
     if not campaign or not campaign.guild_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This campaign is not connected to a Discord server.",
+            detail="This campaign isn't connected to a Discord server. A GM connects it in Settings → Discord.",
         )
     if not bot_url:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Bot URL is not configured.",
+            detail="No bot URL is set. An admin sets it in Admin → Bot Settings.",
         )
 
     try:
@@ -2819,7 +2822,7 @@ async def session_record_stop(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Could not reach the bot: {exc}",
+            detail=f"Quest Board couldn't reach the bot. Check that the bot is running. Details: {exc}",
         ) from exc
 
 
@@ -2977,8 +2980,7 @@ async def get_latest_summarisation_run(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=(
-                "No summarisation run has been recorded for this session. "
-                "Sessions summarised before this was tracked have none."
+                "Quest Board has no summarization run for this session. Sessions summarized before Quest Board kept these records have none."
             ),
         )
     return session_beat_service.to_response(run, readable_transcript(session))
@@ -3082,12 +3084,12 @@ async def recompose_summary(
     if run is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="That summarisation run does not belong to this session.",
+            detail="That summarization run doesn't belong to this session.",
         )
     if summary_recompose_service.is_in_flight(session):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="The summary is already being regenerated for this session.",
+            detail="Quest Board is already regenerating this session's summary.",
         )
 
     pending_ids: list[str] | None = None
@@ -3177,7 +3179,7 @@ async def recompose_summary(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
-                "Could not queue the regenerate. Nothing was changed; try again shortly."
+                "Quest Board couldn't start regenerating the summary. Nothing changed. Try again in a few minutes."
             ),
         ) from exc
 
@@ -3230,14 +3232,13 @@ async def restore_previous_summary(
     if run is None or run.previous_summary is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="There is no earlier summary to restore for this run.",
+            detail="There's no earlier summary to restore for this run.",
         )
     if summary_recompose_service.is_in_flight(session):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "The summary is being regenerated — wait for that to finish "
-                "before restoring the one from before."
+                "Quest Board is regenerating the summary. Wait for it to finish, then restore the earlier one."
             ),
         )
     await audit_service.log_event(

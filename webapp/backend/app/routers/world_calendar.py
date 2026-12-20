@@ -183,7 +183,7 @@ async def copy_calendar(
     if other_id == campaign_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="That is this campaign's own calendar.",
+            detail="That's this campaign's own calendar.",
         )
     other = await db.get(Campaign, other_id)
     gms_it = (
@@ -201,7 +201,8 @@ async def copy_calendar(
     if not gms_it:
         # One answer for "no such campaign" and "not yours", so ids are not probed.
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     source = await svc.get_definition(db, other_id)
     if source is None:
@@ -255,7 +256,7 @@ async def load_calendar_file(
     if data.format != FILE_FORMAT or data.version != FILE_VERSION:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="That is not a Quest Board calendar file.",
+            detail="That isn't a Quest Board calendar file. Choose a calendar file exported from Quest Board.",
         )
     try:
         definition = svc.validate_definition(data.definition)

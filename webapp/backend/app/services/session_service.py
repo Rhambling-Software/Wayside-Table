@@ -1249,7 +1249,7 @@ def _moment(moment: datetime, zone, now: datetime) -> str:
     from app.services.notification_service import _clock, _day
 
     local = moment.astimezone(zone)
-    said = f"{_clock(moment, zone)} {local.tzname()}"
+    said = _clock(moment, zone)
     if local.date() != now.astimezone(zone).date():
         said = f"{said} on {_day(moment, zone)}"
     return said

@@ -622,7 +622,10 @@ async def test_an_upload_that_is_not_a_zip_by_name_is_refused_unspooled(spools):
     with pytest.raises(HTTPException) as refused:
         await archive_zip.spool_upload(_request(body, length=None), MB)
     assert refused.value.status_code == 422
-    assert refused.value.detail == "Uploaded file must be a .zip archive."
+    assert (
+        refused.value.detail
+        == "That file isn't a .zip archive. Choose the export's .zip file."
+    )
     # Refused at the part's headers: the file's bytes were never asked for.
     assert body.taken <= 1000
     assert spools.gone()

@@ -62,7 +62,7 @@ test("applyCoins adds and takes away, making change from larger coins first", ()
 
 test("checkLedger refuses what isn't a coin, a system it doesn't know, and malformed items", () => {
   assert.throws(() => checkLedger({ system: "pf2e", coins: { ep: 1 } }), /malformed/);
-  assert.throws(() => checkLedger({ system: "swade", coins: { gp: 1 } }), /not supported/);
+  assert.throws(() => checkLedger({ system: "swade", coins: { gp: 1 } }), /doesn't support/);
   assert.throws(() => checkLedger({ system: "dnd5e", loot: loot([{ entry: "nope", name: "Rope", qty: 1 }]) }), /malformed/);
   assert.throws(() => checkLedger({ system: "dnd5e", loot: loot([], { packs: ["../x"] }) }), /malformed/);
   assert.throws(() => checkLedger({ system: "dnd5e", loot: loot([], { fallback_type: "spell" }) }), /malformed/);

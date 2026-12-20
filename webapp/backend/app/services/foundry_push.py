@@ -87,8 +87,8 @@ ACTIVE = ("queued", "sent")
 MSG_NO_WORLD = "Pair a Foundry world in Settings first."
 MSG_CANT = "Foundry can't take this as an actor."
 MSG_TOO_BIG = "This is too large to send to Foundry."
-MSG_NOT_FOUND = "That couldn't be found in this campaign."
-MSG_ONLY_QUEUED = "Only something still waiting can be cancelled."
+MSG_NOT_FOUND = "Quest Board can't find that in this campaign."
+MSG_ONLY_QUEUED = "You can cancel only something that's still waiting."
 MSG_NO_ID = "Foundry didn't say which actor it made."
 MSG_NO_ANSWER = "Foundry didn't answer. Open the world and send it again."
 

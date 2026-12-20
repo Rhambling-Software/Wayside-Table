@@ -288,7 +288,7 @@ async def test_a_vote_on_a_cancelled_session_says_cancelled(
     )
 
     assert resp.status_code == 409
-    assert "cancelled" in resp.json()["detail"]
+    assert "canceled" in resp.json()["detail"]
 
 
 async def test_a_vote_on_a_missing_session_is_still_a_404(

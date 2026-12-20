@@ -139,7 +139,7 @@ def _raise_for_status(resp) -> None:
 
 #: What a cog says when it has nothing better. Kept here so the fallback and the
 #: exception that may replace it live together.
-API_UNREACHABLE = "Could not reach Quest Board right now. Please try again shortly."
+API_UNREACHABLE = "I couldn't reach Quest Board. Try again in a few minutes."
 
 
 def user_message_for(exc: Exception, fallback: str = API_UNREACHABLE) -> str:

@@ -86,7 +86,10 @@ async def test_add_platform_link_rejects_manual_discord(gm_client: AsyncClient):
         json={"platform": "discord", "platform_user_id": "discord-999"},
     )
     assert resp.status_code == 403
-    assert "must be linked through the Discord bot" in resp.json()["detail"]
+    assert (
+        "Link your Discord account with the bot's /link command"
+        in resp.json()["detail"]
+    )
 
 
 async def test_add_platform_link_rejects_duplicate_platform_identity(

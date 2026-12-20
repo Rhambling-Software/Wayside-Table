@@ -29,7 +29,7 @@ const isInt = (v) => Number.isInteger(v);
 export function checkLedger(ledger) {
   if (!isObj(ledger)) throw new Refused("invalid", "The ledger change is malformed.");
   const rates = COIN_RATES[ledger.system];
-  if (!rates) throw new Refused("not_allowed", "That game system's coins are not supported.");
+  if (!rates) throw new Refused("not_allowed", "Quest Board doesn't support that game system's coins.");
   const out = { system: ledger.system, coins: null, loot: null };
   if (ledger.coins !== undefined) {
     if (!isObj(ledger.coins)) throw new Refused("invalid", "The coins are malformed.");

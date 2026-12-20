@@ -79,7 +79,7 @@ export function checkSystem5e(system) {
     else if (path === "traits.weaponProf.value") ok = codes(value, WEAPONS);
     else if (path === "traits.armorProf.value") ok = codes(value, ARMOR);
     else if (path === "attributes.spellcasting") ok = ABILITIES.includes(value);
-    else throw new Refused("not_allowed", "That part of an actor is not Quest Board's to write.");
+    else throw new Refused("not_allowed", "Quest Board can't write that part of an actor.");
     if (!ok) throw new Refused("invalid", "A value of the character is malformed.");
     patch[`system.${path}`] = value;
   }
@@ -101,7 +101,7 @@ const checkName = (n) => {
 export function checkItem5e(it) {
   if (!isObj(it)) throw new Refused("invalid", "An item is malformed.");
   if (typeof it.row !== "string" || it.row.length < 1 || it.row.length > 80) throw new Refused("invalid", "An item has no row.");
-  if (!SPEC_TYPES.includes(it.type)) throw new Refused("not_allowed", "That kind of item is not allowed.");
+  if (!SPEC_TYPES.includes(it.type)) throw new Refused("not_allowed", "That kind of item isn't allowed.");
   checkName(it.name);
   const compendium = checkRef(it.compendium);
   if (!compendium && it.lookup !== true) throw new Refused("invalid", "That item needs a compendium reference.");
@@ -111,7 +111,7 @@ export function checkItem5e(it) {
     for (const [k, v] of Object.entries(it.system)) {
       if (k === "quantity" && isInt(v) && v >= 0 && v <= 100000) overlay.quantity = v;
       else if ((k === "equipped" || k === "attuned") && typeof v === "boolean") overlay[k] = v;
-      else throw new Refused("not_allowed", "That part of an item is not Quest Board's to write.");
+      else throw new Refused("not_allowed", "Quest Board can't write that part of an item.");
     }
   }
   let spell = null;
@@ -513,9 +513,9 @@ export function createDnd5eApplier(deps) {
     const link = checkDoc(doc);
     const target = getActor(payload.document_id) ?? findByLink(link);
     if (!target) return create(id, { ...payload, document: { ...doc, type: "character" }, play_init: undefined });
-    if (target.type !== "character") throw new Refused("not_allowed", "That actor is not a character.");
+    if (target.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
     const ours = Boolean(qb(target));
-    if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "That actor was not made by Quest Board.");
+    if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
     const patch = { name: doc.name, ...checkSystem5e(doc.system) };
     if (!ours) patch[`flags.${FLAG_SCOPE}.link`] = link;
     await updateActor(target, patch);

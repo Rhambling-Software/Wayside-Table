@@ -137,7 +137,7 @@ async def test_a_cancellation_says_who_and_why(cog, channel):
     )
     embed = channel.send.call_args.kwargs["embed"]
     assert embed.title == "Cancelled: Session 14 · Dragon Fight"
-    assert embed.description.startswith("Dana cancelled Session 14")
+    assert embed.description.startswith("Dana canceled Session 14")
     assert "“Half of us are ill. Next week instead.”" in embed.description
     assert faces.tone_of(embed) == "muted"
 
@@ -189,7 +189,7 @@ async def test_handle_audio_deletion_pending_posts_embed(cog, channel):
     stamp = int(datetime(2026, 4, 1, 19, tzinfo=timezone.utc).timestamp())
     assert f"<t:{stamp}:F>" in embed.description
     # And how to stop it, since doing nothing is what loses the recording.
-    assert "put it back" in embed.description
+    assert "restore it" in embed.description
 
 
 async def test_handle_audio_deletion_pending_says_when_there_is_no_transcript(
@@ -375,7 +375,7 @@ async def test_a_reminder_says_where_and_who_is_in(cog, channel):
         )
     )
     embed = channel.send.call_args.kwargs["embed"]
-    assert embed.title == "In an hour: Session 14 · Weekly Game"
+    assert embed.title == "In 1 hour: Session 14 · Weekly Game"
     fields = {f.name: f.value for f in embed.fields}
     assert fields["Where"] == "<#123456789012345678>"
     assert fields["Who's in"] == "Priya, Marcus, Tomás · Ines maybe"
@@ -800,7 +800,7 @@ async def test_the_nudge_names_who_has_not_voted_and_jumps_to_the_poll(
     content = kwargs["content"]
     assert content.startswith("<@1234> <@5678> Voting on Session 14 is still open.")
     assert "[The poll](https://discord.com/channels/777/5151/4242)" in content
-    assert "1 other has not linked Discord: `/link`" in content
+    assert "1 other hasn't linked Discord: `/link`" in content
     assert "Wes" not in content
     assert "`/link`" in content
 
@@ -915,11 +915,11 @@ async def test_event_id_recorded_only_after_successful_handling(cog, channel):
     "hours, lead",
     [
         (0.5, "In 30 minutes"),
-        (1, "In an hour"),
+        (1, "In 1 hour"),
         (3, "In 3 hours"),
         (24, "Tomorrow"),
         (48, "In 2 days"),
-        (7 * 24, "In a week"),
+        (7 * 24, "In 1 week"),
         (10 * 24, "In 10 days"),
     ],
 )

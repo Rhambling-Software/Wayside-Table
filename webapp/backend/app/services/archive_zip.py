@@ -182,8 +182,7 @@ def too_slow_upload() -> HTTPException:
     return HTTPException(
         status_code=408,
         detail=(
-            "The upload was too slow to finish and was stopped. "
-            "Nothing was imported. Try again on a faster connection, or try again later."
+            "Quest Board stopped the upload because it was too slow. Nothing was imported. Try again on a faster connection, or later."
         ),
     )
 
@@ -338,7 +337,7 @@ def too_large(limit_bytes: int) -> HTTPException:
 def _unreadable_upload() -> HTTPException:
     return HTTPException(
         status_code=422,
-        detail="The upload could not be read. Choose the export's .zip file and try again.",
+        detail="Quest Board couldn't read the upload. Choose the export's .zip file and try again.",
     )
 
 
@@ -432,7 +431,7 @@ async def spool_upload(
         if not filename.lower().endswith(suffix):
             raise HTTPException(
                 status_code=422,
-                detail="Uploaded file must be a .zip archive.",
+                detail="That file isn't a .zip archive. Choose the export's .zip file.",
             )
         state.update(taking=True, found=True, filename=filename)
 
@@ -498,7 +497,7 @@ async def spool_upload(
         if not state["found"]:
             raise HTTPException(
                 status_code=422,
-                detail="No file was uploaded. Choose the export's .zip file.",
+                detail="You didn't upload a file. Choose the export's .zip file.",
             )
         await asyncio.to_thread(spool.flush)
     except MultipartParseError:

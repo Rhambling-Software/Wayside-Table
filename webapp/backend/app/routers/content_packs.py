@@ -416,7 +416,7 @@ async def _require_membership(
     if member is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not a member of this campaign",
+            detail="You aren't a member of this campaign. Ask its GM for an invite link.",
         )
 
 
@@ -484,7 +484,7 @@ async def _read_import_request(request: Request) -> _ImportRequest:
         except Exception:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="The request body is not valid JSON.",
+                detail="The request body isn't valid JSON.",
             )
         if not isinstance(body, dict):
             raise HTTPException(
@@ -544,7 +544,7 @@ async def _run_import(
         if payload.default_visibility not in ("members", "gm"):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="default_visibility must be 'members' or 'gm'.",
+                detail="The default_visibility must be “members” or “gm”.",
             )
         default_visibility = payload.default_visibility
 
@@ -553,7 +553,7 @@ async def _run_import(
         if not payload.url:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Send a file or a url.",
+                detail="Send a file or a URL.",
             )
         # Affirmation first: nothing is fetched on behalf of an unaffirmed
         # request, so the endpoint cannot be used as a blind URL fetcher.
@@ -610,7 +610,8 @@ async def _get_pack_or_404(db: AsyncSession, pack_id: uuid.UUID) -> ContentPack:
     pack = await db.get(ContentPack, pack_id)
     if pack is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Content pack not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that content pack. Check the link and try again.",
         )
     return pack
 
@@ -759,7 +760,7 @@ async def list_content_packs(
         elif not current_user.is_admin:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="campaign_id is required when listing campaign packs.",
+                detail="Send a campaign_id to list a campaign's packs.",
             )
     packs = list((await db.execute(stmt.order_by(ContentPack.name))).scalars().all())
     keys = await _system_keys(db, packs)
@@ -1063,7 +1064,8 @@ async def get_reference_entry(
     )
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Reference entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that reference entry. Check the link and try again.",
         )
     return ReferenceEntryResponse(**entry)
 
@@ -1102,7 +1104,8 @@ async def make_reference_entry_ours(
     )
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Reference entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that reference entry. Check the link and try again.",
         )
 
     from app.models.lore_entry import LoreEntry, LoreType
@@ -1159,7 +1162,7 @@ async def import_starter(
     if starter is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"There is no starter pack named {starter_key!r}.",
+            detail=f"There's no starter pack named {starter_key!r}.",
         )
     payload = await _read_import_request(request)
     payload.url = starter["url"]
@@ -1326,7 +1329,8 @@ async def admin_browse_entry(
     )
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Reference entry not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that reference entry. Check the link and try again.",
         )
     return ReferenceEntryResponse(**entry)
 
@@ -1417,7 +1421,7 @@ async def _campaign_pack_or_404(
     if pack is None or pack.scope != "campaign" or pack.campaign_id != campaign_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No such content pack in this campaign",
+            detail="This campaign has no such content pack.",
         )
     return pack
 

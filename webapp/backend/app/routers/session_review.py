@@ -110,8 +110,7 @@ async def put_pending_corrections(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "The summary is being regenerated — wait for that to finish "
-                "before correcting its events."
+                "Quest Board is regenerating the summary. Wait for it to finish, then correct its events."
             ),
         )
     try:
@@ -122,8 +121,7 @@ async def put_pending_corrections(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=(
-                "This session has no summarisation run, so there are no events "
-                "to correct."
+                "This session has no summarization run, so there are no events to correct."
             ),
         ) from exc
     except pending_corrections_service.StaleCorrectionsError as exc:
@@ -306,7 +304,7 @@ async def get_summary_version(
     if version is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="That version of the summary does not belong to this session.",
+            detail="That version of the summary doesn't belong to this session.",
         )
     newest = await summary_versions.showing(db, session.id)
     names = await text_versions.people(db, [version.created_by])
@@ -344,8 +342,7 @@ async def put_back_summary_version(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "The summary is being regenerated — wait for that to finish "
-                "before putting an earlier version back."
+                "Quest Board is regenerating the summary. Wait for it to finish, then restore an earlier version."
             ),
         )
     require_unmodified_since(
@@ -355,7 +352,7 @@ async def put_back_summary_version(
     if version is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="That version of the summary does not belong to this session.",
+            detail="That version of the summary doesn't belong to this session.",
         )
     if version.text == (session.summary or ""):
         # Already what the summary reads: no row, no audit, no follow-ups.
@@ -405,11 +402,9 @@ def _transcript_item(version, names: dict, *, showing: bool) -> dict:
 
 
 _TRANSCRIPT_VERSION_NOT_HERE = (
-    "That version of the transcript does not belong to this session."
+    "That version of the transcript doesn't belong to this session."
 )
-_TRANSCRIPT_BINNED = (
-    "The transcript is in the bin. Take it out of the bin to see its versions."
-)
+_TRANSCRIPT_BINNED = "The transcript is in the trash. Restore it to see its versions."
 
 
 def _refuse_if_transcript_binned(session: Session) -> None:
@@ -502,8 +497,7 @@ async def put_back_transcript_version(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "The recording is being processed — wait for that to finish "
-                "before putting an earlier transcript back."
+                "Quest Board is processing the recording. Wait for it to finish, then restore an earlier transcript."
             ),
         )
     require_unmodified_since(

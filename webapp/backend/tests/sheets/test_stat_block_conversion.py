@@ -613,7 +613,7 @@ async def test_fifty_blocks_rebuild_in_well_under_a_second_each(api, world, db):
 
 # ── A page save with stats is refused (lane 11 PR 13) ─────────────────────────
 
-SHEET_ONLY = {"detail": "Stats are edited on the sheet."}
+SHEET_ONLY = {"detail": "Edit stats on the sheet."}
 
 
 async def test_a_page_save_with_stats_is_a_422_and_changes_nothing(api, world, db):

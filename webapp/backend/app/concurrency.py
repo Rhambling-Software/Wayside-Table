@@ -61,7 +61,6 @@ def require_unmodified_since(
     raise HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail=(
-            f"This {what} was changed somewhere else since you opened it. "
-            "Reload to see the current version before saving."
+            f"Someone changed this {what} after you opened it. Reload to see the current version before you save."
         ),
     )

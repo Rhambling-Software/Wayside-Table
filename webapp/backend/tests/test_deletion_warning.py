@@ -309,7 +309,7 @@ async def test_a_binned_transcript_is_warned_about_once_and_to_the_gms_only(
     assert confirmed_session.audio_deletion_warned_at is None
     assert (
         await _sentence(db, rows[0], gm_user)
-        == "Session 12's transcript will be deleted soon"
+        == "Quest Board will delete Session 12's transcript soon"
     )
 
 
@@ -337,7 +337,7 @@ async def test_a_recording_and_a_transcript_due_together_are_one_warning(
     assert len(rows) == 1
     assert (
         await _sentence(db, rows[0], gm_user)
-        == "Session 12's recording and transcript will be deleted soon"
+        == "Quest Board will delete Session 12's recording and transcript soon"
     )
     await db.refresh(confirmed_session)
     assert confirmed_session.audio_deletion_warned_at is not None
@@ -358,7 +358,7 @@ async def test_a_recording_alone_still_reads_as_it_always_did(
     (row,) = await _warnings(db)
     assert (
         await _sentence(db, row, gm_user)
-        == "Session 12's recording will be deleted soon"
+        == "Quest Board will delete Session 12's recording soon"
     )
 
 

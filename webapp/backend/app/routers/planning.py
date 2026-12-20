@@ -29,7 +29,10 @@ router = APIRouter(tags=["planning"])
 
 
 def _pin_not_found() -> HTTPException:
-    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pin not found")
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Quest Board can't find that pin. Check the link and try again.",
+    )
 
 
 @router.get("/campaigns/{campaign_id}/planning", response_model=PlanningOut)
@@ -44,7 +47,8 @@ async def get_planning(
     campaign = await db.scalar(select(Campaign).where(Campaign.id == campaign_id))
     if campaign is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
     return await planning_service.planning_view(db, campaign)
 

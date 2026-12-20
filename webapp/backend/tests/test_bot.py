@@ -745,7 +745,7 @@ async def test_session_by_number_names_the_campaign_when_not_found(
 
     resp = await bot_client.get("/api/bot/guilds/guild-bynum-2/sessions/by-number/41")
     assert resp.status_code == 404
-    assert "There is no Session 41 in Test Campaign" in resp.json()["detail"]
+    assert "There's no Session 41 in Test Campaign" in resp.json()["detail"]
 
 
 async def test_session_by_number_is_ambiguous_across_two_campaigns(

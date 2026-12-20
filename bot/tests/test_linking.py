@@ -69,7 +69,7 @@ async def test_link_api_error_sends_dm_error(cog, bot, interaction):
     # Error DM sent instead of link DM.
     user.send.assert_called_once()
     dm_text = user.send.call_args.args[0]
-    assert "Could not reach" in dm_text
+    assert "couldn't reach" in dm_text
 
 
 async def test_link_dm_forbidden_sends_followup(cog, bot, interaction):
@@ -166,7 +166,7 @@ async def test_unlink_api_error_sends_ephemeral_error(cog, bot, interaction):
     bot.api.delete_platform_link.side_effect = Exception("API error")
     await cog.unlink(interaction)
     assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
-    assert "Could not reach" in interaction.followup.send.call_args.args[0]
+    assert "couldn't reach" in interaction.followup.send.call_args.args[0]
 
 
 async def test_unlink_defers_first(cog, bot, interaction):

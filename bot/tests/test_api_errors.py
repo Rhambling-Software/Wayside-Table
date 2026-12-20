@@ -45,7 +45,7 @@ def client(http):
 
 async def test_error_response_raises_with_the_backend_detail(client, http):
     http.post.return_value = _resp(
-        503, {"detail": "LLM endpoint not configured. Set it in Admin → Bot Settings."}
+        503, {"detail": "No LLM endpoint is set. An admin sets one in Admin → Bot Settings."}
     )
 
     with pytest.raises(QuestBoardApiError) as excinfo:
@@ -112,12 +112,12 @@ def test_the_guard_names_the_type_that_was_raised():
 
 
 def test_a_4xx_detail_is_shown_verbatim():
-    exc = QuestBoardApiError(_resp(404), "Session not found")
-    assert user_message_for(exc) == "Session not found"
+    exc = QuestBoardApiError(_resp(404), "Quest Board can't find that session. Check the link and try again.")
+    assert user_message_for(exc) == "Quest Board can't find that session. Check the link and try again."
 
 
 def test_the_llm_not_configured_503_is_shown_verbatim():
-    detail = "LLM endpoint not configured. Set it in Admin → Bot Settings."
+    detail = "No LLM endpoint is set. An admin sets one in Admin → Bot Settings."
     exc = QuestBoardApiError(_resp(503), detail)
     assert user_message_for(exc) == detail
 

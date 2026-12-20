@@ -30,8 +30,7 @@ async def update_user(
             raise HTTPException(
                 status_code=500,
                 detail=(
-                    "Your name couldn't be changed everywhere, so nothing was "
-                    "changed. Try again."
+                    "Quest Board couldn't change your name everywhere, so it changed nothing. Try again."
                 ),
             ) from None
     await db.commit()

@@ -195,7 +195,8 @@ async def _notice_or_404(db: AsyncSession, notice_id: uuid.UUID) -> ContentNotic
     notice = await notice_service.get_notice(db, notice_id)
     if notice is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Notice not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that notice. Check the link and try again.",
         )
     return notice
 
@@ -319,7 +320,7 @@ async def list_notices(
     if status_filter is not None and status_filter not in NOTICE_STATUSES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"status must be one of: {', '.join(NOTICE_STATUSES)}.",
+            detail=f"The status must be one of: {', '.join(NOTICE_STATUSES)}.",
         )
     notices = await notice_service.list_notices(db, status=status_filter, limit=limit)
     return [_notice_response(notice) for notice in notices]
@@ -365,7 +366,7 @@ async def update_notice(
         if body.status not in NOTICE_STATUSES:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"status must be one of: {', '.join(NOTICE_STATUSES)}.",
+                detail=f"The status must be one of: {', '.join(NOTICE_STATUSES)}.",
             )
         changes["status"] = body.status
     if "notes" in sent:
@@ -382,7 +383,7 @@ async def update_notice(
             if reviewer is None:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="There is no user with that id.",
+                    detail="There's no user with that ID.",
                 )
         changes["reviewer_id"] = body.reviewer_id
 

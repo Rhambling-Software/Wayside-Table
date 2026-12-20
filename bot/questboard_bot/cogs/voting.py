@@ -96,9 +96,7 @@ _TRACKED_EMOJIS: frozenset[str] = frozenset(
 # fallback. Distinct from a backend failure because the remedy is different:
 # nothing will make this poll work again.
 _LOST_MAPPING_MSG = (
-    "that reaction couldn't be matched to a poll in Quest Board, so **it wasn't "
-    "recorded**. The poll is probably old enough that Quest Board has stopped "
-    "tracking it, or the bot restarted since it was posted. Ask your GM to "
+    "Quest Board couldn't match that reaction to a poll, so **it didn't record it**. The poll is probably old enough that Quest Board has stopped tracking it, or the bot restarted after it posted the poll. Ask your GM to "
     "re-post it, or vote in Quest Board directly."
 )
 
@@ -107,8 +105,7 @@ _LOST_MAPPING_MSG = (
 # account is not linked. Wording from #392, which introduced it; it now goes
 # straight to the channel rather than being tried as a DM first (#371).
 _LINK_PROMPT = (
-    "Your reaction was noted, but your Discord account isn't linked to "
-    "Quest Board, so your vote wasn't recorded.\n\n"
+    "I saw your reaction, but your Discord account isn't linked to Quest Board, so Quest Board didn't record your vote.\n\n"
     "Run `/link` in the server to connect your accounts."
 )
 
@@ -288,8 +285,7 @@ class VotingCog(commands.Cog, name="Voting"):
             )
             await self._notify_failure(
                 payload,
-                "Quest Board couldn't record your RSVP, so **it wasn't saved**. "
-                "Try again in a minute, or set it in Quest Board.",
+                "Quest Board couldn't record your RSVP. Try again in a minute, or set it in Quest Board.",
             )
             return
 
@@ -309,12 +305,12 @@ class VotingCog(commands.Cog, name="Voting"):
         await self._clear_other_attendance_reactions(payload, emoji_str)
 
         if emoji_str == _ATTEND_MAYBE:
-            await self._ack_success(payload, "noted — you **might** make it.")
+            await self._ack_success(payload, "noted: you **might** make it.")
         else:
             await self._ack_success(
                 payload,
                 "you're marked as **coming**." if attended
-                else "noted — you **can't make it**.",
+                else "noted: you **can't make it**.",
             )
 
     async def _clear_other_attendance_reactions(
@@ -421,9 +417,7 @@ class VotingCog(commands.Cog, name="Voting"):
             # knowing a vote was missing.
             await self._notify_failure(
                 payload,
-                f"Quest Board couldn't record your vote for **{option}**, so **it "
-                "wasn't counted**. Try reacting again in a minute, or vote in "
-                "Quest Board before voting closes.",
+                f"Quest Board couldn't record your vote for **{option}**. Try reacting again in a minute, or vote in Quest Board before voting closes.",
             )
             return
 
@@ -480,8 +474,7 @@ class VotingCog(commands.Cog, name="Voting"):
                 )
                 await self._notify_failure(
                     payload,
-                    "Quest Board couldn't record your feedback on that summary, "
-                    "so **it wasn't saved**. Try reacting again in a minute.",
+                    "Quest Board couldn't record your feedback on that summary. Try reacting again in a minute.",
                 )
         else:
             # Remove feedback regardless of which emoji was un-reacted.
@@ -503,8 +496,7 @@ class VotingCog(commands.Cog, name="Voting"):
                 )
                 await self._notify_failure(
                     payload,
-                    "Quest Board couldn't withdraw your feedback on that summary, "
-                    "so **it is still recorded**. Try again in a minute.",
+                    "Quest Board couldn't withdraw your feedback on that summary, so **it's still recorded**. Try again in a minute.",
                 )
 
     async def _ack(

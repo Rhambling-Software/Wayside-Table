@@ -927,7 +927,7 @@ async def test_the_bell_carries_the_number(
 
     row = page["items"][0]
     assert row["session_number"] == 14
-    assert row["what"].startswith("Session 14 is on: ")
+    assert row["what"].startswith("Session 14 is confirmed: ")
 
 
 async def test_the_bot_is_told_the_number_too(

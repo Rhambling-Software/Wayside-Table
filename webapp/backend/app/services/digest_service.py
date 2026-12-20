@@ -75,7 +75,7 @@ UNSUBSCRIBE_TEXT = (
 WHY = "Sent by Quest Board because you asked for a weekly digest."
 
 _RSVP_WORDS = {
-    "yes": "you are in",
+    "yes": "you're in",
     "maybe": "you said maybe",
     "no": "you can't make it",
     None: "you haven't answered",
@@ -304,7 +304,7 @@ def build_digest_email(content: DigestContent, user: User) -> tuple[str, str, st
         rows = []
         for item in content.upcoming:
             when = reader_time.format_in_zone(item.when, zone) if item.when else ""
-            rows.append(line(item, f" — {when}, {_RSVP_WORDS[item.rsvp]}"))
+            rows.append(line(item, f": {when}, {_RSVP_WORDS[item.rsvp]}"))
         sections.append((H_UPCOMING, rows))
     if content.played:
         sections.append((H_PLAYED, [line(item, "") for item in content.played]))

@@ -421,7 +421,10 @@ async def test_marking_somebody_elses_row_read_is_a_404(
     )
     response = await player_client.post(f"{BELL}/{notification.id}/read")
     assert response.status_code == 404
-    assert response.json()["detail"] == "Notification not found"
+    assert (
+        response.json()["detail"]
+        == "Quest Board can't find that notification. Check the link and try again."
+    )
 
 
 async def test_read_all_says_how_many_it_marked(
@@ -771,9 +774,9 @@ async def test_every_kind_renders_a_sentence(
         sentences["session_scheduled"]
         == "A new session: Session 14 · The Amberwake Council"
     )
-    assert sentences["session_confirmed"].startswith("Session 14 is on: ")
-    assert sentences["session_cancelled"] == "Session 14 is cancelled"
-    assert sentences["vote_opened"] == "A time vote opened for Session 14 — 3 options"
+    assert sentences["session_confirmed"].startswith("Session 14 is confirmed: ")
+    assert sentences["session_cancelled"] == "Session 14 is canceled"
+    assert sentences["vote_opened"] == "A time vote opened for Session 14: 3 options"
     assert sentences["rsvp_requested"].startswith("Are you in? Session 14, ")
     assert sentences["transcript_ready"] == "A transcript to review · Session 14"
     # Straight to the GM's Review tab, where approving is done (SESS-4, #730),
@@ -781,7 +784,7 @@ async def test_every_kind_renders_a_sentence(
     assert hrefs["transcript_ready"] == f"/sessions/{session.id}/review"
     assert hrefs["summary_ready"] == f"/sessions/{session.id}"
     assert sentences["transcript_failed"] == (
-        "A recording could not be transcribed · Session 14"
+        "Quest Board couldn't transcribe a recording · Session 14"
     )
     # Try again lives on the Review tab (#730, lane 4).
     assert hrefs["transcript_failed"] == f"/sessions/{session.id}/review"
@@ -844,11 +847,17 @@ async def test_the_sentence_is_in_the_readers_own_time(
 
     gm_user.timezone = "America/New_York"
     rendered = await notification_service.render(db, notification, gm_user)
-    assert rendered.what == f"Session {session.number} is on: Mon 21 Sep, 3:00 PM"
+    assert (
+        rendered.what
+        == f"Session {session.number} is confirmed: Mon 21 Sep, 3:00 PM EDT"
+    )
 
     gm_user.timezone = "Europe/London"
     rendered = await notification_service.render(db, notification, gm_user)
-    assert rendered.what == f"Session {session.number} is on: Mon 21 Sep, 8:00 PM"
+    assert (
+        rendered.what
+        == f"Session {session.number} is confirmed: Mon 21 Sep, 8:00 PM BST"
+    )
 
 
 # ── Settings ──────────────────────────────────────────────────────────────────
@@ -1132,7 +1141,7 @@ async def test_a_category_that_does_not_exist_is_refused(player_client: AsyncCli
         SETTINGS, json={"grid": {"gossip": {"email": False}}}
     )
     assert response.status_code == 400
-    assert "not a notification category" in response.json()["detail"]
+    assert "isn't a notification category" in response.json()["detail"]
 
 
 async def test_the_old_profile_toggle_writes_the_new_grid_row(
@@ -1264,7 +1273,9 @@ async def test_an_enabled_email_channel_sends_one_short_line_and_a_link(
     assert len(sent) == 1
     assert sent[0]["to_address"] == player_user.email
     # The bell's sentence, so the session by its number (#760).
-    assert sent[0]["line"].startswith(f"Session {confirmed_session.number} is on")
+    assert sent[0]["line"].startswith(
+        f"Session {confirmed_session.number} is confirmed"
+    )
     assert sent[0]["url"].endswith(f"/sessions/{confirmed_session.id}")
     # Nothing of the session's content rides along.
     assert "summary" not in sent[0]["line"].lower()

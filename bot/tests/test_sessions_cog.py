@@ -540,7 +540,7 @@ async def test_next_names_the_missing_campaign_binding(cog, bot, interaction):
     await cog.next_session(interaction)
 
     msg = interaction.followup.send.call_args.args[0]
-    assert "not connected to a Quest Board campaign" in msg
+    assert "isn't connected to a Quest Board campaign" in msg
     assert "Settings → Discord" in msg
 
 
@@ -551,7 +551,7 @@ async def test_quests_names_the_missing_campaign_binding(cog, bot, interaction):
     await cog.quests(interaction)
 
     msg = interaction.followup.send.call_args.args[0]
-    assert "not connected to a Quest Board campaign" in msg
+    assert "isn't connected to a Quest Board campaign" in msg
 
 
 async def test_history_names_the_missing_campaign_binding(cog, bot, interaction):
@@ -561,7 +561,7 @@ async def test_history_names_the_missing_campaign_binding(cog, bot, interaction)
     await cog.history(interaction)
 
     msg = interaction.followup.send.call_args.args[0]
-    assert "not connected to a Quest Board campaign" in msg
+    assert "isn't connected to a Quest Board campaign" in msg
 
 
 async def test_a_linked_campaign_still_says_nothing_is_scheduled(cog, bot, interaction):
@@ -598,7 +598,7 @@ async def test_the_binding_check_is_skipped_on_the_happy_path(
 
 
 async def test_ask_surfaces_the_llm_not_configured_detail(cog, bot, interaction):
-    detail = "LLM endpoint not configured. Set it in Admin → Bot Settings."
+    detail = "No LLM endpoint is set. An admin sets one in Admin → Bot Settings."
     bot.api.ask_question.side_effect = _api_error(503, detail)
 
     await cog.ask(interaction, "What happened?")
@@ -607,11 +607,11 @@ async def test_ask_surfaces_the_llm_not_configured_detail(cog, bot, interaction)
 
 
 async def test_recap_surfaces_a_404_detail(cog, bot, interaction):
-    bot.api.get_session_summary.side_effect = _api_error(404, "Session not found")
+    bot.api.get_session_summary.side_effect = _api_error(404, "Quest Board can't find that session. Check the link and try again.")
 
     await cog.recap(interaction, session_id=str(uuid.uuid4()))
 
-    assert interaction.followup.send.call_args.args[0] == "Session not found"
+    assert interaction.followup.send.call_args.args[0] == "Quest Board can't find that session. Check the link and try again."
 
 
 async def test_a_500_stays_generic(cog, bot, interaction):
@@ -676,7 +676,7 @@ async def test_history_lists_sessions_by_number(cog, bot, interaction):
     )
     await cog.history(interaction)
     embed = interaction.followup.send.call_args.kwargs.get("embed")
-    assert embed.title == "The last ten sessions"
+    assert embed.title == "The last 10 sessions"
     assert "13 · The Drowned Halls" in embed.description
 
 

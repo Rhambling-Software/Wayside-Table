@@ -51,8 +51,7 @@ _COLOR_QUEST = 0xE67E22     # Orange — quest log
 # and gives the GM nothing to act on. Naming the exact field and quoting the
 # guild's own id makes the fix a copy-paste.
 NO_CAMPAIGN_LINKED = (
-    "This server is not connected to a Quest Board campaign. A GM connects it "
-    "in the campaign's Settings → Discord."
+    "This server isn't connected to a Quest Board campaign. A GM connects it in the campaign's Settings → Discord."
 )
 
 
@@ -152,7 +151,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         """Post an embed showing the next confirmed session with a countdown."""
         if interaction.guild is None:
             await interaction.response.send_message(
-                "This command must be used in a server.", ephemeral=True
+                "Use this command in a server.", ephemeral=True
             )
             return
 
@@ -192,7 +191,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         if session.number is not None:
             title = f"Next: Session {session.number} · {session.campaign_name}"
         else:
-            title = f"Next: {session.title or 'Untitled Session'}"
+            title = f"Next: {session.title or 'Untitled session'}"
         footer = session.campaign_name
         if session.game_system:
             footer += f" • {session.game_system}"
@@ -230,7 +229,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         """Post an embed listing the campaign's active, player-visible quests."""
         if interaction.guild is None:
             await interaction.response.send_message(
-                "This command must be used in a server.", ephemeral=True
+                "Use this command in a server.", ephemeral=True
             )
             return
 
@@ -256,13 +255,13 @@ class SessionsCog(commands.Cog, name="Sessions"):
         if not quests:
             notice = await campaign_setup_notice(self.bot, interaction.guild)
             await interaction.followup.send(
-                notice or "📜 No active quests are posted for this server right now.",
+                notice or "📜 This server has no active quests.",
                 ephemeral=True,
             )
             return
 
         embed = discord.Embed(
-            title="📜 Active Quests",
+            title="📜 Active quests",
             color=_COLOR_QUEST,
         )
         # Discord caps an embed at 25 fields; keep headroom and note any overflow.
@@ -289,7 +288,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
     )
     @app_commands.describe(
         number="The session's number, e.g. 13 (shown by /history).",
-        session_id="Quest Board session ID (UUID from the session page URL) — for an older link.",
+        session_id="The Quest Board session ID, for an older link: the UUID in the session page's URL.",
         campaign="Which campaign, if this server has more than one (autocomplete).",
     )
     @app_commands.autocomplete(campaign=campaign_autocomplete)
@@ -321,7 +320,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 session_uuid = uuid.UUID(session_id)
             except ValueError:
                 await interaction.response.send_message(
-                    f"`{session_id}` is not a valid session ID. "
+                    f"`{session_id}` isn't a valid session ID. "
                     "Copy the UUID from the Quest Board session page.",
                     ephemeral=True,
                 )
@@ -335,7 +334,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
             else:
                 if interaction.guild is None:
                     await interaction.followup.send(
-                        "This command must be used in a server, or with a session ID.",
+                        "Use this command in a server, or give a session ID.",
                         ephemeral=True,
                     )
                     return
@@ -350,8 +349,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 )
         except AmbiguousCampaignError:
             await interaction.followup.send(
-                f"Which campaign? `/recap {number} campaign:` — it fills in as "
-                "you type.",
+                f"Which campaign? Use `/recap {number} campaign:`. It fills in as you type.",
                 ephemeral=True,
             )
             return
@@ -363,8 +361,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
             await interaction.followup.send(
                 user_message_for(
                     exc,
-                    "Could not fetch that session. "
-                    "Check the session ID and try again.",
+                    "I couldn't get that session. Check the session ID and try again.",
                 ),
                 ephemeral=True,
             )
@@ -378,8 +375,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         if not has_summary and not has_notes and awaiting_approval:
             await interaction.followup.send(
-                "This session's summary is waiting for the GM's approval. "
-                "It will be available once it's approved.",
+                "This session's summary is waiting for the GM's approval.",
                 ephemeral=True,
             )
             return
@@ -394,7 +390,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         # "Session 13 · The Drowned Halls" (EX-004, D86) — the number leads,
         # the same convention as every other post since lane 10's one shape.
-        title = session.title or "Untitled Session"
+        title = session.title or "Untitled session"
         if session.number is not None:
             title = f"Session {session.number} · {title}"
         embed = discord.Embed(title=title, color=_COLOR_SESSION)
@@ -455,7 +451,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         """
         if interaction.guild is None:
             await interaction.response.send_message(
-                "This command must be used in a server.", ephemeral=True
+                "Use this command in a server.", ephemeral=True
             )
             return
 
@@ -475,8 +471,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
             await interaction.followup.send(
                 user_message_for(
                     exc,
-                    "Could not fetch session history. "
-                    "Try again in a moment.",
+                    "I couldn't get the session history. Try again in a minute.",
                 ),
                 ephemeral=True,
             )
@@ -485,7 +480,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         if not sessions:
             notice = await campaign_setup_notice(self.bot, interaction.guild)
             await interaction.followup.send(
-                notice or "No completed sessions found for this server yet.",
+                notice or "This server has no played sessions yet.",
                 ephemeral=True,
             )
             return
@@ -493,7 +488,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         # "13 · The Drowned Halls · 8 Sep" (EX-005): numbered, for /recap.
         lines = []
         for s in sessions:
-            title = s.title or "Untitled Session"
+            title = s.title or "Untitled session"
             if s.confirmed_time:
                 dt = s.confirmed_time
                 if dt.tzinfo is None:
@@ -509,7 +504,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
             lines.append(f"… and {more} more")
 
         embed = discord.Embed(
-            title="The last ten sessions",
+            title="The last 10 sessions",
             description="\n".join(lines),
             color=_COLOR_NOTE,
         )
@@ -523,7 +518,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
     )
     @app_commands.describe(
         text="The note to save.",
-        session_id="Session ID to attach the note to (optional — defaults to the next session).",
+        session_id="The session ID to attach the note to. Leave it out to use the next session.",
     )
     async def note(
         self,
@@ -539,7 +534,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         """
         if interaction.guild is None:
             await interaction.response.send_message(
-                "This command must be used in a server.", ephemeral=True
+                "Use this command in a server.", ephemeral=True
             )
             return
 
@@ -561,8 +556,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         if link is None:
             await interaction.followup.send(
-                "Your Discord account is not linked to Quest Board, so "
-                "there is nowhere to save a note. Run `/link` first.",
+                "Your Discord account isn't linked to Quest Board, so there's nowhere to save a note. Run `/link` first.",
                 ephemeral=True,
             )
             return
@@ -576,7 +570,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 resolved_session_id = uuid.UUID(session_id)
             except ValueError:
                 await interaction.followup.send(
-                    f"`{session_id}` is not a valid session ID.",
+                    f"`{session_id}` isn't a valid session ID.",
                     ephemeral=True,
                 )
                 return
@@ -594,8 +588,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 await interaction.followup.send(
                     user_message_for(
                         exc,
-                        "Could not fetch the next session. "
-                        "Try again shortly, or provide a session ID.",
+                        "I couldn't get the next session. Try again in a few minutes, or give a session ID.",
                     ),
                     ephemeral=True,
                 )
@@ -613,7 +606,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
             session_label = (
                 f"Session {next_session.number}"
                 if next_session.number is not None
-                else f"*{next_session.title or 'Untitled Session'}*"
+                else f"*{next_session.title or 'Untitled session'}*"
             )
 
         # Save the note.
@@ -629,7 +622,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
             await interaction.followup.send(
                 user_message_for(
                     exc,
-                    "Could not save the note. Try again in a moment.",
+                    "I couldn't save the note. Try again in a minute.",
                 ),
                 ephemeral=True,
             )
@@ -670,7 +663,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         """
         if interaction.guild is None:
             await interaction.response.send_message(
-                "This command must be used in a server.", ephemeral=True
+                "Use this command in a server.", ephemeral=True
             )
             return
 
@@ -712,18 +705,14 @@ class SessionsCog(commands.Cog, name="Sessions"):
             # nothing the bot may answer from.
             await interaction.followup.send(
                 "This campaign's session summaries are waiting for the GM's "
-                "approval. I can answer questions about a session once its "
-                "summary has been approved in Quest Board.",
+                "approval. I can answer questions about a session once the GM approves its summary in Quest Board.",
                 ephemeral=True,
             )
             return
 
         if reason == "no_transcripts" or not answer.strip():
             await interaction.followup.send(
-                "No session recordings have been summarised, "
-                "so there is nothing to search.\n"
-                "Record a session with `/record start`, and I can answer "
-                "questions about it once it is transcribed.",
+                "Quest Board hasn't summarized any session recordings yet, so there's nothing to search.\nRecord a session with `/record start`, and I can answer questions about it once Quest Board transcribes it.",
                 ephemeral=True,
             )
             return
@@ -737,8 +726,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         # 4096-character description limit.
         if truncated:
             description = answer[:3900].rstrip() + (
-                "\n\n⚠️ *This answer was cut off at the model's output limit. "
-                "Ask something narrower to see the rest.*"
+                "\n\n⚠️ *The model reached its output limit, so this answer is cut off. Ask something narrower to see the rest.*"
             )
         else:
             description = answer[:4000]

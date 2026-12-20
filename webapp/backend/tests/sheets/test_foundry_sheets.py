@@ -420,7 +420,10 @@ async def test_use_foundrys_character_previews_then_makes_a_foundry_version(
         url(world, character, "choose"),
         json={"choice": "foundry", "confirm": True, "expected_version": version + 1},
     )
-    assert again.status_code == 409 and "made already" in again.json()["detail"]
+    assert (
+        again.status_code == 409
+        and "already made that choice" in again.json()["detail"]
+    )
 
 
 async def test_use_quest_boards_sheet_queues_an_adopting_update(api, world, db, redis):

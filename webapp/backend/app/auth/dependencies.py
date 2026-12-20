@@ -34,14 +34,14 @@ async def get_current_user(
     if not cookie_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
+            detail="Sign in to Quest Board to continue.",
         )
 
     user_id = await get_session(cookie_token)
     if not user_id:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session expired or invalid",
+            detail="Your sign-in has expired. Sign in again.",
         )
 
     result = await db.execute(select(User).where(User.id == uuid.UUID(user_id)))
@@ -49,7 +49,7 @@ async def get_current_user(
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found",
+            detail="Quest Board can't find that person. Check the link and try again.",
         )
     # Inject user_id into log context so all downstream log records include it.
     user_id_ctx.set(str(user.id))
@@ -92,7 +92,8 @@ async def _reject_if_trashed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
     )
     if deleted_at is not None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that campaign. Check the link and try again.",
         )
 
 
@@ -112,7 +113,7 @@ async def require_campaign_member(
     if result.scalar_one_or_none() is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not a member of this campaign",
+            detail="You aren't a member of this campaign. Ask its GM for an invite link.",
         )
     return current_user
 
@@ -134,7 +135,7 @@ async def require_gm(
     if result.scalar_one_or_none() is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="GM role required for this campaign",
+            detail="Only a GM of this campaign can do this.",
         )
     return current_user
 
@@ -166,7 +167,7 @@ async def require_owner(
     if not is_campaign_owner(campaign, current_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the campaign's owner can do this",
+            detail="Only the campaign's owner can do this.",
         )
     return current_user
 
@@ -187,7 +188,7 @@ async def require_owner_or_admin(
     if not (current_user.is_admin or is_campaign_owner(campaign, current_user)):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the campaign's owner or an instance admin can do this",
+            detail="Only the campaign's owner or an instance admin can do this.",
         )
     return current_user
 
@@ -214,7 +215,7 @@ async def require_membership_manager(
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only this campaign's GM or owner can manage who joins",
+            detail="Only this campaign's GM or owner can manage who joins.",
         )
     return campaign
 
@@ -230,7 +231,7 @@ async def require_admin(
     if not current_user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin role required",
+            detail="Only an admin can do this.",
         )
     return current_user
 
@@ -248,7 +249,8 @@ async def get_session_for_member(
     session = await session_service.get_session(db, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     await _reject_if_trashed(db, session.campaign_id)
     member = await db.scalar(
@@ -260,7 +262,7 @@ async def get_session_for_member(
     if not member:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not a member of this campaign",
+            detail="You aren't a member of this campaign. Ask its GM for an invite link.",
         )
     return session
 
@@ -277,7 +279,7 @@ async def require_bot_auth(
         logger.warning("bot_auth_failed", extra={"reason": "invalid_key"})
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid bot API key",
+            detail="The bot's API key doesn't match. Set the same BOT_API_KEY for the bot and the backend.",
         )
 
 
@@ -290,7 +292,8 @@ async def get_session_for_gm(
     session = await session_service.get_session(db, session_id)
     if session is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that session. Check the link and try again.",
         )
     await _reject_if_trashed(db, session.campaign_id)
     member = await db.scalar(
@@ -303,6 +306,6 @@ async def get_session_for_gm(
     if not member:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="GM role required for this campaign",
+            detail="Only a GM of this campaign can do this.",
         )
     return session

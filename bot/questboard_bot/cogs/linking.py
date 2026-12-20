@@ -54,11 +54,10 @@ LINKED_MESSAGE = (
     "Your reactions on session messages now count as votes."
 )
 EXPIRED_MESSAGE = (
-    "The link expired before it was used. Run `/link` again."
+    "The link expired before you used it. Run `/link` again."
 )
 CONFLICT_MESSAGE = (
-    "This Discord account is **already linked to a different Quest Board "
-    "account**, so it could not be linked to this one.\n\n"
+    "This Discord account is **already linked to a different Quest Board account**, so I couldn't link it to this one.\n\n"
     "To move it: sign in to Quest Board as that other account, run `/unlink` "
     "here in Discord, then run `/link` again."
 )
@@ -82,7 +81,7 @@ class LinkingCog(commands.Cog, name="Linking"):
         """Generate a one-time link token and guide the user through linking."""
         # Acknowledge immediately — the DM send may take a moment.
         await interaction.response.send_message(
-            "Check your DMs for a Quest Board link!", ephemeral=True
+            "Check your DMs for a Quest Board link.", ephemeral=True
         )
 
         user = interaction.user
@@ -95,7 +94,7 @@ class LinkingCog(commands.Cog, name="Linking"):
             log.warning("Failed to register linking token for user %s: %s", user.id, exc)
             try:
                 await user.send(
-                    "⚠️ Could not reach Quest Board right now. Please try `/link` again later."
+                    "⚠️ I couldn't reach Quest Board. Try `/link` again in a few minutes."
                 )
             except discord.Forbidden:
                 pass
@@ -241,7 +240,7 @@ class LinkingCog(commands.Cog, name="Linking"):
         except Exception as exc:
             log.warning("Failed to unlink user %s: %s", interaction.user.id, exc)
             await interaction.followup.send(
-                "⚠️ Could not reach Quest Board right now. Please try again later.",
+                "⚠️ I couldn't reach Quest Board. Try again in a few minutes.",
                 ephemeral=True,
             )
             return
@@ -249,7 +248,7 @@ class LinkingCog(commands.Cog, name="Linking"):
         if removed:
             log.info("Discord user %s unlinked from Quest Board.", interaction.user.id)
             await interaction.followup.send(
-                "✅ Your Discord account has been unlinked from Quest Board.",
+                "✅ I unlinked your Discord account from Quest Board.",
                 ephemeral=True,
             )
         else:

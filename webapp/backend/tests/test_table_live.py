@@ -1076,7 +1076,9 @@ async def test_discords_record_start_cannot_reach_another_servers_session(
     )
 
     assert resp.status_code == 404
-    assert resp.json() == {"detail": "Session not found"}
+    assert resp.json() == {
+        "detail": "Quest Board can't find that session. Check the link and try again."
+    }
     assert (await _fresh(db, confirmed_session)).status == SessionStatus.confirmed
 
 

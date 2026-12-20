@@ -110,7 +110,7 @@ def session_name(extra: dict) -> str:
     if isinstance(number, int) and not isinstance(number, bool) and number > 0:
         return f"Session {number}"
     title = str(extra.get("title") or "").strip()
-    if title and title != "Untitled Session":
+    if title and title.lower() != "untitled session":
         return title
     return "the session"
 
@@ -153,7 +153,7 @@ def title_after(extra: dict, reserve: int = 0) -> str:
     if not (isinstance(number, int) and not isinstance(number, bool) and number > 0):
         return ""
     title = one_line(extra.get("title"))
-    if not title or title in ("Untitled Session", f"Session {number}"):
+    if not title or title.lower() == "untitled session" or title == f"Session {number}":
         return ""
     room = _TITLE_MAX - reserve - len(SEP)
     if room < 2:
@@ -481,8 +481,7 @@ def link_in(embed: discord.Embed) -> str | None:
 # ── A session, from proposed to played ────────────────────────────────────────
 
 POLL_FOOTER = (
-    "React with every time that works. Taking a reaction off means that time "
-    "does not. Maybe? Answer in Quest Board."
+    "React with every time that works. Taking a reaction off means that time doesn't. Maybe? Answer in Quest Board."
 )
 
 
@@ -561,7 +560,7 @@ def closed_poll(embed: discord.Embed, extra: dict) -> discord.Embed:
         if decided
         else "Voting has closed."
     )
-    description += " Reactions here are no longer counted."
+    description += " Quest Board no longer counts reactions here."
     # Every option stays, including on a poll posted before this shape (its
     # fields were named "🇦 Option A"); only the old instructions, the old
     # link and the link line go, and the link is added back once below.
@@ -598,7 +597,7 @@ def time_added(extra: dict, emoji: str, slot_time) -> discord.Embed:
     )
 
 
-CONFIRMED_FOOTER = "React ✅ if you are in, ❌ if you are not, ❔ if you might."
+CONFIRMED_FOOTER = "React ✅ if you're in, ❌ if you're not, ❔ if you might."
 
 
 def confirmed(extra: dict) -> discord.Embed:
@@ -635,14 +634,14 @@ def reminder_lead(hours_until) -> str:
         minutes = max(1, round(hours * 60))
         return f"In {minutes} minute{'s' if minutes != 1 else ''}"
     if hours < 1.5:
-        return "In an hour"
+        return "In 1 hour"
     if hours < 23.5:
         return f"In {round(hours)} hours"
     days = hours / 24
     if days < 1.5:
         return "Tomorrow"
     if 6.5 <= days < 7.5:
-        return "In a week"
+        return "In 1 week"
     return f"In {round(days)} days"
 
 
@@ -719,10 +718,9 @@ def vote_nudge(extra: dict, poll_url: str | None = None, *, max_mentions: int = 
         line += f" [{label}]({target})"
     text = f"{mentions} {line}" if mentions else line
     if unlinked:
-        who = "1 other has" if unlinked == 1 else f"{unlinked} others have"
+        who = "1 other hasn't" if unlinked == 1 else f"{unlinked} others haven't"
         text += (
-            f"\n{who} not linked Discord: `/link` connects your account, so your "
-            "reactions count."
+            f"\n{who} linked Discord: `/link` connects your account, so your reactions count."
         )
     return text[:2000]
 
@@ -769,14 +767,13 @@ def rsvp_nudge(extra: dict) -> str:
     unlinked = _unlinked_count(extra.get("unlinked_count"))
     if unlinked:
         if unlinked == 1:
-            who = "1 other has"
+            who = "1 other hasn't"
         elif unlinked > _UNLINKED_CAP:
-            who = f"{_UNLINKED_CAP}+ others have"
+            who = f"{_UNLINKED_CAP}+ others haven't"
         else:
-            who = f"{unlinked} others have"
+            who = f"{unlinked} others haven't"
         text += (
-            f"\n{who} not linked Discord: `/link` connects your account, so your "
-            "reactions count."
+            f"\n{who} linked Discord: `/link` connects your account, so your reactions count."
         )
     return text
 
@@ -787,7 +784,7 @@ def cancelled(extra: dict) -> discord.Embed:
     who = plain_name(extra["cancelled_by"]) if str(extra.get("cancelled_by") or "").strip() else ""
     reason = one_line(extra.get("reason"))
     stamp = when(extra.get("confirmed_time"), zone=extra.get("timezone"))
-    sentence = f"{who} cancelled {name}" if who else f"{_cap(name)} is cancelled"
+    sentence = f"{who} canceled {name}" if who else f"{_cap(name)} is canceled"
     if stamp:
         sentence += f", planned for {stamp}"
     sentence += f": “{reason}”" if reason else "."
@@ -848,7 +845,7 @@ def stars_wishes(ask) -> tuple[str | None, str | None]:
     if not home:
         return None, None
     who = f" for {plain_name(ask['gm_name'])}" if ask.get("gm_name") else ""
-    line = f"**One star, one wish?** A line each{who}: what shone, and what you’d change."
+    line = f"**What went well, and what would you change?** Write 1 line each{who}."
     closes = epoch(ask.get("closes_at"))
     if closes is not None:
         line += f" It’s on your Home page in Quest Board, and closes <t:{closes}:R>."
@@ -890,17 +887,17 @@ def audio_going(extra: dict) -> discord.Embed:
     """
     name = session_name(extra)
     t = epoch(extra.get("deletion_at"))
-    goes = f"goes for good <t:{t}:R>, on <t:{t}:F>" if t is not None else "goes for good soon"
-    description = f"{_cap(name)}'s audio is in the bin and {goes}."
+    goes = f"Quest Board deletes it <t:{t}:R>, on <t:{t}:F>" if t is not None else "Quest Board deletes it soon"
+    description = f"{_cap(name)}'s audio is in the trash, and {goes}."
     if extra.get("processing_failed"):
         description += (
             " Its transcription failed, so the audio is the only copy of that session."
         )
-    description += " A GM can put it back from the session."
+    description += " A GM can restore it from the session page."
     return face(
         "warn",
         f"Audio about to go{SEP}"
-        + session_heading(extra, reserve=len(f"Audio about to go{SEP}")),
+        + session_heading(extra, reserve=len(f"Audio about to be deleted{SEP}")),
         description=description,
         url=link_of(extra),
         footer=_campaign(extra),
@@ -1039,8 +1036,7 @@ def welcome(guild_id: int) -> discord.Embed:
         ),
         fields=[("This server's ID", f"`{guild_id}`")],
         footer=(
-            "Everyone runs /link so their reactions count. New commands can take "
-            "up to an hour to appear in Discord."
+            "Everyone runs /link so their reactions count. New commands can take up to 1 hour to appear in Discord."
         ),
     )
 
@@ -1109,8 +1105,7 @@ def limit_reached(label: str, hours: int) -> discord.Embed:
         "warn",
         f"Recording stopped{SEP}{label}",
         description=(
-            f"It reached {span}, the longest this server records. What was captured "
-            "is saved. The GM can start another with `/record start`."
+            f"It reached {span}, the longest this server records. I saved what I captured. The GM can start another with `/record start`."
         ),
     )
 
@@ -1134,8 +1129,7 @@ def recording_saved(
         "good" if damaged is None else "warn",
         f"Recording saved{SEP}{label}",
         description=(
-            f"{lead}. Quest Board has it, and the summary is posted here once the "
-            "GM has approved it."
+            f"{lead}. Quest Board has it, and I'll post the summary here once the GM approves it."
         ),
         fields=fields,
     )
@@ -1149,8 +1143,7 @@ def cannot_hear_yet(label: str) -> discord.Embed:
         "warn",
         f"Not hearing the voice channel yet{SEP}{label}",
         description=(
-            "I've joined, but I'm having trouble hearing the channel, so "
-            "nothing said so far is being recorded. Wait for my chime before "
+            "I've joined, but I'm having trouble hearing the channel, so I haven't recorded anything said so far. Wait for my chime before "
             "you start; if it hasn't played within a minute, stop and start again."
         ),
     )
@@ -1162,8 +1155,7 @@ def audio_trouble(label: str) -> discord.Embed:
         "warn",
         f"The audio isn't coming through clearly{SEP}{label}",
         description=(
-            "Most of the last minute couldn't be decoded, so the transcript "
-            "will be poor. Stop, then run Test the bot before starting again."
+            "I couldn't decode most of the last minute, so the transcript will be poor. Stop, then run Test the bot before starting again."
         ),
     )
 
@@ -1189,8 +1181,7 @@ def nothing_recorded(label: str) -> discord.Embed:
         "muted",
         f"Nothing recorded{SEP}{label}",
         description=(
-            "Nobody spoke while I was in the voice channel, so there is nothing to "
-            "transcribe."
+            "Nobody spoke while I was in the voice channel, so there's nothing to transcribe."
         ),
     )
 
@@ -1201,8 +1192,7 @@ def not_sent_again(label: str, url: str | None = None) -> discord.Embed:
         "muted",
         f"Not sent again{SEP}{label}",
         description=(
-            f"{_cap(recording_number(label))} already has a transcript, so this recording was kept but "
-            "not sent. A GM can use it from the session's page."
+            f"{_cap(recording_number(label))} already has a transcript, so I kept this recording but didn't send it. A GM can use it from the session's page."
         ),
         url=url or None,
     )
@@ -1219,8 +1209,7 @@ def kept_not_sent(label: str) -> discord.Embed:
         "warn",
         f"Recording kept, not yet sent{SEP}{label}",
         description=(
-            "Quest Board did not answer. The audio is safe on the server, and I "
-            "will send it again the next time I start."
+            "Quest Board didn't answer. The audio is safe on the server, and I'll send it again the next time I start."
         ),
     )
 
@@ -1231,7 +1220,7 @@ def recording_problem(label: str, hint: str) -> discord.Embed:
         "live",
         f"Recording problem{SEP}{label}",
         description=(
-            f"Something went wrong handing the audio over. It is kept on the server. {hint}"
+            f"Something went wrong while I handed the audio to Quest Board. It's safe on the server. {hint}"
         ),
     )
 
@@ -1242,8 +1231,7 @@ def recovered(label: str) -> discord.Embed:
         "good",
         f"Recovered{SEP}{label}",
         description=(
-            "I restarted during the session. The audio captured before that was "
-            "safe and is being transcribed now."
+            "I restarted during the session. The audio I captured before that is safe, and Quest Board is transcribing it now."
         ),
     )
 
@@ -1254,8 +1242,7 @@ def recovered_not_sent(label: str) -> discord.Embed:
         "warn",
         f"Recovered, not yet sent{SEP}{label}",
         description=(
-            "I restarted during the session. The audio captured before that is "
-            "safe, but Quest Board has not taken it yet. I will keep trying."
+            "I restarted during the session. The audio I captured before that is safe, but Quest Board hasn't taken it yet. I'll keep trying."
         ),
     )
 
@@ -1266,7 +1253,6 @@ def nothing_to_recover(label: str) -> discord.Embed:
         "muted",
         f"Nothing to recover{SEP}{label}",
         description=(
-            "I restarted during the session before anyone had spoken, so there is "
-            "nothing to transcribe. The GM can start again with `/record start`."
+            "I restarted during the session before anyone had spoken, so there's nothing to transcribe. The GM can start again with `/record start`."
         ),
     )

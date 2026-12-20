@@ -89,7 +89,7 @@ async def test_it_says_the_audio_was_recovered(announced, channel, tmp_path):
     # EX-015, in the one shape. D96: no promise of a summary "when ready".
     assert message.startswith("Recovered · The Sunken Tower")
     assert "I restarted during the session" in message
-    assert "is being transcribed now" in message
+    assert "is transcribing it now" in message
     assert "ready" not in message
 
 
@@ -124,7 +124,7 @@ async def test_it_says_the_audio_is_safe_but_not_submitted_yet(
     message = _said(channel.send.call_args)
     assert message.startswith("Recovered, not yet sent · The Sunken Tower")
     assert "is safe" in message
-    assert "I will keep trying" in message
+    assert "I'll keep trying" in message
 
 
 async def test_it_admits_when_nothing_was_captured(announced, channel, tmp_path):
@@ -234,7 +234,7 @@ async def test_stop_answers_honestly_after_a_restart(cog, bot, interaction):
     message = interaction.response.send_message.call_args.args[0]
     assert "The Sunken Tower" in message
     assert "restarted" in message
-    assert "No recording is currently active in this server." not in message
+    assert "No recording is running in this server." not in message
 
 
 async def test_stop_still_says_nothing_is_active_when_nothing_was(cog, interaction):
@@ -247,7 +247,7 @@ async def test_stop_still_says_nothing_is_active_when_nothing_was(cog, interacti
         await cog.record_stop(interaction)
 
     message = interaction.response.send_message.call_args.args[0]
-    assert message == "No recording is currently active in this server."
+    assert message == "No recording is running in this server."
 
 
 # ── The live recording is persisted at all ────────────────────────────────────

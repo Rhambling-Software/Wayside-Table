@@ -71,7 +71,8 @@ async def _entry_or_404(
     )
     if entry is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Line or veil not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Quest Board can't find that line or veil. Check the link and try again.",
         )
     return entry
 
@@ -83,7 +84,7 @@ async def _submission_or_404(
     if submission is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="That is no longer waiting",
+            detail="That's no longer waiting.",
         )
     return submission
 
@@ -252,13 +253,14 @@ async def send_to_the_gms(
         if payload.kind != SAFETY_CONCERN:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Only a concern can be about a session",
+                detail="Only a concern can be about a session.",
             )
         if not await safety_service.session_in_campaign(
             db, campaign_id, payload.session_id
         ):
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Quest Board can't find that session. Check the link and try again.",
             )
     campaign = await db.get(Campaign, campaign_id)
     await safety_service.submit(

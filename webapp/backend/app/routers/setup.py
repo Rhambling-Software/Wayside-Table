@@ -59,9 +59,7 @@ async def get_setup_state(
     return _to_response(await settings_service.get_setup_state(db))
 
 
-ALREADY_SET_UP = (
-    "This server is already set up. Anything that was skipped is finished in Admin."
-)
+ALREADY_SET_UP = "This server is already set up. Finish anything you skipped in Admin."
 
 
 async def _refuse_once_set_up(db: AsyncSession) -> None:

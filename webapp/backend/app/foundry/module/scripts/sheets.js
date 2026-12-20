@@ -96,14 +96,14 @@ export function checkSystem(system, manual) {
   const makingManual = system.build?.attributes?.manual === true;
   for (const [path, value] of leaves(system)) {
     if (path.startsWith("abilities.") && !(manual || makingManual)) continue;
-    if (!systemPathAllowed(path, manual || makingManual)) throw new Refused("not_allowed", "That part of an actor is not Quest Board's to write.");
+    if (!systemPathAllowed(path, manual || makingManual)) throw new Refused("not_allowed", "Quest Board can't write that part of an actor.");
     if (path.endsWith(".rank") && !(isInt(value) && value >= 0 && value <= 4)) throw new Refused("invalid", "A proficiency rank is malformed.");
     if (path.endsWith(".mod") && !(typeof value === "number" && Number.isFinite(value) && value >= -10 && value <= 20)) throw new Refused("invalid", "An ability modifier is malformed.");
     if (path === "details.level.value" && !(isInt(value) && value >= 1 && value <= 20)) throw new Refused("invalid", "The level is malformed.");
     if (path === "details.keyability.value" && !ABILITIES.includes(value)) throw new Refused("invalid", "The key attribute is malformed.");
     if (path === "traits.size.value" && !["tiny", "sm", "med", "lg", "huge", "grg"].includes(value)) throw new Refused("invalid", "The size is malformed.");
     if (path === "details.languages.value" && !(Array.isArray(value) && value.length <= 50 && value.every((x) => typeof x === "string" && /^[a-z0-9-]{1,40}$/.test(x)))) throw new Refused("invalid", "The languages are malformed.");
-    if (path === "build.attributes.manual" && value !== true) throw new Refused("invalid", "Only manual mode may be set.");
+    if (path === "build.attributes.manual" && value !== true) throw new Refused("invalid", "Only manual mode can be set.");
     patch[`system.${path}`] = value;
   }
   return patch;
@@ -113,7 +113,7 @@ export function checkSystem(system, manual) {
 export function checkItem(it) {
   if (!isObj(it)) throw new Refused("invalid", "An item is malformed.");
   if (typeof it.row !== "string" || it.row.length < 1 || it.row.length > 80) throw new Refused("invalid", "An item has no row.");
-  if (!ITEM_TYPES.includes(it.type)) throw new Refused("not_allowed", "That kind of item is not allowed.");
+  if (!ITEM_TYPES.includes(it.type)) throw new Refused("not_allowed", "That kind of item isn't allowed.");
   if (typeof it.name !== "string" || !it.name.trim() || it.name.length > 200) throw new Refused("invalid", "An item has no name.");
   if (it.compendium !== null && it.compendium !== undefined) {
     if (!isObj(it.compendium) || !PACK_RE.test(String(it.compendium.pack)) || !ID_RE.test(String(it.compendium.id))) {
@@ -144,9 +144,9 @@ export function checkItem(it) {
           if (!(isInt(v[rk]) && v[rk] >= 0 && v[rk] <= top)) throw new Refused("invalid", "A rune is malformed.");
           r[rk] = v[rk];
         }
-        if (Object.keys(v).some((rk) => !["potency", "striking", "resilient"].includes(rk))) throw new Refused("not_allowed", "That part of an item is not Quest Board's to write.");
+        if (Object.keys(v).some((rk) => !["potency", "striking", "resilient"].includes(rk))) throw new Refused("not_allowed", "Quest Board can't write that part of an item.");
         overlay.runes = r;
-      } else throw new Refused("not_allowed", "That part of an item is not Quest Board's to write.");
+      } else throw new Refused("not_allowed", "Quest Board can't write that part of an item.");
     }
   }
   if (it.entry !== undefined && !["main", "focus"].includes(it.entry)) throw new Refused("invalid", "A spell's entry is malformed.");
@@ -478,9 +478,9 @@ export function createCharacterApplier(deps) {
     if (typeof link !== "string" || !link) throw new Refused("invalid", "The document has no link.");
     let target = getActor(payload.document_id) ?? findByLink(link);
     if (!target) return create(id, { ...payload, document: { ...doc, type: "character" }, play_init: undefined });
-    if (target.type !== "character") throw new Refused("not_allowed", "That actor is not a character.");
+    if (target.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
     const ours = Boolean(qb(target));
-    if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "That actor was not made by Quest Board.");
+    if (!ours && payload.adopt !== true) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
     const manual = target.system?.build?.attributes?.manual === true;
     const patch = { name: doc.name, ...checkSystem(doc.system, manual && ours) };
     // Adopted (the first-link choice said so): it gets our link flag, nothing else.
@@ -504,7 +504,7 @@ export function createCharacterApplier(deps) {
     if (!Array.isArray(values) || values.length < least || values.length > PLAY_PATHS.length) throw new Refused("invalid", "The play values are malformed.");
     const patch = {};
     for (const v of values) {
-      if (!isObj(v) || !PLAY_PATHS.includes(v.path)) throw new Refused("not_allowed", "That part of play state is not Quest Board's to write.");
+      if (!isObj(v) || !PLAY_PATHS.includes(v.path)) throw new Refused("not_allowed", "Quest Board can't write that part of play state.");
       if (!(isInt(v.value) && v.value >= 0 && v.value <= 3)) throw new Refused("invalid", "A play value is malformed.");
       patch[v.path] = v.value;
     }
@@ -512,16 +512,16 @@ export function createCharacterApplier(deps) {
       // Only the portrait and the token's picture, and only a picture link this
       // module would take on an NPC (https, or this Quest Board's own link).
       if (!isObj(picture) || Object.keys(picture).some((k) => k !== "img") || !imgAllowed(picture.img, deps.origin)) {
-        throw new Refused("invalid", "The picture is not allowed.");
+        throw new Refused("invalid", "The picture isn't allowed.");
       }
       patch.img = picture.img;
       patch["prototypeToken.texture.src"] = picture.img;
     }
     const target = getActor(payload.document_id);
-    if (!target) throw new Refused("invalid", "That actor is not in this world.");
-    if (target.type !== "character") throw new Refused("not_allowed", "That actor is not a character.");
+    if (!target) throw new Refused("invalid", "That actor isn't in this world.");
+    if (target.type !== "character") throw new Refused("not_allowed", "That actor isn't a character.");
     // A portrait goes only to an actor Quest Board made or adopted (its link flag).
-    if (picture !== undefined && !target.flags?.[FLAG_SCOPE]) throw new Refused("not_allowed", "That actor was not made by Quest Board.");
+    if (picture !== undefined && !target.flags?.[FLAG_SCOPE]) throw new Refused("not_allowed", "Quest Board didn't make that actor.");
     if (Object.keys(patch).length) await updateActor(target, patch);
     // The party ledger (#1464): coins by the difference, and only the items
     // carrying the ledger's flag.
@@ -548,7 +548,7 @@ export function createCharacterApplier(deps) {
         honeyheist ??= createHoneyHeistApplier(deps);
         return honeyheist.run(id, kind, payload);
       }
-      if (payload?.system !== undefined && payload.system !== "pf2e") throw new Refused("not_allowed", "That game system's characters are not supported.");
+      if (payload?.system !== undefined && payload.system !== "pf2e") throw new Refused("not_allowed", "Quest Board doesn't support that game system's characters.");
       return kind === "create_character" ? create(id, payload) : update(id, payload);
     },
   };
