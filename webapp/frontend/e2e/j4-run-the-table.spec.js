@@ -489,7 +489,7 @@ test.describe("J4 a live session", () => {
     const said = page.getByRole("status").filter({ hasText: NOTE.title });
 
     // ── Move: the arrows, 8px a press, and Enter drops it ────────────────
-    const moved = await place(page, card, "Move", ["ArrowRight", "ArrowRight", "ArrowDown"]);
+    const moved = await place(page, card, "Move card", ["ArrowRight", "ArrowRight", "ArrowDown"]);
     const at = /: (\d+) across, (\d+) down\.$/.exec(moved);
     expect(at, `the board said where it is: ${moved}`).toBeTruthy();
     await expect(said).toHaveText(`${NOTE.title} dropped.`);
@@ -498,7 +498,7 @@ test.describe("J4 a live session", () => {
       .toMatchObject({ x: Number(at[1]), y: Number(at[2]) });
 
     // ── Resize: the same keys change its size ────────────────────────────
-    const resized = await place(page, card, "Resize", ["ArrowRight", "ArrowDown"]);
+    const resized = await place(page, card, "Resize card", ["ArrowRight", "ArrowDown"]);
     const size = /: (\d+) wide, (\d+) tall\.$/.exec(resized);
     expect(size, `the board said its size: ${resized}`).toBeTruthy();
     await expect(said).toHaveText(`${NOTE.title} dropped.`);
