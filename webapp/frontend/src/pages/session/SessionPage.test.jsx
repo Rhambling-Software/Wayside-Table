@@ -208,7 +208,7 @@ describe("the dispatcher", () => {
   it("draws a canceled session", async () => {
     sessionsApi.fetchSession.mockResolvedValue(cancelledSession());
     renderPage("/sessions/s-9");
-    await chipSays("Canceled");
+    await chipSays("Cancelled");
     expect(screen.getByRole("heading", { level: 1, name: "A Civil Matter" })).toBeInTheDocument();
   });
 
@@ -311,7 +311,7 @@ describe("the Review tab", () => {
     expect(screen.getByRole("heading", { level: 1, name: "The Drowned Halls" })).toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "This session" });
     expect(within(tabs).getByRole("link", { name: "Review" })).toHaveAttribute("aria-current", "page");
-    expect(within(tabs).getByRole("link", { name: "Read the recap" })).toHaveAttribute("href", "/sessions/s-13");
+    expect(within(tabs).getByRole("link", { name: "Read" })).toHaveAttribute("href", "/sessions/s-13");
     // Read is not drawn under it.
     expect(screen.queryByRole("heading", { level: 2, name: "What happened" })).not.toBeInTheDocument();
   });
@@ -323,7 +323,7 @@ describe("the Review tab", () => {
     // A player's bar is Read and Talk (IS-202); Review is the GM's.
     const tabs = screen.getByRole("navigation", { name: "This session" });
     expect(within(tabs).queryByRole("link", { name: /Review/ })).not.toBeInTheDocument();
-    expect(within(tabs).getByRole("link", { name: "Read the recap" })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: "Read" })).toHaveAttribute("aria-current", "page");
     expect(within(tabs).getByRole("link", { name: "Talk" })).toHaveAttribute("href", "/sessions/s-13/talk");
   });
 });
@@ -451,7 +451,7 @@ describe("the head", () => {
   it("leads a vote with who has answered", async () => {
     renderPage();
     expect(
-      await screen.findByText("No time yet. Five people need to answer, and four have."),
+      await screen.findByText("No time yet. 5 people need to answer, and 4 have."),
     ).toBeInTheDocument();
   });
 
@@ -556,7 +556,7 @@ describe("Manage, for the GM", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Edit the title and description" }));
     const dialog = screen.getByRole("dialog", { name: "Edit the title and description" });
     await userEvent.type(within(dialog).getByLabelText("Title"), "The Coast Road");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save the title and description" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(sessionsApi.updateSession).toHaveBeenCalledWith("s-14", {
@@ -574,7 +574,7 @@ describe("Manage, for the GM", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Edit the title and description" }));
     const dialog = screen.getByRole("dialog", { name: "Edit the title and description" });
     await userEvent.type(within(dialog).getByLabelText("Title"), "The Coast Road");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save the title and description" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
     expect(
       await within(dialog).findByText("Someone else changed this session while you were editing"),
@@ -602,7 +602,7 @@ describe("Manage, for the GM", () => {
     await waitFor(() =>
       expect(sessionsApi.cancelSession).toHaveBeenCalledWith("s-14", "Three of us are out"),
     );
-    await chipSays("Canceled");
+    await chipSays("Cancelled");
     expect(screen.getByRole("heading", { level: 2, name: "Why" }).closest("section")).toHaveTextContent(
       "Three of us are out",
     );
@@ -635,7 +635,7 @@ describe("Manage, for the GM", () => {
     const dialog = screen.getByRole("dialog", { name: "Delete Session 14?" });
     expect(dialog).toHaveTextContent("Quest Board deletes it permanently and tells nobody. This can’t be undone.");
     expect(dialog).toHaveTextContent("The series won’t make it again.");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete the session" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete it" }));
 
     await waitFor(() => expect(sessionsApi.deleteSession).toHaveBeenCalledWith("s-14"));
     expect(await screen.findByText("The Sessions list")).toBeInTheDocument();
@@ -664,7 +664,7 @@ describe("Manage, for the GM", () => {
     const menu = await openManage();
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Delete the session…" }));
     const dialog = screen.getByRole("dialog", { name: "Delete Session 14?" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete the session" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete it" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "it can only be cancelled",
     );
@@ -723,7 +723,7 @@ describe("Manage, for the GM", () => {
     expect(dialog).toHaveTextContent("The three answers so far are cleared: the vote replaces them.");
     // One time is not a vote.
     await userEvent.click(within(dialog).getByRole("button", { name: "Start the vote" }));
-    expect(within(dialog).getByText("Offer at least two times.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Offer at least 2 times.")).toBeInTheDocument();
     expect(sessionsApi.reopenForVoting).not.toHaveBeenCalled();
   });
 });

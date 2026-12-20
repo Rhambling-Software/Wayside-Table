@@ -557,7 +557,7 @@ describe("This week · answering", () => {
 
     await user.click(await screen.findByRole("button", { name: "Maybe" }));
 
-    expect(await screen.findByText("Quest Board couldn’t save your changes")).toBeInTheDocument();
+    expect(await screen.findByText("Quest Board couldn’t save your answer")).toBeInTheDocument();
     expect(screen.getByText(/It still says what it said before\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
@@ -593,7 +593,7 @@ describe("This week · at risk", () => {
     );
     renderPage();
 
-    const banner = await screen.findByText(/At risk — below the quorum you set/);
+    const banner = await screen.findByText(/At risk: below the minimum you set/);
     expect(banner).toBeInTheDocument();
     expect(
       screen.getByText(/It has not been cancelled; nothing to do yet\./),
@@ -608,7 +608,7 @@ describe("This week · at risk", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/At risk — below the minimum the campaign needs/),
+      await screen.findByText(/At risk: below the minimum the campaign needs/),
     ).toBeInTheDocument();
   });
 
@@ -846,7 +846,7 @@ describe("This week · being played now", () => {
     renderPage();
 
     expect(
-      await screen.findByText("Session 14 is being recorded right now."),
+      await screen.findByText("The bot is recording Session 14."),
     ).toBeInTheDocument();
   });
 
@@ -855,7 +855,7 @@ describe("This week · being played now", () => {
     renderPage();
 
     expect(
-      await screen.findByText("Session 14 is in progress. Nothing is being recorded."),
+      await screen.findByText("Session 14 is in progress. The bot isn’t recording."),
     ).toBeInTheDocument();
   });
 });
@@ -920,7 +920,7 @@ describe("This week · nothing scheduled", () => {
       await screen.findByRole("heading", { name: /Setting up this campaign/ }),
     ).toHaveTextContent("2 left");
     expect(screen.queryByRole("link", { name: "Set the time zone" })).not.toBeInTheDocument();
-    expect(screen.getAllByText("Close")).toHaveLength(2);
+    expect(screen.getAllByText("Done")).toHaveLength(2);
   });
 
   it("goes when it is hidden, and stays gone", async () => {

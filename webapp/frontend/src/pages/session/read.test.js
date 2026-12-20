@@ -37,7 +37,7 @@ describe("is it ready? — the nine states", () => {
     const s = state({ content_approved_at: null, content_approved_by_id: null }, asGm);
     expect(s.title).toBe("Ready for you to look over");
     expect(s.body).toBe(
-      "Transcribed and summarised Tuesday, 12:40 AM CDT. Players can read it now; approving posts it to Discord and publishes the highlights.",
+      "Transcribed and summarized Tuesday, 12:40 AM CDT. Players can read it now; approving posts it to Discord and publishes the highlights.",
     );
     expect(s.body).not.toMatch(/once it is approved/);
   });
@@ -45,7 +45,7 @@ describe("is it ready? — the nine states", () => {
   it("tells a player the summary is theirs to read before it is approved (D96)", () => {
     const s = state({ content_approved_at: null, content_approved_by_id: null });
     expect(s.title).toBe("Ready");
-    expect(s.body).toMatch(/Dana has not approved it yet\.$/);
+    expect(s.body).toMatch(/Dana hasn’t approved it yet\.$/);
   });
 
   it("Still working: how long so far, how long it usually takes, and that you can leave", () => {
@@ -68,7 +68,7 @@ describe("is it ready? — the nine states", () => {
     });
     expect(s.title).toBe("Waiting its turn");
     expect(s.body).toBe(
-      "Queued behind two other sessions — about 25 minutes. Nothing is stuck; there is no need to try again.",
+      "Queued behind 2 other sessions, about 25 minutes. Nothing is stuck, and you don’t need to try again.",
     );
   });
 
@@ -106,9 +106,9 @@ describe("is it ready? — the nine states", () => {
       content_approved_at: null,
       audio_permanent_deletion_at: "2026-09-21T15:00:00Z",
     });
-    expect(s.title).toBe("Quest Board couldn’t transcribe it. The recording is in the trash");
+    expect(s.title).toBe("Quest Board couldn’t transcribe it. The recording is in the trash.");
     expect(s.body).toBe(
-      "It is deleted for good on Mon, Sep 21, and it is the only copy of what was said. An admin can restore it before then.",
+      "Quest Board deletes it permanently on Mon, Sep 21, and it is the only copy of what was said. An admin can restore it before then.",
     );
     expect(s.look).toBe("failed");
   });
@@ -154,7 +154,7 @@ describe("is it ready? — the nine states", () => {
 describe("the lead", () => {
   it("says when, how long it ran and how many were there", () => {
     const roster = attendanceRoster(MEMBERS, ATTENDANCE);
-    expect(readLead(playedSession(), roster)).toBe("Mon, Sep 7, 8:00 PM CDT · ran 3h 42m · four of five there.");
+    expect(readLead(playedSession(), roster)).toBe("Mon, Sep 7, 8:00 PM CDT · ran 3h 42m · 4 of 5 there.");
   });
 
   it("leaves out how long it ran when nobody knows", () => {
@@ -167,7 +167,7 @@ describe("the lead", () => {
       MEMBERS,
       MEMBERS.map((m) => ({ user_id: m.user_id, attended: true })),
     );
-    expect(thereWords(all)).toBe("all five there");
+    expect(thereWords(all)).toBe("all 5 there");
   });
 
   it("names the table's day beside the reader's only when it is another day (D17)", () => {
@@ -193,7 +193,7 @@ describe("small words", () => {
   });
 
   it("says where a recording is in the queue", () => {
-    expect(queuedWords({ position: 2, estimated_seconds: 60 })).toBe("Queued behind one other session — about a minute");
+    expect(queuedWords({ position: 2, estimated_seconds: 60 })).toBe("Queued behind 1 other session, about a minute");
     expect(queuedWords({ position: 1, estimated_seconds: 0 })).toBe("Next in the queue");
   });
 

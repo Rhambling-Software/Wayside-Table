@@ -128,8 +128,8 @@ describe("a card's face", () => {
 describe("what a card is, and where it came from (TB-024)", () => {
   it("names the kind from the entry, the tool or the rule", () => {
     expect(kindOf({ snapshot: { kind: "lore", entry_type: "settlement" } })).toBe("Place");
-    expect(kindOf({ snapshot: { kind: "generation", tool_id: "rumor" } })).toBe("Rumors");
-    expect(kindOf({ snapshot: { kind: "generation", tool_id: "description", output: { flavor: "Tar." } } })).toBe("Flavor");
+    expect(kindOf({ snapshot: { kind: "generation", tool_id: "rumor" } })).toBe("Rumours");
+    expect(kindOf({ snapshot: { kind: "generation", tool_id: "description", output: { flavor: "Tar." } } })).toBe("Flavour");
     expect(kindOf({ snapshot: { kind: "rule", entry_kind: "creature" } })).toBe("Creature");
     expect(kindOf({ snapshot: { kind: "note" } })).toBe("Note");
   });

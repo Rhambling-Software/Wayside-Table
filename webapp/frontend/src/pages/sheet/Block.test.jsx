@@ -168,7 +168,7 @@ describe("BlockSection (IS-419)", () => {
       "/campaigns/camp1/wiki/entry-odile/sheet",
     );
     expect(screen.getByRole("button", { name: "Put on the shelf" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Export the sheet…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export…" })).toBeInTheDocument();
     expect(screen.getByText("Block: Pathfinder 2e creature (Remaster), definition v1")).toBeInTheDocument();
     expect(screen.getByText("GMs only until shown")).toBeInTheDocument();
     expect(screen.getAllByText("(GMs only)").length).toBeGreaterThan(0);
@@ -196,7 +196,7 @@ describe("BlockSection (IS-419)", () => {
     renderSection({ entry: ODILE_PAGE, isGm: true });
     await user.click(screen.getByRole("button", { name: "Show to the table…" }));
     await user.click(await screen.findByRole("checkbox", { name: "Perception and senses" }));
-    await user.click(screen.getByRole("button", { name: "Show to the table" }));
+    await user.click(screen.getByRole("button", { name: "Show it" }));
     expect(await screen.findByText("Block: Fresh read, definition v1")).toBeInTheDocument();
   });
 });
@@ -247,7 +247,7 @@ describe("RevealByField (IS-420, D206)", () => {
     const { onDone, onClose } = renderDialog();
     await user.click(await screen.findByRole("checkbox", { name: "Perception and senses" }));
     await user.click(screen.getByRole("checkbox", { name: "Strikes: names only" }));
-    await user.click(screen.getByRole("button", { name: "Show to the table" }));
+    await user.click(screen.getByRole("button", { name: "Show it" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(takeSheetBack).toHaveBeenCalledWith("camp1", "sheet-odile", ["strikes_names"]);
     expect(showSheetToTable).toHaveBeenCalledWith("camp1", "sheet-odile", { groups: ["perception"], targets: ["players"] });
@@ -271,7 +271,7 @@ describe("RevealByField (IS-420, D206)", () => {
     expect(discord).toBeChecked();
     await user.click(discord);
     await user.click(screen.getByRole("checkbox", { name: "Perception and senses" }));
-    await user.click(screen.getByRole("button", { name: "Show to the table" }));
+    await user.click(screen.getByRole("button", { name: "Show it" }));
     await waitFor(() =>
       expect(showSheetToTable).toHaveBeenCalledWith("camp1", "sheet-odile", { groups: ["perception"], targets: ["players"] }),
     );
@@ -304,7 +304,7 @@ describe("RevealByField (IS-420, D206)", () => {
     const user = userEvent.setup();
     const { onClose } = renderDialog();
     await user.click(await screen.findByRole("checkbox", { name: "Perception and senses" }));
-    await user.click(screen.getByRole("button", { name: "Show to the table" }));
+    await user.click(screen.getByRole("button", { name: "Show it" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("is not on this sheet");
     expect(screen.getByRole("group", { name: "What the party sees" })).toHaveAttribute("aria-describedby");
     expect(onClose).not.toHaveBeenCalled();

@@ -312,7 +312,7 @@ describe("the players' face (TABLE-2)", () => {
     expect(cards[1]).toHaveAccessibleName("The coast road");
     expect(cards[1]).toHaveTextContent("Fog to the knee.");
     expect(screen.getByText("2 shown")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Shown" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Shown to the table" })).toBeInTheDocument();
   });
 
   it("says the session is being recorded, from the live read", async () => {
@@ -351,7 +351,7 @@ describe("the players' face (TABLE-2)", () => {
     shelfApi.fetchShelfColdOpen.mockResolvedValue(RECAP);
     renderAt("/sessions/s-14/table");
     expect(await screen.findByText(/onto a shore none of them knew/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Hide “Previously on”" }));
+    await userEvent.click(screen.getByRole("button", { name: "Hide" }));
     expect(screen.queryByText(/onto a shore none of them knew/)).not.toBeInTheDocument();
     expect(localStorage.getItem("qb.coldopen.collapsed.s-14")).toBe("1");
     await userEvent.click(screen.getByRole("button", { name: /Show “Previously on”/ }));
@@ -363,7 +363,7 @@ describe("the players' face (TABLE-2)", () => {
     shelfApi.fetchShelfColdOpen.mockResolvedValueOnce(RECAP);
     renderAt("/sessions/s-14/table");
     expect(await screen.findByText(/Last session’s recap wouldn’t load/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Hide “Previously on”" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/onto a shore none of them knew/)).toBeInTheDocument();
   });

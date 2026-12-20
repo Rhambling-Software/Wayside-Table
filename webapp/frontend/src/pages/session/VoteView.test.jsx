@@ -82,7 +82,7 @@ beforeEach(() => {
 describe("the lead", () => {
   it("counts the people asked and those who have answered", () => {
     expect(voteLead({ slots: 4, asked: 5, answered: 4 })).toBe(
-      "No time yet. Five people need to answer, and four have.",
+      "No time yet. 5 people need to answer, and 4 have.",
     );
     expect(voteLead({ slots: 4, asked: 5, answered: 0 })).toBe(
       "No time yet. Five people need to answer, and nobody has yet.",
@@ -198,7 +198,7 @@ describe("the GM's slate", () => {
     fireEvent.change(within(when).getByLabelText("Day"), { target: { value: "2026-09-27" } });
     await userEvent.selectOptions(within(when).getByLabelText("Hour"), "2");
     await userEvent.selectOptions(within(when).getByLabelText("AM or PM"), "PM");
-    await userEvent.click(within(form).getByRole("button", { name: "Add the time" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Add it" }));
 
     await waitFor(() => expect(sessionsApi.addTimeslot).toHaveBeenCalledWith("s-14", new Date(SUN).toISOString()));
   });
@@ -210,7 +210,7 @@ describe("the GM's slate", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Add another time" }));
     const form = screen.getByRole("form", { name: "Add another time" });
-    const add = within(form).getByRole("button", { name: "Add the time" });
+    const add = within(form).getByRole("button", { name: "Add it" });
     expect(add).toHaveAttribute("aria-disabled", "true");
     expect(add).toHaveAccessibleDescription("A vote can offer at most 5 times. Remove one first.");
     await userEvent.click(add);
@@ -226,9 +226,9 @@ describe("the GM's slate", () => {
     );
     const dialog = screen.getByRole("dialog", { name: /from the vote\?$/ });
     expect(dialog).toHaveTextContent(
-      "The four answers already given for it are deleted. The other times keep theirs.",
+      "Quest Board deletes the 4 answers already given for it. The other times keep theirs.",
     );
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remove the time" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove it" }));
     await waitFor(() => expect(sessionsApi.removeTimeslot).toHaveBeenCalledWith("s-14", "t-sat"));
   });
 
@@ -239,7 +239,7 @@ describe("the GM's slate", () => {
     await userEvent.click(
       await within(await found(grid)).findByRole("button", { name: `Remove ${slotName(SAT)}` }),
     );
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove the time" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove it" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/was not removed/);
@@ -274,7 +274,7 @@ describe("no times yet", () => {
     sessionsApi.fetchSession.mockResolvedValue(voteSession({ time_slots: [] }));
     renderPage();
     expect(
-      await screen.findByText("No times to vote on yet. Dana has not put any up."),
+      await screen.findByText("No times to vote on yet. Dana hasn’t added any."),
     ).toBeInTheDocument();
   });
 });

@@ -121,7 +121,7 @@ describe("a player", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Everyone at the table" }));
     await userEvent.clear(box());
     await userEvent.type(box(), "Ledger, and the wren.");
-    await userEvent.click(screen.getByRole("button", { name: "Save the title and description" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(sessionsApi.saveSessionNote).toHaveBeenCalledWith(
@@ -132,7 +132,7 @@ describe("a player", () => {
       ),
     );
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Save the title and description" })).not.toBeInTheDocument(),
+      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument(),
     );
   });
 
@@ -149,7 +149,7 @@ describe("a player", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Everyone at the table" }));
     await userEvent.clear(box());
     await userEvent.type(box(), "My own words.");
-    await userEvent.click(screen.getByRole("button", { name: "Save the title and description" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Marcus saved this note while you were writing");

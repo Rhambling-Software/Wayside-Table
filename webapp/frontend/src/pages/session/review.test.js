@@ -106,7 +106,7 @@ describe("saved corrections (D31, D104)", () => {
 
   it("are waiting to be applied, saved as you made them", () => {
     const w = pendingWords({ count: 3, fresh: true, now: LATER });
-    expect(w.title).toBe("Three changes waiting to be applied");
+    expect(w.title).toBe("3 changes waiting to be applied");
     expect(w.body).toBe(
       "Saved as you made them — they will still be here if you close this. Nothing changes in the summary until you rewrite it.",
     );
@@ -118,14 +118,14 @@ describe("saved corrections (D31, D104)", () => {
       "Made this morning. Nothing changes in the summary until you rewrite it.",
     );
     const one = pendingWords({ count: 1, updatedAt: "2026-09-10T14:30:00Z", by: "Marcus", now: LATER });
-    expect(one.title).toBe("One change waiting to be applied");
+    expect(one.title).toBe("1 change waiting to be applied");
     expect(one.body).toBe("Made by Marcus this morning. Nothing changes in the summary until you rewrite it.");
     expect(one.discard).toBe("Discard it");
   });
 
   it("can only be discarded once the summary changed underneath them", () => {
     const w = pendingWords({ count: 2, stale: true, now: LATER });
-    expect(w.title).toBe("Two changes were made to an older summary");
+    expect(w.title).toBe("2 changes were made to an older summary");
     expect(w.body).toBe("The summary was written again since, so they can no longer be applied.");
   });
 });
@@ -176,7 +176,7 @@ describe("who the recording heard (API-025)", () => {
   it("marks a voice whose lines are far fewer than its talking suggests", () => {
     const rows = speakerRows(SPEAKERS, MEMBERS);
     expect(rows.filter((r) => r.thin).map((r) => r.who)).toEqual(["Ines"]);
-    expect(speakersSub(rows)).toBe("6 voices · one looks thin");
+    expect(speakersSub(rows)).toBe("6 voices · 1 looks thin");
     // A member's label carries their pronouns (IS-233); a stranger's none.
     expect(rows.find((r) => r.who === "Dana").pronouns).toBe("she/her");
     expect(rows.find((r) => r.who === "Speaker A").pronouns).toBeNull();

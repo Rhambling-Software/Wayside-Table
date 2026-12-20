@@ -29,10 +29,10 @@ describe("the five rows", () => {
 
   it("reads as the drawing's, once the night's work is done", () => {
     const s = reviewSession({ content_approved_at: "2026-09-09T14:00:00Z" });
-    expect(says(row(s, "summary"))).toEqual(["Close", "Approved September 9"]);
-    expect(says(row(s, "lore"))).toEqual(["Close", "3 suggested wiki updates ready"]);
+    expect(says(row(s, "summary"))).toEqual(["Done", "Approved September 9"]);
+    expect(says(row(s, "lore"))).toEqual(["Done", "3 suggested wiki updates ready"]);
     expect(row(s, "lore").action).toEqual({ kind: "review", label: "Review the updates" });
-    expect(says(row(s, "campaign_storyline"))).toEqual(["Close", "Updated September 8"]);
+    expect(says(row(s, "campaign_storyline"))).toEqual(["Done", "Updated September 8"]);
     expect(says(row(s, "title_suggestions"))).toEqual(["Queued", "Waiting its turn"]);
     // SE-101: the email is Sent, and to how many.
     expect(says(row(s, "recap_email"))).toEqual(["Sent", "To four people, September 8"]);
@@ -81,8 +81,8 @@ describe("the wiki-updates row, in each of its states (SE-053, SE-055, SE-063)",
   });
 
   it("offers to review what is ready, with how many", () => {
-    expect(says(at({ wiki_suggestion_count: 1 }))).toEqual(["Close", "1 suggested wiki update ready"]);
-    expect(says(at({ wiki_suggestion_count: 0 }))).toEqual(["Close", "None left to review"]);
+    expect(says(at({ wiki_suggestion_count: 1 }))).toEqual(["Done", "1 suggested wiki update ready"]);
+    expect(says(at({ wiki_suggestion_count: 0 }))).toEqual(["Done", "None left to review"]);
     expect(at({ wiki_suggestion_count: 0 }).action).toBeNull();
   });
 

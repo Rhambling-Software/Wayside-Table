@@ -79,7 +79,7 @@ const WAIT = { timeout: 3000 };
 /** Open the sheet and press Edit. */
 async function edit(url) {
   const view = open(url);
-  await userEvent.click(await screen.findByRole("button", { name: "Edit the sheet" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
   return view;
 }
 
@@ -110,7 +110,7 @@ describe("the way to who sees the page", () => {
   it("is not there for a GM who is only reading", async () => {
     serve({ with: ossian(), role: "gm" });
     open();
-    await screen.findByRole("button", { name: "Edit the sheet" });
+    await screen.findByRole("button", { name: "Edit" });
     expect(screen.queryByRole("link", { name: "Who sees this page" })).toBeNull();
   });
 
@@ -127,7 +127,7 @@ describe("who is offered Edit", () => {
   it("offers it to a reader the server says may edit, and says where the sheet stands", async () => {
     serve({ with: ossian() });
     open();
-    expect(await screen.findByRole("button", { name: "Edit the sheet" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
     // Nothing is said as saved before anything is: the line is there and empty.
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
@@ -136,7 +136,7 @@ describe("who is offered Edit", () => {
     serve({ with: ossian({ access: MEMBER }) });
     open();
     await screen.findByRole("heading", { name: "Hit Points" });
-    expect(screen.queryByRole("button", { name: "Edit the sheet" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.queryByRole("menuitem", { name: "Versions" })).toBeNull();
     expect(screen.queryByText(/^Saved/)).toBeNull();
@@ -157,7 +157,7 @@ describe("who is offered Edit", () => {
     expect(within(defenses).getAllByText("Armor Class").find((e) => e.closest(".stat"))).toBeInTheDocument();
     expect(within(defenses).queryByRole("spinbutton", { name: /armor class/i })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Done editing" }));
-    expect(await screen.findByRole("button", { name: "Edit the sheet" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(screen.queryByRole("spinbutton", { name: "Level" })).toBeNull();
   });
 });

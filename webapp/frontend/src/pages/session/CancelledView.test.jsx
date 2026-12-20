@@ -87,7 +87,7 @@ beforeEach(() => {
 it("heads it by number and title, says it is cancelled, and when it would have been", async () => {
   renderPage();
   const h1 = await screen.findByRole("heading", { level: 1, name: "A Civil Matter" });
-  expect(h1.parentElement).toHaveTextContent("Canceled");
+  expect(h1.parentElement).toHaveTextContent("Cancelled");
   expect(screen.getByText("Session 9")).toBeInTheDocument();
   expect(screen.getByText(/^Would have been Monday/)).toHaveTextContent(/8:00\s?PM \S+\.$/);
 });
@@ -98,7 +98,7 @@ it("says why, then who called it off and when (D101)", async () => {
   expect(why).toHaveTextContent(
     "Called off the morning of — three of us were out and Dana was losing her voice.",
   );
-  expect(why).toHaveTextContent(/Cancelled by Dana, July 13\./);
+  expect(why).toHaveTextContent(/Canceled by Dana, July 13\./);
 });
 
 it("with no reason, says only who called it off", async () => {
@@ -106,7 +106,7 @@ it("with no reason, says only who called it off", async () => {
   renderPage();
   const why = await section("Why");
   expect(why.querySelectorAll("p")).toHaveLength(1);
-  expect(why).toHaveTextContent("Cancelled by Dana, July 13.");
+  expect(why).toHaveTextContent("Canceled by Dana, July 13.");
 });
 
 it("has nothing that pretends it is still going to happen (D9, D10)", async () => {
@@ -124,7 +124,7 @@ it("words its parts from whatever is known", () => {
   expect(cancelledBy({ cancelled_by: null, cancelled_at: null })).toBeNull();
   expect(cancelledBy({ cancelled_by: { id: "u", name: null }, cancelled_at: null })).toBeNull();
   expect(cancelledBy({ cancelled_by: { id: "u-dana", name: "Dana Whitlock" } })).toBe(
-    "Cancelled by Dana.",
+    "Canceled by Dana.",
   );
   expect(cancelledLead({ confirmed_time: null, time_slots: [{}, {}] })).toBe(
     "It was canceled before a time was agreed.",

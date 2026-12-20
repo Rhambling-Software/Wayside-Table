@@ -47,7 +47,7 @@ describe("In the story, the GM's dialog", () => {
   it("starts on the day the last session ended, and saves it as a day", async () => {
     const { onClose, onSaved } = open();
     expect(await screen.findByRole("button", { name: "Started on: 5 Hammer, 1492 DR" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Save the title and description" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save the dates" }));
     await waitFor(() => expect(api.updateSession).toHaveBeenCalledTimes(1));
     expect(api.updateSession).toHaveBeenCalledWith("s1", {
       world_start: day(1492, 0, 5),
@@ -90,7 +90,7 @@ describe("In the story, the GM's dialog", () => {
     expect(screen.getByText("In the story: 5 Hammer, 1492 DR")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: "Ran past midnight" }));
     expect(screen.getByText("In the story: 5–6 Hammer, 1492 DR")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Save the title and description" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save the dates" }));
     await waitFor(() => expect(api.updateSession).toHaveBeenCalled());
     expect(api.updateSession.mock.calls[0][1]).toMatchObject({
       world_span_amount: 4,
@@ -101,7 +101,7 @@ describe("In the story, the GM's dialog", () => {
 
   it("will not save without a start day, and says so", async () => {
     open({ ...SESSION, world_default_start: null });
-    const save = await screen.findByRole("button", { name: "Save the title and description" });
+    const save = await screen.findByRole("button", { name: "Save the dates" });
     expect(save).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText("Pick the day it started.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "The next day" })).toBeNull();
@@ -116,7 +116,7 @@ describe("In the story, the GM's dialog", () => {
   it("says what went wrong and keeps the form when the save fails", async () => {
     open();
     api.updateSession.mockRejectedValue(new Error("Hammer has 30 days"));
-    await userEvent.click(await screen.findByRole("button", { name: "Save the title and description" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Save the dates" }));
     expect(await screen.findByText("Hammer has 30 days")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Started on/ })).toBeInTheDocument();
   });

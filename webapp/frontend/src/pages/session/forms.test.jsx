@@ -13,7 +13,7 @@ process.env.TZ = "America/Chicago";
 describe("removing a time", () => {
   it("says what it costs, in numbers", () => {
     expect(removeCost(4)).toBe(
-      "The four answers already given for it are deleted. The other times keep theirs.",
+      "Quest Board deletes the 4 answers already given for it. The other times keep theirs.",
     );
     expect(removeCost(1)).toBe(
       "Quest Board deletes the 1 answer already given for it. The other times keep theirs.",
@@ -56,10 +56,10 @@ describe("putting it to a vote", () => {
     const onStart = vi.fn();
     draw({ onStart });
     const dialog = screen.getByRole("dialog", { name: "Put this back to a vote?" });
-    expect(within(dialog).queryByText("Offer at least two times.")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Offer at least 2 times.")).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Start the vote" }));
     expect(onStart).not.toHaveBeenCalled();
-    expect(within(dialog).getByText("Offer at least two times.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Offer at least 2 times.")).toBeInTheDocument();
 
     for (let i = 0; i < 3; i += 1) {
       await userEvent.click(within(dialog).getByRole("button", { name: "Add another time" }));
@@ -108,6 +108,6 @@ describe("what a move takes with it", () => {
         preview={{ moves: [{ number: 15, from: MON, to: TUE }], stopped_at: null }}
       />,
     );
-    expect(screen.getByText(/^One later session moves with it: Session 15,/)).toBeInTheDocument();
+    expect(screen.getByText(/^1 later session moves with it: Session 15,/)).toBeInTheDocument();
   });
 });

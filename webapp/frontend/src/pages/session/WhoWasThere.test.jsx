@@ -45,5 +45,5 @@ it("says it is loading, and when it wouldn’t load", () => {
   const { rerender } = render(<WhoWasThere read={{ status: "busy" }} members={MEMBERS} />);
   expect(screen.getByText("Loading who was there…")).toBeInTheDocument();
   rerender(<WhoWasThere read={{ status: "failed", retry: () => {} }} members={MEMBERS} />);
-  expect(screen.getByText("Quest Board couldn’t load who was there")).toBeInTheDocument();
+  expect(screen.getByText("Who was there wouldn’t load")).toBeInTheDocument();
 });

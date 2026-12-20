@@ -126,7 +126,7 @@ describe("the head", () => {
   it("leads with the reader's day, how far off it is, and who is coming", async () => {
     renderPage();
     expect(
-      await screen.findByText("Monday, in five days. Three in, one maybe."),
+      await screen.findByText("Monday, in 5 days. 3 in, 1 maybe."),
     ).toBeInTheDocument();
   });
 
@@ -179,7 +179,7 @@ describe("just confirmed from penciled in", () => {
     expect(await screen.findByText("Confirmed", { selector: ".banner__t" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The three answers you had while it was penciled in carry over. Everyone else is asked now.",
+        "The 3 answers you had while it was penciled in carry over. Quest Board is asking everyone else now.",
       ),
     ).toBeInTheDocument();
   });
@@ -201,13 +201,13 @@ describe("just confirmed from penciled in", () => {
   it("is gone once it is days old, and never shown for a session that was voted on", async () => {
     asGm({ ...justConfirmed, updated_at: "2026-09-10T00:00:00Z" });
     const { unmount } = renderPage();
-    await screen.findByText("Monday, in five days. Three in, one maybe.");
+    await screen.findByText("Monday, in 5 days. 3 in, 1 maybe.");
     expect(screen.queryByText(/carry over/)).not.toBeInTheDocument();
     unmount();
 
     asGm({ updated_at: "2026-09-16T15:00:00Z" });
     renderPage();
-    await screen.findByText("Monday, in five days. Three in, one maybe.");
+    await screen.findByText("Monday, in 5 days. 3 in, 1 maybe.");
     expect(screen.queryByText(/carry over/)).not.toBeInTheDocument();
   });
 });
@@ -221,7 +221,7 @@ describe("at risk", () => {
     sessionsApi.fetchSession.mockResolvedValue(confirmedSession(risky));
     renderPage();
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("At risk — below the four this campaign needs");
+    expect(alert).toHaveTextContent("At risk: below the four this campaign needs");
     await waitFor(() =>
       expect(alert).toHaveTextContent(
         "Three have said yes. Nothing has been canceled and nobody has to do anything.",
@@ -232,7 +232,7 @@ describe("at risk", () => {
   it("tells the GM it is below the four they set", async () => {
     asGm(risky);
     renderPage();
-    expect(await screen.findByRole("alert")).toHaveTextContent("At risk — below the four you set");
+    expect(await screen.findByRole("alert")).toHaveTextContent("At risk: below the 4 you set");
   });
 
   it("says nothing when it is not at risk", async () => {
@@ -350,7 +350,7 @@ describe("are you in?", () => {
     const group = await within(who).findByRole("group", { name: "Are you in?" });
     await userEvent.click(within(group).getByRole("button", { name: "No" }));
     const alert = await within(who).findByRole("alert");
-    expect(alert).toHaveTextContent("Quest Board couldn’t save your changes");
+    expect(alert).toHaveTextContent("Quest Board couldn’t save your answer");
     expect(alert).toHaveTextContent("It still says what it said before.");
     expect(within(group).getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
@@ -398,7 +398,7 @@ describe("previously on", () => {
   it("hides to its heading, remembered for this session and this reader, and shows again", async () => {
     renderPage();
     const prev = await section("Previously on");
-    await userEvent.click(within(prev).getByRole("button", { name: "Hide “Previously on”" }));
+    await userEvent.click(within(prev).getByRole("button", { name: "Hide" }));
     expect(prev).not.toHaveTextContent("The flooded halls");
     expect(localStorage.getItem(pageKey("s-14", "u-priya"))).toBe("1");
     await userEvent.click(within(prev).getByRole("button", { name: "Show" }));
@@ -412,7 +412,7 @@ describe("previously on", () => {
     const prev = await section("Previously on");
     expect(prev).toHaveTextContent("Last time’s recap wouldn’t load");
     expect(prev).toHaveTextContent("The rest of this page is fine.");
-    expect(within(prev).queryByRole("button", { name: "Hide “Previously on”" })).not.toBeInTheDocument();
+    expect(within(prev).queryByRole("button", { name: "Hide" })).not.toBeInTheDocument();
     shelfApi.fetchShelfColdOpen.mockResolvedValue(COLD);
     await userEvent.click(within(prev).getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/The flooded halls gave up/)).toBeInTheDocument();
@@ -538,7 +538,7 @@ describe("Manage, for the GM", () => {
     asGm();
     sessionsApi.reopenForVoting.mockResolvedValue({});
     renderPage();
-    await screen.findByText("Monday, in five days. Three in, one maybe.");
+    await screen.findByText("Monday, in 5 days. 3 in, 1 maybe.");
     const menu = await openManage();
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Put it back on the calendar to a vote" }));
     const dialog = screen.getByRole("dialog", { name: "Put this back to a vote?" });

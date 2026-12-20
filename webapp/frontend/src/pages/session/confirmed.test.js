@@ -21,7 +21,7 @@ describe("how far off a day is", () => {
     // Sunday 11 PM → Monday 8 PM is "tomorrow", though under a day away.
     expect(daysAway(MON, Date.parse("2026-09-21T04:00:00Z"))).toBe("tomorrow");
     expect(daysAway(MON, Date.parse("2026-09-21T18:00:00Z"))).toBe("today");
-    expect(daysAway(MON, NOW)).toBe("in five days");
+    expect(daysAway(MON, NOW)).toBe("in 5 days");
     expect(daysAway(MON, Date.parse(MON) + 86_400_000 * 2)).toBeNull();
   });
 });
@@ -29,7 +29,7 @@ describe("how far off a day is", () => {
 describe("the lead", () => {
   it("says the day, how far off, and the answers there are", () => {
     expect(confirmedLead(confirmedSession(), RSVPS, NOW)).toBe(
-      "Monday, in five days. Three in, one maybe.",
+      "Monday, in 5 days. 3 in, 1 maybe.",
     );
     expect(tallyWords(rsvpsFrom({ "u-priya": "yes", "u-marcus": "maybe", "u-ines": "no" }))).toBe(
       "One in, one maybe, one out.",
@@ -42,27 +42,27 @@ describe("the lead", () => {
     // The reader is the GM, who has answered; players have not.
     expect(tallyWords(gmOnly, "u-dana")).toBe("No players have answered yet.");
     expect(confirmedLead(confirmedSession(), gmOnly, NOW, "u-dana")).toBe(
-      "Monday, in five days. No players have answered yet.",
+      "Monday, in 5 days. No players have answered yet.",
     );
     // Someone else reading: players exist and none has answered.
     expect(tallyWords(gmOnly, "u-priya")).toBe("Nobody has answered yet.");
     // No players at all: no count, no "nobody" line.
     const alone = gmOnly.filter((r) => r.role === "gm");
     expect(tallyWords(alone, "u-dana")).toBe("");
-    expect(confirmedLead(confirmedSession(), alone, NOW, "u-dana")).toBe("Monday, in five days.");
+    expect(confirmedLead(confirmedSession(), alone, NOW, "u-dana")).toBe("Monday, in 5 days.");
     expect(confirmedLead({ ...confirmedSession(), confirmed_time: null }, alone, NOW)).toBeNull();
   });
 
   it("waits for the roster before counting it", () => {
-    expect(confirmedLead(confirmedSession(), null, NOW)).toBe("Monday, in five days.");
+    expect(confirmedLead(confirmedSession(), null, NOW)).toBe("Monday, in 5 days.");
   });
 });
 
 describe("at risk", () => {
   it("is the GM's quorum, or the campaign's, and counts the yeses", () => {
     const detail = { likely_attendance: 2, quorum_min_players: 4 };
-    expect(atRiskTitle(detail, true)).toBe("At risk — below the four you set");
-    expect(atRiskTitle(detail, false)).toBe("At risk — below the four this campaign needs");
+    expect(atRiskTitle(detail, true)).toBe("At risk: below the 4 you set");
+    expect(atRiskTitle(detail, false)).toBe("At risk: below the four this campaign needs");
     expect(atRiskBody(rsvpsFrom({ "u-priya": "yes" }))).toBe(
       "1 has said yes. Nothing has been canceled and nobody has to do anything.",
     );
@@ -80,7 +80,7 @@ describe("just confirmed (D50)", () => {
     const roster = rsvpsFrom({ "u-dana": "yes", "u-priya": "yes", "u-tomas": "no" }, "2026-09-15T00:00:00Z");
     expect(carriedOver(fromPencilled, roster, NOW)).toBe(2);
     expect(carriedWords(2)).toBe(
-      "The two answers you had while it was penciled in carry over. Everyone else is asked now.",
+      "The 2 answers you had while it was penciled in carry over. Quest Board is asking everyone else now.",
     );
   });
 

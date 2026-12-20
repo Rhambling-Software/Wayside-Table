@@ -78,7 +78,7 @@ beforeEach(() => {
 
 it("leads with the reader's own day, and says it is not fixed", async () => {
   renderPage();
-  expect(await screen.findByText("Penciled in for Monday. Not fixed yet.")).toBeInTheDocument();
+  expect(await screen.findByText("Penciled in for Monday. Not confirmed yet.")).toBeInTheDocument();
   expect(pencilledLead(pencilledSession({ time_slots: [] }))).toBe("Penciled in, with no time yet.");
 });
 
@@ -113,7 +113,7 @@ describe("a player", () => {
     await userEvent.click(within(group).getByRole("button", { name: "Yes" }));
 
     expect(sessionsApi.setMyRsvp).toHaveBeenCalledWith("s-14", "yes");
-    expect(await within(who).findByText("Noted. Dana sees it before deciding.")).toBeInTheDocument();
+    expect(await within(who).findByText("Answer saved. Dana sees it before deciding.")).toBeInTheDocument();
     expect(within(group).getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -192,7 +192,7 @@ describe("the GM", () => {
     const form = screen.getByRole("form", { name: "Move it to" });
     fireEvent.change(within(form).getByLabelText("Day"), { target: { value: "2026-09-22" } });
 
-    expect(await within(form).findByText(/^Two later sessions move with it: Session 15,/)).toBeInTheDocument();
+    expect(await within(form).findByText(/^2 later sessions move with it: Session 15,/)).toBeInTheDocument();
     expect(form).toHaveTextContent(
       "It stops at Session 17, which the GM moved by hand; that one stays where it is.",
     );

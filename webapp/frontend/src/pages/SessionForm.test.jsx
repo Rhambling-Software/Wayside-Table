@@ -313,7 +313,7 @@ describe("the session form · the times", () => {
     await screen.findByRole("group", { name: "The times they choose between, number 1" });
     await setTime("The times they choose between, number 1", "2026-09-22", "8");
 
-    expect(await screen.findByText("2 unavailable — Ade, Ines")).toBeInTheDocument();
+    expect(await screen.findByText("2 unavailable: Ade, Ines")).toBeInTheDocument();
     expect(
       screen.getByText(
         "Warnings come from the availability people set on their profiles. They don’t stop you from picking a time.",
@@ -347,7 +347,7 @@ describe("the session form · the times", () => {
 
   it("says why a minute looks odd rather than moving it (CA-215)", () => {
     expect(offGridNote("2026-09-22T20:07")).toBe(
-      "Kept at 8:07 PM — it was set before the picker offered quarter hours. Choose another minute to change it.",
+      "Kept at 8:07 PM, a time set before the picker offered quarter hours. Choose another minute to change it.",
     );
     expect(offGridNote("2026-09-22T20:15")).toBeNull();
     expect(offGridNote("2026-09-22")).toBeNull();
@@ -362,9 +362,9 @@ describe("the session form · which clock these times are on", () => {
     setup();
 
     expect(
-      await screen.findByText(/America\/Chicago, the campaign’s own clock/),
+      await screen.findByText(/America\/Chicago, the campaign’s time zone/),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/the campaign has none yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/The campaign has no time zone yet/)).not.toBeInTheDocument();
   });
 
   it("says so, and offers the fix, when the campaign has none", async () => {
@@ -372,8 +372,8 @@ describe("the session form · which clock these times are on", () => {
 
     // It falls back to the reader's device, and says that is what it is doing:
     // without a campaign zone the form cannot mean anything by "8 PM".
-    expect(await screen.findByText(/the campaign has none yet/)).toHaveTextContent(
-      "your device’s timezone, America/Chicago — the campaign has none yet",
+    expect(await screen.findByText(/The campaign has no time zone yet/)).toHaveTextContent(
+      "your device’s timezone, America/Chicago — The campaign has no time zone yet",
     );
     expect(screen.getByRole("link", { name: "Set the campaign’s time zone" })).toHaveAttribute(
       "href",
@@ -488,7 +488,7 @@ describe("the session form · creating one", () => {
 
     expect(
       await screen.findByText(
-        /The session was not created — the server didn’t answer\. Nothing was saved; try again\./,
+        /Quest Board couldn’t create the session: the server didn’t answer\. Nothing was saved\. Try again\./,
       ),
     ).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
@@ -565,7 +565,7 @@ describe("the session form · making a series", () => {
     await setTime("Starting", "2026-09-21", "8");
 
     expect(
-      screen.getByText("In the campaign’s time, CDT, whatever the clocks do."),
+      screen.getByText("In the campaign’s time zone, CDT, even when the clocks change."),
     ).toBeInTheDocument();
   });
 
@@ -682,7 +682,7 @@ describe("the session form · making a series", () => {
 
     expect(
       await screen.findByText(
-        /The series was not made — the server didn’t answer\. Nothing was saved; try again\./,
+        /Quest Board couldn’t make the series: the server didn’t answer\. Nothing was saved\. Try again\./,
       ),
     ).toBeInTheDocument();
   });
@@ -775,7 +775,7 @@ describe("the session form · editing one", () => {
     const title = await screen.findByDisplayValue("The Drowned Halls");
     await user.clear(title);
     await user.type(title, "The Drowned Halls II");
-    await user.click(screen.getByRole("button", { name: "Save the title and description" }));
+    await user.click(screen.getByRole("button", { name: "Save the session" }));
 
     await waitFor(() => expect(sessionsApi.updateSession).toHaveBeenCalled());
     expect(sessionsApi.updateSession).toHaveBeenCalledWith("s-14", {
@@ -792,11 +792,11 @@ describe("the session form · editing one", () => {
     sessionsApi.updateSession.mockRejectedValue(new Error("the server didn’t answer"));
 
     await screen.findByDisplayValue("The Drowned Halls");
-    await user.click(screen.getByRole("button", { name: "Save the title and description" }));
+    await user.click(screen.getByRole("button", { name: "Save the session" }));
 
     expect(
       await screen.findByText(
-        /The session was not saved — the server didn’t answer\. Nothing was saved; try again\./,
+        /Quest Board couldn’t save the session: the server didn’t answer\. Try again\./,
       ),
     ).toBeInTheDocument();
   });

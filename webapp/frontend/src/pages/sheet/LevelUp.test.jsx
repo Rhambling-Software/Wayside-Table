@@ -601,7 +601,7 @@ describe("The sheet's header · Level n is waiting (IS-437)", () => {
     cue({ id: "s1", advancement: ADV, access: { can_level: true } });
     expect(screen.getByText("Level 7 is waiting")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Level up" })).toHaveAttribute("href", "/campaigns/c1/wiki/entry-1/sheet/level-up");
-    await user.click(screen.getByRole("button", { name: "Don’t approve yet" }));
+    await user.click(screen.getByRole("button", { name: "Not yet" }));
     expect(screen.queryByText("Level 7 is waiting")).toBeNull();
     // Level up stays, quieter; and Not yet is remembered for that level.
     expect(screen.getByRole("link", { name: "Level up" })).toHaveClass("btn--ghost");
@@ -627,7 +627,7 @@ describe("The sheet's header · Level n is waiting (IS-437)", () => {
     expect(screen.getByRole("link", { name: "Level up" })).toHaveClass("btn--primary");
     expect(screen.queryByRole("button", { name: "Take it back" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Let / })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Don’t approve yet" }));
+    await user.click(screen.getByRole("button", { name: "Not yet" }));
     expect(screen.queryByText("Level 4 is waiting")).toBeNull();
     expect(localStorage.getItem("qb.level.notyet.s1.4")).toBe("1");
   });
@@ -663,7 +663,7 @@ describe("The sheet's header · Level n is waiting (IS-437)", () => {
     expect(screen.getByRole("link", { name: "Level up" })).toHaveClass("btn--ghost");
     expect(screen.queryByRole("button", { name: /^Let / })).toBeNull();
     // Not yet is the player's to say, not the GM's.
-    expect(screen.queryByRole("button", { name: "Don’t approve yet" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Not yet" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Take it back" }));
     expect(offer.takeBack).toHaveBeenCalledTimes(1);
     expect(offer.give).not.toHaveBeenCalled();

@@ -127,7 +127,7 @@ describe("the head", () => {
     expect(screen.getByText("Session 13")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent("Played");
     expect(
-      await screen.findByText("Mon, Sep 7, 8:00 PM CDT · ran 3h 42m · four of five there."),
+      await screen.findByText("Mon, Sep 7, 8:00 PM CDT · ran 3h 42m · 4 of 5 there."),
     ).toBeInTheDocument();
   });
 
@@ -136,7 +136,7 @@ describe("the head", () => {
     await screen.findByRole("heading", { level: 1, name: "The Drowned Halls" });
     expect(screen.queryByRole("link", { name: /^Review/ })).not.toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "This session" });
-    expect(within(tabs).getByRole("link", { name: "Read the recap" })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: "Read" })).toHaveAttribute("aria-current", "page");
     expect(within(tabs).getByRole("link", { name: /^Talk/ })).toHaveAttribute("href", "/sessions/s-13/talk");
   });
 
@@ -144,7 +144,7 @@ describe("the head", () => {
     asGm({ content_approved_at: null, post_session_tasks: { recap_email: { status: "failed", error: "SMTP" } } });
     renderPage();
     const tabs = await screen.findByRole("navigation", { name: "This session" });
-    expect(within(tabs).getByRole("link", { name: "Read the recap" })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: "Read" })).toHaveAttribute("aria-current", "page");
     const review = within(tabs).getByRole("link", { name: /^Review/ });
     expect(review).toHaveAttribute("href", "/sessions/s-13/review");
     expect(review).toHaveAccessibleName("Review 2 to do");
@@ -275,7 +275,7 @@ describe("what happened", () => {
     expect(within(what).getByText("Waiting its turn")).toBeInTheDocument();
     expect(
       within(what).getByText(
-        "Queued behind two other sessions — about 25 minutes. Nothing is stuck; there is no need to try again.",
+        "Queued behind 2 other sessions, about 25 minutes. Nothing is stuck, and you don’t need to try again.",
       ),
     ).toBeInTheDocument();
     expect(within(what).getByText("No summary yet.")).toBeInTheDocument();
@@ -417,7 +417,7 @@ describe("does this look right?", () => {
     renderPage();
     const group = await screen.findByRole("group", { name: "Does this look right?" });
     await userEvent.click(within(group).getByRole("button", { name: "Wrong" }));
-    const failed = await screen.findByText("Quest Board couldn’t save your changes");
+    const failed = await screen.findByText("Quest Board couldn’t save your answer");
     expect(failed.closest(".banner")).toHaveTextContent("It still says what it said before.");
     expect(within(group).getByRole("button", { name: "Accurate" })).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(within(failed.closest(".banner")).getByRole("button", { name: "Try again" }));
@@ -438,7 +438,7 @@ describe("does this look right?", () => {
     await waitFor(() =>
       expect(screen.queryByRole("group", { name: "Does this look right?" })).not.toBeInTheDocument(),
     );
-    expect(screen.queryByText("Quest Board couldn’t save your changes")).not.toBeInTheDocument();
+    expect(screen.queryByText("Quest Board couldn’t save your answer")).not.toBeInTheDocument();
   });
 
   it("is gone once the summary is approved", async () => {
@@ -581,7 +581,7 @@ describe("highlights", () => {
     const hl = await section("Highlights");
     expect(within(hl).getByText("Loading highlights…")).toBeInTheDocument();
     fail(new ApiError("Server error", 500));
-    const banner = (await within(hl).findByText("The highlights wouldn’t load")).closest(".banner");
+    const banner = (await within(hl).findByText("Quest Board couldn’t load the highlights")).closest(".banner");
     expect(banner).toHaveTextContent("The rest of the page is fine.");
     await userEvent.click(within(banner).getByRole("button", { name: "Try again" }));
     expect(await within(hl).findByText(/The rope was my idea/)).toBeInTheDocument();
@@ -607,7 +607,7 @@ describe("highlights", () => {
     renderPage();
     const hl = await section("Highlights");
     expect(within(hl).getByText(/The whole table went quiet/)).toHaveTextContent(
-      "Draft: published when you approve the summary",
+      "Draft until a GM approves the summary",
     );
   });
 });

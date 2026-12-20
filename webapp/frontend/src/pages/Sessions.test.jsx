@@ -170,14 +170,14 @@ describe("Sessions · the tabs", () => {
     expect(tab("Upcoming")).toHaveTextContent("4");
     expect(tab("Played")).toHaveTextContent("1");
     expect(tab("Canceled")).toHaveTextContent("1");
-    expect(screen.getByText("1 played, 1 cancelled, 4 coming up.")).toBeInTheDocument();
+    expect(screen.getByText("1 played, 1 canceled, 4 coming up.")).toBeInTheDocument();
   });
 
   it("keeps the Cancelled tab, and New session, to the GM", async () => {
     setup({ role: "player" });
 
     await screen.findByRole("tab", { name: /Upcoming/ });
-    expect(screen.queryByRole("tab", { name: /Cancelled/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /Canceled/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /New session/ })).not.toBeInTheDocument();
   });
 
@@ -268,7 +268,7 @@ describe("Sessions · a row per status", () => {
     const user = userEvent.setup();
     setup({ items: [PLAYED, s({ id: "s-12", title: "Kettlebridge", status: "completed" })] });
 
-    await user.click(await screen.findByRole("tab", { name: /Completed/ }));
+    await user.click(await screen.findByRole("tab", { name: /Played/ }));
 
     const played = await rowFor("The Drowned Halls");
     expect(played).toHaveTextContent(
@@ -286,7 +286,7 @@ describe("Sessions · a row per status", () => {
       ],
     });
 
-    await user.click(await screen.findByRole("tab", { name: /Completed/ }));
+    await user.click(await screen.findByRole("tab", { name: /Played/ }));
 
     expect(await rowFor("The Drowned Halls")).toHaveTextContent("In the story: 3–5 Mirtul, 1492 DR");
     expect(await rowFor("Kettlebridge")).not.toHaveTextContent("In the story");
@@ -296,7 +296,7 @@ describe("Sessions · a row per status", () => {
     const user = userEvent.setup();
     setup();
 
-    await user.click(await screen.findByRole("tab", { name: /Cancelled/ }));
+    await user.click(await screen.findByRole("tab", { name: /Canceled/ }));
 
     const row = await rowFor("A Civil Matter");
     expect(row).toHaveTextContent("Canceled");
@@ -323,7 +323,7 @@ describe("Sessions · a row per status", () => {
     const user = userEvent.setup();
     setup();
 
-    await user.click(await screen.findByRole("tab", { name: /Cancelled/ }));
+    await user.click(await screen.findByRole("tab", { name: /Canceled/ }));
 
     expect((await rowFor("A Civil Matter")).querySelector(".slist__n")).toHaveTextContent("S9");
   });
@@ -367,7 +367,7 @@ describe("Sessions · the GM's row actions", () => {
     setup();
     sessionsApi.uncompleteSession.mockResolvedValue({ ...PLAYED, status: "confirmed" });
 
-    await user.click(await screen.findByRole("tab", { name: /Completed/ }));
+    await user.click(await screen.findByRole("tab", { name: /Played/ }));
     const row = await rowFor("The Drowned Halls");
     await user.click(within(row).getByRole("button", { name: "Mark as not played" }));
 
@@ -384,7 +384,7 @@ describe("Sessions · the GM's row actions", () => {
     const user = userEvent.setup();
     setup();
 
-    await user.click(await screen.findByRole("tab", { name: /Completed/ }));
+    await user.click(await screen.findByRole("tab", { name: /Played/ }));
     const row = await rowFor("The Drowned Halls");
     await user.click(within(row).getByRole("button", { name: "Mark as not played" }));
     await user.click(await screen.findByRole("button", { name: "Keep it played" }));
@@ -397,7 +397,7 @@ describe("Sessions · the GM's row actions", () => {
     setup();
     sessionsApi.uncancelSession.mockResolvedValue({ ...CANCELLED, status: "confirmed" });
 
-    await user.click(await screen.findByRole("tab", { name: /Cancelled/ }));
+    await user.click(await screen.findByRole("tab", { name: /Canceled/ }));
     const row = await rowFor("A Civil Matter");
     expect(within(row).getByRole("link", { name: "Reuse the session" })).toHaveAttribute(
       "href",
@@ -426,7 +426,7 @@ describe("Sessions · the GM's row actions", () => {
 
 describe("Sessions · moving a canceled session's notes", () => {
   const openMerge = async (user) => {
-    await user.click(await screen.findByRole("tab", { name: /Cancelled/ }));
+    await user.click(await screen.findByRole("tab", { name: /Canceled/ }));
     const row = await rowFor("A Civil Matter");
     await user.click(within(row).getByRole("button", { name: "Move the notes" }));
   };
@@ -570,7 +570,7 @@ describe("Sessions · the filter", () => {
     const user = userEvent.setup();
     setup({ items: [PLAYED, s({ id: "s-12", title: "Kettlebridge", status: "completed" })] });
 
-    await user.click(await screen.findByRole("tab", { name: /Completed/ }));
+    await user.click(await screen.findByRole("tab", { name: /Played/ }));
     await user.type(screen.getByRole("searchbox"), "abandoned camp");
 
     expect(screen.getByText("The Drowned Halls")).toBeInTheDocument();
@@ -602,7 +602,7 @@ describe("Sessions · empty", () => {
     const user = userEvent.setup();
     setup({ items: [CONFIRMED] });
 
-    await user.click(await screen.findByRole("tab", { name: /Completed/ }));
+    await user.click(await screen.findByRole("tab", { name: /Played/ }));
     expect(
       screen.getByText("No sessions played yet. Once you mark one as played, its recap shows here."),
     ).toBeInTheDocument();
@@ -613,7 +613,7 @@ describe("Sessions · empty", () => {
     const user = userEvent.setup();
     setup({ items: [CONFIRMED] });
 
-    await user.click(await screen.findByRole("tab", { name: /Cancelled/ }));
+    await user.click(await screen.findByRole("tab", { name: /Canceled/ }));
     expect(screen.getByText("No session has been canceled.")).toBeInTheDocument();
   });
 });
