@@ -224,7 +224,7 @@ describe("at risk", () => {
     expect(alert).toHaveTextContent("At risk: below the 4 this campaign needs");
     await waitFor(() =>
       expect(alert).toHaveTextContent(
-        "Three have said yes. Nothing has been canceled and nobody has to do anything.",
+        "3 have said yes. Nothing has been canceled and nobody has to do anything.",
       ),
     );
   });

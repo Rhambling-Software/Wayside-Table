@@ -333,7 +333,7 @@ describe("the recording", () => {
       "The audio moves to the trash. You can restore it for 7 days, then Quest Board deletes it permanently. The transcript and the summary stay.",
     );
     expect(ask).toHaveTextContent(
-      "The summary is posted to Discord and its three highlights are published to the players.",
+      "The summary is posted to Discord and its 3 highlights are published to the players.",
     );
     expect(ask).toHaveTextContent("Players are no longer asked whether it looks right.");
 
@@ -871,7 +871,7 @@ describe("the saved corrections", () => {
     sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue({ status: "done", stale: false });
     sessionsApi.fetchPendingCorrections.mockResolvedValue(NO_PENDING);
     await tick();
-    const applied = (await screen.findByText("Three changes applied")).closest(".banner");
+    const applied = (await screen.findByText("3 changes applied")).closest(".banner");
     expect(applied).toHaveTextContent("The summary was rewritten from them just now. The version before is in Versions.");
     const summary = await section("The summary");
     expect(within(summary).getByText("Rewritten from the corrected events")).toBeInTheDocument();
@@ -1228,7 +1228,7 @@ describe("who was there", () => {
     await userEvent.click(within(banner).getByRole("button", { name: "Use these" }));
     expect(sessionsApi.applyAttendanceProposals).toHaveBeenCalledWith("s-13");
     const filled = (await within(who).findByText("Filled in from the recording")).closest(".banner");
-    expect(filled).toHaveTextContent("Four there and one not. Change anyone below.");
+    expect(filled).toHaveTextContent("4 there and 1 not. Change anyone below.");
     expect(within(who).getByRole("radiogroup", { name: "Priya Raghunathan" })).toBeInTheDocument();
   });
 
