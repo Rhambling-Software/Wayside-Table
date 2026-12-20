@@ -52,8 +52,8 @@ describe("one approval (D95)", () => {
     const q = approvalQuestion(reviewSession(), { drafts: 3 });
     expect(q.title).toBe("Approve this session?");
     expect(q.lines).toEqual([
-      "The audio moves to the bin; it can be restored for seven days, then it is deleted for good. The transcript and the summary stay.",
-      "The summary is posted to Discord and its three highlights are published to the players.",
+      "The audio moves to the trash. You can restore it for 7 days, then Quest Board deletes it permanently. The transcript and the summary stay.",
+      "The summary is posted to Discord and its 3 highlights are published to the players.",
       "Players are no longer asked whether it looks right.",
     ]);
     expect(q.confirm).toBe("Approve and post");
@@ -69,7 +69,7 @@ describe("one approval (D95)", () => {
       { drafts: 1 },
     );
     expect(q.lines).toEqual([
-      "Its one highlight is published to the players.",
+      "Its 1 highlight is published to the players.",
       "Quest Board starts looking for suggested wiki updates from it.",
       "Players are no longer asked whether it looks right.",
     ]);
@@ -86,7 +86,7 @@ describe("what the table said (D96)", () => {
     ]);
     expect(tallyParts({ accurate: 1, issues: 0, wrong: 2 }).map((p) => p.text)).toEqual([
       "1 says it looks right",
-      "2 say it is wrong",
+      "2 say it’s wrong",
     ]);
     expect(tallyParts({ accurate: 0, issues: 0, wrong: 0 })).toEqual([]);
   });
@@ -108,7 +108,7 @@ describe("saved corrections (D31, D104)", () => {
     const w = pendingWords({ count: 3, fresh: true, now: LATER });
     expect(w.title).toBe("3 changes waiting to be applied");
     expect(w.body).toBe(
-      "Saved as you made them — they will still be here if you close this. Nothing changes in the summary until you rewrite it.",
+      "Saved as you made them. They’ll still be here if you close this. Nothing changes in the summary until you rewrite it.",
     );
     expect(w.discard).toBe("Discard the three");
   });
@@ -126,7 +126,7 @@ describe("saved corrections (D31, D104)", () => {
   it("can only be discarded once the summary changed underneath them", () => {
     const w = pendingWords({ count: 2, stale: true, now: LATER });
     expect(w.title).toBe("2 changes were made to an older summary");
-    expect(w.body).toBe("The summary was written again since, so they can no longer be applied.");
+    expect(w.body).toBe("The summary was rewritten since then, so they can no longer be applied.");
   });
 });
 
@@ -144,7 +144,7 @@ describe("a rewrite", () => {
 describe("versions (D51)", () => {
   it("say what made each", () => {
     expect(VERSIONS.map((v) => versionWhat(v, "u-dana"))).toEqual([
-      "Rewritten after two corrections",
+      "Rewritten after 2 corrections",
       "Your edit",
       "From the recording",
     ]);

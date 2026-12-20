@@ -87,7 +87,7 @@ describe("the GM, when the GM chooses", () => {
     api.pickLineOfTheNight.mockResolvedValue(state({ can_pick: true, best_highlight_id: "h-1" }));
     const drafts = HIGHLIGHTS.map((h) => ({ ...h, approved: false }));
     render(<ReviewHighlights session={SESSION} members={MEMBERS} read={review(drafts)} />);
-    await screen.findAllByText("Draft until a GM approves the summary");
+    await screen.findAllByText("Draft: published when you approve the summary");
     await userEvent.click(
       await screen.findByRole("button", { name: /^Make this the line of the night: “I'm not saying/ }),
     );
@@ -226,7 +226,7 @@ describe("drafts, when the table votes", () => {
     api.fetchLineOfTheNight.mockResolvedValue(state({ mode: "vote", state: "closed", can_pick: true }));
     const drafts = HIGHLIGHTS.map((h) => ({ ...h, approved: false }));
     render(<ReviewHighlights session={SESSION} members={MEMBERS} read={review(drafts)} />);
-    await screen.findAllByText("Draft until a GM approves the summary");
+    await screen.findAllByText("Draft: published when you approve the summary");
     expect(screen.queryByRole("button", { name: /line of the night/ })).not.toBeInTheDocument();
   });
 });

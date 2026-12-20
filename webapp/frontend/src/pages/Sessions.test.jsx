@@ -483,7 +483,7 @@ describe("Sessions · moving a canceled session's notes", () => {
     await openMerge(user);
     await screen.findByDisplayValue("Nobody could make Monday.");
     await user.selectOptions(screen.getByLabelText("Move it into"), "s-17");
-    await user.click(screen.getByRole("button", { name: "Move the notes" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Move the notes" }));
 
     expect(sessionsApi.saveSessionNote).toHaveBeenCalledWith(
       "s-17",
@@ -505,7 +505,7 @@ describe("Sessions · moving a canceled session's notes", () => {
     await openMerge(user);
     await screen.findByDisplayValue("Nobody could make Monday.");
     await user.selectOptions(screen.getByLabelText("Move it into"), "s-17");
-    await user.click(screen.getByRole("button", { name: "Move the notes" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Move the notes" }));
 
     expect(sessionsApi.saveSessionNote).toHaveBeenCalledWith(
       "s-17",
@@ -525,7 +525,7 @@ describe("Sessions · moving a canceled session's notes", () => {
     await openMerge(user);
     await screen.findByDisplayValue("Nobody could make Monday.");
     await user.selectOptions(screen.getByLabelText("Move it into"), "s-17");
-    await user.click(screen.getByRole("button", { name: "Move the notes" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Move the notes" }));
 
     expect(
       await screen.findByText(/The notes did not move\. Nothing was changed — try again\./),

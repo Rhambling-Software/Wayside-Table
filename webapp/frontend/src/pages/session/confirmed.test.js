@@ -32,7 +32,7 @@ describe("the lead", () => {
       "Monday, in 5 days. 3 in, 1 maybe.",
     );
     expect(tallyWords(rsvpsFrom({ "u-priya": "yes", "u-marcus": "maybe", "u-ines": "no" }))).toBe(
-      "One in, one maybe, one out.",
+      "1 in, 1 maybe, 1 out.",
     );
     expect(tallyWords(rsvpsFrom({ "u-dana": "yes" }))).toBe("Nobody has answered yet.");
   });
@@ -62,7 +62,7 @@ describe("at risk", () => {
   it("is the GM's quorum, or the campaign's, and counts the yeses", () => {
     const detail = { likely_attendance: 2, quorum_min_players: 4 };
     expect(atRiskTitle(detail, true)).toBe("At risk: below the 4 you set");
-    expect(atRiskTitle(detail, false)).toBe("At risk: below the four this campaign needs");
+    expect(atRiskTitle(detail, false)).toBe("At risk: below the 4 this campaign needs");
     expect(atRiskBody(rsvpsFrom({ "u-priya": "yes" }))).toBe(
       "1 has said yes. Nothing has been canceled and nobody has to do anything.",
     );

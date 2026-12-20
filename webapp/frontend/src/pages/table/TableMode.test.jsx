@@ -351,7 +351,7 @@ describe("the players' face (TABLE-2)", () => {
     shelfApi.fetchShelfColdOpen.mockResolvedValue(RECAP);
     renderAt("/sessions/s-14/table");
     expect(await screen.findByText(/onto a shore none of them knew/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+    await userEvent.click(screen.getByRole("button", { name: "Hide “Previously on”" }));
     expect(screen.queryByText(/onto a shore none of them knew/)).not.toBeInTheDocument();
     expect(localStorage.getItem("qb.coldopen.collapsed.s-14")).toBe("1");
     await userEvent.click(screen.getByRole("button", { name: /Show “Previously on”/ }));
@@ -363,7 +363,7 @@ describe("the players' face (TABLE-2)", () => {
     shelfApi.fetchShelfColdOpen.mockResolvedValueOnce(RECAP);
     renderAt("/sessions/s-14/table");
     expect(await screen.findByText(/Last session’s recap wouldn’t load/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Hide" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide “Previously on”" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/onto a shore none of them knew/)).toBeInTheDocument();
   });

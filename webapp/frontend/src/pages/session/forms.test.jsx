@@ -72,7 +72,7 @@ describe("putting it to a vote", () => {
   it("offers adding a time instead, which keeps every answer", async () => {
     const onAddInstead = vi.fn();
     draw({ onAddInstead });
-    expect(screen.getByRole("dialog")).toHaveTextContent("that keeps every answer");
+    expect(screen.getByRole("dialog")).toHaveTextContent("To offer another time and keep every answer");
     await userEvent.click(screen.getByRole("button", { name: "add a time instead" }));
     expect(onAddInstead).toHaveBeenCalled();
   });
@@ -91,7 +91,7 @@ describe("what a move takes with it", () => {
       />,
     );
     const note = screen.getByText(/^Session 16 is already on /);
-    expect(note).toHaveTextContent(/is already on \w+ \d+ \w+ at \d+:\d\d (am|pm)\./);
+    expect(note).toHaveTextContent(/is already on \w+ \d+ \w+ at \d+:\d\d (am|pm) \w+\./);
     expect(note).toHaveTextContent("Pick another day, or delete or cancel that one.");
   });
 

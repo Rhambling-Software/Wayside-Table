@@ -198,7 +198,7 @@ describe("before it starts", () => {
     sessionsApi.fetchRecordingLive.mockReturnValue(new Promise(() => {}));
     renderPanel();
     expect(screen.getByText("Status unknown")).toBeInTheDocument();
-    expect(screen.getByText(/Nothing heard from the recorder yet/)).toBeInTheDocument();
+    expect(screen.getByText(/Quest Board hasn’t heard from the recorder yet/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Start recording/ })).toBeDisabled();
   });
 
@@ -288,7 +288,7 @@ describe("before it starts", () => {
     sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
     campaignsApi.fetchCampaign.mockResolvedValue({ ...CAMPAIGN, guild_id: null });
     renderPanel();
-    expect(await screen.findByText("This campaign has no Discord server set up.")).toBeInTheDocument();
+    expect(await screen.findByText("No Discord server is set up for this campaign.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Start recording/ })).toBeDisabled();
     expect(screen.queryByText(/Join a voice channel/)).not.toBeInTheDocument();
   });
@@ -358,6 +358,6 @@ describe("the words (recording.js)", () => {
     expect(behindBy(42)).toBe("40 seconds");
     expect(behindBy(200)).toBe("3 minutes");
     expect(tracksOf([{ display_name: "Marcus" }, { display_name: "Ines" }])).toBe("Marcus’s and Ines’s tracks");
-    expect(startProblem(new TypeError("fetch failed")).text).toMatch(/Quest Board could not be reached/);
+    expect(startProblem(new TypeError("fetch failed")).text).toMatch(/This page couldn’t reach Quest Board/);
   });
 });

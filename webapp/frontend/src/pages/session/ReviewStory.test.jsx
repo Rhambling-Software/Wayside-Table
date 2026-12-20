@@ -70,7 +70,7 @@ describe("the review's row about the story", () => {
     setup();
     api.updateSession.mockRejectedValue(new Error("no"));
     await userEvent.click(await screen.findByRole("button", { name: /^Save, started on/ }));
-    expect(await screen.findByText("Quest Board couldn’t save the story dates. Try again.")).toBeInTheDocument();
+    expect(await screen.findByText("That did not save. Try again.")).toBeInTheDocument();
   });
 
   it("is not there for a dated session, a player, or a campaign with no calendar", async () => {

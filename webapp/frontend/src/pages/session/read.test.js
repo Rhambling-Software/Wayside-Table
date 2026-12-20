@@ -94,7 +94,7 @@ describe("is it ready? — the nine states", () => {
     expect(s.title).toBe("Approved. The recording is in the trash");
     // Approved on Tuesday, two days ago: the weekday is how a person says it.
     expect(s.body).toBe(
-      "Approved by Dana on Tuesday. The audio is deleted for good on Mon, Sep 21; an admin can restore it before then.",
+      "Approved by Dana on Tuesday. The audio is deleted permanently on Mon, Sep 21; an admin can restore it before then.",
     );
   });
 
@@ -106,7 +106,7 @@ describe("is it ready? — the nine states", () => {
       content_approved_at: null,
       audio_permanent_deletion_at: "2026-09-21T15:00:00Z",
     });
-    expect(s.title).toBe("Quest Board couldn’t transcribe it. The recording is in the trash.");
+    expect(s.title).toBe("Quest Board couldn’t transcribe it. The recording is in the trash");
     expect(s.body).toBe(
       "Quest Board deletes it permanently on Mon, Sep 21, and it is the only copy of what was said. An admin can restore it before then.",
     );
@@ -193,7 +193,7 @@ describe("small words", () => {
   });
 
   it("says where a recording is in the queue", () => {
-    expect(queuedWords({ position: 2, estimated_seconds: 60 })).toBe("Queued behind 1 other session, about a minute");
+    expect(queuedWords({ position: 2, estimated_seconds: 60 })).toBe("Queued behind 1 other session, about 1 minute");
     expect(queuedWords({ position: 1, estimated_seconds: 0 })).toBe("Next in the queue");
   });
 

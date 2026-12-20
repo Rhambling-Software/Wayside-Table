@@ -477,7 +477,7 @@ describe("Manage, for the GM", () => {
       "Take it out of the series",
     ]);
     expect(within(groups[1]).getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
-      "Put it back on the calendar to a vote",
+      "Put it back to a vote",
       "Cancel the session",
     ]);
   });
@@ -540,7 +540,7 @@ describe("Manage, for the GM", () => {
     renderPage();
     await screen.findByText("Monday, in 5 days. 3 in, 1 maybe.");
     const menu = await openManage();
-    await userEvent.click(within(menu).getByRole("menuitem", { name: "Put it back on the calendar to a vote" }));
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Put it back to a vote" }));
     const dialog = screen.getByRole("dialog", { name: "Put this back to a vote?" });
     // Five answered, Dana among them.
     expect(dialog).toHaveTextContent("The five answers you already have are deleted");

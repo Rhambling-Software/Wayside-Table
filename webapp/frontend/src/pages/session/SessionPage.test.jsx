@@ -208,7 +208,7 @@ describe("the dispatcher", () => {
   it("draws a canceled session", async () => {
     sessionsApi.fetchSession.mockResolvedValue(cancelledSession());
     renderPage("/sessions/s-9");
-    await chipSays("Cancelled");
+    await chipSays("Canceled");
     expect(screen.getByRole("heading", { level: 1, name: "A Civil Matter" })).toBeInTheDocument();
   });
 
@@ -556,7 +556,7 @@ describe("Manage, for the GM", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Edit the title and description" }));
     const dialog = screen.getByRole("dialog", { name: "Edit the title and description" });
     await userEvent.type(within(dialog).getByLabelText("Title"), "The Coast Road");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save the title and description" }));
 
     await waitFor(() =>
       expect(sessionsApi.updateSession).toHaveBeenCalledWith("s-14", {
@@ -574,7 +574,7 @@ describe("Manage, for the GM", () => {
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Edit the title and description" }));
     const dialog = screen.getByRole("dialog", { name: "Edit the title and description" });
     await userEvent.type(within(dialog).getByLabelText("Title"), "The Coast Road");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save the title and description" }));
 
     expect(
       await within(dialog).findByText("Someone else changed this session while you were editing"),
@@ -602,7 +602,7 @@ describe("Manage, for the GM", () => {
     await waitFor(() =>
       expect(sessionsApi.cancelSession).toHaveBeenCalledWith("s-14", "Three of us are out"),
     );
-    await chipSays("Cancelled");
+    await chipSays("Canceled");
     expect(screen.getByRole("heading", { level: 2, name: "Why" }).closest("section")).toHaveTextContent(
       "Three of us are out",
     );
@@ -635,7 +635,7 @@ describe("Manage, for the GM", () => {
     const dialog = screen.getByRole("dialog", { name: "Delete Session 14?" });
     expect(dialog).toHaveTextContent("Quest Board deletes it permanently and tells nobody. This can’t be undone.");
     expect(dialog).toHaveTextContent("The series won’t make it again.");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete the session" }));
 
     await waitFor(() => expect(sessionsApi.deleteSession).toHaveBeenCalledWith("s-14"));
     expect(await screen.findByText("The Sessions list")).toBeInTheDocument();
@@ -664,7 +664,7 @@ describe("Manage, for the GM", () => {
     const menu = await openManage();
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Delete the session…" }));
     const dialog = screen.getByRole("dialog", { name: "Delete Session 14?" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete the session" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "it can only be cancelled",
     );
@@ -685,7 +685,7 @@ describe("Manage, for the GM", () => {
     const menu = await openManage();
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Start the vote again" }));
     const dialog = screen.getByRole("dialog", { name: "Put this back to a vote?" });
-    expect(dialog).toHaveTextContent("The four answers you already have are deleted");
+    expect(dialog).toHaveTextContent("Quest Board deletes the 4 answers you already have");
     await userEvent.click(within(dialog).getByRole("button", { name: "Start the vote" }));
 
     await waitFor(() => expect(sessionsApi.reopenForVoting).toHaveBeenCalled());
@@ -720,7 +720,7 @@ describe("Manage, for the GM", () => {
     const menu = await openManage();
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Let the table vote instead" }));
     const dialog = screen.getByRole("dialog", { name: "Let the table vote instead?" });
-    expect(dialog).toHaveTextContent("The three answers so far are cleared: the vote replaces them.");
+    expect(dialog).toHaveTextContent("The vote replaces the 3 answers so far.");
     // One time is not a vote.
     await userEvent.click(within(dialog).getByRole("button", { name: "Start the vote" }));
     expect(within(dialog).getByText("Offer at least 2 times.")).toBeInTheDocument();
@@ -742,7 +742,7 @@ describe("a GM action that failed", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Confirm Monday" }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Session 14 was not confirmed");
+    expect(alert).toHaveTextContent("Quest Board couldn’t confirm Session 14");
     expect(alert).toHaveTextContent(
       "Something went wrong on our side. The vote is still open, and nothing changed. Try again.",
     );

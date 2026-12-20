@@ -35,7 +35,7 @@ describe("the five rows", () => {
     expect(says(row(s, "campaign_storyline"))).toEqual(["Done", "Updated September 8"]);
     expect(says(row(s, "title_suggestions"))).toEqual(["Queued", "Waiting its turn"]);
     // SE-101: the email is Sent, and to how many.
-    expect(says(row(s, "recap_email"))).toEqual(["Sent", "To four people, September 8"]);
+    expect(says(row(s, "recap_email"))).toEqual(["Sent", "To 4 people, September 8"]);
   });
 });
 
@@ -128,7 +128,7 @@ describe("the tasks", () => {
     ]);
     expect(says(task({ status: "succeeded", error: null, at: "2026-09-08T05:45:00Z", sent: 1 }))).toEqual([
       "Sent",
-      "To one person, September 8",
+      "To 1 person, September 8",
     ]);
   });
 
@@ -150,14 +150,14 @@ describe("the recap email before it has a record (D162, #871)", () => {
 
   it("says who it will reach once the GM approves, not that there is no record", () => {
     const r = before({ skip_reason: null, recipient_count: 4 });
-    expect(says(r)).toEqual(["Waiting for you", "To four people, once you approve"]);
+    expect(says(r)).toEqual(["Waiting for you", "To 4 people, once you approve"]);
     expect(r.todo).toBe(false);
   });
 
   it("says 'once you approve' even for a single recipient", () => {
     expect(says(before({ skip_reason: null, recipient_count: 1 }))).toEqual([
       "Waiting for you",
-      "To one person, once you approve",
+      "To 1 person, once you approve",
     ]);
   });
 

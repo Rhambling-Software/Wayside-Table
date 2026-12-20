@@ -259,7 +259,7 @@ describe("This week · when", () => {
       renderPage();
       const line = await screen.findByText(/The table calls this/);
       expect(line).toHaveTextContent("The table calls this Monday’s session");
-      expect(line).toHaveTextContent("you are 6 hours ahead");
+      expect(line).toHaveTextContent("You’re 6 hours ahead");
     } finally {
       process.env.TZ = tz;
     }
@@ -391,7 +391,7 @@ describe("This week · who is coming", () => {
     renderPage();
 
     const row = (await screen.findByText("2 still deciding")).closest("li");
-    expect(row).toHaveTextContent("Bastian Crowe has not answered");
+    expect(row).toHaveTextContent("Bastian Crowe hasn’t answered");
     expect(row).toHaveTextContent("Nix Tallow said maybe");
   });
 
@@ -526,7 +526,7 @@ describe("This week · answering", () => {
 
     const yes = await screen.findByRole("button", { name: "Yes" });
     expect(yes).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText(/Saved — you are in\./)).toBeInTheDocument();
+    expect(screen.getByText(/Saved\. You’re in\./)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Maybe" }));
 
@@ -596,7 +596,7 @@ describe("This week · at risk", () => {
     const banner = await screen.findByText(/At risk: below the minimum you set/);
     expect(banner).toBeInTheDocument();
     expect(
-      screen.getByText(/It has not been cancelled; nothing to do yet\./),
+      screen.getByText(/It hasn’t been canceled, and nobody needs to do anything yet\./),
     ).toBeInTheDocument();
   });
 
@@ -641,7 +641,7 @@ describe("This week · previously on", () => {
     expect(await screen.findByText("Last time’s recap wouldn’t load")).toBeInTheDocument();
     expect(screen.getByText("The rest of this page is fine.")).toBeInTheDocument();
     // No Hide on a failure: hiding an error is not hiding the recap.
-    expect(screen.queryByRole("button", { name: "Hide the checklist" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide the recap" })).not.toBeInTheDocument();
     expect(screen.getByText("4 of 5 players have answered.")).toBeInTheDocument();
   });
 
@@ -661,7 +661,7 @@ describe("This week · previously on", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Hide the checklist" }));
+    await user.click(await screen.findByRole("button", { name: "Hide the recap" }));
 
     expect(screen.queryByRole("heading", { name: /Previously on/ })).not.toBeInTheDocument();
     expect(localStorage.getItem("qb:thisweek:recapHidden:s-13")).toBe("1");
@@ -907,7 +907,7 @@ describe("This week · nothing scheduled", () => {
       "/campaigns/campaign-1/sessions/new",
     );
     // It cannot promise a day, because nothing is scheduled.
-    expect(screen.getByText(/Once there is a session/)).toBeInTheDocument();
+    expect(screen.getByText(/Once there’s a session/)).toBeInTheDocument();
     expect(doc().textContent).not.toMatch(/before Monday/);
   });
 
@@ -928,7 +928,7 @@ describe("This week · nothing scheduled", () => {
     fresh();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Hide the checklist" }));
+    await user.click(await screen.findByRole("button", { name: "Hide the recap" }));
 
     expect(
       screen.queryByRole("heading", { name: /Setting up this campaign/ }),
@@ -965,7 +965,7 @@ describe("This week · an archived campaign", () => {
     expect(
       await screen.findByRole("heading", { name: "Nothing this week", level: 1 }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Nothing can be scheduled\. What happened/)).toBeInTheDocument();
+    expect(screen.getByText(/No one can schedule sessions\. What happened/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /The last session/ })).toBeInTheDocument();
     expect(screen.getByText("Session 13 · The Drowned Halls.")).toBeInTheDocument();
     expect(doc().querySelector(".about")).toHaveTextContent("The Amberwake Accord");

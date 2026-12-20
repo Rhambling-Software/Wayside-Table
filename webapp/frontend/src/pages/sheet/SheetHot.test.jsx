@@ -582,7 +582,7 @@ describe("Add to the sheet", () => {
     };
     sheets.addSheetEntry.mockResolvedValue(added);
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
-    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the sheet" }));
     await userEvent.click(await screen.findByRole("button", { name: "Add from the loaded content: Inventory" }));
     const dialog = await screen.findByRole("dialog", { name: "Add to the sheet" });
     await userEvent.type(within(dialog).getByLabelText("Search the loaded content"), "long");
@@ -610,7 +610,7 @@ describe("Add to the sheet", () => {
     serve(ossian());
     sheets.fetchSheetPicker.mockResolvedValue({ accepts: ["item"], results: [LONGSWORD] });
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
-    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the sheet" }));
     await userEvent.click(await screen.findByRole("button", { name: "Add from the loaded content: Inventory" }));
     const dialog = await screen.findByRole("dialog", { name: "Add to the sheet" });
     const add = within(dialog).getByRole("button", { name: "Add it" });
@@ -630,7 +630,7 @@ describe("a row's own fields, edited", () => {
     const sheet = serve(ossian());
     sheets.patchSheet.mockImplementation(async (_c, _s, body) => ({ ...sheet, version: sheet.version + 1, updated_at: new Date().toISOString(), _body: body }));
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
-    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the sheet" }));
     const qty = await screen.findByRole("spinbutton", { name: "Quantity, Arrows" });
     fireEvent.change(qty, { target: { value: "40" } });
     await userEvent.click(screen.getByRole("button", { name: "Remove Rope (50 feet) from inventory" }));
@@ -653,7 +653,7 @@ describe("a row's own fields, edited", () => {
     const sheet = serve(ossian());
     sheets.patchSheet.mockImplementation(async (_c, _s, body) => ({ ...sheet, version: sheet.version + 1, updated_at: new Date().toISOString(), _body: body }));
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
-    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the sheet" }));
     fireEvent.change(await screen.findByRole("spinbutton", { name: "Quantity, Arrows" }), { target: { value: "40" } });
     await waitFor(() => expect(sheets.patchSheet).toHaveBeenCalledTimes(1), WAIT);
     await userEvent.click(screen.getByRole("button", { name: "Remove Rope (50 feet) from inventory" }));
@@ -667,7 +667,7 @@ describe("a row's own fields, edited", () => {
   it("marks a row whose pack is gone, with where it came from", async () => {
     serve(ossian());
     open("/campaigns/campaign-1/wiki/entry-1/sheet?page=abilities");
-    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit the sheet" }));
     // Being edited, the inventory split across boxes is one editor, in the first of them.
     expect(await screen.findAllByRole("group", { name: "Inventory" })).toHaveLength(1);
     const inventory = screen.getByRole("group", { name: "Inventory" });

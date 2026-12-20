@@ -425,7 +425,7 @@ describe("a sheet that is not the reader's to edit (IS-408)", () => {
     expect(await screen.findByRole("heading", { name: "Hit Points" })).toBeInTheDocument();
     expect(screen.queryByText(/You can read what the party sees/)).toBeNull();
     expect(screen.queryByText("Priya’s sheet")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit the sheet" })).toBeNull();
   });
 
   it("says nothing of it for a creature's either", async () => {
@@ -896,7 +896,7 @@ describe("More: the exports", () => {
 
   it("keeps Edit and Rest… on the bar, not under More", async () => {
     open();
-    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Edit the sheet" })).toBeInTheDocument();
     for (const name of ["Versions", "Export…", "Make a block…", "Open the page"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
       expect(screen.queryByRole("link", { name })).toBeNull();
@@ -994,7 +994,7 @@ describe("the page's own frame", () => {
     const bar = container.querySelector(".cs__bar");
     expect(bar).not.toBeNull();
     expect(within(bar).getByRole("button", { name: "More" })).toBeInTheDocument();
-    expect(within(bar).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Edit the sheet" })).toBeInTheDocument();
     expect(h1.parentElement).not.toContainElement(bar);
   });
 
@@ -1273,7 +1273,7 @@ describe("The header's level (IS-437)", () => {
     expect(await screen.findByText("Level 7 is waiting")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Level up" })).toHaveClass("btn--primary");
     // One primary at a time: Edit steps back while Level up is the thing to do.
-    expect(screen.getByRole("button", { name: "Edit" })).not.toHaveClass("btn--primary");
+    expect(screen.getByRole("button", { name: "Edit the sheet" })).not.toHaveClass("btn--primary");
     expect(screen.getByRole("button", { name: "Not yet" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Take it back" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Let / })).toBeNull();

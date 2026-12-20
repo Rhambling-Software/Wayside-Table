@@ -316,16 +316,16 @@ describe("the recording", () => {
   it("holds the one Approve while approving will bin the audio", async () => {
     renderReview();
     const rec = await section("The recording");
-    expect(within(rec).getByRole("button", { name: "Approve…" })).toBeInTheDocument();
+    expect(within(rec).getByRole("button", { name: "Approve session…" })).toBeInTheDocument();
     const summary = await section("The summary");
-    expect(within(summary).queryByRole("button", { name: "Approve…" })).not.toBeInTheDocument();
+    expect(within(summary).queryByRole("button", { name: "Approve session…" })).not.toBeInTheDocument();
   });
 
   it("asks once, naming every consequence in the session's own numbers", async () => {
     renderReview();
     const rec = await section("The recording");
     await waitFor(() => expect(highlightsApi.fetchSessionHighlights).toHaveBeenCalled());
-    await userEvent.click(within(rec).getByRole("button", { name: "Approve…" }));
+    await userEvent.click(within(rec).getByRole("button", { name: "Approve session…" }));
 
     const ask = await dialog();
     expect(within(ask).getByRole("heading", { name: "Approve this session?" })).toBeInTheDocument();
@@ -352,7 +352,7 @@ describe("the recording", () => {
     sessionsApi.approveSessionContent.mockRejectedValue(new Error("offline"));
     renderReview();
     const rec = await section("The recording");
-    await userEvent.click(within(rec).getByRole("button", { name: "Approve…" }));
+    await userEvent.click(within(rec).getByRole("button", { name: "Approve session…" }));
     await userEvent.click(within(await dialog()).getByRole("button", { name: "Approve and post" }));
 
     expect(await within(rec).findByText("Quest Board couldn’t approve the session")).toBeInTheDocument();
@@ -370,7 +370,7 @@ describe("the recording", () => {
     renderReview();
     const rec = await section("The recording");
     expect(within(rec).getByText("Quest Board couldn’t transcribe the recording")).toBeInTheDocument();
-    expect(within(rec).queryByRole("button", { name: "Approve…" })).not.toBeInTheDocument();
+    expect(within(rec).queryByRole("button", { name: "Approve session…" })).not.toBeInTheDocument();
 
     await userEvent.click(within(rec).getByRole("button", { name: "Try again" }));
     expect(sessionsApi.retryAudio).toHaveBeenCalledWith("s-13");
@@ -466,7 +466,7 @@ describe("a transcript in the bin", () => {
     );
     // A state, not an alarm: it is there on every visit until it is restored.
     expect(bin).toHaveAttribute("role", "status");
-    expect(within(bin).getByRole("button", { name: "Restore" })).toBeInTheDocument();
+    expect(within(bin).getByRole("button", { name: "Restore the transcript" })).toBeInTheDocument();
     // None of its words are on the page, and nothing asks for its speakers.
     expect(within(rec).queryByText("The full transcript")).not.toBeInTheDocument();
     expect(within(rec).queryByText("Who the recording heard")).not.toBeInTheDocument();
@@ -478,7 +478,7 @@ describe("a transcript in the bin", () => {
     const rec = await section("The recording");
     expect(await within(rec).findByText("The full transcript")).toBeInTheDocument();
     expect(within(rec).queryByText("The transcript is in the bin")).not.toBeInTheDocument();
-    expect(within(rec).queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+    expect(within(rec).queryByRole("button", { name: "Restore the transcript" })).not.toBeInTheDocument();
   });
 
   it("restores it, and the transcript is back", async () => {
@@ -488,7 +488,7 @@ describe("a transcript in the bin", () => {
     // The page reads the session again once it is restored.
     withSession();
 
-    await userEvent.click(within(rec).getByRole("button", { name: "Restore" }));
+    await userEvent.click(within(rec).getByRole("button", { name: "Restore the transcript" }));
 
     expect(sessionsApi.restoreTranscript).toHaveBeenCalledWith("s-13");
     const done = (await within(rec).findByText("The transcript is restored")).closest(".banner");
@@ -505,7 +505,7 @@ describe("a transcript in the bin", () => {
     const rec = await section("The recording");
     withSession();
 
-    await userEvent.click(within(rec).getByRole("button", { name: "Restore" }));
+    await userEvent.click(within(rec).getByRole("button", { name: "Restore the transcript" }));
 
     const done = (await within(rec).findByText("The transcript is restored")).closest(".banner");
     expect(done).toHaveTextContent(
@@ -520,7 +520,7 @@ describe("a transcript in the bin", () => {
     const rec = await section("The recording");
     withSession();
 
-    await userEvent.click(within(rec).getByRole("button", { name: "Restore" }));
+    await userEvent.click(within(rec).getByRole("button", { name: "Restore the transcript" }));
 
     expect(await within(rec).findByText("The full transcript")).toBeInTheDocument();
     expect(within(rec).queryByText("Quest Board couldn’t restore the transcript")).not.toBeInTheDocument();
@@ -532,7 +532,7 @@ describe("a transcript in the bin", () => {
     renderReview();
     const rec = await section("The recording");
 
-    await userEvent.click(within(rec).getByRole("button", { name: "Restore" }));
+    await userEvent.click(within(rec).getByRole("button", { name: "Restore the transcript" }));
 
     const failed = (await within(rec).findByText("Quest Board couldn’t restore the transcript")).closest(".banner");
     expect(failed).toHaveTextContent("It’s still in the trash. Try again.");
@@ -554,9 +554,9 @@ describe("the summary", () => {
     renderReview();
     const summary = await section("The summary");
     const rec = await section("The recording");
-    expect(within(rec).queryByRole("button", { name: "Approve…" })).not.toBeInTheDocument();
+    expect(within(rec).queryByRole("button", { name: "Approve session…" })).not.toBeInTheDocument();
 
-    await userEvent.click(within(summary).getByRole("button", { name: "Approve…" }));
+    await userEvent.click(within(summary).getByRole("button", { name: "Approve session…" }));
     const ask = await dialog();
     expect(ask).not.toHaveTextContent("The audio moves to the bin");
     await userEvent.click(within(ask).getByRole("button", { name: "Approve and post" }));
@@ -576,7 +576,7 @@ describe("the summary", () => {
     expect(ask).toHaveTextContent(
       "So you can correct the summary. The highlights are hidden from the players until you approve it again.",
     );
-    await userEvent.click(within(ask).getByRole("button", { name: "Withdraw" }));
+    await userEvent.click(within(ask).getByRole("button", { name: "Withdraw approval" }));
     expect(sessionsApi.unapproveSessionContent).toHaveBeenCalledWith("s-13");
   });
 
@@ -588,7 +588,7 @@ describe("the summary", () => {
     const box = within(summary).getByRole("textbox", { name: "The summary" });
     await userEvent.clear(box);
     await userEvent.type(box, "The tide took the ledge.");
-    await userEvent.click(within(summary).getByRole("button", { name: "Save" }));
+    await userEvent.click(within(summary).getByRole("button", { name: "Save the summary" }));
 
     expect(sessionsApi.updateSession).toHaveBeenCalledWith("s-13", {
       summary: "The tide took the ledge.",
@@ -603,9 +603,9 @@ describe("the summary", () => {
     const summary = await section("The summary");
     await userEvent.click(within(summary).getByRole("button", { name: "Edit it yourself" }));
     // The row of actions gives way to Save and Cancel while editing.
-    expect(within(summary).queryByRole("button", { name: "Approve…" })).not.toBeInTheDocument();
+    expect(within(summary).queryByRole("button", { name: "Approve session…" })).not.toBeInTheDocument();
     const rec = await section("The recording");
-    expect(within(rec).queryByRole("button", { name: "Approve…" })).not.toBeInTheDocument();
+    expect(within(rec).queryByRole("button", { name: "Approve session…" })).not.toBeInTheDocument();
   });
 
   it("rewrites from the events, and says where the rewrite is until it is done", async () => {
@@ -713,7 +713,7 @@ describe("versions", () => {
     const ask = await dialog();
     expect(within(ask).getByRole("heading", { name: "Put back your edit from Wednesday?" })).toBeInTheDocument();
     expect(ask).toHaveTextContent("It replaces the summary you have now, which stays in Versions.");
-    await userEvent.click(within(ask).getByRole("button", { name: "Put it back on the calendar" }));
+    await userEvent.click(within(ask).getByRole("button", { name: "Put it back" }));
 
     expect(sessionsApi.putBackSummaryVersion).toHaveBeenCalledWith("s-13", "v-2", "2026-09-10T15:00:00Z");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -728,7 +728,7 @@ describe("versions", () => {
     const fold = (await within(summary).findByText("Versions")).closest("details");
     await userEvent.click(within(fold).getAllByRole("button", { name: "Put this one back" })[0]);
     const reads = sessionsApi.fetchSession.mock.calls.length;
-    await userEvent.click(within(await dialog()).getByRole("button", { name: "Put it back on the calendar" }));
+    await userEvent.click(within(await dialog()).getByRole("button", { name: "Put it back" }));
 
     expect(await within(await dialog()).findByText("Quest Board couldn’t put it back")).toBeInTheDocument();
     await waitFor(() => expect(sessionsApi.fetchSession.mock.calls.length).toBeGreaterThan(reads));
@@ -824,7 +824,7 @@ describe("the transcript's versions", () => {
     const ask = await dialog();
     expect(within(ask).getByRole("heading", { name: "Put back your edit from Wednesday?" })).toBeInTheDocument();
     expect(ask).toHaveTextContent("It replaces the transcript you have now, which stays in Versions.");
-    await userEvent.click(within(ask).getByRole("button", { name: "Put it back on the calendar" }));
+    await userEvent.click(within(ask).getByRole("button", { name: "Put it back" }));
 
     expect(sessionsApi.putBackTranscriptVersion).toHaveBeenCalledWith("s-13", "tv-1", "2026-09-10T15:00:00Z");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -1114,7 +1114,7 @@ describe("the events", () => {
     expect(await within(events).findByText("→ story: reveal")).toBeInTheDocument();
 
     await userEvent.click(within(events).getByRole("button", { name: "More for the event at 1:03:44" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Emphasise" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Emphasize" }));
     expect(sessionsApi.savePendingCorrections).toHaveBeenLastCalledWith("s-13", "b-01:03:44", [
       { action: "emphasise" },
     ]);
@@ -1298,7 +1298,7 @@ describe("the highlights", () => {
     renderReview();
     const hl = await section("Highlights");
     expect(await within(hl).findByText("3 of these are still drafts.")).toBeInTheDocument();
-    expect(within(hl).getAllByText("Draft until a GM approves the summary")).toHaveLength(3);
+    expect(within(hl).getAllByText("Draft: published when you approve the summary")).toHaveLength(3);
     expect(within(hl).getAllByRole("button", { name: /^Edit “/ })).toHaveLength(3);
     expect(within(hl).getAllByRole("button", { name: /^Delete “/ })).toHaveLength(3);
   });
@@ -1306,7 +1306,7 @@ describe("the highlights", () => {
   it("adds a quote, and will not add one with no line (SE-108)", async () => {
     renderReview();
     const hl = await section("Highlights");
-    await userEvent.click(await within(hl).findByRole("button", { name: "Add one" }));
+    await userEvent.click(await within(hl).findByRole("button", { name: "Add a highlight" }));
     const form = within(hl).getByRole("form", { name: "A highlight" });
     expect(within(form).getByRole("radio", { name: "A quote" })).toBeChecked();
 
@@ -1335,7 +1335,7 @@ describe("the highlights", () => {
     const said = within(form).getByRole("textbox", { name: "What was said" });
     await userEvent.clear(said);
     await userEvent.type(said, "The rope was my idea.");
-    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Save the highlight" }));
     expect(highlightsApi.updateHighlight).toHaveBeenCalledWith("s-13", "h-2", {
       kind: "quote",
       speaker: "Ossian Vale",
@@ -1354,7 +1354,7 @@ describe("the highlights", () => {
     expect(ask).toHaveTextContent(
       "“The rope was my idea. The falling was collaborative.” is taken off this session and off Highlights. The players stop seeing it.",
     );
-    await userEvent.click(within(ask).getByRole("button", { name: "Delete it" }));
+    await userEvent.click(within(ask).getByRole("button", { name: "Delete highlight" }));
     expect(highlightsApi.deleteHighlight).toHaveBeenCalledWith("s-13", "h-2");
   });
 
@@ -1363,7 +1363,7 @@ describe("the highlights", () => {
     renderReview();
     const hl = await section("Highlights");
     expect(await within(hl).findByText("No highlights yet.")).toBeInTheDocument();
-    expect(within(hl).getByRole("button", { name: "Add one" })).toBeInTheDocument();
+    expect(within(hl).getByRole("button", { name: "Add a highlight" })).toBeInTheDocument();
   });
 });
 

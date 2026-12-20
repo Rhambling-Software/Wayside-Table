@@ -193,12 +193,12 @@ describe("the GM's slate", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Add another time" }));
 
-    const form = screen.getByRole("form", { name: "Add another time" });
+    const form = screen.getByRole("form", { name: "Another time" });
     const when = within(form).getByRole("group", { name: /Time · CDT/ });
     fireEvent.change(within(when).getByLabelText("Day"), { target: { value: "2026-09-27" } });
     await userEvent.selectOptions(within(when).getByLabelText("Hour"), "2");
     await userEvent.selectOptions(within(when).getByLabelText("AM or PM"), "PM");
-    await userEvent.click(within(form).getByRole("button", { name: "Add it" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Add the time" }));
 
     await waitFor(() => expect(sessionsApi.addTimeslot).toHaveBeenCalledWith("s-14", new Date(SUN).toISOString()));
   });
@@ -209,8 +209,8 @@ describe("the GM's slate", () => {
     });
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Add another time" }));
-    const form = screen.getByRole("form", { name: "Add another time" });
-    const add = within(form).getByRole("button", { name: "Add it" });
+    const form = screen.getByRole("form", { name: "Another time" });
+    const add = within(form).getByRole("button", { name: "Add the time" });
     expect(add).toHaveAttribute("aria-disabled", "true");
     expect(add).toHaveAccessibleDescription("A vote can offer at most 5 times. Remove one first.");
     await userEvent.click(add);
@@ -228,7 +228,7 @@ describe("the GM's slate", () => {
     expect(dialog).toHaveTextContent(
       "Quest Board deletes the 4 answers already given for it. The other times keep theirs.",
     );
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remove it" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove the time" }));
     await waitFor(() => expect(sessionsApi.removeTimeslot).toHaveBeenCalledWith("s-14", "t-sat"));
   });
 
@@ -239,7 +239,7 @@ describe("the GM's slate", () => {
     await userEvent.click(
       await within(await found(grid)).findByRole("button", { name: `Remove ${slotName(SAT)}` }),
     );
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove it" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove the time" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/was not removed/);
