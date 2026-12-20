@@ -905,7 +905,7 @@ test.describe("J1 a GM's first campaign", () => {
         // the table's day, and which way the reader's clock is off from it.
         await expect(
           main.getByText(
-            new RegExp(`The table calls this ${read.tableWeekday}.s session — you are \\d+ hours behind\\.`),
+            new RegExp(`The table calls this ${read.tableWeekday}.s session\\. You.re \\d+ hours behind\\.`),
           ),
         ).toBeVisible();
         // Still no players, so still no count (#1202).

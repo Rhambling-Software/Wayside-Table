@@ -263,7 +263,7 @@ test.describe("J5 after the session", () => {
     const banner = page.getByText("2 changes waiting to be applied");
     await expect(banner).toBeVisible();
     await expect(
-      page.getByText(/^Saved as you made them — they will still be here if you close this\./),
+      page.getByText(/^Saved as you made them\. They.ll still be here if you close this\./),
     ).toBeVisible();
 
     const reads = reviewReads(page, session.id);
