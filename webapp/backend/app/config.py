@@ -266,6 +266,12 @@ class Settings(BaseSettings):
         default=BASE_ASR_TIMEOUT_SECONDS, validation_alias="QB_ASR_TIMEOUT_SECONDS"
     )
 
+    # ── Room recording (#1541, D392) ───────────────────────────────────────────
+    # A voice whose speaker embeddings spread this wide may be several people.
+    # From the #1541 calibration: single voices 0.14-0.28, mixed 0.32 and 0.47.
+    # An env setting until real rooms are measured.
+    room_voice_spread_threshold: float = 0.30
+
     # ── ASR vocabulary bias (#577) ────────────────────────────────────────────
     # Which field the campaign's proper nouns are sent to the **bundled**
     # WhisperX server in. See the constants above for why this is a switch and

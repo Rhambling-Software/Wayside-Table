@@ -142,6 +142,9 @@ class NotificationKind(str, enum.Enum):
     # longer available" to a non-member). Its ``subject_id`` is that person's
     # invite (``campaign_invite``). Widened into the CHECK by ``a125c0b1e5e1``.
     campaign_invitation = "campaign_invitation"
+    # A room recording is transcribed and its voices wait to be named (#1541,
+    # D394). GM-only. Widened into the CHECK by ``e1541a1b2c3d``.
+    voices_to_name = "voices_to_name"
 
 
 class NotificationCategory(str, enum.Enum):

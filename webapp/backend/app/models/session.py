@@ -533,6 +533,14 @@ class Session(Base):
     recording_t0: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Where the audio came from (#1541): ``discord`` or ``room`` (one microphone,
+    # voices named by the GM). NULL is a Discord-era row.
+    recording_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the GM named the voices of a room recording and asked for the
+    # summary (#1541). NULL until they do.
+    voices_named_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # ── Relationships ──────────────────────────────────────────────────────────
     campaign: Mapped["Campaign"] = relationship(  # noqa: F821

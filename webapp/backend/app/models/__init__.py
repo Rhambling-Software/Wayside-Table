@@ -12,6 +12,10 @@ from app.models.campaign_invite import (
     InviteRedemption as InviteRedemption,
 )  # noqa: F401
 from app.models.session import Session as Session  # noqa: F401
+from app.models.room_recording import (  # noqa: F401
+    RoomRecordingPart as RoomRecordingPart,
+    SessionVoice as SessionVoice,
+)
 from app.models.timeslot import TimeSlot as TimeSlot  # noqa: F401
 from app.models.vote import Vote as Vote  # noqa: F401
 from app.models.session_note import (

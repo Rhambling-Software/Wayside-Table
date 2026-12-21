@@ -61,6 +61,7 @@ GM_ONLY_KINDS: frozenset[NotificationKind] = frozenset(
     {
         NotificationKind.transcript_ready,
         NotificationKind.transcript_failed,
+        NotificationKind.voices_to_name,
         NotificationKind.wiki_suggestions,
         NotificationKind.member_joined,
         NotificationKind.safety_waiting,
@@ -893,6 +894,11 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
             f"Quest Board couldn't transcribe a recording · {title}",
             f"{session_href}/review",
         )
+
+    if kind is NotificationKind.voices_to_name:
+        # The GM names the voices on the session page; the summary waits for
+        # them (#1541, D394).
+        return f"Name the voices for {title}", f"{session_href}/review"
 
     if kind is NotificationKind.summary_ready:
         return f"{title}'s recap is ready", session_href

@@ -407,3 +407,46 @@ async def generate_attendance_proposals(
         counts["auto_applied"] = inserted
 
     return counts
+
+
+async def generate_attendance_proposals_for_members(
+    db: AsyncSession,
+    session: Session,
+    campaign: Campaign | None,
+    user_ids: list[uuid.UUID],
+) -> dict[str, int]:
+    """The same proposals for a recording whose voices the GM named (#1541).
+
+    A room recording has no Discord ids: the GM said which member each voice
+    was, so those members spoke. Same modes, same idempotent regeneration, same
+    invariant as :func:`generate_attendance_proposals`; nobody is "unmatched"
+    because a guest is not a person to match. Does not commit.
+    """
+    counts = {"spoke": 0, "in_channel_silent": 0, "unmatched": 0, "auto_applied": 0}
+    if campaign is None:
+        return counts
+    mode = campaign.attendance_autofill
+    if mode == AttendanceAutofillMode.off:
+        return counts
+
+    proposed = list(dict.fromkeys(user_ids))
+    await db.execute(
+        delete(AttendanceProposal).where(AttendanceProposal.session_id == session.id)
+    )
+    for uid in proposed:
+        db.add(
+            AttendanceProposal(
+                session_id=session.id,
+                user_id=uid,
+                source=AttendanceProposalSource.spoke,
+            )
+        )
+    session.attendance_unmatched_speakers = []
+    counts["spoke"] = len(proposed)
+
+    if mode == AttendanceAutofillMode.auto_apply and proposed:
+        inserted, _skipped = await bulk_insert_attendance_absent(
+            db, session.id, proposed, attended=True
+        )
+        counts["auto_applied"] = inserted
+    return counts

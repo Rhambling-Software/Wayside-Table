@@ -78,6 +78,11 @@ class TranscriptSegment(Base):
     # anything that presents a timestamp to a GM must.
     words: Mapped[list | None] = mapped_column(JSONB, nullable=True)
 
+    # The voice a room recording's line came from (#1541), so naming the voices
+    # again can start over from the same lines. NULL for a Discord recording
+    # and for typed chat.
+    voice_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     session: Mapped["Session"] = relationship(  # noqa: F821
         "Session", back_populates="transcript_segments"
     )
