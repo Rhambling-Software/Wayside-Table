@@ -21,14 +21,45 @@
 #
 # Local runs do not use this file, so `make journeys` still leaves you something
 # to look at. See scripts/journeys.sh's QB_E2E_NO_PORTS.
+#
+# Every service also carries `ci.forgejo.parent: ${HOSTNAME}`, the ID of the CI
+# job container that started it (inside a job, HOSTNAME is that container's
+# short ID). A cancelled run never reaches its `if: always()` teardown, so the
+# runners' orphan sweep removes any container whose labelled job is gone, on
+# its next 10-minute pass instead of after 6 hours (Rhoving/iac-repo#560). The
+# label is ignored everywhere else; outside a job it is empty and does nothing.
+x-ci-parent: &ci-parent
+  ci.forgejo.parent: "${HOSTNAME:-}"
+
 services:
   oidc:
     ports: !reset []
+    labels: *ci-parent
   fakebot:
     ports: !reset []
+    labels: *ci-parent
   fake-ai:
     ports: !reset []
+    labels: *ci-parent
   mailpit:
     ports: !reset []
+    labels: *ci-parent
   frontend:
     ports: !reset []
+    labels: *ci-parent
+  backend:
+    labels: *ci-parent
+  worker:
+    labels: *ci-parent
+  db:
+    labels: *ci-parent
+  redis:
+    labels: *ci-parent
+  migrate:
+    labels: *ci-parent
+  pg-upgrade-guard:
+    labels: *ci-parent
+  seed:
+    labels: *ci-parent
+  playwright:
+    labels: *ci-parent
