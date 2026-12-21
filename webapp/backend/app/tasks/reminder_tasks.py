@@ -6237,6 +6237,7 @@ async def run_member_erasure(
         redacted_voices[scrub.session.id] = {
             r.voice_number for r in scrub.redact if r.voice_number is not None
         }
+    room_audio_sessions: set = set()
     room_owners = {str(member_user_id), f"room:{member_user_id}"}
     if plan.discord_user_id:
         room_owners.add(str(plan.discord_user_id))
@@ -6247,6 +6248,13 @@ async def run_member_erasure(
         for scrub in plan.scrubs:
             if scrub.session.id == session.id:
                 labels |= scrub.owner_labels
+        # A room recording is one mixed track: their voice can't be cut out of
+        # it, so the whole recording's audio goes, as their own track would
+        # for Discord. The transcript stays, with their lines scrubbed.
+        if redacted_voices.get(session.id) or any(
+            v.user_id == member_user_id for v in await _room.list_voices(db, session.id)
+        ):
+            room_audio_sessions.add(session.id)
         if await _room.scrub_voices(
             db,
             session.id,
@@ -6312,6 +6320,13 @@ async def run_member_erasure(
                 session_id,
                 exc,
             )
+
+    # ── 3-room. A room recording they're in: its audio (#1541) ────────────────
+    for session_id in room_audio_sessions:
+        deleted = _room.delete_room_audio(session_id)
+        if deleted:
+            wavs_deleted += deleted
+            affected_ids.add(session_id)
 
     # ── 4. Pipeline cache purge for scrubbed sessions ─────────────────────────
     cache_rows = 0

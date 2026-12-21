@@ -416,3 +416,45 @@ async def test_an_erased_members_clip_text_is_gone_while_their_voice_is_named(
     assert "secret" not in str(got)
     rows = await lines(db, named_session)
     assert rows[1][2] == "[removed]"
+
+
+async def test_erasing_a_member_named_in_a_room_recording_deletes_its_audio(
+    gm_client, named_session, player_user, db, queued, campaign_with_player, audio_root
+):
+    """One mixed track can't lose one voice, so the recording's audio goes,
+    as the member's own track would for Discord. The transcript stays."""
+    await _linked(db, player_user)
+    await gm_client.post(
+        f"{voices_url(named_session)}/write-summary",
+        json={
+            "voices": [
+                {"number": 2, "assignment": "member", "user_id": str(player_user.id)}
+            ]
+        },
+    )
+    folder = rr.room_dir(named_session.id)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "part-001.webm").write_bytes(b"x")
+    (folder / "room.wav").write_bytes(b"x")
+
+    counts = await run_member_erasure(db, campaign_with_player.id, player_user.id)
+
+    assert counts["wavs_deleted"] == 2
+    assert list(folder.iterdir()) == []
+    await db.refresh(named_session)
+    assert named_session.transcript
+
+
+async def test_erasing_a_member_not_in_a_room_recording_keeps_its_audio(
+    gm_client, named_session, player_user, db, queued, campaign_with_player, gm_user
+):
+    """Voice 2 is the GM's; erasing the player leaves the recording alone."""
+    await gm_client.post(
+        f"{voices_url(named_session)}/write-summary",
+        json={"voices": [{"number": 2, "assignment": "member", "user_id": str(gm_user.id)}]},
+    )
+    folder = rr.room_dir(named_session.id)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "room.wav").write_bytes(b"x")
+    await run_member_erasure(db, campaign_with_player.id, player_user.id)
+    assert (folder / "room.wav").exists()
