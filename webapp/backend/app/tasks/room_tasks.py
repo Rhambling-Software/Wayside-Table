@@ -363,8 +363,6 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
             logger.error(
                 "process_room_audio failed: session=%s error=%s", session_id_str, exc
             )
-            await db.rollback()
-            session = await db.get(Session, uuid.UUID(session_id_str))
             session.audio_processing_status = AudioProcessingStatus.failed
             session.audio_processing_error = str(exc)
             await _usage(USAGE_STATUS_FAILED)
@@ -574,8 +572,6 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
             logger.error(
                 "summarise_session failed: session=%s error=%s", session_id_str, exc
             )
-            await db.rollback()
-            session = await db.get(Session, uuid.UUID(session_id_str))
             session.audio_processing_status = AudioProcessingStatus.failed
             session.audio_processing_error = str(exc)
             await _usage(USAGE_STATUS_FAILED)

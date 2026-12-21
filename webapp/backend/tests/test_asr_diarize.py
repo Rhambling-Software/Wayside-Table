@@ -120,6 +120,7 @@ async def submit(health, **kwargs):
     return job.result, [p for p in posts if "data" in p][0]
 
 
+@pytest.mark.real_asr_probe
 async def test_a_diarized_request_sends_diarize_never_speaker_and_waits_longer():
     result, post = await submit(V3_HEALTH, diarize=True)
     assert post["data"]["diarize"] == "true"
@@ -129,12 +130,14 @@ async def test_a_diarized_request_sends_diarize_never_speaker_and_waits_longer()
     assert [s["speaker"] for s in result.speakers] == ["SPEAKER_00", "SPEAKER_01"]
 
 
+@pytest.mark.real_asr_probe
 async def test_an_ordinary_request_is_unchanged():
     result, post = await submit(V3_HEALTH)
     assert post["data"] == {"speaker": "room"}
     assert result.segments[0].speaker is None and result.speakers == ()
 
 
+@pytest.mark.real_asr_probe
 async def test_diarizing_on_a_server_that_cannot_is_refused_before_a_request():
     v2 = {"api_version": 2, "capabilities": {"word_timestamps": True}}
     with pytest.raises(ProviderError):

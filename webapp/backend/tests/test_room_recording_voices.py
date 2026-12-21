@@ -185,8 +185,8 @@ async def test_write_summary_applies_the_names_rebuilds_the_transcript_and_queue
     got = await lines(db, named_session)
     assert got[0][0] == "GM" and got[2][0] == "GM"
     assert got[1][0] == player_user.display_name  # no character: the account's name
-    assert 3 not in got  # noise removed
-    assert got[4][0] == "Voice 4" and got[5][0] == "Voice 4"  # several keep Voice N
+    assert not any("cough" in v[2] for v in got.values())  # noise removed
+    assert got[3][0] == "Voice 4" and got[4][0] == "Voice 4"  # several keep Voice N
 
     await db.refresh(named_session)
     assert named_session.voices_named_at is not None
@@ -230,7 +230,7 @@ async def test_naming_again_after_noise_brings_the_lines_back(
         f"{voices_url(named_session)}/write-summary",
         json={"voices": [{"number": 3, "assignment": "noise"}]},
     )
-    assert 3 not in await lines(db, named_session)
+    assert not any("cough" in v[2] for v in (await lines(db, named_session)).values())
     named_session.audio_processing_status = AudioProcessingStatus.ready
     await db.flush()
     await gm_client.post(

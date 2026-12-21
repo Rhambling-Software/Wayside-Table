@@ -714,6 +714,7 @@ async def scrub_voices(
     """
     changed = False
     for voice in await list_voices(db, session_id):
+        hit = False
         if voice.removed_lines:
             kept = []
             for item in voice.removed_lines:
@@ -722,11 +723,11 @@ async def scrub_voices(
                 )
                 if mine and item.get("text") != marker:
                     item = {**item, "text": marker, "words": []}
-                    changed = True
+                    changed = hit = True
                 kept.append(item)
             voice.removed_lines = kept
         if voice.clips and (
-            voice.user_id == member_user_id or voice.number in voice_numbers
+            hit or voice.user_id == member_user_id or voice.number in voice_numbers
         ):
             voice.clips = []
             changed = True
