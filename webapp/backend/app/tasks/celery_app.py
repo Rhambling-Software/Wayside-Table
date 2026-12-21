@@ -47,6 +47,7 @@ celery_app = Celery(
         "app.tasks.fact_tasks",
         "app.tasks.digest_tasks",
         "app.tasks.foundry_tasks",
+        "app.tasks.room_tasks",
     ],
 )
 

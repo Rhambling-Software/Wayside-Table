@@ -63,6 +63,7 @@ from app.routers import (
     sessions,
     setup,
     sheets,
+    room_recording,
     shelf,
     stored_files,
     timeslots,
@@ -260,6 +261,7 @@ app.include_router(session_review.router, prefix="/api", tags=["sessions"])
 # A session's notes: one panel with an audience switch (D30, D97).
 app.include_router(session_notes.router, prefix="/api", tags=["sessions"])
 app.include_router(shelf.router, prefix="/api", tags=["shelf"])
+app.include_router(room_recording.router, prefix="/api", tags=["room-recording"])
 # A campaign's scenes, which file the shelf's cards (#689, D33).
 app.include_router(scenes.router, prefix="/api", tags=["scenes"])
 # A campaign's discussions (lane 7, #733): threads, posts and their audiences.

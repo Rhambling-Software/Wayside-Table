@@ -1,0 +1,533 @@
+"""Recording the room from one microphone, and naming its voices (#1541).
+
+``docs/design/room-recording.md`` is the contract. Every route is GM-only
+(``get_session_for_gm``, D395) and answers errors as ``{"detail": "..."}``.
+"""
+
+import asyncio
+import uuid
+from datetime import datetime, timezone
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.dependencies import get_current_user, get_session_for_gm
+from app.database import get_db
+from app.enqueue import enqueue
+from app.models.room_recording import RoomRecordingPart, SessionVoice
+from app.models.session import AudioProcessingStatus, Session, SessionStatus
+from app.models.transcript_segment import TranscriptSegment
+from app.models.user import User
+from app.services import room_recording as rr
+
+router = APIRouter(tags=["room-recording"])
+
+
+# ── Schemas ──────────────────────────────────────────────────────────────────
+
+
+class PartOut(BaseModel):
+    seq: int
+    kind: str
+    filename: str | None
+    content_type: str
+    bytes_received: int
+    seconds_received: float | None
+    created_at: datetime
+    closed_at: datetime | None
+
+
+class RoomRecordingOut(BaseModel):
+    parts: list[PartOut]
+    open_seq: int | None
+    total_bytes: int
+    total_seconds: float
+    max_bytes: int
+    chunk_bytes: int
+
+
+class PartCreate(BaseModel):
+    kind: Literal["mic", "file"]
+    content_type: str = Field(min_length=1, max_length=200)
+    filename: str | None = Field(default=None, max_length=300)
+    size: int | None = Field(default=None, ge=0)
+
+
+class FinishIn(BaseModel):
+    end_session: bool = False
+
+
+class ClipOut(BaseModel):
+    start: float
+    end: float
+    text: str
+
+
+class VoiceOut(BaseModel):
+    number: int
+    seconds: float
+    turns: int
+    may_be_several: bool
+    clips: list[ClipOut]
+    assignment: str | None
+    user_id: uuid.UUID | None
+
+
+class VoicesOut(BaseModel):
+    voices: list[VoiceOut]
+    named_at: datetime | None
+    can_write: bool
+
+
+class VoiceAssignmentIn(BaseModel):
+    number: int = Field(ge=1)
+    assignment: Literal["member", "guest", "several", "noise"] | None = None
+    user_id: uuid.UUID | None = None
+
+
+class VoicesIn(BaseModel):
+    voices: list[VoiceAssignmentIn] = Field(max_length=100)
+
+
+class SegmentPatch(BaseModel):
+    assignment: Literal["member", "guest", "noise"]
+    user_id: uuid.UUID | None = None
+
+
+# ── Recording and uploading ──────────────────────────────────────────────────
+
+
+@router.get("/sessions/{session_id}/room-recording", response_model=RoomRecordingOut)
+async def get_room_recording(
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    return rr.recording_out(await rr.list_parts(db, session.id))
+
+
+@router.post(
+    "/sessions/{session_id}/room-recording/parts",
+    response_model=PartOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_part(
+    body: PartCreate,
+    session: Session = Depends(get_session_for_gm),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    if body.size is not None and body.size > rr.MAX_BYTES:
+        raise rr.too_large("This recording is too large for Quest Board to take.")
+    if body.kind == "file" and body.filename:
+        suffix = "." + body.filename.rsplit(".", 1)[-1].lower() if "." in body.filename else ""
+        if suffix not in rr.FILE_EXTENSIONS:
+            raise HTTPException(status_code=415, detail=rr.WRONG_FILE)
+    if rr.extension_for(body.content_type) is None:
+        raise HTTPException(
+            status_code=415,
+            detail=(
+                rr.WRONG_FILE
+                if body.kind == "file"
+                else "This browser records in a format Quest Board can't use."
+            ),
+        )
+    rr.check_can_record(session, body.kind)
+    parts = await rr.list_parts(db, session.id)
+    if any(p.closed_at is None for p in parts):
+        raise rr.conflict("A part of this recording is still open. Close it first.")
+    if sum(int(p.bytes_received or 0) for p in parts) >= rr.MAX_BYTES:
+        raise rr.too_large("This recording is too large for Quest Board to take.")
+    part = RoomRecordingPart(
+        session_id=session.id,
+        seq=await rr.next_part_seq(db, session.id),
+        kind=body.kind,
+        filename=body.filename,
+        content_type=body.content_type.split(";", 1)[0].strip().lower()
+        if body.kind == "file"
+        else body.content_type,
+        created_by_id=user.id,
+    )
+    db.add(part)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise rr.conflict("A part of this recording is still open. Close it first.")
+    await db.refresh(part)
+    return rr.part_out(part)
+
+
+async def _locked_part(
+    db: AsyncSession, session_id: uuid.UUID, seq: int
+) -> RoomRecordingPart:
+    part = await db.scalar(
+        select(RoomRecordingPart)
+        .where(RoomRecordingPart.session_id == session_id, RoomRecordingPart.seq == seq)
+        .with_for_update()
+    )
+    if part is None:
+        raise HTTPException(
+            status_code=404, detail="Quest Board can't find that part of the recording."
+        )
+    return part
+
+
+def _write_chunk(path, expected: int, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    size = path.stat().st_size if path.exists() else 0
+    if size < expected:
+        raise FileNotFoundError("part file shorter than recorded")
+    with path.open("r+b" if size else "wb") as fh:
+        fh.seek(expected)
+        fh.truncate(expected)  # a write that died halfway is not kept
+        fh.write(data)
+
+
+@router.put(
+    "/sessions/{session_id}/room-recording/parts/{seq}",
+    response_model=PartOut,
+)
+async def append_chunk(
+    request: Request,
+    seq: int,
+    offset: int = Query(ge=0),
+    seconds: float | None = Query(default=None, ge=0, le=7 * 24 * 3600),
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > rr.CHUNK_BYTES:
+        raise rr.too_large("Send the recording in pieces of 8 MB or less.")
+    part = await _locked_part(db, session.id, seq)
+    if part.closed_at is not None:
+        raise rr.conflict("This part of the recording is closed.")
+    if session.audio_processing_status is not None:
+        raise rr.conflict("This session's recording has already been sent.")
+    have = int(part.bytes_received or 0)
+    if offset != have:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={
+                "detail": f"Quest Board has {have} bytes of this part. Send from {have}.",
+                "part": jsonable_encoder(rr.part_out(part)),
+            },
+        )
+    body = bytearray()
+    async for piece in request.stream():
+        body += piece
+        if len(body) > rr.CHUNK_BYTES:
+            raise rr.too_large("Send the recording in pieces of 8 MB or less.")
+    data = bytes(body)
+    parts = await rr.list_parts(db, session.id)
+    if sum(int(p.bytes_received or 0) for p in parts) + len(data) > rr.MAX_BYTES:
+        raise rr.too_large("This recording is too large for Quest Board to take.")
+    path = rr.part_path(session.id, part)
+    if data and part.kind == "file" and have == 0 and not rr.looks_like_audio(data):
+        await db.delete(part)
+        await db.commit()
+        path.unlink(missing_ok=True)
+        raise HTTPException(status_code=415, detail=rr.WRONG_FILE)
+    if data:
+        try:
+            await asyncio.to_thread(_write_chunk, path, have, data)
+        except FileNotFoundError:
+            raise rr.conflict(
+                "Quest Board lost part of this recording. Start a new part."
+            )
+        part.bytes_received = have + len(data)
+    if seconds is not None:
+        part.seconds_received = seconds
+    await db.commit()
+    await db.refresh(part)
+    return rr.part_out(part)
+
+
+@router.post(
+    "/sessions/{session_id}/room-recording/parts/{seq}/close",
+    response_model=PartOut,
+)
+async def close_part(
+    seq: int,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    part = await _locked_part(db, session.id, seq)
+    if part.closed_at is None:
+        part.closed_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(part)
+    return rr.part_out(part)
+
+
+@router.post(
+    "/sessions/{session_id}/room-recording/finish",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def finish_recording(
+    body: FinishIn,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    if session.audio_processing_status not in (None, AudioProcessingStatus.failed):
+        raise rr.conflict("This session's recording has already been sent.")
+    if session.transcript_updated_at is not None:
+        raise rr.conflict("This session already has a transcript.")
+    if session.recording_source not in (None, "room"):
+        raise rr.conflict("This session already has a Discord recording.")
+    parts = await rr.list_parts(db, session.id)
+    now = datetime.now(timezone.utc)
+    for part in parts:
+        if part.closed_at is None:
+            part.closed_at = now
+    if not any(int(p.bytes_received or 0) > 0 for p in parts):
+        raise rr.conflict("There is nothing recorded yet. Record or add a file first.")
+
+    session.recording_source = "room"
+    session.audio_file_path = str(rr.session_dir(session.id))
+    session.audio_processing_status = AudioProcessingStatus.processing
+    session.audio_processing_started_at = now
+    session.audio_processing_error = None
+    # Write-once, as the Discord handoff has it (#798).
+    if session.audio_received_at is None:
+        session.audio_received_at = now
+    if session.recording_t0 is None:
+        session.recording_t0 = min(p.created_at for p in parts)
+    if body.end_session and session.status in (
+        SessionStatus.confirmed,
+        SessionStatus.in_progress,
+    ):
+        from app.services import session_service
+
+        await session_service.complete_session(db, session)
+    await db.commit()
+
+    from app.tasks.room_tasks import process_room_audio
+
+    await enqueue(process_room_audio, str(session.id))
+    return {"status": "processing"}
+
+
+@router.delete(
+    "/sessions/{session_id}/room-recording",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def discard_recording(
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    if session.audio_processing_status not in (None, AudioProcessingStatus.failed):
+        raise rr.conflict("This session's recording has already been sent.")
+    if session.transcript_updated_at is not None:
+        raise rr.conflict("This session already has a transcript.")
+    await rr.clear_recording(db, session)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ── Naming the voices ────────────────────────────────────────────────────────
+
+
+async def _voices_out(db: AsyncSession, session: Session) -> dict:
+    voices = await rr.list_voices(db, session.id)
+    return {
+        "voices": [rr.voice_out(v) for v in voices],
+        "named_at": session.voices_named_at,
+        "can_write": bool(voices) and rr.can_name(session),
+    }
+
+
+def _require_nameable(session: Session, voices: list[SessionVoice]) -> None:
+    if session.recording_source != "room" or not voices:
+        raise rr.conflict("This session has no voices to name.")
+    if rr.is_approved(session):
+        raise rr.conflict(
+            "This session is approved, so its voices can't be named any more."
+        )
+    if session.audio_processing_status == AudioProcessingStatus.processing:
+        raise rr.conflict("Quest Board is still working on this session.")
+    if not rr.can_name(session):
+        raise rr.conflict("This session's voices can't be named yet.")
+
+
+@router.get("/sessions/{session_id}/voices", response_model=VoicesOut)
+async def get_voices(
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    return await _voices_out(db, session)
+
+
+@router.put("/sessions/{session_id}/voices", response_model=VoicesOut)
+async def save_voices(
+    body: VoicesIn,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    voices = await rr.list_voices(db, session.id)
+    _require_nameable(session, voices)
+    await rr.save_assignments(db, session, voices, body.voices)
+    await db.commit()
+    return await _voices_out(db, session)
+
+
+@router.post(
+    "/sessions/{session_id}/voices/write-summary",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def write_summary(
+    body: VoicesIn,
+    session: Session = Depends(get_session_for_gm),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    voices = await rr.list_voices(db, session.id)
+    _require_nameable(session, voices)
+    previous = await rr.save_assignments(db, session, voices, body.voices)
+    # Voices the payload did not mention keep what they had.
+    for voice in voices:
+        previous.setdefault(voice.number, voice.assignment)
+    await rr.apply_names(db, session, voices, previous, created_by_id=user.id)
+    now = datetime.now(timezone.utc)
+    session.voices_named_at = now
+    session.audio_processing_status = AudioProcessingStatus.processing
+    session.audio_processing_started_at = now
+    session.audio_processing_error = None
+    await db.commit()
+
+    from app.tasks.room_tasks import summarise_session
+
+    await enqueue(summarise_session, str(session.id))
+    return {"status": "summarising"}
+
+
+@router.get("/sessions/{session_id}/voices/{number}/clips/{index}")
+async def get_clip(
+    number: int,
+    index: int,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    voice = await db.scalar(
+        select(SessionVoice).where(
+            SessionVoice.session_id == session.id, SessionVoice.number == number
+        )
+    )
+    clips = list(voice.clips or []) if voice else []
+    if voice is None or not 0 <= index < len(clips):
+        raise HTTPException(
+            status_code=404, detail="Quest Board can't find that clip."
+        )
+    gone = HTTPException(
+        status_code=404,
+        detail="The audio for this session is gone, so Quest Board can't play the clip.",
+    )
+    if session.audio_processing_status in (
+        AudioProcessingStatus.trashed,
+        AudioProcessingStatus.approved,
+    ):
+        raise gone
+    source = rr.joined_path(session.id)
+    if not source.exists():
+        raise gone
+    clip = clips[index]
+    try:
+        data = await asyncio.to_thread(
+            rr.cut_clip, source, float(clip["start"]), float(clip["end"])
+        )
+    except Exception:  # noqa: BLE001
+        raise gone
+    return Response(
+        content=data,
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "private, max-age=600"},
+    )
+
+
+@router.patch("/sessions/{session_id}/transcript-segments/{seq}")
+async def name_line(
+    seq: int,
+    body: SegmentPatch,
+    session: Session = Depends(get_session_for_gm),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """Name one line of a "More than one person" voice (#1541)."""
+    if session.recording_source != "room":
+        raise rr.conflict("This session's lines can't be named one by one.")
+    if rr.is_approved(session):
+        raise rr.conflict(
+            "This session is approved, so its lines can't be changed any more."
+        )
+    if session.audio_processing_status == AudioProcessingStatus.processing:
+        raise rr.conflict("Quest Board is still working on this session.")
+    row = await db.scalar(
+        select(TranscriptSegment).where(
+            TranscriptSegment.session_id == session.id, TranscriptSegment.seq == seq
+        )
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=404, detail="Quest Board can't find that line."
+        )
+    voice = (
+        await db.scalar(
+            select(SessionVoice).where(
+                SessionVoice.session_id == session.id,
+                SessionVoice.number == row.voice_number,
+            )
+        )
+        if row.voice_number is not None
+        else None
+    )
+    if voice is None or voice.assignment != "several":
+        raise rr.conflict(
+            "Only a line of a voice marked \"More than one person\" can be named "
+            "on its own."
+        )
+    from app.services.speaker_service import (
+        GUEST_LABEL,
+        GUEST_OWNER_ID,
+        resolve_member_identities,
+    )
+
+    if body.assignment == "member":
+        if body.user_id is None:
+            raise HTTPException(
+                status_code=422, detail="Choose a member of this campaign."
+            )
+        idents = await resolve_member_identities(
+            db, session.campaign_id, [body.user_id], session_id=session.id
+        )
+        ident = idents.get(body.user_id)
+        if ident is None:
+            raise HTTPException(
+                status_code=422, detail="Choose a member of this campaign."
+            )
+        row.speaker_label = ident.label
+        row.track_owner_id = ident.owner_id
+    elif body.assignment == "guest":
+        row.speaker_label = GUEST_LABEL
+        row.track_owner_id = GUEST_OWNER_ID
+    removed = body.assignment == "noise"
+    out = {
+        "seq": row.seq,
+        "start": row.start_seconds,
+        "end": row.end_seconds,
+        "text": row.text,
+        "speaker": None if removed else row.speaker_label,
+        "voice_number": row.voice_number,
+        "removed": removed,
+    }
+    if removed:
+        voice.removed_lines = (voice.removed_lines or []) + [rr.stash_entry(row)]
+        await db.delete(row)
+        await db.flush()
+    await rr.rebuild_transcript(db, session, created_by_id=user.id)
+    await db.commit()
+    return out

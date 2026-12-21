@@ -537,6 +537,57 @@ async def save_assignments(
     return previous
 
 
+def stash_entry(row: TranscriptSegment) -> dict:
+    """A line put aside, with the identity member erasure matches on."""
+    return {
+        "start": row.start_seconds,
+        "end": row.end_seconds,
+        "text": row.text,
+        "words": row.words or [],
+        "track_owner_id": row.track_owner_id,
+        "speaker_label": row.speaker_label,
+    }
+
+
+async def scrub_voices(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    *,
+    member_user_id: uuid.UUID,
+    owners: set[str],
+    labels: set[str],
+    voice_numbers: set[int],
+    marker: str,
+) -> bool:
+    """Erase a member from a room recording's voices (D94, #118, #1541).
+
+    Their stashed lines (what a ``noise`` voice put aside) lose their text, by
+    the owner and label they had when they were put aside, so renaming the
+    voice later cannot bring them back. The clips of a voice named as them, or
+    holding a line of theirs (*voice_numbers*), are dropped: the clip's text is
+    their words and its audio their voice. Returns whether anything changed.
+    """
+    changed = False
+    for voice in await list_voices(db, session_id):
+        if voice.removed_lines:
+            kept = []
+            for item in voice.removed_lines:
+                mine = (item.get("track_owner_id") in owners) or (
+                    item.get("speaker_label") in labels
+                )
+                if mine and item.get("text") != marker:
+                    item = {**item, "text": marker, "words": []}
+                    changed = True
+                kept.append(item)
+            voice.removed_lines = kept
+        if voice.clips and (
+            voice.user_id == member_user_id or voice.number in voice_numbers
+        ):
+            voice.clips = []
+            changed = True
+    return changed
+
+
 def _line_dict(row: TranscriptSegment) -> dict:
     return {
         "start": row.start_seconds,
@@ -616,6 +667,16 @@ async def apply_names(
         .scalars()
         .all()
     )
+    erased = {
+        str(n.get("member_user_id"))
+        for n in (session.erasure_notes or [])
+        if isinstance(n, dict) and n.get("member_user_id")
+    }
+    for voice in voices:
+        # A voice named as a member who has since been erased is not named.
+        if voice.assignment == "member" and str(voice.user_id) in erased:
+            voice.assignment = None
+            voice.user_id = None
     member_ids = [v.user_id for v in voices if v.assignment == "member" and v.user_id]
     identities = await resolve_member_identities(
         db, session.campaign_id, member_ids, session_id=session.id
@@ -630,6 +691,11 @@ async def apply_names(
         lines = by_voice.get(voice.number, [])
         kind = voice.assignment
         stashed = list(voice.removed_lines or [])
+        if kind != "noise" and stashed and session.erasure_notes:
+            # A member has been erased from this session: nothing put aside is
+            # brought back, whoever it was (D94).
+            voice.removed_lines = None
+            stashed = []
         if kind != "noise" and stashed:
             for item in stashed:
                 row = TranscriptSegment(
@@ -650,12 +716,7 @@ async def apply_names(
         if kind == "noise":
             if lines:
                 voice.removed_lines = (voice.removed_lines or []) + [
-                    {
-                        "start": r.start_seconds,
-                        "end": r.end_seconds,
-                        "text": r.text,
-                        "words": r.words or [],
-                    }
+                    stash_entry(r)
                     for r in lines
                 ]
                 for r in lines:

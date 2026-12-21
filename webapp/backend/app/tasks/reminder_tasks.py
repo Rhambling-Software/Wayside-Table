@@ -5914,6 +5914,9 @@ def _plan_session_scrub(
     def _is_members(row) -> bool:
         if typed_owner and row.track_owner_id == typed_owner:
             return True
+        # A room recording's line for a member with no Discord account (#1541).
+        if typed_owner and row.track_owner_id == f"room:{typed_owner}":
+            return True
         if discord_user_id:
             # The authoritative key (#342): precise, and immune to a speaker
             # whose label has changed since the session was recorded.
@@ -6255,6 +6258,36 @@ async def run_member_erasure(
             scrub.session.transcript_updated_at = _dt.now(_tz.utc)
             scrubbed_ids.add(scrub.session.id)
             affected_ids.add(scrub.session.id)
+
+    # ── 2-room. A room recording's voices (#1541) ─────────────────────────────
+    # What a "noise" voice put aside, and the clips of the member's voices.
+    from app.services import room_recording as _room
+
+    redacted_voices: dict = {}
+    for scrub in plan.scrubs:
+        redacted_voices[scrub.session.id] = {
+            r.voice_number for r in scrub.redact if r.voice_number is not None
+        }
+    room_owners = {str(member_user_id), f"room:{member_user_id}"}
+    if plan.discord_user_id:
+        room_owners.add(str(plan.discord_user_id))
+    for session in sessions:
+        if session.recording_source != "room":
+            continue
+        labels = set(plan.deletable_labels)
+        for scrub in plan.scrubs:
+            if scrub.session.id == session.id:
+                labels |= scrub.owner_labels
+        if await _room.scrub_voices(
+            db,
+            session.id,
+            member_user_id=member_user_id,
+            owners=room_owners,
+            labels=labels - ambiguous,
+            voice_numbers=redacted_voices.get(session.id, set()),
+            marker=_ERASURE_MARKER,
+        ):
+            affected_ids.add(session.id)
 
     # ── 2a. Every stored version of every transcript (#1491, D94) ─────────────
     # A version is a whole earlier text, so one left alone would bring the
