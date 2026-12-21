@@ -119,6 +119,8 @@ export const NOTE_KIND = {
   // A recording that could not be transcribed (D96): the GMs' news, and the
   // same subject as the one above, so the same icon.
   transcript_failed: "transcript",
+  // A room recording waiting for its GM to name the voices (#1541).
+  voices_to_name: "transcript",
   summary_ready: "transcript",
   wiki_suggestions: "suggestions",
   member_joined: "members",

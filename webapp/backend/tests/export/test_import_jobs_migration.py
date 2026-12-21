@@ -35,14 +35,16 @@ def _module():
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (it moved here from
     ``tests/sheets/test_level_waiting_migration.py`` with ``d1054a2b3c4e``;
-    the head is now ``d1382a1b2c3d``, Foundry's clock and handouts, #1382,
+    the head is now ``e1541a1b2c3d``, recording the room, #1541, which
+    revises ``d1382a1b2c3d``, Foundry's clock and handouts, #1382,
     which revises ``b689a1b2c3d4``, a scene and its Foundry map, #689, which
     revises ``b1376a1b2c3d``, the pronoun mix, #1376)."""
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["d1382a1b2c3d"]
+    assert list(scripts.get_heads()) == ["e1541a1b2c3d"]
+    assert scripts.get_revision("e1541a1b2c3d").down_revision == "d1382a1b2c3d"
     assert scripts.get_revision("d1382a1b2c3d").down_revision == "b689a1b2c3d4"
     assert scripts.get_revision("b689a1b2c3d4").down_revision == "b1376a1b2c3d"
     assert scripts.get_revision("b1376a1b2c3d").down_revision == "f1513a1b2c3d"

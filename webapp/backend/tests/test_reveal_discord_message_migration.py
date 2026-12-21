@@ -68,7 +68,12 @@ def test_the_check_is_the_union_and_the_models_list():
     ``c1007a1b2c3d``, #1007)."""
     from app.models.notification import NOTIFICATION_KINDS
 
-    later = {"handout_shown", "level_waiting", "campaign_invitation"}
+    later = {
+        "handout_shown",
+        "level_waiting",
+        "campaign_invitation",
+        "voices_to_name",
+    }
     module = _module()
     assert _values(module.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later
