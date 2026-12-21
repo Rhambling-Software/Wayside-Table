@@ -448,6 +448,8 @@ async def build_session_response(
         cancelled_by=session.cancelled_by,
         uncancelled_at=session.uncancelled_at,
         recorded_seconds=session.recorded_seconds,
+        recording_source=session.recording_source,
+        voices_named_at=session.voices_named_at,
         audio_deleted_at=session.audio_deleted_at,
         started_at=session.started_at,
         rsvp_nudged_at=session.rsvp_nudged_at if is_gm else None,
