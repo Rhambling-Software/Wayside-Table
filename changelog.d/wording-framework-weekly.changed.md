@@ -1,1 +1,0 @@
-- **[webapp] The weekly pages follow the new wording framework.** Home, This week, sessions and the table now use numerals, "Quest Board couldn’t …" errors, contractions, American spelling and button labels that name what they do.

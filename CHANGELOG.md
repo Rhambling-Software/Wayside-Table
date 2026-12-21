@@ -10,6 +10,43 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [5.3.0] — 2026-12-21
+
+Foundry Live: Scenes & Lore. A scene at the table pairs with a Foundry map, an
+NPC can be sent straight onto the live scene, handouts go both ways, the
+session shows Foundry's date, and the previous recap opens in Foundry as
+"Previously on…". Honey Heist gets the full Foundry connection. A one-shot that
+has been played shows how it went, and a GM can pick the Line of the Night
+before approving. Every page, message and email follows the new wording
+framework.
+
+**Two migrations** (`b689a1b2c3d4` and `d1382a1b2c3d`), both additive.
+`BOT_CONTRACT_VERSION` is unchanged (2). To upgrade from 5.2.0: `make
+backup-now`, then `git checkout v5.3.0 && docker compose pull && docker compose
+up -d`, then update the Foundry module from its manifest in Setup. Tried on the
+dev server as `5.3.0-rc1` and `5.3.0-rc2`, including against a live Foundry 14.
+
+**Added**
+
+- **[webapp] Foundry's clock, handouts both ways, and "Previously on…" (#1382).** A session page shows the Foundry world's date after its own story dates, "In Foundry: …", exactly as the world's own clock writes it (Pathfinder 2e's World Clock, or a calendar a system or module configured; nothing when there is none), and Quest Board never changes Foundry's clock. When Foundry's clock moved at least an hour during a session, the post-session review offers that span, in hours or days, to save or to keep ours. Revealing a shelf card also shows it in the open Foundry world as a journal for the same players, and taking the reveal back hides it again; a journal or image the GM shows to everyone in Foundry joins "Shown at the table" while a session is in progress. When a session starts with the world open, or the world opens during one, the previous session's approved recap appears in Foundry as a "Previously on…" journal, once per session. Needs module 5.3.0 and one migration.
+- **[webapp] "Send to the live scene" (#152, #154, D384).** While a session is being played and your Foundry world is open, an NPC's Send to Foundry button reads "Send to the live scene": the NPC goes into Foundry's actors, and a token for it is placed on the map you have open, hidden from the players, at the middle of the map. Every send adds a new token, and Quest Board never activates a map or moves your players. "To Foundry's actors instead" sends it the ordinary way. The button then says which map got the token, or that Foundry had no map open and the NPC went to its actors. Needs the Foundry module from this release; an older module still sends the NPC but places no token. A journal page never goes to the scene.
+- **[webapp] Honey Heist now has the full Foundry connection.** A bear's sheet sends to a `honey-heist` world and comes back: Bear and Criminal, descriptor, kind of bear, role, hat and the disguise rolls, with the bear's relationships added to the Foundry biography under a "Relationships" heading (a pull never reads that section back, so a GM's edits to the biography stay theirs). An NPC goes as a character actor, and Members shows each bear's Bear and Criminal. A Honey Heist campaign's world must run the `honey-heist` system, and a character needs module 5.3.0.
+- **[webapp] A one-shot that has been played shows how it went (#1529).** Its campaign page no longer falls back to "Nothing scheduled yet" and the setup checklist once the session is over. It leads with the Line of the Night, then the recap, every highlight and who played, under the premise. A one-shot played over several sessions lists each one in order with its own Line of the Night. Until the GM approves a session, players see that the recap is on its way. The GM gets "Run it again".
+- **[webapp] A scene can be paired with a Foundry map (#689).** In the table's scenes panel, "Pair a Foundry map" (shown only while your Foundry world is open) lists the world's maps. Pairing a map that another scene already has moves it, so one map belongs to one scene. A paired scene shows its map in the scene bar, and opening it at the table shows that map to you in Foundry, and only to you: your players are never moved by Quest Board. When you move the players to a paired map in Foundry, the table offers that scene and switches only when you say so. A scene whose map Foundry no longer has keeps its cards and lets you pair another. Needs the Foundry module from this release; an older module still works but does not list its maps.
+
+**Changed**
+
+- **[webapp] Choose the Line of the Night before you approve a session (#1530).** In a campaign where the GM picks it, you can now mark a draft quote as the Line of the Night while you review, so the Discord post that approving sends names it. Players see your choice once the session is approved, not before. Where the table votes, voting still opens on approval.
+- **[webapp] "Fill it in" lists the trade as "Theater & entertainers".** American spelling, under the wording framework; the trade's id is unchanged.
+- **[webapp] Campaign, account and settings pages follow the new wording framework.** Messages now name Quest Board as the actor, use contractions and digits, and say "trash" and "time zone" the same way everywhere.
+- **[webapp] [bot] Emails, the bot's messages, Help and error messages follow the new wording framework.** Error messages, the bot's replies and slash-command text, notification lines, the Foundry module's messages and the Help guides now name what happened and what to do next, in the same plain voice.
+- **[webapp] The weekly pages follow the new wording framework.** Home, This week, sessions and the table now use numerals, "Quest Board couldn’t …" errors, contractions, American spelling and button labels that name what they do.
+- **[webapp] The wiki, prep, sheets, admin and Foundry screens follow the new wording framework.** Messages now say what Quest Board did and what to do next, use contractions and numerals, and give times with their zone.
+
+**Fixed**
+
+- **[webapp] Recording settings read correctly again.** The retention warning no longer drops its subject ("⚠ is as long as it allows") when the instance keeps things forever, and the warning icon starts its sentence. On a phone, a test run's status and buttons go on their own line, so "Delete" is no longer cut off.
+
 ## [5.2.0] — 2026-12-13
 
 People & Names. The people Fill it in makes up have pronouns, and their names,

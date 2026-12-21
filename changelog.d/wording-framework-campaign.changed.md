@@ -1,1 +1,0 @@
-- **[webapp] Campaign, account and settings pages follow the new wording framework.** Messages now name Quest Board as the actor, use contractions and digits, and say "trash" and "time zone" the same way everywhere.

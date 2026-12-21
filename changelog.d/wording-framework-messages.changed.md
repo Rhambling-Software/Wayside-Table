@@ -1,1 +1,0 @@
-- **[webapp] [bot] Emails, the bot's messages, Help and error messages follow the new wording framework.** Error messages, the bot's replies and slash-command text, notification lines, the Foundry module's messages and the Help guides now name what happened and what to do next, in the same plain voice.

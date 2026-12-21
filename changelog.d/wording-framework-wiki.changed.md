@@ -1,1 +1,0 @@
-- **[webapp] The wiki, prep, sheets, admin and Foundry screens follow the new wording framework.** Messages now say what Quest Board did and what to do next, use contractions and numerals, and give times with their zone.
