@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import RecordingPanel from "./RecordingPanel.jsx";
 import * as sessionsApi from "../../api/sessions.js";
 import * as campaignsApi from "../../api/campaigns.js";
+import * as roomApi from "../../api/roomRecording.js";
 import { ApiError } from "../../api/client.js";
 import {
   behindBy,
@@ -47,6 +48,14 @@ vi.mock("../../api/sessions.js", () => ({
   stopRecording: vi.fn(),
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchCampaign: vi.fn() }));
+vi.mock("../../api/roomRecording.js", () => ({
+  fetchRoomRecording: vi.fn(),
+  createRoomPart: vi.fn(),
+  putRoomPart: vi.fn(),
+  closeRoomPart: vi.fn(),
+  finishRoomRecording: vi.fn(),
+  cancelRoomRecording: vi.fn(),
+}));
 
 const SESSION = { id: "s-14", campaign_id: "camp-1", number: 14, title: "The coast road", status: "in_progress" };
 const CAMPAIGN = { id: "camp-1", name: "The Amberwake Accord", guild_id: "g-1", recording_start_window_minutes: 30 };
@@ -74,6 +83,7 @@ beforeEach(() => {
   global.EventSource = MockEventSource;
   sessionsApi.fetchRecordingLive.mockResolvedValue(LIVE);
   campaignsApi.fetchCampaign.mockResolvedValue(CAMPAIGN);
+  roomApi.fetchRoomRecording.mockResolvedValue({ parts: [], open_seq: null, total_bytes: 0, total_seconds: 0, chunk_bytes: 100 });
 });
 
 afterEach(() => {
@@ -284,13 +294,77 @@ describe("before it starts", () => {
     expect(screen.getByRole("button", { name: /Start recording/ })).toBeDisabled();
   });
 
-  it("says there is no Discord server, and holds Start", async () => {
+  it("says why Discord is off when there is no Discord server, and offers the other two", async () => {
     sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
     campaignsApi.fetchCampaign.mockResolvedValue({ ...CAMPAIGN, guild_id: null });
     renderPanel();
     expect(await screen.findByText("No Discord server is set up for this campaign.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Start recording/ })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /Discord voice/ })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /This device’s microphone/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /A recording you already have/ })).toBeEnabled();
     expect(screen.queryByText(/Join a voice channel/)).not.toBeInTheDocument();
+  });
+});
+
+describe("recording the room (#1541)", () => {
+  beforeEach(() => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
+  });
+
+  it("asks where to record from, with Discord chosen when the campaign has a server", async () => {
+    renderPanel();
+    expect(await screen.findByRole("group", { name: "Record from" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Discord voice/ })).toBeChecked();
+    expect(screen.getByText("Join a voice channel in Discord first; the bot follows you in.", { exact: false })).toBeInTheDocument();
+  });
+
+  it("switches to the file's panel and refuses a file that is not audio, before sending anything", async () => {
+    renderPanel();
+    await userEvent.click(await screen.findByRole("radio", { name: /A recording you already have/ }));
+    expect(screen.getByRole("button", { name: /Choose a file/ })).toBeInTheDocument();
+    const user = userEvent.setup({ applyAccept: false });
+    await user.upload(screen.getByLabelText("Choose a recording"), new File(["x"], "notes.pdf", { type: "application/pdf" }));
+    expect(await screen.findByText("Quest Board can’t use this file")).toBeInTheDocument();
+    expect(screen.getByText("notes.pdf isn’t audio. Choose an .mp3, .m4a, .wav or .opus file.")).toBeInTheDocument();
+    expect(roomApi.createRoomPart).not.toHaveBeenCalled();
+  });
+
+  it("says where a recording on this device stopped, and lets the GM end it there", async () => {
+    roomApi.fetchRoomRecording.mockResolvedValue({
+      parts: [{ seq: 1, kind: "mic", bytes_received: 5000, closed_at: null }],
+      open_seq: 1,
+      total_seconds: 4360,
+      chunk_bytes: 100,
+    });
+    roomApi.closeRoomPart.mockResolvedValue({});
+    roomApi.finishRoomRecording.mockResolvedValue({ status: "processing" });
+    const { onChanged } = renderPanel();
+    expect(await screen.findByText("The recording on this device stopped at 1:12:40")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Record the rest/ })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Record from" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "End the recording here" }));
+    await waitFor(() => expect(roomApi.finishRoomRecording).toHaveBeenCalledWith("s-14", { endSession: true }));
+    expect(roomApi.closeRoomPart).toHaveBeenCalledWith("s-14", 1);
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it("says the recording is sent once it has been finished", async () => {
+    renderPanel({ session: { ...SESSION, recording_source: "room", audio_processing_status: "processing" } });
+    expect(await screen.findByText("The recording is sent")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Record from" })).not.toBeInTheDocument();
+  });
+
+  it("says the browser blocked the microphone", async () => {
+    Object.defineProperty(globalThis.navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockRejectedValue(Object.assign(new Error("no"), { name: "NotAllowedError" })) },
+    });
+    vi.stubGlobal("MediaRecorder", class { static isTypeSupported() { return true; } });
+    renderPanel();
+    await userEvent.click(await screen.findByRole("radio", { name: /This device’s microphone/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Start recording/ }));
+    expect(await screen.findByText("The browser blocked the microphone")).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });
 
