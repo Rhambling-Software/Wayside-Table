@@ -1,0 +1,1 @@
+- **[webapp] Sign in from the front page in one click (#1550).** The front page's Sign in now goes straight to your sign-in provider. If you're already signed in there, it takes you to your games without the extra sign-in page.

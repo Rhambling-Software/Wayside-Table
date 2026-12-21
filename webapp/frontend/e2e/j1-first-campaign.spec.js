@@ -130,21 +130,16 @@ test.describe("J1 a GM's first campaign", () => {
     ).toBeVisible();
     await expect(page.getByRole("heading", { name: "How a night runs" })).toBeVisible();
 
-    // Sign in is the page behind it and not the provider, which is what keeps
-    // the states that page carries reachable (D62, IS-386). `.first()` is the
-    // one in the bar; the hero carries the same door, and `Front.test.jsx`
-    // holds both to the same address.
+    // Sign in goes straight to the provider, one click from here (#1550,
+    // D397). `.first()` is the one in the bar; the hero carries the same
+    // door, and `Front.test.jsx` holds both to the same address.
     await axe();
 
     const signIn = page.getByRole("link", { name: "Sign in" }).first();
-    await expect(signIn).toHaveAttribute("href", "/login");
-    await signIn.press("Enter");
-    await page.waitForURL(/\/login$/);
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    await axe();
+    await expect(signIn).toHaveAttribute("href", "/auth/login");
 
-    // …and from there the fake issuer and the product's own `/auth/login`,
-    // which is the only step of the sign-in path the harness stands in for.
+    // …which is the fake issuer and the product's own `/auth/login`, the only
+    // step of the sign-in path the harness stands in for.
     const wren = await signInAs("newcomer");
     expect(wren.name).toBe(people.newcomer.name);
     await expect(page).toHaveURL(/\/dashboard\b/);
