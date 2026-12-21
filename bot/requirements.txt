@@ -43,7 +43,7 @@ idna==3.22
     #   anyio
     #   httpx
     #   yarl
-multidict==7.2.1
+multidict==7.3.0
     # via
     #   aiohttp
     #   yarl
@@ -65,7 +65,7 @@ pynacl==1.6.2
     # via -r requirements.in
 python-dotenv==1.2.4
     # via pydantic-settings
-redis==8.2.0
+redis==8.2.1
     # via -r requirements.in
 typing-extensions==4.16.0
     # via
