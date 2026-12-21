@@ -130,7 +130,11 @@ def delete_room_audio(session_id: uuid.UUID) -> int:
                 item.unlink()
                 deleted += 1
         except OSError as exc:  # pragma: no cover - defensive
-            logger.warning("room audio for session %s not deleted: %s", session_id, type(exc).__name__)
+            logger.warning(
+                "room audio for session %s not deleted: %s",
+                session_id,
+                type(exc).__name__,
+            )
     return deleted
 
 

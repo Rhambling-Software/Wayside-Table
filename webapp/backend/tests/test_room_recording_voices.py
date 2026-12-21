@@ -470,7 +470,11 @@ async def test_erasing_a_member_not_in_a_room_recording_keeps_its_audio(
     """Voice 2 is the GM's; erasing the player leaves the recording alone."""
     await gm_client.post(
         f"{voices_url(named_session)}/write-summary",
-        json={"voices": [{"number": 2, "assignment": "member", "user_id": str(gm_user.id)}]},
+        json={
+            "voices": [
+                {"number": 2, "assignment": "member", "user_id": str(gm_user.id)}
+            ]
+        },
     )
     folder = rr.room_dir(named_session.id)
     folder.mkdir(parents=True, exist_ok=True)

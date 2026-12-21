@@ -462,7 +462,9 @@ async def test_retention_removes_the_versions_with_the_transcript(engine):
                     seconds=1.0,
                     turns=1,
                     clips=[{"start": 1.0, "end": 2.0, "text": "the bard sang."}],
-                    removed_lines=[{"start": 3.0, "end": 4.0, "text": "a set-aside line"}],
+                    removed_lines=[
+                        {"start": 3.0, "end": 4.0, "text": "a set-aside line"}
+                    ],
                 )
             )
             await db.commit()
