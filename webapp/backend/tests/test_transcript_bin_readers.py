@@ -53,9 +53,6 @@ TRANSCRIPT_READS = {
     ("tasks/reminder_tasks.py", "_enforce_retention_async"): (
         "bins and destroys; reads only whether there is text"
     ),
-    ("tasks/room_tasks.py", "_run_summarise_session"): (
-        "reads it through readable_transcript, then writes the summary"
-    ),
     ("tasks/reminder_tasks.py", "_warn_before_audio_deletion_async"): (
         "a column in a WHERE: binned transcripts that still have text"
     ),
