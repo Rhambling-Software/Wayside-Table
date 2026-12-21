@@ -177,7 +177,7 @@ export default function RecordingPanel({ session, onChanged, routed }) {
     />
   );
 
-  if (!rec.isLive && source !== "discord") {
+  if (!rec.isLive && (sent || source !== "discord")) {
     return (
       <div className="recp">
         {chooser}
