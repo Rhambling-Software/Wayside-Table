@@ -125,6 +125,27 @@
 .lvl__b--hot { background: var(--warn); }
 .prog { height: .5rem; border-radius: 999px; background: var(--rule); overflow: hidden; }
 .prog > span { display: block; height: 100%; background: var(--accent); }
+
+/* #1553 turns, #1554 printed handouts, #1555 lines and veils on the screen. */
+.tt { display: flex; flex-direction: column; gap: var(--sp-3); }
+.tt__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.tt__row { display: grid; grid-template-columns: 3.5rem 1fr auto auto; gap: var(--sp-2); align-items: center; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-2); }
+.tt__row--on { background: var(--accent-soft); outline: 2px solid var(--accent); }
+.tt__init { width: 3.5rem; text-align: center; font-variant-numeric: tabular-nums; }
+.tt__n { font-weight: 600; }
+.tt__strip { display: flex; flex-direction: column; gap: var(--sp-1); }
+.ss__order { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .4em 1.2em; justify-content: center; font: clamp(1rem, 2.2vw, 1.4rem)/1.3 var(--sans); color: #cdd8e8; }
+.ss__order li + li::before { content: "then "; color: #8db1ea; }
+.ss__inner--left { text-align: left; justify-items: start; }
+.ss__cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1em 3em; font: clamp(1rem, 2.2vw, 1.4rem)/1.4 var(--sans); }
+.ss__cols ul { margin: .3em 0 0; padding-left: 1.1em; }
+.ph { background: #d9d9d9; padding: var(--sp-4); display: grid; place-items: center; }
+.ph__page { background: #fff; color: #111; width: 100%; max-width: 30rem; aspect-ratio: 8.5 / 11; padding: 8% 9%; display: flex; flex-direction: column; gap: .8em; box-shadow: 0 2px 8px rgb(0 0 0 / .2); font-family: var(--serif); }
+.ph__kind { font: 600 .75rem/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: #555; }
+.ph__title { font-size: 1.9rem; line-height: 1.1; font-weight: 600; }
+.ph__img { height: 9rem; border: 1px solid #999; background: repeating-linear-gradient(45deg, #eee 0 8px, #f7f7f7 8px 16px); }
+.ph__text { margin: 0; font-size: 1rem; line-height: 1.5; }
+.ph__foot { margin-top: auto; font: .75rem/1 var(--sans); color: #555; border-top: 1px solid #bbb; padding-top: .6em; }
 </style>
 <link rel="stylesheet" href="shared/looks.css">
 </head>
@@ -162,6 +183,9 @@
     <a href="#t1phone">The GM on a phone</a>
     <a href="#t2">TABLE-2 The players&rsquo; view</a>
     <a href="#t3">TABLE-3 The shared screen</a>
+    <a href="#turns">Turns (#1553)</a>
+    <a href="#print">Printing a handout (#1554)</a>
+    <a href="#safetyroom">Safety in one room (#1555)</a>
     <a href="#t4">TABLE-4 Recording</a>
     <a href="#roommic">Recording the room (#1541)</a>
     <a href="#t5">TABLE-5 The sweep</a>
@@ -1198,6 +1222,142 @@ SECTIONS.push(`<section class="screen" id="t3">
     ${shot('Waiting to be paired', 'A code, large enough to read from across a room, and where to type it.', sharedScreen('pairing'))}
     ${shot('Paired, showing a handout', 'Once paired it becomes a reveal target (D36).', sharedScreen('paired'))}
     ${shot('Lost contact', 'It keeps the last thing up and says so.', sharedScreen('lost'))}
+  </div>
+</section>`);
+
+/* ── #1553: a turn tracker, run from the GM's device (v5.4.0, D396) ─────────
+   The GM keeps the order; the shared screen (#1552) and the players' phones
+   show it. A player without a device hears the turn called, so nothing here
+   is required (#542). Questions TT1 (Foundry's combat tracker) and TT2 (hidden
+   creatures on the screen) are open. Wording follows FRAMEWORK.md (D391). */
+const TURNS = [
+  { n: 'Ossian Vale', init: 21, pc: true },
+  { n: 'Blackfen adder', init: 18, hidden: true },
+  { n: 'Wren Halloway', init: 15, pc: true },
+  { n: 'Bastian Crowe', init: 12, pc: true },
+  { n: 'Odile Marsh', init: 9 },
+];
+function turnsPanel(o) {
+  o = o || {};
+  if (o.empty) {
+    return `<div class="panelbed panelbed--pad"><div class="tt">
+      <div class="spread"><h3 style="margin: 0">${ic('party')} Turns</h3></div>
+      <p class="muted" style="margin: 0">No fight is running.</p>
+      <div class="row-wrap"><button type="button" class="btn btn--primary">Start a fight</button></div>
+      <p class="form__hint" style="margin: 0">Adds the party. Add creatures from the shelf after.</p>
+    </div></div>`;
+  }
+  const cur = o.cur == null ? 0 : o.cur;
+  return `<div class="panelbed panelbed--pad"><div class="tt${o.phone ? ' tt--phone' : ''}">
+    <div class="spread"><h3 style="margin: 0">${ic('party')} Turns <span class="faint" style="font-weight: 400">&middot; Round 3</span></h3>
+      <button type="button" class="btn btn--primary">Next turn</button></div>
+    <ol class="tt__list">${TURNS.map((t, i) => `<li class="tt__row${i === cur ? ' tt__row--on' : ''}">
+      <input class="field tt__init" value="${t.init}" inputmode="numeric" aria-label="Initiative for ${esc(t.n)}">
+      <span class="tt__n">${i === cur ? `<span class="vh">Current turn: </span>` : ''}${esc(t.n)}</span>
+      ${t.pc ? '' : `<button type="button" class="btn btn--ghost btn--sm" aria-pressed="${t.hidden ? 'true' : 'false'}" aria-label="${t.hidden ? 'Hidden from the screen' : 'Shown on the screen'}: ${esc(t.n)}">${ic(t.hidden ? 'gm-only' : 'look-up')} ${t.hidden ? 'Hidden' : 'Shown'}</button>`}
+      <button type="button" class="btn btn--ghost btn--sm" aria-label="Remove ${esc(t.n)}">Remove</button></li>`).join('')}</ol>
+    <div class="row-wrap">${b(`${ic('add')} Add from the shelf`)}${b('Add a name', { ghost: true })}<span class="grow"></span>${b('End the fight', { ghost: true })}</div>
+  </div></div>`;
+}
+function turnsScreen(o) {
+  o = o || {};
+  const shown = TURNS.filter(t => !t.hidden || o.showHidden);
+  const label = t => (t.hidden && o.showHidden) ? 'A creature' : t.n;
+  return `<div class="ss"><div class="ss__inner">
+    <span class="ss__kind">Round 3</span>
+    <div class="ss__title">${esc(label(TURNS[0]))}&rsquo;s turn</div>
+    <ol class="ss__order">${shown.slice(1).map(t => `<li>${esc(label(t))}</li>`).join('')}</ol>
+  </div></div>`;
+}
+function turnsStrip() {
+  return `<div class="panelbed panelbed--pad"><div class="tt__strip" style="max-width: 360px">
+    <b>Round 3 &middot; Ossian Vale&rsquo;s turn</b><span class="faint">Next: Wren Halloway</span></div></div>`;
+}
+
+/* ── #1554: printable handouts (v5.4.0, D396) ──────────────────────────────
+   What was shown, as the players saw it: the frozen title, player text and
+   image, nothing GM-only (checked by the server, not hidden by CSS). Printed
+   from a reveal, from a card on the shelf, or all of tonight's at once. */
+function printPage(o) {
+  o = o || {};
+  return `<div class="ph"><div class="ph__page">
+    <div class="ph__kind">Handout</div>
+    <div class="ph__title">Surveyor&rsquo;s Warrant</div>
+    ${o.image ? `<div class="ph__img" role="img" aria-label="The warrant's seal"></div>` : ''}
+    <p class="ph__text">By order of the Tidewatch Company, the bearer may survey the coast road from the Kettlebridge to the sea. Signed, sealed, and dated three weeks from now.</p>
+    <div class="ph__foot">The Amberwake Accord &middot; Session 14</div>
+  </div></div>`;
+}
+function printMenu() {
+  return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Surveyor&rsquo;s Warrant</h3>
+    <p style="margin: 0" class="muted">Shown to everyone at 9:41 PM CST.</p>
+    <div class="modal__acts">${b('Close', { ghost: true })}${b('Print')}</div>
+  </div></div>`;
+}
+function printAll() {
+  return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Print tonight&rsquo;s handouts?</h3>
+    <p style="margin: 0">3 handouts, one per page: Surveyor&rsquo;s Warrant, The ledger&rsquo;s map and Odile&rsquo;s letter. Only what the players were shown is printed.</p>
+    <div class="modal__acts">${b('Cancel', { ghost: true })}<button type="button" class="btn btn--primary btn--sm">Print 3 handouts</button></div>
+  </div></div>`;
+}
+
+/* ── #1555: safety tools in one room (v5.4.0, D396) ────────────────────────
+   Flagging stays private and never reaches the screen. What the screen can
+   show is the table's own lines and veils, when the GM puts them up, and the
+   table's way to stop a scene without a device, which the GM writes on Table
+   rules & safety (SF1, SF2 open). */
+function safetyScreen() {
+  return `<div class="ss"><div class="ss__inner ss__inner--left">
+    <span class="ss__kind">This table&rsquo;s lines and veils</span>
+    <div class="ss__cols"><div><b>Lines</b><ul><li>Harm to children</li><li>Spiders, described</li></ul></div>
+      <div><b>Veils</b><ul><li>Torture</li><li>Romance between characters</li></ul></div></div>
+    <p class="ss__line">To stop a scene, tap the X card on the table or say &ldquo;cut&rdquo;.</p>
+  </div></div>`;
+}
+function stopSetting() {
+  return `<div class="panelbed panelbed--pad"><div class="stack-2">
+    <label class="form__lab" for="stopw">Stopping a scene without a device</label>
+    <input class="field" id="stopw" value="Tap the X card on the table or say “cut”.">
+    <span class="form__hint">Shown on the shared screen with your lines and veils, and on the players&rsquo; Table view.</span>
+  </div></div>`;
+}
+
+SECTIONS.push(`<section class="screen" id="turns">
+  <div class="screen__head"><span class="sid">#1553</span><h2>Turns</h2></div>
+  <p class="screen__cap">v5.4.0 (D396). <b>The GM keeps the order on their own device</b>; the shared screen shows whose
+    turn it is and who follows, and the players&rsquo; phones show one line. A creature the GM hides isn&rsquo;t on the
+    screen (TT2). Foundry&rsquo;s combat tracker is not read yet (TT1).</p>
+  <div class="grid grid--pair">
+    ${shot('Running a fight', 'Round 3, Ossian&rsquo;s turn. Next turn is the one button used every few seconds, so it&rsquo;s the primary.', turnsPanel({}))}
+    ${shot('On the shared screen', 'Whose turn, then who follows. The hidden adder isn&rsquo;t listed.', turnsScreen({}))}
+    ${shot('Before a fight', '', turnsPanel({ empty: true }))}
+    ${shot('On a player&rsquo;s phone', 'One line in the players&rsquo; Table view. A hidden creature is skipped here too.', turnsStrip())}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="print">
+  <div class="screen__head"><span class="sid">#1554</span><h2>Printing a handout</h2></div>
+  <p class="screen__cap">v5.4.0 (D396). <b>A handout prints as the players saw it</b>: its title, text and image, and
+    nothing only the GM can see. The server builds the page from what was revealed, so a GM-only note can&rsquo;t reach
+    paper through a print stylesheet. Print is on a shown handout, on a card&rsquo;s menu on the shelf, and for all of
+    tonight&rsquo;s at once on the session page.</p>
+  <div class="grid grid--pair">
+    ${shot('The printed page', 'One per sheet, black on white, with the campaign and session at the foot.', printPage({ image: true }))}
+    ${shot('Print, from a shown handout', 'In the handout&rsquo;s window under Shown at the table.', printMenu())}
+    ${shot('All of tonight&rsquo;s', 'From the session page, after play.', printAll())}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="safetyroom">
+  <div class="screen__head"><span class="sid">#1555</span><h2>Safety tools in one room</h2></div>
+  <p class="screen__cap">v5.4.0 (D396). <b>Flagging something to the GM stays private</b> and never reaches the shared
+    screen. <b>The screen can show the table&rsquo;s lines and veils</b> when the GM puts them up, with the table&rsquo;s
+    way to stop a scene without a device, which the GM writes on Table rules &amp; safety (SF1, SF2).</p>
+  <div class="grid grid--pair">
+    ${shot('Lines and veils on the shared screen', 'Put up from the GM&rsquo;s table bar, at the start of a session or any time.', safetyScreen())}
+    ${shot('The table&rsquo;s own words', 'On Table rules &amp; safety. Empty until the GM writes it.', stopSetting())}
   </div>
 </section>`);
 
