@@ -1,0 +1,174 @@
+# Recording the room: one microphone, voices named by the GM (#1541)
+
+v5.4.0 "In-Person Tables". Decisions D392–D396. Drawn in lane 4 (`?only=roommic`)
+and lane 3 (`?only=voices`). This file is the contract between the backend and
+the frontend; change it in the same commit as the code that changes it.
+
+Wording follows `docs/design/wording/FRAMEWORK.md` (D391).
+
+## What happens
+
+1. The GM chooses where to record from on the session's Recording panel:
+   **Discord** (today), **this device's microphone**, or **a recording you already
+   have** (a file). Microphone recording needs a confirmed or in-progress session,
+   as Discord does (D10). A file can also be added to a played session that has no
+   transcript yet.
+2. The browser sends the audio to Quest Board **in pieces as it records** (mic),
+   or in pieces as it uploads (file). A closed page or a lost connection loses only
+   what was not yet sent. "Record the rest" starts a new part of the same recording.
+3. When the GM stops (or the upload completes), Quest Board joins the parts into
+   one 16 kHz mono WAV and sends it to the ASR server with `diarize=true`
+   (iac-repo #1271, ASR API v3). The transcript is written with the labels
+   **Voice 1, Voice 2, …** (Voice 1 talked most).
+4. The GM names each voice on the session page from 2 short clips (D393: nothing is
+   suggested; D395: GMs only). **The summary waits until they do** (D394).
+5. "Write the summary" applies the names to the transcript and runs the same
+   summary stage a Discord recording runs (summary, highlights, attendance,
+   notifications). Approval, retention and trash are unchanged.
+
+## Storage
+
+- Parts: `{audio_temp}/{session_id}/room/part-{seq:03d}.{ext}` (`ext` from the
+  part's content type: `webm`, `ogg`, `mp4`, `mp3`, `m4a`, `wav`, `opus`, `flac`).
+- Joined: `{audio_temp}/{session_id}/room/room.wav` (16 kHz, mono, s16), written by
+  the worker. It stays until retention removes the session directory, which is
+  what the existing cleanup already does (the directory is named by the session
+  id, so `reconcile_audio_directories` keeps it).
+- `session.audio_file_path` is `{audio_temp}/{session_id}`, as for Discord.
+
+## Data (one migration, revises `d1382a1b2c3d`)
+
+- `sessions.recording_source` TEXT NULL, CHECK `discord`/`room`. NULL is a
+  Discord-era row. The room pipeline sets `room`.
+- `sessions.voices_named_at` TIMESTAMPTZ NULL. Set by "Write the summary".
+- `room_recording_parts`: `id` UUID PK; `session_id` FK sessions ON DELETE
+  CASCADE; `seq` INT (1, 2, …; unique with `session_id`); `kind` TEXT CHECK
+  `mic`/`file`; `filename` TEXT NULL (a file's own name, shown back to the GM);
+  `content_type` TEXT NOT NULL; `bytes_received` BIGINT NOT NULL DEFAULT 0;
+  `seconds_received` DOUBLE PRECISION NULL (mic: what the browser says it has
+  recorded and sent); `created_at`; `closed_at` NULL; `created_by_id` FK users
+  ON DELETE SET NULL.
+- `session_voices`: `id` UUID PK; `session_id` FK sessions ON DELETE CASCADE;
+  `number` INT (Voice N; unique with `session_id`); `label` TEXT (the server's
+  `SPEAKER_nn`); `seconds` DOUBLE PRECISION; `turns` INT; `spread` DOUBLE
+  PRECISION NULL; `may_be_several` BOOLEAN NOT NULL DEFAULT false; `clips` JSONB
+  NOT NULL (`[{"start": s, "end": s, "text": "..."}]`, 2 of them where the voice
+  has them); `assignment` TEXT NULL CHECK `member`/`guest`/`several`/`noise`;
+  `user_id` FK users ON DELETE SET NULL, NULL unless `assignment = member`
+  (the GM is a member too).
+- `NotificationKind.voices_to_name` (gm_only): "Name the voices for Session N".
+  Notification kinds are TEXT, so no migration.
+- Downgrade drops both tables and both columns.
+
+## API (all GM-only: `get_session_for_gm`; errors are `{"detail": "..."}`)
+
+### Recording and uploading
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/sessions/{id}/room-recording` | | `{parts: [Part], open_seq, total_bytes, total_seconds, max_bytes, chunk_bytes}` |
+| `POST /api/sessions/{id}/room-recording/parts` | `{kind: "mic"\|"file", content_type, filename?, size?}` | 201 `Part` |
+| `PUT /api/sessions/{id}/room-recording/parts/{seq}?offset=N[&seconds=S]` | raw bytes, `application/octet-stream`, at most `chunk_bytes` | 200 `Part` |
+| `POST /api/sessions/{id}/room-recording/parts/{seq}/close` | | 200 `Part` |
+| `POST /api/sessions/{id}/room-recording/finish` | `{end_session: bool}` | 202 `{status: "processing"}` |
+| `DELETE /api/sessions/{id}/room-recording` | | 204 (only before finish) |
+
+`Part` = `{seq, kind, filename, content_type, bytes_received, seconds_received, created_at, closed_at}`.
+
+- `chunk_bytes` = 8 MiB; `max_bytes` (whole recording) = 2 GiB. Over either: 413.
+- `PUT` appends only when `offset == bytes_received`; otherwise 409 with
+  `detail` "Quest Board has N bytes of this part. Send from N." and the part in
+  the body under `part`, so a client resumes from the server's count. A repeated
+  chunk (offset already passed) is therefore refused, never doubled.
+- Only one open part at a time: `POST parts` while one is open is 409.
+- A mic part needs a confirmed or in-progress session (D10). A file part needs a
+  session that is confirmed, in progress or played. Either is 409 when the
+  session already has a transcript, or Discord audio is processing.
+- A file's type is checked on its first chunk (libmagic: `audio/*`, or
+  `video/webm`/`video/mp4` audio-only containers): 415 "Quest Board can't use
+  this file. Choose an .mp3, .m4a, .wav or .opus file." The extension is checked
+  when the part is created, with the same message.
+- `finish` closes any open part, needs at least 1 part with bytes, sets
+  `recording_source = room`, `audio_file_path`, `audio_processing_status =
+  processing`, `audio_processing_started_at`, `audio_received_at` (write-once),
+  and queues `process_room_audio`. `end_session: true` marks the session played,
+  as "End the session when I stop" does for Discord today.
+
+### Naming the voices
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/sessions/{id}/voices` | | `{voices: [Voice], named_at, can_write}` |
+| `PUT /api/sessions/{id}/voices` | `{voices: [{number, assignment, user_id}]}` | 200 same as GET ("Save for later") |
+| `POST /api/sessions/{id}/voices/write-summary` | same as PUT | 202 `{status: "summarising"}` |
+| `GET /api/sessions/{id}/voices/{number}/clips/{i}` | | `audio/mpeg`, the clip cut from `room.wav` |
+| `PATCH /api/sessions/{id}/transcript-segments/{seq}` | `{assignment, user_id}` | 200 the segment (a line of a "More than one person" voice) |
+
+`Voice` = `{number, seconds, turns, may_be_several, clips: [{start, end, text}],
+assignment, user_id}`.
+
+- `assignment`: `member` (with a `user_id` of a member of the campaign, GM
+  included), `guest`, `several`, `noise`, or null (not named yet).
+- `may_be_several` = `spread >= settings.room_voice_spread_threshold`
+  (default **0.30**, from the #1541 calibration: single voices 0.14–0.28, mixed
+  0.32 and 0.47). An env setting until real rooms are measured (D392).
+- Clips: 404 when the audio is gone (approved and deleted, or in the trash).
+- `write-summary`: saves the names, applies them (below), sets
+  `voices_named_at`, and queues `summarise_session`. 409 while a summary is
+  being written. Allowed again after a summary exists ("Name the voices again"):
+  the new summary is a new version, and the old one stays in Versions (D51).
+  Refused (409) once the session is approved.
+- `PATCH transcript-segments` is for lines of a `several` voice, and only before
+  approval.
+
+### Applying names
+
+Each `TranscriptSegment` of Voice N gets the speaker its voice was named as:
+- `member`: the same label and identity a Discord recording gives that member
+  (character label for a player, the GM's label for the GM), using
+  `speaker_service`, and the `track_owner_id` the rest of the code expects for that
+  member (erasure and `person_rename` match on it; read them).
+- `guest`: "Guest".
+- `noise`: the segments are removed.
+- `several`: each line keeps "Voice N" until it is named line by line.
+- not named: keeps "Voice N"; the summariser's legend says it's an unnamed voice
+  and the summary calls them "someone".
+
+Then `session.transcript` is rebuilt from the segments with
+`merge_attributed_transcript` and recorded as a transcript version
+(`SOURCE_GM_EDIT`).
+
+## The worker
+
+- `process_room_audio(session_id)` (Celery, like `process_audio`, with its
+  failure path and `transcript_failed` notice):
+  1. Join the parts with ffmpeg into `room.wav` (16 kHz mono s16).
+  2. The ASR provider must be the bundled server and declare `diarization`
+     (`/health` capabilities); otherwise fail with "The transcription server
+     can't separate voices. An administrator can update it."
+  3. Submit `room.wav` with `diarize=true` and the campaign's language and
+     vocabulary. Split a segment where its words change speaker.
+  4. Number the server's speakers by talk time: Voice 1 talked most.
+  5. The same clean-up a Discord transcript gets: `drop_hallucinations`,
+     `snap_names`, Foundry typed chat if any, `merge_attributed_transcript`,
+     `TranscriptSegment` rows (`speaker_label` "Voice N").
+  6. `session_voices` rows, with 2 clips each: the voice's 2 longest lines of at
+     least 1.5 s, cut to 8 s at most, from different halves of the session where
+     it has them, with their text.
+  7. `transcript`, `transcript_updated_at`, `audio_processed_at` (write-once),
+     status `ready`, a transcript version (`SOURCE_PIPELINE`). **No summary.**
+  8. Notify GMs: `voices_to_name`.
+- `summarise_session(session_id)`: the summary stage of `process_audio`
+  (summary, run record, highlights, attendance, usage, the `transcript_ready` and
+  `summary_ready` notices, `on_session_summary_available`, fact suggestions),
+  moved into one function that both tasks call, so the two paths cannot drift.
+  Identities for a room recording come from the named voices.
+
+## The session page
+
+`transcriptState` gains **`naming`**: a GM sees "Waiting for {GM} to name the
+voices" / "Transcribed {when}. Quest Board writes the summary once the voices
+are named." Players see the summary is on its way, as today. The checklist row
+says the same. The naming panel sits in the recording section of the review, as
+drawn. After a summary exists, "Name the voices again" reopens it, behind the
+drawn confirmation.
