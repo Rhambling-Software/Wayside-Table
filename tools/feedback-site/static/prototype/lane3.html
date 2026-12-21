@@ -115,6 +115,19 @@
 .panelbed--full .menu__scroll { overflow: visible; }
 /* A bar drawn on the page it would sit on, with a little of that page under it. */
 .under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+
+/* #1541: naming the voices. */
+.voices { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-3); }
+.vc__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.vc { border: 1px solid var(--rule); border-radius: var(--r-3); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); background: var(--paper-raised); }
+.vc--mixed { border-color: var(--warn); }
+.vc__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.vc__clips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.vc__clips li { display: grid; grid-template-columns: auto auto 1fr; gap: var(--sp-2); align-items: center; font-size: var(--step--1); }
+.vc__t { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.vc__pick .field { width: 100%; }
+.tx--pick .tx__line { grid-template-columns: 5rem 13rem minmax(0, 1fr); align-items: center; }
+.tx--pick .field--inline { width: 100%; }
 </style>
 <link rel="stylesheet" href="shared/looks.css">
 </head>
@@ -151,6 +164,7 @@
     <a href="#sess5">SESS-5 Cancelled</a>
     <a href="#read">SESS-3 After: reading</a>
     <a href="#review">SESS-4 After: the GM's review</a>
+    <a href="#voices">Naming the voices (#1541)</a>
     <a href="#notes">SESS-7 Notes</a>
     <a href="#open">Found, settled, and open</a>
   </nav>
@@ -1538,6 +1552,83 @@ SECTIONS.push(`<section class="screen" id="foundryclock">
   </div>
   <div class="grid grid--wide">
     ${shot('Shown at the table, with Foundry', 'A reveal that also went to Foundry says so; a handout shown from Foundry has its own row.', docBed(shownWithFoundry))}
+  </div>
+</section>`);
+
+/* ── #1541: naming the voices from one microphone (v5.4.0) ────────────────
+   D392, D393. A room recording comes back as voices, not people. The GM names
+   each one from short clips before Quest Board writes the summary, because who
+   did what is the part a wrong name breaks (the #1541 measurement: the plot
+   survived one microphone, the credit for actions didn't). No voiceprints: no
+   name is suggested. Two voices can be the same person (the separation often
+   splits one), a voice can be noise, and a voice that may be two people says
+   so, from how different its clips sound. Wording follows FRAMEWORK.md (D391). */
+const WHO = [['', 'Who is this?'], ['gm', 'Dana (GM)']]
+  .concat(QB.party.map(p => [p.player, `${p.player} (${p.char})`]))
+  .concat([['guest', 'A guest'], ['several', 'More than one person'], ['noise', 'Not a voice']]);
+const VOICES = [
+  { n: 1, t: '1 h 18 m', who: 'gm', clips: [['0:12:40', 'Okay. Everyone roll initiative.'], ['1:02:15', 'The ledge holds. Barely.']] },
+  { n: 2, t: '34 m', who: 'Priya', clips: [['0:38:12', 'I rope myself to Wren and go for the ledge.'], ['1:20:03', 'Ossian palms the key.']] },
+  { n: 3, t: '29 m', who: 'Marcus', clips: [['0:38:19', 'Wren braces. Absolutely not, but braces.'], ['1:31:40', 'Can I talk to the heron?']] },
+  { n: 4, t: '22 m', who: 'Tomás', clips: [['0:44:02', 'Bastian takes the door.'], ['1:12:55', 'I hit it again.']] },
+  { n: 5, t: '7 m', who: 'Tomás', clips: [['1:48:30', 'Wait, which door?'], ['2:05:11', 'Sixteen to hit.']] },
+  { n: 6, t: '18 m', who: '', mixed: true, clips: [['0:51:20', 'Nix throws the flask.'], ['1:40:02', 'Quill heals Wren.']] },
+  { n: 7, t: '1 m', who: 'noise', clips: [['0:05:31', '[a chair scrapes]'], ['2:31:00', '[laughter]']] },
+];
+function voiceCard(v, o) {
+  o = o || {};
+  const who = o.blank ? '' : v.who;
+  const same = !o.blank && v.n === 5;
+  return `<li class="vc${v.mixed ? ' vc--mixed' : ''}">
+    <div class="vc__head"><b>Voice ${v.n}</b><span class="faint">${v.t} of talking</span>
+      ${v.mixed ? `<span class="chip chip--warn">${ic('warning')} May be 2 people</span>` : ''}</div>
+    <ul class="vc__clips">${v.clips.map(([t, line]) => `<li><button type="button" class="btn btn--sm btn--ghost" aria-label="Play Voice ${v.n} at ${t}">Play</button><span class="vc__t">${t}</span><span class="vc__said">${esc(line)}</span></li>`).join('')}</ul>
+    <label class="vc__pick"><span class="vh">Who is Voice ${v.n}?</span><select class="field" aria-label="Who is Voice ${v.n}?">${WHO.map(([k, l]) => `<option${k === who ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+    ${same ? `<p class="form__hint" style="margin: 0">Voice 4 is Tomás too. Their lines are joined.</p>` : ''}
+    ${!o.blank && v.mixed && o.several ? `<p class="form__hint" style="margin: 0">You name its lines in the transcript. Lines you don&rsquo;t name stay &ldquo;Voice 6&rdquo;.</p>` : ''}
+  </li>`;
+}
+function voicesPanel(o) {
+  o = o || {};
+  const vs = VOICES.map(v => (o.several && v.mixed) ? Object.assign({}, v, { who: 'several' }) : v);
+  const named = o.blank ? 0 : vs.filter(v => v.who).length;
+  return `<div class="voices">
+    <div class="spread"><h3 style="margin: 0">${ic('members')} Name the voices</h3><span class="faint">${named} of ${vs.length} named</span></div>
+    <p class="form__hint" style="margin: 0">Quest Board found ${vs.length} voices in the recording. It writes the summary once you&rsquo;ve named them.</p>
+    <ul class="vc__list">${vs.map(v => voiceCard(v, o)).join('')}</ul>
+    <div class="form__acts">${b('Write the summary', { primary: true })}${b('Save for later', { ghost: true })}</div>
+  </div>`;
+}
+function severalLines() {
+  const L2 = [['0:51:20', 'Nix throws the flask.', 'Ines'], ['0:51:26', 'It catches. Everything catches.', ''], ['0:51:31', 'Quill, are you seeing this?', '']];
+  return `<div class="tx tx--pick">${L2.map(([t, line, who]) => `<div class="tx__line"><span class="tx__t">${t}</span>
+    <span class="tx__who"><select class="field field--inline" aria-label="Who said this at ${t}?">${[['', 'Voice 6']].concat(WHO.slice(1, 7)).map(([k, l]) => `<option${k === who ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></span>
+    <span class="tx__said">${esc(line)}</span></div>`).join('')}
+    <div class="tx__line"><span class="tx__t"></span><span class="tx__who"></span><span class="tx__said faint">&hellip; 209 more lines from Voice 6</span></div></div>`;
+}
+SECTIONS.push(`<section class="screen" id="voices">
+  <div class="screen__head"><span class="sid">#1541</span><h2>Naming the voices</h2></div>
+  <p class="screen__cap">v5.4.0, IS-170 redrawn (D392, D393). <b>A recording from one microphone comes back as voices.</b>
+    The GM names each from 2 short clips, then Quest Board writes the summary: the measurement on #1541 showed the
+    story survives one microphone, but credit for who did what follows the names. <b>Nothing is suggested</b> (no
+    voiceprints, D393). <b>One person can have 2 voices</b>, because telling voices apart often splits one person, and
+    choosing the same name joins their lines. <b>A voice that may be 2 people says so</b>, from how different its
+    clips sound; &ldquo;More than one person&rdquo; leaves its lines to name one by one. The GM sees this as
+    &ldquo;Name the voices for Session 14&rdquo; in Needs you. Players see the summary is on its way, as today.</p>
+  <div class="grid grid--wide">
+    ${shot('Naming, partway', 'Voice 5 is Tomás again, Voice 7 is a chair and laughter, and Voice 6 may be 2 people.',
+      appPage({ viewer: 'gm' }, docBed(`<section class="sec sec--first" id="recording"><h2>${ic('record')} The recording</h2>
+        <div class="tstate tstate--processing"><span class="tstate__i">${ic('edit')}</span><div><b>Waiting for Dana to name the voices</b>
+        <span class="form__hint">Transcribed Tuesday, 12:40 AM CDT. Quest Board writes the summary once the voices are named.</span></div></div>
+        ${voicesPanel({})}</section>`)), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Before any are named', '', docBed(voicesPanel({ blank: true })))}
+    ${shot('One voice is more than one person', 'Its lines are named in the transcript. Any left stay &ldquo;Voice 6&rdquo; in the summary.', docBed(voicesPanel({ several: true })))}
+    ${shot('Naming a mixed voice&rsquo;s lines', 'In the transcript, only for that voice&rsquo;s lines.', docBed(severalLines()))}
+    ${shot('Writing the summary with a voice unnamed', 'Rule 8: what happens to the unnamed lines.', modal('Write the summary with 1 voice unnamed?', `<p style="margin: 0">Quest Board summarizes Voice 6&rsquo;s lines as &ldquo;someone&rdquo;. You can name it later and write the summary again.</p>`, b('Cancel') + b('Write the summary', { primary: true })))}
+    ${shot('Changing a name after the summary', 'The summary is written again with the new names. The old one stays in Versions (D51).', modal('Name the voices again?', `<p style="margin: 0">Quest Board writes a new summary with the names you choose. The current summary stays in Versions, and you can put it back.</p>`, b('Cancel') + b('Name the voices again', { primary: true })))}
+    ${shot('On a phone', 'One voice per card; the clips stack.', `<div style="max-width: 360px">${docBed(`<ul class="vc__list">${voiceCard(VOICES[5], {})}</ul>`)}</div>`)}
   </div>
 </section>`);
 

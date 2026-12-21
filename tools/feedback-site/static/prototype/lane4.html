@@ -117,6 +117,14 @@
 .panelbed--full .menu__scroll { overflow: visible; }
 /* A bar drawn on the page it would sit on, with a little of that page under it. */
 .under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+
+/* #1541: the microphone level and a plain progress bar. */
+.lvl { display: inline-flex; gap: 2px; align-items: flex-end; height: 1rem; }
+.lvl__b { width: 5px; height: 100%; border-radius: 1px; background: var(--rule); }
+.lvl__b--on { background: var(--good, var(--accent)); }
+.lvl__b--hot { background: var(--warn); }
+.prog { height: .5rem; border-radius: 999px; background: var(--rule); overflow: hidden; }
+.prog > span { display: block; height: 100%; background: var(--accent); }
 </style>
 <link rel="stylesheet" href="shared/looks.css">
 </head>
@@ -155,6 +163,7 @@
     <a href="#t2">TABLE-2 The players&rsquo; view</a>
     <a href="#t3">TABLE-3 The shared screen</a>
     <a href="#t4">TABLE-4 Recording</a>
+    <a href="#roommic">Recording the room (#1541)</a>
     <a href="#t5">TABLE-5 The sweep</a>
     <a href="#open">Found, settled, and open</a>
   </nav>
@@ -1215,6 +1224,87 @@ SECTIONS.push(`<section class="screen" id="t4">
     ${shot('Status unknown', 'Until the recorder has answered once (SE-029, SE-031). Start waits.', recBed({ state: 'unknown' }))}
     ${shot('Nobody has spoken yet', 'Recording, and honest that nothing has been heard (SE-038).', recBed({ state: 'nobody' }))}
     ${shot('The connection dropped', 'The last reading stays, with its age (SE-032, IS-001).', recBed({ state: 'stale' }))}
+  </div>
+</section>`);
+
+/* ── #1541: recording from this device, and from a file (v5.4.0) ───────────
+   D392, D393. One microphone for the room: the browser records, and sends the
+   audio to Quest Board in pieces as it goes, so a closed page, a sleeping
+   screen or a lost connection costs minutes, not the night. Voices are told
+   apart after it stops, and the GM names them before the summary is written
+   (lane 3, #voices). Wording follows FRAMEWORK.md (D391). */
+function meter(level) {
+  return `<span class="lvl" role="img" aria-label="Microphone level">${[...Array(12)].map((_, i) =>
+    `<span class="lvl__b${i < level ? ' lvl__b--on' : ''}${i >= 10 && i < level ? ' lvl__b--hot' : ''}"></span>`).join('')}</span>`;
+}
+function micPanel(o) {
+  o = o || {};
+  const st = o.state || 'live';
+  const live = st === 'live' || st === 'offline';
+  const head = live
+    ? `<span class="rec"><span class="recdot recdot--live" aria-hidden="true"></span>Recording</span><span class="clock" style="font-size: var(--step-1)">1:42:17</span>`
+    : st === 'sending' ? `<span class="rec rec--idle"><span class="spin" aria-hidden="true"></span> Sending the end of the recording</span>`
+    : `<span class="rec rec--idle"><span class="recdot" aria-hidden="true"></span>Not recording</span>`;
+  const act = live ? b(`${ic('record')} Stop`, { stop: true })
+    : st === 'stopped' ? b(`${ic('record')} Record the rest`, { primary: true })
+    : st === 'blocked' ? b(`${ic('record')} Start recording`, { primary: true })
+    : '';
+  const body = {
+    live: `<div class="row-wrap">${meter(o.quiet ? 2 : 7)}<span class="form__hint">${o.quiet ? `${ic('warning')} Very quiet. Put this device in the middle of the table.` : 'This device&rsquo;s microphone'}</span></div>
+      <p class="form__hint" style="margin: 0">${dot('yes')} Sent to Quest Board up to 1:42:10. Keep this page open; Quest Board keeps the screen on while it records.</p>`,
+    offline: `${warn('Quest Board can&rsquo;t reach the server', 'This device keeps recording and sends the rest when the connection is back.')}
+      <div class="row-wrap">${meter(6)}<span class="form__hint">This device&rsquo;s microphone</span></div>
+      <p class="form__hint" style="margin: 0">${dot('maybe')} Sent up to 1:31:02. 11 minutes are waiting on this device.</p>`,
+    sending: `<div class="prog" role="progressbar" aria-valuenow="70" aria-valuemin="0" aria-valuemax="100" aria-label="Sending the recording"><span style="width: 70%"></span></div>
+      <p class="form__hint" style="margin: 0">2 minutes left to send. Keep this page open until it&rsquo;s done.</p>`,
+    stopped: `${warn('The recording on this device stopped at 1:12:40', 'The page was closed or the device went to sleep. Everything up to 1:12:40 is saved.')}
+      <p class="form__hint" style="margin: 0">Record the rest adds to the same recording.</p>`,
+    blocked: `${warn('The browser blocked the microphone', 'Allow the microphone for this site in the browser&rsquo;s settings, then start recording.')}`,
+  }[st];
+  return `<div class="panelbed panelbed--pad"><div class="recp">
+    <div class="recp__head">${head}<span class="grow"></span>${act}</div>
+    ${body}
+    ${st === 'stopped' ? `<div class="row-wrap">${b('End the recording here', { ghost: true })}</div>` : ''}
+  </div></div>`;
+}
+function filePanel(o) {
+  o = o || {};
+  const st = o.state || 'sending';
+  const body = {
+    sending: `<p style="margin: 0"><b>heist-night.m4a</b> <span class="faint">&middot; 212 of 480 MB &middot; about 3 minutes left</span></p>
+      <div class="prog" role="progressbar" aria-valuenow="44" aria-valuemin="0" aria-valuemax="100" aria-label="Uploading heist-night.m4a"><span style="width: 44%"></span></div>
+      <div class="row-wrap">${b('Cancel upload', { ghost: true })}</div>`,
+    paused: `${warn('The upload stopped at 212 MB', 'Quest Board lost the connection. Resume upload continues from 212 MB.', b('Resume upload'))}`,
+    wrong: `${warn('Quest Board can&rsquo;t use this file', 'notes.pdf isn&rsquo;t audio. Choose an .mp3, .m4a, .wav or .opus file.', b('Choose a file'))}`,
+    done: `${quiet('heist-night.m4a is uploaded', '2 h 51 m of audio. Quest Board is telling the voices apart; you&rsquo;ll name them on the session page when it&rsquo;s done.')}`,
+  }[st];
+  return `<div class="panelbed panelbed--pad"><div class="recp">
+    <div class="recp__head"><span class="rec rec--idle"><span class="recdot" aria-hidden="true"></span>${st === 'done' ? 'Uploaded' : 'Uploading a recording'}</span></div>
+    ${body}
+  </div></div>`;
+}
+SECTIONS.push(`<section class="screen" id="roommic">
+  <div class="screen__head"><span class="sid">#1541</span><h2>Recording the room from this device, or from a file</h2></div>
+  <p class="screen__cap">v5.4.0 (D392, D393). <b>The browser sends the audio to Quest Board in pieces while it records</b>,
+    so a closed page or a lost connection loses minutes, not the session. Record the rest adds to the same
+    recording. <b>When it stops, Quest Board tells the voices apart</b> and the GM names them on the session page
+    (lane 3, <i>Naming the voices</i>) before the summary is written. Starting is the panel above: the source choice is
+    IS-015, drawn in TABLE-4.</p>
+  <h3>This device&rsquo;s microphone</h3>
+  <div class="grid grid--pair">
+    ${shot('Recording', 'The level shows the microphone is hearing the table. How much has reached Quest Board is the line under it.', micPanel({}))}
+    ${shot('Too quiet', 'Said once, while it records, with the one thing to do.', micPanel({ quiet: true }))}
+    ${shot('The connection dropped', 'It keeps recording on the device and catches up when the connection is back.', micPanel({ state: 'offline' }))}
+    ${shot('Stopping', 'The last minutes are still on the device. The page says to stay open until they&rsquo;re sent.', micPanel({ state: 'sending' }))}
+    ${shot('The page closed partway', 'Reopened on any device signed in as the GM. Everything sent is safe.', micPanel({ state: 'stopped' }))}
+    ${shot('No microphone permission', 'What blocked it, and where to allow it.', micPanel({ state: 'blocked' }))}
+  </div>
+  <h3>A recording you already have</h3>
+  <div class="grid grid--pair">
+    ${shot('Uploading', 'Large files are sent in pieces, so a dropped connection resumes rather than restarts.', filePanel({}))}
+    ${shot('The upload stopped', '', filePanel({ state: 'paused' }))}
+    ${shot('Not an audio file', 'Checked before anything is sent.', filePanel({ state: 'wrong' }))}
+    ${shot('Uploaded', 'Then the same as a recording from this device.', filePanel({ state: 'done' }))}
   </div>
 </section>`);
 
