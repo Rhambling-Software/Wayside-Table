@@ -363,6 +363,10 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
             logger.error(
                 "process_room_audio failed: session=%s error=%s", session_id_str, exc
             )
+            # Segments, voices or a transcript written before the failure are
+            # not kept: roll back, read the session again, mark it failed.
+            await db.rollback()
+            session = await db.get(Session, uuid.UUID(session_id_str))
             session.audio_processing_status = AudioProcessingStatus.failed
             session.audio_processing_error = str(exc)
             await _usage(USAGE_STATUS_FAILED)
@@ -460,7 +464,10 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
         if session is None:
             logger.warning("summarise_session: session %s not found", session_id_str)
             return
-        if session.recording_source != "room" or not (session.transcript or "").strip():
+        from app.retention import readable_transcript
+
+        transcript = readable_transcript(session)
+        if session.recording_source != "room" or not (transcript or "").strip():
             logger.warning(
                 "summarise_session: session %s has no room transcript", session_id_str
             )
@@ -550,7 +557,7 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
                 game_system=game_system,
                 whisper_cfg=whisper_cfg,
                 llm_cfg=llm_cfg,
-                transcript=session.transcript,
+                transcript=transcript,
                 all_segments=all_segments,
                 identities=identities,
                 speaker_legend=format_legend(identities),
@@ -572,6 +579,11 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
             logger.error(
                 "summarise_session failed: session=%s error=%s", session_id_str, exc
             )
+            # Whatever was half written goes with the failure, then the session
+            # is read again and marked failed (a transcript without the rest of
+            # its run is worse than none).
+            await db.rollback()
+            session = await db.get(Session, uuid.UUID(session_id_str))
             session.audio_processing_status = AudioProcessingStatus.failed
             session.audio_processing_error = str(exc)
             await _usage(USAGE_STATUS_FAILED)

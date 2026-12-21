@@ -111,6 +111,19 @@ def audio_root(tmp_path, monkeypatch):
 
 
 @pytest_asyncio.fixture
+async def rollback_to_the_start_of_the_run(db, finished_session, monkeypatch):
+    """The test session never really commits, so a real ``rollback`` would take
+    the fixtures with it. This one undoes only what the run itself wrote,
+    which is what a worker's rollback does to its own uncommitted work."""
+    savepoint = await db.begin_nested()
+
+    async def rollback():
+        await savepoint.rollback()
+
+    monkeypatch.setattr(db, "rollback", rollback)
+
+
+@pytest_asyncio.fixture
 async def finished_session(db, campaign, gm_user, audio_root) -> Session:
     s = Session(
         campaign_id=campaign.id,
@@ -182,7 +195,7 @@ async def run(session, provider, db, same_task_session):
 
 
 async def test_voices_are_numbered_by_talk_time_and_split_where_the_speaker_changes(
-    db, finished_session, same_task_session
+    db, finished_session, same_task_session, rollback_to_the_start_of_the_run
 ):
     provider = StubProvider()
     await run(finished_session, provider, db, same_task_session)
@@ -225,7 +238,7 @@ async def test_voices_are_numbered_by_talk_time_and_split_where_the_speaker_chan
 
 
 async def test_clips_are_the_longest_lines_from_different_halves(
-    db, finished_session, same_task_session
+    db, finished_session, same_task_session, rollback_to_the_start_of_the_run
 ):
     await run(finished_session, StubProvider(), db, same_task_session)
     voice1 = await db.scalar(
@@ -242,7 +255,7 @@ async def test_clips_are_the_longest_lines_from_different_halves(
 
 
 async def test_there_is_a_transcript_but_no_summary_and_the_gms_are_told(
-    db, finished_session, gm_user, same_task_session
+    db, finished_session, gm_user, same_task_session, rollback_to_the_start_of_the_run
 ):
     await run(finished_session, StubProvider(), db, same_task_session)
     await db.refresh(finished_session)
@@ -268,7 +281,7 @@ async def test_there_is_a_transcript_but_no_summary_and_the_gms_are_told(
 
 
 async def test_a_server_that_cannot_separate_voices_fails_the_run_plainly(
-    db, finished_session, same_task_session
+    db, finished_session, same_task_session, rollback_to_the_start_of_the_run
 ):
     with pytest.raises(RuntimeError):
         await run(
@@ -306,3 +319,33 @@ def test_pick_clips_skips_short_lines():
 def test_pick_clips_cuts_to_eight_seconds():
     clips = rr.pick_clips([{"start": 2, "end": 30, "text": "monologue"}], 40)
     assert clips[0]["end"] - clips[0]["start"] == 8
+
+
+async def test_a_failure_after_the_segment_writes_leaves_no_segments_or_voices(
+    db, finished_session, same_task_session, rollback_to_the_start_of_the_run
+):
+    """Rows, voices and a transcript written before the failure are rolled
+    back; the session is marked failed and says why."""
+    boom = AsyncMock(side_effect=RuntimeError("the database went away"))
+    with patch("app.services.transcript_versions.record", boom):
+        with pytest.raises(RuntimeError, match="the database went away"):
+            await run(finished_session, StubProvider(), db, same_task_session)
+    boom.assert_awaited()  # it got as far as the writes
+
+    segments = (
+        await db.execute(
+            select(TranscriptSegment).where(
+                TranscriptSegment.session_id == finished_session.id
+            )
+        )
+    ).scalars().all()
+    voices = (
+        await db.execute(
+            select(SessionVoice).where(SessionVoice.session_id == finished_session.id)
+        )
+    ).scalars().all()
+    assert segments == [] and voices == []
+    session = await db.get(Session, finished_session.id)
+    assert session.audio_processing_status == AudioProcessingStatus.failed
+    assert session.audio_processing_error == "the database went away"
+    assert session.transcript is None and session.transcript_updated_at is None

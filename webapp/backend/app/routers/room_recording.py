@@ -475,6 +475,8 @@ async def name_line(
         )
     if session.audio_processing_status == AudioProcessingStatus.processing:
         raise rr.conflict("Quest Board is still working on this session.")
+    if not rr.can_name(session):
+        raise rr.conflict("This session's lines can't be named now.")
     row = await db.scalar(
         select(TranscriptSegment).where(
             TranscriptSegment.session_id == session.id, TranscriptSegment.seq == seq

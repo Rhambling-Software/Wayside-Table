@@ -24,6 +24,7 @@ from app.config import settings
 from app.models.room_recording import RoomRecordingPart, SessionVoice
 from app.models.session import AudioProcessingStatus, Session, SessionStatus
 from app.models.transcript_segment import TranscriptSegment
+from app.retention import readable_transcript
 from app.services.audio_path_service import get_audio_root
 
 logger = logging.getLogger(__name__)
@@ -607,6 +608,8 @@ def can_name(session: Session) -> bool:
         and session.audio_processing_status
         in (AudioProcessingStatus.ready, AudioProcessingStatus.failed)
         and not is_approved(session)
+        # A transcript in the bin is not served, named or sent to a model (#680).
+        and readable_transcript(session) is not None
     )
 
 

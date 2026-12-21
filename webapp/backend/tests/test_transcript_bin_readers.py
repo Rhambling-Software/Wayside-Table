@@ -41,6 +41,9 @@ APP = Path(__file__).resolve().parents[1] / "app"
 TRANSCRIPT_READS = {
     # ── The bin's own helpers: the one place the rule is written ─────────────
     ("retention.py", "readable_transcript"): "the reader every reader uses",
+    ("services/room_recording.py", "check_can_record"): (
+        "only whether the session has any text yet, before taking a recording"
+    ),
     ("retention.py", "transcript_window_elapsed"): "the window: has it any text",
     ("retention.py", "transcript_window_catches"): "the window: has it any text",
     ("retention.py", "select_retention_catch"): (
@@ -49,6 +52,9 @@ TRANSCRIPT_READS = {
     # ── The sweep and its warning ────────────────────────────────────────────
     ("tasks/reminder_tasks.py", "_enforce_retention_async"): (
         "bins and destroys; reads only whether there is text"
+    ),
+    ("tasks/room_tasks.py", "_run_summarise_session"): (
+        "reads it through readable_transcript, then writes the summary"
     ),
     ("tasks/reminder_tasks.py", "_warn_before_audio_deletion_async"): (
         "a column in a WHERE: binned transcripts that still have text"
@@ -112,6 +118,26 @@ SEGMENT_USES = {
     ),
     ("tasks/reminder_tasks.py", "process_audio._run"): (
         "the pipeline replacing a transcript's rows with a fresh run's"
+    ),
+    # A room recording (#1541): the pipeline writing its rows, and the GM
+    # naming voices and lines, which room_recording.can_name and name_line
+    # refuse while the transcript is in the bin.
+    ("tasks/room_tasks.py", "_run_process_room_audio"): (
+        "the pipeline writing a fresh run's rows"
+    ),
+    ("tasks/room_tasks.py", "_run_summarise_session"): (
+        "reads the rows for the summary, only after readable_transcript"
+    ),
+    ("services/room_recording.py", "apply_names"): (
+        "a writer: relabels the GM's named voices; refused while binned"
+    ),
+    ("services/room_recording.py", "rebuild_transcript"): (
+        "a writer: rebuilds the text from the rows; refused while binned"
+    ),
+    ("services/room_recording.py", "stash_entry"): "a type annotation",
+    ("services/room_recording.py", "_line_dict"): "a type annotation",
+    ("routers/room_recording.py", "name_line"): (
+        "a writer: names one line; refused while the transcript is in the bin"
     ),
     ("routers/search.py", "_spoken"): (
         "joined to Session, filtered on transcript_trashed_at IS NULL"
