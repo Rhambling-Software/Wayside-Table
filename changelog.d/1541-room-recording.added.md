@@ -1,15 +1,1 @@
-- **[webapp] Record the room from one microphone, or add a recording you
-  already have, and name the voices before the summary is written (#1541).**
-  A GM records from the browser's microphone, or uploads a file, from the
-  session's Recording panel. The audio is sent in pieces as it records, so a
-  closed page loses only what was not yet sent, and "Record the rest" starts a
-  new part. Quest Board joins the parts, has the transcription server separate
-  the voices (it needs the server's new voice-separation support), and writes
-  the transcript as Voice 1, Voice 2 and so on, Voice 1 being the one who talked
-  most. The GM then names each voice from two short clips as a member of the
-  campaign, a guest, more than one person, or noise, and "Write the summary"
-  applies the names and runs the same summary, highlights, attendance and
-  notices a Discord recording gets. A voice that may be several people is
-  flagged (`QB_ROOM_VOICE_SPREAD_THRESHOLD`, default 0.30). A member erased from
-  a session is erased from a room recording's voices too. One migration; no bot
-  API change.
+- **[webapp] Record a table in one room from this device's microphone, or from a file, and name the voices before the summary is written (#1541).** The session's Recording panel asks where to record from: Discord, this device's microphone, or a recording you already have. The browser sends the audio to Quest Board in pieces as it records, so a closed page or a lost connection costs minutes, not the session, and "Record the rest" adds to the same recording. Quest Board has the transcription server tell the voices apart and writes the transcript as Voice 1, Voice 2 and so on. The GM names each voice from 2 short clips (a member, a guest, more than one person, or not a voice), and then Quest Board writes the summary, with the same highlights, attendance and notices a Discord recording gets. A voice that may be 2 people is marked. Erasing a member also deletes a room recording they're named in, since one shared track can't lose a single voice. Needs the WhisperX server's voice separation (iac-repo #1271) and a Hugging Face token; one migration; no bot API change.

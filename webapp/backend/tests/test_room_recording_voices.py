@@ -481,3 +481,47 @@ async def test_erasing_a_member_not_in_a_room_recording_keeps_its_audio(
     (folder / "room.wav").write_bytes(b"x")
     await run_member_erasure(db, campaign_with_player.id, player_user.id)
     assert (folder / "room.wav").exists()
+
+
+async def test_a_voices_lines_are_listed_with_who_each_is_named_as(
+    gm_client, named_session, player_user, db, queued
+):
+    """The transcript's per-line picker (#1541): a several voice's lines, in
+    order, each with its own naming, and null puts one back to Voice N."""
+    await gm_client.post(
+        f"{voices_url(named_session)}/write-summary",
+        json={"voices": [{"number": 4, "assignment": "several"}]},
+    )
+    named_session.audio_processing_status = AudioProcessingStatus.ready
+    await db.flush()
+    seg_url = f"/api/sessions/{named_session.id}/transcript-segments"
+    await gm_client.patch(
+        f"{seg_url}/4", json={"assignment": "member", "user_id": str(player_user.id)}
+    )
+    listed = await gm_client.get(seg_url, params={"voice": 4})
+    assert listed.status_code == 200, listed.text
+    segs = listed.json()["segments"]
+    assert [s["seq"] for s in segs] == sorted(s["seq"] for s in segs)
+    first = next(s for s in segs if s["seq"] == 4)
+    assert first["assignment"] == "member" and first["user_id"] == str(player_user.id)
+    assert all(s["assignment"] is None for s in segs if s["seq"] != 4)
+
+    back = await gm_client.patch(f"{seg_url}/4", json={"assignment": None})
+    assert back.status_code == 200, back.text
+    assert back.json()["speaker"] == "Voice 4"
+    again = (await gm_client.get(seg_url, params={"voice": 4})).json()["segments"]
+    assert next(s for s in again if s["seq"] == 4)["assignment"] is None
+
+
+async def test_the_session_says_where_its_recording_came_from(
+    gm_client, named_session, db, queued
+):
+    body = (await gm_client.get(f"/api/sessions/{named_session.id}")).json()
+    assert body["recording_source"] == "room"
+    assert body["voices_named_at"] is None
+    await gm_client.post(
+        f"{voices_url(named_session)}/write-summary",
+        json={"voices": [{"number": 2, "assignment": "guest"}]},
+    )
+    body = (await gm_client.get(f"/api/sessions/{named_session.id}")).json()
+    assert body["voices_named_at"] is not None

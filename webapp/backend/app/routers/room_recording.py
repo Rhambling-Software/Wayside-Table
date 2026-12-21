@@ -96,7 +96,8 @@ class VoicesIn(BaseModel):
 
 
 class SegmentPatch(BaseModel):
-    assignment: Literal["member", "guest", "noise"]
+    # null puts the line back to its voice ("Voice N").
+    assignment: Literal["member", "guest", "noise"] | None
     user_id: uuid.UUID | None = None
 
 
@@ -458,6 +459,77 @@ async def get_clip(
     )
 
 
+@router.get("/sessions/{session_id}/transcript-segments")
+async def voice_lines(
+    voice: int,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> dict:
+    """The lines of one voice, in order, with who each is named as (#1541).
+
+    For the transcript's per-line picker on a "More than one person" voice.
+    GM-only, like the transcript before approval.
+    """
+    if session.recording_source != "room":
+        raise rr.conflict("This session's lines can't be named one by one.")
+    from app.services.speaker_service import GUEST_OWNER_ID, voice_owner_id
+
+    rows = (
+        await db.scalars(
+            select(TranscriptSegment)
+            .where(
+                TranscriptSegment.session_id == session.id,
+                TranscriptSegment.voice_number == voice,
+            )
+            .order_by(TranscriptSegment.seq)
+        )
+    ).all()
+    discord_ids = {
+        r.track_owner_id
+        for r in rows
+        if r.track_owner_id
+        and r.track_owner_id not in (GUEST_OWNER_ID, voice_owner_id(voice))
+        and not r.track_owner_id.startswith("room:")
+    }
+    by_discord: dict[str, uuid.UUID] = {}
+    if discord_ids:
+        from app.models.platform_link import PlatformLink, PlatformType
+
+        for link in (
+            await db.scalars(
+                select(PlatformLink).where(
+                    PlatformLink.platform == PlatformType.discord,
+                    PlatformLink.platform_user_id.in_(discord_ids),
+                )
+            )
+        ).all():
+            by_discord[link.platform_user_id] = link.user_id
+
+    def who(owner: str | None) -> tuple[str | None, str | None]:
+        if not owner or owner == voice_owner_id(voice):
+            return None, None
+        if owner == GUEST_OWNER_ID:
+            return "guest", None
+        if owner.startswith("room:"):
+            return "member", owner.split(":", 1)[1]
+        user_id = by_discord.get(owner)
+        return ("member", str(user_id)) if user_id else (None, None)
+
+    out = []
+    for r in rows:
+        assignment, user_id = who(r.track_owner_id)
+        out.append(
+            {
+                "seq": r.seq,
+                "start": r.start_seconds,
+                "text": r.text,
+                "assignment": assignment,
+                "user_id": user_id,
+            }
+        )
+    return {"segments": out}
+
+
 @router.patch("/sessions/{session_id}/transcript-segments/{seq}")
 async def name_line(
     seq: int,
@@ -503,6 +575,8 @@ async def name_line(
         GUEST_LABEL,
         GUEST_OWNER_ID,
         resolve_member_identities,
+        voice_label,
+        voice_owner_id,
     )
 
     if body.assignment == "member":
@@ -536,6 +610,9 @@ async def name_line(
     elif body.assignment == "guest":
         row.speaker_label = GUEST_LABEL
         row.track_owner_id = GUEST_OWNER_ID
+    elif body.assignment is None:
+        row.speaker_label = voice_label(row.voice_number)
+        row.track_owner_id = voice_owner_id(row.voice_number)
     removed = body.assignment == "noise"
     out = {
         "seq": row.seq,

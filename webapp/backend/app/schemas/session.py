@@ -457,6 +457,12 @@ class SessionResponse(BaseModel):
     uncancelled_at: datetime | None = None
     # How long the recording ran, in seconds, as the bot reported it (Q-14).
     recorded_seconds: int | None = None
+    # Where the recording came from (#1541): ``discord``, ``room`` (one
+    # microphone or a file), or null for a Discord-era row.
+    recording_source: str | None = None
+    # When the GM named the voices of a room recording and the summary was
+    # asked for (#1541, D394). Null until then, and for Discord recordings.
+    voices_named_at: datetime | None = None
     # When the recording was deleted for good (SESS-3, #730): "Deleted on 12
     # June". Null for audio deleted before this was recorded, and for audio that
     # still exists; read it only while ``audio_processing_status`` is
