@@ -10,7 +10,12 @@ from sqlalchemy import select
 from app.config import settings
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.room_recording import SessionVoice
-from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
+from app.models.session import (
+    AudioProcessingStatus,
+    SchedulingMode,
+    Session,
+    SessionStatus,
+)
 from app.models.session_summary_version import SessionSummaryVersion  # noqa: F401
 from app.models.session_transcript_version import SessionTranscriptVersion
 from app.models.transcript_segment import TranscriptSegment
@@ -71,7 +76,12 @@ async def named_session(db, campaign_with_player, gm_user, player_user) -> Sessi
             row(s, 5, 4, 19, 22, "second argument"),
         ]
     )
-    for n, text in ((1, "You enter the cave"), (2, "secret plan words"), (3, "cough"), (4, "we argue loudly")):
+    for n, text in (
+        (1, "You enter the cave"),
+        (2, "secret plan words"),
+        (3, "cough"),
+        (4, "we argue loudly"),
+    ):
         db.add(
             SessionVoice(
                 session_id=s.id,
@@ -118,7 +128,11 @@ async def test_save_for_later_stores_names_and_changes_no_line(
 ):
     r = await gm_client.put(
         voices_url(named_session),
-        json={"voices": [{"number": 2, "assignment": "member", "user_id": str(player_user.id)}]},
+        json={
+            "voices": [
+                {"number": 2, "assignment": "member", "user_id": str(player_user.id)}
+            ]
+        },
     )
     assert r.status_code == 200
     assert r.json()["voices"][1]["user_id"] == str(player_user.id)
@@ -130,16 +144,25 @@ async def test_a_member_must_belong_to_the_campaign_and_only_members_have_a_user
 ):
     bad = await gm_client.put(
         voices_url(named_session),
-        json={"voices": [{"number": 1, "assignment": "member", "user_id": str(admin_user.id)}]},
+        json={
+            "voices": [
+                {"number": 1, "assignment": "member", "user_id": str(admin_user.id)}
+            ]
+        },
     )
     assert bad.status_code == 422
     bad = await gm_client.put(
         voices_url(named_session),
-        json={"voices": [{"number": 1, "assignment": "guest", "user_id": str(admin_user.id)}]},
+        json={
+            "voices": [
+                {"number": 1, "assignment": "guest", "user_id": str(admin_user.id)}
+            ]
+        },
     )
     assert bad.status_code == 422
     bad = await gm_client.put(
-        voices_url(named_session), json={"voices": [{"number": 9, "assignment": "guest"}]}
+        voices_url(named_session),
+        json={"voices": [{"number": 9, "assignment": "guest"}]},
     )
     assert bad.status_code == 422
 
@@ -171,15 +194,21 @@ async def test_write_summary_applies_the_names_rebuilds_the_transcript_and_queue
     assert "GM: You enter the cave" in named_session.transcript
     assert "cough" not in named_session.transcript
     versions = (
-        await db.execute(
-            select(SessionTranscriptVersion).where(
-                SessionTranscriptVersion.session_id == named_session.id
+        (
+            await db.execute(
+                select(SessionTranscriptVersion).where(
+                    SessionTranscriptVersion.session_id == named_session.id
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert [v.source for v in versions] == ["gm_edit"]
     # Another write while the summary is being written is refused.
-    again = await gm_client.post(f"{voices_url(named_session)}/write-summary", json=payload)
+    again = await gm_client.post(
+        f"{voices_url(named_session)}/write-summary", json=payload
+    )
     assert again.status_code == 409
 
 
@@ -208,14 +237,21 @@ async def test_naming_again_after_noise_brings_the_lines_back(
         f"{voices_url(named_session)}/write-summary",
         json={"voices": [{"number": 3, "assignment": "guest"}]},
     )
-    assert any(v[0] == "Guest" and v[2] == "cough cough" for v in (await lines(db, named_session)).values())
+    assert any(
+        v[0] == "Guest" and v[2] == "cough cough"
+        for v in (await lines(db, named_session)).values()
+    )
 
 
 async def test_no_names_after_approval(gm_client, named_session, db, queued):
     named_session.content_approved_at = datetime.now(timezone.utc)
     await db.flush()
-    assert (await gm_client.put(voices_url(named_session), json={"voices": []})).status_code == 409
-    r = await gm_client.post(f"{voices_url(named_session)}/write-summary", json={"voices": []})
+    assert (
+        await gm_client.put(voices_url(named_session), json={"voices": []})
+    ).status_code == 409
+    r = await gm_client.post(
+        f"{voices_url(named_session)}/write-summary", json={"voices": []}
+    )
     assert r.status_code == 409
     queued.assert_not_awaited()
 
@@ -271,16 +307,23 @@ async def test_a_clip_is_404_when_the_audio_is_gone(gm_client, named_session):
     assert "gone" in r.json()["detail"]
 
 
-@pytest.mark.skipif(
-    __import__("shutil").which("ffmpeg") is None, reason="needs ffmpeg"
-)
+@pytest.mark.skipif(__import__("shutil").which("ffmpeg") is None, reason="needs ffmpeg")
 def test_ffmpeg_joins_and_cuts(tmp_path):
     import subprocess
 
     a, b = tmp_path / "a.wav", tmp_path / "b.wav"
     for path, freq in ((a, 440), (b, 880)):
         subprocess.run(
-            ["ffmpeg", "-nostdin", "-y", "-f", "lavfi", "-i", f"sine=frequency={freq}:duration=2", str(path)],
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                f"sine=frequency={freq}:duration=2",
+                str(path),
+            ],
             capture_output=True,
             check=True,
         )
@@ -312,7 +355,9 @@ async def test_an_erased_members_stashed_lines_and_clips_do_not_come_back(
 ):
     await _linked(db, player_user)
     member = {"number": 2, "assignment": "member", "user_id": str(player_user.id)}
-    await gm_client.post(f"{voices_url(named_session)}/write-summary", json={"voices": [member]})
+    await gm_client.post(
+        f"{voices_url(named_session)}/write-summary", json={"voices": [member]}
+    )
     assert (await lines(db, named_session))[1][1] == DISCORD_ID
 
     # The GM then calls that voice noise: its lines are put aside.
@@ -358,7 +403,11 @@ async def test_an_erased_members_clip_text_is_gone_while_their_voice_is_named(
     await _linked(db, player_user)
     await gm_client.post(
         f"{voices_url(named_session)}/write-summary",
-        json={"voices": [{"number": 2, "assignment": "member", "user_id": str(player_user.id)}]},
+        json={
+            "voices": [
+                {"number": 2, "assignment": "member", "user_id": str(player_user.id)}
+            ]
+        },
     )
     await run_member_erasure(db, campaign_with_player.id, player_user.id)
     got = (await gm_client.get(voices_url(named_session))).json()

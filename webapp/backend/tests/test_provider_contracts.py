@@ -24,7 +24,6 @@ import pytest
 from app.providers import (
     AsrCapabilities,
     LocalWhisperProvider,
-    Segment,
     TranscriptionResult,
     UnknownProvider,
     VocabularyStyle,

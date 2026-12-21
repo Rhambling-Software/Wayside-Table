@@ -125,7 +125,11 @@ async def create_part(
     if body.size is not None and body.size > rr.MAX_BYTES:
         raise rr.too_large("This recording is too large for Quest Board to take.")
     if body.kind == "file" and body.filename:
-        suffix = "." + body.filename.rsplit(".", 1)[-1].lower() if "." in body.filename else ""
+        suffix = (
+            "." + body.filename.rsplit(".", 1)[-1].lower()
+            if "." in body.filename
+            else ""
+        )
         if suffix not in rr.FILE_EXTENSIONS:
             raise HTTPException(status_code=415, detail=rr.WRONG_FILE)
     if rr.extension_for(body.content_type) is None:
@@ -427,9 +431,7 @@ async def get_clip(
     )
     clips = list(voice.clips or []) if voice else []
     if voice is None or not 0 <= index < len(clips):
-        raise HTTPException(
-            status_code=404, detail="Quest Board can't find that clip."
-        )
+        raise HTTPException(status_code=404, detail="Quest Board can't find that clip.")
     gone = HTTPException(
         status_code=404,
         detail="The audio for this session is gone, so Quest Board can't play the clip.",
@@ -479,9 +481,7 @@ async def name_line(
         )
     )
     if row is None:
-        raise HTTPException(
-            status_code=404, detail="Quest Board can't find that line."
-        )
+        raise HTTPException(status_code=404, detail="Quest Board can't find that line.")
     voice = (
         await db.scalar(
             select(SessionVoice).where(
@@ -494,7 +494,7 @@ async def name_line(
     )
     if voice is None or voice.assignment != "several":
         raise rr.conflict(
-            "Only a line of a voice marked \"More than one person\" can be named "
+            'Only a line of a voice marked "More than one person" can be named '
             "on its own."
         )
     from app.services.speaker_service import (

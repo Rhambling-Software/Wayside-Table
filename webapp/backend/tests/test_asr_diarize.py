@@ -22,8 +22,20 @@ BODY = {
             "text": "hello there",
             "speaker": "SPEAKER_00",
             "words": [
-                {"word": "hello", "start": 0.0, "end": 1.0, "score": 0.9, "speaker": "SPEAKER_00"},
-                {"word": "there", "start": 1.0, "end": 2.0, "score": 0.9, "speaker": "SPEAKER_01"},
+                {
+                    "word": "hello",
+                    "start": 0.0,
+                    "end": 1.0,
+                    "score": 0.9,
+                    "speaker": "SPEAKER_00",
+                },
+                {
+                    "word": "there",
+                    "start": 1.0,
+                    "end": 2.0,
+                    "score": 0.9,
+                    "speaker": "SPEAKER_01",
+                },
             ],
         }
     ],
@@ -54,7 +66,12 @@ def test_aligned_segments_carry_speakers_only_when_asked():
 def test_speakers_are_read_defensively():
     out = asr._parse_speakers(BODY["speakers"])
     assert [s["speaker"] for s in out] == ["SPEAKER_00", "SPEAKER_01"]
-    assert out[0] == {"speaker": "SPEAKER_00", "seconds": 1.0, "turns": 1, "spread": 0.2}
+    assert out[0] == {
+        "speaker": "SPEAKER_00",
+        "seconds": 1.0,
+        "turns": 1,
+        "spread": 0.2,
+    }
     assert out[1]["spread"] is None
     assert asr._parse_speakers(None) == ()
 

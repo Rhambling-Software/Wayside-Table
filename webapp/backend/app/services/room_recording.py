@@ -71,7 +71,9 @@ FILE_EXTENSIONS = frozenset(
 #: sometimes called video.
 _MAGIC_EXTRA = frozenset({"video/webm", "video/mp4", "application/ogg"})
 
-WRONG_FILE = "Quest Board can't use this file. Choose an .mp3, .m4a, .wav or .opus file."
+WRONG_FILE = (
+    "Quest Board can't use this file. Choose an .mp3, .m4a, .wav or .opus file."
+)
 
 
 # ── Where things live ────────────────────────────────────────────────────────
@@ -228,7 +230,9 @@ def conflict(detail: str) -> HTTPException:
 
 
 def too_large(detail: str) -> HTTPException:
-    return HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=detail)
+    return HTTPException(
+        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=detail
+    )
 
 
 # ── Rules for adding to a recording ──────────────────────────────────────────
@@ -265,7 +269,9 @@ def check_can_record(session: Session, kind: str) -> None:
         )
 
 
-async def list_parts(db: AsyncSession, session_id: uuid.UUID) -> list[RoomRecordingPart]:
+async def list_parts(
+    db: AsyncSession, session_id: uuid.UUID
+) -> list[RoomRecordingPart]:
     return list(
         (
             await db.execute(
@@ -351,7 +357,9 @@ def join_parts(inputs: list[Path], output: Path) -> None:
         cmd, capture_output=True, text=True, timeout=_FFMPEG_JOIN_TIMEOUT
     )
     if proc.returncode != 0 or not output.exists() or output.stat().st_size < 100:
-        logger.warning("ffmpeg could not join the room recording: %s", proc.stderr[-500:])
+        logger.warning(
+            "ffmpeg could not join the room recording: %s", proc.stderr[-500:]
+        )
         raise RuntimeError(
             "Quest Board couldn't read the recording. Check that it plays, then "
             "try again."
@@ -515,14 +523,18 @@ def pick_clips(lines: list[dict], recording_end: float) -> list[dict]:
         half = recording_end / 2.0
         first_in_early = float(ranked[0]["start"]) < half
         other = [
-            line for line in ranked[1:] if (float(line["start"]) < half) != first_in_early
+            line
+            for line in ranked[1:]
+            if (float(line["start"]) < half) != first_in_early
         ]
         chosen.append((other or ranked[1:])[0])
     clips = []
     for line in sorted(chosen, key=lambda line: line["start"]):
         start = float(line["start"])
         end = min(float(line["end"]), start + CLIP_MAX_SECONDS)
-        clips.append({"start": round(start, 3), "end": round(end, 3), "text": line["text"]})
+        clips.append(
+            {"start": round(start, 3), "end": round(end, 3), "text": line["text"]}
+        )
     return clips
 
 
@@ -827,8 +839,7 @@ async def apply_names(
         if kind == "noise":
             if lines:
                 voice.removed_lines = (voice.removed_lines or []) + [
-                    stash_entry(r)
-                    for r in lines
+                    stash_entry(r) for r in lines
                 ]
                 for r in lines:
                     await db.delete(r)

@@ -9,7 +9,12 @@ from sqlalchemy import select
 
 from app.config import settings
 from app.models.room_recording import RoomRecordingPart
-from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
+from app.models.session import (
+    AudioProcessingStatus,
+    SchedulingMode,
+    Session,
+    SessionStatus,
+)
 from app.services import room_recording as rr
 
 # 4 bytes of an MP3 frame header plus padding: libmagic calls it audio.
@@ -67,7 +72,9 @@ async def test_a_part_is_created_and_listed(gm_client, mic_session):
     r = await new_part(gm_client, mic_session)
     assert r.status_code == 201, r.text
     body = r.json()
-    assert body["seq"] == 1 and body["bytes_received"] == 0 and body["closed_at"] is None
+    assert (
+        body["seq"] == 1 and body["bytes_received"] == 0 and body["closed_at"] is None
+    )
     listing = (await gm_client.get(base(mic_session))).json()
     assert listing["open_seq"] == 1
     assert listing["chunk_bytes"] == 8 * 1024 * 1024
@@ -84,7 +91,10 @@ async def test_chunks_append_at_the_servers_count_and_a_repeat_is_refused(
     assert first.json()["seconds_received"] == 5
     again = await put(gm_client, mic_session, 1, 0, EBML + b"a" * 96)
     assert again.status_code == 409
-    assert again.json()["detail"] == "Quest Board has 100 bytes of this part. Send from 100."
+    assert (
+        again.json()["detail"]
+        == "Quest Board has 100 bytes of this part. Send from 100."
+    )
     assert again.json()["part"]["bytes_received"] == 100
     ahead = await put(gm_client, mic_session, 1, 150, b"b")
     assert ahead.status_code == 409
@@ -124,7 +134,9 @@ async def test_the_whole_recording_over_the_limit_is_413(
     monkeypatch.setattr(rr, "MAX_BYTES", 100)
     monkeypatch.setattr(rr, "CHUNK_BYTES", 80)
     await new_part(gm_client, mic_session)
-    assert (await put(gm_client, mic_session, 1, 0, EBML + b"x" * 76)).status_code == 200
+    assert (
+        await put(gm_client, mic_session, 1, 0, EBML + b"x" * 76)
+    ).status_code == 200
     assert (await put(gm_client, mic_session, 1, 80, b"x" * 30)).status_code == 413
     big = await new_part(gm_client, mic_session, kind="file", ct="audio/mpeg", size=101)
     assert big.status_code == 413
@@ -152,10 +164,16 @@ async def test_a_file_that_is_not_audio_is_refused_on_its_first_chunk(
     bad = await put(gm_client, mic_session, 1, 0, b"%PDF-1.4\n" + b"x" * 400)
     assert bad.status_code == 415
     left = (
-        await db.execute(
-            select(RoomRecordingPart).where(RoomRecordingPart.session_id == mic_session.id)
+        (
+            await db.execute(
+                select(RoomRecordingPart).where(
+                    RoomRecordingPart.session_id == mic_session.id
+                )
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert left == []
 
 
@@ -173,7 +191,9 @@ async def test_a_mic_part_must_look_like_audio_too(gm_client, mic_session):
 
 
 async def test_an_audio_file_is_taken(gm_client, mic_session):
-    await new_part(gm_client, mic_session, kind="file", ct="audio/mpeg", filename="a.mp3")
+    await new_part(
+        gm_client, mic_session, kind="file", ct="audio/mpeg", filename="a.mp3"
+    )
     r = await put(gm_client, mic_session, 1, 0, MP3)
     assert r.status_code == 200 and r.json()["bytes_received"] == len(MP3)
 
@@ -185,7 +205,9 @@ async def test_a_microphone_needs_a_confirmed_or_started_session(
     await db.flush()
     assert (await new_part(gm_client, mic_session)).status_code == 409
     # A file can be added to a played session.
-    r = await new_part(gm_client, mic_session, kind="file", ct="audio/mpeg", filename="a.mp3")
+    r = await new_part(
+        gm_client, mic_session, kind="file", ct="audio/mpeg", filename="a.mp3"
+    )
     assert r.status_code == 201
 
 
@@ -229,7 +251,9 @@ async def test_finish_closes_the_part_marks_the_session_and_queues_the_task(
     assert queued.await_args.args[1] == str(mic_session.id)
     # Sent: no more parts, no second finish.
     assert (await new_part(gm_client, mic_session)).status_code == 409
-    again = await gm_client.post(f"{base(mic_session)}/finish", json={"end_session": False})
+    again = await gm_client.post(
+        f"{base(mic_session)}/finish", json={"end_session": False}
+    )
     assert again.status_code == 409
 
 

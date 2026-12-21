@@ -3078,20 +3078,16 @@ def process_audio(
         from app.services.audio_service import (
             TRANSCRIPT_COVERAGE_MIN,
             Track,
-            anchor_highlights,
             check_tracks_cover_session,
             drop_silent_tracks,
             check_transcript_covers_session,
             drop_hallucinations,
-            extract_highlights,
             hallucination_drop_counts,
             hallucination_drops_by_speaker,
             merge_attributed_transcript,
-            merge_uncaptured_members,
             narrow_speakers_to_captured,
             order_segments,
             snap_names,
-            summarise,
             transcribe_with_optional_vad,
         )
         from app.services.speaker_service import (
@@ -3101,9 +3097,7 @@ def process_audio(
         )
         from app.services.game_system_service import resolve_system_prompt_context
         from app.services.settings_service import (
-            SUMMARISATION_MODE_BEATS,
             get_llm_config,
-            get_summarisation_mode,
             get_vad_config,
             get_whisper_config,
         )
@@ -3126,10 +3120,9 @@ def process_audio(
 
         from app.models.session_usage import (
             USAGE_STATUS_FAILED,
-            USAGE_STATUS_SUCCEEDED,
         )
         from app.services.audio_service import total_track_seconds
-        from app.services.usage_meter import UsageMeter, meter_scope
+        from app.services.usage_meter import UsageMeter
         from app.services.usage_service import (
             record_session_usage,
             resolve_asr_identity,
@@ -4046,9 +4039,7 @@ async def _summarise_and_publish(
         # place that can record "quote timings on this summary were
         # estimated" alongside "the schema was not enforced".
         # `summarise` tops up the LLM side for every other caller.
-        capability_gaps=await _resolve_capability_gaps(
-            whisper_cfg, llm_cfg
-        ),
+        capability_gaps=await _resolve_capability_gaps(whisper_cfg, llm_cfg),
         # What the filter took out of the transcript this summary is
         # about to be written from (#569). Seeded here because this
         # is the only caller that transcribes, and therefore the only
@@ -4101,9 +4092,7 @@ async def _summarise_and_publish(
             record=summarisation_record,
             # The one-release rollback lever (#334). Defaults to the
             # verified path; an operator has to choose otherwise.
-            use_beats=(
-                await get_summarisation_mode(db) == SUMMARISATION_MODE_BEATS
-            ),
+            use_beats=(await get_summarisation_mode(db) == SUMMARISATION_MODE_BEATS),
             pronoun_notes=pronoun_notes,
             # Only when there is a record, so a session with no
             # Foundry play calls it exactly as before (#1382).
@@ -4142,9 +4131,7 @@ async def _summarise_and_publish(
         db,
         session,
         source=SOURCE_PIPELINE,
-        run_id=(
-            summarisation_run.id if summarisation_run is not None else None
-        ),
+        run_id=(summarisation_run.id if summarisation_run is not None else None),
     )
     # And the transcript's (#1491): a reprocess keeps the old one
     # as a version the GM can put back, the last five of them.
@@ -4154,9 +4141,7 @@ async def _summarise_and_publish(
     from app.services import transcript_versions
 
     if record_transcript_version:
-        await transcript_versions.record(
-            db, session, source=TRANSCRIPT_SOURCE_PIPELINE
-        )
+        await transcript_versions.record(db, session, source=TRANSCRIPT_SOURCE_PIPELINE)
     processed_at = datetime.now(timezone.utc)
     session.transcript_updated_at = processed_at
     # Write-once (#791): the retention clock starts at the first
@@ -4190,9 +4175,7 @@ async def _summarise_and_publish(
             SessionHighlight,
         )
 
-        max_quotes = (
-            campaign.highlights_max_quotes if campaign is not None else 5
-        )
+        max_quotes = campaign.highlights_max_quotes if campaign is not None else 5
         # The run's second LLM phase, metered onto the same meter
         # (#357). A separate scope rather than one wrapping both,
         # because a stretch of database work sits between them and
@@ -4209,11 +4192,7 @@ async def _summarise_and_publish(
                 pronoun_notes=pronoun_notes,
                 # Quotes within ten seconds of a bookmark go first
                 # (D353).
-                **(
-                    {"bookmarks_s": play.bookmarks_s}
-                    if play.bookmarks_s
-                    else {}
-                ),
+                **({"bookmarks_s": play.bookmarks_s} if play.bookmarks_s else {}),
             )
         highlights = highlights_result.highlights
         if highlights_result.failed_windows:
@@ -4262,14 +4241,10 @@ async def _summarise_and_publish(
             # both from the utterance the words came from (#346).
             # Done here, not above, so that anchoring dropping every
             # quote is not mistaken for "extraction found nothing".
-            highlights, anchoring = anchor_highlights(
-                highlights, all_segments
-            )
+            highlights, anchoring = anchor_highlights(highlights, all_segments)
             # Anchoring may have moved a quote's stamp; the
             # bookmarked ones lead on the corrected one (D353).
-            highlights = play_evidence.bookmarked_first(
-                highlights, play.bookmarks_s
-            )
+            highlights = play_evidence.bookmarked_first(highlights, play.bookmarks_s)
             if anchoring.total:
                 logger.info(
                     "process_audio: highlight anchoring (session=%s): %s",
@@ -4331,9 +4306,7 @@ async def _summarise_and_publish(
         if presence_file.exists():
             _presence = _json.loads(presence_file.read_text())
             uncaptured_member_ids = (
-                [str(x) for x in _presence]
-                if isinstance(_presence, list)
-                else []
+                [str(x) for x in _presence] if isinstance(_presence, list) else []
             )
         else:
             uncaptured_member_ids = []
@@ -4375,9 +4348,7 @@ async def _summarise_and_publish(
     # Binning moved to the GM's approval — see
     # apply_post_processing_audio_retention's docstring. The call
     # stays so this pipeline stage is still visible here.
-    await apply_post_processing_audio_retention(
-        db, session, campaign, session_dir
-    )
+    await apply_post_processing_audio_retention(db, session, campaign, session_dir)
 
     # ── Usage telemetry: the row (#357) ──────────────────────────
     # Written inside the same transaction as the transcript, but in
@@ -4416,8 +4387,7 @@ async def _summarise_and_publish(
         await db.commit()
     except Exception as exc:  # noqa: BLE001
         logger.warning(
-            "process_audio: could not record notifications for "
-            "session=%s: %s",
+            "process_audio: could not record notifications for " "session=%s: %s",
             session_id_str,
             exc,
         )
@@ -4453,8 +4423,7 @@ async def _summarise_and_publish(
         suggest_fact_changes.delay(session_id_str)
     except Exception as exc:  # noqa: BLE001
         logger.warning(
-            "process_audio: could not queue fact suggestions for "
-            "session=%s: %s",
+            "process_audio: could not queue fact suggestions for " "session=%s: %s",
             session_id_str,
             exc,
         )

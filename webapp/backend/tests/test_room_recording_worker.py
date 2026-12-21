@@ -11,7 +11,12 @@ from sqlalchemy import select
 from app.config import settings
 from app.models.notification import Notification, NotificationKind
 from app.models.room_recording import RoomRecordingPart, SessionVoice
-from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
+from app.models.session import (
+    AudioProcessingStatus,
+    SchedulingMode,
+    Session,
+    SessionStatus,
+)
 from app.models.transcript_segment import TranscriptSegment
 from app.providers.asr import (
     AsrCapabilities,
@@ -42,9 +47,21 @@ def diarized_result():
     # SPEAKER_01 talks most (so it becomes Voice 1); the last segment changes
     # speaker halfway through.
     segments = (
-        seg([w("Welcome", 0.0, 0.6, "SPEAKER_01"), w("back", 0.6, 1.2, "SPEAKER_01"), w("everyone", 1.2, 2.4, "SPEAKER_01")]),
+        seg(
+            [
+                w("Welcome", 0.0, 0.6, "SPEAKER_01"),
+                w("back", 0.6, 1.2, "SPEAKER_01"),
+                w("everyone", 1.2, 2.4, "SPEAKER_01"),
+            ]
+        ),
         seg([w("Hello", 3.0, 3.5, "SPEAKER_00"), w("there", 3.5, 4.0, "SPEAKER_00")]),
-        seg([w("The", 5.0, 5.4, "SPEAKER_01"), w("door", 5.4, 5.9, "SPEAKER_01"), w("creaks", 5.9, 7.6, "SPEAKER_01")]),
+        seg(
+            [
+                w("The", 5.0, 5.4, "SPEAKER_01"),
+                w("door", 5.4, 5.9, "SPEAKER_01"),
+                w("creaks", 5.9, 7.6, "SPEAKER_01"),
+            ]
+        ),
         seg(
             [
                 w("Yes", 9.0, 9.4, "SPEAKER_01"),
@@ -77,7 +94,9 @@ class StubProvider:
     async def discover_capabilities(self):
         return self.capabilities
 
-    async def submit(self, *, track_id, audio_path, language=None, vocabulary=(), diarize=False):
+    async def submit(
+        self, *, track_id, audio_path, language=None, vocabulary=(), diarize=False
+    ):
         self.calls.append({"diarize": diarize, "track_id": track_id})
         return AsrJob(track_id=track_id, provider="stub", result=diarized_result())
 
@@ -107,8 +126,12 @@ async def finished_session(db, campaign, gm_user, audio_root) -> Session:
     await db.flush()
     db.add(
         RoomRecordingPart(
-            session_id=s.id, seq=1, kind="mic", content_type="audio/webm",
-            bytes_received=10, closed_at=datetime.now(timezone.utc),
+            session_id=s.id,
+            seq=1,
+            kind="mic",
+            content_type="audio/webm",
+            bytes_received=10,
+            closed_at=datetime.now(timezone.utc),
         )
     )
     path = rr.part_path(s.id, RoomRecordingPart(seq=1, content_type="audio/webm"))
@@ -124,14 +147,24 @@ def run_worker(session, provider, db, same_task_session):
     def fake_join(inputs, output):
         output.write_bytes(b"RIFF")
 
-    cfg = WhisperConfig(endpoint_url="http://asr.invalid", api_key="", provider="local_whisper")
+    cfg = WhisperConfig(
+        endpoint_url="http://asr.invalid", api_key="", provider="local_whisper"
+    )
     task = SimpleNamespace(request=SimpleNamespace(retries=0))
     patches = [
         patch.object(rr, "join_parts", fake_join),
         patch("app.providers.registry.resolve_asr_provider", lambda *a, **k: provider),
-        patch("app.services.settings_service.get_whisper_config", AsyncMock(return_value=cfg)),
-        patch("app.tasks.reminder_tasks.resolve_asr_vocabulary", AsyncMock(return_value=())),
-        patch("app.services.provider_slots.acquire_now", AsyncMock(return_value=object())),
+        patch(
+            "app.services.settings_service.get_whisper_config",
+            AsyncMock(return_value=cfg),
+        ),
+        patch(
+            "app.tasks.reminder_tasks.resolve_asr_vocabulary",
+            AsyncMock(return_value=()),
+        ),
+        patch(
+            "app.services.provider_slots.acquire_now", AsyncMock(return_value=object())
+        ),
         patch("app.services.provider_slots.release", AsyncMock()),
     ]
     return patches, room_tasks._run_process_room_audio(task, str(session.id))
@@ -156,12 +189,16 @@ async def test_voices_are_numbered_by_talk_time_and_split_where_the_speaker_chan
     assert provider.calls == [{"diarize": True, "track_id": "room"}]
 
     voices = (
-        await db.execute(
-            select(SessionVoice)
-            .where(SessionVoice.session_id == finished_session.id)
-            .order_by(SessionVoice.number)
+        (
+            await db.execute(
+                select(SessionVoice)
+                .where(SessionVoice.session_id == finished_session.id)
+                .order_by(SessionVoice.number)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert [v.number for v in voices] == [1, 2]
     assert voices[0].label == "SPEAKER_01"
     assert voices[0].seconds > voices[1].seconds
@@ -170,12 +207,16 @@ async def test_voices_are_numbered_by_talk_time_and_split_where_the_speaker_chan
     assert voices[1].may_be_several is False
 
     rows = (
-        await db.execute(
-            select(TranscriptSegment)
-            .where(TranscriptSegment.session_id == finished_session.id)
-            .order_by(TranscriptSegment.seq)
+        (
+            await db.execute(
+                select(TranscriptSegment)
+                .where(TranscriptSegment.session_id == finished_session.id)
+                .order_by(TranscriptSegment.seq)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     texts = [(r.speaker_label, r.text) for r in rows]
     assert ("Voice 1", "Yes") in texts
     assert ("Voice 2", "I open it") in texts
@@ -213,10 +254,16 @@ async def test_there_is_a_transcript_but_no_summary_and_the_gms_are_told(
     assert finished_session.voices_named_at is None
     assert rr.joined_path(finished_session.id).exists()
     note = (
-        await db.execute(
-            select(Notification).where(Notification.kind == NotificationKind.voices_to_name.value)
+        (
+            await db.execute(
+                select(Notification).where(
+                    Notification.kind == NotificationKind.voices_to_name.value
+                )
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert [n.user_id for n in note] == [gm_user.id]
 
 
@@ -224,17 +271,25 @@ async def test_a_server_that_cannot_separate_voices_fails_the_run_plainly(
     db, finished_session, same_task_session
 ):
     with pytest.raises(RuntimeError):
-        await run(finished_session, StubProvider(diarization=False), db, same_task_session)
+        await run(
+            finished_session, StubProvider(diarization=False), db, same_task_session
+        )
     await db.refresh(finished_session)
     assert finished_session.audio_processing_status == AudioProcessingStatus.failed
     assert finished_session.audio_processing_error == (
         "The transcription server can't separate voices. An administrator can update it."
     )
     failed = (
-        await db.execute(
-            select(Notification).where(Notification.kind == NotificationKind.transcript_failed.value)
+        (
+            await db.execute(
+                select(Notification).where(
+                    Notification.kind == NotificationKind.transcript_failed.value
+                )
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert len(failed) == 1
 
 

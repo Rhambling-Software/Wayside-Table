@@ -122,14 +122,10 @@ async def _run_process_room_audio(task, session_id_str: str) -> None:
                 raise RuntimeError(
                     "Whisper endpoint not configured. Set it in Admin → Bot Settings."
                 )
-            campaign = await campaign_service.get_live_campaign(
-                db, session.campaign_id
-            )
+            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
 
             # ── Join the parts into one WAV ─────────────────────────────────
-            parts = [
-                p for p in await rr.list_parts(db, session.id) if p.bytes_received
-            ]
+            parts = [p for p in await rr.list_parts(db, session.id) if p.bytes_received]
             inputs = [rr.part_path(session.id, p) for p in parts]
             missing = [p for p in inputs if not p.exists()]
             if not inputs or missing:
@@ -434,7 +430,6 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
     from sqlalchemy import select
 
     from app.database import task_session
-    from app.models.room_recording import SessionVoice
     from app.models.session import AudioProcessingStatus, Session
     from app.models.session_usage import USAGE_STATUS_FAILED
     from app.models.transcript_segment import TranscriptSegment
@@ -489,9 +484,7 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
             )
 
         try:
-            campaign = await campaign_service.get_live_campaign(
-                db, session.campaign_id
-            )
+            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
             game_system = (
                 await resolve_system_prompt_context(db, campaign) if campaign else None
             )
@@ -593,7 +586,11 @@ async def _run_summarise_session(task, session_id_str: str) -> None:
 
 def members_user_ids(voices) -> list:
     """The members the GM named a voice as, once each."""
-    return list(dict.fromkeys(v.user_id for v in voices if v.assignment == "member" and v.user_id))
+    return list(
+        dict.fromkeys(
+            v.user_id for v in voices if v.assignment == "member" and v.user_id
+        )
+    )
 
 
 @celery_app.task(
