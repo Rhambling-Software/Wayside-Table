@@ -3792,433 +3792,30 @@ def process_audio(
                     session_id_str,
                 )
 
-                from app.services.audio_service import SummarisationRecord
-
-                summarisation_record = SummarisationRecord(
-                    # Stamped before generation, from both sides of the
-                    # pipeline (#358). This is the only place that knows the
-                    # ASR config as well as the LLM one, so it is the only
-                    # place that can record "quote timings on this summary were
-                    # estimated" alongside "the schema was not enforced".
-                    # `summarise` tops up the LLM side for every other caller.
-                    capability_gaps=await _resolve_capability_gaps(
-                        whisper_cfg, llm_cfg
-                    ),
-                    # What the filter took out of the transcript this summary is
-                    # about to be written from (#569). Seeded here because this
-                    # is the only caller that transcribes, and therefore the only
-                    # one for which the question has an answer.
+                await _summarise_and_publish(
+                    db,
+                    session,
+                    campaign=campaign,
+                    campaign_name=campaign_name,
+                    game_system=game_system,
+                    whisper_cfg=whisper_cfg,
+                    llm_cfg=llm_cfg,
+                    transcript=transcript,
+                    all_segments=all_segments,
+                    identities=identities,
+                    speaker_legend=speaker_legend,
                     hallucination_drops=hallucination_drops,
-                    # And which names it had to correct on the way (#579), for
-                    # the same reason: a GM comparing a summary against their
-                    # memory of the session should be able to see that the
-                    # transcript behind it says "Viq" because 22 mentions were
-                    # snapped, not because the decoder ever got it right.
                     name_snaps=name_snaps,
-                    # Which mechanism the campaign's names rode in on (#577),
-                    # captured above before a single request was made. The
-                    # point of the switch is a comparison, and a comparison
-                    # nobody can attribute afterwards is an anecdote: this is
-                    # what lets "were the names better this month?" be answered
-                    # from the runs rather than from someone's memory of when
-                    # they changed the setting.
                     vocabulary_style=vocabulary_style,
-                )
-                # ── Whose pronouns the writer is told (#999) ─────────────────
-                # The players', their characters' and those of the wiki's
-                # people this transcript names, each kind labelled, read now
-                # rather than stored: nothing of it is kept on the run, so a
-                # change or a deleted account leaves no copy here. Never
-                # raises — a recap without it is the recap every release
-                # before this one wrote.
-                from app.services import pronoun_context
-
-                pronoun_notes = await pronoun_context.notes(
-                    db,
-                    session.campaign_id,
-                    world_text=transcript,
-                    identities=identities,
-                    context=f"session={session_id_str}",
-                )
-                # ── Usage telemetry: the LLM phase (#357) ────────────────────
-                # Everything under this scope is counted — beat extraction, the
-                # critic, every chunk of prose — without any of them knowing.
-                truncations_before = usage_meter.prompt_truncations
-                with meter_scope(usage_meter):
-                    summary = await summarise(
-                        transcript,
-                        campaign_name,
-                        game_system,
-                        llm_cfg,
-                        session.canonical_names or [],
-                        speaker_legend=speaker_legend,
-                        identities=identities,
-                        record=summarisation_record,
-                        # The one-release rollback lever (#334). Defaults to the
-                        # verified path; an operator has to choose otherwise.
-                        use_beats=(
-                            await get_summarisation_mode(db) == SUMMARISATION_MODE_BEATS
-                        ),
-                        pronoun_notes=pronoun_notes,
-                        # Only when there is a record, so a session with no
-                        # Foundry play calls it exactly as before (#1382).
-                        **({"play": play} if play else {}),
-                    )
-                # ─────────────────────────────────────────────────────────────
-                # Did any summarisation call report reading far less than was
-                # sent? Logged before; kept on the run now (#1187).
-                summarisation_record.prompt_truncated = (
-                    usage_meter.prompt_truncations > truncations_before
-                )
-
-                # The events the summary was built from, kept (#332, #333).
-                # They used to live for the length of this task and then not
-                # exist, which meant a beat "flagged rather than dropped" was
-                # flagged only into a log nobody reads.
-                summarisation_run = await _persist_summarisation_run(
-                    db,
-                    session,
-                    record=summarisation_record,
-                    identities=identities,
-                    model=llm_cfg.model,
-                )
-
-                from datetime import datetime, timezone
-
-                from app.models.session_summary_version import SOURCE_PIPELINE
-                from app.services import summary_versions
-
-                session.transcript = transcript
-                session.summary = summary
-                # Every write of the summary is a version (IS-379), committed
-                # with it below. A reprocess or a retry is a new one, not an
-                # overwrite of the old: the GM can put the old one back.
-                summary_versions.record(
-                    db,
-                    session,
-                    source=SOURCE_PIPELINE,
-                    run_id=(
-                        summarisation_run.id if summarisation_run is not None else None
-                    ),
-                )
-                # And the transcript's (#1491): a reprocess keeps the old one
-                # as a version the GM can put back, the last five of them.
-                from app.models.session_transcript_version import (
-                    SOURCE_PIPELINE as TRANSCRIPT_SOURCE_PIPELINE,
-                )
-                from app.services import transcript_versions
-
-                await transcript_versions.record(
-                    db, session, source=TRANSCRIPT_SOURCE_PIPELINE
-                )
-                processed_at = datetime.now(timezone.utc)
-                session.transcript_updated_at = processed_at
-                # Write-once (#791): the retention clock starts at the first
-                # successful run and a reprocess never restarts it — it is how
-                # long we have held this recording, not when its transcript was
-                # last rewritten.
-                if session.audio_processed_at is None:
-                    session.audio_processed_at = processed_at
-                session.audio_processing_status = AudioProcessingStatus.ready
-                session.audio_processing_error = None
-                # Wiki-suggestion generation no longer starts here (#610) — it
-                # used to be queued by this task's own fan-out call below, so
-                # `pending` was set eagerly in the same transaction as the
-                # transcript. Now nothing queues it until a GM approves the
-                # session (or presses "Suggest wiki updates" manually), so
-                # setting `pending` here would leave the session claiming
-                # work that nobody will ever pick up — the exact #413 failure
-                # shape, self-inflicted. Left at whatever it already was
-                # (None on a first transcription).
-
-                # ── Quote board / session highlights (#116) ───────────────────
-                # Best-effort: a highlight failure must never fail audio
-                # processing or change audio_processing_status. Idempotent on
-                # reprocessing via delete-then-reinsert (so a retry never
-                # duplicates rows). Never log quote/transcript text — counts only.
-                try:
-                    from sqlalchemy import delete as _delete
-
-                    from app.models.session_highlight import (
-                        HighlightKind,
-                        SessionHighlight,
-                    )
-
-                    max_quotes = (
-                        campaign.highlights_max_quotes if campaign is not None else 5
-                    )
-                    # The run's second LLM phase, metered onto the same meter
-                    # (#357). A separate scope rather than one wrapping both,
-                    # because a stretch of database work sits between them and
-                    # counting it as LLM time would inflate the number a
-                    # self-hoster reads as GPU occupancy.
-                    with meter_scope(usage_meter):
-                        highlights_result = await extract_highlights(
-                            transcript,
-                            campaign_name,
-                            game_system,
-                            llm_cfg,
-                            max_quotes=max_quotes,
-                            # A key moment is a sentence about someone (#999).
-                            pronoun_notes=pronoun_notes,
-                            # Quotes within ten seconds of a bookmark go first
-                            # (D353).
-                            **(
-                                {"bookmarks_s": play.bookmarks_s}
-                                if play.bookmarks_s
-                                else {}
-                            ),
-                        )
-                    highlights = highlights_result.highlights
-                    if highlights_result.failed_windows:
-                        # A partial result (#614) — at least one window never
-                        # returned usable data, even after extract_highlights'
-                        # own retry. This is the case the empty-result guard
-                        # below does NOT cover and used to get wrong: on the
-                        # session that motivated this fix, one window of two
-                        # was rejected as too large for the endpoint's context
-                        # window, the retry also failed, and the *nonempty*
-                        # result that came back — real quotes, just only from
-                        # the other window — was written by the delete-then-
-                        # reinsert below as if it were the whole board. It
-                        # replaced a full, previously-good quote board with one
-                        # built from the last twenty minutes of the session,
-                        # and the delete had already destroyed the original by
-                        # the time anyone could tell. Skipping the replace here
-                        # keeps whatever was already stored instead.
-                        logger.warning(
-                            "process_audio: highlight extraction partially "
-                            "failed (session=%s): %d window(s) never returned "
-                            "usable data — keeping any existing highlights "
-                            "rather than replacing them with an incomplete "
-                            "board",
-                            session_id_str,
-                            highlights_result.failed_windows,
-                        )
-                    elif not highlights:
-                        # Extraction yielded nothing. Deliberately do NOT run the
-                        # delete below: extract_highlights returns [] both when
-                        # the model genuinely found nothing AND when the response
-                        # failed to parse (#279), so wiping here would destroy a
-                        # good set from an earlier successful run on every retry.
-                        # extract_highlights logs the parse-failure case at
-                        # WARNING, which distinguishes the two.
-                        logger.warning(
-                            "process_audio: extracted 0 highlights (session=%s) — "
-                            "keeping any existing highlights rather than clearing "
-                            "them; see preceding log line for whether this was a "
-                            "parse failure or a genuinely empty result",
-                            session_id_str,
-                        )
-                    else:
-                        # The quote text is verified; the speaker and timestamp
-                        # printed beside it on the quote board were not. Take
-                        # both from the utterance the words came from (#346).
-                        # Done here, not above, so that anchoring dropping every
-                        # quote is not mistaken for "extraction found nothing".
-                        highlights, anchoring = anchor_highlights(
-                            highlights, all_segments
-                        )
-                        # Anchoring may have moved a quote's stamp; the
-                        # bookmarked ones lead on the corrected one (D353).
-                        highlights = play_evidence.bookmarked_first(
-                            highlights, play.bookmarks_s
-                        )
-                        if anchoring.total:
-                            logger.info(
-                                "process_audio: highlight anchoring (session=%s): %s",
-                                session_id_str,
-                                anchoring.summary,
-                            )
-
-                        # Delete-then-reinsert, but never over the GM's own work
-                        # (#397). The delete was previously by session_id alone,
-                        # so a reprocess destroyed hand-edited rows, approved
-                        # rows, and any highlight the GM had added manually —
-                        # silently, and with no way to get them back.
-                        await db.execute(
-                            _delete(SessionHighlight).where(
-                                SessionHighlight.session_id == session.id,
-                                SessionHighlight.approved.is_(False),
-                                SessionHighlight.edited_by_id.is_(None),
-                            )
-                        )
-                        for h in highlights:
-                            db.add(
-                                SessionHighlight(
-                                    session_id=session.id,
-                                    campaign_id=session.campaign_id,
-                                    kind=HighlightKind(h["kind"]),
-                                    speaker=h.get("speaker"),
-                                    text=h["text"],
-                                    timestamp_ref=h.get("timestamp_ref"),
-                                    approved=False,
-                                )
-                            )
-                        logger.info(
-                            "process_audio: extracted %d highlights (session=%s)",
-                            len(highlights),
-                            session_id_str,
-                        )
-                except Exception as hl_exc:
-                    logger.warning(
-                        "process_audio: highlight extraction failed (session=%s): %s",
-                        session_id_str,
-                        type(hl_exc).__name__,
-                    )
-
-                # ── Attendance auto-fill from recording speakers (#114) ───────
-                # Best-effort and mode-aware: propose (default) / auto_apply /
-                # off, per campaign.attendance_autofill. Reads presence.json
-                # (silent in-channel member IDs) from the session dir so a manual
-                # reprocess still has it. Non-fatal — wrapped in a savepoint so a
-                # failure never rolls back the transcript nor changes
-                # audio_processing_status. Idempotent (delete-then-reinsert).
-                # Never logs names/text — counts only.
-                try:
-                    from app.services.attendance_service import (
-                        generate_attendance_proposals,
-                    )
-
-                    presence_file = session_dir / "presence.json"
-                    if presence_file.exists():
-                        _presence = _json.loads(presence_file.read_text())
-                        uncaptured_member_ids = (
-                            [str(x) for x in _presence]
-                            if isinstance(_presence, list)
-                            else []
-                        )
-                    else:
-                        uncaptured_member_ids = []
-
-                    # A track the backend dropped for silence puts its owner in
-                    # the same state as one the bot declined to upload: present,
-                    # never captured. Only the bot's own drops reached this list
-                    # (#425).
-                    uncaptured_member_ids = merge_uncaptured_members(
-                        uncaptured_member_ids, silent_tracks
-                    )
-
-                    async with db.begin_nested():
-                        att_counts = await generate_attendance_proposals(
-                            db,
-                            session,
-                            campaign,
-                            speakers,
-                            uncaptured_member_ids,
-                        )
-                    logger.info(
-                        "process_audio: attendance autofill (session=%s) %s",
-                        session_id_str,
-                        att_counts,
-                    )
-                except Exception as att_exc:
-                    logger.warning(
-                        "process_audio: attendance autofill failed (session=%s): %s",
-                        session_id_str,
-                        type(att_exc).__name__,
-                    )
-
-                # ── Retention: a documented no-op now (#119, #427, #834) ──────
-                # Binning moved to the GM's approval — see
-                # apply_post_processing_audio_retention's docstring. The call
-                # stays so this pipeline stage is still visible here.
-                await apply_post_processing_audio_retention(
-                    db, session, campaign, session_dir
-                )
-
-                # ── Usage telemetry: the row (#357) ──────────────────────────
-                # Written inside the same transaction as the transcript, but in
-                # its own savepoint, so a telemetry failure cannot take the
-                # summary down with it.
-                await _record_usage(USAGE_STATUS_SUCCEEDED)
-                # ─────────────────────────────────────────────────────────────
-
-                await db.commit()
-
-                # The two in-app rows this moment produces (#655), written
-                # after the commit that made them true. Different audiences and
-                # different jobs: the GMs have a transcript to sign off, and
-                # everyone has a recap to read. Best-effort — the transcript is
-                # saved, and no notification is worth failing the task that
-                # saved it.
-                try:
-                    from app.models.notification import NotificationKind
-                    from app.services import notification_service
-
-                    await notification_service.notify_campaign(
-                        db,
-                        kind=NotificationKind.transcript_ready,
-                        campaign_id=session.campaign_id,
-                        subject_type="session",
-                        subject_id=session.id,
-                        gm_only=True,
-                    )
-                    await notification_service.notify_campaign(
-                        db,
-                        kind=NotificationKind.summary_ready,
-                        campaign_id=session.campaign_id,
-                        subject_type="session",
-                        subject_id=session.id,
-                    )
-                    await db.commit()
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning(
-                        "process_audio: could not record notifications for "
-                        "session=%s: %s",
-                        session_id_str,
-                        exc,
-                    )
-
-                # Single fan-out point for "summary is now available": recap
-                # email, storyline chapter, and title
-                # suggestions. This is the initial transcription, so
-                # first_time=True fires the once-only side effect (the recap
-                # email) too. Wiki-suggestion generation is deliberately NOT
-                # part of this call — see the comment above and #610.
-                from app.services.summary_events import on_session_summary_available
-
-                enqueue_failures = on_session_summary_available(
-                    session_id_str, str(session.campaign_id), first_time=True
-                )
-
-                # #380 — the four tasks with no status of their own get theirs
-                # written here, at the moment they are handed to the broker, so
-                # "queued" is visible before any of them starts and a refused
-                # enqueue is visible instead of silent.
-                await pst.record_fanout(
-                    db, session.id, first_time=True, failed=enqueue_failures
-                )
-
-                # Facts the session may have changed (#1280): its own task,
-                # queued last and outside the fan-out, so that nothing about
-                # it can fail or slow the summarisation that has just
-                # finished. A broker that refuses it is logged and ignored;
-                # the backfill finds the session later.
-                try:
-                    from app.tasks.fact_tasks import suggest_fact_changes
-
-                    suggest_fact_changes.delay(session_id_str)
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning(
-                        "process_audio: could not queue fact suggestions for "
-                        "session=%s: %s",
-                        session_id_str,
-                        exc,
-                    )
-
-                # Nothing goes to Discord here (D96). The summary reaches the
-                # campaign's channel when a GM approves it — the approve
-                # endpoint is the first and only post — and until then the
-                # table reads it in Quest Board. The GMs were told above, by
-                # the transcript_ready row; Home's "Needs you" lists the same
-                # summary until it is approved (`attention_service`).
-                word_count = len(transcript.split())
-                logger.info(
-                    "process_audio success: session=%s words=%d speakers=%d",
-                    session_id_str,
-                    word_count,
-                    len(tracks),
+                    usage_meter=usage_meter,
+                    record_usage=_record_usage,
+                    play=play,
+                    session_dir=session_dir,
+                    speakers=speakers,
+                    silent_tracks=silent_tracks,
+                    track_count=len(tracks),
+                    first_time=True,
+                    record_transcript_version=True,
                 )
 
             except _AsrShouldRequeue:
@@ -4376,6 +3973,505 @@ async def _record_audio_queue_timeout(session_id_str: str, reason: str) -> None:
             session_id_str,
             exc,
         )
+
+
+async def _summarise_and_publish(
+    db,
+    session,
+    *,
+    campaign,
+    campaign_name,
+    game_system,
+    whisper_cfg,
+    llm_cfg,
+    transcript,
+    all_segments,
+    identities,
+    speaker_legend,
+    hallucination_drops,
+    name_snaps,
+    vocabulary_style,
+    usage_meter,
+    record_usage,
+    play,
+    session_dir,
+    speakers,
+    silent_tracks,
+    track_count,
+    first_time,
+    record_transcript_version,
+    attendance_user_ids=None,
+) -> None:
+    """The summary stage of a recording, shared by both pipelines (#1541).
+
+    ``process_audio`` (Discord) and ``summarise_session`` (a room recording,
+    once its voices are named) both end here, so the summary, its run record,
+    the highlights, the attendance proposals, the usage row, the notices and the
+    fan-out cannot drift apart. Nothing in this body is specific to either: what
+    differs is passed in.
+
+    *record_transcript_version* is False when the transcript was already
+    recorded as a version by whoever wrote it (naming the voices does).
+    *attendance_user_ids*, when given, proposes attendance from those members
+    rather than from Discord ids. Commits the session.
+    """
+    import json as _json
+    import logging
+
+    from app.models.session import AudioProcessingStatus
+    from app.models.session_usage import USAGE_STATUS_SUCCEEDED
+    from app.services import play_evidence
+    from app.services.audio_service import (
+        anchor_highlights,
+        extract_highlights,
+        merge_uncaptured_members,
+        summarise,
+    )
+    from app.services.settings_service import (
+        SUMMARISATION_MODE_BEATS,
+        get_summarisation_mode,
+    )
+    from app.services.usage_meter import meter_scope
+
+    logger = logging.getLogger(__name__)
+    session_id_str = str(session.id)
+    _record_usage = record_usage
+
+    from app.services.audio_service import SummarisationRecord
+
+    summarisation_record = SummarisationRecord(
+        # Stamped before generation, from both sides of the
+        # pipeline (#358). This is the only place that knows the
+        # ASR config as well as the LLM one, so it is the only
+        # place that can record "quote timings on this summary were
+        # estimated" alongside "the schema was not enforced".
+        # `summarise` tops up the LLM side for every other caller.
+        capability_gaps=await _resolve_capability_gaps(
+            whisper_cfg, llm_cfg
+        ),
+        # What the filter took out of the transcript this summary is
+        # about to be written from (#569). Seeded here because this
+        # is the only caller that transcribes, and therefore the only
+        # one for which the question has an answer.
+        hallucination_drops=hallucination_drops,
+        # And which names it had to correct on the way (#579), for
+        # the same reason: a GM comparing a summary against their
+        # memory of the session should be able to see that the
+        # transcript behind it says "Viq" because 22 mentions were
+        # snapped, not because the decoder ever got it right.
+        name_snaps=name_snaps,
+        # Which mechanism the campaign's names rode in on (#577),
+        # captured above before a single request was made. The
+        # point of the switch is a comparison, and a comparison
+        # nobody can attribute afterwards is an anecdote: this is
+        # what lets "were the names better this month?" be answered
+        # from the runs rather than from someone's memory of when
+        # they changed the setting.
+        vocabulary_style=vocabulary_style,
+    )
+    # ── Whose pronouns the writer is told (#999) ─────────────────
+    # The players', their characters' and those of the wiki's
+    # people this transcript names, each kind labelled, read now
+    # rather than stored: nothing of it is kept on the run, so a
+    # change or a deleted account leaves no copy here. Never
+    # raises — a recap without it is the recap every release
+    # before this one wrote.
+    from app.services import pronoun_context
+
+    pronoun_notes = await pronoun_context.notes(
+        db,
+        session.campaign_id,
+        world_text=transcript,
+        identities=identities,
+        context=f"session={session_id_str}",
+    )
+    # ── Usage telemetry: the LLM phase (#357) ────────────────────
+    # Everything under this scope is counted — beat extraction, the
+    # critic, every chunk of prose — without any of them knowing.
+    truncations_before = usage_meter.prompt_truncations
+    with meter_scope(usage_meter):
+        summary = await summarise(
+            transcript,
+            campaign_name,
+            game_system,
+            llm_cfg,
+            session.canonical_names or [],
+            speaker_legend=speaker_legend,
+            identities=identities,
+            record=summarisation_record,
+            # The one-release rollback lever (#334). Defaults to the
+            # verified path; an operator has to choose otherwise.
+            use_beats=(
+                await get_summarisation_mode(db) == SUMMARISATION_MODE_BEATS
+            ),
+            pronoun_notes=pronoun_notes,
+            # Only when there is a record, so a session with no
+            # Foundry play calls it exactly as before (#1382).
+            **({"play": play} if play else {}),
+        )
+    # ─────────────────────────────────────────────────────────────
+    # Did any summarisation call report reading far less than was
+    # sent? Logged before; kept on the run now (#1187).
+    summarisation_record.prompt_truncated = (
+        usage_meter.prompt_truncations > truncations_before
+    )
+
+    # The events the summary was built from, kept (#332, #333).
+    # They used to live for the length of this task and then not
+    # exist, which meant a beat "flagged rather than dropped" was
+    # flagged only into a log nobody reads.
+    summarisation_run = await _persist_summarisation_run(
+        db,
+        session,
+        record=summarisation_record,
+        identities=identities,
+        model=llm_cfg.model,
+    )
+
+    from datetime import datetime, timezone
+
+    from app.models.session_summary_version import SOURCE_PIPELINE
+    from app.services import summary_versions
+
+    session.transcript = transcript
+    session.summary = summary
+    # Every write of the summary is a version (IS-379), committed
+    # with it below. A reprocess or a retry is a new one, not an
+    # overwrite of the old: the GM can put the old one back.
+    summary_versions.record(
+        db,
+        session,
+        source=SOURCE_PIPELINE,
+        run_id=(
+            summarisation_run.id if summarisation_run is not None else None
+        ),
+    )
+    # And the transcript's (#1491): a reprocess keeps the old one
+    # as a version the GM can put back, the last five of them.
+    from app.models.session_transcript_version import (
+        SOURCE_PIPELINE as TRANSCRIPT_SOURCE_PIPELINE,
+    )
+    from app.services import transcript_versions
+
+    if record_transcript_version:
+        await transcript_versions.record(
+            db, session, source=TRANSCRIPT_SOURCE_PIPELINE
+        )
+    processed_at = datetime.now(timezone.utc)
+    session.transcript_updated_at = processed_at
+    # Write-once (#791): the retention clock starts at the first
+    # successful run and a reprocess never restarts it — it is how
+    # long we have held this recording, not when its transcript was
+    # last rewritten.
+    if session.audio_processed_at is None:
+        session.audio_processed_at = processed_at
+    session.audio_processing_status = AudioProcessingStatus.ready
+    session.audio_processing_error = None
+    # Wiki-suggestion generation no longer starts here (#610) — it
+    # used to be queued by this task's own fan-out call below, so
+    # `pending` was set eagerly in the same transaction as the
+    # transcript. Now nothing queues it until a GM approves the
+    # session (or presses "Suggest wiki updates" manually), so
+    # setting `pending` here would leave the session claiming
+    # work that nobody will ever pick up — the exact #413 failure
+    # shape, self-inflicted. Left at whatever it already was
+    # (None on a first transcription).
+
+    # ── Quote board / session highlights (#116) ───────────────────
+    # Best-effort: a highlight failure must never fail audio
+    # processing or change audio_processing_status. Idempotent on
+    # reprocessing via delete-then-reinsert (so a retry never
+    # duplicates rows). Never log quote/transcript text — counts only.
+    try:
+        from sqlalchemy import delete as _delete
+
+        from app.models.session_highlight import (
+            HighlightKind,
+            SessionHighlight,
+        )
+
+        max_quotes = (
+            campaign.highlights_max_quotes if campaign is not None else 5
+        )
+        # The run's second LLM phase, metered onto the same meter
+        # (#357). A separate scope rather than one wrapping both,
+        # because a stretch of database work sits between them and
+        # counting it as LLM time would inflate the number a
+        # self-hoster reads as GPU occupancy.
+        with meter_scope(usage_meter):
+            highlights_result = await extract_highlights(
+                transcript,
+                campaign_name,
+                game_system,
+                llm_cfg,
+                max_quotes=max_quotes,
+                # A key moment is a sentence about someone (#999).
+                pronoun_notes=pronoun_notes,
+                # Quotes within ten seconds of a bookmark go first
+                # (D353).
+                **(
+                    {"bookmarks_s": play.bookmarks_s}
+                    if play.bookmarks_s
+                    else {}
+                ),
+            )
+        highlights = highlights_result.highlights
+        if highlights_result.failed_windows:
+            # A partial result (#614) — at least one window never
+            # returned usable data, even after extract_highlights'
+            # own retry. This is the case the empty-result guard
+            # below does NOT cover and used to get wrong: on the
+            # session that motivated this fix, one window of two
+            # was rejected as too large for the endpoint's context
+            # window, the retry also failed, and the *nonempty*
+            # result that came back — real quotes, just only from
+            # the other window — was written by the delete-then-
+            # reinsert below as if it were the whole board. It
+            # replaced a full, previously-good quote board with one
+            # built from the last twenty minutes of the session,
+            # and the delete had already destroyed the original by
+            # the time anyone could tell. Skipping the replace here
+            # keeps whatever was already stored instead.
+            logger.warning(
+                "process_audio: highlight extraction partially "
+                "failed (session=%s): %d window(s) never returned "
+                "usable data — keeping any existing highlights "
+                "rather than replacing them with an incomplete "
+                "board",
+                session_id_str,
+                highlights_result.failed_windows,
+            )
+        elif not highlights:
+            # Extraction yielded nothing. Deliberately do NOT run the
+            # delete below: extract_highlights returns [] both when
+            # the model genuinely found nothing AND when the response
+            # failed to parse (#279), so wiping here would destroy a
+            # good set from an earlier successful run on every retry.
+            # extract_highlights logs the parse-failure case at
+            # WARNING, which distinguishes the two.
+            logger.warning(
+                "process_audio: extracted 0 highlights (session=%s) — "
+                "keeping any existing highlights rather than clearing "
+                "them; see preceding log line for whether this was a "
+                "parse failure or a genuinely empty result",
+                session_id_str,
+            )
+        else:
+            # The quote text is verified; the speaker and timestamp
+            # printed beside it on the quote board were not. Take
+            # both from the utterance the words came from (#346).
+            # Done here, not above, so that anchoring dropping every
+            # quote is not mistaken for "extraction found nothing".
+            highlights, anchoring = anchor_highlights(
+                highlights, all_segments
+            )
+            # Anchoring may have moved a quote's stamp; the
+            # bookmarked ones lead on the corrected one (D353).
+            highlights = play_evidence.bookmarked_first(
+                highlights, play.bookmarks_s
+            )
+            if anchoring.total:
+                logger.info(
+                    "process_audio: highlight anchoring (session=%s): %s",
+                    session_id_str,
+                    anchoring.summary,
+                )
+
+            # Delete-then-reinsert, but never over the GM's own work
+            # (#397). The delete was previously by session_id alone,
+            # so a reprocess destroyed hand-edited rows, approved
+            # rows, and any highlight the GM had added manually —
+            # silently, and with no way to get them back.
+            await db.execute(
+                _delete(SessionHighlight).where(
+                    SessionHighlight.session_id == session.id,
+                    SessionHighlight.approved.is_(False),
+                    SessionHighlight.edited_by_id.is_(None),
+                )
+            )
+            for h in highlights:
+                db.add(
+                    SessionHighlight(
+                        session_id=session.id,
+                        campaign_id=session.campaign_id,
+                        kind=HighlightKind(h["kind"]),
+                        speaker=h.get("speaker"),
+                        text=h["text"],
+                        timestamp_ref=h.get("timestamp_ref"),
+                        approved=False,
+                    )
+                )
+            logger.info(
+                "process_audio: extracted %d highlights (session=%s)",
+                len(highlights),
+                session_id_str,
+            )
+    except Exception as hl_exc:
+        logger.warning(
+            "process_audio: highlight extraction failed (session=%s): %s",
+            session_id_str,
+            type(hl_exc).__name__,
+        )
+
+    # ── Attendance auto-fill from recording speakers (#114) ───────
+    # Best-effort and mode-aware: propose (default) / auto_apply /
+    # off, per campaign.attendance_autofill. Reads presence.json
+    # (silent in-channel member IDs) from the session dir so a manual
+    # reprocess still has it. Non-fatal — wrapped in a savepoint so a
+    # failure never rolls back the transcript nor changes
+    # audio_processing_status. Idempotent (delete-then-reinsert).
+    # Never logs names/text — counts only.
+    try:
+        from app.services.attendance_service import (
+            generate_attendance_proposals,
+            generate_attendance_proposals_for_members,
+        )
+
+        presence_file = session_dir / "presence.json"
+        if presence_file.exists():
+            _presence = _json.loads(presence_file.read_text())
+            uncaptured_member_ids = (
+                [str(x) for x in _presence]
+                if isinstance(_presence, list)
+                else []
+            )
+        else:
+            uncaptured_member_ids = []
+
+        # A track the backend dropped for silence puts its owner in
+        # the same state as one the bot declined to upload: present,
+        # never captured. Only the bot's own drops reached this list
+        # (#425).
+        uncaptured_member_ids = merge_uncaptured_members(
+            uncaptured_member_ids, silent_tracks
+        )
+
+        async with db.begin_nested():
+            if attendance_user_ids is not None:
+                att_counts = await generate_attendance_proposals_for_members(
+                    db, session, campaign, attendance_user_ids
+                )
+            else:
+                att_counts = await generate_attendance_proposals(
+                    db,
+                    session,
+                    campaign,
+                    speakers,
+                    uncaptured_member_ids,
+                )
+        logger.info(
+            "process_audio: attendance autofill (session=%s) %s",
+            session_id_str,
+            att_counts,
+        )
+    except Exception as att_exc:
+        logger.warning(
+            "process_audio: attendance autofill failed (session=%s): %s",
+            session_id_str,
+            type(att_exc).__name__,
+        )
+
+    # ── Retention: a documented no-op now (#119, #427, #834) ──────
+    # Binning moved to the GM's approval — see
+    # apply_post_processing_audio_retention's docstring. The call
+    # stays so this pipeline stage is still visible here.
+    await apply_post_processing_audio_retention(
+        db, session, campaign, session_dir
+    )
+
+    # ── Usage telemetry: the row (#357) ──────────────────────────
+    # Written inside the same transaction as the transcript, but in
+    # its own savepoint, so a telemetry failure cannot take the
+    # summary down with it.
+    await _record_usage(USAGE_STATUS_SUCCEEDED)
+    # ─────────────────────────────────────────────────────────────
+
+    await db.commit()
+
+    # The two in-app rows this moment produces (#655), written
+    # after the commit that made them true. Different audiences and
+    # different jobs: the GMs have a transcript to sign off, and
+    # everyone has a recap to read. Best-effort — the transcript is
+    # saved, and no notification is worth failing the task that
+    # saved it.
+    try:
+        from app.models.notification import NotificationKind
+        from app.services import notification_service
+
+        await notification_service.notify_campaign(
+            db,
+            kind=NotificationKind.transcript_ready,
+            campaign_id=session.campaign_id,
+            subject_type="session",
+            subject_id=session.id,
+            gm_only=True,
+        )
+        await notification_service.notify_campaign(
+            db,
+            kind=NotificationKind.summary_ready,
+            campaign_id=session.campaign_id,
+            subject_type="session",
+            subject_id=session.id,
+        )
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "process_audio: could not record notifications for "
+            "session=%s: %s",
+            session_id_str,
+            exc,
+        )
+
+    # Single fan-out point for "summary is now available": recap
+    # email, storyline chapter, and title
+    # suggestions. This is the initial transcription, so
+    # first_time=True fires the once-only side effect (the recap
+    # email) too. Wiki-suggestion generation is deliberately NOT
+    # part of this call — see the comment above and #610.
+    from app.services.summary_events import on_session_summary_available
+
+    enqueue_failures = on_session_summary_available(
+        session_id_str, str(session.campaign_id), first_time=first_time
+    )
+
+    # #380 — the four tasks with no status of their own get theirs
+    # written here, at the moment they are handed to the broker, so
+    # "queued" is visible before any of them starts and a refused
+    # enqueue is visible instead of silent.
+    await pst.record_fanout(
+        db, session.id, first_time=first_time, failed=enqueue_failures
+    )
+
+    # Facts the session may have changed (#1280): its own task,
+    # queued last and outside the fan-out, so that nothing about
+    # it can fail or slow the summarisation that has just
+    # finished. A broker that refuses it is logged and ignored;
+    # the backfill finds the session later.
+    try:
+        from app.tasks.fact_tasks import suggest_fact_changes
+
+        suggest_fact_changes.delay(session_id_str)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "process_audio: could not queue fact suggestions for "
+            "session=%s: %s",
+            session_id_str,
+            exc,
+        )
+
+    # Nothing goes to Discord here (D96). The summary reaches the
+    # campaign's channel when a GM approves it — the approve
+    # endpoint is the first and only post — and until then the
+    # table reads it in Quest Board. The GMs were told above, by
+    # the transcript_ready row; Home's "Needs you" lists the same
+    # summary until it is approved (`attention_service`).
+    word_count = len(transcript.split())
+    logger.info(
+        "process_audio success: session=%s words=%d speakers=%d",
+        session_id_str,
+        word_count,
+        track_count,
+    )
 
 
 async def _notify_gms_processing_failed(db, session) -> None:
