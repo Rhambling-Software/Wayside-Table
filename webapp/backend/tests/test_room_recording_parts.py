@@ -13,6 +13,7 @@ from app.models.session import AudioProcessingStatus, SchedulingMode, Session, S
 from app.services import room_recording as rr
 
 # 4 bytes of an MP3 frame header plus padding: libmagic calls it audio.
+EBML = b"\x1a\x45\xdf\xa3"  # a WebM/Matroska header: the light check on a mic part
 MP3 = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" + b"\x00" * 400
 
 
@@ -77,11 +78,11 @@ async def test_chunks_append_at_the_servers_count_and_a_repeat_is_refused(
     gm_client, mic_session, audio_root
 ):
     await new_part(gm_client, mic_session)
-    first = await put(gm_client, mic_session, 1, 0, b"a" * 100, seconds=5)
+    first = await put(gm_client, mic_session, 1, 0, EBML + b"a" * 96, seconds=5)
     assert first.status_code == 200
     assert first.json()["bytes_received"] == 100
     assert first.json()["seconds_received"] == 5
-    again = await put(gm_client, mic_session, 1, 0, b"a" * 100)
+    again = await put(gm_client, mic_session, 1, 0, EBML + b"a" * 96)
     assert again.status_code == 409
     assert again.json()["detail"] == "Quest Board has 100 bytes of this part. Send from 100."
     assert again.json()["part"]["bytes_received"] == 100
@@ -90,7 +91,7 @@ async def test_chunks_append_at_the_servers_count_and_a_repeat_is_refused(
     second = await put(gm_client, mic_session, 1, 100, b"b" * 50)
     assert second.json()["bytes_received"] == 150
     stored = audio_root / str(mic_session.id) / "room" / "part-001.webm"
-    assert stored.read_bytes() == b"a" * 100 + b"b" * 50
+    assert stored.read_bytes() == EBML + b"a" * 96 + b"b" * 50
 
 
 async def test_only_one_part_is_open_at_a_time(gm_client, mic_session):
@@ -123,7 +124,7 @@ async def test_the_whole_recording_over_the_limit_is_413(
     monkeypatch.setattr(rr, "MAX_BYTES", 100)
     monkeypatch.setattr(rr, "CHUNK_BYTES", 80)
     await new_part(gm_client, mic_session)
-    assert (await put(gm_client, mic_session, 1, 0, b"x" * 80)).status_code == 200
+    assert (await put(gm_client, mic_session, 1, 0, EBML + b"x" * 76)).status_code == 200
     assert (await put(gm_client, mic_session, 1, 80, b"x" * 30)).status_code == 413
     big = await new_part(gm_client, mic_session, kind="file", ct="audio/mpeg", size=101)
     assert big.status_code == 413
@@ -156,6 +157,19 @@ async def test_a_file_that_is_not_audio_is_refused_on_its_first_chunk(
         )
     ).scalars().all()
     assert left == []
+
+
+async def test_a_mic_part_must_look_like_audio_too(gm_client, mic_session):
+    await new_part(gm_client, mic_session)
+    r = await put(
+        gm_client,
+        mic_session,
+        1,
+        0,
+        b"#EXTM3U\n#EXT-X-VERSION:3\nhttp://169.254.169.254/\n",
+    )
+    assert r.status_code == 415
+    assert (await gm_client.get(base(mic_session))).json()["parts"] == []
 
 
 async def test_an_audio_file_is_taken(gm_client, mic_session):
@@ -200,7 +214,7 @@ async def test_finish_closes_the_part_marks_the_session_and_queues_the_task(
     gm_client, mic_session, queued, db
 ):
     await new_part(gm_client, mic_session)
-    await put(gm_client, mic_session, 1, 0, b"x" * 10)
+    await put(gm_client, mic_session, 1, 0, EBML + b"x" * 6)
     r = await gm_client.post(f"{base(mic_session)}/finish", json={"end_session": True})
     assert r.status_code == 202 and r.json() == {"status": "processing"}
     await db.refresh(mic_session)
@@ -223,7 +237,7 @@ async def test_discard_removes_an_unfinished_recording(
     gm_client, mic_session, audio_root, db
 ):
     await new_part(gm_client, mic_session)
-    await put(gm_client, mic_session, 1, 0, b"x" * 10)
+    await put(gm_client, mic_session, 1, 0, EBML + b"x" * 6)
     r = await gm_client.delete(base(mic_session))
     assert r.status_code == 204
     assert not (audio_root / str(mic_session.id) / "room").exists()

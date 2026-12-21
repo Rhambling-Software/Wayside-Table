@@ -228,11 +228,18 @@ async def append_chunk(
     if sum(int(p.bytes_received or 0) for p in parts) + len(data) > rr.MAX_BYTES:
         raise rr.too_large("This recording is too large for Quest Board to take.")
     path = rr.part_path(session.id, part)
-    if data and part.kind == "file" and have == 0 and not rr.looks_like_audio(data):
+    if data and have == 0 and not rr.looks_like_audio(data):
         await db.delete(part)
         await db.commit()
         path.unlink(missing_ok=True)
-        raise HTTPException(status_code=415, detail=rr.WRONG_FILE)
+        raise HTTPException(
+            status_code=415,
+            detail=(
+                rr.WRONG_FILE
+                if part.kind == "file"
+                else "This browser records in a format Quest Board can't use."
+            ),
+        )
     if data:
         try:
             await asyncio.to_thread(_write_chunk, path, have, data)

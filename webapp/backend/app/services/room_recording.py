@@ -100,9 +100,26 @@ def part_path(session_id: uuid.UUID, part: RoomRecordingPart) -> Path:
     return room_dir(session_id) / f"part-{part.seq:03d}.{ext}"
 
 
+def has_audio_signature(first_bytes: bytes) -> bool:
+    """The magic number of one of the containers a part may be: Matroska/WebM,
+    Ogg, RIFF/WAVE, MP4/M4A, MP3 (ID3 or a frame sync) or FLAC."""
+    b = first_bytes[:16]
+    return bool(
+        b.startswith((b"\x1a\x45\xdf\xa3", b"OggS", b"fLaC", b"ID3"))
+        or (b[:4] == b"RIFF" and b[8:12] == b"WAVE")
+        or b[4:8] == b"ftyp"
+        or (len(b) >= 2 and b[0] == 0xFF and b[1] & 0xE0 == 0xE0)
+    )
+
+
 def looks_like_audio(first_bytes: bytes) -> bool:
-    """libmagic's reading of a file's first bytes: audio, or an audio-only
-    container that it names as video."""
+    """A part's first bytes look like audio: a known container's magic number,
+    or libmagic naming audio (or an audio-only container it calls video).
+
+    Light on purpose: ffprobe is what decides, before the parts are joined.
+    """
+    if has_audio_signature(first_bytes):
+        return True
     import magic
 
     try:
@@ -110,6 +127,97 @@ def looks_like_audio(first_bytes: bytes) -> bool:
     except Exception:  # noqa: BLE001
         return False
     return mime.startswith("audio/") or mime in _MAGIC_EXTRA
+
+
+# ── ffmpeg and ffprobe never guess what a user's bytes are ───────────────────
+
+#: The demuxer a stored part's extension pins ffmpeg to. A file's content must
+#: not choose its own demuxer: an HLS or concat playlist would make ffmpeg
+#: fetch URLs or read local files named inside it.
+INPUT_FORMATS = {
+    "webm": "webm",
+    "ogg": "ogg",
+    "opus": "ogg",
+    "mp4": "mp4",
+    "m4a": "mp4",
+    "mp3": "mp3",
+    "wav": "wav",
+    "flac": "flac",
+}
+
+#: What ``format_name`` ffprobe may report for a pinned input.
+ALLOWED_FORMAT_NAMES = frozenset(
+    {"matroska", "webm", "ogg", "mov", "mp4", "m4a", "mp3", "wav", "flac"}
+)
+
+
+def input_format(path: Path) -> str:
+    """The demuxer to pin for *path*, from its stored extension."""
+    fmt = INPUT_FORMATS.get(path.suffix.lstrip(".").lower())
+    if fmt is None:
+        raise RuntimeError(
+            "Quest Board couldn't read the recording. Check that it plays, then "
+            "try again."
+        )
+    return fmt
+
+
+def input_args(path: Path, fmt: str | None = None) -> list[str]:
+    """ffmpeg/ffprobe input options for *path*: only the ``file`` protocol, the
+    demuxer pinned, and an absolute ``file:`` path."""
+    return [
+        "-protocol_whitelist",
+        "file",
+        "-f",
+        fmt or input_format(path),
+        "-i",
+        "file:" + str(path.resolve()),
+    ]
+
+
+def probe_part(path: Path) -> None:
+    """Refuse a part that is not audio in an allowed container.
+
+    Raises ``RuntimeError`` with the usual message when ffprobe cannot read it
+    as the container its extension says, reports a container outside the
+    allowed set, or finds no audio stream.
+    """
+    unreadable = RuntimeError(
+        "Quest Board couldn't read the recording. Check that it plays, then "
+        "try again."
+    )
+    fmt = input_format(path)
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file",
+        "-f",
+        fmt,
+        "-print_format",
+        "json",
+        "-show_format",
+        "-show_streams",
+        "file:" + str(path.resolve()),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise unreadable from exc
+    if proc.returncode != 0:
+        raise unreadable
+    import json
+
+    try:
+        info = json.loads(proc.stdout or "{}")
+    except ValueError as exc:
+        raise unreadable from exc
+    names = set(str((info.get("format") or {}).get("format_name") or "").split(","))
+    if not names & ALLOWED_FORMAT_NAMES:
+        raise unreadable
+    if not any(s.get("codec_type") == "audio" for s in info.get("streams") or []):
+        raise unreadable
 
 
 # ── Errors ───────────────────────────────────────────────────────────────────
@@ -215,9 +323,11 @@ def join_parts(inputs: list[Path], output: Path) -> None:
     if not inputs:
         raise RuntimeError("There is no audio to join.")
     output.parent.mkdir(parents=True, exist_ok=True)
+    for path in inputs:
+        probe_part(path)
     cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-y"]
     for path in inputs:
-        cmd += ["-i", str(path)]
+        cmd += input_args(path)
     chains = [
         f"[{i}:a:0]aresample=16000,aformat=sample_fmts=s16:channel_layouts=mono[a{i}]"
         for i in range(len(inputs))
@@ -255,14 +365,15 @@ def cut_clip(source: Path, start: float, end: float) -> bytes:
         "ffmpeg",
         "-nostdin",
         "-hide_banner",
+        "-protocol_whitelist",
+        "file",
         "-loglevel",
         "error",
         "-ss",
         f"{max(0.0, start):.3f}",
         "-t",
         f"{duration:.3f}",
-        "-i",
-        str(source),
+        *input_args(source, "wav"),
         "-ac",
         "1",
         "-c:a",
