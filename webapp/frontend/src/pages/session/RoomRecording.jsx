@@ -74,7 +74,7 @@ export function Sent({ name }) {
 }
 
 /** The microphone's states: recording, offline, sending, stopped, blocked, idle. */
-export function MicPart({ mic, left, end, busyEnding, onEndHere, ending }) {
+export function MicPart({ mic, left, end, onEndHere, ending }) {
   const stopped = left && !mic.active && mic.status !== "done" ? left : null;
   const live = mic.status === "recording";
   const sending = mic.status === "stopping";

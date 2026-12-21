@@ -89,24 +89,31 @@ function VoiceCard({ voice, voices, members, options, playing, onPlay, onPick, c
 
 function VoicesPanel({ session, members, onWritten }) {
   const sessionId = session.id;
-  const [loaded, setLoaded] = useState({ status: "busy", data: null });
+  const [loaded, setLoaded] = useState({ key: null, status: "busy", data: null });
   const [picks, setPicks] = useState({});
   const [asking, setAsking] = useState(false);
   const [playing, setPlaying] = useState(null);
   const [clipGone, setClipGone] = useState(null);
   const audio = useRef(null);
 
-  const load = () => {
-    setLoaded({ status: "busy", data: null });
+  // `tries` is bumped by Try again; a read that is not the current one is "busy".
+  const [tries, setTries] = useState(0);
+  const key = `${sessionId}:${tries}`;
+  useEffect(() => {
+    let gone = false;
     fetchVoices(sessionId).then(
       (data) => {
-        setLoaded({ status: "done", data });
+        if (gone) return;
+        setLoaded({ key, status: "done", data });
         setPicks(Object.fromEntries((data.voices ?? []).map((v) => [v.number, toValue(v)])));
       },
-      () => setLoaded({ status: "failed", data: null }),
+      () => !gone && setLoaded({ key, status: "failed", data: null }),
     );
-  };
-  useEffect(load, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      gone = true;
+    };
+  }, [sessionId, key]);
+  const load = () => setTries((n) => n + 1);
 
   const save = useAsync(async (voices) => saveVoices(sessionId, payload(voices)));
   const write = useAsync(async (voices) => {
@@ -136,7 +143,7 @@ function VoicesPanel({ session, members, onWritten }) {
     if (started?.catch) started.catch(() => setPlaying((p) => (p === key ? null : p)));
   };
 
-  if (loaded.status === "busy") return <p className="muted" role="status">Loading the voices…</p>;
+  if (loaded.key !== key) return <p className="muted" role="status">Loading the voices…</p>;
   if (loaded.status === "failed") {
     return (
       <Banner
@@ -201,7 +208,9 @@ function VoicesPanel({ session, members, onWritten }) {
           setPlaying(null);
           if (n) setClipGone(n);
         }}
-      />
+      >
+        <track kind="captions" />
+      </audio>
 
       {write.failed && (
         <Banner

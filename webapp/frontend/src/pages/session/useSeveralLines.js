@@ -10,17 +10,16 @@ import { useCallback, useEffect, useState } from "react";
 import { fetchVoiceSegments, fetchVoices, nameSegment } from "../../api/roomRecording.js";
 import { stampSeconds } from "./review.js";
 
+const EMPTY = new Map();
+
 export function useSeveralLines(session, { on = true, onNamed } = {}) {
-  const [bySecond, setBySecond] = useState(new Map());
+  const [read, setBySecond] = useState(new Map());
   const [problem, setProblem] = useState(null);
   const id = session.id;
   const applies = on && session.recording_source === "room" && Boolean((session.transcript ?? "").trim());
 
   useEffect(() => {
-    if (!applies) {
-      setBySecond(new Map());
-      return undefined;
-    }
+    if (!applies) return undefined;
     let gone = false;
     (async () => {
       try {
@@ -41,6 +40,8 @@ export function useSeveralLines(session, { on = true, onNamed } = {}) {
       gone = true;
     };
   }, [id, applies, session.voices_named_at]);
+
+  const bySecond = applies ? read : EMPTY;
 
   /** The segment a transcript line is, or null. */
   const segmentFor = useCallback((line) => {

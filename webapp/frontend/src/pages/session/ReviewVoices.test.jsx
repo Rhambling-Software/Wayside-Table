@@ -71,7 +71,7 @@ beforeEach(() => {
   window.HTMLMediaElement.prototype.pause = vi.fn();
 });
 
-const pick = (n, label) => userEvent.selectOptions(screen.getByRole("combobox", { name: `Who is Voice ${n}?` }), label);
+const pick = async (n, label) => userEvent.selectOptions(await screen.findByRole("combobox", { name: `Who is Voice ${n}?` }), label);
 
 describe("the naming panel", () => {
   it("draws a card per voice with its time, its flag and its two clips", async () => {
