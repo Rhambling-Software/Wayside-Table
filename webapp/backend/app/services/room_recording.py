@@ -69,7 +69,28 @@ FILE_EXTENSIONS = frozenset(
 
 #: What libmagic may call a file's first bytes. Audio-only containers are
 #: sometimes called video.
-_MAGIC_EXTRA = frozenset({"video/webm", "video/mp4", "application/ogg"})
+_MAGIC_MIMES = frozenset(
+    {
+        "audio/mpeg",
+        "audio/mp3",
+        "audio/x-wav",
+        "audio/wav",
+        "audio/vnd.wave",
+        "audio/ogg",
+        "audio/opus",
+        "audio/flac",
+        "audio/x-flac",
+        "audio/mp4",
+        "audio/x-m4a",
+        "audio/m4a",
+        "audio/aac",
+        "audio/x-hx-aac-adts",
+        "audio/webm",
+        "video/webm",
+        "video/mp4",
+        "application/ogg",
+    }
+)
 
 WRONG_FILE = (
     "Quest Board can't use this file. Choose an .mp3, .m4a, .wav or .opus file."
@@ -128,7 +149,8 @@ def looks_like_audio(first_bytes: bytes) -> bool:
         mime = magic.from_buffer(first_bytes[:4096], mime=True)
     except Exception:  # noqa: BLE001
         return False
-    return mime.startswith("audio/") or mime in _MAGIC_EXTRA
+    # Not "any audio/*": libmagic calls a playlist ("#EXTM3U") audio/x-mpegurl.
+    return mime in _MAGIC_MIMES
 
 
 # ── ffmpeg and ffprobe never guess what a user's bytes are ───────────────────
