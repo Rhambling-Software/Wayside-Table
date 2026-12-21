@@ -112,7 +112,10 @@ class SpeakerIdentity:
     """What appears before the colon in the transcript. Unique within a session."""
 
     role: str
-    """``gm``, ``player``, or ``unknown`` (present in voice but not a linked member)."""
+    """``gm``, ``player``, or ``unknown`` (present in voice but not a linked member).
+
+    A room recording (#1541) adds ``voice`` (a voice nobody has named) and
+    ``several`` (a voice the GM said is more than one person)."""
 
     display_name: str
     """The Discord display name the bot captured at recording time."""
@@ -347,6 +350,169 @@ async def resolve_speakers(
     return identities
 
 
+GUEST_LABEL = "Guest"
+
+#: ``SpeakerIdentity.owner_id`` of a room recording's voices that are not a
+#: member (#1541): ``voice-<number>`` for a voice nobody named or one that is
+#: several people, and this for a guest.
+GUEST_OWNER_ID = "guest"
+
+
+def voice_owner_id(number: int) -> str:
+    """The track owner a room recording's unnamed voice N is filed under."""
+    return f"voice-{number}"
+
+
+def voice_label(number: int) -> str:
+    return f"Voice {number}"
+
+
+def member_owner_id(user_id: uuid.UUID, discord_id: str | None) -> str:
+    """The ``track_owner_id`` a named member's lines carry (#1541).
+
+    Their verified Discord id when they have one, so erasure and a person's
+    rename find a room recording's lines the way they find a Discord
+    recording's. A member with no Discord account has none to give, so it is
+    ``room:<user id>``: unique to them, and matched by the label fallback those
+    two features already have.
+    """
+    return discord_id or f"room:{user_id}"
+
+
+async def resolve_member_identities(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    user_ids: list[uuid.UUID],
+    session_id: uuid.UUID | None = None,
+) -> dict[uuid.UUID, SpeakerIdentity]:
+    """The transcript identity of each of *user_ids*, members of the campaign.
+
+    The same labels a Discord recording gives them (#1541): ``GM`` for a GM, the
+    character for a player with one, the player and their main character when
+    they run several, the account's name otherwise; unique within the session.
+    A user who is not a member of the campaign has no entry.
+    """
+    if not user_ids:
+        return {}
+    from app.models.user import User
+
+    unique = list(dict.fromkeys(user_ids))
+    members = {
+        m.user_id: m
+        for m in (
+            await db.execute(
+                select(CampaignMember).where(
+                    CampaignMember.campaign_id == campaign_id,
+                    CampaignMember.user_id.in_(unique),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    }
+    unique = [u for u in unique if u in members]
+    if not unique:
+        return {}
+    users = {
+        u.id: u
+        for u in (await db.execute(select(User).where(User.id.in_(unique))))
+        .scalars()
+        .all()
+    }
+    discord_ids: dict[uuid.UUID, str] = {}
+    for link in (
+        (
+            await db.execute(
+                select(PlatformLink).where(
+                    PlatformLink.platform == PlatformType.discord,
+                    PlatformLink.user_id.in_(unique),
+                    PlatformLink.verified_at.is_not(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    ):
+        discord_ids.setdefault(link.user_id, link.platform_user_id)
+
+    overrides: dict[uuid.UUID, str] = {}
+    if session_id is not None:
+        from app.services import campaign_character_service
+
+        overrides = {
+            uid: character.name
+            for uid, character in (
+                await campaign_character_service.session_overrides(db, session_id)
+            ).items()
+        }
+
+    def characters_for(member: CampaignMember) -> tuple[str, ...]:
+        names = list(member.character_names)
+        pinned = overrides.get(member.user_id)
+        if pinned and pinned in names:
+            names.remove(pinned)
+            names.insert(0, pinned)
+        return tuple(names)
+
+    owner_of = {uid: member_owner_id(uid, discord_ids.get(uid)) for uid in unique}
+    preferred: list[tuple[str, str]] = []
+    detail: dict[uuid.UUID, tuple[str, tuple[str, ...], str]] = {}
+    for uid in unique:
+        member = members[uid]
+        user = users.get(uid)
+        display = (
+            (user.display_name_override or user.display_name or "").strip()
+            if user
+            else ""
+        ) or "Someone"
+        characters = characters_for(member)
+        if member.role == MemberRole.gm:
+            role, label = "gm", GM_LABEL
+            characters = ()
+        elif len(characters) == 1:
+            role, label = "player", characters[0]
+        elif len(characters) > 1:
+            role, label = "player", f"{display} ({characters[0]})"
+        else:
+            role, label = "player", display
+        detail[uid] = (role, characters, display)
+        preferred.append((owner_of[uid], label))
+    labels = _disambiguate(preferred)
+
+    out: dict[uuid.UUID, SpeakerIdentity] = {}
+    for uid in unique:
+        role, characters, display = detail[uid]
+        out[uid] = SpeakerIdentity(
+            owner_id=owner_of[uid],
+            label=labels[owner_of[uid]],
+            role=role,
+            display_name=display,
+            character_name=characters[0] if characters else None,
+            characters=characters,
+        )
+    return out
+
+
+def guest_identity() -> SpeakerIdentity:
+    """Someone at the table who is not a member of the campaign (#1541)."""
+    return SpeakerIdentity(
+        owner_id=GUEST_OWNER_ID,
+        label=GUEST_LABEL,
+        role="unknown",
+        display_name=GUEST_LABEL,
+    )
+
+
+def voice_identity(number: int, *, several: bool = False) -> SpeakerIdentity:
+    """A voice nobody has named, or one the GM said is several people (#1541)."""
+    return SpeakerIdentity(
+        owner_id=voice_owner_id(number),
+        label=voice_label(number),
+        role="several" if several else "voice",
+        display_name=voice_label(number),
+    )
+
+
 def format_legend(identities: list[SpeakerIdentity]) -> str:
     """Render the speaker legend for the summarisation prompt.
 
@@ -361,6 +527,17 @@ def format_legend(identities: list[SpeakerIdentity]) -> str:
     for ident in sorted(identities, key=lambda i: (not i.is_gm, i.label)):
         if ident.is_gm:
             lines.append(f"- {ident.label} — the game master (narration and all NPCs)")
+        elif ident.role == "voice":
+            lines.append(
+                f"- {ident.label} — a voice at the table nobody has named. "
+                'Call them "someone", never by a name or a character'
+            )
+        elif ident.role == "several":
+            lines.append(
+                f"- {ident.label} — more than one person speaking into one "
+                'microphone. Call them "someone at the table", and do not '
+                "attribute an action to a single person"
+            )
         elif ident.plays_several:
             others = ", ".join(ident.characters[1:])
             lines.append(

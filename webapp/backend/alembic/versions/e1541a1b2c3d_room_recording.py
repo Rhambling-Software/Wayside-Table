@@ -97,6 +97,7 @@ def upgrade() -> None:
             may_be_several BOOLEAN NOT NULL DEFAULT false,
             clips JSONB NOT NULL,
             assignment TEXT,
+            removed_lines JSONB,
             user_id UUID REFERENCES users(id) ON DELETE SET NULL,
             CONSTRAINT uq_session_voices_number UNIQUE (session_id, number),
             CONSTRAINT ck_session_voices_assignment CHECK (

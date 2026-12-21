@@ -93,6 +93,9 @@ class SessionVoice(Base):
     )
     clips: Mapped[list] = mapped_column(JSONB, nullable=False)
     assignment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The lines of a voice named ``noise``, put aside rather than lost, so
+    # naming it again brings them back (#1541).
+    removed_lines: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
