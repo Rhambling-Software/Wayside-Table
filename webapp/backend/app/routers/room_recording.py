@@ -510,6 +510,19 @@ async def name_line(
             raise HTTPException(
                 status_code=422, detail="Choose a member of this campaign."
             )
+        # The same gate naming a whole voice has: an erased member's name never
+        # goes back onto a line of this session.
+        erased = {
+            str(n.get("member_user_id"))
+            for n in (session.erasure_notes or [])
+            if isinstance(n, dict) and n.get("member_user_id")
+        }
+        if str(body.user_id) in erased:
+            raise HTTPException(
+                status_code=409,
+                detail="That member was erased from this session, so Quest Board "
+                "can't name a line as them.",
+            )
         idents = await resolve_member_identities(
             db, session.campaign_id, [body.user_id], session_id=session.id
         )

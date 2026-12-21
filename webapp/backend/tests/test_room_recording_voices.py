@@ -288,6 +288,25 @@ async def test_a_line_of_a_several_voice_can_be_named_on_its_own(
     assert bad.status_code == 409
 
 
+async def test_a_line_cant_be_named_as_an_erased_member(
+    gm_client, named_session, player_user, db, queued
+):
+    await gm_client.post(
+        f"{voices_url(named_session)}/write-summary",
+        json={"voices": [{"number": 4, "assignment": "several"}]},
+    )
+    named_session.audio_processing_status = AudioProcessingStatus.ready
+    named_session.erasure_notes = [{"member_user_id": str(player_user.id)}]
+    await db.flush()
+    r = await gm_client.patch(
+        f"/api/sessions/{named_session.id}/transcript-segments/4",
+        json={"assignment": "member", "user_id": str(player_user.id)},
+    )
+    assert r.status_code == 409
+    assert "erased" in r.json()["detail"]
+    assert (await lines(db, named_session))[4][0] == "Voice 4"
+
+
 async def test_a_clip_is_cut_from_the_joined_wav(gm_client, named_session, audio_root):
     joined = rr.joined_path(named_session.id)
     joined.parent.mkdir(parents=True)

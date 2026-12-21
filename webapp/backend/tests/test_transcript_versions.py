@@ -450,6 +450,21 @@ async def test_retention_removes_the_versions_with_the_transcript(engine):
             db.add(session)
             await db.flush()
             await transcript_versions.record(db, session, source="pipeline")
+            # A room recording's voice holds the same words in its clips and
+            # set-aside lines (#1541), so it goes with the transcript too.
+            from app.models.room_recording import SessionVoice
+
+            db.add(
+                SessionVoice(
+                    session_id=session.id,
+                    number=1,
+                    label="SPEAKER_00",
+                    seconds=1.0,
+                    turns=1,
+                    clips=[{"start": 1.0, "end": 2.0, "text": "the bard sang."}],
+                    removed_lines=[{"start": 3.0, "end": 4.0, "text": "a set-aside line"}],
+                )
+            )
             await db.commit()
             session_id = session.id
 
@@ -465,6 +480,12 @@ async def test_retention_removes_the_versions_with_the_transcript(engine):
                 .where(SessionTranscriptVersion.session_id == session_id)
             )
             assert left == 0
+            voices = await db.scalar(
+                select(func.count())
+                .select_from(SessionVoice)
+                .where(SessionVoice.session_id == session_id)
+            )
+            assert voices == 0
     finally:
         if campaign is not None:
             await _cleanup(campaign.id, user.id)
