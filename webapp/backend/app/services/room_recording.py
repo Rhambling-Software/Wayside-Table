@@ -759,6 +759,11 @@ async def scrub_voices(
         ):
             voice.clips = []
             changed = True
+        # "Voice 2 was them" is itself about the member: the name goes too.
+        if voice.user_id == member_user_id:
+            voice.assignment = None
+            voice.user_id = None
+            changed = True
     return changed
 
 

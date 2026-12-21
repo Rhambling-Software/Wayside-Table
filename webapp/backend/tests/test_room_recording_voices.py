@@ -525,3 +525,32 @@ async def test_the_session_says_where_its_recording_came_from(
     )
     body = (await gm_client.get(f"/api/sessions/{named_session.id}")).json()
     assert body["voices_named_at"] is not None
+
+
+async def test_erasure_takes_the_members_name_off_their_voice(
+    gm_client, named_session, player_user, db, queued, campaign_with_player
+):
+    await _linked(db, player_user)
+    await gm_client.post(
+        f"{voices_url(named_session)}/write-summary",
+        json={
+            "voices": [
+                {"number": 2, "assignment": "member", "user_id": str(player_user.id)}
+            ]
+        },
+    )
+    await run_member_erasure(db, campaign_with_player.id, player_user.id)
+    got = (await gm_client.get(voices_url(named_session))).json()
+    voice2 = next(v for v in got["voices"] if v["number"] == 2)
+    assert voice2["assignment"] is None and voice2["user_id"] is None
+
+
+async def test_voices_and_clips_are_held_back_while_the_transcript_is_in_the_bin(
+    gm_client, named_session, db
+):
+    named_session.transcript_trashed_at = datetime.now(timezone.utc)
+    await db.flush()
+    assert (await gm_client.get(voices_url(named_session))).status_code == 409
+    assert (
+        await gm_client.get(f"{voices_url(named_session)}/1/clips/0")
+    ).status_code == 404

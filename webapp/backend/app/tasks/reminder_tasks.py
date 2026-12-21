@@ -5612,10 +5612,19 @@ async def _enforce_retention_async() -> None:
             await _transcript_versions.delete_all(db, session.id)
             # A room recording's voices hold words too (#1541): their clips'
             # text and the lines a "noise" voice put aside.
-            from app.models.room_recording import SessionVoice as _SessionVoice
+            from app.models.room_recording import (
+                RoomRecordingPart as _RoomRecordingPart,
+                SessionVoice as _SessionVoice,
+            )
 
             await db.execute(
                 delete(_SessionVoice).where(_SessionVoice.session_id == session.id)
+            )
+            # And the parts' rows: a file's own name can be personal.
+            await db.execute(
+                delete(_RoomRecordingPart).where(
+                    _RoomRecordingPart.session_id == session.id
+                )
             )
             result = await db.execute(
                 delete(LoreExtractCache).where(

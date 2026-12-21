@@ -277,6 +277,24 @@ async def close_part(
     return rr.part_out(part)
 
 
+async def _lock(db: AsyncSession, session: Session) -> None:
+    """Hold the session row for this request and read it fresh, so two
+    finishes (or two "Write the summary"s) can't both pass the state checks
+    and both queue a run."""
+    await db.execute(
+        select(Session.id).where(Session.id == session.id).with_for_update()
+    )
+    await db.refresh(session)
+
+
+def _refuse_discord_recording(session: Session) -> None:
+    """A Discord recording (``recording_source`` discord, or NULL from before
+    #1541 with audio on disk) is not this endpoint's to take over or clear:
+    clearing it would orphan real people's WAVs from retention."""
+    if session.recording_source != "room" and session.audio_file_path:
+        raise rr.conflict("This session already has a Discord recording.")
+
+
 @router.post(
     "/sessions/{session_id}/room-recording/finish",
     status_code=status.HTTP_202_ACCEPTED,
@@ -286,12 +304,14 @@ async def finish_recording(
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
+    await _lock(db, session)
     if session.audio_processing_status not in (None, AudioProcessingStatus.failed):
         raise rr.conflict("This session's recording has already been sent.")
     if session.transcript_updated_at is not None:
         raise rr.conflict("This session already has a transcript.")
     if session.recording_source not in (None, "room"):
         raise rr.conflict("This session already has a Discord recording.")
+    _refuse_discord_recording(session)
     parts = await rr.list_parts(db, session.id)
     now = datetime.now(timezone.utc)
     for part in parts:
@@ -337,6 +357,7 @@ async def discard_recording(
         raise rr.conflict("This session's recording has already been sent.")
     if session.transcript_updated_at is not None:
         raise rr.conflict("This session already has a transcript.")
+    _refuse_discord_recording(session)
     await rr.clear_recording(db, session)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -372,6 +393,10 @@ async def get_voices(
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
+    # The clips quote the transcript: while it's in the bin, nobody reads
+    # it (#680), so its voices are held back too.
+    if session.transcript_trashed_at is not None:
+        raise rr.conflict("The transcript is in the bin, so its voices can't be shown.")
     return await _voices_out(db, session)
 
 
@@ -398,6 +423,7 @@ async def write_summary(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
+    await _lock(db, session)
     voices = await rr.list_voices(db, session.id)
     _require_nameable(session, voices)
     previous = await rr.save_assignments(db, session, voices, body.voices)
@@ -437,6 +463,8 @@ async def get_clip(
         status_code=404,
         detail="The audio for this session is gone, so Quest Board can't play the clip.",
     )
+    if session.transcript_trashed_at is not None:
+        raise gone
     if session.audio_processing_status in (
         AudioProcessingStatus.trashed,
         AudioProcessingStatus.approved,

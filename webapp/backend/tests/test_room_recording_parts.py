@@ -266,3 +266,35 @@ async def test_discard_removes_an_unfinished_recording(
     assert r.status_code == 204
     assert not (audio_root / str(mic_session.id) / "room").exists()
     assert (await gm_client.get(base(mic_session))).json()["parts"] == []
+
+
+async def test_a_failed_discord_recording_cant_be_discarded_or_taken_over(
+    gm_client, mic_session, db, queued, audio_root
+):
+    """Its WAVs are only found by retention through ``audio_file_path``:
+    clearing it here would leave real people's audio on disk for good."""
+    folder = audio_root / str(mic_session.id)
+    folder.mkdir(parents=True)
+    (folder / "111.wav").write_bytes(b"RIFF")
+    mic_session.recording_source = None  # a Discord-era row
+    mic_session.audio_file_path = str(folder)
+    mic_session.audio_processing_status = AudioProcessingStatus.failed
+    await db.flush()
+
+    r = await gm_client.delete(base(mic_session))
+    assert r.status_code == 409 and "Discord" in r.json()["detail"]
+    r = await gm_client.post(f"{base(mic_session)}/finish", json={"end_session": False})
+    assert r.status_code == 409
+    await db.refresh(mic_session)
+    assert mic_session.audio_file_path == str(folder)
+    assert (folder / "111.wav").exists()
+    queued.assert_not_awaited()
+
+
+def test_a_room_recording_cant_be_processed_again_through_the_discord_path():
+    from app.services import reprocess_service
+
+    s = Session(title="x", recording_source="room")
+    s.audio_processing_status = AudioProcessingStatus.ready
+    s.audio_file_path = "/tmp/questboard-audio/x"
+    assert reprocess_service.refusal(s) == reprocess_service.ROOM

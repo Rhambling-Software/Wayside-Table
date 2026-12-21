@@ -37,6 +37,10 @@ DELETED = "The recording has been deleted, so it can't be processed again."
 IN_BIN = "The recording is in the bin. Take it out of the bin to process it again."
 PROCESSING = "This recording is already being processed."
 APPROVED = "This session is approved. Withdraw the approval to process it again."
+ROOM = (
+    "A recording from one microphone can't be processed again. "
+    "Name its voices again to write a new summary."
+)
 TRANSCRIPT_IN_BIN = (
     "The transcript is in the bin. Take it out of the bin to process the "
     "recording again."
@@ -55,6 +59,8 @@ def refusal(session: Session) -> str | None:
     the disk; the route also checks that the files are there.
     """
     state = session.audio_processing_status
+    if getattr(session, "recording_source", None) == "room":
+        return ROOM
     if state == AudioProcessingStatus.approved:
         return DELETED
     if state == AudioProcessingStatus.trashed or session.audio_trashed_at:
