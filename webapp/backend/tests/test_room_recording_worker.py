@@ -333,17 +333,27 @@ async def test_a_failure_after_the_segment_writes_leaves_no_segments_or_voices(
     boom.assert_awaited()  # it got as far as the writes
 
     segments = (
-        await db.execute(
-            select(TranscriptSegment).where(
-                TranscriptSegment.session_id == finished_session.id
+        (
+            await db.execute(
+                select(TranscriptSegment).where(
+                    TranscriptSegment.session_id == finished_session.id
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     voices = (
-        await db.execute(
-            select(SessionVoice).where(SessionVoice.session_id == finished_session.id)
+        (
+            await db.execute(
+                select(SessionVoice).where(
+                    SessionVoice.session_id == finished_session.id
+                )
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert segments == [] and voices == []
     session = await db.get(Session, finished_session.id)
     assert session.audio_processing_status == AudioProcessingStatus.failed
