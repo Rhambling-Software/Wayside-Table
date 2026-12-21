@@ -11,14 +11,19 @@ several providers can satisfy.
 against a response list — that is the shape of bug #342 fixed, and the contract
 is built so it cannot come back.
 
-**A provider has no say in who was speaking.** :class:`TranscriptionResult`
-carries no speaker field at all. Not "the speaker field is ignored" — there is
-nowhere to put one. Quest Board knows speaker identity from Discord track
-ownership, which is a genuine structural advantage over diarization: overlapping
-speech arrives already separated onto clean per-speaker tracks. An adapter that
-wanted to relabel a track has no channel through which to do it, which is how
-"no adapter can influence speaker attribution" becomes a property of the types
-rather than a rule someone has to remember.
+**A provider has no say in who was speaking.** A transcription of a Discord
+track carries no speaker: Quest Board knows speaker identity from Discord track
+ownership, which is a genuine structural advantage over diarization, since
+overlapping speech arrives already separated onto clean per-speaker tracks. An
+adapter that wanted to relabel a track has no channel through which to do it:
+``speaker`` is ``None`` on every word and segment unless the caller asked for
+diarization.
+
+**The one exception is a room recording (#1541).** One microphone, no tracks:
+the caller passes ``diarize=True`` to the bundled server, which then separates
+the voices itself, and ``Word.speaker`` / ``Segment.speaker`` /
+``TranscriptionResult.speakers`` are filled. Without ``diarize`` they stay empty
+however many speakers the server sends.
 
 **Words are the normalisation target.** Word-level timestamps are the only
 representation that serves segment rendering, beat evidence citations, and any
@@ -65,6 +70,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import re
 import time
@@ -98,6 +104,11 @@ _TRANSCRIBE_TIMEOUT = 600.0
 # seconds is not a slow server, it is an absent one — and the answer to an
 # absent one is the pessimistic declaration below, not a stalled pipeline.
 _HEALTH_TIMEOUT = 5.0
+
+# The least a diarized request may wait (#1541): a 3-hour file takes about ten
+# minutes on the bundled server, and the ordinary per-track deadline is set for
+# short tracks.
+_DIARIZE_TIMEOUT = 3600.0
 
 # How long a probe's answer is trusted. Long enough that a session's hundreds of
 # VAD spans cost one ``/health`` between them; short enough that an operator who
@@ -172,19 +183,25 @@ class Word:
     end: float
     confidence: float | None = None
     interpolated: bool = False
+    #: The server's speaker for this word, **only** on a diarized request
+    #: (#1541). ``None`` everywhere else: a Discord track's identity comes from
+    #: the ``Track`` that was submitted (#342), never from the server.
+    speaker: str | None = None
 
 
 @dataclass(frozen=True)
 class Segment:
     """A run of words. Derived from :attr:`TranscriptionResult.words`.
 
-    Carries no speaker. See the module docstring.
+    Carries no speaker unless the request asked for diarization (#1541); see
+    the module docstring and :attr:`Word.speaker`.
     """
 
     start: float
     end: float
     text: str
     words: tuple[Word, ...] = ()
+    speaker: str | None = None
 
 
 @dataclass(frozen=True)
@@ -200,6 +217,9 @@ class TranscriptionResult:
     segments: tuple[Segment, ...]
     language: str | None = None
     degraded: tuple[str, ...] = ()
+    #: The server's per-speaker statistics for a diarized request (#1541):
+    #: ``({"speaker", "seconds", "turns", "spread"}, ...)``. Empty otherwise.
+    speakers: tuple[dict, ...] = ()
 
     @property
     def text(self) -> str:
@@ -257,6 +277,9 @@ class AsrCapabilities:
     #: than a number somebody invented. #356's scheduler is the consumer: it
     #: pre-throttles on the first kind and reacts to 429 on the second.
     enforces_own_rate_limit: bool = False
+    #: True when the server separates voices on request (``diarize=true``,
+    #: ``/health`` ``capabilities.diarization``, ASR API v3; #1541).
+    diarization: bool = False
 
     @property
     def needs_chunking(self) -> bool:
@@ -486,6 +509,8 @@ def _interpolate_span(
 
 def parse_aligned_segments(
     segments: list[dict],
+    *,
+    diarize: bool = False,
 ) -> tuple[tuple[Word, ...], tuple[Segment, ...]]:
     """Read the #352 server's per-word spans, interpolating only what it could not.
 
@@ -575,6 +600,26 @@ def parse_aligned_segments(
             continue
         last_end = max(last_end, seg_words[-1].end)
 
+        seg_speaker: str | None = None
+        if diarize:
+            # Only a diarized request carries speakers (#1541). Each word takes
+            # its own where the counts line up, else the segment's.
+            seg_speaker = str(seg["speaker"]) if seg.get("speaker") else None
+            if len(entries) == len(seg_words):
+                seg_words = [
+                    dataclasses.replace(
+                        w,
+                        speaker=str(raw["speaker"])
+                        if raw.get("speaker")
+                        else seg_speaker,
+                    )
+                    for w, (_, raw) in zip(seg_words, entries)
+                ]
+            else:
+                seg_words = [
+                    dataclasses.replace(w, speaker=seg_speaker) for w in seg_words
+                ]
+
         out_words.extend(seg_words)
         out_segments.append(
             Segment(
@@ -582,10 +627,37 @@ def parse_aligned_segments(
                 end=max(seg_end, seg_words[-1].end),
                 text=text,
                 words=tuple(seg_words),
+                speaker=seg_speaker,
             )
         )
 
     return tuple(out_words), tuple(out_segments)
+
+
+def _parse_speakers(raw: object) -> tuple[dict, ...]:
+    """The server's ``speakers`` list, kept to the fields Quest Board reads."""
+    out: list[dict] = []
+    if not isinstance(raw, list):
+        return ()
+    for item in raw:
+        if not isinstance(item, dict) or not item.get("speaker"):
+            continue
+
+        def _num(key: str, item: dict = item) -> float | None:
+            try:
+                return float(item[key])
+            except (KeyError, TypeError, ValueError):
+                return None
+
+        out.append(
+            {
+                "speaker": str(item["speaker"]),
+                "seconds": _num("seconds") or 0.0,
+                "turns": int(_num("turns") or 0),
+                "spread": _num("spread"),
+            }
+        )
+    return tuple(out)
 
 
 def degradation_codes(words: tuple[Word, ...] | list[Word]) -> tuple[str, ...]:
@@ -910,6 +982,8 @@ def _local_whisper_capabilities(payload: dict | None) -> AsrCapabilities:
         max_bytes=None,
         concurrency_limit=concurrency,
         async_completion=False,
+        # ASR API v3 (iac-repo #1271); an older server does not say it, so False.
+        diarization=declared.get("diarization") is True,
     )
 
 
@@ -1006,6 +1080,7 @@ async def transcribe_to_completion(
     vocabulary: tuple[str, ...] = (),
     poll_interval: float = 2.0,
     max_polls: int = 900,
+    diarize: bool = False,
 ) -> TranscriptionResult:
     """Submit and poll until done. The convenience path for synchronous callers.
 
@@ -1015,11 +1090,15 @@ async def transcribe_to_completion(
     forever — one of the eleven stuck states v4.1.0 closed, and not one worth
     reintroducing here.
     """
+    # ``diarize`` is passed only when asked for, so an adapter that has no such
+    # parameter is called exactly as before (#1541).
+    extra = {"diarize": True} if diarize else {}
     job = await provider.submit(
         track_id=track_id,
         audio_path=audio_path,
         language=language,
         vocabulary=vocabulary,
+        **extra,
     )
     if job.result is not None:
         return job.result
@@ -1106,6 +1185,7 @@ class LocalWhisperProvider:
         audio_path: Path,
         language: str | None = None,
         vocabulary: tuple[str, ...] = (),
+        diarize: bool = False,
     ) -> AsrJob:
         # Before anything is opened or read: a limit this adapter declared is a
         # promise to the caller that oversized input fails here, cheaply, and
@@ -1130,7 +1210,15 @@ class LocalWhisperProvider:
         # discarded on the way back (#342). The track id is sent so the value is
         # at least traceable in the server's own logs, not because we will read
         # it: identity comes from the caller's Track, never from here.
-        form = {"speaker": track_id}
+        # A diarized request (#1541) never sends ``speaker``: the server is to
+        # find the voices itself, and a named speaker would pin the whole file
+        # to one of them.
+        form = {"diarize": "true"} if diarize else {"speaker": track_id}
+        if diarize and not capabilities.diarization:
+            raise ProviderError(
+                "The transcription server can't separate voices.",
+                provider=capabilities.name,
+            )
         if language:
             form["language"] = language
         # One field, chosen by the resolved style (#577), joined the same way
@@ -1151,7 +1239,15 @@ class LocalWhisperProvider:
             capabilities.vocabulary.value,
         )
 
-        async with httpx.AsyncClient(timeout=_transcribe_timeout()) as client:
+        # A room recording is one long file, not many short tracks: a 3-hour
+        # one takes about 10 minutes to diarize, so the deadline is the longer
+        # of the deployment's and an hour (#1541).
+        timeout = (
+            max(_transcribe_timeout(), _DIARIZE_TIMEOUT)
+            if diarize
+            else _transcribe_timeout()
+        )
+        async with httpx.AsyncClient(timeout=timeout) as client:
             with audio_path.open("rb") as fh:
                 resp = await client.post(
                     url,
@@ -1194,7 +1290,7 @@ class LocalWhisperProvider:
         ]
 
         if capabilities.word_timestamps:
-            words, segments = parse_aligned_segments(raw)
+            words, segments = parse_aligned_segments(raw, diarize=diarize)
             degraded = degradation_codes(words)
         else:
             # Byte for byte what a pre-#352 deployment has always produced: no
@@ -1225,6 +1321,7 @@ class LocalWhisperProvider:
             segments=segments,
             language=str(detected) if detected else None,
             degraded=degraded,
+            speakers=_parse_speakers(data.get("speakers")) if diarize else (),
         )
         log.info(
             "ASR complete: provider=%s track_id=%r segments=%d words=%d",

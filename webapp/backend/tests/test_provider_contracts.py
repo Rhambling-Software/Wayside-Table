@@ -60,19 +60,18 @@ _SCHEMA = {
 # ── Structural guarantees ────────────────────────────────────────────────────
 
 
-def test_transcription_result_has_nowhere_to_put_a_speaker():
-    """The strongest form of "no adapter can influence speaker attribution".
+def test_transcription_result_has_nowhere_to_put_a_track_speaker():
+    """The result has no ``speaker`` of its own: a track's identity is the caller's.
 
-    Not "the speaker field is ignored" — there is no field. If someone adds one
-    to make an adapter's life easier, this fails and they have to read #342.
+    Since #1541 a *diarized* request fills ``Segment.speaker``, ``Word.speaker``
+    and ``TranscriptionResult.speakers``, and nothing else does. If someone adds
+    a result-level ``speaker`` to make an adapter's life easier, this fails and
+    they have to read #342.
     """
     fields = {f.name for f in dataclasses.fields(TranscriptionResult)}
     assert "speaker" not in fields
     assert "speaker_label" not in fields
     assert "diarization" not in fields
-
-    for cls in (Word, Segment):
-        assert "speaker" not in {f.name for f in dataclasses.fields(cls)}
 
 
 def test_segments_carry_no_speaker_even_from_a_server_that_sends_one():
@@ -80,8 +79,8 @@ def test_segments_carry_no_speaker_even_from_a_server_that_sends_one():
         [{"start": 0.0, "end": 1.0, "text": "hello there", "speaker": "SPEAKER_00"}]
     )
     assert segments[0].text == "hello there"
-    assert not hasattr(segments[0], "speaker")
-    assert all(not hasattr(w, "speaker") for w in words)
+    assert segments[0].speaker is None
+    assert all(w.speaker is None for w in words)
 
 
 # ── Word normalisation ───────────────────────────────────────────────────────

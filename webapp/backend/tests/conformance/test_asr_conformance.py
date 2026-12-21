@@ -127,23 +127,27 @@ async def test_results_are_associated_by_id_and_not_by_order(
     assert second_result.track_id == "track-beta"
 
 
-async def test_the_result_carries_no_speaker_anywhere(asr_case, monkeypatch, audio):
+async def test_an_ordinary_result_carries_no_speaker_anywhere(
+    asr_case, monkeypatch, audio
+):
     """Even when the backend sends one — the bundled server does.
 
     The fake echoes ``speaker`` on every segment precisely so this is a test of
-    *dropping* it rather than of never having been offered it.
+    *dropping* it rather than of never having been offered it. Only a diarized
+    request (#1541) keeps a speaker, and this one is not.
     """
     result, _, _ = await _transcribe(asr_case, monkeypatch, audio)
 
     for cls in (TranscriptionResult, Segment, Word):
         fields = {f.name for f in dataclasses.fields(cls)}
-        assert not fields & {"speaker", "speaker_label", "diarization"}
+        assert not fields & {"speaker_label", "diarization"}
 
     assert not hasattr(result, "speaker")
+    assert result.speakers == ()
     for segment in result.segments:
-        assert not hasattr(segment, "speaker")
+        assert segment.speaker is None
     for word in result.words:
-        assert not hasattr(word, "speaker")
+        assert word.speaker is None
 
 
 # ── Words ─────────────────────────────────────────────────────────────────────
