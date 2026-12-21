@@ -1,0 +1,43 @@
+/* Recording the room (#1541; lane 4 `roommic`): the level, and the progress of what is being sent. */
+.recp .lvl {
+  display: inline-flex;
+  gap: 2px;
+  align-items: flex-end;
+  height: 1rem;
+}
+.recp .lvl__b {
+  width: 5px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--rule);
+}
+.recp .lvl__b--on {
+  background: var(--good, var(--accent));
+}
+.recp .lvl__b--hot {
+  background: var(--warn);
+}
+.recp .prog {
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--rule);
+  overflow: hidden;
+}
+.recp .prog > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.recp .recp__src {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+/* 44 px targets on a phone. */
+@media (max-width: 640px) {
+  .recp .btn,
+  .recp .choice {
+    min-height: 44px;
+  }
+}

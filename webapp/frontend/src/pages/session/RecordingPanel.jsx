@@ -27,8 +27,9 @@
  * GM-only, because every endpoint behind it is.
  */
 
-import { useEffect, useState } from "react";
-import { Banner, Button, Chip, Icon, PersonDisc, Toggle } from "../../ui/index.js";
+import { useEffect, useRef, useState } from "react";
+import { Banner, Button, Choices, Chip, Icon, PersonDisc, Toggle } from "../../ui/index.js";
+import { closeRoomPart, finishRoomRecording } from "../../api/roomRecording.js";
 import { fetchCampaign } from "../../api/campaigns.js";
 import { useSeconds } from "../../shell/usePoll.js";
 import {
@@ -44,6 +45,10 @@ import {
   useWhenPassed,
 } from "./recording.js";
 import { RecWord } from "./RecWord.jsx";
+import { FilePart, MicPart, Sent, useRoomStatus } from "./RoomRecording.jsx";
+import { ACCEPT, leftOpen } from "./roomRecording.js";
+import { useFileUpload } from "./useFileUpload.js";
+import { useRoomRecorder } from "./useRoomRecorder.js";
 import "./RecordingPanel.css";
 
 /** The campaign, for its Discord server and its start window; a failure is "not known". */
@@ -68,6 +73,30 @@ function LastReading({ at }) {
   return <>Showing the last reading, from {minutesAgo(at, now * 1000)}.</>;
 }
 
+/** Where to record from (#1541, IS-015): Discord, this device's microphone, or a file. */
+function sourceOptions(noDiscord) {
+  return [
+    {
+      value: "discord",
+      title: "Discord voice",
+      description: noDiscord
+        ? "No Discord server is set up for this campaign."
+        : "The bot joins your voice channel and keeps each speaker apart.",
+      disabled: noDiscord,
+    },
+    {
+      value: "mic",
+      title: "This device’s microphone",
+      description: "One microphone for the room. Voices are told apart afterwards, and you name them in the review.",
+    },
+    {
+      value: "file",
+      title: "A recording you already have",
+      description: "Upload a file recorded somewhere else. It can be an .mp3, .m4a or .wav.",
+    },
+  ];
+}
+
 export default function RecordingPanel({ session, onChanged, routed }) {
   const sessionId = session.id;
   const campaign = useCampaign(session.campaign_id);
@@ -75,6 +104,16 @@ export default function RecordingPanel({ session, onChanged, routed }) {
   const actions = useRecordingActions(sessionId, { onChanged });
   // On by default (SE-040): the usual stop is the end of the evening.
   const [end, setEnd] = useState(true);
+
+  // Recording the room (#1541): this device's microphone, or a file.
+  const { room, refresh } = useRoomStatus(sessionId);
+  const mic = useRoomRecorder(sessionId, { onChanged, onSettled: refresh });
+  const file = useFileUpload(sessionId, { onChanged, onSettled: refresh });
+  const [chosen, setChosen] = useState(null);
+  const [ending, setEnding] = useState(false);
+  const [endProblem, setEndProblem] = useState(null);
+  const picker = useRef(null);
+  const resuming = useRef(null);
 
   const opens = opensAt(session, campaign);
   useWhenPassed(opens);
@@ -84,8 +123,106 @@ export default function RecordingPanel({ session, onChanged, routed }) {
   const nobody = rec.isLive && rec.speakers.length === 0 && rec.waiting.length === 0;
   const worst = rec.lagging.reduce((m, s) => Math.max(m, rec.elapsed - s.track_seconds), 0);
 
+  const left = leftOpen(room, session);
+  const roomBusy = mic.active || file.active || mic.status === "starting";
+  const source =
+    mic.active || mic.status === "starting" || mic.status === "blocked"
+      ? "mic"
+      : file.status !== "idle"
+        ? "file"
+        : left
+          ? left.last.kind
+          : (chosen ?? (noDiscord ? "mic" : "discord"));
+  const sent =
+    mic.status === "done" ||
+    (session.recording_source === "room" && !roomBusy && file.status === "idle" && !left);
+  const showChooser =
+    !rec.isLive && !rec.other && !sent && !roomBusy && !left && file.status === "idle" && mic.status !== "blocked";
+
+  const endHere = async () => {
+    setEnding(true);
+    setEndProblem(null);
+    try {
+      if (left?.open) await closeRoomPart(sessionId, left.last.seq);
+      await finishRoomRecording(sessionId, { endSession: end });
+      await onChanged?.();
+      refresh();
+    } catch (e) {
+      setEndProblem(e?.message || "Try again.");
+    } finally {
+      setEnding(false);
+    }
+  };
+
+  const chooseFile = (ev) => {
+    const f = ev.target.files?.[0];
+    const existing = resuming.current;
+    resuming.current = null;
+    ev.target.value = "";
+    if (f) file.choose(f, existing);
+  };
+  const openPicker = (existing = null) => {
+    resuming.current = existing;
+    picker.current?.click();
+  };
+
+  const chooser = showChooser && (
+    <Choices
+      className="recp__src"
+      legend="Record from"
+      name="record-from"
+      options={sourceOptions(noDiscord)}
+      value={source}
+      onChange={setChosen}
+    />
+  );
+
+  if (!rec.isLive && source !== "discord") {
+    return (
+      <div className="recp">
+        {chooser}
+        {sent ? (
+          <Sent />
+        ) : source === "mic" ? (
+          <MicPart mic={mic} left={left?.last.kind === "mic" ? left : null} end={end} ending={ending} onEndHere={endHere} />
+        ) : (
+          <FilePart
+            file={file}
+            left={left?.last.kind === "file" ? left : null}
+            onChoose={() => openPicker()}
+            onResumeOld={() => openPicker(left?.last)}
+          />
+        )}
+        {endProblem && (
+          <Banner kind="warn" title="Quest Board couldn’t end the recording">
+            {endProblem}
+          </Banner>
+        )}
+        <input
+          ref={picker}
+          type="file"
+          accept={ACCEPT}
+          hidden
+          tabIndex={-1}
+          aria-label="Choose a recording"
+          onChange={chooseFile}
+        />
+        {source === "mic" && !sent && (
+          <Toggle
+            className="recp__end-toggle"
+            label="End the session when I stop"
+            hint="Marks it played and starts the transcript."
+            checked={end}
+            onChange={setEnd}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="recp">
+      {chooser}
       <div className="recp__head">
         <RecWord rec={rec} />
         <span className="grow" />
@@ -156,12 +293,6 @@ export default function RecordingPanel({ session, onChanged, routed }) {
       {rec.known && !rec.isLive && !blocked && !actions.problem && (
         <p className="form__hint recp__line">
           <Icon name="warning" /> Join a voice channel in Discord first; the bot follows you in.
-        </p>
-      )}
-
-      {noDiscord && !rec.isLive && (
-        <p className="form__hint recp__line">
-          <Icon name="warning" /> <b>No Discord server is set up for this campaign.</b> The bot records only in a Discord server.
         </p>
       )}
 

@@ -25,7 +25,7 @@ import {
   THE_SUMMARY,
   WHO_WAS_THERE,
 } from "../../vocabulary.js";
-import { firstName, whichDay } from "./read.js";
+import { firstName, waitingForVoices, whichDay } from "./read.js";
 import { dayOfYear } from "./sessionText.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -59,6 +59,8 @@ export const reviewSections = () => [
 export function approvalPlace(session) {
   if (session.content_approved_at) return null;
   if (session.audio_processing_status === "processing") return null;
+  // Nothing to approve until the voices are named and the summary written (#1541).
+  if (waitingForVoices(session)) return null;
   if (session.audio_processing_status === "ready") return "recording";
   return (session.summary ?? "").trim() ? "summary" : null;
 }
@@ -339,7 +341,7 @@ export function transcriptLines(text) {
     });
 }
 
-const stampSeconds = (stamp) => {
+export const stampSeconds = (stamp) => {
   const m = /^(\d{1,2}):(\d{2}):(\d{2})$/.exec(String(stamp ?? "").trim());
   return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
 };

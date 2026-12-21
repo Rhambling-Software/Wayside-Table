@@ -1,0 +1,278 @@
+/**
+ * Recording the room, as the recording panel draws it (#1541, D392; lane 4,
+ * `?only=roommic`: `micPanel` and `filePanel`).
+ *
+ * The head (the state in a word, the one button) and the body under it for the
+ * two sources that are not Discord. What each state says is `roomRecording.js`;
+ * what happens is `useRoomRecorder` and `useFileUpload`.
+ */
+
+import { useEffect, useState } from "react";
+import { Banner, Button, Icon } from "../../ui/index.js";
+import { hms } from "../../shell/usePoll.js";
+import { fetchRoomRecording } from "../../api/roomRecording.js";
+import { megabytes, minutesWords, sentLine, stoppedAt, uploadLine, waitingLine } from "./roomRecording.js";
+import "./RoomRecording.css";
+
+/** What Quest Board holds of this session's room recording; read again on `refresh`. A failure is "nothing". */
+export function useRoomStatus(sessionId, on = true) {
+  const [got, setGot] = useState({ id: null, room: null });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!on || !sessionId) return undefined;
+    let gone = false;
+    fetchRoomRecording(sessionId)
+      .then((room) => !gone && setGot({ id: sessionId, room }))
+      .catch(() => !gone && setGot({ id: sessionId, room: null }));
+    return () => {
+      gone = true;
+    };
+  }, [sessionId, on, tick]);
+  return { room: got.id === sessionId ? got.room : null, refresh: () => setTick((n) => n + 1) };
+}
+
+export function Level({ level }) {
+  return (
+    <span className="lvl" role="img" aria-label="Microphone level">
+      {Array.from({ length: 12 }, (_, i) => (
+        <span key={i} className={`lvl__b${i < level ? " lvl__b--on" : ""}${i >= 10 && i < level ? " lvl__b--hot" : ""}`} />
+      ))}
+    </span>
+  );
+}
+
+export function Progress({ value, label }) {
+  const pct = Math.max(0, Math.min(100, Math.round(value * 100)));
+  return (
+    <div className="prog" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+      <span style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+const Word = ({ live, spin, children }) =>
+  live ? (
+    <span className="rec">
+      <span className="recdot recdot--live" aria-hidden="true" />
+      {children}
+    </span>
+  ) : (
+    <span className="rec rec--idle">
+      {spin ? <span className="spin" aria-hidden="true" /> : <span className="recdot" aria-hidden="true" />}
+      {spin ? " " : null}
+      {children}
+    </span>
+  );
+
+/** The recording that has been sent, until the transcript is back (also what a refreshed page reads). */
+export function Sent({ name }) {
+  return (
+    <Banner kind="quiet" title={name ? `${name} is uploaded` : "The recording is sent"}>
+      Quest Board is telling the voices apart; you’ll name them on the session page when it’s done.
+    </Banner>
+  );
+}
+
+/** The microphone's states: recording, offline, sending, stopped, blocked, idle. */
+export function MicPart({ mic, left, end, busyEnding, onEndHere, ending }) {
+  const stopped = left && !mic.active && mic.status !== "done" ? left : null;
+  const live = mic.status === "recording";
+  const sending = mic.status === "stopping";
+
+  let head;
+  let act = null;
+  if (live) {
+    head = (
+      <>
+        <Word live>Recording</Word>
+        <span className="clock">{hms(mic.elapsed * 1000)}</span>
+      </>
+    );
+    act = (
+      <Button className="btn--stop" onClick={() => mic.stop({ end })}>
+        <Icon name="record" /> Stop recording
+      </Button>
+    );
+  } else if (sending) {
+    head = <Word spin>Sending the end of the recording</Word>;
+  } else {
+    head = <Word>Not recording</Word>;
+    act = (
+      <Button variant="primary" busy={mic.status === "starting"} onClick={mic.start}>
+        <Icon name="record" /> {stopped ? "Record the rest" : "Start recording"}
+      </Button>
+    );
+  }
+
+  const left_s = Math.max(0, mic.elapsed - mic.sentSeconds);
+  return (
+    <>
+      <div className="recp__head">
+        {head}
+        <span className="grow" />
+        {act}
+      </div>
+
+      {mic.status === "blocked" && (
+        <Banner kind="warn" title="The browser blocked the microphone">
+          Allow the microphone for this site in the browser’s settings, then start recording.
+        </Banner>
+      )}
+
+      {mic.problem && (
+        <Banner
+          kind="warn"
+          title={mic.problem.title}
+          actions={
+            sending ? (
+              <Button size="sm" onClick={mic.retry}>
+                Try again
+              </Button>
+            ) : undefined
+          }
+        >
+          {mic.problem.text}
+        </Banner>
+      )}
+
+      {live && mic.offline && (
+        <Banner kind="warn" title="Quest Board can’t reach the server">
+          This device keeps recording and sends the rest when the connection is back.
+        </Banner>
+      )}
+
+      {live && (
+        <>
+          <div className="row-wrap">
+            <Level level={mic.level} />
+            <span className="form__hint">
+              {mic.quiet ? (
+                <>
+                  <Icon name="warning" /> Very quiet. Put this device in the middle of the table.
+                </>
+              ) : (
+                "This device’s microphone"
+              )}
+            </span>
+          </div>
+          <p className="form__hint recp__line">
+            <span className={`dot dot--${mic.offline ? "maybe" : "yes"}`} aria-hidden="true" />
+            {mic.offline
+              ? waitingLine(mic.sentSeconds, mic.elapsed)
+              : `${mic.sentSeconds > 0 ? `${sentLine(mic.sentSeconds)} ` : ""}Keep this page open; Quest Board keeps the screen on while it records.`}
+          </p>
+        </>
+      )}
+
+      {sending && (
+        <>
+          {mic.progress != null && <Progress value={mic.progress} label="Sending the recording" />}
+          <p className="form__hint recp__line">
+            {left_s >= 1 ? `${minutesWords(left_s)} left to send. ` : ""}Keep this page open until it’s done.
+          </p>
+        </>
+      )}
+
+      {stopped && !live && !sending && (
+        <>
+          <Banner kind="warn" title={`The recording on this device stopped at ${stoppedAt(stopped.seconds)}`}>
+            The page was closed or the device went to sleep. Everything up to {stoppedAt(stopped.seconds)} is saved.
+          </Banner>
+          <p className="form__hint recp__line">Record the rest adds to the same recording.</p>
+          <div className="row-wrap">
+            <Button variant="ghost" busy={ending} onClick={onEndHere}>
+              End the recording here
+            </Button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+/** A file's states: choosing, sending, stopped, refused, uploaded. */
+export function FilePart({ file, left, onChoose, onResumeOld }) {
+  const old = left && !file.active && file.status !== "done" ? left : null;
+  const name = file.name ?? old?.last.filename ?? "the file";
+  const wrong = file.status === "wrong";
+
+  let word = "Not recording";
+  if (file.status === "sending" || file.status === "paused" || old) word = "Uploading a recording";
+  if (file.status === "done") word = "Uploaded";
+  const choose = (
+    <Button variant="primary" busy={file.status === "sending" && file.sent === 0 && !file.size} onClick={onChoose}>
+      <Icon name="add" /> Choose a file…
+    </Button>
+  );
+  const showChoose = file.status === "idle" && !old;
+
+  const at = file.status === "paused" ? file.sent : (old?.last.bytes_received ?? 0);
+  return (
+    <>
+      <div className="recp__head">
+        <Word>{word}</Word>
+        <span className="grow" />
+        {showChoose && choose}
+      </div>
+
+      {file.problem && file.status !== "wrong" && (
+        <Banner kind="warn" title={file.problem.title}>
+          {file.problem.text}
+        </Banner>
+      )}
+
+      {wrong && (
+        <Banner
+          kind="warn"
+          title={file.problem?.title ?? "Quest Board can’t use this file"}
+          actions={
+            <Button size="sm" onClick={onChoose}>
+              Choose a file
+            </Button>
+          }
+        >
+          {file.problem?.text}
+        </Banner>
+      )}
+
+      {file.status === "sending" && file.size > 0 && (
+        <>
+          <p className="recp__line">
+            <b>{file.name}</b> <span className="faint">· {uploadLine(file.sent, file.size, file.bytesPerSecond)}</span>
+          </p>
+          <Progress value={file.sent / file.size} label={`Uploading ${file.name}`} />
+          <div className="row-wrap">
+            <Button variant="ghost" onClick={file.cancel}>
+              Cancel upload
+            </Button>
+          </div>
+        </>
+      )}
+
+      {(file.status === "paused" || old) && (
+        <>
+          <Banner
+            kind="warn"
+            title={`The upload stopped at ${megabytes(at)}`}
+            actions={
+              <Button size="sm" onClick={file.status === "paused" ? file.resume : onResumeOld}>
+                Resume upload
+              </Button>
+            }
+          >
+            {file.status === "paused"
+              ? `Quest Board lost the connection. Resume upload continues from ${megabytes(at)}.`
+              : `Choose ${name} again and Resume upload continues from ${megabytes(at)}.`}
+          </Banner>
+          <div className="row-wrap">
+            <Button variant="ghost" onClick={file.cancel}>
+              Cancel upload
+            </Button>
+          </div>
+        </>
+      )}
+
+      {file.status === "done" && <Sent name={file.name} />}
+    </>
+  );
+}

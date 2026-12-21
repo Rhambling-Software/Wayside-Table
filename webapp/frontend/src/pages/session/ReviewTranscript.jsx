@@ -18,6 +18,8 @@ import { useEffect, useRef, useState } from "react";
 import { Banner, Button, FormActions, Textarea, jumpTo, useAsync } from "../../ui/index.js";
 import { updateSession } from "../../api/sessions.js";
 import { lineAt, memberFor, transcriptLines } from "./review.js";
+import { useSeveralLines } from "./useSeveralLines.js";
+import { fromValue, memberLabel, toValue } from "./voices.js";
 
 export const FIRST_LINES = 50;
 
@@ -26,8 +28,10 @@ export const FIRST_LINES = 50;
  * every line when the one wanted is past the first fifty, and puts focus on
  * it. `n` changes on every ask, so asking for the same line twice goes twice.
  */
-export default function ReviewTranscript({ session, members, canEdit, draft, setDraft, jump, onSaved }) {
+export default function ReviewTranscript({ session, members, canEdit, canName = false, draft, setDraft, jump, onSaved }) {
   const text = session.transcript ?? "";
+  // Lines of a voice named "More than one person" are named one by one (#1541).
+  const pick = useSeveralLines(session, { on: canName, onNamed: onSaved });
   const lines = transcriptLines(text);
   const [all, setAll] = useState(false);
   const list = useRef(null);
@@ -134,9 +138,15 @@ export default function ReviewTranscript({ session, members, canEdit, draft, set
           </>
         ) : (
           <>
-            <ol className="tx" ref={list}>
+            {pick.problem && (
+              <Banner kind="warn" className="sess-rev__failed" title="Quest Board couldn’t save that name">
+                {pick.problem}
+              </Banner>
+            )}
+            <ol className={`tx${pick.several ? " tx--pick" : ""}`} ref={list}>
               {shown.map((line, i) => {
                 const who = line.who ? memberFor(line.who, members) : null;
+                const seg = pick.several ? pick.segmentFor(line) : null;
                 return (
                   <li
                     key={i}
@@ -145,11 +155,29 @@ export default function ReviewTranscript({ session, members, canEdit, draft, set
                   >
                     <span className="tx__t">{line.t}</span>
                     <span className="tx__who">
-                      {line.who}
-                      {who?.pronouns && (
+                      {seg ? (
+                        <select
+                          className="field field--inline"
+                          aria-label={`Who said this at ${line.t}?`}
+                          value={toValue(seg)}
+                          onChange={(e) => pick.name(seg, fromValue(e.target.value))}
+                        >
+                          <option value="">Voice {seg.voice}</option>
+                          {members.map((m) => (
+                            <option key={m.user_id} value={`member:${m.user_id}`}>
+                              {memberLabel(m)}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
                         <>
-                          {" "}
-                          <span className="faint">{who.pronouns}</span>
+                          {line.who}
+                          {who?.pronouns && (
+                            <>
+                              {" "}
+                              <span className="faint">{who.pronouns}</span>
+                            </>
+                          )}
                         </>
                       )}
                     </span>

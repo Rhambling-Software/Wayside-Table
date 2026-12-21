@@ -28,6 +28,7 @@
  */
 
 import { SUGGESTED_WIKI_UPDATES } from "../../vocabulary.js";
+import { waitingForVoices } from "./read.js";
 import { dayOfYear } from "./sessionText.js";
 
 /**
@@ -78,6 +79,9 @@ function summaryRow(session) {
       note: sentence(session.audio_processing_error) || "Quest Board couldn’t transcribe it.",
       todo: true,
     };
+  }
+  if (waitingForVoices(session)) {
+    return { ...row, pill: "waiting", note: "Waiting for you to name the voices", todo: true };
   }
   if (summary || status === "ready") {
     return { ...row, pill: "waiting", note: "Ready for you to look over", todo: true };

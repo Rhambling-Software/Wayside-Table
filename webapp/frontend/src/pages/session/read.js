@@ -147,6 +147,16 @@ export function queuedWords(wait) {
   return where;
 }
 
+/**
+ * A room recording (#1541) that has been transcribed into voices and is
+ * waiting for the GM to name them: no summary until they do.
+ */
+export const waitingForVoices = (session) =>
+  session.recording_source === "room" &&
+  session.audio_processing_status === "ready" &&
+  !session.voices_named_at &&
+  !(session.summary ?? "").trim();
+
 /** A sentence that ends as one, whatever the server's text ended with. */
 const sentence = (text) => {
   const t = String(text ?? "").trim();
@@ -238,6 +248,20 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
       icon: "warning",
       title: "Quest Board couldn’t transcribe it. The recording is in the trash",
       body: `It’s ${until}, and it’s the only copy of what was said. An admin can restore it before then.`,
+    };
+  }
+
+  // A recording from one microphone (#1541): the summary waits for the voices
+  // to be named (D394). A player is told nothing of it, as today.
+  if (isGm && waitingForVoices(session)) {
+    return {
+      key: "naming",
+      look: "processing",
+      icon: "edit",
+      title: `Waiting for ${gmName} to name the voices`,
+      body: `${
+        session.transcript_updated_at ? `Transcribed ${lateWhen(session.transcript_updated_at, now)}. ` : ""
+      }Quest Board writes the summary once the voices are named.`,
     };
   }
 

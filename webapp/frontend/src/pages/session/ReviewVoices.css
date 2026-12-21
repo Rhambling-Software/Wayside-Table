@@ -1,0 +1,98 @@
+/* Naming the voices (#1541; lane 3 `voices`). One voice per card; the clips stack on a phone. */
+.qb-sess .voices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin-top: var(--sp-3);
+  min-width: 0;
+}
+.qb-sess .voices__h,
+.qb-sess .voices__lead,
+.qb-sess .voices__ask {
+  margin: 0;
+}
+.qb-sess .vc__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+}
+.qb-sess .vc {
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  padding: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  background: var(--paper-raised);
+  min-width: 0;
+}
+.qb-sess .vc--mixed {
+  border-color: var(--warn);
+}
+.qb-sess .vc__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.qb-sess .vc__clips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.qb-sess .vc__clips li {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: var(--sp-2);
+  align-items: center;
+  font-size: var(--step--1);
+}
+.qb-sess .vc__t {
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+.qb-sess .vc__said {
+  overflow-wrap: anywhere;
+}
+.qb-sess .vc__line {
+  margin: 0;
+}
+.qb-sess .vc__pick {
+  width: 100%;
+  min-height: 44px;
+}
+@media (max-width: 640px) {
+  .qb-sess .vc__clips li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .qb-sess .vc__said {
+    grid-column: 1 / -1;
+  }
+  .qb-sess .vc__clips .btn {
+    min-height: 44px;
+  }
+}
+
+/* A mixed voice's lines, named in the transcript. */
+.qb-sess .tx--pick .tx__line {
+  grid-template-columns: 5rem 13rem minmax(0, 1fr);
+  align-items: center;
+}
+.qb-sess .tx--pick .field--inline {
+  width: 100%;
+  min-height: 44px;
+}
+@container app (max-width: 640px) {
+  .qb-sess .tx--pick .tx__line {
+    grid-template-columns: 4.5rem minmax(0, 1fr);
+  }
+  .qb-sess .tx--pick .tx__who {
+    grid-column: 2;
+  }
+}

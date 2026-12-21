@@ -164,6 +164,26 @@ Then `session.transcript` is rebuilt from the segments with
   moved into one function that both tasks call, so the two paths cannot drift.
   Identities for a room recording come from the named voices.
 
+## What the frontend needs besides (added by the frontend, #1541)
+
+- **`SessionResponse`** carries `recording_source` (`discord`/`room`/null) and
+  `voices_named_at` (ISO time or null). The review shows the naming panel only
+  for `recording_source = room`, and waits for the voices while the session has
+  `audio_processing_status = ready`, no `voices_named_at` and no summary.
+- **`GET /api/sessions/{id}/transcript-segments?voice=N`** (GM): the lines of
+  Voice N, in order, answered as `{segments: [{seq, start, text, assignment,
+  user_id}]}`, `start` in seconds on the recording's clock. The transcript's
+  text has no segment numbers, so the frontend matches a line to a segment by
+  its time (`floor(start)` against the line's `[H:MM:SS]`). It includes lines
+  already named, so a line can be named again. Needed only for a voice assigned
+  `several`.
+- **`PATCH …/transcript-segments/{seq}`** with `assignment: null` puts a line back
+  to "Voice N".
+- Clips are numbered from 0 (`…/clips/0`, `…/clips/1`).
+- Mic parts are sent with the content type's base (`audio/webm`, `audio/mp4`),
+  and `seconds` on each `PUT` is the part's own elapsed time, from 0 (a "Record
+  the rest" part starts again at 0; `total_seconds` is the sum).
+
 ## The session page
 
 `transcriptState` gains **`naming`**: a GM sees "Waiting for {GM} to name the

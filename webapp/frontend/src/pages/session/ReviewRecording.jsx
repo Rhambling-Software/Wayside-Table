@@ -34,6 +34,7 @@ import { slotDay } from "./sessionText.js";
 import ErasureNotes from "./ErasureNotes.jsx";
 import TranscriptState from "./TranscriptState.jsx";
 import ReviewSpeakers from "./ReviewSpeakers.jsx";
+import ReviewVoices from "./ReviewVoices.jsx";
 import ReviewTranscript from "./ReviewTranscript.jsx";
 import TranscriptVersions from "./TranscriptVersions.jsx";
 import { transcriptState } from "./read.js";
@@ -286,11 +287,13 @@ export default function ReviewRecording({
       )}
 
       <TranscriptBin session={session} restore={restore} />
+      <ReviewVoices session={session} members={members} onChanged={onChanged} />
       <ReviewSpeakers read={speakers} members={members} />
       <ReviewTranscript
         session={session}
         members={members}
         canEdit={!approved}
+        canName={!approved}
         draft={transcriptDraft}
         setDraft={setTranscriptDraft}
         jump={jump}
