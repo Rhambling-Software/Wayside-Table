@@ -18,7 +18,7 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.foundry.text import clean_text
+from app.services.foundry_play import plain
 from app.models.campaign_character import CampaignCharacter
 from app.models.session import Session, SessionStatus
 from app.models.session_fight import FIGHT_FOUNDRY, FIGHT_QUEST_BOARD, SessionFight
@@ -73,11 +73,7 @@ def clean_entry(raw: Any) -> dict | None:
     """One entry from a request, or None when it is not one."""
     if not isinstance(raw, dict):
         return None
-    name = (
-        clean_text(raw["name"]).strip()[:NAME_MAX]
-        if isinstance(raw.get("name"), str)
-        else ""
-    )
+    name = plain(raw.get("name"), NAME_MAX)
     if not name:
         return None
     entry_id = raw.get("id")
@@ -310,7 +306,7 @@ def validate_combat(data: Any) -> dict | None:
         name = raw.get("name")
         if not isinstance(cid, str) or not cid or len(cid) > FOUNDRY_ID_MAX:
             return None
-        name = clean_text(name).strip()[:NAME_MAX] if isinstance(name, str) else ""
+        name = plain(name, NAME_MAX)
         combatants.append(
             {
                 "id": cid,

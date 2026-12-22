@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.models.session import SessionStatus
 from app.models.session_fight import SessionFight
-from tests.foundry.conftest import make_world, until
+from tests.foundry.conftest import until
 from tests.foundry.test_clock_handouts import make_session, wait_for
 from tests.foundry.test_members import pair
 
@@ -61,7 +61,6 @@ async def _fight_is(env, session, check):
 async def test_the_holders_combat_is_applied_then_ended(
     env, db, pf2e_campaign, gm_user
 ):
-    await make_world(db, pf2e_campaign, gm_user)
     session = await make_session(db, pf2e_campaign, gm_user)
     await db.commit()
     _task, ws, _ = await pair(env, pf2e_campaign, gm_user)
@@ -100,7 +99,6 @@ async def test_the_holders_combat_is_applied_then_ended(
 async def test_a_combat_from_a_non_holder_or_a_bad_frame_changes_nothing(
     env, db, pf2e_campaign, gm_user, other_gm
 ):
-    await make_world(db, pf2e_campaign, gm_user)
     session = await make_session(db, pf2e_campaign, gm_user)
     await db.commit()
     _t1, ws1, _ = await pair(env, pf2e_campaign, gm_user)
@@ -120,7 +118,6 @@ async def test_a_combat_from_a_non_holder_or_a_bad_frame_changes_nothing(
 async def test_a_combat_with_no_session_being_played_is_not_stored(
     env, db, pf2e_campaign, gm_user
 ):
-    await make_world(db, pf2e_campaign, gm_user)
     session = await make_session(
         db, pf2e_campaign, gm_user, status=SessionStatus.confirmed
     )
