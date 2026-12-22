@@ -105,6 +105,7 @@ export const TableCard = forwardRef(function TableCard(
     onMove,
     onResize,
     onRemove,
+    onPrint,
     onStartGesture,
     onSaveNotes,
     onPlaceKey,
@@ -290,6 +291,11 @@ export const TableCard = forwardRef(function TableCard(
               <MenuItem onSelect={() => onMove(card)}>Move card</MenuItem>
               <MenuItem onSelect={() => onResize(card)}>Resize card</MenuItem>
             </MenuGroup>
+            {card.player_text && !card.revealed && onPrint && (
+              <MenuGroup last>
+                <MenuItem onSelect={() => onPrint(card)}>Print</MenuItem>
+              </MenuGroup>
+            )}
             <MenuGroup last>
               <MenuItem className="menu__danger" onSelect={() => onRemove(card)}>
                 Take it off the shelf

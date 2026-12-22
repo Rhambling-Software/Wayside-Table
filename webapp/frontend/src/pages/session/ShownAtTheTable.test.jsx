@@ -50,3 +50,34 @@ it("opens what the table was shown, and closes again", async () => {
   await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
+
+describe("printing (#1554)", () => {
+  beforeEach(() => {
+    vi.spyOn(window, "open").mockImplementation(() => null);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("prints one handout from its window", async () => {
+    render(<ShownAtTheTable reveals={REVEALS} />);
+    await userEvent.click(screen.getByRole("button", { name: "Open The Tidewatch wren-and-key" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Print" }));
+    expect(window.open).toHaveBeenCalledWith("/sessions/s-13/print?reveal=r-2", "_blank", "noopener");
+  });
+
+  it("asks before printing all of tonight's, when there are 2 or more", async () => {
+    render(<ShownAtTheTable reveals={REVEALS} />);
+    await userEvent.click(screen.getByRole("button", { name: "Print tonight’s handouts" }));
+    const dialog = screen.getByRole("dialog", { name: "Print tonight’s handouts?" });
+    expect(dialog).toHaveTextContent(
+      "2 handouts, one per page: The ledger's coastal map and The Tidewatch wren-and-key. Only what the players were shown is printed.",
+    );
+    expect(window.open).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Print 2 handouts" }));
+    expect(window.open).toHaveBeenCalledWith("/sessions/s-13/print", "_blank", "noopener");
+  });
+
+  it("offers no print-all for a single handout", () => {
+    render(<ShownAtTheTable reveals={[REVEALS[0]]} />);
+    expect(screen.queryByRole("button", { name: "Print tonight’s handouts" })).not.toBeInTheDocument();
+  });
+});

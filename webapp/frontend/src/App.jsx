@@ -217,6 +217,8 @@ const ArticleTalk = lazy(() => import("./pages/discussions/ArticleTalk.jsx"));
 // Table mode (lane 5, #731): one address, a GM's face and the players' face
 // (D111), in a frame of its own rather than the Book's.
 const TableMode = lazy(() => import("./pages/table/TableMode.jsx"));
+// Printing handouts (#1554): signed in, no chrome, its own chunk.
+const PrintHandouts = lazy(() => import("./pages/print/PrintHandouts.jsx"));
 // The design system's reference page (build plan §3.5): every component in
 // every state. Its own chunk; open to anyone in the dev build, administrators
 // only in production (`DesignAccess` shows anyone else the not-found page).
@@ -389,6 +391,14 @@ export const routes = createRoutesFromElements(
         draws its own bar, skip link and focus on arrival (#780). A GM of the
         campaign gets the board; anyone else, or `?view=players`, the
         players' face. */}
+    <Route
+      path="/sessions/:id/print"
+      element={
+        <AuthGuard>
+          <PrintHandouts />
+        </AuthGuard>
+      }
+    />
     <Route
       path="/sessions/:id/table"
       element={
