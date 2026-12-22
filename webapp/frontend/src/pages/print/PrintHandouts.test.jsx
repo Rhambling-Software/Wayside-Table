@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import PrintHandouts from "./PrintHandouts.jsx";
 import { fetchPrintHandouts } from "../../api/handouts.js";
@@ -37,7 +37,7 @@ it("draws a page per handout with the foot line and prints once", async () => {
   expect(screen.getByText("Stat block")).toBeInTheDocument();
   expect(screen.getAllByText("The Amberwake Accord · Session 14")).toHaveLength(2);
   expect(fetchPrintHandouts).toHaveBeenCalledWith("s1", { reveal: ["r1", "r2"], card: null });
-  expect(window.print).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(window.print).toHaveBeenCalledTimes(1));
 });
 
 it("passes a card through", async () => {
