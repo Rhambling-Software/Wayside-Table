@@ -1,0 +1,1 @@
+- **[webapp] A GM can confirm any proposed time (#1567).** Beside Confirm, **Confirm another time** lists the other times with their points, and which are ahead, so a GM can pick between tied times, or a time behind for a reason the votes don't show.

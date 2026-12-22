@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Banner, Busy, Button, Icon, Section, useAsync } from "../../ui/index.js";
+import { Banner, Busy, Button, Icon, Menu, MenuGroup, MenuItem, Section, useAsync } from "../../ui/index.js";
 import {
   addTimeslot,
   deleteVote,
@@ -348,6 +348,14 @@ export default function VoteView({
               ) : (
                 <Button why="No time is ahead yet.">Confirm a time</Button>
               ))}
+            {vote.slots.length > 1 && (
+              <ConfirmOther
+                slots={vote.slots.filter((s) => s.id !== leader?.id)}
+                scores={vote.scores}
+                ahead={vote.ahead}
+                onConfirm={(slot) => manage.confirm(slot)}
+              />
+            )}
             <span className="sess__manageat">
               <ManageMenu groups={manage.groups} />
             </span>
@@ -396,5 +404,38 @@ export default function VoteView({
         />
       )}
     </>
+  );
+}
+
+/**
+ * Confirm another time (#1567): any proposed time, not only the one ahead.
+ * Confirm names the earliest time ahead; a tie, or a time the GM prefers for
+ * a reason the points don't show, is picked here. Each says its points, and
+ * which are ahead, so the choice is made with the count in view.
+ */
+function ConfirmOther({ slots, scores, ahead, onConfirm }) {
+  const [open, setOpen] = useState(false);
+  const points = (n) => `${n} ${n === 1 ? "point" : "points"}`;
+  return (
+    <Menu
+      open={open}
+      onOpen={() => setOpen(true)}
+      onClose={() => setOpen(false)}
+      label="Confirm another time"
+      trigger={({ ref, props }) => (
+        <Button ref={ref} variant="ghost" {...props}>
+          Confirm another time <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+        </Button>
+      )}
+    >
+      <MenuGroup>
+        {slots.map((s) => (
+          <MenuItem key={s.id} onSelect={() => onConfirm(s)}>
+            {slotDay(s.proposed_time)} · {points(scores.get(s.id) ?? 0)}
+            {ahead.has(s.id) ? " · ahead" : ""}
+          </MenuItem>
+        ))}
+      </MenuGroup>
+    </Menu>
   );
 }

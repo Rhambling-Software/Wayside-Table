@@ -249,6 +249,20 @@ describe("the GM's slate", () => {
     await waitFor(() => expect(sessionsApi.removeTimeslot).toHaveBeenCalledTimes(2));
   });
 
+  it("confirms any other time from Confirm another time, each with its points (#1567)", async () => {
+    asGm();
+    sessionsApi.confirmSession.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Confirm another time" }));
+    const items = await screen.findAllByRole("menuitem");
+    expect(items).toHaveLength(SLOTS.length - 1);
+    items.forEach((item) => expect(item).toHaveTextContent(/\d+ points?/));
+    await userEvent.click(items[items.length - 1]);
+    await waitFor(() => expect(sessionsApi.confirmSession).toHaveBeenCalledTimes(1));
+    const [, slotId] = sessionsApi.confirmSession.mock.calls[0];
+    expect(SLOTS.map((s) => s.id)).toContain(slotId);
+  });
+
   it("keeps Confirm to itself while nothing is ahead, and says why", async () => {
     asGm();
     sessionsApi.fetchVotes.mockResolvedValue([]);
