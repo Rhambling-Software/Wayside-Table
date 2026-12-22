@@ -500,6 +500,8 @@ async def voice_lines(
     """
     if session.recording_source != "room":
         raise rr.conflict("This session's lines can't be named one by one.")
+    if session.transcript_trashed_at is not None:
+        raise rr.conflict("The transcript is in the bin, so its lines can't be shown.")
     from app.services.speaker_service import GUEST_OWNER_ID, voice_owner_id
 
     rows = (

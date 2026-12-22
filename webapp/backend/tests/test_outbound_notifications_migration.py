@@ -90,6 +90,7 @@ def test_the_check_is_the_union_and_the_models_list():
         "handout_shown",
         "level_waiting",
         "campaign_invitation",  # ``a125c0b1e5e1`` (#125)
+        "voices_to_name",  # ``e1541a1b2c3d`` (#1541)
     }
     assert tuple(
         k for k in in_force if k not in module.CARRIED_KINDS or k in NOTIFICATION_KINDS

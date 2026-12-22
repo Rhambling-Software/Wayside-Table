@@ -364,7 +364,14 @@ def test_the_notification_checks_are_the_union_and_the_models_lists():
         return module
 
     templates = load("a125c0b1e5e1")
-    assert values(templates.KINDS_SQL) == NOTIFICATION_KINDS
+    # Widened again since by ``e1541a1b2c3d`` (#1541), whose list is the
+    # model's now; this one is the model's without its kind.
+    room = load("e1541a1b2c3d")
+    assert values(room.KINDS_SQL) == NOTIFICATION_KINDS
+    assert values(room.KINDS_SQL_BEFORE) == values(templates.KINDS_SQL)
+    assert values(templates.KINDS_SQL) == tuple(
+        k for k in NOTIFICATION_KINDS if k != "voices_to_name"
+    )
     assert values(templates.SUBJECT_TYPES_SQL) == SUBJECT_TYPES
     assert values(templates.KINDS_SQL_BEFORE) == values(load("c1007a1b2c3d").KINDS_SQL)
     assert values(templates.SUBJECT_TYPES_SQL_BEFORE) == values(

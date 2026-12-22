@@ -136,6 +136,9 @@ SEGMENT_USES = {
     ("routers/room_recording.py", "name_line"): (
         "a writer: names one line; refused while the transcript is in the bin"
     ),
+    ("routers/room_recording.py", "voice_lines"): (
+        "GM-only; refused while the transcript is in the bin"
+    ),
     ("routers/search.py", "_spoken"): (
         "joined to Session, filtered on transcript_trashed_at IS NULL"
     ),

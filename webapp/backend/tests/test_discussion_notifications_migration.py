@@ -81,6 +81,8 @@ def test_the_lists_are_the_models():
         "level_waiting",
         # And ``a125c0b1e5e1`` (#125).
         "campaign_invitation",
+        # And ``e1541a1b2c3d`` (#1541).
+        "voices_to_name",
     }
     assert _values(module.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later

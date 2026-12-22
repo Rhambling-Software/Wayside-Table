@@ -96,6 +96,8 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
         and k != "level_waiting"
         # And again (``a125c0b1e5e1``, ``campaign_invitation``, #125).
         and k != "campaign_invitation"
+        # And again (``e1541a1b2c3d``, ``voices_to_name``, #1541).
+        and k != "voices_to_name"
     )
     assert _values(later.KINDS_SQL_BEFORE) == _values(module.KINDS_SQL)
     assert "server_ownership_offer" in NOTIFICATION_KINDS
