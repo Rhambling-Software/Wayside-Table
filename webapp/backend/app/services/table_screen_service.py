@@ -27,10 +27,11 @@ ENDED_GRACE = timedelta(hours=12)
 #: A screen never paired whose code lapsed this long ago is deleted.
 UNPAIRED_KEEP = timedelta(days=1)
 TOUCH_EVERY = timedelta(minutes=1)
-# A backstop under the per-address rate limit: however addresses are counted,
-# no more than this many screens can wait to be paired from the last hour.
+# A backstop under the per-address rate limit (30 an hour, so at most about 60
+# with two workers counting apart): no more than this many screens can wait to
+# be paired from the last hour, which takes many addresses to reach, not one.
 # A real table makes one or two (#1552 security review).
-MAX_UNPAIRED_PER_HOUR = 500
+MAX_UNPAIRED_PER_HOUR = 5000
 
 WRONG_CODE = (
     "Quest Board can't find a screen showing that code. Check the code on the screen."

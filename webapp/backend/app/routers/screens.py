@@ -55,7 +55,9 @@ def _out(screen: TableScreen) -> ScreenOut:
 
 
 @router.post("/screens", response_model=ScreenCreated, status_code=201)
-@limiter.limit("10/minute")
+# Per address: 10 a minute, and 30 an hour, so one client stays far below the
+# whole-server backstop in table_screen_service (#1552 security review).
+@limiter.limit("10/minute;30/hour")
 async def create_screen(
     request: Request,
     db: AsyncSession = Depends(get_db, scope="function"),
