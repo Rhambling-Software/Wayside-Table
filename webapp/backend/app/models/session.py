@@ -541,6 +541,11 @@ class Session(Base):
     voices_named_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # When the GM put the table's lines and veils on the shared screen (#1555,
+    # D401). NULL while they are down.
+    screen_lines_shown_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # ── Relationships ──────────────────────────────────────────────────────────
     campaign: Mapped["Campaign"] = relationship(  # noqa: F821
