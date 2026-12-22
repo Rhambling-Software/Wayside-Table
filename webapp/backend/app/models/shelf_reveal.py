@@ -56,7 +56,14 @@ from app.models.audience import AUDIENCE_KINDS, AUDIENCE_TABLE
 # agree on the vocabulary.
 REVEAL_TARGET_DISCORD = "discord"
 REVEAL_TARGET_PLAYERS = "players"
-REVEAL_TARGETS = (REVEAL_TARGET_DISCORD, REVEAL_TARGET_PLAYERS)
+#: The shared screen (#1552): a TV or tablet paired to the session. Offered only
+#: while one is paired.
+REVEAL_TARGET_SCREEN = "screen"
+REVEAL_TARGETS = (
+    REVEAL_TARGET_DISCORD,
+    REVEAL_TARGET_PLAYERS,
+    REVEAL_TARGET_SCREEN,
+)
 #: Recorded in ``targets`` but never chosen by a client, so not in
 #: ``REVEAL_TARGETS`` (#1382, D389): ``foundry`` is a reveal Quest Board also made
 #: a journal of in the world; ``from_foundry`` is one the GM showed in Foundry.

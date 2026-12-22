@@ -140,8 +140,8 @@ class RevealIn(BaseModel):
     where a live showing goes while a session is being played."""
 
     groups: list[str] = Field(max_length=100)
-    targets: list[Literal["players", "discord"]] = Field(
-        default_factory=lambda: ["players"], max_length=2
+    targets: list[Literal["players", "discord", "screen"]] = Field(
+        default_factory=lambda: ["players"], max_length=3
     )
 
 

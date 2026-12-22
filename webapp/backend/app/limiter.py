@@ -1,5 +1,6 @@
 """Shared slowapi rate-limiter instance."""
 
+import hashlib
 from ipaddress import ip_address
 
 from fastapi import Request
@@ -24,6 +25,16 @@ def get_rate_limit_key(request: Request) -> str:
         if original_ip:
             return original_ip
     return client_host
+
+
+def get_user_rate_limit_key(request: Request) -> str:
+    """Per signed-in person: a hash of the session cookie, else the client IP.
+
+    The cookie is hashed so a raw session token is never held as a counter key."""
+    cookie = request.cookies.get("qb_session")
+    if cookie:
+        return "user:" + hashlib.sha256(cookie.encode()).hexdigest()[:32]
+    return get_rate_limit_key(request)
 
 
 limiter = Limiter(key_func=get_rate_limit_key)

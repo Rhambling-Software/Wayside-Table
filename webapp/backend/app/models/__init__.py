@@ -16,6 +16,7 @@ from app.models.room_recording import (  # noqa: F401
     RoomRecordingPart as RoomRecordingPart,
     SessionVoice as SessionVoice,
 )
+from app.models.table_screen import TableScreen as TableScreen  # noqa: F401
 from app.models.timeslot import TimeSlot as TimeSlot  # noqa: F401
 from app.models.vote import Vote as Vote  # noqa: F401
 from app.models.session_note import (

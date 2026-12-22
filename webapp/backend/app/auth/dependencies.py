@@ -20,6 +20,25 @@ logger = logging.getLogger(__name__)
 
 _COOKIE_NAME = "qb_session"
 
+
+async def get_screen(
+    token: str | None = Header(default=None, alias="X-Screen-Token"),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """The shared screen (#1552) the ``X-Screen-Token`` header names, or 401.
+
+    No user is involved: the token's sha256 is looked up among unrevoked
+    screens. The token is never logged."""
+    from app.services import table_screen_service
+
+    screen = await table_screen_service.screen_for_token(db, token) if token else None
+    if screen is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="This screen is not paired any more.",
+        )
+    return screen
+
 # ── Authentication ────────────────────────────────────────────────────────────
 
 
