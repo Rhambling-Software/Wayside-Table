@@ -272,7 +272,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       await dana.page.goto(`/sessions/${session.id}`);
       // "Confirm Thursday": named once the answers are in, and only then —
       // before they load there is no leader and the button says so.
-      const confirm = dana.page.getByRole("button", { name: /^Confirm (?!a time$)/ });
+      const confirm = dana.page.getByRole("button", { name: /^Confirm (?!a time$|another time$)/ });
       await expect(confirm).toBeVisible();
       await settled(dana.page);
       // The GM's view of the same vote, with her own controls on it.
@@ -536,7 +536,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
 
       // ── Dana confirms ────────────────────────────────────────────────────
       await dana.page.goto(`/sessions/${session.id}`);
-      const confirm = dana.page.getByRole("button", { name: /^Confirm (?!a time$)/ });
+      const confirm = dana.page.getByRole("button", { name: /^Confirm (?!a time$|another time$)/ });
       await expect(confirm).toBeVisible();
       await activate(project, confirm);
       await expect(
