@@ -50,6 +50,11 @@ vi.mock("../../api/campaigns.js", () => ({
   fetchCampaignLive: vi.fn(),
   fetchLoreEntry: vi.fn(),
 }));
+vi.mock("../../api/screens.js", () => ({
+  fetchSessionScreens: vi.fn(() => Promise.resolve({ screens: [] })),
+  pairScreen: vi.fn(),
+  unpairScreen: vi.fn(),
+}));
 vi.mock("../../api/scenes.js", () => ({
   fetchScenes: vi.fn(),
   createScene: vi.fn(),

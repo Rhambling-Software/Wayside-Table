@@ -38,6 +38,7 @@ export function TableBar({
   onFind,
   onSweep,
   onKeys,
+  onScreen,
   className,
 }) {
   return (
@@ -62,6 +63,11 @@ export function TableBar({
               <Icon name="members" /> Players’ view <span aria-hidden="true">↗</span>
               <span className="sr-only"> (opens in a new tab)</span>
             </Button>
+            {onScreen && (
+              <Button size="sm" onClick={onScreen}>
+                <Icon name="reveal" /> Show on a screen
+              </Button>
+            )}
             {record}
             <Button size="sm" onClick={onSweep}>
               <Icon name="prep" /> {SWEEP_THE_SHELF}…

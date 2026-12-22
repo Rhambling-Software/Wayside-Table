@@ -179,6 +179,8 @@ const Members = lazy(() => import("./pages/Members.jsx"));
 // Table rules & safety (CAMP-18, #121, lane 7): lines, veils, and the GMs'
 // anonymous queue.
 const TableRules = lazy(() => import("./pages/safety/TableRules.jsx"));
+// The shared screen (#1552, TABLE-3): a TV, no chrome, no sign-in.
+const SharedScreen = lazy(() => import("./pages/screen/SharedScreen.jsx"));
 const PublicAnalytics = lazy(() => import("./pages/PublicAnalytics.jsx"));
 const JoinCampaign = lazy(() => import("./pages/JoinCampaign.jsx"));
 // The two pages an email opens, signed out (D154, D155, lane 10 PR 7b, #736).
@@ -312,6 +314,20 @@ function RouteError() {
  * without touching `window.history`.
  */
 export const routes = createRoutesFromElements(
+  <>
+  {/* The shared screen (#1552): a TV on the table, with no user. It sits
+      beside the root route, not under it, so it has no AuthProvider and
+      nothing asks `/api/me` who is looking, and no 401 can send it to the
+      sign-in page. It brings its own Suspense for the same reason. */}
+  <Route
+    path="/screen"
+    errorElement={<RouteError />}
+    element={
+      <Suspense fallback={null}>
+        <SharedScreen />
+      </Suspense>
+    }
+  />
   <Route element={<RootProviders />} errorElement={<RouteError />}>
     {/* Public */}
     {/* The front door (PUB-11, D62): signed out, `/` is a page about Quest
@@ -546,6 +562,7 @@ export const routes = createRoutesFromElements(
         mistypes reads the same page rather than being silently redirected. */}
     <Route path="*" element={<NotFound />} />
   </Route>
+  </>
 );
 
 // Created once, at module scope, and deliberately not in React state: a data
