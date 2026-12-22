@@ -28,6 +28,7 @@ vi.mock("./pages/Login.jsx", () => ({ default: () => <div>Login</div> }));
 vi.mock("./pages/AuthError.jsx", () => ({ default: () => <div>Auth Error</div> }));
 vi.mock("./pages/Home.jsx", () => ({ default: () => <div>Dashboard</div> }));
 vi.mock("./pages/session/SessionPage.jsx", () => ({ default: () => <div>Session Detail</div> }));
+vi.mock("./pages/screen/SharedScreen.jsx", () => ({ default: () => <div>The shared screen</div> }));
 vi.mock("./pages/Profile.jsx", () => ({ default: () => <div>Profile</div> }));
 // One page that can be made to throw, for the error-element check below.
 // Admin's index (lane 9 page 4a) rather than the legacy `pages/Admin.jsx`,
@@ -93,6 +94,13 @@ function renderAt(path) {
 }
 
 describe("App routes", () => {
+  it("routes /screen to the shared screen, with no sign-in", async () => {
+    const router = renderAt("/screen");
+
+    expect(await screen.findByText("The shared screen")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/screen");
+  });
+
   it("redirects legacy wiki entries URLs to the wiki landing page", async () => {
     renderAt("/campaigns/campaign-1/wiki/entries");
 

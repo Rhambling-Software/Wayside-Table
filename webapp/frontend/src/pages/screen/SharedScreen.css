@@ -1,0 +1,90 @@
+/* TABLE-3 · the shared screen. Always dark, sized like signage: a TV on the
+   table is read from two or three metres, and nobody taps it. Ported from the
+   drawing's `.ss` (shell.css); type follows the screen's own width (cqi), so
+   any TV or tablet fits. */
+.ssp {
+  position: fixed;
+  inset: 0;
+  color-scheme: dark;
+  container-type: inline-size;
+  background: #0b1220;
+  color: #eef3fb;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-family: var(--sans, system-ui, sans-serif);
+}
+.ssp .ss__inner {
+  text-align: center;
+  padding: 6%;
+  display: grid;
+  gap: 0.8em;
+  justify-items: center;
+  max-width: 100%;
+}
+.ssp .ss__brand {
+  font: 600 clamp(0.9rem, 2cqi, 1.4rem) / 1 var(--sans, system-ui, sans-serif);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8db1ea;
+}
+.ssp .ss__lead {
+  margin: 0;
+  font-size: clamp(1rem, 3.4cqi, 2.2rem);
+  color: #b7c6dc;
+}
+.ssp .ss__code {
+  font: 700 clamp(2.4rem, 13cqi, 8rem) / 1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.12em;
+  color: #fff;
+  padding: 0.3em 0.6em;
+  border: 2px solid #34507d;
+  border-radius: 14px;
+}
+.ssp .ss__small {
+  margin: 0;
+  font-size: clamp(0.9rem, 2.4cqi, 1.5rem);
+  color: #8193ad;
+}
+.ssp .ss__where {
+  margin: 0;
+  font-size: clamp(0.85rem, 2cqi, 1.3rem);
+  color: #8193ad;
+}
+.ssp .ss__show {
+  display: grid;
+  gap: 0.8em;
+  justify-items: center;
+}
+.ssp .ss__kind {
+  font: 600 clamp(0.9rem, 2cqi, 1.3rem) / 1 var(--sans, system-ui, sans-serif);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8db1ea;
+}
+.ssp .ss__title {
+  margin: 0;
+  font: 600 clamp(2rem, 8.5cqi, 5.5rem) / 1.1 var(--serif, Georgia, serif);
+  overflow-wrap: anywhere;
+}
+.ssp .ss__line {
+  margin: 0;
+  font: clamp(1.1rem, 4.2cqi, 2.6rem) / 1.4 var(--serif, Georgia, serif);
+  color: #cdd8e8;
+  max-width: 30ch;
+  white-space: pre-line;
+}
+.ssp .ss__lostbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0.9rem 1rem;
+  font-size: clamp(1rem, 2.4cqi, 1.6rem);
+  background: #4a3a1c;
+  color: #fff;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+  align-items: center;
+}

@@ -42,6 +42,7 @@ from app.models.shelf_reveal import (
     REVEAL_KIND_STAT_BLOCK,
     REVEAL_TARGET_DISCORD,
     REVEAL_TARGET_PLAYERS,
+    REVEAL_TARGET_SCREEN,
     ShelfReveal,
 )
 from app.schemas.shelf import ShelfCardCreate, ShelfCardUpdate, ShelfRevealCreate
@@ -1674,9 +1675,21 @@ async def _dispatch_discord(
 
 # Surface name → dispatcher. Adding a surface is one entry here plus the name in
 # `REVEAL_TARGETS` (models/shelf_reveal.py) — no schema change.
+async def _dispatch_screen(
+    db: AsyncSession, session: Session, reveal: ShelfReveal
+) -> None:
+    """The shared screen reads its newest reveal itself (#1552); there is
+    nothing to send. It only refuses when no screen is paired."""
+    from app.services import table_screen_service
+
+    if not await table_screen_service.has_paired_screen(db, session.id):
+        raise table_screen_service.ScreenError(409, table_screen_service.NO_SCREEN)
+
+
 _REVEAL_DISPATCH = {
     REVEAL_TARGET_PLAYERS: _dispatch_players,
     REVEAL_TARGET_DISCORD: _dispatch_discord,
+    REVEAL_TARGET_SCREEN: _dispatch_screen,
 }
 
 
@@ -1729,7 +1742,9 @@ async def reveal_card(
     # that refuses (no Discord channel wired up) must not leave behind a reveal
     # claiming the table was shown something it never saw. Dispatchers read the
     # in-memory object, so none of them needs it persisted first.
-    for target in payload.targets:
+    # The screen first: it only checks (is one paired?), so a refusal there
+    # comes before Discord has been told anything (#1552 security review).
+    for target in sorted(payload.targets, key=lambda t: t != REVEAL_TARGET_SCREEN):
         await _REVEAL_DISPATCH[target](db, session, reveal)
 
     db.add(reveal)
@@ -1789,7 +1804,14 @@ async def list_reveals(
         )
         .order_by(ShelfReveal.revealed_at.desc())
     )
-    return [r for r in rows.scalars().all() if reveal_visible_to(r, viewer)]
+    return [
+        r
+        for r in rows.scalars().all()
+        if reveal_visible_to(r, viewer)
+        # Shown on the shared screen alone (#1552): not on the players' own
+        # screens, so only the GMs see it listed.
+        and (viewer.is_gm or set(r.targets or []) != {REVEAL_TARGET_SCREEN})
+    ]
 
 
 async def take_back(

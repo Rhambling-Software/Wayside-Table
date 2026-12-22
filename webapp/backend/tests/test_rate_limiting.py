@@ -34,6 +34,21 @@ def test_rate_limit_key_trusts_forwarded_for_from_private_proxy():
     assert get_rate_limit_key(request) == "198.51.100.10"
 
 
+def test_a_client_cant_pick_its_own_bucket_by_writing_forwarded_for():
+    """nginx appends the address it saw; whatever the client wrote sits to
+    its left and is ignored (#1552)."""
+    # Public addresses: Python counts the documentation ranges as private.
+    request = _build_request("172.18.0.10", "1.2.3.4, 9.9.9.9")
+    assert get_rate_limit_key(request) == "9.9.9.9"
+    request = _build_request("172.18.0.10", "5.6.7.8, 9.9.9.9, 172.18.0.2")
+    assert get_rate_limit_key(request) == "9.9.9.9"
+
+
+def test_a_lan_request_uses_the_first_forwarded_address():
+    request = _build_request("172.18.0.10", "10.1.1.50, 172.18.0.2")
+    assert get_rate_limit_key(request) == "10.1.1.50"
+
+
 def test_rate_limit_key_ignores_forwarded_for_from_public_peer():
     request = _build_request("8.8.8.8", "203.0.113.99")
     assert get_rate_limit_key(request) == "8.8.8.8"

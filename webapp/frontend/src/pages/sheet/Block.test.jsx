@@ -3,7 +3,7 @@
  * IS-421, D206): each state the drawing has.
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { Block, Legend, isBlock, lineShown } from "./Block.jsx";
@@ -282,6 +282,31 @@ describe("RevealByField (IS-420, D206)", () => {
     renderDialog();
     expect(await screen.findByRole("checkbox", { name: /Players’ screens/ })).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: /Discord/ })).not.toBeInTheDocument();
+  });
+
+  it("offers the shared screen only while one is paired (#1552)", async () => {
+    fetchSheetReveal.mockResolvedValue({ ...REVEAL, playing_session_id: "s-14" });
+    renderDialog();
+    expect(await screen.findByRole("checkbox", { name: /Players’ screens/ })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /The shared screen/ })).not.toBeInTheDocument();
+    cleanup();
+    fetchSheetReveal.mockResolvedValue({
+      ...REVEAL,
+      playing_session_id: "s-14",
+      targets: [...REVEAL.targets, { id: "screen", can: true }],
+    });
+    showSheetToTable.mockResolvedValue({ shown_groups: [], reveal_id: "r1" });
+    const user = userEvent.setup();
+    renderDialog();
+    expect(await screen.findByRole("checkbox", { name: /The shared screen/ })).toBeChecked();
+    await user.click(screen.getByRole("checkbox", { name: "Perception and senses" }));
+    await user.click(screen.getByRole("button", { name: "Show it" }));
+    await waitFor(() =>
+      expect(showSheetToTable).toHaveBeenCalledWith("camp1", "sheet-odile", {
+        groups: ["perception"],
+        targets: ["players", "screen"],
+      }),
+    );
   });
 
   it("takes everything back", async () => {

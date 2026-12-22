@@ -1,5 +1,6 @@
 """Shared slowapi rate-limiter instance."""
 
+import hashlib
 from ipaddress import ip_address
 
 from fastapi import Request
@@ -16,14 +17,36 @@ def _is_private_or_loopback(host: str) -> bool:
 
 
 def get_rate_limit_key(request: Request) -> str:
-    """Use proxy-forwarded client IP only when the immediate peer is trusted."""
+    """Use proxy-forwarded client IP only when the immediate peer is trusted.
+
+    The client's own address is the **rightmost public** entry of
+    ``X-Forwarded-For``: each trusted proxy (the edge proxy, then this app's
+    nginx) *appends* the address it saw, so anything to the left of that may
+    have been written by the client itself. Taking the first entry let a
+    client send ``X-Forwarded-For: <anything>`` and get a fresh rate-limit
+    bucket per request (#1552 security review). When every entry is private
+    (a request from the LAN), the first is used: the whole chain is inside.
+    """
     client_host = request.client.host if request.client else "unknown"
     forwarded_for = request.headers.get("x-forwarded-for", "")
     if forwarded_for and _is_private_or_loopback(client_host):
-        original_ip = forwarded_for.split(",")[0].strip()
-        if original_ip:
-            return original_ip
+        hops = [h.strip() for h in forwarded_for.split(",") if h.strip()]
+        for hop in reversed(hops):
+            if not _is_private_or_loopback(hop):
+                return hop
+        if hops:
+            return hops[0]
     return client_host
+
+
+def get_user_rate_limit_key(request: Request) -> str:
+    """Per signed-in person: a hash of the session cookie, else the client IP.
+
+    The cookie is hashed so a raw session token is never held as a counter key."""
+    cookie = request.cookies.get("qb_session")
+    if cookie:
+        return "user:" + hashlib.sha256(cookie.encode()).hexdigest()[:32]
+    return get_rate_limit_key(request)
 
 
 limiter = Limiter(key_func=get_rate_limit_key)

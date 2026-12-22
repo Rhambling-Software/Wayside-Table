@@ -1,0 +1,83 @@
+import { act, render, screen } from "@testing-library/react";
+import SharedScreen, { TOKEN_KEY, PAIRED_POLL_MS, UNPAIRED_POLL_MS } from "./SharedScreen.jsx";
+import * as api from "../../api/screens.js";
+import { ApiError } from "../../api/client.js";
+
+vi.mock("../../api/screens.js", () => ({ createScreen: vi.fn(), fetchScreenMe: vi.fn() }));
+
+const MADE = { screen_id: "sc-1", token: "tok-1", code: "K7Q4MX", code_expires_at: "2026-12-22T21:10:00Z" };
+const PAIRED = { paired: true, campaign_name: "Hollow & Ash", session_title: "Session 14", showing: null };
+const UNPAIRED = { paired: false, code: "K7Q4MX", code_expires_at: "2026-12-22T21:10:00Z" };
+const SHOWING = { id: "r-1", kind: "handout", title: "Surveyor’s Warrant", player_text: "Signed and sealed.", revealed_at: "x" };
+
+const flush = () => act(async () => {});
+const advance = (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.resetAllMocks();
+  localStorage.clear();
+});
+afterEach(() => vi.useRealTimers());
+
+describe("the shared screen", () => {
+  it("makes a screen, keeps its token and shows the code", async () => {
+    api.createScreen.mockResolvedValue(MADE);
+    render(<SharedScreen />);
+    await flush();
+    expect(localStorage.getItem(TOKEN_KEY)).toBe("tok-1");
+    expect(screen.getByText("K7Q-4MX")).toBeInTheDocument();
+    expect(screen.getByText("Type this on your device to show things here")).toBeInTheDocument();
+    expect(screen.getByText("Table mode → Show on a screen")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Pairing code K 7 Q 4 M X/ })).toBeInTheDocument();
+  });
+
+  it("polls with its token every 5 seconds before it is paired, then every 3", async () => {
+    localStorage.setItem(TOKEN_KEY, "tok-1");
+    api.fetchScreenMe.mockResolvedValueOnce(UNPAIRED).mockResolvedValue(PAIRED);
+    render(<SharedScreen />);
+    await flush();
+    expect(api.fetchScreenMe).toHaveBeenCalledWith("tok-1");
+    expect(api.createScreen).not.toHaveBeenCalled();
+    await advance(UNPAIRED_POLL_MS);
+    expect(api.fetchScreenMe).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Nothing shown yet.")).toBeInTheDocument();
+    await advance(PAIRED_POLL_MS);
+    expect(api.fetchScreenMe).toHaveBeenCalledTimes(3);
+  });
+
+  it("starts again with a new screen on a 401", async () => {
+    localStorage.setItem(TOKEN_KEY, "old");
+    api.fetchScreenMe.mockRejectedValue(new ApiError("Unknown screen", 401));
+    api.createScreen.mockResolvedValue(MADE);
+    render(<SharedScreen />);
+    await flush();
+    expect(api.createScreen).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(TOKEN_KEY)).toBe("tok-1");
+    expect(screen.getByText("K7Q-4MX")).toBeInTheDocument();
+  });
+
+  it("shows the session small, then what was shown", async () => {
+    localStorage.setItem(TOKEN_KEY, "tok-1");
+    api.fetchScreenMe.mockResolvedValue({ ...PAIRED, showing: SHOWING });
+    render(<SharedScreen />);
+    await flush();
+    expect(screen.getByText("Hollow & Ash · Session 14")).toBeInTheDocument();
+    expect(screen.getByText("Handout")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Surveyor’s Warrant" })).toBeInTheDocument();
+    expect(screen.getByText("Signed and sealed.")).toBeInTheDocument();
+  });
+
+  it("keeps the last thing and says so after 30 seconds without an answer", async () => {
+    localStorage.setItem(TOKEN_KEY, "tok-1");
+    api.fetchScreenMe.mockResolvedValueOnce({ ...PAIRED, showing: SHOWING });
+    api.fetchScreenMe.mockRejectedValue(new Error("network"));
+    render(<SharedScreen />);
+    await flush();
+    await advance(PAIRED_POLL_MS * 5);
+    expect(screen.queryByText(/Lost contact/)).not.toBeInTheDocument();
+    await advance(PAIRED_POLL_MS * 7);
+    expect(screen.getByRole("status")).toHaveTextContent("Lost contact with Quest Board. Still showing the last thing.");
+    expect(screen.getByRole("heading", { name: "Surveyor’s Warrant" })).toBeInTheDocument();
+  });
+});

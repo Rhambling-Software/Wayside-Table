@@ -19,6 +19,9 @@ import { SHOW_IT, TAKE_IT_BACK } from "../../vocabulary.js";
 
 const PLAYERS = "players";
 const DISCORD = "discord";
+// The shared screen (#1552): offered only while one is paired with the
+// session being played, which the server says by listing it.
+const SCREEN = "screen";
 
 /** The server's 422 in words: `detail`, and each problem's message. */
 function problemText(e) {
@@ -50,7 +53,8 @@ export function RevealByField({ campaignId, sheetId, title, onDone, onClose }) {
         setGot({ attempt, state: "done", data });
         setTicked(new Set(data.groups.filter((g) => g.shown).map((g) => g.id)));
         const discord = data.targets.find((t) => t.id === DISCORD);
-        setTargets(discord?.can ? [PLAYERS, DISCORD] : [PLAYERS]);
+        const screen = data.targets.find((t) => t.id === SCREEN);
+        setTargets([PLAYERS, ...(discord?.can ? [DISCORD] : []), ...(screen?.can ? [SCREEN] : [])]);
       })
       .catch(() => live && setGot({ attempt, state: "failed", data: null }));
     return () => {
@@ -67,6 +71,7 @@ export function RevealByField({ campaignId, sheetId, title, onDone, onClose }) {
   const toHide = [...shown].filter((id) => !ticked.has(id));
   const playing = Boolean(data?.playing_session_id);
   const discordCan = Boolean(data?.targets?.find((t) => t.id === DISCORD)?.can);
+  const screenCan = Boolean(data?.targets?.find((t) => t.id === SCREEN)?.can);
   const anything = shown.size > 0 || (data?.live_reveal_ids?.length ?? 0) > 0;
 
   const tick = (id, on) =>
@@ -207,6 +212,14 @@ export function RevealByField({ campaignId, sheetId, title, onDone, onClose }) {
                   onChange={(on) => toggleTarget(DISCORD, on)}
                 />
               </Target>
+              {screenCan && (
+                <Check
+                  label="The shared screen"
+                  hint="The TV or tablet paired with this session."
+                  checked={targets.includes(SCREEN)}
+                  onChange={(on) => toggleTarget(SCREEN, on)}
+                />
+              )}
             </fieldset>
           )}
           {problem && <InlineError id={problemId}>{problem}</InlineError>}

@@ -46,9 +46,16 @@ from app.models.shelf_reveal import (
     REVEAL_KIND_STAT_BLOCK,
     REVEAL_TARGET_DISCORD,
     REVEAL_TARGET_PLAYERS,
+    REVEAL_TARGET_SCREEN,
     ShelfReveal,
 )
-from app.services import handout_service, sheet_projection, sheet_values, wiki_audience
+from app.services import (
+    handout_service,
+    sheet_projection,
+    sheet_values,
+    table_screen_service,
+    wiki_audience,
+)
 from app.services import sheet_definitions_service as defs
 from app.services.audience_service import (
     AUDIENCE_GM,
@@ -155,10 +162,13 @@ def _can_discord(ctx: Ctx) -> bool:
     return bool(ctx.campaign.guild_id and ctx.campaign.notification_channel_id)
 
 
-def targets(ctx: Ctx, session: Session | None) -> list[dict[str, Any]]:
+def targets(
+    ctx: Ctx, session: Session | None, screen_paired: bool = False
+) -> list[dict[str, Any]]:
     """Where a live showing goes (D36: the page draws only those that can
     work): the players' table always; Discord when the campaign has a
-    channel and a session is being played."""
+    channel and a session is being played; the shared screen (#1552) only
+    while one is paired."""
     discord: dict[str, Any] = {"id": REVEAL_TARGET_DISCORD, "can": False}
     if not _can_discord(ctx):
         discord["why"] = "This campaign has no Discord channel."
@@ -166,7 +176,10 @@ def targets(ctx: Ctx, session: Session | None) -> list[dict[str, Any]]:
         discord["why"] = "Discord hears of it only while a session is being played."
     else:
         discord["can"] = True
-    return [{"id": REVEAL_TARGET_PLAYERS, "can": True}, discord]
+    out = [{"id": REVEAL_TARGET_PLAYERS, "can": True}, discord]
+    if screen_paired:
+        out.append({"id": REVEAL_TARGET_SCREEN, "can": True})
+    return out
 
 
 async def _live(db: AsyncSession, ctx: Ctx) -> list[ShelfReveal]:
@@ -187,9 +200,12 @@ async def read(db: AsyncSession, ctx: Ctx) -> dict[str, Any]:
     """Route #15: the Show the table dialog."""
     _gm(ctx)
     session = await playing_session(db, ctx.campaign.id)
+    paired = session is not None and await table_screen_service.has_paired_screen(
+        db, session.id
+    )
     return {
         "groups": groups(ctx),
-        "targets": targets(ctx, session),
+        "targets": targets(ctx, session, paired),
         "playing_session_id": session.id if session else None,
         "live_reveal_ids": [r.id for r in await _live(db, ctx)],
     }
@@ -274,6 +290,20 @@ async def show(
             "posted there.",
             422,
         )
+    if (
+        session is not None
+        and REVEAL_TARGET_SCREEN in wanted_targets
+        and not await table_screen_service.has_paired_screen(db, session.id)
+    ):
+        raise SheetError(table_screen_service.NO_SCREEN, 409)
+    # Showing a stat block makes its parts the party's on the page, wherever
+    # else it goes, so the screen is never instead of the players: a "screen
+    # only" choice is the players and the screen (#1552 security review).
+    if (
+        REVEAL_TARGET_SCREEN in wanted_targets
+        and REVEAL_TARGET_PLAYERS not in wanted_targets
+    ):
+        wanted_targets = [REVEAL_TARGET_PLAYERS, *wanted_targets]
     change = Change(ctx)
     _set_groups(ctx, change, chosen, AUDIENCE_PARTY)
     await _save(

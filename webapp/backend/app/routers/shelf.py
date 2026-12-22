@@ -230,8 +230,12 @@ async def reveal_shelf_card(
     user: User = Depends(get_current_user),
 ):
     """Show a card's player-safe layer to the table on the given surfaces."""
+    from app.services.table_screen_service import ScreenError
+
     try:
         reveal = await shelf_service.reveal_card(db, session, card_id, payload, user.id)
+    except ScreenError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)

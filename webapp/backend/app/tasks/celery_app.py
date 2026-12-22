@@ -48,6 +48,7 @@ celery_app = Celery(
         "app.tasks.digest_tasks",
         "app.tasks.foundry_tasks",
         "app.tasks.room_tasks",
+        "app.tasks.screen_tasks",
     ],
 )
 
@@ -164,6 +165,12 @@ celery_app.conf.update(
     worker_max_memory_per_child=300_000,
     # Periodic tasks (requires celery beat worker)
     beat_schedule={
+        "sweep-shared-screens": {
+            # Unpairs a screen 12 h after its session is played or canceled and
+            # deletes screens never paired (#1552). Hourly.
+            "task": "app.tasks.screen_tasks.sweep_screens",
+            "schedule": 3600.0,
+        },
         "expire-foundry-commands": {
             # Things queued for a Foundry world that stayed closed past their
             # lifetime fail with a reason (#9, D335). Daily; a connected holder

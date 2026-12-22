@@ -968,3 +968,27 @@ def test_a_group_id_shared_by_two_editions_covers_both_editions_fields():
     }
     specs = dict(group_specs(definition))
     assert specs["view:stats:0"] == ["a", "b", "c"]
+
+
+async def test_a_stat_block_shown_on_the_screen_is_the_players_too(api, world, db):
+    """Showing a block makes its parts the party's on the page wherever else it
+    goes, so "the screen only" is the players and the screen (#1552)."""
+    from datetime import datetime, timezone
+
+    from app.models.table_screen import TableScreen
+
+    sheet = await _odile(api, db, world)
+    session = await _playing(db, world)
+    db.add(
+        TableScreen(
+            token_hash="screen-only-test",
+            session_id=session.id,
+            paired_at=datetime.now(timezone.utc),
+            number=1,
+        )
+    )
+    await db.flush()
+    r = await _reveal(api, "dana", sheet, groups=SHOWN, targets=["screen"])
+    assert r.status_code == 200, r.text
+    reveal = await db.get(ShelfReveal, uuid.UUID(r.json()["reveal_id"]))
+    assert reveal.targets == ["players", "screen"]
