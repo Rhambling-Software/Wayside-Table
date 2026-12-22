@@ -42,6 +42,7 @@ export function GmPhone({
   onTakeBack,
   record,
   onSweep,
+  onScreen,
   campaignId,
   waitingCount,
 }) {
@@ -196,6 +197,11 @@ export function GmPhone({
       {body}
       <div className="phone-acts">
         {record}
+        {onScreen && (
+          <Button onClick={onScreen}>
+            <Icon name="reveal" /> Show on a screen
+          </Button>
+        )}
         <Button onClick={onSweep}>
           <Icon name="prep" /> {SWEEP_THE_SHELF}…
         </Button>

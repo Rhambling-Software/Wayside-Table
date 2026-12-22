@@ -6,7 +6,7 @@
  * and picks where. **A target appears only when it can work** (D36): the
  * players' screens always can; Discord only when the campaign has a server
  * and a channel for it — exactly the server's own test — and not greyed out
- * otherwise, absent. The shared screen is a target once it exists (D115).
+ * otherwise, absent. The shared screen is a target while one is paired to the session (D115, #1552).
  *
  * Leaving the text blank asks the server for its safe default (read-aloud
  * text, the wiki summary; never the GM's notes), so the redaction rule lives
@@ -25,14 +25,20 @@ import { displayTitle } from "./cardKinds.js";
 
 export const PLAYERS = "players";
 export const DISCORD = "discord";
+export const SCREEN = "screen";
 
 /** Whether the campaign can post to Discord: a server and a channel (D36). */
 export const canDiscord = (campaign) => Boolean(campaign?.guild_id && campaign?.notification_channel_id);
 
-export function RevealModal({ card, sessionId, campaign, onRevealed, onFailed, onClose }) {
+export function RevealModal({ card, sessionId, campaign, screenPaired = false, onRevealed, onFailed, onClose }) {
   const discord = canDiscord(campaign);
   const [text, setText] = useState(card.player_text || "");
-  const [targets, setTargets] = useState(() => (discord ? [PLAYERS, DISCORD] : [PLAYERS]));
+  const [targets, setTargets] = useState(() => [
+    PLAYERS,
+    ...(discord ? [DISCORD] : []),
+    // A paired screen is there to be shown things, so it starts ticked.
+    ...(screenPaired ? [SCREEN] : []),
+  ]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(null);
   const title = displayTitle(card);
@@ -131,6 +137,14 @@ export function RevealModal({ card, sessionId, campaign, onRevealed, onFailed, o
             hint="The bot posts it in the campaign’s Discord channel."
             checked={targets.includes(DISCORD)}
             onChange={(on) => toggle(DISCORD, on)}
+          />
+        </Target>
+        <Target can={screenPaired}>
+          <Check
+            label="The shared screen"
+            hint="The TV or tablet paired to this session."
+            checked={targets.includes(SCREEN)}
+            onChange={(on) => toggle(SCREEN, on)}
           />
         </Target>
       </fieldset>

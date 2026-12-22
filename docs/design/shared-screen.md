@@ -88,3 +88,22 @@ more than a day ago, and revokes screens 12 h after their session ended.
   one is paired. The Shown strip names it "The shared screen" (already in
   `ShownStrip.jsx` TARGET_WORDS).
 - CATALOGUE row; the drawing is TABLE-3.
+
+## Frontend additions (as built)
+
+- `showing.kind` is read as ready-to-show text and capitalised ("handout" is
+  shown as "Handout"). The page prints it uppercase as the drawing does.
+- `/screen` is a sibling of the app's root route in `App.jsx`, so it has no
+  `AuthProvider` (no `/api/me` probe) and no 401 can redirect it to sign-in.
+  Its calls send no cookie and set `handleUnauthorized: false`.
+- The page keeps its token in `localStorage` under `qb.screen.token`.
+- The frontend sends the pairing code upper case with no dash (`K7Q4MX`);
+  the backend still accepts any case and a dash.
+- `GET /api/sessions/{id}/screens` is read when Table mode opens and after
+  every pair or unpair; the reveal dialog starts with `screen` ticked while
+  one is paired.
+- The "paired at" time is the campaign's zone (`session.campaign_timezone`)
+  with its zone label.
+- The stat-block reveal (`RevealByField`, `POST .../sheets/.../reveal`) does
+  not offer the screen yet: its targets come from the sheet route, which this
+  contract does not extend.

@@ -1,0 +1,203 @@
+/**
+ * The shared screen (#1552, TABLE-3; docs/design/shared-screen.md).
+ *
+ * What a TV or tablet on the table shows. No sign-in, no chrome, no controls:
+ * nobody taps a TV, so it has nothing to tap. It makes itself a screen on the
+ * server, shows the pairing code the GM types in Table mode, and once paired
+ * shows the newest thing the GM showed to it.
+ *
+ * It keeps its secret in localStorage so a reload stays paired. A 401 means
+ * the server no longer knows it (revoked, or the database was reset), so it
+ * starts again with a new one. It polls rather than holding a socket open: a
+ * TV browser left up for an evening is the least reliable client there is, and
+ * a missed poll costs seconds. After 30 seconds of failures it keeps the last
+ * thing up and says so.
+ */
+
+import { useEffect, useRef, useState } from "react";
+import { createScreen, fetchScreenMe } from "../../api/screens.js";
+import { Icon } from "../../ui/index.js";
+import "./SharedScreen.css";
+
+export const TOKEN_KEY = "qb.screen.token";
+export const UNPAIRED_POLL_MS = 5000;
+export const PAIRED_POLL_MS = 3000;
+export const LOST_AFTER_MS = 30000;
+
+function readToken() {
+  try {
+    return window.localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+function writeToken(token) {
+  try {
+    if (token) window.localStorage.setItem(TOKEN_KEY, token);
+    else window.localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Private mode or a locked-down TV browser: the screen works, it just
+    // needs pairing again after a reload.
+  }
+}
+
+/** "K7Q4MX" as "K7Q-4MX". */
+export const formatCode = (code) => {
+  const c = String(code ?? "")
+    .replace(/[^A-Za-z0-9]/g, "")
+    .toUpperCase();
+  return c.length > 3 ? `${c.slice(0, 3)}-${c.slice(3)}` : c;
+};
+
+const capital = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ") : "");
+
+export default function SharedScreen() {
+  const [view, setView] = useState(null); // the last good answer
+  const [lost, setLost] = useState(false);
+  const token = useRef(null);
+  const pairedRef = useRef(false);
+  const busy = useRef(false);
+  const lastGood = useRef(Date.now());
+  const timer = useRef(null);
+  const alive = useRef(true);
+
+  useEffect(() => {
+    document.title = "Quest Board";
+  }, []);
+
+  useEffect(() => {
+    alive.current = true;
+    token.current = readToken();
+    lastGood.current = Date.now();
+
+    const schedule = () => {
+      clearTimeout(timer.current);
+      if (!alive.current) return;
+      timer.current = setTimeout(poll, pairedRef.current ? PAIRED_POLL_MS : UNPAIRED_POLL_MS);
+    };
+
+    const make = async () => {
+      const made = await createScreen();
+      if (!alive.current) return;
+      token.current = made.token;
+      writeToken(made.token);
+      pairedRef.current = false;
+      lastGood.current = Date.now();
+      setLost(false);
+      setView({ paired: false, code: made.code, code_expires_at: made.code_expires_at });
+    };
+
+    async function poll() {
+      if (busy.current || !alive.current) return;
+      busy.current = true;
+      try {
+        if (!token.current) {
+          await make();
+        } else {
+          try {
+            const me = await fetchScreenMe(token.current);
+            if (!alive.current) return;
+            pairedRef.current = Boolean(me.paired);
+            lastGood.current = Date.now();
+            setLost(false);
+            setView(me);
+          } catch (e) {
+            if (e?.status !== 401) throw e;
+            token.current = null;
+            writeToken(null);
+            await make();
+          }
+        }
+      } catch {
+        if (alive.current && Date.now() - lastGood.current >= LOST_AFTER_MS) setLost(true);
+      } finally {
+        busy.current = false;
+        schedule();
+      }
+    }
+
+    const wake = () => {
+      if (document.visibilityState === "hidden") return;
+      clearTimeout(timer.current);
+      poll();
+    };
+    window.addEventListener("focus", wake);
+    document.addEventListener("visibilitychange", wake);
+    poll();
+
+    return () => {
+      alive.current = false;
+      clearTimeout(timer.current);
+      window.removeEventListener("focus", wake);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, []);
+
+  // Keep the display awake where the browser lets us. The lock is dropped
+  // when the tab is hidden, so it is asked for again when it comes back.
+  useEffect(() => {
+    let lock = null;
+    let gone = false;
+    const hold = async () => {
+      try {
+        const next = await navigator.wakeLock?.request?.("screen");
+        if (gone) next?.release?.();
+        else lock = next ?? null;
+      } catch {
+        // Refused (battery saver, no permission): the TV's own setting wins.
+      }
+    };
+    const again = () => {
+      if (document.visibilityState === "visible") hold();
+    };
+    hold();
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      gone = true;
+      document.removeEventListener("visibilitychange", again);
+      lock?.release?.();
+    };
+  }, []);
+
+  const showing = view?.paired ? view.showing : null;
+  const code = view && !view.paired ? formatCode(view.code) : "";
+
+  return (
+    <main className="ssp">
+      <div className="ss__inner">
+        {view === null ? (
+          <span className="ss__brand">Quest Board</span>
+        ) : !view.paired ? (
+          <>
+            <span className="ss__brand">Quest Board</span>
+            <p className="ss__lead">Type this on your device to show things here</p>
+            <div className="ss__code" role="img" aria-label={`Pairing code ${code.replace("-", "").split("").join(" ")}`}>
+              {code}
+            </div>
+            <p className="ss__small">Table mode → Show on a screen</p>
+          </>
+        ) : (
+          <>
+            <p className="ss__where">{[view.campaign_name, view.session_title].filter(Boolean).join(" · ")}</p>
+            <div aria-live="polite" className="ss__show">
+              {showing ? (
+                <>
+                  <span className="ss__kind">{capital(showing.kind)}</span>
+                  <h1 className="ss__title">{showing.title}</h1>
+                  {showing.player_text && <p className="ss__line">{showing.player_text}</p>}
+                </>
+              ) : (
+                <p className="ss__line">Nothing shown yet.</p>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+      {lost && (
+        <div className="ss__lostbar" role="status">
+          <Icon name="warning" /> Lost contact with Quest Board. Still showing the last thing.
+        </div>
+      )}
+    </main>
+  );
+}

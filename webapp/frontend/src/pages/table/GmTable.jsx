@@ -46,6 +46,7 @@ import {
 import { createScene, deleteScene, fetchScenes, restoreScene } from "../../api/scenes.js";
 import { fetchCampaign } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
+import { fetchSessionScreens } from "../../api/screens.js";
 import { fetchGameSystemSchema } from "../../api/gameSystems.js";
 import { sessionLabel } from "../../vocabulary.js";
 import { Board } from "./Board.jsx";
@@ -53,6 +54,7 @@ import { ColdOpen } from "./ColdOpen.jsx";
 import { Find } from "./Find.jsx";
 import { Preview } from "./Preview.jsx";
 import { RevealModal } from "./RevealModal.jsx";
+import { ScreenModal } from "./ScreenModal.jsx";
 import { QuickNote } from "./QuickNote.jsx";
 import { EVERYTHING, SceneBar, UNFILED, matchesScene, sceneCounts, sceneToAddInto } from "./SceneBar.jsx";
 import { ScenesPanel } from "./ScenesPanel.jsx";
@@ -183,7 +185,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     if (phone) {
       setPalette(false);
       setPreview(null);
-      if (dialog && !["reveal", "revealBlock", "sweep"].includes(dialog.kind)) setDialog(null);
+      if (dialog && !["reveal", "revealBlock", "sweep", "screen"].includes(dialog.kind)) setDialog(null);
     }
   }
 
@@ -246,6 +248,21 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       .catch(() => {});
     return () => ctrl.abort();
   }, [campaignId, sessionId]);
+
+  // The shared screens paired to this session (#1552). The reveal dialog
+  // offers one only while there is one (D36). Without the list, none is
+  // offered.
+  const [screens, setScreens] = useState([]);
+  const loadScreens = useCallback(
+    () =>
+      fetchSessionScreens(sessionId)
+        .then((r) => setScreens(Array.isArray(r?.screens) ? r.screens : []))
+        .catch(() => {}),
+    [sessionId],
+  );
+  useEffect(() => {
+    loadScreens();
+  }, [loadScreens]);
 
   const systemId = campaign?.game_system_ref?.id ?? null;
   useEffect(() => {
@@ -814,6 +831,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       onFind={find}
       onSweep={() => setDialog({ kind: "sweep" })}
       onKeys={() => setDialog({ kind: "keys" })}
+      onScreen={() => setDialog({ kind: "screen" })}
     />
   );
 
@@ -879,8 +897,18 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           card={dialog.card}
           sessionId={sessionId}
           campaign={campaign}
+          screenPaired={screens.length > 0}
           onRevealed={onRevealed}
           onFailed={(message) => setNotice({ kind: "warn", title: message, text: "Nothing was shown." })}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "screen" && (
+        <ScreenModal
+          sessionId={sessionId}
+          screens={screens}
+          timeZone={session.campaign_timezone}
+          onChanged={loadScreens}
           onClose={() => setDialog(null)}
         />
       )}
@@ -928,6 +956,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           onTakeBack={takeCardBack}
           record={recordButton({ size: null, block: true })}
           onSweep={() => setDialog({ kind: "sweep" })}
+          onScreen={() => setDialog({ kind: "screen" })}
           campaignId={campaignId}
           waitingCount={waiting}
         />
