@@ -20,13 +20,12 @@ describe("Show on a screen", () => {
   it("won't pair until the code is whole, then sends it upper case without the dash", async () => {
     api.pairScreen.mockResolvedValue({ id: "sc-1" });
     const onChanged = open();
-    const pair = screen.getByRole("button", { name: "Pair" });
-    expect(pair).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Pair" })).toHaveAttribute("aria-disabled", "true");
     const field = screen.getByLabelText(/Code on the screen/);
     expect(field).toHaveAttribute("autocomplete", "off");
     await userEvent.type(field, "k7q-4mx");
     expect(field).toHaveValue("K7Q-4MX");
-    await userEvent.click(pair);
+    await userEvent.click(screen.getByRole("button", { name: "Pair" }));
     expect(api.pairScreen).toHaveBeenCalledWith("s-14", "K7Q4MX");
     expect(onChanged).toHaveBeenCalled();
   });

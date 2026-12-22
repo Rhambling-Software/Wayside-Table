@@ -57,7 +57,7 @@ export default function SharedScreen() {
   const token = useRef(null);
   const pairedRef = useRef(false);
   const busy = useRef(false);
-  const lastGood = useRef(Date.now());
+  const lastGood = useRef(0);
   const timer = useRef(null);
   const alive = useRef(true);
 
