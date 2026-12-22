@@ -143,13 +143,23 @@ async def pair(db: AsyncSession, session: Session, raw_code: str, user_id: uuid.
     )
     if not code or screen is None:
         raise ScreenError(404, WRONG_CODE)
-    top = await db.scalar(
-        select(func.max(TableScreen.number)).where(TableScreen.session_id == session.id)
+    # The lowest number no paired screen holds: after an unpair, the next
+    # screen is Screen 1 again rather than Screen 6 (rc2 test).
+    held = set(
+        (
+            await db.scalars(
+                select(TableScreen.number).where(
+                    TableScreen.session_id == session.id,
+                    TableScreen.revoked_at.is_(None),
+                    TableScreen.number.is_not(None),
+                )
+            )
+        ).all()
     )
     screen.session_id = session.id
     screen.paired_at = now
     screen.paired_by_id = user_id
-    screen.number = (top or 0) + 1
+    screen.number = next(n for n in range(1, len(held) + 2) if n not in held)
     screen.code = None
     screen.code_expires_at = None
     await db.flush()

@@ -173,6 +173,19 @@ async def test_the_second_screen_is_number_two(
     assert second["number"] == 2
 
 
+async def test_an_unpaired_number_is_used_again(
+    gm_client: AsyncClient, confirmed_session: Session
+):
+    _, _, first = await _paired(gm_client, confirmed_session)
+    await _paired(gm_client, confirmed_session)
+    gone = await gm_client.delete(
+        f"/api/sessions/{confirmed_session.id}/screens/{first['id']}"
+    )
+    assert gone.status_code == 204
+    _, _, third = await _paired(gm_client, confirmed_session)
+    assert third["number"] == 1
+
+
 async def test_pairing_needs_a_confirmed_or_in_progress_session(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
 ):
