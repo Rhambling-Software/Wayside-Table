@@ -17,6 +17,8 @@ import * as sessionsApi from "../../api/sessions.js";
 import * as campaignsApi from "../../api/campaigns.js";
 import * as scenesApi from "../../api/scenes.js";
 import * as mapsApi from "../../api/sceneMaps.js";
+import * as screensApi from "../../api/screens.js";
+import * as turnsApi from "../../api/turns.js";
 import * as searchApi from "../../api/search.js";
 import { ApiError } from "../../api/client.js";
 
@@ -54,6 +56,16 @@ vi.mock("../../api/screens.js", () => ({
   fetchSessionScreens: vi.fn(() => Promise.resolve({ screens: [] })),
   pairScreen: vi.fn(),
   unpairScreen: vi.fn(),
+  showLinesOnScreen: vi.fn(),
+  takeLinesDown: vi.fn(),
+}));
+vi.mock("../../api/turns.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  fetchTurns: vi.fn(() => Promise.resolve({ active: false })),
+  startFight: vi.fn(),
+  saveFight: vi.fn(),
+  nextTurn: vi.fn(),
+  endFight: vi.fn(),
 }));
 vi.mock("../../api/scenes.js", () => ({
   fetchScenes: vi.fn(),
@@ -1845,5 +1857,70 @@ describe("a card with a block", () => {
       }),
     );
     expect(shelfApi.revealShelfCard).not.toHaveBeenCalled();
+  });
+});
+
+/* ── Turns, and lines and veils on the screen (#1553, #1555) ─────────── */
+
+describe("the turns button and the lines button", () => {
+  const PAIRED = { screens: [{ id: "sc-1", number: 1, paired_at: "2026-12-20T21:02:00Z", last_seen_at: null }] };
+  afterEach(() => screensApi.fetchSessionScreens.mockImplementation(() => Promise.resolve({ screens: [] })));
+
+  it("opens the turns panel from the bar, offering to start a fight", async () => {
+    renderBoard();
+    await loaded();
+    await userEvent.click(screen.getByRole("button", { name: /Turns/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Turns" });
+    expect(await within(dialog).findByRole("button", { name: "Start a fight" })).toBeInTheDocument();
+    expect(turnsApi.fetchTurns).toHaveBeenCalledWith("s-14");
+  });
+
+  it("offers lines and veils only while a screen is paired", async () => {
+    renderBoard();
+    await loaded();
+    expect(screen.queryByRole("button", { name: /Show lines and veils/ })).not.toBeInTheDocument();
+  });
+
+  it("shows them, then takes them down", async () => {
+    screensApi.fetchSessionScreens.mockImplementation(() => Promise.resolve(PAIRED));
+    screensApi.showLinesOnScreen.mockResolvedValue({});
+    screensApi.takeLinesDown.mockResolvedValue(null);
+    renderBoard();
+    await loaded();
+    await userEvent.click(await screen.findByRole("button", { name: /Show lines and veils/ }));
+    expect(screensApi.showLinesOnScreen).toHaveBeenCalledWith("s-14");
+    await userEvent.click(await screen.findByRole("button", { name: /Take them down/ }));
+    expect(screensApi.takeLinesDown).toHaveBeenCalledWith("s-14");
+    expect(await screen.findByRole("button", { name: /Show lines and veils/ })).toBeInTheDocument();
+  });
+
+  it("says so when no screen is paired any more", async () => {
+    screensApi.fetchSessionScreens.mockImplementation(() => Promise.resolve(PAIRED));
+    screensApi.showLinesOnScreen.mockRejectedValue(new ApiError("No screen is paired.", 409));
+    renderBoard();
+    await loaded();
+    await userEvent.click(await screen.findByRole("button", { name: /Show lines and veils/ }));
+    expect(await screen.findByText("Quest Board couldn’t show the lines and veils")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Show lines and veils/ })).toBeInTheDocument();
+  });
+
+  it("has both on the phone face", async () => {
+    const before = window.matchMedia;
+    window.matchMedia = (q) => ({
+      matches: q === "(max-width: 640px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    });
+    try {
+      screensApi.fetchSessionScreens.mockImplementation(() => Promise.resolve(PAIRED));
+      renderBoard();
+      await screen.findByRole("list");
+      expect(screen.getAllByRole("button", { name: /Turns/ }).length).toBeGreaterThan(0);
+      expect((await screen.findAllByRole("button", { name: /Show lines and veils/ })).length).toBeGreaterThan(0);
+    } finally {
+      window.matchMedia = before;
+    }
   });
 });

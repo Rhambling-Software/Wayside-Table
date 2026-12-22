@@ -11,6 +11,8 @@
  *   4 of 5 here            and who is in the voice channel (D120) when known
  *   Find  Ctrl K           tonight's cards, then the wiki (TB-006, TB-046)
  *   Players' view ↗        what the table sees, in a new tab (TB-007, D111)
+ *   Turns                  the order of play (#1553)
+ *   Show lines and veils   / Take them down, only while a screen is paired (#1555)
  *   Stop and end the session / Pause for a break, or Start recording, where the GM is (D35, TB1)
  *   Sweep the shelf…       the sweep (TB-009), by the name the session page
  *                          gives it; drawn as "End of session…" (IS-476)
@@ -39,6 +41,10 @@ export function TableBar({
   onSweep,
   onKeys,
   onScreen,
+  onTurns,
+  onLines,
+  linesUp = false,
+  linesBusy = false,
   className,
 }) {
   return (
@@ -66,6 +72,16 @@ export function TableBar({
             {onScreen && (
               <Button size="sm" onClick={onScreen}>
                 <Icon name="reveal" /> Show on a screen
+              </Button>
+            )}
+            {onTurns && (
+              <Button size="sm" onClick={onTurns}>
+                <Icon name="party" /> Turns
+              </Button>
+            )}
+            {onLines && (
+              <Button size="sm" busy={linesBusy} onClick={onLines}>
+                <Icon name="reveal" /> {linesUp ? "Take them down" : "Show lines and veils"}
               </Button>
             )}
             {record}

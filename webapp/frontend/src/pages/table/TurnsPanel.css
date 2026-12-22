@@ -1,0 +1,84 @@
+/* #1553 · the turns panel (lane 4 `turnsPanel`). */
+.tt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.tt__none {
+  margin: 0;
+}
+.tt__head {
+  align-items: center;
+}
+.tt__title {
+  margin: 0;
+}
+.tt__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-1);
+}
+.tt__row {
+  display: grid;
+  grid-template-columns: 3.5rem 1fr auto auto;
+  gap: var(--sp-2);
+  align-items: center;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-2);
+}
+.tt__row--on {
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+}
+.tt__init {
+  width: 3.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.tt__init--ro {
+  display: inline-block;
+}
+.tt__n {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.tt__pick {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.tt__name {
+  align-items: end;
+}
+/* One-handed on a phone: 44 px targets (WCAG 2.5.8). */
+.tt .tt__btn,
+.tt .tt__init {
+  min-height: 44px;
+}
+.tt .tt__btn {
+  min-width: 44px;
+}
+@media (max-width: 600px) {
+  .tt__row {
+    grid-template-columns: 3.5rem 1fr;
+  }
+  .tt__row > :nth-child(n + 3) {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
+/* The players' line (PlayersTable) */
+.tt__strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-3);
+  border: 1px solid var(--line, currentColor);
+  border-radius: var(--r-2);
+}

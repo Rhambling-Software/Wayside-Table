@@ -46,7 +46,7 @@ import {
 import { createScene, deleteScene, fetchScenes, restoreScene } from "../../api/scenes.js";
 import { fetchCampaign } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
-import { fetchSessionScreens } from "../../api/screens.js";
+import { fetchSessionScreens, showLinesOnScreen, takeLinesDown } from "../../api/screens.js";
 import { fetchGameSystemSchema } from "../../api/gameSystems.js";
 import { sessionLabel } from "../../vocabulary.js";
 import { Board } from "./Board.jsx";
@@ -55,6 +55,7 @@ import { Find } from "./Find.jsx";
 import { Preview } from "./Preview.jsx";
 import { RevealModal } from "./RevealModal.jsx";
 import { ScreenModal } from "./ScreenModal.jsx";
+import { TurnsPanel } from "./TurnsPanel.jsx";
 import { QuickNote } from "./QuickNote.jsx";
 import { EVERYTHING, SceneBar, UNFILED, matchesScene, sceneCounts, sceneToAddInto } from "./SceneBar.jsx";
 import { ScenesPanel } from "./ScenesPanel.jsx";
@@ -187,7 +188,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     if (phone) {
       setPalette(false);
       setPreview(null);
-      if (dialog && !["reveal", "revealBlock", "sweep", "screen"].includes(dialog.kind)) setDialog(null);
+      if (dialog && !["reveal", "revealBlock", "sweep", "screen", "turns"].includes(dialog.kind)) setDialog(null);
     }
   }
 
@@ -255,6 +256,10 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   // offers one only while there is one (D36). Without the list, none is
   // offered.
   const [screens, setScreens] = useState([]);
+  // Lines and veils up on the paired screens (#1555). The session says when it
+  // was last put up; after that this page knows what it did.
+  const [linesUp, setLinesUp] = useState(Boolean(session.screen_lines_shown_at));
+  const [linesBusy, setLinesBusy] = useState(false);
   const loadScreens = useCallback(
     () =>
       fetchSessionScreens(sessionId)
@@ -817,6 +822,23 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
     );
   }
 
+  const toggleLines = async () => {
+    setLinesBusy(true);
+    try {
+      if (linesUp) await takeLinesDown(sessionId);
+      else await showLinesOnScreen(sessionId);
+      setLinesUp(!linesUp);
+    } catch (e) {
+      setNotice({
+        kind: "warn",
+        title: linesUp ? "Quest Board couldn’t take the lines and veils down" : "Quest Board couldn’t show the lines and veils",
+        text: e?.status === 409 ? "No screen is paired." : "Try again.",
+      });
+    }
+    setLinesBusy(false);
+  };
+  const paired = screens.length > 0;
+
   const recordButton = (props) => (
     <RecordButton rec={rec} session={session} campaign={campaign} actions={recActions} {...props} />
   );
@@ -834,6 +856,10 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       onSweep={() => setDialog({ kind: "sweep" })}
       onKeys={() => setDialog({ kind: "keys" })}
       onScreen={() => setDialog({ kind: "screen" })}
+      onTurns={() => setDialog({ kind: "turns" })}
+      onLines={paired ? toggleLines : undefined}
+      linesUp={linesUp}
+      linesBusy={linesBusy}
     />
   );
 
@@ -914,6 +940,9 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           onClose={() => setDialog(null)}
         />
       )}
+      {dialog?.kind === "turns" && (
+        <TurnsPanel sessionId={sessionId} cards={cards} onClose={() => setDialog(null)} />
+      )}
       {dialog?.kind === "sweep" && shelf === "done" && (
         <SweepPanel
           cards={cards}
@@ -959,6 +988,10 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           record={recordButton({ size: null, block: true })}
           onSweep={() => setDialog({ kind: "sweep" })}
           onScreen={() => setDialog({ kind: "screen" })}
+          onTurns={() => setDialog({ kind: "turns" })}
+          onLines={paired ? toggleLines : undefined}
+          linesUp={linesUp}
+          linesBusy={linesBusy}
           campaignId={campaignId}
           waitingCount={waiting}
         />

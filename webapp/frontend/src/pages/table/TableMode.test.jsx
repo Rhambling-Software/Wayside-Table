@@ -12,6 +12,7 @@ import * as sessionsApi from "../../api/sessions.js";
 import * as campaignsApi from "../../api/campaigns.js";
 import * as scenesApi from "../../api/scenes.js";
 import * as safetyApi from "../../api/safety.js";
+import * as turnsApi from "../../api/turns.js";
 import { ApiError } from "../../api/client.js";
 
 vi.mock("../../api/shelf.js", () => ({
@@ -55,6 +56,10 @@ vi.mock("../../api/sceneMaps.js", () => ({
 }));
 vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn(() => Promise.resolve({ items: [] })) }));
 vi.mock("../../api/contentPacks.js", () => ({ fetchReferenceEntry: vi.fn() }));
+vi.mock("../../api/turns.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  fetchTurns: vi.fn(() => Promise.resolve({ active: false })),
+}));
 vi.mock("../../api/safety.js", () => ({ fetchSafetyWaiting: vi.fn(), sendToTheGms: vi.fn() }));
 
 /** The first draw of the board, which a loaded runner can take a while over. */
@@ -91,6 +96,7 @@ function renderAt(path) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  turnsApi.fetchTurns.mockResolvedValue({ active: false });
   shelfApi.fetchShelf.mockResolvedValue([]);
   shelfApi.fetchSessionReveals.mockResolvedValue([]);
   shelfApi.fetchShelfColdOpen.mockResolvedValue({ previously_on: null, open_loops: [], carried_count: 0 });
@@ -237,6 +243,32 @@ describe("/sessions/:id/table (D111)", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Session 14" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Find/ })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Leave/ })).toHaveAttribute("href", "/sessions/s-14");
+  });
+
+  it("says whose turn it is, and who is next, while a fight runs", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "player" });
+    turnsApi.fetchTurns.mockResolvedValue({
+      active: true,
+      source: "quest_board",
+      round: 3,
+      current: "o",
+      entries: [
+        { id: "o", name: "Ossian Vale", initiative: 18, hidden: false, kind: "character" },
+        { id: "w", name: "Wren Halloway", initiative: 15, hidden: false, kind: "character" },
+      ],
+    });
+    renderAt("/sessions/s-14/table");
+    const line = await screen.findByRole("region", { name: "Turns" });
+    expect(line).toHaveTextContent("Round 3 · Ossian Vale’s turn");
+    expect(line).toHaveTextContent("Next: Wren Halloway");
+  });
+
+  it("has no turns line when no fight runs", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "player" });
+    turnsApi.fetchTurns.mockResolvedValue({ active: false });
+    renderAt("/sessions/s-14/table");
+    await screen.findByText(/Nothing shown to the table yet/);
+    expect(screen.queryByRole("region", { name: "Turns" })).not.toBeInTheDocument();
   });
 
   it("shows even a GM the players' face with ?view=players", async () => {

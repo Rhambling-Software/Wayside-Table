@@ -43,6 +43,10 @@ export function GmPhone({
   record,
   onSweep,
   onScreen,
+  onTurns,
+  onLines,
+  linesUp = false,
+  linesBusy = false,
   campaignId,
   waitingCount,
 }) {
@@ -197,6 +201,16 @@ export function GmPhone({
       {body}
       <div className="phone-acts">
         {record}
+        {onTurns && (
+          <Button onClick={onTurns}>
+            <Icon name="party" /> Turns
+          </Button>
+        )}
+        {onLines && (
+          <Button busy={linesBusy} onClick={onLines}>
+            <Icon name="reveal" /> {linesUp ? "Take them down" : "Show lines and veils"}
+          </Button>
+        )}
         {onScreen && (
           <Button onClick={onScreen}>
             <Icon name="reveal" /> Show on a screen
