@@ -81,3 +81,24 @@ describe("the shared screen", () => {
     expect(screen.getByRole("heading", { name: "Surveyor’s Warrant" })).toBeInTheDocument();
   });
 });
+
+describe("a handout too long for the screen", () => {
+  it("is made smaller until it fits, since nothing can be scrolled", async () => {
+    // jsdom has no layout: the content is "taller" than the screen until the
+    // fit is small enough.
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function () {
+      const fit = Number(this.style?.getPropertyValue("--fit") || 1);
+      return fit > 0.6 ? 2000 : 500;
+    });
+    const room = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(1000);
+    localStorage.setItem(TOKEN_KEY, "tok-1");
+    api.fetchScreenMe.mockResolvedValue({ ...PAIRED, showing: { ...SHOWING, player_text: "A long letter. ".repeat(40) } });
+    const { container } = render(<SharedScreen />);
+    await flush();
+    const fit = Number(container.querySelector(".ss__inner").style.getPropertyValue("--fit"));
+    expect(fit).toBeLessThanOrEqual(0.6);
+    expect(fit).toBeGreaterThan(0.35);
+    tall.mockRestore();
+    room.mockRestore();
+  });
+});

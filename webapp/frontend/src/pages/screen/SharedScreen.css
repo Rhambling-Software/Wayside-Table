@@ -65,14 +65,22 @@
 .ssp .ss__title {
   margin: 0;
   font: 600 clamp(2rem, 8.5cqi, 5.5rem) / 1.1 var(--serif, Georgia, serif);
+  /* --fit shrinks a handout that wouldn't fit (SharedScreen.jsx). */
+  font-size: calc(clamp(2rem, 8.5cqi, 5.5rem) * var(--fit, 1));
   overflow-wrap: anywhere;
 }
 .ssp .ss__line {
   margin: 0;
   font: clamp(1.1rem, 4.2cqi, 2.6rem) / 1.4 var(--serif, Georgia, serif);
+  font-size: calc(clamp(1.1rem, 4.2cqi, 2.6rem) * var(--fit, 1));
   color: #cdd8e8;
-  max-width: 30ch;
+  /* Smaller text may run wider, up to the screen's own width. */
+  max-width: calc(30ch / var(--fit, 1));
   white-space: pre-line;
+}
+/* Room for the lost-contact bar, so it never covers the end of the text. */
+.ssp .ss__inner--lost {
+  padding-bottom: calc(6% + 4.5rem);
 }
 .ssp .ss__lostbar {
   position: absolute;

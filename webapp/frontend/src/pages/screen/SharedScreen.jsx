@@ -14,7 +14,7 @@
  * thing up and says so.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createScreen, fetchScreenMe } from "../../api/screens.js";
 import { Icon } from "../../ui/index.js";
 import "./SharedScreen.css";
@@ -163,9 +163,32 @@ export default function SharedScreen() {
   const showing = view?.paired ? view.showing : null;
   const code = view && !view.paired ? formatCode(view.code) : "";
 
+  // A long handout is made smaller until it fits: the screen has no controls,
+  // so nothing can be scrolled to (rc2 test). Measured straight after each
+  // render that changes what's shown, and again when the window resizes.
+  const frame = useRef(null);
+  const inner = useRef(null);
+  const [size, setSize] = useState(0);
+  useEffect(() => {
+    const again = () => setSize((n) => n + 1);
+    window.addEventListener("resize", again);
+    return () => window.removeEventListener("resize", again);
+  }, []);
+  useLayoutEffect(() => {
+    const box = frame.current;
+    const body = inner.current;
+    if (!box || !body) return;
+    let fit = 1;
+    body.style.setProperty("--fit", "1");
+    while (body.scrollHeight > box.clientHeight && fit > 0.35) {
+      fit = Math.round((fit - 0.05) * 100) / 100;
+      body.style.setProperty("--fit", String(fit));
+    }
+  }, [showing?.id, showing?.title, showing?.player_text, lost, size]);
+
   return (
-    <main className="ssp">
-      <div className="ss__inner">
+    <main className="ssp" ref={frame}>
+      <div className={`ss__inner${lost ? " ss__inner--lost" : ""}`} ref={inner}>
         {view === null ? (
           <span className="ss__brand">Quest Board</span>
         ) : !view.paired ? (
