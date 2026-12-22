@@ -77,3 +77,27 @@ export const makeRuleOurs = (referenceId, campaignId, title) =>
     body: JSON.stringify({ campaign_id: campaignId, title }),
     errorMessage: "The page was not made",
   });
+
+function printQuery({ reveal, card } = {}) {
+  const q = new URLSearchParams();
+  for (const id of reveal ?? []) q.append("reveal", id);
+  if (card) q.set("card", card);
+  const qs = q.toString();
+  return qs ? `?${qs}` : "";
+}
+
+/** The print page's address: all of tonight's, or `{reveal: [ids]}`, or `{card: id}` (#1554). */
+export const printHandoutsPath = (sessionId, which) => `/sessions/${sessionId}/print${printQuery(which)}`;
+
+/** Open the print page in a new tab (#1554). */
+export function openPrintHandouts(sessionId, which) {
+  window.open(printHandoutsPath(sessionId, which), "_blank", "noopener");
+}
+
+/**
+ * What prints (GM only, #1554): `{campaign_name, session_number, session_title,
+ * handouts: [{id, kind, title, player_text}]}`. `which` is `{reveal: [ids]}`,
+ * `{card: id}`, or nothing for every reveal not taken back.
+ */
+export const fetchPrintHandouts = (sessionId, which, options = {}) =>
+  request(`/api/sessions/${sessionId}/handouts/print${printQuery(which)}`, { cache: false, ...options });

@@ -1,0 +1,89 @@
+/* Printing handouts (#1554). Screen: the pages as they'll print, on grey. */
+.prh {
+  min-height: 100vh;
+  background: #d9d9d9;
+  color: #111;
+}
+.prh__bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: var(--sp-2);
+  justify-content: flex-end;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--surface, #fff);
+}
+.prh__main {
+  display: grid;
+  gap: var(--sp-4);
+  justify-items: center;
+  padding: var(--sp-4);
+}
+.prh__page {
+  background: #fff;
+  color: #111;
+  width: 100%;
+  max-width: 40rem;
+  min-height: 52rem;
+  padding: 8% 9%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8em;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+  font-family: var(--serif);
+}
+.prh__kind {
+  font: 600 0.75rem/1 var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #555;
+}
+.prh__title {
+  margin: 0;
+  font-size: 1.9rem;
+  line-height: 1.1;
+  font-weight: 600;
+}
+.prh__text {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.prh__foot {
+  margin-top: auto;
+  font: 0.75rem/1 var(--sans);
+  color: #555;
+  border-top: 1px solid #bbb;
+  padding-top: 0.6em;
+}
+
+@media print {
+  .prh,
+  .prh__main {
+    background: #fff;
+    padding: 0;
+    display: block;
+  }
+  .prh__bar {
+    display: none;
+  }
+  .prh__page {
+    max-width: none;
+    min-height: 0;
+    height: 100vh;
+    padding: 0;
+    box-shadow: none;
+    color: #000;
+    break-after: page;
+    break-inside: avoid;
+  }
+  .prh__page:last-child {
+    break-after: auto;
+  }
+  .prh__kind,
+  .prh__foot {
+    color: #000;
+  }
+}

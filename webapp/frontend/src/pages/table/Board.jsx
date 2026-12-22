@@ -38,6 +38,7 @@
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, Icon, cx } from "../../ui/index.js";
+import { openPrintHandouts } from "../../api/handouts.js";
 import { TableCard } from "./TableCard.jsx";
 import { MIN_H, MIN_W, boardScale, displayTitle, rem } from "./cardKinds.js";
 import { layoutBoard, placeNew } from "./placement.js";
@@ -592,6 +593,7 @@ export function Board({
             onMove={(c) => begin(c, "move")}
             onResize={(c) => begin(c, "resize")}
             onRemove={onRemove}
+            onPrint={(c) => openPrintHandouts(sessionId, { card: c.id })}
             onStartGesture={startGesture}
             onSaveNotes={onSaveNotes}
             onPlaceKey={onPlaceKey}
