@@ -6,8 +6,9 @@
  * upload** reads where the server is (`bytes_received`) and carries on from
  * there. The type is checked here before anything is sent, and by the server on
  * the first piece. When the last piece is in, the part is closed and the
- * recording finished (the session is not ended: a file is added to a session
- * that may already be played).
+ * recording finished. `endSession` marks the session played, as a stop does:
+ * wanted for a confirmed or in-progress session (the file is the evening), not
+ * for a session already played.
  *
  * `existing` is a part an earlier page left half-sent: the same file, chosen
  * again, continues it.
@@ -35,12 +36,12 @@ export const FILE_INITIAL = {
   problem: null,
 };
 
-export function useFileUpload(sessionId, { onChanged, onSettled } = {}) {
+export function useFileUpload(sessionId, { onChanged, onSettled, endSession = false } = {}) {
   const [view, setView] = useState(FILE_INITIAL);
   const run = useRef(null);
   const handlers = useRef({});
   useEffect(() => {
-    handlers.current = { onChanged, onSettled };
+    handlers.current = { onChanged, onSettled, endSession };
   });
   useEffect(
     () => () => {
@@ -76,7 +77,7 @@ export function useFileUpload(sessionId, { onChanged, onSettled } = {}) {
           }));
         }
         await closeRoomPart(sessionId, r.seq);
-        await finishRoomRecording(sessionId, { endSession: false });
+        await finishRoomRecording(sessionId, { endSession: Boolean(handlers.current.endSession) });
       } catch (e) {
         if (abort.signal.aborted) return;
         if (e?.status === 415) {

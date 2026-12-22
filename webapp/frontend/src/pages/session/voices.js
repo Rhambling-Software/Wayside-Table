@@ -7,9 +7,11 @@ import { hms } from "../../shell/usePoll.js";
 
 const plural = (n, one, many) => (n === 1 ? one : many);
 
-/** "1 h 18 m", "34 m", "1 m": how long a voice talked, as the drawing writes it. */
+/** "37 s", "1 m", "34 m", "1 h 18 m": how long a voice talked; seconds while it is under a minute. */
 export function talkTime(seconds) {
-  const minutes = Math.max(1, Math.round((Number(seconds) || 0) / 60));
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  if (total < 60) return `${total} s`;
+  const minutes = Math.round(total / 60);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return h ? `${h} h ${m} m` : `${m} m`;

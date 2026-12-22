@@ -44,6 +44,7 @@ function VoiceCard({ voice, voices, members, options, playing, onPlay, onPick, c
           </Chip>
         )}
       </div>
+      {(voice.clips ?? []).length === 0 && <p className="form__hint vc__line">Too short for a clip.</p>}
       <ul className="vc__clips">
         {(voice.clips ?? []).map((clip, i) => {
           const key = `${voice.number}-${i}`;

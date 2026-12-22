@@ -70,7 +70,12 @@ function summaryRow(session) {
   if (status === "processing") {
     return session.processing_wait
       ? { ...row, pill: "queued", note: "Waiting its turn", todo: true }
-      : { ...row, pill: "running", note: "Transcribing and summarizing", todo: true };
+      : {
+          ...row,
+          pill: "running",
+          note: session.voices_named_at ? "Writing the summary" : "Transcribing and summarizing",
+          todo: true,
+        };
   }
   if (status === "failed") {
     return {

@@ -24,6 +24,13 @@
   align-items: baseline;
   flex-wrap: wrap;
 }
+/* A status dot and its words stay together: the dot never sits alone on a line above them. */
+.recp__line--dot {
+  flex-wrap: nowrap;
+}
+.recp__line--dot .dot {
+  flex: none;
+}
 .recp__line .qi {
   align-self: center;
 }

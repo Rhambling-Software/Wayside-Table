@@ -201,13 +201,15 @@ export function transcriptState(session, { isGm, members = [], now = Date.now() 
         body: `${queuedWords(session.processing_wait)}. Nothing is stuck, and you don’t need to try again.`,
       };
     }
+    // After the voices are named only the summary is left to write.
+    const summarising = Boolean(session.voices_named_at);
     return {
       key: "working",
       look: "processing",
       icon: null,
       title: "Still working",
       busy: {
-        text: "Transcribing and summarizing",
+        text: summarising ? "Writing the summary" : "Transcribing and summarizing",
         since: Date.parse(session.audio_processing_started_at ?? session.updated_at) || null,
         usually: "a 3-hour session usually takes 2 to 5 minutes",
       },

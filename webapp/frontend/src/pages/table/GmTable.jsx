@@ -74,6 +74,7 @@ import { RecordButton } from "./RecordButton.jsx";
 import { usePhone } from "./usePhone.js";
 import { hereLine, useRecording, useRecordingActions } from "../session/recording.js";
 import { RecWord } from "../session/RecWord.jsx";
+import { useMicRecording } from "../session/useMicRecording.js";
 import { WaitingCount, useWaitingCount } from "../safety/WaitingCount.jsx";
 
 const REFRESH_MS = 20_000;
@@ -108,6 +109,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
   // Stop and "4 of 5 here" (D120) are live; a start or stop under the page
   // moves the session on (D116), so it is read again.
   const rec = useRecording(sessionId, { onFlip: onSessionChanged });
+  const micOn = useMicRecording(sessionId, !rec.isLive);
   const recActions = useRecordingActions(sessionId, { onChanged: onSessionChanged });
 
   /* ── What the page knows ─────────────────────────────────────────────── */
@@ -808,8 +810,8 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
       sessionId={sessionId}
       name={name}
       sub={hereLine(rec.here)}
-      status={<RecWord rec={rec} />}
-      record={recordButton()}
+      status={<RecWord rec={rec} mic={micOn} />}
+      record={micOn && !rec.isLive ? null : recordButton()}
       routed={routed}
       onFind={find}
       onSweep={() => setDialog({ kind: "sweep" })}

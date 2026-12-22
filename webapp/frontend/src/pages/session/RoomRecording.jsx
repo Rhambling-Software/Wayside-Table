@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import { Banner, Button, Icon } from "../../ui/index.js";
 import { hms } from "../../shell/usePoll.js";
 import { fetchRoomRecording } from "../../api/roomRecording.js";
-import { megabytes, minutesWords, sentLine, stoppedAt, uploadLine, waitingLine } from "./roomRecording.js";
+import { leftWords, megabytes, sentLine, stoppedAt, uploadLine, waitingLine } from "./roomRecording.js";
 import "./RoomRecording.css";
 
 /** What Quest Board holds of this session's room recording; read again on `refresh`. A failure is "nothing". */
@@ -155,7 +155,7 @@ export function MicPart({ mic, left, end, onEndHere, ending }) {
               )}
             </span>
           </div>
-          <p className="form__hint recp__line">
+          <p className="form__hint recp__line recp__line--dot">
             <span className={`dot dot--${mic.offline ? "maybe" : "yes"}`} aria-hidden="true" />
             {mic.offline
               ? waitingLine(mic.sentSeconds, mic.elapsed)
@@ -168,7 +168,7 @@ export function MicPart({ mic, left, end, onEndHere, ending }) {
         <>
           {mic.progress != null && <Progress value={mic.progress} label="Sending the recording" />}
           <p className="form__hint recp__line">
-            {left_s >= 1 ? `${minutesWords(left_s)} left to send. ` : ""}Keep this page open until it’s done.
+            {left_s >= 1 ? `${leftWords(left_s)} left to send. ` : ""}Keep this page open until it’s done.
           </p>
         </>
       )}

@@ -33,6 +33,7 @@ import { useMinute } from "../../utils/when.js";
 import { slotDay } from "./sessionText.js";
 import ErasureNotes from "./ErasureNotes.jsx";
 import TranscriptState from "./TranscriptState.jsx";
+import RecordingUpload, { canAddRecording } from "./RecordingUpload.jsx";
 import ReviewSpeakers from "./ReviewSpeakers.jsx";
 import ReviewVoices from "./ReviewVoices.jsx";
 import ReviewTranscript from "./ReviewTranscript.jsx";
@@ -285,6 +286,8 @@ export default function ReviewRecording({
           onGo={() => again.run()}
         />
       )}
+
+      {canAddRecording(session) && <RecordingUpload session={session} onChanged={onChanged} />}
 
       <TranscriptBin session={session} restore={restore} />
       <ReviewVoices session={session} members={members} onChanged={onChanged} />

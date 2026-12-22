@@ -38,6 +38,7 @@ import "./LiveBar.css";
 const STATES = {
   recording: { cls: "", said: "recording" },
   playing: { cls: "livebar--quiet", icon: "table", said: "not being recorded" },
+  mic: { cls: "", said: "recording from a microphone" },
   stale: { cls: "livebar--stale", icon: "warning", said: "recording may have stopped" },
 };
 

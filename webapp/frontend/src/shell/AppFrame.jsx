@@ -30,6 +30,7 @@
  * somebody has asked.
  */
 
+import { useMicRecording } from "../pages/session/useMicRecording.js";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import {
@@ -602,7 +603,7 @@ function minutesAgo(at) {
  * bar's colour: whether a session is in progress and whether the bot is
  * recording are independent facts (IS-306).
  */
-function liveBar(live) {
+function liveBar(live, mic = false) {
   const session = live?.session;
   if (!session) return null;
   const state = live?.recording?.state ?? "none";
@@ -626,6 +627,10 @@ function liveBar(live) {
         ? `Last heard from the bot ${minutesAgo(live.recording.last_heard_at)} ago`
         : "Quest Board hasn’t heard from the bot in a while",
     };
+  }
+  if (mic) {
+    // A microphone is recording this session (#1541): the bot isn't, and needn't.
+    return { ...props, state: "mic" };
   }
   return {
     ...props,
@@ -752,7 +757,10 @@ export default function AppFrame() {
   // Never inside Table mode (IS-309), which is a frame of its own now (D111)
   // and so never renders in this one.
   const live = useLiveSession(campaignId, true);
-  const liveProps = liveBar(live);
+  // The bot is not recording an in-progress session, but a microphone may be (#1541); only the GM can ask.
+  const botQuiet = Boolean(live?.session) && (live?.recording?.state ?? "none") === "none";
+  const micOn = useMicRecording(live?.session?.id, gm && botQuiet);
+  const liveProps = liveBar(live, micOn);
 
   const name = user?.effective_display_name ?? user?.display_name ?? "You";
   const me = useMemo(

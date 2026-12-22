@@ -33,6 +33,7 @@ import { closeRoomPart, finishRoomRecording } from "../../api/roomRecording.js";
 import { fetchCampaign } from "../../api/campaigns.js";
 import { useSeconds } from "../../shell/usePoll.js";
 import {
+  RECORDABLE,
   behindBy,
   minutesAgo,
   opensAt,
@@ -97,7 +98,7 @@ function sourceOptions(noDiscord) {
   ];
 }
 
-export default function RecordingPanel({ session, onChanged, routed }) {
+export default function RecordingPanel({ session, onChanged, routed, onRoomBusy }) {
   const sessionId = session.id;
   const campaign = useCampaign(session.campaign_id);
   const rec = useRecording(sessionId, { onFlip: onChanged });
@@ -108,7 +109,7 @@ export default function RecordingPanel({ session, onChanged, routed }) {
   // Recording the room (#1541): this device's microphone, or a file.
   const { room, refresh } = useRoomStatus(sessionId);
   const mic = useRoomRecorder(sessionId, { onChanged, onSettled: refresh });
-  const file = useFileUpload(sessionId, { onChanged, onSettled: refresh });
+  const file = useFileUpload(sessionId, { onChanged, onSettled: refresh, endSession: RECORDABLE.has(session.status) });
   const [chosen, setChosen] = useState(null);
   const [ending, setEnding] = useState(false);
   const [endProblem, setEndProblem] = useState(null);
@@ -133,6 +134,10 @@ export default function RecordingPanel({ session, onChanged, routed }) {
         : left
           ? left.last.kind
           : (chosen ?? (noDiscord ? "mic" : "discord"));
+  const roomInProgress = roomBusy || Boolean(left?.open);
+  useEffect(() => {
+    onRoomBusy?.(roomInProgress);
+  }, [roomInProgress, onRoomBusy]);
   const sent =
     mic.status === "done" ||
     (session.recording_source === "room" && !roomBusy && file.status === "idle" && !left);

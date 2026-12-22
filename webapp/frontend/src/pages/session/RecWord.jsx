@@ -13,7 +13,16 @@ export function RecClock({ since }) {
   return <span className="clock">{hms(now * 1000 - since)}</span>;
 }
 
-export function RecWord({ rec }) {
+export function RecWord({ rec, mic = false }) {
+  // The bot is not recording, but a microphone is (#1541): never "Not recording".
+  if (!rec.isLive && mic) {
+    return (
+      <span className="rec">
+        <span className="recdot recdot--live" aria-hidden="true" />
+        Recording from a microphone
+      </span>
+    );
+  }
   if (rec.isLive) {
     return (
       <>

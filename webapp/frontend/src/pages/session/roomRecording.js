@@ -60,12 +60,19 @@ export function minutesWords(seconds) {
   return `${m} ${plural(m, "minute", "minutes")}`;
 }
 
+/** "12 seconds", "1 minute", "3 minutes": seconds while under a minute, then minutes rounded up. */
+export function leftWords(seconds) {
+  const s = Math.max(0, Math.ceil(seconds));
+  if (s < 60) return `${s} ${plural(s, "second", "seconds")}`;
+  return minutesWords(s);
+}
+
 /** "212 of 480 MB · about 3 minutes left" (the drawing's upload line). */
 export function uploadLine(sent, total, bytesPerSecond) {
   const of = `${Math.round(sent / 1048576)} of ${megabytes(total)}`;
   if (!(bytesPerSecond > 0) || sent <= 0) return of;
   const left = (total - sent) / bytesPerSecond;
-  return `${of} · ${left < 60 ? "less than 1 minute left" : `about ${minutesWords(left)} left`}`;
+  return `${of} · ${left < 60 ? `${leftWords(left)} left` : `about ${minutesWords(left)} left`}`;
 }
 
 /** The microphone's level as 0 to 12 bars, from a root-mean-square of 0 to 1 (a log scale, as a meter is). */
@@ -88,8 +95,10 @@ export const sentLine = (seconds) => `Sent to Quest Board up to ${stoppedAt(seco
 /** "Sent up to 1:31:02. 11 minutes are waiting on this device." */
 export function waitingLine(sentSeconds, elapsedSeconds) {
   const wait = Math.max(0, elapsedSeconds - sentSeconds);
-  const m = Math.max(1, Math.round(wait / 60));
-  return `Sent up to ${stoppedAt(sentSeconds)}. ${m} ${plural(m, "minute is", "minutes are")} waiting on this device.`;
+  const under = wait < 60;
+  const n = under ? Math.max(1, Math.round(wait)) : Math.round(wait / 60);
+  const unit = under ? plural(n, "second is", "seconds are") : plural(n, "minute is", "minutes are");
+  return `Sent up to ${stoppedAt(sentSeconds)}. ${n} ${unit} waiting on this device.`;
 }
 
 /** The backoff between tries when the server can't be reached: 1 s, 2 s, 4 s, up to 15 s. */

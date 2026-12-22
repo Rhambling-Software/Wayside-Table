@@ -11,6 +11,7 @@
  * drawing's lead — "Not recorded yet." and the way to the table.
  */
 
+import { useState } from "react";
 import { Button, Icon, Section } from "../../ui/index.js";
 import { RECORDING } from "../../vocabulary.js";
 import RecordingPanel from "./RecordingPanel.jsx";
@@ -20,6 +21,9 @@ export const nothingRecorded = (session) =>
   !session.audio_processing_status && !session.recorded_seconds && !session.recording_url;
 
 export default function RecordingSection({ session, lead = true, first, routed, onChanged }) {
+  // A room recording under way (a microphone, or a file going up) is not "not
+  // recorded yet": the panel says so, and the line below stays out of the way.
+  const [roomBusy, setRoomBusy] = useState(false);
   return (
     <Section
       first={first}
@@ -30,7 +34,7 @@ export default function RecordingSection({ session, lead = true, first, routed, 
         </>
       }
     >
-      {lead && nothingRecorded(session) && (
+      {lead && !roomBusy && nothingRecorded(session) && (
         <div className="sess__reclead">
           <p className="muted sess__empty">Not recorded yet.</p>
           <Button {...routed(`/sessions/${session.id}/table`)}>
@@ -38,7 +42,7 @@ export default function RecordingSection({ session, lead = true, first, routed, 
           </Button>
         </div>
       )}
-      <RecordingPanel session={session} onChanged={onChanged} routed={routed} />
+      <RecordingPanel session={session} onChanged={onChanged} routed={routed} onRoomBusy={setRoomBusy} />
     </Section>
   );
 }
