@@ -181,55 +181,79 @@ async def test_end_deletes_the_fight(
 
 
 # ── What a player sees (D399) ────────────────────────────────────────────────
+# One client per test: both auth overrides sit on the same app, so the fight is
+# seeded in the database and read as a player.
+
+
+async def _seed(db, session, current, entries, round_=3):
+    db.add(
+        SessionFight(
+            session_id=session.id,
+            source="quest_board",
+            round=round_,
+            current=current,
+            entries=entries,
+        )
+    )
+    await db.flush()
+
+
+def _row(name, initiative, id, hidden=False):
+    return {
+        "id": id,
+        "name": name,
+        "initiative": initiative,
+        "hidden": hidden,
+        "kind": "creature",
+    }
 
 
 async def test_a_players_view_leaves_out_hidden_entries_and_a_hidden_current(
-    gm_client: AsyncClient,
     player_client: AsyncClient,
     campaign_with_player: Campaign,
     confirmed_session: Session,
+    db: AsyncSession,
 ):
-    await gm_client.post(_url(confirmed_session), json={})
-    await gm_client.put(
-        _url(confirmed_session),
-        json={
-            "round": 3,
-            "current": "b",
-            "entries": [
-                _e("Ossian Vale", 18, id="o", kind="character"),
-                _e("Ambusher", 14, hidden=True, id="b"),
-                _e("Goblin", 9, id="g"),
-            ],
-        },
+    await _seed(
+        db,
+        confirmed_session,
+        "b",
+        [_row("Ossian Vale", 18, "o"), _row("Ambusher", 14, "b", True), _row("Goblin", 9, "g")],
     )
     got = (await player_client.get(_url(confirmed_session))).json()
     assert got["active"] is True and got["round"] == 3
     assert [e["id"] for e in got["entries"]] == ["o", "g"]
     assert got["current"] is None
     assert "Ambusher" not in str(got)
-    # The GM still sees everything.
+
+
+async def test_the_gms_view_keeps_hidden_entries_and_current(
+    gm_client: AsyncClient, confirmed_session: Session, db: AsyncSession
+):
+    await _seed(
+        db,
+        confirmed_session,
+        "b",
+        [_row("Ossian Vale", 18, "o"), _row("Ambusher", 14, "b", True)],
+    )
     mine = (await gm_client.get(_url(confirmed_session))).json()
-    assert [e["id"] for e in mine["entries"]] == ["o", "b", "g"]
+    assert [e["id"] for e in mine["entries"]] == ["o", "b"]
     assert mine["current"] == "b"
 
 
 async def test_a_players_view_keeps_a_shown_current(
-    gm_client: AsyncClient,
     player_client: AsyncClient,
     campaign_with_player: Campaign,
     confirmed_session: Session,
+    db: AsyncSession,
 ):
-    await gm_client.post(_url(confirmed_session), json={})
-    await gm_client.put(
-        _url(confirmed_session),
-        json={"round": 1, "current": "o", "entries": [_e("Ossian", 5, id="o")]},
-    )
+    await _seed(db, confirmed_session, "o", [_row("Ossian", 5, "o")], 1)
     got = (await player_client.get(_url(confirmed_session))).json()
     assert got["current"] == "o"
 
 
-async def test_a_member_of_another_campaign_cannot_read(
-    gm_client: AsyncClient, player_client: AsyncClient, confirmed_session: Session
+async def test_a_non_member_cannot_read(
+    player_client: AsyncClient, confirmed_session: Session
 ):
     # player_client is no member of this campaign (no campaign_with_player).
     assert (await player_client.get(_url(confirmed_session))).status_code == 403
