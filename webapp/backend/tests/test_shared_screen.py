@@ -272,6 +272,8 @@ async def test_me_after_pairing_shows_nothing_then_the_newest_screen_reveal(
         "campaign_name": campaign.name,
         "session_title": confirmed_session.title,
         "showing": None,
+        "turns": None,
+        "lines": None,
     }
 
     resp = await _reveal(

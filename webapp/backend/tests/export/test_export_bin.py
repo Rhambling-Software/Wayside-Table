@@ -2372,6 +2372,10 @@ LEDGER: dict[str, Filtered | Travels | IntoTheBin | NotExported] = {
         "A Foundry pairing belongs to this server, not the campaign's content: "
         "its tokens (revoked or not) never travel, and a copy pairs anew (#5)."
     ),
+    "session_fights": NotExported(
+        "The fight a session is running at this moment (#1553): it exists only "
+        "while it runs, and a copy of the campaign starts none."
+    ),
     "table_screens": NotExported(
         "A paired TV or tablet belongs to this server and one evening's table "
         "(#1552): its token hash and code never travel, and a copy pairs anew."

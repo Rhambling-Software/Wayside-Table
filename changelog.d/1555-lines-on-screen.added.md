@@ -1,0 +1,1 @@
+- **[webapp] Put the table's lines and veils on the shared screen (#1555).** From the table bar, while a screen is paired, the GM puts the campaign's lines and veils up and takes them down. The screen shows only what players already read on Table rules & safety, and only while the GM has put them up.
