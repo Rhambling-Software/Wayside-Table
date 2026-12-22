@@ -3,6 +3,7 @@
 ``docs/design/turns-and-lines.md`` is the contract.
 """
 
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from httpx import AsyncClient
@@ -52,10 +53,14 @@ async def _fight(db: AsyncSession, session: Session) -> SessionFight | None:
     )
 
 
+def I(c):  # noqa: E743 - a fixed UUID per letter: a client-made id
+    return str(uuid.UUID(int=ord(c)))
+
+
 def _e(name, initiative=None, hidden=False, id=None, kind="creature"):
     out = {"name": name, "initiative": initiative, "hidden": hidden, "kind": kind}
     if id:
-        out["id"] = id
+        out["id"] = I(id)
     return out
 
 
@@ -113,7 +118,7 @@ async def test_put_adds_renames_sorts_and_hides(
     body = resp.json()
     assert body["round"] == 2
     # Highest first; ties keep their order; no initiative goes last.
-    assert [e["id"] for e in body["entries"]] == ["o", "b", "g", "t", "n"]
+    assert [e["id"] for e in body["entries"]] == [I("o"), I("b"), I("g"), I("t"), I("n")]
     assert body["entries"][3]["name"] == "Tied"
     assert body["entries"][1]["hidden"] is True
 
@@ -159,7 +164,7 @@ async def test_next_goes_down_the_order_and_wraps_into_the_next_round(
     for _ in range(4):
         body = (await gm_client.post(_url(confirmed_session, "/next"))).json()
         seen.append((body["current"], body["round"]))
-    assert seen == [("a", 1), ("b", 1), ("c", 1), ("a", 2)]
+    assert seen == [(I("a"), 1), (I("b"), 1), (I("c"), 1), (I("a"), 2)]
 
 
 async def test_next_with_nobody_in_the_fight_is_refused(
@@ -451,7 +456,7 @@ async def test_the_screen_gets_turns_with_names_only_and_hidden_left_out(
         _url(confirmed_session),
         json={
             "round": 3,
-            "current": "o",
+            "current": I("o"),
             "entries": [
                 _e("Ossian Vale", 18, id="o"),
                 _e("Ambusher", 14, hidden=True, id="b"),
@@ -471,7 +476,7 @@ async def test_the_screen_gets_turns_with_names_only_and_hidden_left_out(
         _url(confirmed_session),
         json={
             "round": 3,
-            "current": "b",
+            "current": I("b"),
             "entries": [
                 _e("Ossian Vale", 18, id="o"),
                 _e("Ambusher", 14, hidden=True, id="b"),

@@ -77,11 +77,16 @@ def clean_entry(raw: Any) -> dict | None:
     if not name:
         return None
     entry_id = raw.get("id")
-    if not isinstance(entry_id, str) or not entry_id.strip() or len(entry_id) > ID_MAX:
-        entry_id = uuid.uuid4().hex
+    try:
+        # A client-made id is kept when it is a UUID; anything else is replaced.
+        entry_id = str(uuid.UUID(entry_id)) if isinstance(entry_id, str) else None
+    except ValueError:
+        entry_id = None
+    if entry_id is None:
+        entry_id = str(uuid.uuid4())
     kind = raw.get("kind") if raw.get("kind") in KINDS else "name"
     entry: dict[str, Any] = {
-        "id": entry_id.strip(),
+        "id": entry_id,
         "name": name,
         "initiative": _initiative(raw.get("initiative")),
         "hidden": raw.get("hidden") is True,
@@ -232,7 +237,7 @@ async def replace(
         if e is None:
             raise TurnsError(422, "Every entry needs a name.")
         if e["id"] in seen:
-            e["id"] = uuid.uuid4().hex
+            e["id"] = str(uuid.uuid4())
         seen.add(e["id"])
         cleaned.append(e)
     cleaned = order(cleaned)

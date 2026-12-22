@@ -449,6 +449,7 @@ async def build_session_response(
         uncancelled_at=session.uncancelled_at,
         recorded_seconds=session.recorded_seconds,
         recording_source=session.recording_source,
+        screen_lines_shown_at=session.screen_lines_shown_at,
         voices_named_at=session.voices_named_at,
         audio_deleted_at=session.audio_deleted_at,
         started_at=session.started_at,
