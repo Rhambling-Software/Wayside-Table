@@ -460,6 +460,8 @@ class SessionResponse(BaseModel):
     # Where the recording came from (#1541): ``discord``, ``room`` (one
     # microphone or a file), or null for a Discord-era row.
     recording_source: str | None = None
+    # When the GM put the lines and veils on the shared screen (#1555); None while down.
+    screen_lines_shown_at: datetime | None = None
     # When the GM named the voices of a room recording and the summary was
     # asked for (#1541, D394). Null until then, and for Discord recordings.
     voices_named_at: datetime | None = None

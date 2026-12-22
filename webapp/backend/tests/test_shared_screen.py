@@ -272,6 +272,8 @@ async def test_me_after_pairing_shows_nothing_then_the_newest_screen_reveal(
         "campaign_name": campaign.name,
         "session_title": confirmed_session.title,
         "showing": None,
+        "turns": None,
+        "lines": None,
     }
 
     resp = await _reveal(
@@ -392,7 +394,7 @@ async def test_unpairing_turns_the_token_to_401(
     listed = (
         await gm_client.get(f"/api/sessions/{confirmed_session.id}/screens")
     ).json()
-    assert listed == {"screens": []}
+    assert listed == {"screens": [], "lines_shown": False}
 
 
 async def test_sweep_revokes_twelve_hours_after_the_session_was_played(

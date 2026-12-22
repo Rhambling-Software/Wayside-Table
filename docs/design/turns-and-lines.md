@@ -1,0 +1,78 @@
+# Turns (#1553) and lines and veils on the shared screen (#1555)
+
+v5.4.0 "In-Person Tables". Decisions D398–D401. Drawn in lane 4: `?only=turns`
+and `?only=safetyroom` (the "table's own words" field there is dropped, D400).
+Builds on the shared screen (#1552, `docs/design/shared-screen.md`). This file
+is the contract between the backend, the Foundry module and the frontend.
+Wording follows `docs/design/wording/FRAMEWORK.md`.
+
+## Turns
+
+One fight at a time per session. The GM keeps it in Quest Board, or, while the
+session's connected Foundry world is running a combat, Foundry does (D398).
+
+### Data (one migration with #1555's column, revising `f1552a1b2c3d`)
+
+`session_fights`: `id` UUID PK; `session_id` FK sessions ON DELETE CASCADE,
+unique; `source` TEXT CHECK `quest_board`/`foundry`; `foundry_combat_id` TEXT
+NULL; `round` INT NOT NULL DEFAULT 1; `current` TEXT NULL (an entry id);
+`entries` JSONB NOT NULL DEFAULT `[]` — `[{id, name, initiative (number or
+null), hidden (bool), kind ("character"|"creature"|"name"), character_id?}]`,
+kept in turn order (highest initiative first; ties keep their order);
+`started_at`, `updated_at`. A row exists only while a fight runs; ending it
+deletes the row.
+
+### API
+
+| Method and path | Who | Body | Answer |
+|---|---|---|---|
+| `GET /api/sessions/{id}/turns` | member | | `Fight` or `{active: false}` |
+| `POST /api/sessions/{id}/turns` | GM | `{}` | 201 `Fight` — starts a fight with the party's active characters (initiative empty) |
+| `PUT /api/sessions/{id}/turns` | GM | `{entries, round, current}` | `Fight` — add, remove, rename, set initiative, hide or show, reorder |
+| `POST /api/sessions/{id}/turns/next` | GM | | `Fight` — next entry; after the last, round + 1 and back to the first |
+| `DELETE /api/sessions/{id}/turns` | GM | | 204 — ends the fight |
+
+`Fight` = `{active: true, source, round, current, entries}`. For a player,
+entries that are `hidden` are left out (D399), and so is `current` when it
+points at one. While `source = foundry`, the write routes answer 409 "Foundry
+is running this fight. Change it in Foundry."
+
+Starting, changing and ending a fight need a confirmed or in-progress session.
+
+### Foundry (the module, `webapp/backend/app/foundry/module`)
+
+The module reports the active scene's combat to Quest Board as a play event,
+the way it reports other events: on `createCombat`, `updateCombat`,
+`updateCombatant`, `createCombatant`, `deleteCombatant` and `deleteCombat`,
+debounced, only by the holder (as the other reports are). Payload
+`{combat_id, round, turn, combatants: [{id, name, initiative, hidden,
+defeated}]}` in turn order; `deleteCombat` (or a combat with no combatants)
+ends it. The backend writes it into `session_fights` with `source = foundry`
+for the session being played, replacing a Quest Board fight. When Foundry's
+combat ends, the fight row is deleted. `hidden` is Foundry's combatant
+`hidden`. Each new `// CHECK:` Foundry API use is listed in the module.
+
+### Screens
+
+- **The GM's table bar:** **Turns** opens the drawn panel (round, current,
+  initiative fields, Hidden/Shown per creature, Add from the shelf, Add a name,
+  Next turn as the primary, End the fight). While Foundry runs the fight the
+  panel is read only with "Foundry is running this fight."
+- **The players' Table view:** one line, "Round 3 · Ossian Vale's turn",
+  "Next: Wren Halloway" (hidden entries skipped).
+- **The shared screen:** `GET /api/screens/me` gains `turns: {round, current,
+  next: [names]} | null` (names only, hidden left out). While a fight runs and
+  nothing is being shown, the screen shows the drawn turns face; when a reveal
+  is showing, a one-line turn strip sits at the bottom.
+
+## Lines and veils on the shared screen (#1555)
+
+- `sessions.screen_lines_shown_at` TIMESTAMPTZ NULL (same migration).
+- `POST /api/sessions/{id}/screens/lines` (GM) puts them up; `DELETE` takes
+  them down. 409 while no screen is paired.
+- `GET /api/screens/me` gains `lines: {lines: [..], veils: [..]} | null`: the
+  campaign's lines and veils from Table rules & safety, only while shown.
+  While shown they take the screen, over a reveal and turns.
+- The GM's table bar: **Show lines and veils** / **Take them down**, only
+  while a screen is paired.
+- No "stop a scene without a device" field (D400).

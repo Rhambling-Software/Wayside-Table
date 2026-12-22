@@ -11,6 +11,7 @@ import { createApplier, sceneEvent } from "./apply.js";
 import { createWhispers } from "./whispers.js";
 import { createMembers } from "./members.js";
 import { createScenes, renamed } from "./scenes.js";
+import { createCombat } from "./combat.js";
 import { createClock, readDate, DEFAULT_CALENDAR_NAME } from "./clock.js";
 import { createHandouts, wrapShows } from "./handouts.js";
 import { createPortraits, readPortraitInBrowser } from "./portrait.js";
@@ -584,6 +585,19 @@ Hooks.once("ready", () => {
     log,
   });
 
+  // The active combat, read only (#1553, D398): on connect and when a combat or
+  // a combatant changes, once for a burst (combat.js). CHECK: game.combats.active
+  // (the combat of the viewed scene), and the createCombat, updateCombat,
+  // deleteCombat, createCombatant, updateCombatant and deleteCombatant hooks.
+  const combatReport = createCombat({
+    active: () => game.combats?.active ?? null,
+    send: (frame) => link.send(frame),
+    isHolder: () => link?.isHolder === true,
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    log,
+  });
+
   // What the GM shows the players in Foundry (D389). Core 14 has no hook for
   // it, so the three "show" paths are wrapped. CHECK: foundry.documents.collections.Journal
   // and foundry.applications.apps.ImagePopout are where core 14 keeps them.
@@ -619,10 +633,10 @@ Hooks.once("ready", () => {
     onRequest,
     onPing: (serverMs) => play.onPing(serverMs),
     onPaired: (campaign) => whispers.paired(campaign),
-    onHolder: (isHolder) => { if (!isHolder) { characters.reset(); sceneList.reset(); clock.reset(); } else { sceneList.report(); clock.report(); } play.onHolder(isHolder); whispers.holderChanged(isHolder); },
-    onLost: () => { characters.reset(); sceneList.reset(); clock.reset(); play.onLost(); whispers.lost(); },
-    onStopped: () => { characters.reset(); sceneList.reset(); clock.reset(); play.onStopped(); whispers.stopped(); },
-    onUnpaired: (wasHolder) => { characters.reset(); sceneList.reset(); clock.reset(); play.onStopped(); whispers.unpaired(wasHolder); },
+    onHolder: (isHolder) => { if (!isHolder) { characters.reset(); sceneList.reset(); clock.reset(); combatReport.reset(); } else { sceneList.report(); clock.report(); combatReport.report(); } play.onHolder(isHolder); whispers.holderChanged(isHolder); },
+    onLost: () => { characters.reset(); sceneList.reset(); clock.reset(); combatReport.reset(); play.onLost(); whispers.lost(); },
+    onStopped: () => { characters.reset(); sceneList.reset(); clock.reset(); combatReport.reset(); play.onStopped(); whispers.stopped(); },
+    onUnpaired: (wasHolder) => { characters.reset(); sceneList.reset(); clock.reset(); combatReport.reset(); play.onStopped(); whispers.unpaired(wasHolder); },
     WebSocket: globalThis.WebSocket,
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
@@ -662,6 +676,9 @@ Hooks.once("ready", () => {
     if (renamed(change)) sceneList.changed();
   });
   Hooks.on("updateWorldTime", () => clock.changed());
+  for (const hook of ["createCombat", "updateCombat", "deleteCombat", "createCombatant", "updateCombatant", "deleteCombatant"]) {
+    Hooks.on(hook, () => combatReport.changed());
+  }
   Hooks.on("createScene", () => sceneList.changed());
   Hooks.on("deleteScene", () => sceneList.changed());
 

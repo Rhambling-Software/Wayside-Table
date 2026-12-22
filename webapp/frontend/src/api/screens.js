@@ -37,3 +37,13 @@ export const fetchSessionScreens = (sessionId) =>
 
 export const unpairScreen = (sessionId, screenId) =>
   request(`/api/sessions/${sessionId}/screens/${screenId}`, { method: "DELETE" });
+
+// ── Lines and veils on the screen (#1555, docs/design/turns-and-lines.md) ──────
+
+/** Put the campaign's lines and veils up on the paired screens (409 while none is paired). */
+export const showLinesOnScreen = (sessionId) =>
+  request(`/api/sessions/${sessionId}/screens/lines`, { method: "POST" });
+
+/** Take them down again. */
+export const takeLinesDown = (sessionId) =>
+  request(`/api/sessions/${sessionId}/screens/lines`, { method: "DELETE" });

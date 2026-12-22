@@ -82,11 +82,68 @@
 .ssp .ss__inner--lost {
   padding-bottom: calc(6% + 4.5rem);
 }
-.ssp .ss__lostbar {
+.ssp .ss__foot {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ssp .ss__inner--strip {
+  padding-bottom: calc(6% + 4rem);
+}
+.ssp .ss__inner--strip.ss__inner--lost {
+  padding-bottom: calc(6% + 8.5rem);
+}
+.ssp .ss__strip {
+  margin: 0;
+  padding: 0.8rem 1rem;
+  text-align: center;
+  font-size: clamp(1rem, 2.6cqi, 1.8rem);
+  background: #14233d;
+  color: #eef3fb;
+}
+.ssp .ss__order {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 1.2em;
+  justify-content: center;
+  font: clamp(1rem, 3cqi, 2rem) / 1.3 var(--sans, system-ui, sans-serif);
+  font-size: calc(clamp(1rem, 3cqi, 2rem) * var(--fit, 1));
+  color: #cdd8e8;
+}
+.ssp .ss__order li + li::before {
+  content: "then ";
+  color: #8db1ea;
+}
+.ssp .ss__inner--left {
+  text-align: left;
+  justify-items: start;
+}
+.ssp .ss__inner--left h1.ss__kind {
+  margin: 0;
+}
+.ssp .ss__cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1em 3em;
+  font: clamp(1.1rem, 3.2cqi, 2.2rem) / 1.4 var(--sans, system-ui, sans-serif);
+  font-size: calc(clamp(1.1rem, 3.2cqi, 2.2rem) * var(--fit, 1));
+  color: #eef3fb;
+}
+.ssp .ss__cols ul {
+  margin: 0.3em 0 0;
+  padding-left: 1.1em;
+}
+.ssp .ss__none {
+  margin: 0.3em 0 0;
+  color: #8193ad;
+}
+.ssp .ss__lostbar {
   padding: 0.9rem 1rem;
   font-size: clamp(1rem, 2.4cqi, 1.6rem);
   background: #4a3a1c;

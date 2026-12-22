@@ -52,6 +52,24 @@ export const formatCode = (code) => {
 // The reveal's kind, as the server stores it (`shelf_reveals.kind`), in words.
 const KIND_WORDS = { handout: "Handout", stat_block: "Stat block" };
 
+function ListColumn({ title, items }) {
+  const list = Array.isArray(items) ? items : [];
+  return (
+    <div>
+      <b>{title}</b>
+      {list.length === 0 ? (
+        <p className="ss__none">None.</p>
+      ) : (
+        <ul>
+          {list.map((t, i) => (
+            <li key={`${i}:${t}`}>{t}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function SharedScreen() {
   const [view, setView] = useState(null); // the last good answer
   const [lost, setLost] = useState(false);
@@ -161,6 +179,10 @@ export default function SharedScreen() {
   }, []);
 
   const showing = view?.paired ? view.showing : null;
+  const lines = view?.paired ? view.lines : null;
+  const turns = view?.paired ? view.turns : null;
+  // A reveal is showing and a fight runs: the turn goes in a strip under it.
+  const strip = Boolean(turns) && Boolean(showing) && !lines;
   const code = view && !view.paired ? formatCode(view.code) : "";
 
   // A long handout is made smaller until it fits: the screen has no controls,
@@ -184,11 +206,14 @@ export default function SharedScreen() {
       fit = Math.round((fit - 0.05) * 100) / 100;
       body.style.setProperty("--fit", String(fit));
     }
-  }, [showing?.id, showing?.title, showing?.player_text, lost, size]);
+  }, [showing?.id, showing?.title, showing?.player_text, lost, size, lines, turns, strip]);
 
   return (
     <main className="ssp" ref={frame}>
-      <div className={`ss__inner${lost ? " ss__inner--lost" : ""}`} ref={inner}>
+      <div
+        className={`ss__inner${lost ? " ss__inner--lost" : ""}${strip ? " ss__inner--strip" : ""}${lines ? " ss__inner--left" : ""}`}
+        ref={inner}
+      >
         {view === null ? (
           <span className="ss__brand">Quest Board</span>
         ) : !view.paired ? (
@@ -200,6 +225,14 @@ export default function SharedScreen() {
             </div>
             <p className="ss__small">Table mode → Show on a screen</p>
           </>
+        ) : lines ? (
+          <>
+            <h1 className="ss__kind">This table’s lines and veils</h1>
+            <div className="ss__cols">
+              <ListColumn title="Lines" items={lines.lines} />
+              <ListColumn title="Veils" items={lines.veils} />
+            </div>
+          </>
         ) : (
           <>
             <p className="ss__where">{[view.campaign_name, view.session_title].filter(Boolean).join(" · ")}</p>
@@ -210,6 +243,18 @@ export default function SharedScreen() {
                   <h1 className="ss__title">{showing.title}</h1>
                   {showing.player_text && <p className="ss__line">{showing.player_text}</p>}
                 </>
+              ) : turns ? (
+                <>
+                  <span className="ss__kind">Round {turns.round}</span>
+                  <h1 className="ss__title">{turns.current ? `${turns.current}’s turn` : "Turns"}</h1>
+                  {turns.next?.length > 0 && (
+                    <ol className="ss__order" aria-label="Then">
+                      {turns.next.map((n, i) => (
+                        <li key={`${i}:${n}`}>{n}</li>
+                      ))}
+                    </ol>
+                  )}
+                </>
               ) : (
                 <p className="ss__line">Nothing shown yet.</p>
               )}
@@ -217,9 +262,22 @@ export default function SharedScreen() {
           </>
         )}
       </div>
-      {lost && (
-        <div className="ss__lostbar" role="status">
-          <Icon name="warning" /> Lost contact with Quest Board. Still showing the last thing.
+      {(strip || lost) && (
+        <div className="ss__foot">
+          {strip && (
+            <p className="ss__strip">
+              <b>
+                Round {turns.round}
+                {turns.current ? ` · ${turns.current}’s turn` : ""}
+              </b>
+              {turns.next?.[0] && <span> · Next: {turns.next[0]}</span>}
+            </p>
+          )}
+          {lost && (
+            <div className="ss__lostbar" role="status">
+              <Icon name="warning" /> Lost contact with Quest Board. Still showing the last thing.
+            </div>
+          )}
         </div>
       )}
     </main>

@@ -18,6 +18,7 @@ from app.limiter import get_user_rate_limit_key, limiter
 from app.models.session import Session
 from app.models.table_screen import TableScreen
 from app.models.user import User
+from app.services import safety_service, turns_service
 from app.services import table_screen_service as svc
 
 router = APIRouter(tags=["screens"])
@@ -43,6 +44,8 @@ class ScreenOut(BaseModel):
 
 class ScreensOut(BaseModel):
     screens: list[ScreenOut]
+    # Whether the table's lines and veils are up on the screens now (#1555).
+    lines_shown: bool = False
 
 
 def _out(screen: TableScreen) -> ScreenOut:
@@ -96,6 +99,15 @@ async def screen_me(
         raise HTTPException(status_code=401, detail=svc.SCREEN_GONE)
     session, campaign = found
     reveal = await svc.showing(db, session.id)
+    turns = turns_service.screen_view(await turns_service.get_fight(db, session.id))
+    lines = None
+    if session.screen_lines_shown_at is not None:
+        # Only what a player already reads on Table rules & safety (D401).
+        entries = await safety_service.list_entries(db, campaign.id)
+        lines = {
+            "lines": [e.text for e in entries if e.kind == "line"],
+            "veils": [e.text for e in entries if e.kind == "veil"],
+        }
     return {
         "paired": True,
         "campaign_name": campaign.name,
@@ -109,6 +121,8 @@ async def screen_me(
             "player_text": reveal.player_text,
             "revealed_at": reveal.revealed_at,
         },
+        "turns": turns,
+        "lines": lines,
     }
 
 
@@ -135,7 +149,33 @@ async def list_screens(
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
-    return ScreensOut(screens=[_out(s) for s in await svc.list_screens(db, session.id)])
+    return ScreensOut(
+        screens=[_out(s) for s in await svc.list_screens(db, session.id)],
+        lines_shown=session.screen_lines_shown_at is not None,
+    )
+
+
+@router.post("/sessions/{session_id}/screens/lines")
+async def show_lines(
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Put the table's lines and veils on the shared screen (#1555, D401)."""
+    if not await svc.has_paired_screen(db, session.id):
+        raise HTTPException(status_code=409, detail=svc.NO_SCREEN)
+    session.screen_lines_shown_at = datetime.now(timezone.utc)
+    await db.flush()
+    return {"lines_shown": True}
+
+
+@router.delete("/sessions/{session_id}/screens/lines", status_code=204)
+async def take_lines_down(
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    session.screen_lines_shown_at = None
+    await db.flush()
+    return Response(status_code=204)
 
 
 @router.delete("/sessions/{session_id}/screens/{screen_id}", status_code=204)
@@ -149,4 +189,9 @@ async def unpair_screen(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Quest Board can't find that screen.",
         )
+    # With no screen left, the lines come down: a screen paired later must not
+    # open on them (#1555, D401: only when the GM puts them up).
+    if not await svc.has_paired_screen(db, session.id):
+        session.screen_lines_shown_at = None
+        await db.flush()
     return Response(status_code=204)

@@ -102,3 +102,64 @@ describe("a handout too long for the screen", () => {
     room.mockRestore();
   });
 });
+
+describe("turns and lines on the screen (#1553, #1555)", () => {
+  const TURNS = { round: 3, current: "Ossian Vale", next: ["Wren Halloway", "Bastian Crowe"] };
+  const LINES = { lines: ["Harm to children"], veils: ["Torture", "Romance between characters"] };
+  const show = async (me) => {
+    localStorage.setItem(TOKEN_KEY, "tok-1");
+    api.fetchScreenMe.mockResolvedValue({ ...PAIRED, ...me });
+    const view = render(<SharedScreen />);
+    await flush();
+    return view;
+  };
+
+  it("shows the turns face when nothing is shown", async () => {
+    const { container } = await show({ turns: TURNS });
+    expect(screen.getByText("Round 3")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Ossian Vale’s turn" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Then" }).textContent).toBe("Wren HallowayBastian Crowe");
+    expect(container.querySelector(".ss__strip")).toBeNull();
+    expect(screen.queryByText("Nothing shown yet.")).not.toBeInTheDocument();
+  });
+
+  it("puts a one-line strip under a reveal, and keeps the reveal", async () => {
+    const { container } = await show({ turns: TURNS, showing: SHOWING });
+    expect(screen.getByRole("heading", { name: "Surveyor’s Warrant" })).toBeInTheDocument();
+    expect(container.querySelector(".ss__strip")).toHaveTextContent("Round 3 · Ossian Vale’s turn · Next: Wren Halloway");
+  });
+
+  it("a fight with nobody else in it has no 'then' list", async () => {
+    await show({ turns: { round: 1, current: "Odile Marsh", next: [] } });
+    expect(screen.queryByRole("list", { name: "Then" })).not.toBeInTheDocument();
+  });
+
+  it("lines and veils take the whole screen, over a reveal and turns", async () => {
+    const { container } = await show({ lines: LINES, turns: TURNS, showing: SHOWING });
+    expect(screen.getByRole("heading", { name: "This table’s lines and veils" })).toBeInTheDocument();
+    expect(screen.getByText("Lines")).toBeInTheDocument();
+    expect(screen.getByText("Veils")).toBeInTheDocument();
+    expect(screen.getByText("Harm to children")).toBeInTheDocument();
+    expect(screen.getByText("Romance between characters")).toBeInTheDocument();
+    expect(screen.queryByText("Surveyor’s Warrant")).not.toBeInTheDocument();
+    expect(container.querySelector(".ss__strip")).toBeNull();
+    expect(screen.queryByText(/Ossian Vale/)).not.toBeInTheDocument();
+  });
+
+  it("says None under an empty column", async () => {
+    await show({ lines: { lines: [], veils: ["Torture"] } });
+    expect(screen.getByText("None.")).toBeInTheDocument();
+  });
+
+  it("keeps room for the lost-contact bar under the strip", async () => {
+    localStorage.setItem(TOKEN_KEY, "tok-1");
+    api.fetchScreenMe.mockResolvedValueOnce({ ...PAIRED, turns: TURNS, showing: SHOWING });
+    api.fetchScreenMe.mockRejectedValue(new Error("network"));
+    const { container } = render(<SharedScreen />);
+    await flush();
+    await advance(PAIRED_POLL_MS * 12);
+    expect(screen.getByRole("status")).toHaveTextContent("Lost contact");
+    expect(container.querySelector(".ss__strip")).not.toBeNull();
+    expect(container.querySelector(".ss__inner--strip.ss__inner--lost")).not.toBeNull();
+  });
+});

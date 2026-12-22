@@ -54,6 +54,7 @@ from app.services import (
     foundry_push,
     foundry_scenes,
     foundry_sheets,
+    turns_service,
 )
 from app.version import APP_VERSION
 
@@ -847,6 +848,8 @@ class FoundrySession:
                     await self._on_actors(ident, msg)
                 elif name == "play":
                     await self._on_play(ident, msg)
+                elif name == "combat":
+                    await self._on_combat(ident, msg)
                 elif name in ("scenes", "scene_activated"):
                     await self._on_scenes(ident, name, msg)
                 elif name in ("clock", "handout_shown"):
@@ -1019,6 +1022,41 @@ class FoundrySession:
             logger.info("Foundry actors event refused")
         else:
             logger.info("Foundry actors stored: count=%d linked=%d", *stored)
+
+    async def _on_combat(self, ident: _Ident, msg: dict) -> None:
+        """The world's combat (#1553, D398): becomes the turn order of the
+        session being played. Trusted only from the current holder."""
+        if not self.is_holder:
+            logger.debug("Foundry combat event ignored: not the holder")
+            return
+        try:
+            stored = await self._shield(self._store_combat(ident, msg.get("data")))
+        except Exception:  # noqa: BLE001 - a bad frame must not drop the socket
+            logger.warning("Foundry combat event could not be stored")
+            return
+        logger.info("Foundry combat: %s", stored)
+
+    async def _store_combat(self, ident: _Ident, data: Any) -> str:
+        async with self._db() as db:
+            tok = await self._authorised_token(db, ident)
+            if tok is None:
+                return "refused"
+            world = await db.get(FoundryWorld, tok.world_id)
+            if world is None or world.campaign_id != ident.campaign_id:
+                return "refused"
+            report = turns_service.validate_combat(data)
+            if report is None:
+                return "refused"
+            session = await foundry_play.playing_session(db, ident.campaign_id)
+            if session is None:
+                if report.get("ended"):
+                    await turns_service.end_foundry_fights(db, ident.campaign_id)
+                    await db.commit()
+                    return "ended"
+                return "no session being played"
+            result = await turns_service.apply_foundry(db, session, report)
+            await db.commit()
+            return result
 
     async def _on_scenes(self, ident: _Ident, name: str, msg: dict) -> None:
         """The world's maps, or the map Foundry just activated (#689, D383).
