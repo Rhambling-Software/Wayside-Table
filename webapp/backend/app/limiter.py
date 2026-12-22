@@ -17,13 +17,25 @@ def _is_private_or_loopback(host: str) -> bool:
 
 
 def get_rate_limit_key(request: Request) -> str:
-    """Use proxy-forwarded client IP only when the immediate peer is trusted."""
+    """Use proxy-forwarded client IP only when the immediate peer is trusted.
+
+    The client's own address is the **rightmost public** entry of
+    ``X-Forwarded-For``: each trusted proxy (the edge proxy, then this app's
+    nginx) *appends* the address it saw, so anything to the left of that may
+    have been written by the client itself. Taking the first entry let a
+    client send ``X-Forwarded-For: <anything>`` and get a fresh rate-limit
+    bucket per request (#1552 security review). When every entry is private
+    (a request from the LAN), the first is used: the whole chain is inside.
+    """
     client_host = request.client.host if request.client else "unknown"
     forwarded_for = request.headers.get("x-forwarded-for", "")
     if forwarded_for and _is_private_or_loopback(client_host):
-        original_ip = forwarded_for.split(",")[0].strip()
-        if original_ip:
-            return original_ip
+        hops = [h.strip() for h in forwarded_for.split(",") if h.strip()]
+        for hop in reversed(hops):
+            if not _is_private_or_loopback(hop):
+                return hop
+        if hops:
+            return hops[0]
     return client_host
 
 

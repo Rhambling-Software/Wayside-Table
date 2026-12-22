@@ -1742,7 +1742,9 @@ async def reveal_card(
     # that refuses (no Discord channel wired up) must not leave behind a reveal
     # claiming the table was shown something it never saw. Dispatchers read the
     # in-memory object, so none of them needs it persisted first.
-    for target in payload.targets:
+    # The screen first: it only checks (is one paired?), so a refusal there
+    # comes before Discord has been told anything (#1552 security review).
+    for target in sorted(payload.targets, key=lambda t: t != REVEAL_TARGET_SCREEN):
         await _REVEAL_DISPATCH[target](db, session, reveal)
 
     db.add(reveal)

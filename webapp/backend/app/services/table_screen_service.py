@@ -27,6 +27,10 @@ ENDED_GRACE = timedelta(hours=12)
 #: A screen never paired whose code lapsed this long ago is deleted.
 UNPAIRED_KEEP = timedelta(days=1)
 TOUCH_EVERY = timedelta(minutes=1)
+# A backstop under the per-address rate limit: however addresses are counted,
+# no more than this many screens can wait to be paired from the last hour.
+# A real table makes one or two (#1552 security review).
+MAX_UNPAIRED_PER_HOUR = 500
 
 WRONG_CODE = (
     "Quest Board can't find a screen showing that code. Check the code on the screen."
@@ -71,6 +75,20 @@ async def _assign_code(db: AsyncSession, screen: TableScreen, now: datetime) -> 
 
 async def create_screen(db: AsyncSession) -> tuple[TableScreen, str]:
     now = datetime.now(timezone.utc)
+    waiting = await db.scalar(
+        select(func.count())
+        .select_from(TableScreen)
+        .where(
+            TableScreen.session_id.is_(None),
+            TableScreen.created_at >= now - timedelta(hours=1),
+        )
+    )
+    if (waiting or 0) >= MAX_UNPAIRED_PER_HOUR:
+        raise ScreenError(
+            429,
+            "Quest Board has too many screens waiting to be paired. "
+            "Try again in a few minutes.",
+        )
     token = secrets.token_urlsafe(32)
     screen = TableScreen(token_hash=hash_token(token))
     await _assign_code(db, screen, now)

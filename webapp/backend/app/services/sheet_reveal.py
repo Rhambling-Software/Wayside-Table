@@ -296,6 +296,14 @@ async def show(
         and not await table_screen_service.has_paired_screen(db, session.id)
     ):
         raise SheetError(table_screen_service.NO_SCREEN, 409)
+    # Showing a stat block makes its parts the party's on the page, wherever
+    # else it goes, so the screen is never instead of the players: a "screen
+    # only" choice is the players and the screen (#1552 security review).
+    if (
+        REVEAL_TARGET_SCREEN in wanted_targets
+        and REVEAL_TARGET_PLAYERS not in wanted_targets
+    ):
+        wanted_targets = [REVEAL_TARGET_PLAYERS, *wanted_targets]
     change = Change(ctx)
     _set_groups(ctx, change, chosen, AUDIENCE_PARTY)
     await _save(

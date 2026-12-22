@@ -97,6 +97,35 @@ async def test_creating_screens_is_rate_limited_per_ip(anon_client: AsyncClient)
     assert codes[10] == 429
 
 
+async def test_a_written_forwarded_for_doesnt_buy_a_new_bucket(
+    anon_client: AsyncClient,
+):
+    """The client's own X-Forwarded-For is ignored (#1552 security review)."""
+    codes = [
+        (
+            await anon_client.post(
+                "/api/screens",
+                headers={"X-Forwarded-For": f"1.2.3.{i}, 9.9.9.9"},
+            )
+        ).status_code
+        for i in range(11)
+    ]
+    assert codes[10] == 429
+
+
+async def test_creating_screens_stops_at_the_hourly_backstop(
+    anon_client: AsyncClient, monkeypatch
+):
+    from app.services import table_screen_service
+
+    monkeypatch.setattr(table_screen_service, "MAX_UNPAIRED_PER_HOUR", 2)
+    assert (await anon_client.post("/api/screens")).status_code == 201
+    assert (await anon_client.post("/api/screens")).status_code == 201
+    third = await anon_client.post("/api/screens")
+    assert third.status_code == 429
+    assert "too many screens" in third.json()["detail"]
+
+
 # ── Pairing ──────────────────────────────────────────────────────────────────
 
 
@@ -309,6 +338,26 @@ async def test_a_reveal_to_the_screen_is_refused_without_a_paired_screen(
     assert resp.status_code == 409
     assert resp.json() == {"detail": "No screen is paired with this session."}
     assert await db.scalar(select(ShelfReveal)) is None
+
+
+async def test_an_unpaired_screen_refuses_before_discord_is_told(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+    monkeypatch,
+):
+    """Targets are checked screen first, so a 409 can't follow a Discord post."""
+    from unittest.mock import AsyncMock
+
+    told = AsyncMock()
+    monkeypatch.setitem(shelf_service._REVEAL_DISPATCH, "discord", told)
+    resp = await _reveal(
+        gm_client, confirmed_session, campaign, db, gm_user, ["discord", "screen"]
+    )
+    assert resp.status_code == 409
+    told.assert_not_awaited()
 
 
 # ── Unpairing, and the end of a session ─────────────────────────────────────
