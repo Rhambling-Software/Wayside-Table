@@ -59,6 +59,12 @@
   padding-top: 0.6em;
 }
 
+/* A margin of our own: with the browser's set to none, a page exactly one
+   viewport tall left the foot's last line on a page of its own (rc3 test). */
+@page {
+  margin: 15mm;
+}
+
 @media print {
   .prh,
   .prh__main {
@@ -72,7 +78,9 @@
   .prh__page {
     max-width: none;
     min-height: 0;
-    height: 100vh;
+    /* Inside the page margin, with room to spare, so a page never overflows
+       into an extra sheet. */
+    height: calc(100vh - 30mm - 2px);
     padding: 0;
     box-shadow: none;
     color: #000;

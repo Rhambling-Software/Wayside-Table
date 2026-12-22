@@ -22,7 +22,7 @@ foot. A reveal that was taken back doesn't print.
 - `?reveal=<uuid>` (repeatable): those reveals of this session, in the order
   they were shown. A reveal of another session, or taken back, is left out.
 - no `reveal`: every reveal of the session that wasn't taken back, in order.
-- `?card=<uuid>`: one card on this session's shelf that hasn't been shown yet,
+- `?card=<uuid>`: one card on this session's shelf (shown or not),
   from its player layer (`shelf_cards.player_text`, and its title). 409 "There's
   nothing for the players to see on this card yet." when it has no player text.
 

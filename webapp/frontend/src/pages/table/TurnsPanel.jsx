@@ -75,7 +75,13 @@ export function TurnsPanel({ sessionId, cards = [], onClose }) {
   };
 
   const add = async (nameOf, kind) => {
-    const ok = await save([...entries, { id: newId(), name: nameOf, initiative: null, hidden: false, kind }]);
+    // A creature from the shelf starts Hidden: its name reaches the screen
+    // only when the GM shows it (D399; the rc3 test saw a name on the TV for
+    // the seconds before Hidden was pressed). A name typed in starts Shown.
+    const ok = await save([
+      ...entries,
+      { id: newId(), name: nameOf, initiative: null, hidden: kind === "creature", kind },
+    ]);
     return ok;
   };
 

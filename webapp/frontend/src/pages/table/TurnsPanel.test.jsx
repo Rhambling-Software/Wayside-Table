@@ -117,7 +117,7 @@ describe("the turns panel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add from the shelf" }));
     await userEvent.click(screen.getByRole("button", { name: "Blackfen adder" }));
     let added = api.saveFight.mock.calls[0][1].entries.at(-1);
-    expect(added).toMatchObject({ name: "Blackfen adder", kind: "creature", hidden: false, initiative: null });
+    expect(added).toMatchObject({ name: "Blackfen adder", kind: "creature", hidden: true, initiative: null });
     expect(added.id).toBeTruthy();
 
     await userEvent.click(screen.getByRole("button", { name: "Add a name" }));
