@@ -1,0 +1,1 @@
+- **[webapp] Print a handout for a table without devices (#1554).** A shown handout has Print, and so does a card on the shelf; after play, "Print tonight's handouts" prints every one, one per page. Only what the players were shown prints: its title and text, with the campaign and session at the foot.

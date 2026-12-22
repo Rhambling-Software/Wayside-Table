@@ -487,6 +487,10 @@ PAGE_TITLES = {
 #: thread's, a milestone's, an arc's, a card's, a section heading's, a
 #: request's own field, or ``str.title()``.
 NOT_A_PAGE = {
+    # Printing a handout (#1554): a reveal's frozen title (table_title when
+    # shown), and the session's own.
+    ("routers/handout_print.py", "print_handouts", "r"),
+    ("routers/handout_print.py", "print_handouts", "session"),
     # The shared screen (#1552): a reveal's frozen title (written through
     # table_title when it was shown) and the session's own title.
     ("routers/screens.py", "screen_me", "reveal"),

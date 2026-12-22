@@ -38,6 +38,7 @@ from app.routers import (
     bot,
     calendar,
     campaign_setup,
+    handout_print,
     campaigns,
     content_notices,
     content_packs,
@@ -263,6 +264,7 @@ app.include_router(session_review.router, prefix="/api", tags=["sessions"])
 app.include_router(session_notes.router, prefix="/api", tags=["sessions"])
 app.include_router(shelf.router, prefix="/api", tags=["shelf"])
 app.include_router(screens.router, prefix="/api", tags=["screens"])
+app.include_router(handout_print.router, prefix="/api", tags=["handouts"])
 app.include_router(room_recording.router, prefix="/api", tags=["room-recording"])
 # A campaign's scenes, which file the shelf's cards (#689, D33).
 app.include_router(scenes.router, prefix="/api", tags=["scenes"])
