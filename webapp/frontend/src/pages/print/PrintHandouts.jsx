@@ -23,32 +23,36 @@ export default function PrintHandouts() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-  const printed = useRef(false);
   const reveal = params.getAll("reveal").join(",");
   const card = params.get("card");
+  // What was loaded, with the query it was loaded for, so a new query reads
+  // as "loading" without resetting state inside the effect.
+  const key = `${id}|${reveal}|${card ?? ""}`;
+  const [got, setGot] = useState({ key: null, data: null, error: null });
+  const data = got.key === key ? got.data : null;
+  const error = got.key === key ? got.error : null;
+  const printedFor = useRef(null);
 
   useEffect(() => {
     let live = true;
-    setData(null);
-    setError(null);
-    printed.current = false;
     fetchPrintHandouts(id, { reveal: reveal ? reveal.split(",") : [], card }).then(
-      (d) => live && setData(d),
-      (e) => live && setError(e?.message || "Quest Board couldn’t load the handouts to print."),
+      (d) => live && setGot({ key, data: d, error: null }),
+      (e) =>
+        live &&
+        setGot({ key, data: null, error: e?.message || "Quest Board couldn’t load the handouts to print." }),
     );
     return () => {
       live = false;
     };
-  }, [id, reveal, card]);
+  }, [id, reveal, card, key]);
 
+  // The print dialog opens once per loaded query.
   useEffect(() => {
-    if (data && !printed.current) {
-      printed.current = true;
+    if (data && printedFor.current !== key) {
+      printedFor.current = key;
       window.print();
     }
-  }, [data]);
+  }, [data, key]);
 
   const close = () => {
     window.close();
