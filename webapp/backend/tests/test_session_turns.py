@@ -118,7 +118,13 @@ async def test_put_adds_renames_sorts_and_hides(
     body = resp.json()
     assert body["round"] == 2
     # Highest first; ties keep their order; no initiative goes last.
-    assert [e["id"] for e in body["entries"]] == [I("o"), I("b"), I("g"), I("t"), I("n")]
+    assert [e["id"] for e in body["entries"]] == [
+        I("o"),
+        I("b"),
+        I("g"),
+        I("t"),
+        I("n"),
+    ]
     assert body["entries"][3]["name"] == "Tied"
     assert body["entries"][1]["hidden"] is True
 
@@ -223,7 +229,11 @@ async def test_a_players_view_leaves_out_hidden_entries_and_a_hidden_current(
         db,
         confirmed_session,
         "b",
-        [_row("Ossian Vale", 18, "o"), _row("Ambusher", 14, "b", True), _row("Goblin", 9, "g")],
+        [
+            _row("Ossian Vale", 18, "o"),
+            _row("Ambusher", 14, "b", True),
+            _row("Goblin", 9, "g"),
+        ],
     )
     got = (await player_client.get(_url(confirmed_session))).json()
     assert got["active"] is True and got["round"] == 3
