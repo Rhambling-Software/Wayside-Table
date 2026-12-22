@@ -243,10 +243,16 @@ async def test_a_player_cannot_change_the_fight(
     campaign_with_player: Campaign,
     confirmed_session: Session,
 ):
-    assert (await player_client.post(_url(confirmed_session), json={})).status_code == 403
+    assert (
+        await player_client.post(_url(confirmed_session), json={})
+    ).status_code == 403
     body = {"round": 1, "current": None, "entries": []}
-    assert (await player_client.put(_url(confirmed_session), json=body)).status_code == 403
-    assert (await player_client.post(_url(confirmed_session, "/next"))).status_code == 403
+    assert (
+        await player_client.put(_url(confirmed_session), json=body)
+    ).status_code == 403
+    assert (
+        await player_client.post(_url(confirmed_session, "/next"))
+    ).status_code == 403
     assert (await player_client.delete(_url(confirmed_session))).status_code == 403
 
 
@@ -350,7 +356,9 @@ async def test_a_foundry_report_replaces_a_quest_board_fight_and_ends_with_it(
 ):
     await gm_client.post(_url(confirmed_session), json={})
     assert (await _fight(db, confirmed_session)).source == "quest_board"
-    assert await turns_service.apply_foundry(db, confirmed_session, _report()) == "applied"
+    assert (
+        await turns_service.apply_foundry(db, confirmed_session, _report()) == "applied"
+    )
     fight = await _fight(db, confirmed_session)
     assert fight.source == "foundry" and fight.foundry_combat_id == "cmb1"
     assert fight.round == 2 and fight.current == "c1"
@@ -385,7 +393,13 @@ def test_validate_combat_refuses_other_shapes():
     assert v({"combat_id": "c", "combatants": "no"}) is None
     assert v({"combat_id": "c", "combatants": [{"name": "x"}]}) is None
     assert v({"combat_id": "c", "combatants": [{"id": "1"}] * 101}) is None
-    ok = v({"combat_id": "c", "round": True, "combatants": [{"id": "1", "name": "<b>A</b>"}]})
+    ok = v(
+        {
+            "combat_id": "c",
+            "round": True,
+            "combatants": [{"id": "1", "name": "<b>A</b>"}],
+        }
+    )
     assert ok["round"] == 1 and ok["combatants"][0]["name"] == "A"
 
 

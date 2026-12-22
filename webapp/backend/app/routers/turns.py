@@ -3,6 +3,7 @@
 player's view leaves out hidden entries, D399); only a GM changes it, and not
 while Foundry runs it (D398). Errors are ``{"detail": "..."}``.
 """
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select

@@ -73,7 +73,11 @@ def clean_entry(raw: Any) -> dict | None:
     """One entry from a request, or None when it is not one."""
     if not isinstance(raw, dict):
         return None
-    name = clean_text(raw["name"]).strip()[:NAME_MAX] if isinstance(raw.get("name"), str) else ""
+    name = (
+        clean_text(raw["name"]).strip()[:NAME_MAX]
+        if isinstance(raw.get("name"), str)
+        else ""
+    )
     if not name:
         return None
     entry_id = raw.get("id")
@@ -330,9 +334,7 @@ def validate_combat(data: Any) -> dict | None:
     }
 
 
-async def apply_foundry(
-    db: AsyncSession, session: Session, report: dict
-) -> str:
+async def apply_foundry(db: AsyncSession, session: Session, report: dict) -> str:
     """Write a validated combat report into the session's fight with
     ``source = foundry``, replacing a Quest Board fight; a report of no combat
     ends a Foundry fight. Returns ``applied`` or ``ended``. The caller commits."""
@@ -368,7 +370,9 @@ async def apply_foundry(
     if fight is None:
         fight = SessionFight(session_id=session.id, source=FIGHT_FOUNDRY)
         db.add(fight)
-    elif fight.source != FIGHT_FOUNDRY or fight.foundry_combat_id != report["combat_id"]:
+    elif (
+        fight.source != FIGHT_FOUNDRY or fight.foundry_combat_id != report["combat_id"]
+    ):
         # A different fight replaces this one: it starts now.
         fight.started_at = datetime.now(timezone.utc)
     fight.source = FIGHT_FOUNDRY

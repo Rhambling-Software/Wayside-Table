@@ -22,8 +22,20 @@ def combat_event(**data):
         "round": 2,
         "turn": 1,
         "combatants": [
-            {"id": "c1", "name": "Ossian Vale", "initiative": 18, "hidden": False, "defeated": False},
-            {"id": "c2", "name": "Ambusher", "initiative": 14, "hidden": True, "defeated": False},
+            {
+                "id": "c1",
+                "name": "Ossian Vale",
+                "initiative": 18,
+                "hidden": False,
+                "defeated": False,
+            },
+            {
+                "id": "c2",
+                "name": "Ambusher",
+                "initiative": 14,
+                "hidden": True,
+                "defeated": False,
+            },
         ],
     }
     body.update(data)
