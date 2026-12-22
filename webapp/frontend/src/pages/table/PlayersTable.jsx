@@ -34,12 +34,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Busy, Button, Icon } from "../../ui/index.js";
 import { fetchSessionReveals } from "../../api/shelf.js";
+import { fetchTurns, turnLines } from "../../api/turns.js";
 import { closingOf, useColdOpen } from "../../components/session/PreviouslyOn.jsx";
 import { RecapText } from "../../wiki/RecapText.jsx";
 import { useSeconds } from "../../shell/usePoll.js";
 import { FlagConcern } from "../safety/FlagConcern.jsx";
 import { TableBar } from "./TableBar.jsx";
 import { TableFrame } from "./TableFrame.jsx";
+import "./TurnsPanel.css";
 
 const POLL_MS = 8000;
 
@@ -185,6 +187,25 @@ function useShown(sessionId) {
   return got.id === sessionId ? got : { reveals: null, at: null, failing: false, error: false };
 }
 
+/** The fight, polled with the reveals; a failure keeps the last answer and says nothing (the reveals' own banner says the connection is gone). */
+function useFight(sessionId) {
+  const [got, setGot] = useState({ id: null, fight: null });
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      fetchTurns(sessionId)
+        .then((fight) => alive && setGot({ id: sessionId, fight }))
+        .catch(() => {});
+    load();
+    const tick = setInterval(load, POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(tick);
+    };
+  }, [sessionId]);
+  return got.id === sessionId ? got.fight : null;
+}
+
 /** Whether this session is being recorded, as far as a member can tell. */
 function recordingOf(live, sessionId) {
   if (live?.session?.id !== sessionId) return "none";
@@ -198,6 +219,7 @@ export function PlayersTable({ session, name, live, routed, title }) {
     ? [...shown.reveals].sort((a, b) => Date.parse(b.revealed_at) - Date.parse(a.revealed_at))
     : null;
   const state = recordingOf(live, sessionId);
+  const turns = turnLines(useFight(sessionId));
 
   // The dot shows; the words beside the session say it (the drawing's
   // "Dana is recording" — no reading says who pressed Start, so it names
@@ -254,6 +276,12 @@ export function PlayersTable({ session, name, live, routed, title }) {
     <TableFrame bar={bar} title={title} bodyClass="tmp__body">
       {shown.failing && shown.at != null && <Stale since={shown.at} />}
       <div className="tmp">
+        {turns && (
+          <section className="tt__strip" aria-label="Turns">
+            <b>{turns.headline}</b>
+            {turns.next && <span className="faint">{turns.next}</span>}
+          </section>
+        )}
         <Recap sessionId={sessionId} />
         <section aria-labelledby="ontable-head">
           <div className="tmp__head">
