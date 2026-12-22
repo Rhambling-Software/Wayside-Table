@@ -227,9 +227,7 @@ async def sweep(db: AsyncSession, now: datetime) -> dict[str, int]:
     ended = (
         select(Session.id)
         .where(
-            (
-                (Session.status == SessionStatus.completed) & (played <= cutoff)
-            )
+            ((Session.status == SessionStatus.completed) & (played <= cutoff))
             | ((Session.status == SessionStatus.cancelled) & (called_off <= cutoff))
         )
         .scalar_subquery()
@@ -242,4 +240,3 @@ async def sweep(db: AsyncSession, now: datetime) -> dict[str, int]:
         )
     ).rowcount
     return {"deleted": deleted or 0, "revoked": revoked or 0}
-

@@ -110,7 +110,9 @@ async def screen_me(
     }
 
 
-@router.post("/sessions/{session_id}/screens", response_model=ScreenOut, status_code=201)
+@router.post(
+    "/sessions/{session_id}/screens", response_model=ScreenOut, status_code=201
+)
 @limiter.limit("10/minute", key_func=get_user_rate_limit_key)
 async def pair_screen(
     request: Request,

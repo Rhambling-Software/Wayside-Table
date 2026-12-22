@@ -130,9 +130,7 @@ async def test_an_expired_code_is_404(
     assert (await _pair(gm_client, confirmed_session, body["code"])).status_code == 404
 
 
-async def test_a_code_is_single_use(
-    gm_client: AsyncClient, confirmed_session: Session
-):
+async def test_a_code_is_single_use(gm_client: AsyncClient, confirmed_session: Session):
     body, _ = await _new_screen(gm_client)
     assert (await _pair(gm_client, confirmed_session, body["code"])).status_code == 201
     assert (await _pair(gm_client, confirmed_session, body["code"])).status_code == 404
@@ -184,7 +182,9 @@ async def test_a_player_cannot_pair_or_list(
     confirmed_session: Session,
 ):
     body, _ = await _new_screen(player_client)
-    assert (await _pair(player_client, confirmed_session, body["code"])).status_code == 403
+    assert (
+        await _pair(player_client, confirmed_session, body["code"])
+    ).status_code == 403
     resp = await player_client.get(f"/api/sessions/{confirmed_session.id}/screens")
     assert resp.status_code == 403
 
@@ -195,7 +195,9 @@ async def test_a_gm_of_another_campaign_cannot_pair_or_list(
     other = Campaign(name="Other", game_system="D&D 5e", owner_id=player_user.id)
     db.add(other)
     await db.flush()
-    db.add(CampaignMember(campaign_id=other.id, user_id=player_user.id, role=MemberRole.gm))
+    db.add(
+        CampaignMember(campaign_id=other.id, user_id=player_user.id, role=MemberRole.gm)
+    )
     s = Session(
         campaign_id=other.id,
         title="Theirs",
@@ -316,14 +318,18 @@ async def test_unpairing_turns_the_token_to_401(
     gm_client: AsyncClient, confirmed_session: Session
 ):
     _, headers, out = await _paired(gm_client, confirmed_session)
-    listed = (await gm_client.get(f"/api/sessions/{confirmed_session.id}/screens")).json()
+    listed = (
+        await gm_client.get(f"/api/sessions/{confirmed_session.id}/screens")
+    ).json()
     assert [s["id"] for s in listed["screens"]] == [out["id"]]
     gone = await gm_client.delete(
         f"/api/sessions/{confirmed_session.id}/screens/{out['id']}"
     )
     assert gone.status_code == 204
     assert (await gm_client.get("/api/screens/me", headers=headers)).status_code == 401
-    listed = (await gm_client.get(f"/api/sessions/{confirmed_session.id}/screens")).json()
+    listed = (
+        await gm_client.get(f"/api/sessions/{confirmed_session.id}/screens")
+    ).json()
     assert listed == {"screens": []}
 
 
@@ -360,7 +366,9 @@ async def test_sweep_deletes_screens_never_paired_whose_code_lapsed_a_day_ago(
 ):
     await _new_screen(anon_client)
     await _new_screen(anon_client)
-    old, fresh = (await db.scalars(select(TableScreen).order_by(TableScreen.created_at))).all()
+    old, fresh = (
+        await db.scalars(select(TableScreen).order_by(TableScreen.created_at))
+    ).all()
     now = datetime.now(timezone.utc)
     old.code_expires_at = now - timedelta(days=2)
     fresh.code_expires_at = now - timedelta(hours=2)
