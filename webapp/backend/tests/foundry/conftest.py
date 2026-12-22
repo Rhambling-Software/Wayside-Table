@@ -229,8 +229,12 @@ async def other_gm(db, campaign):
     return user
 
 
-async def until(predicate, timeout: float = 2.0):
-    """Wait for *predicate()* to be true, polling; fail with a clear message."""
+async def until(predicate, timeout: float = 10.0):
+    """Wait for *predicate()* to be true, polling; fail with a clear message.
+
+    10 s, not 2: a passing wait returns as soon as the predicate holds, so the
+    limit only bounds a real failure, and 2 s was too short for the shared CI
+    runners under load (test_play's waits failed twice in a week, 2026-12)."""
     deadline = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < deadline:
         if predicate():
